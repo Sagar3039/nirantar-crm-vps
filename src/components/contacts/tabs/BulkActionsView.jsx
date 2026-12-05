@@ -27,13 +27,15 @@ import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { confirmAction } from "@/components/app/confirm";
 import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime, formatNumber } from "@/i18n/format";
 
 const TZ = timeZoneAbbr(browserTimeZone());
 const PAGE_SIZE = 25;
 
 function when(ms) {
   if (!ms) return "—";
-  return new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDateTime(ms, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function initials(name) {
@@ -47,9 +49,10 @@ export function BulkProgressBar({ view, className }) {
   const p = progressOf(view);
   const s = view.stats || {};
   const total = Math.max(1, view.total || p.total || 1);
+  const { t } = useTranslation("contacts");
   if (view.running) {
     return (
-      <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent} aria-label={`${p.percent}% done`}>
+      <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent} aria-label={t("bulk.actions.percent_done", { percent: p.percent })}>
         <div className="h-full rounded-full bg-blue-500 transition-[width] duration-500 ease-out" style={{ width: `${Math.max(p.percent, view.status === "in_progress" ? 2 : 0)}%` }} />
       </div>
     );
@@ -75,6 +78,7 @@ export function BulkStatusPill({ view }) {
  * module: "contacts" (Contacts > Bulk Actions) or "opportunities" (Opportunities > Bulk Actions).
  */
 export default function BulkActionsView({ accountId: accountIdProp, contacts = [], module = "contacts" }) {
+  const { t } = useTranslation("contacts");
   const params = useParams();
   const navigate = useNavigate();
   const accountId = accountIdProp || params.accountId || contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
@@ -101,8 +105,8 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const anyRunning = items.some((v) => v.running);
   useEffect(() => {
     if (!anyRunning) return undefined;
-    const t = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
   }, [anyRunning]);
 
   const mine = useMemo(() => items.filter((v) => v.module === module), [items, module]);
@@ -128,55 +132,55 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
     try {
       if (op === "cancel") {
         const ok = await confirmAction({
-          title: `Cancel "${view.title}"?`,
+          title: t("bulk.actions.cancel_title", { title: view.title }),
           description: isMessaging(view)
-            ? "Messages not sent yet will not be sent. Messages already sent are not affected."
-            : "It stops after the batch it is working on. What is already done stays done.",
-          confirmText: "Cancel Action",
-          cancelText: "Keep Running",
+            ? t("bulk.actions.cancel_messages")
+            : t("bulk.actions.cancel_items"),
+          confirmText: t("bulk.actions.cancel_confirm"),
+          cancelText: t("bulk.actions.keep_running"),
         });
         if (!ok) return;
         if (isLocalBulkAction(view.id)) {
           requestLocalCancel(view.id);
-          toast.success("Stopping after the current batch…");
+          toast.success(t("bulk.actions.stopping"));
           return;
         }
       }
       if (op === "retry_failed") {
         const n = Number(view.stats?.failed) || 0;
         const ok = await confirmAction({
-          title: `Retry the failed ${isMessaging(view) ? "messages" : "items"} of "${view.title}"?`,
-          description: `${n ? `${n.toLocaleString("en-US")} failed. ` : ""}They are sent again now. Messages whose send was cut off (they may have arrived) and skipped contacts (Do Not Disturb, opt-out, no number) are not sent again.`,
-          confirmText: "Retry Failed",
-          cancelText: "Not Now",
+          title: isMessaging(view) ? t("bulk.actions.retry_title_messages", { title: view.title }) : t("bulk.actions.retry_title_items", { title: view.title }),
+          description: n ? t("bulk.actions.retry_body_n", { n: formatNumber(n) }) : t("bulk.actions.retry_body"),
+          confirmText: t("bulk.actions.retry_failed"),
+          cancelText: t("bulk.actions.not_now"),
         });
         if (!ok) return;
       }
       const res = await controlBulkAction(accountId, view.id, op);
-      toast.success({ cancel: res?.stopping ? "Stopping after the current batch…" : "Cancelled.", pause: "Paused.", resume: "Resumed.", run_now: "The next batch starts within a minute.", retry_failed: "The failed ones are being sent again." }[op]);
+      toast.success({ cancel: res?.stopping ? t("bulk.actions.stopping") : t("bulk.actions.done.cancelled"), pause: t("bulk.actions.done.paused"), resume: t("bulk.actions.done.resumed"), run_now: t("bulk.actions.done.run_now"), retry_failed: t("bulk.actions.done.retry_failed") }[op]);
     } catch (err) {
-      toast.error(err?.message || "That did not work. Try again.");
+      toast.error(err?.message || t("bulk.actions.did_not_work"));
     } finally {
       setBusyId(null);
     }
   };
 
   const remove = async (view) => {
-    if (!(await confirmAction({ title: `Remove "${view.title}" from the log?`, description: "Only this history entry is removed. Nothing it did is undone, and its audit-log entries stay.", confirmText: "Remove" }))) return;
+    if (!(await confirmAction({ title: t("bulk.actions.remove_title", { title: view.title }), description: t("bulk.actions.remove_body"), confirmText: t("common:actions.remove") }))) return;
     try {
       // browser-run records are account records; server jobs stay in the job history
-      if (isPgJobId(view.id)) { toast.info("Server jobs stay in the history on the new servers."); return; }
+      if (isPgJobId(view.id)) { toast.info(t("bulk.actions.server_jobs_stay")); return; }
       await vpsDelete(accountId, "BulkAction", view.id);
       if (selectedId === view.id) setSelectedId(null);
-      toast.success("Removed from the log.");
+      toast.success(t("bulk.actions.removed"));
     } catch (err) {
-      toast.error(err?.code === "permission-denied" ? "You need the delete permission to remove entries from this log." : "Could not remove it.");
+      toast.error(err?.code === "permission-denied" ? t("bulk.actions.remove_denied") : t("bulk.actions.remove_failed"));
     }
   };
 
   const downloadProblems = (view) => {
     if (!view.errors.length) {
-      toast.info("Nothing went wrong in this run, so there is nothing to download.");
+      toast.info(t("bulk.actions.nothing_to_download"));
       return;
     }
     downloadCsvFile(failuresCsv(view), csvFileName(view, "problems"));
@@ -189,7 +193,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
     <div className="flex w-full flex-col gap-3">
       {elsewhere.length > 0 && (
         <div className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px]" data-running-elsewhere>
-          <p className="font-medium text-ink">Running in your other sub-accounts</p>
+          <p className="font-medium text-ink">{t("bulk.actions.running_elsewhere")}</p>
           <ul className="mt-1 flex flex-col gap-0.5">
             {elsewhere.map((v) => (
               <li key={v.id} className="flex flex-wrap items-center gap-x-2 text-ink-3">
@@ -201,27 +205,27 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
         </div>
       )}
       <Toolbar>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search by name, file or person…" className="w-full sm:w-64" />
-        <NativeSelect size="sm" className="w-44" aria-label="Type" value={category} onChange={(e) => setCategory(e.target.value)}>
+        <SearchInput value={search} onChange={setSearch} placeholder={t("bulk.actions.search_placeholder")} className="w-full sm:w-64" />
+        <NativeSelect size="sm" className="w-44" aria-label={t("bulk.actions.filter_type")} value={category} onChange={(e) => setCategory(e.target.value)}>
           {CATEGORY_FILTERS.filter((c) => module === "contacts" || ["all", "import", "update", "delete", "workflow"].includes(c.value)).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </NativeSelect>
-        <NativeSelect size="sm" className="w-44" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <NativeSelect size="sm" className="w-44" aria-label={t("bulk.actions.filter_status")} value={status} onChange={(e) => setStatus(e.target.value)}>
           {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </NativeSelect>
-        <NativeSelect size="sm" className="w-40" aria-label="Run by" value={user} onChange={(e) => setUser(e.target.value)}>
-          <option value="all">Anyone</option>
+        <NativeSelect size="sm" className="w-40" aria-label={t("bulk.actions.filter_run_by")} value={user} onChange={(e) => setUser(e.target.value)}>
+          <option value="all">{t("bulk.actions.anyone")}</option>
           {people.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </NativeSelect>
         <label className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
-          From <input type="date" className={DATE} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          {t("bulk.actions.from")} <input type="date" className={DATE} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
-          To <input type="date" className={DATE} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          {t("bulk.actions.to")} <input type="date" className={DATE} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
         </label>
-        {dirty && <Button variant="ghost" size="sm" onClick={clear}>Clear Filters</Button>}
-        <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3" title="This list updates by itself">
+        {dirty && <Button variant="ghost" size="sm" onClick={clear}>{t("bulk.actions.clear_filters")}</Button>}
+        <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3" title={t("bulk.actions.live_hint")}>
           <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", error ? "bg-red-400" : "bg-emerald-400")} />
-          {error ? "Not updating" : "Live"}
+          {error ? t("bulk.actions.not_updating") : t("bulk.actions.live")}
         </span>
       </Toolbar>
 
@@ -230,13 +234,13 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
           <table className="w-full border-separate border-spacing-0 text-left">
             <thead>
               <tr>
-                <th scope="col" className={cn(TH, "min-w-[260px]")}>Action</th>
-                <th scope="col" className={cn(TH, "min-w-[130px]")}>Status</th>
-                <th scope="col" className={cn(TH, "min-w-[180px]")}>Progress</th>
-                <th scope="col" className={cn(TH, "min-w-[150px]")}>Run By</th>
-                <th scope="col" className={cn(TH, "min-w-[160px]")}>Started ({TZ})</th>
-                <th scope="col" className={cn(TH, "min-w-[90px]")}>Duration</th>
-                <th scope="col" className={cn(TH, "w-px")}><span className="sr-only">Row actions</span></th>
+                <th scope="col" className={cn(TH, "min-w-[260px]")}>{t("bulk.actions.col.action")}</th>
+                <th scope="col" className={cn(TH, "min-w-[130px]")}>{t("bulk.actions.col.status")}</th>
+                <th scope="col" className={cn(TH, "min-w-[180px]")}>{t("bulk.actions.col.progress")}</th>
+                <th scope="col" className={cn(TH, "min-w-[150px]")}>{t("bulk.actions.col.run_by")}</th>
+                <th scope="col" className={cn(TH, "min-w-[160px]")}>{t("bulk.actions.col.started", { tz: TZ })}</th>
+                <th scope="col" className={cn(TH, "min-w-[90px]")}>{t("bulk.actions.col.duration")}</th>
+                <th scope="col" className={cn(TH, "w-px")}><span className="sr-only">{t("bulk.actions.col.row_actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -253,15 +257,15 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                   <td colSpan={7}>
                     <EmptyState
                       icon={Layers}
-                      title={error ? "Bulk actions could not be loaded" : dirty ? "No bulk actions match these filters" : "No bulk actions yet"}
+                      title={error ? t("bulk.actions.empty.error_title") : dirty ? t("bulk.actions.empty.filtered_title") : t("bulk.actions.empty.title")}
                       body={error
-                        ? (error.code === "permission-denied" ? "You do not have access to this history." : "Check your connection and reload the page.")
+                        ? (error.code === "permission-denied" ? t("bulk.actions.empty.no_access") : t("bulk.actions.empty.check_connection"))
                         : dirty
-                          ? "Widen the date range or clear the filters to see more runs."
+                          ? t("bulk.actions.empty.widen")
                           : module === "opportunities"
-                            ? "Import opportunities from a CSV file, or select opportunities and change them in one go. Each run is tracked here from the moment it starts."
-                            : "Import contacts, or select contacts and send, tag, update or delete them. Each run is tracked here from the moment it starts."}
-                      action={dirty && !error ? <Button variant="outline" size="sm" onClick={clear}>Clear Filters</Button> : null}
+                            ? t("bulk.actions.empty.body_opportunities")
+                            : t("bulk.actions.empty.body_contacts")}
+                      action={dirty && !error ? <Button variant="outline" size="sm" onClick={clear}>{t("bulk.actions.clear_filters")}</Button> : null}
                     />
                   </td>
                 </tr>
@@ -282,7 +286,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                       <td className="border-b border-line px-4">
                         <BulkProgressBar view={v} className="w-36" />
                         <p className="mt-1 text-[11.5px] tabular-nums text-ink-3">
-                          {v.running ? `${p.done.toLocaleString("en-US")} of ${v.total.toLocaleString("en-US")} · ${p.percent}%` : summaryLine(v)}
+                          {v.running ? t("bulk.actions.running_progress", { done: formatNumber(p.done), total: formatNumber(v.total), percent: p.percent }) : summaryLine(v)}
                         </p>
                         {v.running && scheduleLine(v) && <p className={cn("text-[11.5px] tabular-nums", v.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")}>{scheduleLine(v)}</p>}
                       </td>
@@ -297,22 +301,22 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                       <td className="border-b border-line px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <button type="button" aria-label={`Actions for ${v.title}`} disabled={busyId === v.id} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
+                            <button type="button" aria-label={t("bulk.actions.actions_for", { title: v.title })} disabled={busyId === v.id} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
                               {busyId === v.id ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <MoreHorizontal aria-hidden="true" className="h-4 w-4" />}
                             </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem onSelect={() => setSelectedId(v.id)}><FileText aria-hidden="true" className="mr-2 h-3.5 w-3.5" />View Details</DropdownMenuItem>
-                            {v.errors.length > 0 && <DropdownMenuItem onSelect={() => downloadProblems(v)}><Download aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Download Problems (CSV)</DropdownMenuItem>}
-                            {canRunNow(v.raw) && <DropdownMenuItem onSelect={() => control(v, "run_now")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Run Next Batch Now</DropdownMenuItem>}
-                            {canPause(v.raw) && <DropdownMenuItem onSelect={() => control(v, "pause")}><Pause aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Pause</DropdownMenuItem>}
-                            {canResume(v.raw) && <DropdownMenuItem onSelect={() => control(v, "resume")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Resume</DropdownMenuItem>}
-                            {canEditSchedule(v.raw) && <DropdownMenuItem onSelect={() => control(v, "edit_schedule")}><CalendarClock aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Edit Schedule</DropdownMenuItem>}
-                            {cancelable && <DropdownMenuItem className="text-red-300" onSelect={() => control(v, "cancel")}><Ban aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Cancel</DropdownMenuItem>}
+                            <DropdownMenuItem onSelect={() => setSelectedId(v.id)}><FileText aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.view_details")}</DropdownMenuItem>
+                            {v.errors.length > 0 && <DropdownMenuItem onSelect={() => downloadProblems(v)}><Download aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.download_problems")}</DropdownMenuItem>}
+                            {canRunNow(v.raw) && <DropdownMenuItem onSelect={() => control(v, "run_now")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.run_now")}</DropdownMenuItem>}
+                            {canPause(v.raw) && <DropdownMenuItem onSelect={() => control(v, "pause")}><Pause aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.pause")}</DropdownMenuItem>}
+                            {canResume(v.raw) && <DropdownMenuItem onSelect={() => control(v, "resume")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.resume")}</DropdownMenuItem>}
+                            {canEditSchedule(v.raw) && <DropdownMenuItem onSelect={() => control(v, "edit_schedule")}><CalendarClock aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.edit_schedule")}</DropdownMenuItem>}
+                            {cancelable && <DropdownMenuItem className="text-red-300" onSelect={() => control(v, "cancel")}><Ban aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("common:actions.cancel")}</DropdownMenuItem>}
                             {v.final && (
                               <>
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-red-300" onSelect={() => remove(v)}><Trash2 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Remove from Log</DropdownMenuItem>
+                                <DropdownMenuItem className="text-red-300" onSelect={() => remove(v)}><Trash2 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.remove_from_log")}</DropdownMenuItem>
                               </>
                             )}
                           </DropdownMenuContent>
@@ -328,16 +332,16 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
 
         <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
           <span className="tabular-nums">
-            {filtered.length.toLocaleString("en-US")} {filtered.length === 1 ? "run" : "runs"} · Page {page} of {pages}
+            {t("bulk.actions.runs_page", { count: filtered.length, formatted: formatNumber(filtered.length), page, pages })}
           </span>
           <div className="flex items-center gap-1">
             {maybeMore && page === pages && (
-              <Button variant="ghost" size="sm" onClick={() => setMax((m) => m + 200)}>Load Older</Button>
+              <Button variant="ghost" size="sm" onClick={() => setMax((m) => m + 200)}>{t("bulk.actions.load_older")}</Button>
             )}
-            <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40">
+            <button type="button" aria-label={t("bulk.actions.previous_page")} disabled={page <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40">
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
-            <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => setPage((n) => Math.min(pages, n + 1))} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40">
+            <button type="button" aria-label={t("bulk.actions.next_page")} disabled={page >= pages} onClick={() => setPage((n) => Math.min(pages, n + 1))} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40">
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -364,6 +368,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
  * switch mode). It stays paused; Resume follows the new schedule. Contacts jobs keep their mode and batch quantity.
  */
 export function EditScheduleDialog({ view, accountId, onClose }) {
+  const { t } = useTranslation("contacts");
   const tz = view.schedule?.tz;
   const [form, setForm] = useState(() => scheduleToForm(view.schedule));
   const [saving, setSaving] = useState(false);
@@ -375,10 +380,10 @@ export function EditScheduleDialog({ view, accountId, onClose }) {
     setSaving(true);
     try {
       await controlBulkAction(accountId, view.id, "update_schedule", { schedule: buildSchedulePayload(form, tz) });
-      toast.success("Schedule saved. Resume the action to continue on the new schedule.");
+      toast.success(t("bulk.actions.schedule.saved"));
       onClose();
     } catch (err) {
-      toast.error(err?.message || "Could not change the schedule.");
+      toast.error(err?.message || t("bulk.actions.schedule.failed"));
       setSaving(false);
     }
   };
@@ -386,16 +391,16 @@ export function EditScheduleDialog({ view, accountId, onClose }) {
     <FormDialog
       open
       onOpenChange={(v) => { if (!v && !saving) onClose(); }}
-      title="Edit Schedule"
-      description={`"${view.title}" is paused. Change when the rest (${remaining.toLocaleString("en-US")} left) goes out; it stays paused until you resume it.`}
+      title={t("bulk.actions.menu.edit_schedule")}
+      description={t("bulk.actions.schedule.description", { title: view.title, remaining: formatNumber(remaining) })}
       onSubmit={save}
-      submitText="Save Schedule"
+      submitText={t("bulk.actions.schedule.save")}
       submitting={saving}
       submitDisabled={errors.length > 0}
       size="lg"
     >
       <BulkScheduleFields value={form} onChange={setForm} timeZone={tz} recipientCount={remaining} disabled={saving} modes={contactsJob ? [form.mode] : ["now", "scheduled", "drip"]} idPrefix="edit-schedule" showNote={false} />
-      {contactsJob && form.mode === "drip" && <p className="mt-3 text-[12px] text-ink-3">The batch quantity of a contacts action can't change once it started; the timing can.</p>}
+      {contactsJob && form.mode === "drip" && <p className="mt-3 text-[12px] text-ink-3">{t("bulk.actions.schedule.batch_fixed")}</p>}
       {errors[0] && <p role="alert" className="mt-3 text-[12px] text-red-400">{errors[0]}</p>}
     </FormDialog>
   );
@@ -406,33 +411,34 @@ function Batches({ view, accountId }) {
   const { items, loading } = useBulkActionBatches(accountId, view.id, view.batch?.current || 0);
   const tz = view.schedule?.tz;
   const email = view.type === "send_email";
+  const { t } = useTranslation("contacts");
   if (loading || !items.length) return null;
   return (
     <section className="space-y-2">
-      <h3 className="text-[13px] font-semibold text-ink">Batches <span className="font-normal tabular-nums text-ink-3">({items.length} of {view.batch?.total || items.length})</span></h3>
+      <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.batches.title")} <span className="font-normal tabular-nums text-ink-3">{t("bulk.actions.batches.count", { n: items.length, total: view.batch?.total || items.length })}</span></h3>
       <div className="max-h-56 overflow-y-auto rounded-lg border border-line">
         <table className="w-full text-left text-[12px] tabular-nums">
           <thead className="sticky top-0 bg-surface-2 text-ink-3">
             <tr>
               <th scope="col" className="px-3 py-1.5 font-medium">#</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">Sent at</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">Sent</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">Delivered</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">{email ? "Clicked" : "Replied"}</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">Failed</th>
-              <th scope="col" className="px-3 py-1.5 font-medium">Skipped</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.batches.sent_at")}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.batches.sent")}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.batches.delivered")}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{email ? t("bulk.actions.batches.clicked") : t("bulk.actions.batches.replied")}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.batches.failed")}</th>
+              <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.batches.skipped")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {items.map((b) => (
               <tr key={b.id}>
                 <td className="px-3 py-1.5 text-ink">{b.n}</td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-ink-2">{formatInZone(Date.parse(b.started_at || b.slot_at), tz)}{!b.finished_at && <span className="ml-1 text-blue-300">sending…</span>}</td>
-                <td className="px-3 py-1.5 text-ink">{(b.sent || 0).toLocaleString("en-US")}<span className="text-ink-4"> / {(b.size || 0).toLocaleString("en-US")}</span></td>
-                <td className="px-3 py-1.5 text-emerald-300">{(b.delivered || 0).toLocaleString("en-US")}</td>
-                <td className="px-3 py-1.5 text-blue-300">{((email ? b.clicked : b.replied) || 0).toLocaleString("en-US")}</td>
-                <td className="px-3 py-1.5 text-red-300">{((b.failed || 0) + (b.undelivered || 0)).toLocaleString("en-US")}</td>
-                <td className="px-3 py-1.5 text-amber-300">{(b.skipped || 0).toLocaleString("en-US")}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-ink-2">{formatInZone(Date.parse(b.started_at || b.slot_at), tz)}{!b.finished_at && <span className="ml-1 text-blue-300">{t("bulk.actions.batches.sending")}</span>}</td>
+                <td className="px-3 py-1.5 text-ink">{formatNumber(b.sent || 0)}<span className="text-ink-4"> / {formatNumber(b.size || 0)}</span></td>
+                <td className="px-3 py-1.5 text-emerald-300">{formatNumber(b.delivered || 0)}</td>
+                <td className="px-3 py-1.5 text-blue-300">{formatNumber((email ? b.clicked : b.replied) || 0)}</td>
+                <td className="px-3 py-1.5 text-red-300">{formatNumber((b.failed || 0) + (b.undelivered || 0))}</td>
+                <td className="px-3 py-1.5 text-amber-300">{formatNumber(b.skipped || 0)}</td>
               </tr>
             ))}
           </tbody>
@@ -450,28 +456,37 @@ const TONE = {
   blue: "border-primary/30 bg-primary/5 text-blue-300",
 };
 
+/** Saved import modes and edited fields -> contacts:bulk.actions.params.modes.<mode> / .fields.<field> */
+const IMPORT_MODE_KEYS = new Set(["create", "create_update", "update", "create_all"]);
+const FIELD_KEYS = new Set(["company", "assigned_to", "dnd"]);
+
 function ParamRows({ view }) {
+  const { t } = useTranslation("contacts");
   const p = view.params || {};
   const raw = view.raw || {};
   const rows = [];
-  if (view.fileName) rows.push(["File", view.fileName]);
-  if (p.mode && view.type === "contacts_import") rows.push(["Mode", { create: "Create new contacts only", create_update: "Create and update", update: "Update existing only", create_all: "Create every row" }[p.mode] || p.mode]);
-  if (Array.isArray(p.tags) && p.tags.length) rows.push(["Tags", p.tags.join(", ")]);
-  if (p.field) rows.push(["Field", `${{ company: "Company", assigned_to: "Contact owner", dnd: "Do Not Disturb (all channels)" }[p.field] || p.field}: ${p.field === "dnd" ? (p.value ? "On" : "Off") : p.value_label || p.value || "(none)"}`]);
-  if (p.workflowName || p.automationId) rows.push(["Workflow", p.workflowName || p.automationId]);
-  if (p.smart_list) rows.push(["Smart list", p.smart_list]);
-  if (view.details) rows.push(["Details", view.details]);
-  if (raw.pipeline_name) rows.push(["Pipeline", raw.pipeline_name]);
-  if (view.schedule) rows.push(["Mode", describeSchedule(view.schedule)]);
-  else if (isMessaging(view)) rows.push(["Delivery", describeDelivery(raw)]);
-  if (view.schedule?.dlt_window) rows.push(["DLT hours", "Promotional DLT SMS: sent only 10:00-21:00 IST (outside them it waits)"]);
+  const L = (k) => t(`bulk.actions.params.${k}`);
+  if (view.fileName) rows.push([L("file"), view.fileName]);
+  if (p.mode && view.type === "contacts_import") rows.push([L("mode"), IMPORT_MODE_KEYS.has(p.mode) ? t(`bulk.actions.params.modes.${p.mode}`) : p.mode]);
+  if (Array.isArray(p.tags) && p.tags.length) rows.push([L("tags"), p.tags.join(", ")]);
+  if (p.field) rows.push([L("field"), t("bulk.actions.params.field_value", {
+    field: FIELD_KEYS.has(p.field) ? t(`bulk.actions.params.fields.${p.field}`) : p.field,
+    value: p.field === "dnd" ? (p.value ? t("bulk.actions.params.on") : t("bulk.actions.params.off")) : p.value_label || p.value || t("bulk.actions.params.none"),
+  })]);
+  if (p.workflowName || p.automationId) rows.push([L("workflow"), p.workflowName || p.automationId]);
+  if (p.smart_list) rows.push([L("smart_list"), p.smart_list]);
+  if (view.details) rows.push([L("details"), view.details]);
+  if (raw.pipeline_name) rows.push([L("pipeline"), raw.pipeline_name]);
+  if (view.schedule) rows.push([L("mode"), describeSchedule(view.schedule)]);
+  else if (isMessaging(view)) rows.push([L("delivery"), describeDelivery(raw)]);
+  if (view.schedule?.dlt_window) rows.push([L("dlt_hours"), L("dlt_hours_value")]);
   if (isMessaging(view)) {
-    if (raw.content?.from_number) rows.push(["From", raw.content.from_number]);
-    if (raw.content?.sender_header) rows.push(["Sender header", `${raw.content.sender_header} (DLT)`]);
-    if (raw.content?.subject) rows.push(["Subject", raw.content.subject]);
-    if (Array.isArray(raw.content?.attachments) && raw.content.attachments.length) rows.push(["Files", raw.content.attachments.map((a) => a.name).join(", ")]);
+    if (raw.content?.from_number) rows.push([L("from"), raw.content.from_number]);
+    if (raw.content?.sender_header) rows.push([L("sender_header"), t("bulk.actions.params.sender_header_value", { header: raw.content.sender_header })]);
+    if (raw.content?.subject) rows.push([L("subject"), raw.content.subject]);
+    if (Array.isArray(raw.content?.attachments) && raw.content.attachments.length) rows.push([L("files"), raw.content.attachments.map((a) => a.name).join(", ")]);
   }
-  if (view.consent) rows.push(["Consent", `Confirmed by ${view.consent.by}${view.consent.at ? ` · ${when(view.consent.at)}` : ""}`]);
+  if (view.consent) rows.push([L("consent"), view.consent.at ? t("bulk.actions.params.consent_value_at", { by: view.consent.by, at: when(view.consent.at) }) : t("bulk.actions.params.consent_value", { by: view.consent.by })]);
   if (!rows.length) return null;
   return (
     <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[12.5px]">
@@ -487,6 +502,7 @@ function ParamRows({ view }) {
 
 /** Recipients of a bulk message (CampaignRecipient rows), loaded when the drawer opens. */
 function Recipients({ view, accountId }) {
+  const { t } = useTranslation("contacts");
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState("all");
   // the server filters (every recipient, not only the first 500), pages of 500 and counts per status
@@ -523,11 +539,11 @@ function Recipients({ view, accountId }) {
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold text-ink">Recipients</h3>
+        <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.recipients.title")}</h3>
         <div className="flex items-center gap-1">
           {filters.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn("rounded-md px-2 py-0.5 text-[11.5px] capitalize", filter === f ? "bg-surface-4 text-ink" : "text-ink-3 hover:bg-surface-3")}>
-              {f}{countOf(f) !== null && countOf(f) !== undefined ? <span className="ml-1 tabular-nums text-ink-4">{Number(countOf(f)).toLocaleString("en-US")}</span> : null}
+              {t(`bulk.actions.recipients.filters.${f}`)}{countOf(f) !== null && countOf(f) !== undefined ? <span className="ml-1 tabular-nums text-ink-4">{formatNumber(Number(countOf(f)))}</span> : null}
             </button>
           ))}
           <Button variant="ghost" size="sm" onClick={download} disabled={!rows?.length}><Download aria-hidden="true" className="!h-3.5 !w-3.5" /> CSV</Button>
@@ -535,16 +551,16 @@ function Recipients({ view, accountId }) {
       </div>
       <div className="max-h-56 overflow-y-auto rounded-lg border border-line">
         {rows === null ? (
-          <p className="p-4 text-center text-[12.5px] text-ink-3">Loading recipients…</p>
+          <p className="p-4 text-center text-[12.5px] text-ink-3">{t("bulk.actions.recipients.loading")}</p>
         ) : list.length === 0 ? (
-          <p className="p-4 text-center text-[12.5px] text-ink-3">No recipients here.</p>
+          <p className="p-4 text-center text-[12.5px] text-ink-3">{t("bulk.actions.recipients.none")}</p>
         ) : (
           <table className="w-full text-left text-[12px]">
             <tbody className="divide-y divide-line">
               {list.map((r) => (
                 <tr key={r.id}>
                   <td className="px-3 py-1.5 text-ink">{r.contact_name || "—"}<span className="block text-[11px] text-ink-3">{r.phone || r.email || ""}</span></td>
-                  <td className="px-3 py-1.5 capitalize text-ink-2">{r.delivery_status || r.status}{r.replied ? " · replied" : r.clicked ? " · clicked" : r.opened ? " · opened" : ""}</td>
+                  <td className="px-3 py-1.5 capitalize text-ink-2">{r.delivery_status || r.status}{r.replied ? t("bulk.actions.recipients.replied") : r.clicked ? t("bulk.actions.recipients.clicked") : r.opened ? t("bulk.actions.recipients.opened") : ""}</td>
                   <td className="px-3 py-1.5 text-[11.5px] text-ink-3">{r.reason || r.error || ""}</td>
                 </tr>
               ))}
@@ -553,7 +569,7 @@ function Recipients({ view, accountId }) {
         )}
       </div>
       {page.next && (
-        <Button variant="ghost" size="sm" onClick={loadMore} disabled={page.loadingMore}>{page.loadingMore ? "Loading…" : "Show more recipients"}</Button>
+        <Button variant="ghost" size="sm" onClick={loadMore} disabled={page.loadingMore}>{page.loadingMore ? t("common:status.loading") : t("bulk.actions.recipients.more")}</Button>
       )}
     </section>
   );
@@ -576,6 +592,7 @@ export function BulkActionDrawer({ view, accountId, busy, onClose, onControl, on
 }
 
 function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
+  const { t } = useTranslation("contacts");
   const p = progressOf(view);
   const tiles = statTiles(view);
   const cancelable = canCancel(view, { local: isLocalBulkAction(view.id) });
@@ -591,14 +608,16 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
         </div>
         <SheetTitle className="mt-2 text-[16px] font-semibold leading-6 text-ink">{view.title}</SheetTitle>
         <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
-          Run by {view.createdBy.name}{view.createdBy.email && view.createdBy.email !== view.createdBy.name ? ` (${view.createdBy.email})` : ""} · {when(view.createdAt)} {TZ}
+          {view.createdBy.email && view.createdBy.email !== view.createdBy.name
+            ? t("bulk.actions.drawer.run_by_email", { name: view.createdBy.name, email: view.createdBy.email, when: when(view.createdAt), tz: TZ })
+            : t("bulk.actions.drawer.run_by", { name: view.createdBy.name, when: when(view.createdAt), tz: TZ })}
         </SheetDescription>
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
         <section className="space-y-2">
           <div className="flex items-center justify-between text-[12.5px]">
-            <span className="text-ink-2">{view.running ? `${p.done.toLocaleString("en-US")} of ${view.total.toLocaleString("en-US")} ${view.noun} processed` : summaryLine(view) || "Finished"}</span>
+            <span className="text-ink-2">{view.running ? t("bulk.actions.drawer.processed", { done: formatNumber(p.done), total: formatNumber(view.total), noun: view.noun }) : summaryLine(view) || t("bulk.actions.drawer.finished")}</span>
             <span className="font-medium tabular-nums text-ink">{p.percent}%</span>
           </div>
           <BulkProgressBar view={view} />
@@ -611,43 +630,43 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
                 size="sm"
                 onClick={() => pgDownloadExport(accountId, view.id)
                   .then((blob) => saveBlob(blob, view.raw?.params?.file_name || "contacts.csv"))
-                  .catch((err) => toast.error(err?.status === 410 ? "This export has expired. Export the contacts again." : err?.message || "The file could not be downloaded."))}
+                  .catch((err) => toast.error(err?.status === 410 ? t("bulk.actions.drawer.export_expired") : err?.message || t("bulk.actions.drawer.download_failed")))}
               >
-                <Download aria-hidden="true" /> Download CSV
+                <Download aria-hidden="true" /> {t("bulk.actions.drawer.download_csv")}
               </Button>
             </div>
           )}
           {(view.running || view.cancelRequested) && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {canPause(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "pause")}><Pause aria-hidden="true" /> Pause</Button>}
-              {canResume(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "resume")}><Play aria-hidden="true" /> Resume</Button>}
-              {canEditSchedule(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "edit_schedule")}><CalendarClock aria-hidden="true" /> Edit Schedule</Button>}
-              {canRunNow(view.raw) && view.status !== "paused" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onControl(view, "run_now")}><Play aria-hidden="true" /> Run Next Batch Now</Button>}
-              {cancelable && <Button variant="outline" size="sm" disabled={busy} className="text-red-300" onClick={() => onControl(view, "cancel")}><Ban aria-hidden="true" /> Cancel</Button>}
-              {view.cancelRequested && <span className="text-[12px] text-amber-300">Stopping after the current batch…</span>}
-              {view.runner === "browser" && !cancelable && !view.cancelRequested && <span className="text-[12px] text-ink-3">Running in the browser tab that started it. Keep that tab open until it finishes.</span>}
+              {canPause(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "pause")}><Pause aria-hidden="true" /> {t("bulk.actions.menu.pause")}</Button>}
+              {canResume(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "resume")}><Play aria-hidden="true" /> {t("bulk.actions.menu.resume")}</Button>}
+              {canEditSchedule(view.raw) && <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "edit_schedule")}><CalendarClock aria-hidden="true" /> {t("bulk.actions.menu.edit_schedule")}</Button>}
+              {canRunNow(view.raw) && view.status !== "paused" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onControl(view, "run_now")}><Play aria-hidden="true" /> {t("bulk.actions.menu.run_now")}</Button>}
+              {cancelable && <Button variant="outline" size="sm" disabled={busy} className="text-red-300" onClick={() => onControl(view, "cancel")}><Ban aria-hidden="true" /> {t("common:actions.cancel")}</Button>}
+              {view.cancelRequested && <span className="text-[12px] text-amber-300">{t("bulk.actions.stopping")}</span>}
+              {view.runner === "browser" && !cancelable && !view.cancelRequested && <span className="text-[12px] text-ink-3">{t("bulk.actions.drawer.browser_run")}</span>}
             </div>
           )}
         </section>
 
         <section className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {tiles.map((t) => (
-            <div key={t.key} className={cn("rounded-lg border px-3 py-2", TONE[t.tone] || TONE.neutral)}>
-              <p className="text-[11px] font-medium opacity-80">{t.label}</p>
-              <p className="mt-0.5 text-[20px] font-semibold tabular-nums">{Number(t.value || 0).toLocaleString("en-US")}</p>
+          {tiles.map((tile) => (
+            <div key={tile.key} className={cn("rounded-lg border px-3 py-2", TONE[tile.tone] || TONE.neutral)}>
+              <p className="text-[11px] font-medium opacity-80">{tile.label}</p>
+              <p className="mt-0.5 text-[20px] font-semibold tabular-nums">{formatNumber(Number(tile.value || 0))}</p>
             </div>
           ))}
         </section>
 
         <section>
           <dl className="grid grid-cols-2 gap-3 text-[12.5px]">
-            <div><dt className="text-ink-3">Created</dt><dd className="tabular-nums text-ink">{when(view.createdAt)}</dd></div>
-            <div><dt className="text-ink-3">Started</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? (view.nextRunAt ? `Not yet · starts ${formatInZone(view.nextRunAt, view.schedule?.tz)}` : "Not yet") : when(view.startedAt)}</dd></div>
+            <div><dt className="text-ink-3">{t("bulk.actions.drawer.created")}</dt><dd className="tabular-nums text-ink">{when(view.createdAt)}</dd></div>
+            <div><dt className="text-ink-3">{t("bulk.actions.drawer.started")}</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? (view.nextRunAt ? t("bulk.actions.drawer.not_yet_starts", { when: formatInZone(view.nextRunAt, view.schedule?.tz) }) : t("bulk.actions.drawer.not_yet")) : when(view.startedAt)}</dd></div>
             {view.running && view.mode === "drip" && view.nextRunAt && view.status !== "scheduled" && (
-              <div className="col-span-2"><dt className="text-ink-3">Next batch at</dt><dd className="tabular-nums text-ink">{view.status === "paused" ? "Paused" : formatInZone(view.nextRunAt, view.schedule?.tz)}{view.batch?.total ? ` · batch ${Math.min(view.batch.total, view.batch.current + (view.batch.open ? 0 : 1))} of ${view.batch.total}` : ""}</dd></div>
+              <div className="col-span-2"><dt className="text-ink-3">{t("bulk.actions.drawer.next_batch_at")}</dt><dd className="tabular-nums text-ink">{view.status === "paused" ? t("bulk.actions.drawer.paused") : formatInZone(view.nextRunAt, view.schedule?.tz)}{view.batch?.total ? t("bulk.actions.drawer.batch_n_of", { n: Math.min(view.batch.total, view.batch.current + (view.batch.open ? 0 : 1)), total: view.batch.total }) : ""}</dd></div>
             )}
-            <div><dt className="text-ink-3">Finished</dt><dd className="tabular-nums text-ink">{view.completedAt ? when(view.completedAt) : "—"}</dd></div>
-            <div><dt className="text-ink-3">{view.running ? "Running for" : "Took"}</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? "—" : formatDuration(elapsed)}</dd></div>
+            <div><dt className="text-ink-3">{t("bulk.actions.drawer.finished")}</dt><dd className="tabular-nums text-ink">{view.completedAt ? when(view.completedAt) : "—"}</dd></div>
+            <div><dt className="text-ink-3">{view.running ? t("bulk.actions.drawer.running_for") : t("bulk.actions.drawer.took")}</dt><dd className="tabular-nums text-ink">{view.status === "scheduled" ? "—" : formatDuration(elapsed)}</dd></div>
           </dl>
         </section>
 
@@ -655,8 +674,10 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
 
         {canRetryFailed(view, accountId) && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "retry_failed")}><RotateCcw aria-hidden="true" /> Retry Failed</Button>
-            <span className="text-[12px] text-ink-3">{Number(view.stats?.failed || 0).toLocaleString("en-US")} failed{view.raw?.params?.retries ? ` · retried ${view.raw.params.retries}×` : ""}</span>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onControl(view, "retry_failed")}><RotateCcw aria-hidden="true" /> {t("bulk.actions.retry_failed")}</Button>
+            <span className="text-[12px] text-ink-3">{view.raw?.params?.retries
+              ? t("bulk.actions.drawer.failed_retried", { n: formatNumber(Number(view.stats?.failed || 0)), retries: view.raw.params.retries })
+              : t("bulk.actions.drawer.failed_n", { n: formatNumber(Number(view.stats?.failed || 0)) })}</span>
           </div>
         )}
 
@@ -667,33 +688,33 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[13px] font-semibold text-ink">
-              Problems {view.errorCount > 0 && <span className="font-normal tabular-nums text-ink-3">({view.errorCount.toLocaleString("en-US")})</span>}
+              {t("bulk.actions.drawer.problems")} {view.errorCount > 0 && <span className="font-normal tabular-nums text-ink-3">({formatNumber(view.errorCount)})</span>}
             </h3>
             {view.errors.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => onDownload(view)}><Download aria-hidden="true" className="!h-3.5 !w-3.5" /> Download CSV</Button>
+              <Button variant="ghost" size="sm" onClick={() => onDownload(view)}><Download aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("bulk.actions.drawer.download_csv")}</Button>
             )}
           </div>
           {view.errors.length === 0 ? (
-            <p className="text-[12.5px] text-ink-3">{view.legacy ? "This run was recorded before problems were listed." : "Nothing failed or was skipped."}</p>
+            <p className="text-[12.5px] text-ink-3">{view.legacy ? t("bulk.actions.drawer.legacy_problems") : t("bulk.actions.drawer.no_problems")}</p>
           ) : (
             <>
               <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
                 <table className="w-full text-left text-[12px]">
                   <thead className="sticky top-0 bg-surface-2 text-ink-3">
                     <tr>
-                      <th scope="col" className="px-3 py-1.5 font-medium">{view.type.endsWith("_import") ? "Row" : "Contact"}</th>
-                      <th scope="col" className="px-3 py-1.5 font-medium">Reason</th>
+                      <th scope="col" className="px-3 py-1.5 font-medium">{view.type.endsWith("_import") ? t("bulk.actions.drawer.row") : t("bulk.actions.drawer.contact")}</th>
+                      <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.drawer.reason")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {problems.map((e, i) => (
                       <tr key={i}>
                         <td className="whitespace-nowrap px-3 py-1.5 align-top text-ink">
-                          {e.row ? `Row ${e.row}` : e.label || e.contact_id || "—"}
+                          {e.row ? t("bulk.actions.drawer.row_n", { n: e.row }) : e.label || e.contact_id || "—"}
                           {e.row && e.label ? <span className="block text-[11px] text-ink-3">{e.label}</span> : null}
                         </td>
                         <td className={cn("px-3 py-1.5", e.outcome === "skipped" ? "text-amber-300" : e.outcome === "warning" ? "text-yellow-200" : "text-red-300")}>
-                          {e.outcome === "warning" && <span className="mr-1.5 rounded bg-surface-3 px-1 py-px text-[10.5px] font-medium text-ink-2">Imported, value left out</span>}
+                          {e.outcome === "warning" && <span className="mr-1.5 rounded bg-surface-3 px-1 py-px text-[10.5px] font-medium text-ink-2">{t("bulk.actions.drawer.value_left_out")}</span>}
                           {e.reason}
                         </td>
                       </tr>
@@ -702,7 +723,7 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
                 </table>
               </div>
               {view.errorCount > view.errors.length && (
-                <p className="text-[11.5px] text-ink-3">Showing the first {view.errors.length} of {view.errorCount.toLocaleString("en-US")}; failures are listed first, then values left out, then skips.</p>
+                <p className="text-[11.5px] text-ink-3">{t("bulk.actions.drawer.showing_first", { n: view.errors.length, total: formatNumber(view.errorCount) })}</p>
               )}
             </>
           )}
@@ -712,7 +733,7 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
         {isMessaging(view) && !view.legacy && <Recipients view={view} accountId={accountId} />}
         {isMessaging(view) && view.raw.content?.message && (
           <section className="space-y-1">
-            <h3 className="text-[13px] font-semibold text-ink">Message</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.drawer.message")}</h3>
             <p className="whitespace-pre-wrap rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink">{view.raw.content.message}</p>
           </section>
         )}
@@ -721,20 +742,20 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
         <div className="flex flex-wrap items-center gap-2">
           {view.legacy ? (
-            <span className="text-[11.5px] text-ink-4">Recorded before the audit log tracked bulk actions.</span>
+            <span className="text-[11.5px] text-ink-4">{t("bulk.actions.drawer.legacy_audit")}</span>
           ) : (
             <Button variant="outline" size="sm" onClick={() => onAudit(view)}>
-              <ScrollText aria-hidden="true" /> View in Audit Log <ExternalLink aria-hidden="true" className="!h-3 !w-3 opacity-70" />
+              <ScrollText aria-hidden="true" /> {t("bulk.actions.drawer.view_audit")} <ExternalLink aria-hidden="true" className="!h-3 !w-3 opacity-70" />
             </Button>
           )}
           {/* Undo a whole bulk delete: its contacts wait in the Recycle Bin for 30 days. */}
           {accountId && canUndoBulkDelete(view) && (
             <Button asChild size="sm">
-              <Link to={recycleBinPath(accountId, view.id)}><RotateCcw aria-hidden="true" /> Restore Deleted Contacts</Link>
+              <Link to={recycleBinPath(accountId, view.id)}><RotateCcw aria-hidden="true" /> {t("bulk.actions.drawer.restore_deleted")}</Link>
             </Button>
           )}
         </div>
-        <span className="font-mono text-[11px] text-ink-4" title="Reference for support">{view.id}</span>
+        <span className="font-mono text-[11px] text-ink-4" title={t("bulk.actions.drawer.reference")}>{view.id}</span>
       </div>
     </>
   );

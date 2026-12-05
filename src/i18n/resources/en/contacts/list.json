@@ -1,0 +1,546 @@
+{
+  "columns": {
+    "name": "Name",
+    "phone": "Phone",
+    "email": "Email",
+    "company": "Business",
+    "created_date": "Created",
+    "last_activity_at": "Last Activity",
+    "tags": "Tags",
+    "status": "Contact Type / Status",
+    "first_name": "First Name",
+    "last_name": "Last Name",
+    "job_title": "Job Title",
+    "source": "Source",
+    "address": "Street Address",
+    "city": "City",
+    "state": "State / Region",
+    "postal_code": "Postal Code",
+    "country": "Country",
+    "website": "Website",
+    "date_of_birth": "Date of Birth",
+    "timezone": "Timezone",
+    "assigned_to": "Assigned To / Owner",
+    "opportunity_value": "Opportunity Value",
+    "opportunity_stage": "Opportunity Stage",
+    "pipeline": "Pipeline",
+    "follow_up_date": "Follow Up Date",
+    "dnd": "DND (Do Not Disturb)",
+    "lead_score": "Lead Score",
+    "notes_count": "Notes Count",
+    "tasks_count": "Tasks Count",
+    "last_outbound_call": "Last Outbound Call",
+    "last_inbound_call": "Last Inbound Call",
+    "last_sms_date": "Last SMS Date",
+    "last_email_date": "Last Email Date",
+    "total_calls": "Total Calls",
+    "total_sms": "Total SMS",
+    "total_emails": "Total Emails",
+    "industry": "Industry",
+    "company_size": "Company Size",
+    "annual_revenue": "Annual Revenue",
+    "linkedin_url": "LinkedIn URL",
+    "twitter": "Twitter / X Handle",
+    "facebook": "Facebook Profile",
+    "middle_name": "Middle Name",
+    "suffix": "Suffix",
+    "prefix": "Prefix / Salutation",
+    "nickname": "Nickname",
+    "secondary_phone": "Secondary Phone",
+    "secondary_email": "Secondary Email",
+    "fax": "Fax",
+    "contact_method": "Preferred Contact Method",
+    "id": "Contact ID",
+    "custom_fields_count": "Custom Fields Count"
+  },
+  "dnd": {
+    "all": "All channels",
+    "channels": {
+      "email": "Email",
+      "sms": "SMS",
+      "calls": "Calls",
+      "call": "Calls",
+      "whatsapp": "WhatsApp",
+      "live_chat": "Website chat",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "gmb": "Google"
+    }
+  },
+  "denied": {
+    "send_bulk": "You don't have permission to send bulk messages. Ask an admin to change your role.",
+    "export": "You don't have permission to export contacts. Ask an admin to change your role.",
+    "import": "You don't have permission to import contacts. Ask an admin to change your role."
+  },
+  "lock": {
+    "viewer": "Viewers can look but not change anything.",
+    "title": "Locked - ask an admin for '{{label}}'",
+    "locked": "(locked)",
+    "export": "Export contacts",
+    "import": "Import contacts",
+    "bulk": "Bulk messaging"
+  },
+  "toasts": {
+    "load_failed": "Failed to load contacts",
+    "first_selected": "The first {{selected}} of {{total}} contacts are selected.",
+    "select_failed": "The contacts could not be selected. Please try again.",
+    "bulk_failed": "The bulk action could not be started.",
+    "nothing_to_export": "No contacts to export",
+    "export_starting": "Starting the export…",
+    "exporting_server": "Exporting {{total}} contacts on the server…",
+    "exporting_progress": "Exporting {{done}} of {{total}} contacts…",
+    "export_failed": "The export could not be finished.",
+    "exported": "Exported {{total}} contacts to CSV",
+    "reading": "Reading {{file}}…",
+    "reading_progress": "Reading {{file}}… {{percent}}%",
+    "csv_empty": "No valid contact records found in CSV",
+    "file_unreadable": "The file could not be read.",
+    "fill_required": "Please fill in all required fields accurately",
+    "matched_email": "A contact with this email already exists: it was updated (a new phone replaces the old one, which is kept as an additional phone).",
+    "matched_phone": "A contact with this phone number already exists: it was left unchanged.",
+    "added_next": "Contact added! Ready for next contact.",
+    "created": "Contact created successfully",
+    "create_failed": "Failed to create contact",
+    "pick_workflow": "Pick a published workflow first.",
+    "company_required": "Please enter a company name",
+    "pick_pipeline": "Pick a pipeline and a stage.",
+    "creating_opps": "Creating opportunities for {{count}} contacts in {{pipeline}} in the background. Follow it under Bulk Actions.",
+    "opps_denied": "You do not have permission to create opportunities.",
+    "opps_failed": "Could not create the opportunities.",
+    "merge_min": "Select at least 2 contacts to merge",
+    "merge_max": "Merge at most 11 contacts at a time",
+    "whatsapp_sending_one": "Sending WhatsApp to {{count}} contact{{skipped}}. Follow progress under Bulk Actions.",
+    "whatsapp_sending_other": "Sending WhatsApp to {{count}} contacts{{skipped}}. Follow progress under Bulk Actions."
+  },
+  "bulk": {
+    "verbs": {
+      "deleting_one": "Deleting {{count}} contact",
+      "deleting_other": "Deleting {{count}} contacts",
+      "updating_one": "Updating {{count}} contact",
+      "updating_other": "Updating {{count}} contacts",
+      "adding_to_workflow_one": "Adding to \"{{name}}\": {{count}} contact",
+      "adding_to_workflow_other": "Adding to \"{{name}}\": {{count}} contacts",
+      "removing_tag_one": "Removing \"{{tag}}\" from {{count}} contact",
+      "removing_tag_other": "Removing \"{{tag}}\" from {{count}} contacts",
+      "verifying_one": "Verifying the email addresses of {{count}} contact",
+      "verifying_other": "Verifying the email addresses of {{count}} contacts"
+    },
+    "when": {
+      "batches": " in {{batches}} batches",
+      "scheduled": " at the scheduled time",
+      "background": " in the background"
+    },
+    "started": "{{action}}{{when}}. Follow it under Bulk Actions.",
+    "menu": {
+      "send_email": "Send Email",
+      "send_sms": "Send SMS",
+      "send_whatsapp": "Send WhatsApp",
+      "add_tags": "Add Tags",
+      "add_to_workflow": "Add to Workflow",
+      "request_reviews": "Request Reviews",
+      "set_company": "Set Company",
+      "create_opportunities": "Create Opportunities",
+      "remove_tags": "Remove Tags",
+      "tag_by_field": "Tag by Field Value",
+      "merge": "Merge Contacts",
+      "verify_emails": "Verify Email Addresses"
+    }
+  },
+  "actions": {
+    "details": "Details",
+    "view": "View",
+    "add": "Add Contact"
+  },
+  "smart": {
+    "saved": "Smart list '{{name}}' saved",
+    "save_failed": "Failed to save smart list",
+    "tagging_one": "Tagging {{formatted}} contact in this list with {{tags}}. Follow it under Bulk Actions.",
+    "tagging_other": "Tagging {{formatted}} contacts in this list with {{tags}}. Follow it under Bulk Actions.",
+    "tag_none": "No contacts match this list yet: nobody was tagged.",
+    "tag_failed": "The list was saved, but tagging its contacts could not be started.",
+    "name_required": "Smart list name is required",
+    "updated": "Smart list '{{name}}' updated",
+    "exists": "A smart list with this name already exists",
+    "created": "Smart list '{{name}}' created",
+    "duplicate_failed": "Failed to duplicate smart list",
+    "delete_title": "Delete smart list \"{{name}}\"?",
+    "delete_body": "Only the saved list is removed. The contacts in it are not deleted.",
+    "delete_confirm": "Delete List",
+    "deleted": "Smart list deleted",
+    "delete_failed": "Failed to delete smart list"
+  },
+  "workflow": {
+    "fallback_name": "workflow",
+    "title": "Add to Workflow",
+    "description_one": "Enroll {{count}} selected contact in a published workflow. Contacts already in it are skipped.",
+    "description_other": "Enroll {{count}} selected contacts in a published workflow. Contacts already in it are skipped.",
+    "adding": "Adding…",
+    "enroll": "Enroll Contacts",
+    "label": "Workflow",
+    "loading": "Loading workflows…",
+    "untitled": "Untitled Workflow",
+    "none": "No published workflows yet. <link>Create and publish one</link>, then come back."
+  },
+  "reviews": {
+    "sending": "Sending review requests to {{count}} contacts…",
+    "sent_one": "Review request sent to {{count}} contact{{skipped}}",
+    "sent_other": "Review request sent to {{count}} contacts{{skipped}}",
+    "skipped": " ({{count}} skipped)",
+    "failed": "Could not send the review requests.",
+    "title": "Request Reviews",
+    "description_one": "Send a review request to {{count}} contact. The message and review link come from your Reputation settings.",
+    "description_other": "Send a review request to {{count}} contacts. The message and review link come from your Reputation settings.",
+    "send": "Send Request",
+    "send_by": "Send By",
+    "channels": {
+      "sms": "SMS",
+      "email": "Email"
+    }
+  },
+  "tabs": {
+    "contacts": "Contacts",
+    "smart_lists": "Smart Lists",
+    "duplicates": "Duplicates",
+    "bulk_actions": "Bulk Actions",
+    "custom_fields": "Custom Fields",
+    "tasks": "Tasks",
+    "companies": "Companies",
+    "recycle_bin": "Recycle Bin"
+  },
+  "sort": {
+    "newest": "Newest First",
+    "oldest": "Oldest First",
+    "name_asc": "Name A–Z",
+    "name_desc": "Name Z–A",
+    "business_asc": "Business A–Z",
+    "recent_activity": "Recent Activity",
+    "least_recent_activity": "Least Recent Activity",
+    "custom": "Custom",
+    "label": "Sort:"
+  },
+  "page": {
+    "title": "Contacts",
+    "description": "Leads, patients and customers, each with their full history."
+  },
+  "menu": {
+    "more": "More contact actions",
+    "export_all": "Export All Contacts",
+    "upload_csv": "Upload CSV Directly",
+    "manage_fields": "Manage Custom Fields",
+    "refresh": "Refresh List"
+  },
+  "recycle": {
+    "ask_title": "Ask an Admin for Access",
+    "ask_body": "The Recycle Bin is for people who may delete contacts. Ask an admin of this account for 'Delete contacts' under My Staff."
+  },
+  "views": {
+    "label": "Saved views",
+    "All": "All Contacts",
+    "Leads": "Leads",
+    "Customers": "Customers",
+    "Prospects": "Prospects",
+    "Churned": "Churned",
+    "edit": "Edit smart list {{name}}",
+    "new": "New List",
+    "manage": "Manage Lists"
+  },
+  "table": {
+    "label": "Contacts table",
+    "select_page": "Select all contacts on this page",
+    "unnamed": "Unnamed Contact",
+    "select": "Select {{name}}",
+    "call": "Call {{name}} at {{phone}}"
+  },
+  "search": {
+    "label": "Search contacts",
+    "placeholder": "Search contacts…",
+    "clear": "Clear search"
+  },
+  "toolbar": {
+    "filters": "Filters"
+  },
+  "unsaved": {
+    "label": "Unsaved changes to this smart list",
+    "text": "Unsaved changes",
+    "save_new": "Save as new"
+  },
+  "large": {
+    "quick": "Quick matches shown, checking every contact…",
+    "looking": "Looking through {{total}} contacts…",
+    "missing": "Some matches may be missing.",
+    "counting": "Counting…"
+  },
+  "count_one": "{{formatted}} contact",
+  "count_other": "{{formatted}} contacts",
+  "columns_picker": {
+    "button": "Columns",
+    "title": "Visible Columns",
+    "reset": "Reset to Default",
+    "search": "Search columns",
+    "search_placeholder": "Search columns…"
+  },
+  "chips": {
+    "label": "Applied filters",
+    "type": "Contact Type is {{value}}",
+    "source": "Contact Source is {{value}}",
+    "tag": "Tag is {{value}}",
+    "has_phone": "Phone is not empty",
+    "has_email": "Email is not empty",
+    "remove": "Remove filter: {{text}}",
+    "clear": "Clear Filters",
+    "save_list": "Save as Smart List"
+  },
+  "selection": {
+    "label": "Bulk actions for selected contacts",
+    "count": "{{total}} selected",
+    "selecting": "Selecting…",
+    "select_all": "Select All {{total}}"
+  },
+  "empty": {
+    "error_title": "The contacts could not be loaded",
+    "try_again": "Try Again",
+    "no_match_title": "No contacts match this view",
+    "no_match_body": "Try a different search term, or clear the filters to see every contact.",
+    "clear_all": "Clear Search and Filters",
+    "none_title": "No contacts yet",
+    "none_body": "Add your first contact by hand, or import a CSV from your old system.",
+    "import_csv": "Import CSV"
+  },
+  "pager": {
+    "first_matches": "Showing the first <b>{{count}}</b> matches",
+    "none": "No contacts",
+    "range": "Showing <b>{{start}}–{{end}}</b> of <b>{{total}}</b>",
+    "rows": "Rows per page",
+    "rows_label": "Rows per page: {{size}}",
+    "page": "Page {{page}} of {{pages}}",
+    "previous": "Previous page",
+    "next": "Next page"
+  },
+  "add": {
+    "title": "Add Contact",
+    "hint": "Only first name is required. You can fill in the rest later.",
+    "sections": {
+      "person": "Person",
+      "reach": "Reach",
+      "work": "Work",
+      "classification": "Classification",
+      "custom_fields": "Custom Fields"
+    },
+    "fields": {
+      "first_name": "First Name",
+      "last_name": "Last Name",
+      "email": "Email",
+      "phone": "Phone",
+      "company": "Business Name",
+      "job_title": "Job Title",
+      "status": "Contact Type",
+      "source": "Source",
+      "tags": "Tags"
+    },
+    "placeholders": {
+      "first_name": "Jordan",
+      "last_name": "Lee",
+      "email": "jordan@company.com",
+      "company": "Acme Corporation",
+      "job_title": "Sales Director",
+      "tags": "new lead, vip…"
+    },
+    "default": "Default",
+    "add_email": "Add additional email",
+    "additional_email": "Additional email",
+    "default_email": "Make default email",
+    "remove_email": "Remove additional email",
+    "add_phone": "Add additional phone",
+    "additional_phone": "Additional phone",
+    "default_phone": "Make default phone",
+    "remove_phone": "Remove additional phone",
+    "remove_tag": "Remove tag {{tag}}",
+    "tags_hint": "Press Enter or comma to add a tag, or pick an existing one.",
+    "save_another": "Save and Add Another",
+    "save": "Save Contact"
+  },
+  "contact_types": {
+    "lead": "Lead",
+    "prospect": "Prospect",
+    "customer": "Customer",
+    "churned": "Churned",
+    "unqualified": "Unqualified"
+  },
+  "sources": {
+    "website": "Website",
+    "referral": "Referral",
+    "social_media": "Social Media",
+    "cold_outreach": "Cold Outreach",
+    "paid_ads": "Paid Ads",
+    "event": "Event",
+    "other": "Other"
+  },
+  "company": {
+    "title": "Set Company",
+    "description_one": "Set the business name on {{count}} selected contact.",
+    "description_other": "Set the business name on {{count}} selected contacts.",
+    "update": "Update Company",
+    "placeholder": "Five Star Mechanical"
+  },
+  "opps": {
+    "title": "Create Opportunities",
+    "description_one": "Open a pipeline deal for each of the {{count}} selected contact.",
+    "description_other": "Open a pipeline deal for each of the {{count}} selected contacts.",
+    "creating": "Creating…",
+    "create": "Create Deals",
+    "none": "This sub-account has no pipelines yet. <link>Open Opportunities</link> to set one up.",
+    "pipeline": "Pipeline",
+    "stage": "Stage",
+    "value": "Value ({{currency}})"
+  },
+  "remove_tag": {
+    "title": "Remove Tag",
+    "description_one": "Pick a tag to remove from {{count}} selected contact.",
+    "description_other": "Pick a tag to remove from {{count}} selected contacts.",
+    "label": "Tag to remove",
+    "none": "None of the selected contacts have tags."
+  },
+  "activity": {
+    "none": "No activity yet",
+    "label": "Last activity {{relative}}: {{title}}"
+  },
+  "activity_types": {
+    "call_inbound": "Incoming call",
+    "call_outbound": "Outgoing call",
+    "call_missed": "Missed call",
+    "call": "Call",
+    "voicemail": "Voicemail",
+    "note": "Note added",
+    "task": "Task",
+    "appointment": "Appointment",
+    "form": "Form submitted",
+    "lead_ad": "Lead ad",
+    "opportunity": "Opportunity",
+    "payment": "Payment",
+    "document": "Document",
+    "sms_inbound": "SMS received",
+    "sms_outbound": "SMS sent",
+    "whatsapp_inbound": "WhatsApp received",
+    "whatsapp_outbound": "WhatsApp sent",
+    "email_inbound": "Email received",
+    "email_outbound": "Email sent",
+    "chat_inbound": "Website chat received",
+    "chat_outbound": "Website chat sent",
+    "facebook_inbound": "Facebook message received",
+    "facebook_outbound": "Facebook message sent",
+    "instagram_inbound": "Instagram message received",
+    "instagram_outbound": "Instagram message sent",
+    "gmb_inbound": "Google Business message received",
+    "gmb_outbound": "Google Business message sent"
+  },
+  "agency": {
+    "no_sub_account": "This contact isn't linked to a sub-account, so it has no contact page.",
+    "pick_sub_account": "Pick a sub-account first: these contacts are not in one.",
+    "delete": {
+      "title_one": "Delete {{count}} contacts?",
+      "title_other": "Delete {{count}} contacts?",
+      "body": "These contacts move to the Recycle Bin, where they can be restored for 30 days. This runs in the background; follow it under Bulk Actions.",
+      "confirm": "Delete Contacts",
+      "failed": "Failed to delete contacts",
+      "partial": "Deleting in the background; part of the selection could not start: {{error}}",
+      "started_one": "Deleting {{count}} contacts in the background.",
+      "started_other": "Deleting {{count}} contacts in the background."
+    },
+    "tags": {
+      "title_one": "Add tags to {{count}} contact",
+      "title_other": "Add tags to {{count}} contacts",
+      "label": "Tags",
+      "description": "Separate several tags with commas.",
+      "placeholder": "e.g. vip, follow-up",
+      "confirm": "Add Tags",
+      "failed": "Failed to update tags",
+      "partial": "Adding tags in the background; part of the selection could not start: {{error}}",
+      "started": "Adding the tags in the background."
+    },
+    "updated": "Contact updated successfully",
+    "choose_contact_account": "Choose the sub-account this contact belongs to.",
+    "save_failed": "Failed to save contact",
+    "delete_one": {
+      "title": "Delete this contact?",
+      "body": "The contact moves to the Recycle Bin, where it can be restored for 30 days.",
+      "confirm": "Delete Contact",
+      "done": "Contact deleted"
+    },
+    "choose_list_account": "Choose a sub-account for this smart list first.",
+    "badge": "{{total}} Contacts",
+    "target": {
+      "label": "Sub-account for new contacts",
+      "choose": "Choose sub-account…",
+      "first": "Choose a sub-account first"
+    },
+    "more": "More actions",
+    "export_selected": "Export {{count}} selected (CSV)",
+    "export_shown": "Export {{count}} shown (CSV)",
+    "custom_fields": "Manage custom fields",
+    "bulk_history": "Bulk action history",
+    "tabs": {
+      "All": "All",
+      "Leads": "Leads",
+      "Customers": "Customers",
+      "Prospects": "Prospects",
+      "Churned": "Churned"
+    },
+    "add_smart_list": "Add smart list",
+    "sort": {
+      "created_desc": "Newest first",
+      "created_asc": "Oldest first",
+      "name_asc": "Name A–Z",
+      "name_desc": "Name Z–A",
+      "activity_desc": "Most recent activity",
+      "activity_asc": "Least recent activity",
+      "title": "Sort contacts"
+    },
+    "search_placeholder": "Search Contacts",
+    "manage_fields": "Manage fields",
+    "filters": {
+      "status": "Status",
+      "tag": "Tag",
+      "sub_account": "Sub-account",
+      "any": "Any",
+      "has_phone": "Has phone",
+      "has_email": "Has email"
+    },
+    "selected": "{{count}} Selected",
+    "add_tag": "Add Tag",
+    "clear_selection": "Clear selection",
+    "columns": {
+      "name": "Contact name",
+      "phone": "Phone",
+      "email": "Email",
+      "company": "Business name",
+      "created": "Created ({{zone}})",
+      "last_activity": "Last activity ({{zone}})",
+      "tags": "Tags"
+    },
+    "row": {
+      "more": "More actions for {{name}}",
+      "contact": "contact",
+      "open": "Open contact"
+    },
+    "pager": {
+      "showing": "Showing {{start}} to {{end}} of {{total}} contacts",
+      "searching": "Searching…",
+      "zero": "0 contacts",
+      "partial": "Newest {{loaded}} of {{total}} are listed. Search, status, tag and sub-account filters look through all of them (up to {{max}} results); for a full list open a sub-account's Contacts page.",
+      "rows": "Rows per page:",
+      "prev": "Prev"
+    },
+    "form": {
+      "edit": "Edit Contact",
+      "new": "Add New Contact",
+      "adding_to": "Adding to {{name}}.",
+      "selected_account": "the selected sub-account",
+      "email": "Email Address",
+      "phone": "Phone Number",
+      "remove_tag": "Remove tag",
+      "add_tag": "Add tag",
+      "tag_placeholder": "Type tag and press Enter",
+      "saving": "Saving…"
+    }
+  }
+}

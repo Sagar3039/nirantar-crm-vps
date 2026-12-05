@@ -12,10 +12,12 @@ import { defaultCurrency } from "@/lib/localeDefaults";
 import { payableInvoices, payItemAmount } from "@/lib/paymentDisplay";
 import { FormDialog, Field, Segmented, EmptyState, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 
 const payUrl = (type, token) => `${window.location.origin}/pay/${type}/${token}`;
 
 export default function PaymentLinkPicker({ open, onOpenChange, accountId, contact, onInsert }) {
+  const { t } = useTranslation("conversations");
   const [mode, setMode] = useState("existing");
   const [links, setLinks] = useState([]);
   const [invoices, setInvoices] = useState([]);
@@ -44,28 +46,29 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
         setInvoices(open_);
         setCurrency(String(st?.settings?.currency || activeLinks[0]?.currency || open_[0]?.currency || "").toUpperCase());
       })
-      .catch((err) => setLoadError(err.message || "Could not load payment links."))
+      .catch((err) => setLoadError(err.message || t("context.payment.load_failed")))
       .finally(() => setLoading(false));
   }, [open, accountId, contact?.id]);
 
   const insert = (type, item) => {
     const amount = fmtMoney(payItemAmount(item), item.currency || cur);
     const label = type === "invoice" ? `${item.number || "Invoice"} (${amount})` : `${item.name} (${amount})`;
+    // The inserted text is what the customer receives: it stays in English (customer-facing content, not interface).
     onInsert(`Pay ${label} here: ${payUrl(type, item.public_token)}`);
     onOpenChange(false);
-    toast.success("Payment link inserted");
+    toast.success(t("context.payment.inserted"));
   };
 
   const create = async () => {
     const cents = toMinor(String(amount), cur);
-    if (!name.trim()) return setError("Give the payment link a name.");
-    if (!(cents > 0)) return setError("Enter an amount greater than 0.");
+    if (!name.trim()) return setError(t("context.payment.name_required"));
+    if (!(cents > 0)) return setError(t("context.payment.amount_required"));
     setSaving(true);
     try {
       const link = await pay(accountId, "save", { type: "link", item: { name: name.trim(), items: [{ name: name.trim(), qty: 1, unit_cents: cents }] } });
       insert("link", link);
     } catch (err) {
-      setError(err.message || "Could not create the payment link.");
+      setError(err.message || t("context.payment.create_failed"));
     } finally {
       setSaving(false);
     }
@@ -77,40 +80,40 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Insert Payment Link"
-      description="Send a link the customer can pay from their phone."
+      title={t("context.payment.title")}
+      description={t("context.payment.description")}
       onSubmit={mode === "new" ? create : undefined}
-      submitText={saving ? "Creating…" : "Create and Insert"}
+      submitText={saving ? t("context.payment.creating") : t("context.payment.create_and_insert")}
       submitting={saving}
       size="sm"
     >
       <Segmented
-        aria-label="Payment link source"
+        aria-label={t("context.payment.source")}
         className="mb-4"
         value={mode}
         onChange={setMode}
-        items={[{ key: "existing", label: "Existing" }, { key: "new", label: "New Link" }]}
+        items={[{ key: "existing", label: t("context.payment.existing") }, { key: "new", label: t("context.payment.new_link") }]}
       />
       {mode === "new" ? (
         <div className="space-y-4">
-          <Field label="Name" required>
-            <input className={fieldClass} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Consultation fee" maxLength={120} />
+          <Field label={t("context.payment.name")} required>
+            <input className={fieldClass} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={t("context.payment.name_placeholder")} maxLength={120} />
           </Field>
-          <Field label={`Amount (${currencySymbol(cur)})`} required error={error}>
+          <Field label={t("context.payment.amount", { symbol: currencySymbol(cur) })} required error={error}>
             <input className={cn(fieldClass, "tabular-nums")} type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} placeholder="49.00" />
           </Field>
         </div>
       ) : loading ? (
-        <div role="status" className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading payment links…</div>
+        <div role="status" className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("context.payment.loading")}</div>
       ) : loadError ? (
         <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{loadError}</p>
       ) : links.length + invoices.length === 0 ? (
-        <EmptyState compact icon={Link2} title="No Payment Links Yet" body="Create one under New Link, or send an invoice from Payments." />
+        <EmptyState compact icon={Link2} title={t("context.payment.empty_title")} body={t("context.payment.empty_body")} />
       ) : (
         <div className="space-y-4">
           {invoices.length > 0 && (
             <div className="space-y-1.5">
-              <p className="eyebrow">Open Invoices</p>
+              <p className="eyebrow">{t("context.payment.open_invoices")}</p>
               {invoices.slice(0, 20).map((inv) => (
                 <button key={inv.id} type="button" className={row} onClick={() => insert("invoice", inv)}>
                   <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
@@ -122,7 +125,7 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
           )}
           {links.length > 0 && (
             <div className="space-y-1.5">
-              <p className="eyebrow">Payment Links</p>
+              <p className="eyebrow">{t("context.payment.payment_links")}</p>
               {links.slice(0, 30).map((l) => (
                 <button key={l.id} type="button" className={row} onClick={() => insert("link", l)}>
                   <Link2 aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />

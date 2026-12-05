@@ -17,7 +17,7 @@ import {
   LANGUAGES, ENABLED_LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_CODES, matchLanguage, resolveLanguage, directionOf, isEnabledLanguage, isKnownLanguage,
 } from '../src/i18n/languages.js';
 import i18next from 'i18next';
-import { loadLanguage } from '../scripts/lib/i18n-resources.mjs';
+import { loadLanguage, compareWithEnglish } from '../scripts/lib/i18n-resources.mjs';
 import { formatDate, formatDateTime, formatNumber, formatCurrency, formatRelative, formatPercent, formatList, formatTime } from '../src/i18n/format.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -98,18 +98,15 @@ describe('dictionaries', () => {
     assert.deepEqual(list('CORE_NAMESPACES'), ['common', 'nav'], 'only the shell loads with the app; module namespaces load with their screens');
   });
 
-  for (const l of ENABLED_LANGUAGES) {
+  // Plural-aware: Spanish has _one / _many / _other where English has _one / _other (scripts/lib/i18n-resources.mjs).
+  for (const l of ENABLED_LANGUAGES.filter((x) => x.code !== DEFAULT_LANGUAGE)) {
     for (const ns of namespaces) {
       test(`${l.code}/${ns}: same keys as English, same placeholders, nothing empty`, () => {
         assert.ok(existsSync(path.join(RES, l.code, `${ns}.json`)) || existsSync(path.join(RES, l.code, ns)), `missing ${l.code}/${ns}`);
-        const en = leaves(read('en', ns));
-        const other = leaves(read(l.code, ns));
-        assert.deepEqual(Object.keys(other).sort(), Object.keys(en).sort(), `${l.code}/${ns}: keys differ from English`);
-        for (const [k, v] of Object.entries(other)) {
-          assert.equal(typeof v, 'string', `${l.code}/${ns}:${k} is not a string`);
-          assert.ok(v.trim(), `${l.code}/${ns}:${k} is empty`);
-          assert.deepEqual(placeholders(v), placeholders(en[k]), `${l.code}/${ns}:${k} placeholders differ from English`);
-        }
+        const r = compareWithEnglish({ [ns]: read('en', ns) }, { [ns]: read(l.code, ns) || {} }, l.code);
+        assert.deepEqual([...r.missing, ...r.extra, ...r.pluralGaps], [], `${l.code}/${ns}: keys differ from English`);
+        assert.deepEqual(r.empty, [], `${l.code}/${ns}: empty messages`);
+        assert.deepEqual(r.placeholder, [], `${l.code}/${ns}: placeholders differ from English`);
       });
     }
   }

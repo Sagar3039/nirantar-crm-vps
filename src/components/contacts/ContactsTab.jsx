@@ -43,11 +43,15 @@ import useAgencyBranding from "@/components/settings/agency/useAgencyBranding";
 import { NativeSelect } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { createContact, deleteContact, startContactsJob, updateContact } from "@/lib/contactsWrite";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 /** Every contact in reach is listed up to SMALL_ACCOUNT_MAX of them; above that the newest LIST_MAX (filters and search ask Firestore). */
 const LIST_MAX = 500;
 const BUILT_IN_LISTS = { Leads: "lead", Customers: "customer", Prospects: "prospect", Churned: "churned" };
+/** Built-in tabs: these names are state keys (English); their labels are contacts:list.agency.tabs.<name>. */
+const BUILT_IN_TABS = ["All", "Leads", "Customers", "Prospects", "Churned"];
 const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""));
 
 const emptyForm = {
@@ -83,6 +87,8 @@ const getAvatarColor = (name) => {
 };
 
 export default function ContactsTab() {
+  const { t, i18n } = useTranslation("contacts");
+  const lng = i18n.resolvedLanguage || i18n.language || "en";
   const { accountId } = useParams();
   const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
@@ -160,7 +166,7 @@ export default function ContactsTab() {
       setSmartLists(slData || []);
     } catch (err) {
       console.error("Error loading agency contacts:", err);
-      toast.error("Failed to load contacts");
+      toast.error(t("list.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -251,7 +257,7 @@ export default function ContactsTab() {
   const setFilter = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setPage(1); };
   const openContact = (c) => {
     if (!c?.sub_account_id) {
-      toast.error("This contact isn't linked to a sub-account, so it has no contact page.");
+      toast.error(t("list.agency.no_sub_account"));
       return;
     }
     navigate(`/account/${c.sub_account_id}/contacts/${c.id}`);
@@ -303,7 +309,7 @@ export default function ContactsTab() {
       if (!bySub.has(sub)) bySub.set(sub, []);
       bySub.get(sub).push(id);
     }
-    if (!bySub.size) return { started: 0, error: new Error("Pick a sub-account first: these contacts are not in one.") };
+    if (!bySub.size) return { started: 0, error: new Error(t("list.agency.pick_sub_account")) };
     const results = await Promise.allSettled([...bySub.entries()].map(([sub, ids]) => startContactsJob({ accountId: sub, op, contactIds: ids, params })));
     const failed = results.filter(r => r.status === "rejected");
     return { started: results.length - failed.length, error: failed[0]?.reason || null };
@@ -312,41 +318,41 @@ export default function ContactsTab() {
   const handleBulkDelete = async () => {
     if (!selected.length) return;
     const count = selected.length;
-    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts move to the Recycle Bin, where they can be restored for 30 days. This runs in the background; follow it under Bulk Actions.", confirmText: "Delete Contacts" })) {
+    if (await confirmAction({ title: t("list.agency.delete.title", { count }), description: t("list.agency.delete.body"), confirmText: t("list.agency.delete.confirm") })) {
       const ids = [...selected];
       const { started, error } = await runJobs("delete", null);
       if (error && !started) {
-        toast.error(error?.message || "Failed to delete contacts", { id: "bulk-del" });
+        toast.error(error?.message || t("list.agency.delete.failed"), { id: "bulk-del" });
         return;
       }
       setContacts(prev => prev.filter(c => !ids.includes(c.id)));
       setSelected([]);
-      (error ? toast.warning : toast.success)(error ? `Deleting in the background; part of the selection could not start: ${error.message}` : `Deleting ${count} contacts in the background.`, { id: "bulk-del" });
+      (error ? toast.warning : toast.success)(error ? t("list.agency.delete.partial", { error: error.message }) : t("list.agency.delete.started", { count }), { id: "bulk-del" });
     }
   };
 
   const handleBulkAddTag = async () => {
     if (!selected.length) return;
-    const tag = await promptText({ title: `Add tags to ${selected.length} contact${selected.length === 1 ? "" : "s"}`, label: "Tags", description: "Separate several tags with commas.", placeholder: "e.g. vip, follow-up", confirmText: "Add Tags" });
+    const tag = await promptText({ title: t("list.agency.tags.title", { count: selected.length }), label: t("list.agency.tags.label"), description: t("list.agency.tags.description"), placeholder: t("list.agency.tags.placeholder"), confirmText: t("list.agency.tags.confirm") });
     if (!tag || !tag.trim()) return;
-    const tags = tag.split(",").map(t => t.trim()).filter(Boolean);
+    const tags = tag.split(",").map(x => x.trim()).filter(Boolean);
     const ids = [...selected];
     const { started, error } = await runJobs("add_tags", { tags });
     if (error && !started) {
-      toast.error(error?.message || "Failed to update tags", { id: "bulk-tag" });
+      toast.error(error?.message || t("list.agency.tags.failed"), { id: "bulk-tag" });
       return;
     }
     setContacts(prev => prev.map(c => (ids.includes(c.id) ? { ...c, tags: addTagsCaseInsensitive(tags.join(", "), c.tags || []) } : c)));
     setSelected([]);
-    (error ? toast.warning : toast.success)(error ? `Adding tags in the background; part of the selection could not start: ${error.message}` : "Adding the tags in the background.", { id: "bulk-tag" });
+    (error ? toast.warning : toast.success)(error ? t("list.agency.tags.partial", { error: error.message }) : t("list.agency.tags.started"), { id: "bulk-tag" });
   };
 
   const handleExportCsv = () => {
     const target = selected.length > 0 ? contacts.filter(c => selected.includes(c.id)) : sorted;
-    if (target.length === 0) return toast.error("No contacts to export");
+    if (target.length === 0) return toast.error(t("list.toasts.nothing_to_export"));
     const csv = exportContactsToCsv(target);
     downloadCsvFile(csv, selected.length > 0 ? "selected-contacts.csv" : "agency-contacts.csv");
-    toast.success(`Exported ${target.length} contacts to CSV`);
+    toast.success(t("list.toasts.exported", { total: target.length }));
   };
 
   // Form Open & Save
@@ -384,15 +390,15 @@ export default function ContactsTab() {
     }
   };
 
-  const removeTag = (t) => {
-    setForm(p => ({ ...p, tags: (p.tags || []).filter(x => x !== t) }));
+  const removeTag = (tag) => {
+    setForm(p => ({ ...p, tags: (p.tags || []).filter(x => x !== tag) }));
   };
 
   const handleSave = async () => {
     const { isValid, errors } = validateContactForm(form);
     if (!isValid) {
       setFormErrors(errors);
-      toast.error("Please fill in all required fields accurately");
+      toast.error(t("list.toasts.fill_required"));
       return;
     }
     setSaving(true);
@@ -411,10 +417,10 @@ export default function ContactsTab() {
       });
       if (editing) {
         await updateContact(form.sub_account_id || contacts.find((c) => c.id === editing)?.sub_account_id, editing, payload);
-        toast.success("Contact updated successfully");
+        toast.success(t("list.agency.updated"));
       } else {
         if (!targetAccountId) {
-          toast.error("Choose the sub-account this contact belongs to.");
+          toast.error(t("list.agency.choose_contact_account"));
           setSaving(false);
           return;
         }
@@ -430,25 +436,25 @@ export default function ContactsTab() {
         });
         // The server applies the duplicate rule (email first, then phone): the contact may be an existing one.
         const matched = saved?.[CONTACT_MATCHED];
-        if (matched === "email") toast.info("A contact with this email already exists: it was updated (a new phone replaces the old one, which is kept as an additional phone).", { duration: 8000 });
-        else if (matched === "phone") toast.info("A contact with this phone number already exists: it was left unchanged.", { duration: 8000 });
-        else toast.success("Contact created successfully");
+        if (matched === "email") toast.info(t("list.toasts.matched_email"), { duration: 8000 });
+        else if (matched === "phone") toast.info(t("list.toasts.matched_phone"), { duration: 8000 });
+        else toast.success(t("list.toasts.created"));
       }
       setTagInput("");
       setShowForm(false);
       load();
     } catch (err) {
       console.error("Save error:", err);
-      toast.error("Failed to save contact");
+      toast.error(t("list.agency.save_failed"));
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin, where it can be restored for 30 days.", confirmText: "Delete Contact" })) {
+    if (await confirmAction({ title: t("list.agency.delete_one.title"), description: t("list.agency.delete_one.body"), confirmText: t("list.agency.delete_one.confirm") })) {
       await deleteContact(contacts.find((c) => c.id === id)?.sub_account_id, id);
-      toast.success("Contact deleted");
+      toast.success(t("list.agency.delete_one.done"));
       load();
     }
   };
@@ -458,10 +464,10 @@ export default function ContactsTab() {
       if (listData?.id) {
         await _updateDoc("SmartList", listData.id, listData, { accountId: smartLists.find((s) => s.id === listData.id)?.sub_account_id || null });
         setSmartLists(p => p.map(s => s.id === listData.id ? { ...s, ...listData } : s));
-        toast.success(`Smart list '${listData.name}' updated`);
+        toast.success(t("list.smart.updated", { name: listData.name }));
       } else {
         if (!targetAccountId) {
-          toast.error("Choose a sub-account for this smart list first.");
+          toast.error(t("list.agency.choose_list_account"));
           return;
         }
         const created = await _addDoc("SmartList", {
@@ -472,12 +478,12 @@ export default function ContactsTab() {
         });
         setSmartLists(p => [...p, created]);
         setActiveSmartList(listData.name);
-        toast.success(`Smart list '${listData.name}' created`);
+        toast.success(t("list.smart.created", { name: listData.name }));
       }
       setShowAddSmartListModal(false);
       setEditingSmartList(null);
     } catch (e) {
-      toast.error("Failed to save smart list");
+      toast.error(t("list.smart.save_failed"));
     }
   };
 
@@ -486,9 +492,9 @@ export default function ContactsTab() {
       {/* Top Header: Contacts Title and Actions */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-line">
         <div className="flex items-center gap-4">
-          <h2 className="text-2xl font-semibold text-ink tracking-tight">Contacts</h2>
+          <h2 className="text-2xl font-semibold text-ink tracking-tight">{t("list.page.title")}</h2>
           <span className="bg-blue-500/10 text-blue-400 text-sm font-semibold px-3 py-1 rounded-full border border-blue-500/30">
-            {listInfo.complete ? contacts.length.toLocaleString() : totalLabel({ ...listInfo, contacts })} Contacts
+            {t("list.agency.badge", { total: listInfo.complete ? formatNumber(contacts.length) : totalLabel({ ...listInfo, contacts }) })}
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -496,36 +502,36 @@ export default function ContactsTab() {
             <NativeSelect
               size="sm"
               className="w-56"
-              aria-label="Sub-account for new contacts"
+              aria-label={t("list.agency.target.label")}
               value={targetAccountId}
               onChange={(e) => setTargetAccountId(e.target.value)}
             >
-              <option value="">Choose sub-account…</option>
+              <option value="">{t("list.agency.target.choose")}</option>
               {subAccounts.map((sa) => <option key={sa.id} value={sa.id}>{sa.name || sa.id}</option>)}
             </NativeSelect>
           )}
-          <Button variant="outline" size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : "Choose a sub-account first"} onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-blue-400 border-primary hover:bg-blue-500/10 font-medium rounded-md shadow-sm">
-            <Download aria-hidden="true" className="w-4 h-4 mr-2" /> Import
+          <Button variant="outline" size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : t("list.agency.target.first")} onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-blue-400 border-primary hover:bg-blue-500/10 font-medium rounded-md shadow-sm">
+            <Download aria-hidden="true" className="w-4 h-4 mr-2" /> {t("common:actions.import")}
           </Button>
-          <Button size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : "Choose a sub-account first"} onClick={openNew} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
-            <Plus aria-hidden="true" className="w-4 h-4 mr-1.5" /> Add Contact
+          <Button size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : t("list.agency.target.first")} onClick={openNew} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
+            <Plus aria-hidden="true" className="w-4 h-4 mr-1.5" /> {t("list.actions.add")}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button aria-label="More actions" variant="ghost" size="icon" className="h-9 w-9 text-ink-3 rounded-md hover:bg-surface-3">
+              <Button aria-label={t("list.agency.more")} variant="ghost" size="icon" className="h-9 w-9 text-ink-3 rounded-md hover:bg-surface-3">
                 <MoreHorizontal aria-hidden="true" className="w-5 h-5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={handleExportCsv} disabled={sorted.length === 0} className="cursor-pointer gap-2">
                 <Download aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                {selected.length > 0 ? `Export ${selected.length} selected (CSV)` : `Export ${sorted.length} shown (CSV)`}
+                {selected.length > 0 ? t("list.agency.export_selected", { count: selected.length }) : t("list.agency.export_shown", { count: sorted.length })}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setSearchParams({ tab: "custom-fields" })} className="cursor-pointer gap-2">
-                <Settings aria-hidden="true" className="h-4 w-4 text-ink-3" /> Manage custom fields
+                <Settings aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("list.agency.custom_fields")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setSearchParams({ tab: "bulk-actions" })} className="cursor-pointer gap-2">
-                <History aria-hidden="true" className="h-4 w-4 text-ink-3" /> Bulk action history
+                <History aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("list.agency.bulk_history")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -534,7 +540,7 @@ export default function ContactsTab() {
 
       {/* Smart Lists Secondary Tabs */}
       <div className="flex items-center px-6 border-b border-line overflow-x-auto bg-surface-2/50">
-        {["All", "Leads", "Customers", "Prospects", "Churned", ...smartLists.map(sl => sl.name)].map(tab => (
+        {[...BUILT_IN_TABS, ...smartLists.map(sl => sl.name)].map(tab => (
           <button
             key={tab}
             onClick={() => { setActiveSmartList(tab); setPage(1); }}
@@ -546,7 +552,7 @@ export default function ContactsTab() {
             )}
           >
             <LayoutGrid aria-hidden="true" className={cn("w-3.5 h-3.5", activeSmartList === tab ? "text-blue-400" : "text-ink-3")} />
-            {tab}
+            {BUILT_IN_TABS.includes(tab) ? t(`list.agency.tabs.${tab}`) : tab}
           </button>
         ))}
         <button
@@ -558,7 +564,7 @@ export default function ContactsTab() {
           className="flex items-center gap-1.5 px-4 py-3 text-[13px] font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap border-b-2 border-transparent -mb-px"
         >
           <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-          Add smart list
+          {t("list.agency.add_smart_list")}
         </button>
       </div>
 
@@ -574,7 +580,7 @@ export default function ContactsTab() {
             className={cn("h-9 px-3 text-ink-2 border-line-2 font-medium rounded-md shadow-sm", activeFiltersCount > 0 && "border-primary/40 text-blue-300")}
           >
             <Filter aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" />
-            Filters
+            {t("list.toolbar.filters")}
             {activeFiltersCount > 0 && (
               <span className="ml-1.5 rounded-full bg-primary/20 px-1.5 text-[11px] leading-4 tabular-nums text-blue-300">{activeFiltersCount}</span>
             )}
@@ -583,11 +589,11 @@ export default function ContactsTab() {
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-9 px-3 text-ink-2 border-line-2 font-medium rounded-md shadow-sm">
                 <ArrowUpDown aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" />
-                <span className="text-ink-3">Sort:</span>&nbsp;{activeSort?.label || "Custom"}
+                <span className="text-ink-3">{t("list.sort.label")}</span>&nbsp;{activeSort ? t(`list.agency.sort.${activeSort.key}`, { defaultValue: activeSort.label }) : t("list.sort.custom")}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
-              <DropdownMenuLabel>Sort contacts</DropdownMenuLabel>
+              <DropdownMenuLabel>{t("list.agency.sort.title")}</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={activeSort?.key || ""}
                 onValueChange={(key) => {
@@ -599,7 +605,7 @@ export default function ContactsTab() {
                 }}
               >
                 {CONTACT_SORT_OPTIONS.map(opt => (
-                  <DropdownMenuRadioItem key={opt.key} value={opt.key} className="cursor-pointer">{opt.label}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem key={opt.key} value={opt.key} className="cursor-pointer">{t(`list.agency.sort.${opt.key}`, { defaultValue: opt.label })}</DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
@@ -610,8 +616,8 @@ export default function ContactsTab() {
             <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
             <Input
               type="search"
-              aria-label="Search contacts"
-              placeholder="Search Contacts"
+              aria-label={t("list.search.label")}
+              placeholder={t("list.agency.search_placeholder")}
               className="pl-9 h-9 bg-surface-1 border-line-2 focus-visible:ring-[#2563eb] text-sm rounded-md shadow-sm"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
@@ -623,7 +629,7 @@ export default function ContactsTab() {
             className="flex items-center gap-2 text-[14px] font-semibold text-ink-2 hover:text-ink"
           >
             <Settings aria-hidden="true" className="w-4 h-4" />
-            Manage fields
+            {t("list.agency.manage_fields")}
           </button>
         </div>
       </div>
@@ -632,39 +638,39 @@ export default function ContactsTab() {
       {showFilters && (
         <div id="agency-contact-filters" className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-6 py-2.5">
           <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-            <span className="text-ink-3">Status</span>
+            <span className="text-ink-3">{t("list.agency.filters.status")}</span>
             <select value={filters.status} onChange={e => setFilter("status", e.target.value)} className="h-7 rounded-md bg-transparent pr-1 font-medium capitalize text-ink focus-visible:outline-none">
-              <option value="all">Any</option>
-              {CONTACT_STATUSES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
+              <option value="all">{t("list.agency.filters.any")}</option>
+              {CONTACT_STATUSES.map(s => <option key={s} value={s}>{t(`list.contact_types.${s}`, { defaultValue: s.charAt(0).toUpperCase() + s.slice(1) })}</option>)}
             </select>
           </label>
           <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-            <span className="text-ink-3">Tag</span>
+            <span className="text-ink-3">{t("list.agency.filters.tag")}</span>
             <select value={filters.tag} onChange={e => setFilter("tag", e.target.value)} className="h-7 max-w-[180px] rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none">
-              <option value="all">Any</option>
-              {tagOptions.map(t => <option key={t} value={t}>{t}</option>)}
+              <option value="all">{t("list.agency.filters.any")}</option>
+              {tagOptions.map(tag => <option key={tag} value={tag}>{tag}</option>)}
             </select>
           </label>
           {!accountId && subAccounts.length > 1 && (
             <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-              <span className="text-ink-3">Sub-account</span>
+              <span className="text-ink-3">{t("list.agency.filters.sub_account")}</span>
               <select value={filters.subAccount} onChange={e => setFilter("subAccount", e.target.value)} className="h-7 max-w-[200px] rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none">
-                <option value="all">Any</option>
+                <option value="all">{t("list.agency.filters.any")}</option>
                 {subAccounts.map(sa => <option key={sa.id} value={sa.id}>{sa.name || sa.id}</option>)}
               </select>
             </label>
           )}
           <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
             <input type="checkbox" checked={filters.hasPhone} onChange={e => setFilter("hasPhone", e.target.checked)} className="h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]" />
-            Has phone
+            {t("list.agency.filters.has_phone")}
           </label>
           <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
             <input type="checkbox" checked={filters.hasEmail} onChange={e => setFilter("hasEmail", e.target.checked)} className="h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]" />
-            Has email
+            {t("list.agency.filters.has_email")}
           </label>
           {activeFiltersCount > 0 && (
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setFilters(EMPTY_CONTACT_FILTERS); setPage(1); }}>
-              Clear Filters
+              {t("list.chips.clear")}
             </Button>
           )}
         </div>
@@ -675,20 +681,20 @@ export default function ContactsTab() {
         <div className="flex items-center justify-between px-6 py-3 bg-blue-500/10 border-b border-blue-500/30">
           <div className="flex items-center gap-4">
             <span className="text-sm font-semibold text-blue-300">
-              {selected.length} Selected
+              {t("list.agency.selected", { count: selected.length })}
             </span>
             <div className="h-4 w-px bg-blue-500/25" />
             <button
               onClick={() => setShowBulkSmsModal(true)}
               className="text-sm font-semibold text-blue-400 hover:underline flex items-center gap-1"
             >
-              <MessageSquare aria-hidden="true" className="w-4 h-4" /> Send SMS
+              <MessageSquare aria-hidden="true" className="w-4 h-4" /> {t("list.bulk.menu.send_sms")}
             </button>
-            <button onClick={handleBulkAddTag} className="text-sm font-medium text-blue-300 hover:underline">Add Tag</button>
-            <button onClick={handleExportCsv} className="text-sm font-medium text-blue-300 hover:underline">Export</button>
-            <button onClick={handleBulkDelete} className="text-sm font-medium text-red-400 hover:underline">Delete</button>
+            <button onClick={handleBulkAddTag} className="text-sm font-medium text-blue-300 hover:underline">{t("list.agency.add_tag")}</button>
+            <button onClick={handleExportCsv} className="text-sm font-medium text-blue-300 hover:underline">{t("common:actions.export")}</button>
+            <button onClick={handleBulkDelete} className="text-sm font-medium text-red-400 hover:underline">{t("common:actions.delete")}</button>
           </div>
-          <button onClick={() => setSelected([])} className="text-sm font-medium text-blue-300 hover:underline">Clear selection</button>
+          <button onClick={() => setSelected([])} className="text-sm font-medium text-blue-300 hover:underline">{t("list.agency.clear_selection")}</button>
         </div>
       )}
 
@@ -704,13 +710,13 @@ export default function ContactsTab() {
                   <input type="checkbox" checked={paginated.length > 0 && paginated.every(c => selected.includes(c.id))} onChange={toggleSelectAll} className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb]" />
                 </th>
                 {[
-                  { label: "Contact name", key: "name" },
-                  { label: "Phone", key: "phone" },
-                  { label: "Email", key: "email" },
-                  { label: "Business name", key: "company" },
-                  { label: `Created (${tzLabel})`, key: "created_date" },
-                  { label: `Last activity (${tzLabel})`, key: "last_activity" },
-                  { label: "Tags", key: "tags" }
+                  { label: t("list.agency.columns.name"), key: "name" },
+                  { label: t("list.agency.columns.phone"), key: "phone" },
+                  { label: t("list.agency.columns.email"), key: "email" },
+                  { label: t("list.agency.columns.company"), key: "company" },
+                  { label: t("list.agency.columns.created", { zone: tzLabel }), key: "created_date" },
+                  { label: t("list.agency.columns.last_activity", { zone: tzLabel }), key: "last_activity" },
+                  { label: t("list.agency.columns.tags"), key: "tags" }
                 ].map(col => (
                   <th key={col.key} onClick={() => handleSort(col.key)} className="px-4 py-3 cursor-pointer hover:bg-surface-2 select-none whitespace-nowrap">
                     {col.label}
@@ -755,17 +761,17 @@ export default function ContactsTab() {
                     </td>
                     <td className="px-4 py-4 text-ink-2">{c.company || <span className="text-ink-3">—</span>}</td>
                     <td className="px-4 py-4 text-ink-2 whitespace-nowrap">
-                      {formatDateTimeInZone(c.created_date || c.created_at, displayTz) || "—"}
+                      {formatDateTimeInZone(c.created_date || c.created_at, displayTz, lng === "en" ? undefined : { locale: lng }) || "—"}
                     </td>
                     <td className="px-4 py-4 text-ink-2 whitespace-nowrap">
                       <LastActivityCell contact={c} timeZone={displayTz} emptyClassName="text-ink-3" />
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-1.5">
-                        {c.tags?.map(t => (
+                        {c.tags?.map(tag => (
                           <TagBadge
-                            key={t}
-                            tag={t}
+                            key={tag}
+                            tag={tag}
                             showParent={true}
                             size="xs"
                           />
@@ -775,15 +781,15 @@ export default function ContactsTab() {
                     <td className="px-4 py-4 text-right">
                        <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button aria-label={`More actions for ${`${c.first_name || ""} ${c.last_name || ""}`.trim() || "contact"}`} variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink-2 hover:bg-surface-3">
+                            <Button aria-label={t("list.agency.row.more", { name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || t("list.agency.row.contact") })} variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink-2 hover:bg-surface-3">
                               <MoreHorizontal aria-hidden="true" className="w-5 h-5" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44 shadow-lg rounded-xl border-line">
-                            <DropdownMenuItem onSelect={() => openContact(c)} disabled={!c.sub_account_id} className="font-medium text-ink-2 cursor-pointer"><ExternalLink aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" /> Open contact</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => openEdit(c)} className="font-medium text-ink-2 cursor-pointer"><Edit aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" /> Edit</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => openContact(c)} disabled={!c.sub_account_id} className="font-medium text-ink-2 cursor-pointer"><ExternalLink aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" /> {t("list.agency.row.open")}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => openEdit(c)} className="font-medium text-ink-2 cursor-pointer"><Edit aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" /> {t("common:actions.edit")}</DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={() => handleDelete(c.id)} className="font-medium text-red-400 cursor-pointer"><Trash2 aria-hidden="true" className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => handleDelete(c.id)} className="font-medium text-red-400 cursor-pointer"><Trash2 aria-hidden="true" className="w-4 h-4 mr-2" /> {t("common:actions.delete")}</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                     </td>
@@ -798,17 +804,17 @@ export default function ContactsTab() {
       {/* Pagination Footer */}
       <div className="flex items-center justify-between px-6 py-4 border-t border-line bg-surface-1">
         <span className="text-[13px] font-medium text-ink-3">
-          {sorted.length > 0 ? `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, sorted.length)} of ${sorted.length} contacts` : finding ? "Searching…" : "0 contacts"}
+          {sorted.length > 0 ? t("list.agency.pager.showing", { start: (page - 1) * pageSize + 1, end: Math.min(page * pageSize, sorted.length), total: sorted.length }) : finding ? t("list.agency.pager.searching") : t("list.agency.pager.zero")}
           {!listInfo.complete && !loading && (
             <span className="ml-2 font-normal">
-              {finding && sorted.length > 0 ? "Searching… " : ""}
-              Newest {listInfo.loaded.toLocaleString()} of {totalLabel({ ...listInfo, contacts })} are listed. Search, status, tag and sub-account filters look through all of them (up to {LIST_MAX} results); for a full list open a sub-account&apos;s Contacts page.
+              {finding && sorted.length > 0 ? `${t("list.agency.pager.searching")} ` : ""}
+              {t("list.agency.pager.partial", { loaded: formatNumber(listInfo.loaded), total: totalLabel({ ...listInfo, contacts }), max: LIST_MAX })}
             </span>
           )}
         </span>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-medium text-ink-3">Rows per page:</span>
+            <span className="text-[13px] font-medium text-ink-3">{t("list.agency.pager.rows")}</span>
             <Select value={pageSize.toString()} onValueChange={v => { setPageSize(Number(v)); setPage(1); }}>
               <SelectTrigger className="h-8 w-[70px] text-[13px] bg-surface-1 border-line-2">
                 <SelectValue />
@@ -819,8 +825,8 @@ export default function ContactsTab() {
             </Select>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="h-8 px-3 text-[13px] border-line-2">Prev</Button>
-            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="h-8 px-3 text-[13px] border-line-2">Next</Button>
+            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="h-8 px-3 text-[13px] border-line-2">{t("list.agency.pager.prev")}</Button>
+            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="h-8 px-3 text-[13px] border-line-2">{t("common:actions.next")}</Button>
           </div>
         </div>
       </div>
@@ -829,26 +835,26 @@ export default function ContactsTab() {
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="max-w-lg rounded-xl p-6 bg-surface-1 shadow-2xl border-line">
           <DialogHeader>
-            <DialogTitle className="text-xl font-semibold text-ink">{editing ? "Edit Contact" : "Add New Contact"}</DialogTitle>
+            <DialogTitle className="text-xl font-semibold text-ink">{editing ? t("list.agency.form.edit") : t("list.agency.form.new")}</DialogTitle>
             {!editing && !accountId && targetAccountId && (
-              <p className="text-[12.5px] text-ink-3">Adding to {subAccountName(targetAccountId) || "the selected sub-account"}.</p>
+              <p className="text-[12.5px] text-ink-3">{t("list.agency.form.adding_to", { name: subAccountName(targetAccountId) || t("list.agency.form.selected_account") })}</p>
             )}
           </DialogHeader>
           <div className="grid grid-cols-2 gap-5 py-4">
              <div>
-               <Label className="text-sm font-semibold text-ink-2">First Name <span className="text-red-400" aria-hidden="true">*</span></Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.add.fields.first_name")} <span className="text-red-400" aria-hidden="true">*</span></Label>
                <Input value={form.first_name} onChange={e => handleFormChange("first_name", e.target.value)} className={cn("mt-1.5 h-10 border-line-2", formErrors.first_name ? "border-red-500" : "")} />
              </div>
              <div>
-               <Label className="text-sm font-semibold text-ink-2">Last Name</Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.add.fields.last_name")}</Label>
                <Input value={form.last_name} onChange={e => handleFormChange("last_name", e.target.value)} className="mt-1.5 h-10 border-line-2" />
              </div>
              <div className="col-span-2">
-               <Label className="text-sm font-semibold text-ink-2">Email Address</Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.agency.form.email")}</Label>
                <Input inputMode="email" spellCheck={false} value={form.email} onChange={e => handleFormChange("email", e.target.value)} className={cn("mt-1.5 h-10 border-line-2", formErrors.email ? "border-red-500" : "")} />
              </div>
              <div className="col-span-2 sm:col-span-1">
-               <Label className="text-sm font-semibold text-ink-2">Phone Number</Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.agency.form.phone")}</Label>
                <PhoneInput
                  value={form.phone}
                  onChange={e => handleFormChange("phone", e.target.value)}
@@ -857,24 +863,24 @@ export default function ContactsTab() {
                />
              </div>
              <div className="col-span-2 sm:col-span-1">
-               <Label className="text-sm font-semibold text-ink-2">Business Name</Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.add.fields.company")}</Label>
                <Input value={form.company} onChange={e => handleFormChange("company", e.target.value)} className="mt-1.5 h-10 border-line-2" />
              </div>
              <div className="col-span-2">
-               <Label className="text-sm font-semibold text-ink-2">Tags</Label>
+               <Label className="text-sm font-semibold text-ink-2">{t("list.add.fields.tags")}</Label>
                <div className="flex flex-wrap gap-2 my-2">
-                 {(form.tags || []).map(t => (
-                   <span key={t} className="flex items-center gap-1 text-[13px] font-medium bg-surface-3 text-ink-2 px-2.5 py-1 rounded-md border border-line">
-                     {t} <button aria-label="Remove tag" type="button" onClick={() => removeTag(t)}><X aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 hover:text-ink" /></button>
+                 {(form.tags || []).map(tag => (
+                   <span key={tag} className="flex items-center gap-1 text-[13px] font-medium bg-surface-3 text-ink-2 px-2.5 py-1 rounded-md border border-line">
+                     {tag} <button aria-label={t("list.agency.form.remove_tag")} type="button" onClick={() => removeTag(tag)}><X aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 hover:text-ink" /></button>
                    </span>
                  ))}
                </div>
-               <TagSuggestInput as={Input} aria-label="Add tag" value={tagInput} onChange={setTagInput} onCommit={commitTag} suggestions={knownTags} exclude={form.tags || []} onKeyDown={handleAddTagKey} placeholder="Type tag and press Enter" className="mt-1.5" inputClassName="h-10 border-line-2" />
+               <TagSuggestInput as={Input} aria-label={t("list.agency.form.add_tag")} value={tagInput} onChange={setTagInput} onCommit={commitTag} suggestions={knownTags} exclude={form.tags || []} onKeyDown={handleAddTagKey} placeholder={t("list.agency.form.tag_placeholder")} className="mt-1.5" inputClassName="h-10 border-line-2" />
              </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-md font-semibold">Cancel</Button>
-            <Button onClick={handleSave} disabled={saving} className="bg-primary hover:bg-[#3b76f6] text-white rounded-md font-semibold px-6">{saving ? "Saving…" : "Save"}</Button>
+            <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-md font-semibold">{t("common:actions.cancel")}</Button>
+            <Button onClick={handleSave} disabled={saving} className="bg-primary hover:bg-[#3b76f6] text-white rounded-md font-semibold px-6">{saving ? t("list.agency.form.saving") : t("common:actions.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -926,13 +932,13 @@ export default function ContactsTab() {
             setEditingSmartList(null);
           }}
           onDelete={editingSmartList ? async () => {
-            if (!(await confirmAction({ title: `Delete smart list "${editingSmartList.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
+            if (!(await confirmAction({ title: t("list.smart.delete_title", { name: editingSmartList.name }), description: t("list.smart.delete_body"), confirmText: t("list.smart.delete_confirm") }))) return;
             await _deleteDoc("SmartList", editingSmartList.id, { accountId: editingSmartList.sub_account_id || null });
             setSmartLists(p => p.filter(s => s.id !== editingSmartList.id));
             if (activeSmartList === editingSmartList.name) setActiveSmartList("All");
             setShowAddSmartListModal(false);
             setEditingSmartList(null);
-            toast.success("Smart list deleted");
+            toast.success(t("list.smart.deleted"));
           } : undefined}
         />
       )}

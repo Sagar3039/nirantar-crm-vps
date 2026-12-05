@@ -24,6 +24,8 @@ import { useSmsProvider } from "@/lib/smsProviderApi";
 import { findTemplate } from "@/lib/smsDlt";
 import { defaultSenderOf, senderLabel, senderOptions } from "@/lib/senderNumbers";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 const LABEL = "block text-[12.5px] font-medium text-ink-2";
 
@@ -37,6 +39,7 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
 export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection: given = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+  const { t } = useTranslation("contacts");
   const { accountId: urlAccountId } = useParams();
   const accountId = useMemo(() => propAccountId || urlAccountId || selectedContacts.find((c) => c?.sub_account_id)?.sub_account_id || localStorage.getItem("currentAccountId") || "", [propAccountId, urlAccountId, selectedContacts]);
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
@@ -121,39 +124,39 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const addFiles = async (fileList) => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    if (attachments.length + files.length > MAX_ATTACHMENTS) return toast.error(`Attach at most ${MAX_ATTACHMENTS} files.`);
+    if (attachments.length + files.length > MAX_ATTACHMENTS) return toast.error(t("bulk.message.attach_max", { max: MAX_ATTACHMENTS }));
     const big = files.find((f) => f.size > MAX_ATTACHMENT_BYTES);
-    if (big) return toast.error(`"${big.name}" is larger than 5 MB.`);
+    if (big) return toast.error(t("bulk.message.too_large", { name: big.name }));
     setUploading(true);
     try {
       const done = [];
       for (const f of files) done.push(await uploadBulkAttachment(accountId, f));
       setAttachments((a) => [...a, ...done]);
     } catch (err) {
-      toast.error(err?.message || "Could not upload the file.");
+      toast.error(err?.message || t("bulk.message.upload_failed"));
     } finally {
       setUploading(false);
     }
   };
 
   const sample = local.eligible[0] || selectedContacts[0] || {};
-  const preview = previewText(message, sample, customValues) || "(empty message)";
+  const preview = previewText(message, sample, customValues) || t("bulk.message.empty_preview");
   // the server's word on what this sub-account is missing (a brand-new one: "No SMS number assigned ...") wins
-  const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? "MSG91 (India DLT) carries text only. Remove the attached files." : "")) : (serverView?.problem || numbersError);
+  const providerProblem = sms.isMsg91 ? (dltProblem || (attachments.length ? t("bulk.sms.msg91_text_only") : "")) : (serverView?.problem || numbersError);
   const problems = validateBulkMessage({
     channel: "sms", actionName, message, attachments, consent, schedule, tz, providerProblem,
     selectedCount, eligibleCount: checking ? undefined : summary.eligible, maxRecipients: MAX_SERVER_RECIPIENTS,
   });
 
   const sendTest = async () => {
-    if (!message.trim()) return toast.error("Write the message first.");
-    if (!testTo.trim()) return toast.error("Enter the phone number to send the test to.");
+    if (!message.trim()) return toast.error(t("bulk.message.write_first"));
+    if (!testTo.trim()) return toast.error(t("bulk.sms.test_to_needed"));
     setTesting(true);
     try {
       const res = await sendBulkTestSms({ accountId, to: testTo.trim(), message, from_number: !sms.isMsg91 ? senderNumber : "", contactId: sample.id || null, attachments: attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) });
-      toast.success(`Test SMS sent to ${res.to}.`);
+      toast.success(t("bulk.sms.test_sent", { to: res.to }));
     } catch (err) {
-      toast.error(err?.message || "Could not send the test SMS.");
+      toast.error(err?.message || t("bulk.sms.test_failed"));
     } finally {
       setTesting(false);
     }
@@ -169,12 +172,12 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
         fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
         contactIds: selection.contactIds, spec: selection.spec || null,
       }));
-      toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
+      toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: t("bulk.message.view"), onClick: onViewActions } } : {}) });
       onComplete?.(res);
       onClose();
     } catch (err) {
       console.error("Bulk SMS failed to start:", err);
-      toast.error(err?.message || "Could not start the bulk SMS.");
+      toast.error(err?.message || t("bulk.sms.start_failed"));
       setSending(false);
     }
   };
@@ -185,32 +188,32 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
       <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 p-0">
         <div className="px-6 pb-2 pt-5 pr-12">
-          <DialogTitle className="text-[18px] font-semibold text-ink">Bulk SMS</DialogTitle>
-          <DialogDescription className="mt-1 text-[13px] text-ink-3">Send messages to multiple contacts</DialogDescription>
+          <DialogTitle className="text-[18px] font-semibold text-ink">{t("bulk.sms.title")}</DialogTitle>
+          <DialogDescription className="mt-1 text-[13px] text-ink-3">{t("bulk.message.subtitle")}</DialogDescription>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title="Send SMS to selected contacts" summary={summary} />
-          {checking && <p className="text-[12px] text-ink-3">Checking who can receive it…</p>}
+          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title={t("bulk.sms.selected_title")} summary={summary} />
+          {checking && <p className="text-[12px] text-ink-3">{t("bulk.message.checking")}</p>}
 
           <ActionNameField id="bulk-sms-name" value={actionName} onChange={setActionName} disabled={sending} />
 
           <div className="space-y-1.5">
             <label htmlFor="bulk-sms-from" className={cn(LABEL, "flex items-center gap-1.5")}>
-              From phone number
-              <span title={sms.isMsg91 ? "MSG91 (India DLT) sends from the sender header of the DLT template the text matches." : "The number your contacts see and reply to. Only numbers assigned to this sub-account are listed."} className="text-ink-3">
+              {t("bulk.sms.from")}
+              <span title={sms.isMsg91 ? t("bulk.sms.from_hint_msg91") : t("bulk.sms.from_hint")} className="text-ink-3">
                 <Info aria-hidden="true" className="h-3.5 w-3.5" />
-                <span className="sr-only">{sms.isMsg91 ? "Sent from the DLT sender header of the matching template" : "Only numbers assigned to this sub-account are listed"}</span>
+                <span className="sr-only">{sms.isMsg91 ? t("bulk.sms.from_sr_msg91") : t("bulk.sms.from_sr")}</span>
               </span>
             </label>
             {sms.isMsg91 ? (
               <NativeSelect id="bulk-sms-from" value={senderHeader} onChange={(e) => setSenderHeader(e.target.value)} disabled={!headers.length}>
-                {headers.length === 0 && <option value="">No DLT sender header registered</option>}
-                {headers.map((h) => <option key={h} value={h}>{h} (DLT sender header, MSG91)</option>)}
+                {headers.length === 0 && <option value="">{t("bulk.sms.no_header")}</option>}
+                {headers.map((h) => <option key={h} value={h}>{t("bulk.sms.header_option", { header: h })}</option>)}
               </NativeSelect>
             ) : (
               <NativeSelect id="bulk-sms-from" value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
-                {numbers.length === 0 && <option value="">Enter a valid phone number</option>}
+                {numbers.length === 0 && <option value="">{t("bulk.sms.no_number")}</option>}
                 {numbers.map((n) => <option key={n.phone_number} value={n.phone_number}>{senderLabel(n)}</option>)}
               </NativeSelect>
             )}
@@ -218,23 +221,23 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="bulk-sms-template" className={LABEL}>Pick an SMS template</label>
-            <NativeSelect id="bulk-sms-template" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || t.content || ""); }}>
-              <option value="">{templates.length ? "Choose a template or snippet…" : "No SMS templates yet"}</option>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+            <label htmlFor="bulk-sms-template" className={LABEL}>{t("bulk.sms.template")}</label>
+            <NativeSelect id="bulk-sms-template" value={templateId} onChange={(e) => { const tpl = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (tpl) setMessage(tpl.body || tpl.content || ""); }}>
+              <option value="">{templates.length ? t("bulk.message.choose_template") : t("bulk.sms.no_templates")}</option>
+              {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name || t("bulk.message.untitled")}</option>)}
             </NativeSelect>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="bulk-sms-message" className={LABEL}>SMS Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <label htmlFor="bulk-sms-message" className={LABEL}>{t("bulk.sms.message")}<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
               <AiAssistMenu accountId={accountId} value={message} onChange={setMessage} surface="bulk_sms" channel="sms" label="AI" />
             </div>
             <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
               <textarea
                 id="bulk-sms-message" ref={textareaRef} rows={7} aria-describedby="bulk-sms-count" aria-invalid={message.length > MAX_SMS_LENGTH || undefined}
                 className="block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
-                value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Type your message here"
+                value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t("bulk.message.placeholder")}
               />
               <MessageToolbar
                 targetRef={textareaRef} value={message} onChange={setMessage} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks}
@@ -242,8 +245,8 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
               />
             </div>
             <p id="bulk-sms-count" className={cn("text-[12px] tabular-nums", message.length > MAX_SMS_LENGTH ? "text-red-400" : "text-ink-3")} aria-live="polite">
-              {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
-              {summary.eligible > 0 && seg.segments > 0 && ` · about ${(seg.segments * summary.eligible).toLocaleString("en-US")} segments in total`}
+              {t("bulk.sms.counter", { characters: t("bulk.sms.n_characters", { count: seg.characters }), segments: t("bulk.sms.n_segments", { count: seg.segments }), encoding: seg.encoding, perSegment: seg.perSegment })}
+              {summary.eligible > 0 && seg.segments > 0 && t("bulk.sms.total_segments", { n: formatNumber(seg.segments * summary.eligible) })}
             </p>
             <DltAssist accountId={accountId} text={message} onUseTemplate={(v) => { setTemplateId(""); setMessage(v); }} />
           </div>
@@ -257,7 +260,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
 
           <div className="overflow-hidden rounded-lg border border-line">
             <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2">
-              <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}</span>
+              <span>{t("bulk.message.preview_for", { name: `${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || t("bulk.message.first_contact") })}</span>
               {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
             {showPreview && <p data-testid="bulk-sms-preview" className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
@@ -265,15 +268,15 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
 
           {accountId && (
             <div className="space-y-1.5">
-              <label htmlFor="bulk-sms-test" className={LABEL}>Send a test SMS</label>
+              <label htmlFor="bulk-sms-test" className={LABEL}>{t("bulk.sms.test_label")}</label>
               <div className="flex gap-2">
                 <input id="bulk-sms-test" type="tel" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="+91 98765 43210" className="h-9 min-w-0 flex-1 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25" />
                 <Button type="button" variant="outline" onClick={sendTest} disabled={testing || sending || !message.trim() || !testTo.trim()} className="shrink-0">
                   {testing && <Loader2 aria-hidden="true" className="animate-spin" />}
-                  Send test
+                  {t("bulk.message.send_test")}
                 </Button>
               </div>
-              <p className="text-[11.5px] text-ink-3">Merge fields are filled in for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || "the first contact"}. Nothing is recorded on a contact.</p>
+              <p className="text-[11.5px] text-ink-3">{t("bulk.message.test_note", { name: `${sample.first_name || ""} ${sample.last_name || ""}`.trim() || t("bulk.message.first_contact") })}</p>
             </div>
           )}
 
@@ -284,18 +287,18 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
 
         <div className="flex items-center gap-2 border-t border-line px-6 py-3">
           <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{tried || (message.trim() && actionName.trim()) ? problems[0] || "" : ""}</p>
-          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">Cancel</Button>
+          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">{t("common:actions.cancel")}</Button>
           <Button type="button" onClick={handleSend} disabled={sending || uploading || problems.length > 0} className="shrink-0">
             {sending && <Loader2 aria-hidden="true" className="animate-spin" />}
-            Send SMS
+            {t("bulk.sms.send")}
           </Button>
         </div>
       </DialogContent>
       <MediaPicker
         open={mediaOpen} onOpenChange={setMediaOpen} accountId={accountId} accept="any"
         onSelect={(f) => {
-          if (attachments.length >= MAX_ATTACHMENTS) return toast.error(`Attach at most ${MAX_ATTACHMENTS} files.`);
-          if (Number(f.size) > MAX_ATTACHMENT_BYTES) return toast.error(`"${f.name}" is larger than 5 MB.`);
+          if (attachments.length >= MAX_ATTACHMENTS) return toast.error(t("bulk.message.attach_max", { max: MAX_ATTACHMENTS }));
+          if (Number(f.size) > MAX_ATTACHMENT_BYTES) return toast.error(t("bulk.message.too_large", { name: f.name }));
           setAttachments((a) => [...a, { media_id: f.id, url: f.url, name: f.name, content_type: f.content_type, size: f.size }]);
         }}
       />

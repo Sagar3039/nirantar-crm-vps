@@ -15,8 +15,11 @@ import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal
 import CreateEmailSnippetModal from "@/components/snippets/CreateEmailSnippetModal";
 import { NewFolderModal, MoveToFolderModal } from "@/components/snippets/FolderManageModals";
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 export default function SnippetsView({ accountId }) {
+  const { t, i18n } = useTranslation("conversations");
   const [snippets, setSnippets] = useState([]);
   const [derivedFolders, setDerivedFolders] = useState([]); // folder names used by snippets
   const [savedFolders, setSavedFolders] = useState([]); // SnippetFolder docs (folders can exist before they hold snippets)
@@ -230,7 +233,7 @@ export default function SnippetsView({ accountId }) {
         attachments: data.attachments || [],
         updated_date: now
       });
-      toast.success("Snippet updated successfully");
+      toast.success(t("tools.snippets.updated"));
     } else {
       // Create
       await storeAdd("Snippet", accountId, {
@@ -244,19 +247,19 @@ export default function SnippetsView({ accountId }) {
         created_date: now,
         updated_date: now
       });
-      toast.success("Snippet created successfully");
+      toast.success(t("tools.snippets.created"));
     }
   };
 
-  const handleDeleteSnippet = async (id, name = "Snippet") => {
-    if (!(await confirmAction({ title: `Delete "${name}"?`, description: "The snippet is permanently deleted.", confirmText: "Delete Snippet" }))) return;
+  const handleDeleteSnippet = async (id, name = t("tools.snippets.default_name")) => {
+    if (!(await confirmAction({ title: t("tools.snippets.delete_title", { name }), description: t("tools.snippets.delete_description"), confirmText: t("tools.snippets.delete_confirm") }))) return;
     try {
       await storeDelete("Snippet", accountId, id);
       setSelectedIds((prev) => prev.filter((x) => x !== id));
-      toast.success("Snippet deleted");
+      toast.success(t("tools.snippets.deleted"));
     } catch (err) {
       console.error("Delete snippet error:", err);
-      toast.error("Failed to delete snippet");
+      toast.error(t("tools.snippets.delete_failed"));
     }
   };
 
@@ -264,7 +267,7 @@ export default function SnippetsView({ accountId }) {
     try {
       const now = new Date().toISOString();
       await storeAdd("Snippet", accountId, {
-        name: `${snippet.name} (Copy)`,
+        name: `${snippet.name} (Copy)`, // the new snippet's name (data), i18n-ignore
         body: snippet.body || "",
         subject: snippet.subject || "",
         folder: snippet.folder || "",
@@ -274,26 +277,26 @@ export default function SnippetsView({ accountId }) {
         created_date: now,
         updated_date: now
       });
-      toast.success(`Duplicated '${snippet.name}'`);
+      toast.success(t("tools.snippets.duplicated", { name: snippet.name }));
     } catch (err) {
       console.error("Duplicate snippet error:", err);
-      toast.error("Failed to duplicate snippet");
+      toast.error(t("tools.snippets.duplicate_failed"));
     }
   };
 
   // Bulk actions
   const handleBulkDelete = async () => {
     if (!selectedIds.length) return;
-    if (!(await confirmAction({ title: selectedIds.length === 1 ? "Delete 1 snippet?" : `Delete ${selectedIds.length} snippets?`, description: "The selected snippets are permanently deleted.", confirmText: "Delete Snippets" }))) return;
+    if (!(await confirmAction({ title: t("tools.snippets.bulk_delete_title", { count: selectedIds.length }), description: t("tools.snippets.bulk_delete_description"), confirmText: t("tools.snippets.bulk_delete_confirm") }))) return;
 
-    toast.loading("Deleting snippets…", { id: "bulk-snippet-del" });
+    toast.loading(t("tools.snippets.deleting"), { id: "bulk-snippet-del" });
     try {
       await Promise.all(selectedIds.map((id) => storeDelete("Snippet", accountId, id)));
       setSelectedIds([]);
-      toast.success("Selected snippets deleted", { id: "bulk-snippet-del" });
+      toast.success(t("tools.snippets.bulk_deleted"), { id: "bulk-snippet-del" });
     } catch (err) {
       console.error("Bulk delete error:", err);
-      toast.error("Failed to delete snippets", { id: "bulk-snippet-del" });
+      toast.error(t("tools.snippets.bulk_delete_failed"), { id: "bulk-snippet-del" });
     }
   };
 
@@ -302,7 +305,7 @@ export default function SnippetsView({ accountId }) {
     if (!ids.length) return;
 
     const now = new Date().toISOString();
-    toast.loading(`Moving to ${folderName || "root"}…`, { id: "move-snippets" });
+    toast.loading(folderName ? t("tools.snippets.moving_to", { folder: folderName }) : t("tools.snippets.moving_to_root"), { id: "move-snippets" });
     try {
       await Promise.all(
         ids.map((id) =>
@@ -312,23 +315,23 @@ export default function SnippetsView({ accountId }) {
           })
         )
       );
-      toast.success("Moved successfully", { id: "move-snippets" });
+      toast.success(t("tools.snippets.moved"), { id: "move-snippets" });
       setMovingSnippetIds([]);
     } catch (err) {
       console.error("Move error:", err);
-      toast.error("Failed to move snippets", { id: "move-snippets" });
+      toast.error(t("tools.snippets.move_failed"), { id: "move-snippets" });
     }
   };
 
   const handleCreateFolder = async (folderName) => {
     const name = folderName.trim().slice(0, 80);
     if (folders.some((f) => f.toLowerCase() === name.toLowerCase())) {
-      toast.error(`A folder named "${name}" already exists.`);
+      toast.error(t("tools.snippets.folder_exists", { name }));
       return;
     }
     const now = new Date().toISOString();
     await storeAdd("SnippetFolder", accountId, { sub_account_id: accountId, name, created_date: now, updated_date: now });
-    toast.success(`Folder "${name}" created`);
+    toast.success(t("tools.snippets.folder_created", { name }));
   };
 
   // Date formatter matching screenshot: "Oct 20, 2025 10:08 AM"
@@ -336,6 +339,8 @@ export default function SnippetsView({ accountId }) {
     if (!isoString) return "—";
     const d = new Date(isoString);
     if (isNaN(d.getTime())) return isoString;
+    // English keeps its GoHighLevel look ("Oct 20, 2025 10:08 AM"); other languages use their own (Intl) format.
+    if ((i18n.resolvedLanguage || i18n.language) !== "en") return formatDateTime(d, { dateStyle: "medium", timeStyle: "short" });
 
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const month = monthNames[d.getMonth()];
@@ -369,9 +374,9 @@ export default function SnippetsView({ accountId }) {
         {/* Page Header (GoHighLevel exact layout) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">Snippets</h2>
+            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">{t("tools.snippets.title")}</h2>
             <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-ink-3">
-              Reusable replies for conversations. Text snippets are also what the workflow Send SMS step sends; email snippets are short blocks for the email composer. Full campaign emails live in Marketing, under Email Templates.
+              {t("tools.snippets.description")}
             </p>
           </div>
 
@@ -383,7 +388,7 @@ export default function SnippetsView({ accountId }) {
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3"
             >
               <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" />
-              Create Folder
+              {t("tools.snippets.create_folder")}
             </button>
 
             {/* New Snippet Dropdown */}
@@ -396,7 +401,7 @@ export default function SnippetsView({ accountId }) {
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6]"
               >
                 <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                Create Snippet
+                {t("tools.snippets.create_snippet")}
                 <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 ml-0.5 opacity-80" />
               </button>
 
@@ -413,7 +418,7 @@ export default function SnippetsView({ accountId }) {
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
                     <MessageSquare aria-hidden="true" className="w-4 h-4 text-ink-3" />
-                    Text Snippet
+                    {t("tools.snippets.text_snippet")}
                   </button>
                   <button
                     type="button"
@@ -426,7 +431,7 @@ export default function SnippetsView({ accountId }) {
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
                     <Mail aria-hidden="true" className="w-4 h-4 text-ink-3" />
-                    Email Snippet
+                    {t("tools.snippets.email_snippet")}
                   </button>
                 </div>
               )}
@@ -453,7 +458,7 @@ export default function SnippetsView({ accountId }) {
                   : "border-transparent text-ink-3 hover:text-ink-2"
               )}
             >
-              All Snippets
+              {t("tools.snippets.all_snippets")}
             </button>
             <button
               type="button"
@@ -471,18 +476,18 @@ export default function SnippetsView({ accountId }) {
                   : "border-transparent text-ink-3 hover:text-ink-2"
               )}
             >
-              Folders
+              {t("tools.snippets.folders")}
             </button>
 
             {selectedFolderFilter && (
               <div className="-mb-px flex h-9 items-center gap-1.5 border-b-2 border-primary px-2.5 text-[13px] font-medium text-ink">
                 <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>{selectedFolderFilter}</span>
-                <button aria-label="Clear folder filter"
+                <button aria-label={t("tools.snippets.clear_folder_filter")}
                   type="button"
                   onClick={() => setSelectedFolderFilter(null)}
                   className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink"
-                  title="Clear folder filter"
+                  title={t("tools.snippets.clear_folder_filter")}
                 >
                   <X aria-hidden="true" className="w-3 h-3" />
                 </button>
@@ -495,13 +500,13 @@ export default function SnippetsView({ accountId }) {
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -mt-1 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
               type="search"
-              aria-label="Search snippets"
+              aria-label={t("tools.snippets.search")}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search snippets…"
+              placeholder={t("tools.snippets.search_placeholder")}
               className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           </div>
@@ -512,7 +517,7 @@ export default function SnippetsView({ accountId }) {
           <div className="flex items-center justify-between rounded-xl border border-line-2 bg-surface-2 px-4 py-2">
             <div className="flex items-center gap-3">
               <span className="text-[13px] font-medium text-ink tabular-nums">
-                {selectedIds.length} selected
+                {t("tools.snippets.selected", { count: selectedIds.length })}
               </span>
               <div className="h-4 w-px bg-line" />
               <button
@@ -524,7 +529,7 @@ export default function SnippetsView({ accountId }) {
                 className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
               >
                 <FolderInput aria-hidden="true" className="w-3.5 h-3.5" />
-                Move to Folder
+                {t("tools.snippets.move_to_folder")}
               </button>
               <button
                 type="button"
@@ -532,7 +537,7 @@ export default function SnippetsView({ accountId }) {
                 className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-red-300 hover:bg-red-500/10"
               >
                 <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                Delete
+                {t("common:actions.delete")}
               </button>
             </div>
             <button
@@ -540,7 +545,7 @@ export default function SnippetsView({ accountId }) {
               onClick={() => setSelectedIds([])}
               className="inline-flex h-7 items-center rounded-md px-2 text-[13px] text-ink-3 hover:bg-surface-3 hover:text-ink"
             >
-              Clear Selection
+              {t("tools.snippets.clear_selection")}
             </button>
           </div>
         )}
@@ -552,8 +557,8 @@ export default function SnippetsView({ accountId }) {
               <div className="panel">
                 <EmptyState
                   icon={FolderIcon}
-                  title="No Folders Yet"
-                  body="Group snippets into folders so your team finds the right reply faster."
+                  title={t("tools.snippets.no_folders_title")}
+                  body={t("tools.snippets.no_folders_body")}
                   action={
                     <button
                       type="button"
@@ -561,7 +566,7 @@ export default function SnippetsView({ accountId }) {
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3"
                     >
                       <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                      Create Folder
+                      {t("tools.snippets.create_folder")}
                     </button>
                   }
                 />
@@ -588,7 +593,7 @@ export default function SnippetsView({ accountId }) {
                             {fName}
                           </p>
                           <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
-                            {count} snippet{count !== 1 ? "s" : ""}
+                            {t("tools.snippets.count", { count })}
                           </p>
                         </div>
                       </div>
@@ -618,26 +623,26 @@ export default function SnippetsView({ accountId }) {
                     </th>
 
                     {/* Name */}
-                    <th className="px-4 py-2.5 font-medium">Name</th>
+                    <th className="px-4 py-2.5 font-medium">{t("tools.snippets.col_name")}</th>
 
                     {/* Body */}
-                    <th className="px-4 py-2.5 font-medium">Body</th>
+                    <th className="px-4 py-2.5 font-medium">{t("tools.snippets.col_body")}</th>
 
                     {/* Folder */}
-                    <th className="px-4 py-2.5 font-medium">Folder</th>
+                    <th className="px-4 py-2.5 font-medium">{t("tools.snippets.col_folder")}</th>
 
                     {/* Type with filter dropdown */}
                     <th className="px-4 py-2.5 font-medium relative">
                       <div className="flex items-center gap-1.5" ref={typeFilterRef}>
-                        <span>Type</span>
-                        <button aria-label="Filter by snippet type"
+                        <span>{t("tools.snippets.col_type")}</span>
+                        <button aria-label={t("tools.snippets.filter_type")}
                           type="button"
                           onClick={() => setShowTypeFilterMenu(!showTypeFilterMenu)}
                           className={cn(
                             "p-0.5 rounded hover:bg-surface-3 text-ink-3 hover:text-ink-2 transition-colors",
                             typeFilter !== "all" && "text-blue-400"
                           )}
-                          title="Filter by snippet type"
+                          title={t("tools.snippets.filter_type")}
                         >
                           <Filter aria-hidden="true" className="w-3 h-3" />
                         </button>
@@ -645,9 +650,9 @@ export default function SnippetsView({ accountId }) {
                         {showTypeFilterMenu && (
                           <div className="absolute left-4 top-full mt-1 w-32 bg-surface-1 rounded-lg shadow-xl border border-line z-50 py-1 text-xs">
                             {[
-                              { key: "all", label: "All Types" },
-                              { key: "text", label: "Text" },
-                              { key: "email", label: "Email" }
+                              { key: "all", label: t("tools.snippets.all_types") },
+                              { key: "text", label: t("tools.snippets.type_text") },
+                              { key: "email", label: t("tools.snippets.type_email") }
                             ].map((opt) => (
                               <button
                                 key={opt.key}
@@ -671,7 +676,7 @@ export default function SnippetsView({ accountId }) {
                     </th>
 
                     {/* Date Updated */}
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">Updated</th>
+                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">{t("tools.snippets.col_updated")}</th>
 
                     {/* Actions Menu Header */}
                     <th className="w-12 px-4 py-3" />
@@ -682,7 +687,7 @@ export default function SnippetsView({ accountId }) {
                   {loading ? (
                     <tr>
                       <td colSpan={7} className="text-center py-16 text-ink-3">
-                        Loading snippets…
+                        {t("tools.snippets.loading")}
                       </td>
                     </tr>
                   ) : paginatedSnippets.length === 0 ? (
@@ -690,8 +695,8 @@ export default function SnippetsView({ accountId }) {
                       <td colSpan={7}>
                         <EmptyState
                           icon={search ? Search : FileText}
-                          title={search ? "No Matching Snippets" : "No Snippets Yet"}
-                          body={search ? "Try a different name or word from the snippet text." : "Create a text or email snippet to reuse a reply in any conversation."}
+                          title={search ? t("tools.snippets.no_match_title") : t("tools.snippets.empty_title")}
+                          body={search ? t("tools.snippets.no_match_body") : t("tools.snippets.empty_body")}
                         />
                       </td>
                     </tr>
@@ -757,7 +762,7 @@ export default function SnippetsView({ accountId }) {
                           {/* Type */}
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             <span className="capitalize text-ink-2">
-                              {isEmail ? "Email" : "Text"}
+                              {isEmail ? t("tools.snippets.type_email") : t("tools.snippets.type_text")}
                             </span>
                           </td>
 
@@ -768,14 +773,14 @@ export default function SnippetsView({ accountId }) {
 
                           {/* Row Action Menu */}
                           <td className="px-4 py-3.5 text-right relative">
-                            <button aria-label="Snippet actions"
+                            <button aria-label={t("tools.snippets.row_actions")}
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setActiveMenuId(activeMenuId === s.id ? null : s.id);
                               }}
                               className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
-                              title="Snippet actions"
+                              title={t("tools.snippets.row_actions")}
                             >
                               <MoreVertical aria-hidden="true" className="w-4 h-4" />
                             </button>
@@ -797,7 +802,7 @@ export default function SnippetsView({ accountId }) {
                                   className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
                                   <Edit aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                  Edit
+                                  {t("common:actions.edit")}
                                 </button>
                                 <button
                                   type="button"
@@ -809,7 +814,7 @@ export default function SnippetsView({ accountId }) {
                                   className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
                                   <FolderInput aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                  Move to Folder
+                                  {t("tools.snippets.move_to_folder")}
                                 </button>
                                 <button
                                   type="button"
@@ -820,19 +825,19 @@ export default function SnippetsView({ accountId }) {
                                   className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
                                   <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                  Duplicate
+                                  {t("tools.snippets.duplicate")}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     navigator.clipboard.writeText(bodyPreview);
-                                    toast.success("Snippet body copied");
+                                    toast.success(t("tools.snippets.body_copied"));
                                     setActiveMenuId(null);
                                   }}
                                   className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
                                   <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                  Copy Content
+                                  {t("tools.snippets.copy_content")}
                                 </button>
                                 <div className="h-px bg-surface-3 my-1" />
                                 <button
@@ -844,7 +849,7 @@ export default function SnippetsView({ accountId }) {
                                   className="w-full px-3 py-2 text-red-400 hover:bg-red-500/10 flex items-center gap-2 font-medium"
                                 >
                                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5 text-red-500" />
-                                  Delete
+                                  {t("common:actions.delete")}
                                 </button>
                               </div>
                             )}
@@ -861,7 +866,7 @@ export default function SnippetsView({ accountId }) {
             <div className="flex items-center justify-end gap-5 px-6 py-3 border-t border-line text-xs text-ink-3 bg-surface-1">
               {/* Rows per page */}
               <div className="flex items-center gap-2">
-                <span>Rows per page</span>
+                <span>{t("tools.snippets.rows_per_page")}</span>
                 <select
                   value={pageSize}
                   onChange={(e) => {
@@ -880,8 +885,8 @@ export default function SnippetsView({ accountId }) {
               {/* Range Count */}
               <span>
                 {totalItems === 0
-                  ? "0 of 0"
-                  : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, totalItems)} of ${totalItems}`}
+                  ? t("tools.snippets.range_empty")
+                  : t("tools.snippets.range", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, totalItems), total: totalItems })}
               </span>
 
               {/* Prev / Page / Next */}
@@ -892,7 +897,7 @@ export default function SnippetsView({ accountId }) {
                   disabled={page === 1}
                   className="px-2.5 py-1 border border-line rounded text-ink-2 hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
                 >
-                  Previous
+                  {t("common:actions.previous")}
                 </button>
                 <span className="w-7 h-7 flex items-center justify-center border border-blue-600 rounded bg-blue-500/10 text-blue-400 font-semibold">
                   {page}
@@ -903,7 +908,7 @@ export default function SnippetsView({ accountId }) {
                   disabled={page === totalPages || totalItems === 0}
                   className="px-2.5 py-1 border border-line rounded text-ink-2 hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
                 >
-                  Next
+                  {t("common:actions.next")}
                 </button>
               </div>
             </div>

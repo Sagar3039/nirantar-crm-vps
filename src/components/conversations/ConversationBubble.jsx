@@ -22,6 +22,9 @@ import { inboundEmailNote } from "@/lib/workspaceEmail";
 import { backendEnv } from "@/lib/backendEnv";
 import { attachmentKind, attachmentLabel, canPlayInBrowser, fileHref, isVpsFile, needsServerCopy } from "@/lib/conversationMediaModel";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDate, formatDateTime } from "@/i18n/format";
 
 export { deliveryFailureText };
 
@@ -40,20 +43,22 @@ function requestServerCopy(accountId, messageId) {
 }
 
 function MediaUnavailable({ label, kind, border, pending = false }) {
+  const { t } = useTranslation("conversations");
   return (
     <span
       data-attachment-kind={kind}
       className={cn("inline-flex max-w-full items-center gap-1.5 rounded-lg border bg-surface-1 px-2 py-1 text-[12px] text-ink-3", border)}
-      title={pending ? "Getting this file from the carrier" : "This file is no longer available from the carrier"}
+      title={pending ? t("thread.media.getting") : t("thread.media.gone")}
     >
       {pending ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
       <span className="truncate">{label}</span>
-      <span className="text-ink-4">{pending ? "Loading…" : "Not available"}</span>
+      <span className="text-ink-4">{pending ? t("common:status.loading") : t("thread.media.not_available")}</span>
     </span>
   );
 }
 
 function DownloadLink({ href, label, size, compact = false }) {
+  const { t } = useTranslation("conversations");
   return (
     <a
       href={href}
@@ -66,7 +71,7 @@ function DownloadLink({ href, label, size, compact = false }) {
       )}
     >
       {compact ? <Download aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-3" /> : <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />}
-      <span className="truncate">{compact ? `Download ${label}` : label}</span>
+      <span className="truncate">{compact ? t("thread.media.download_named", { name: label }) : label}</span>
       {size ? <span className="tabular-nums text-ink-4">{formatBytes(size)}</span> : null}
     </a>
   );
@@ -78,6 +83,7 @@ function DownloadLink({ href, label, size, compact = false }) {
  * copied to the CRM first (POST .../messages/:id/media/fetch) and shown once it is there.
  */
 export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", accountId = "", messageId = "" }) {
+  const { t } = useTranslation("conversations");
   const [copied, setCopied] = React.useState(null);
   const list = React.useMemo(() => {
     const base = [...(copied || attachments || [])];
@@ -131,7 +137,7 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", a
               type="button"
               data-attachment-kind="image"
               onClick={() => setLightbox({ src: href, label })}
-              aria-label={`View ${label}`}
+              aria-label={t("thread.media.view", { name: label })}
               className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", border)}
             >
               {waiting
@@ -152,10 +158,10 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", a
           const playable = canPlayInBrowser(a.content_type);
           return (
             <div key={i} data-attachment-kind="audio" className="flex w-[280px] max-w-full flex-col gap-1">
-              <span className="flex items-center gap-1.5 text-[12px] text-ink-3"><Mic aria-hidden="true" className="h-3.5 w-3.5" />Voice message</span>
+              <span className="flex items-center gap-1.5 text-[12px] text-ink-3"><Mic aria-hidden="true" className="h-3.5 w-3.5" />{t("thread.media.voice_message")}</span>
               {playable
                 ? <audio key={session} src={waiting ? undefined : href} controls preload="none" aria-label={label} className="h-9 w-full" />
-                : <span className="text-[11.5px] text-ink-4">This audio format can&apos;t be played in the browser. Download it to listen.</span>}
+                : <span className="text-[11.5px] text-ink-4">{t("thread.media.cannot_play")}</span>}
               <DownloadLink href={href} label={label} size={a.size} compact />
             </div>
           );
@@ -168,13 +174,13 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", a
       })}
       <Dialog open={Boolean(lightbox)} onOpenChange={(open) => { if (!open) setLightbox(null); }}>
         <DialogContent className="max-w-[min(92vw,1000px)] p-3" data-attachment-lightbox>
-          <DialogTitle className="truncate pr-8 text-[13px] font-medium">{lightbox?.label || "Picture"}</DialogTitle>
+          <DialogTitle className="truncate pr-8 text-[13px] font-medium">{lightbox?.label || t("thread.media.picture")}</DialogTitle>
           {lightbox && (
             <div className="flex flex-col items-center gap-2">
               <img src={lightbox.src} alt={lightbox.label} className="max-h-[75vh] max-w-full rounded-md object-contain" />
               <a href={lightbox.src} download={lightbox.label} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[12px] text-ink-2 hover:text-ink">
                 <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                Download
+                {t("common:actions.download")}
               </a>
             </div>
           )}
@@ -193,13 +199,14 @@ const CHANNEL_TAG = {
 };
 
 export function ChannelTag({ type }) {
+  const { t } = useTranslation("conversations");
   const tag = CHANNEL_TAG[type];
   if (!tag) return null;
   const Icon = tag.icon;
   return (
     <span className={cn("inline-flex items-center gap-1 text-[11px] font-medium", tag.className)} data-channel-tag={type}>
       <Icon aria-hidden="true" className="h-3 w-3" />
-      {channelLabel(type)}
+      {t(`inbox.channels.${type}`, { defaultValue: channelLabel(type) })}
     </span>
   );
 }
@@ -235,7 +242,8 @@ export function formatBubbleTime(dateVal) {
 
 // Format session pill header: "Session 03: Feb 14, 2025"
 export function formatSessionDateHeader(dateVal, sessionIndex = 1) {
-  if (!dateVal) return `Session ${String(sessionIndex).padStart(2, "0")}`;
+  const session = String(sessionIndex).padStart(2, "0");
+  if (!dateVal) return tr("conversations:thread.session", { n: session });
   let d;
   if (dateVal?.toDate && typeof dateVal.toDate === "function") {
     d = dateVal.toDate();
@@ -245,14 +253,9 @@ export function formatSessionDateHeader(dateVal, sessionIndex = 1) {
     d = new Date(dateVal);
   }
 
-  if (isNaN(d.getTime())) return `Session ${String(sessionIndex).padStart(2, "0")}`;
+  if (isNaN(d.getTime())) return tr("conversations:thread.session", { n: session });
 
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const month = months[d.getMonth()];
-  const day = d.getDate();
-  const year = d.getFullYear();
-
-  return `Session ${String(sessionIndex).padStart(2, "0")}: ${month} ${day}, ${year}`;
+  return tr("conversations:thread.session_date", { n: session, date: formatDate(d, { month: "short", day: "numeric", year: "numeric" }) });
 }
 
 // User avatar matching the screenshot circular photos
@@ -426,17 +429,19 @@ function formatCallDurationShort(totalSeconds) {
 
 function getCallStatusConfig(status, direction) {
   const s = (status || "").toLowerCase();
-  if (s === "completed") return { label: "Completed", color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30", accent: "border-l-emerald-500", bg: "bg-emerald-500/5" };
-  if (s === "no-answer" || s === "no_answer") return { label: "No Answer", color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
-  if (s === "missed") return { label: "Missed", color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
-  if (s === "busy") return { label: "Busy", color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
-  if (s === "failed" || s === "canceled") return { label: s === "canceled" ? "Canceled" : "Failed", color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
-  if (s === "ringing" || s === "initiated" || s === "in-progress") return { label: s === "ringing" ? "Ringing" : s === "initiated" ? "Dialing" : "In Progress", color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-500", bg: "bg-blue-500/5" };
-  if (s === "voicemail") return { label: "Voicemail", color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-400", bg: "bg-blue-500/5" };
-  return { label: status || "Call", color: "bg-surface-3 text-ink-2 border-line", accent: "border-l-line-2", bg: "bg-surface-2/50" };
+  const label = (key) => tr(`conversations:thread.call.status.${key}`);
+  if (s === "completed") return { label: label("completed"), color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30", accent: "border-l-emerald-500", bg: "bg-emerald-500/5" };
+  if (s === "no-answer" || s === "no_answer") return { label: label("no_answer"), color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
+  if (s === "missed") return { label: label("missed"), color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
+  if (s === "busy") return { label: label("busy"), color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
+  if (s === "failed" || s === "canceled") return { label: s === "canceled" ? label("canceled") : label("failed"), color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
+  if (s === "ringing" || s === "initiated" || s === "in-progress") return { label: s === "ringing" ? label("ringing") : s === "initiated" ? label("dialing") : label("in_progress"), color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-500", bg: "bg-blue-500/5" };
+  if (s === "voicemail") return { label: label("voicemail"), color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-400", bg: "bg-blue-500/5" };
+  return { label: status || label("call"), color: "bg-surface-3 text-ink-2 border-line", accent: "border-l-line-2", bg: "bg-surface-2/50" };
 }
 
 function CallBubble({ message, time, currentUser, accountId, menu = null }) {
+  const { t } = useTranslation("conversations");
   const params = useParams();
   const { user: authUser } = useAuth();
   const effectiveAccountId = accountId || message.sub_account_id || params?.accountId || "";
@@ -564,7 +569,7 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
               <div className="min-w-0">
                 {/* Call type label */}
                 <p className="text-[13px] font-medium text-ink leading-tight">
-                  {isInbound ? "Inbound Call" : "Outbound Call"}
+                  {isInbound ? t("thread.call.inbound") : t("thread.call.outbound")}
                 </p>
                 {/* Phone number and duration */}
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
@@ -601,7 +606,7 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-2">
                   <Mic aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  Voice Recording
+                  {t("thread.call.recording")}
                 </span>
                 {recording.duration_seconds > 0 && (
                   <span className="text-[10px] font-mono text-ink-3">
@@ -622,7 +627,7 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
           {!recording && loadingRecording && (message.has_recording || callSid) && (
             <div className="mt-2.5 pt-2 border-t border-line/50 flex items-center gap-1.5 text-[11px] text-ink-3">
               <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin motion-reduce:animate-none text-ink-3" />
-              <span>Checking voice recording…</span>
+              <span>{t("thread.call.checking_recording")}</span>
             </div>
           )}
 
@@ -636,7 +641,7 @@ function CallBubble({ message, time, currentUser, accountId, menu = null }) {
               )}
               {message.call_notes && (
                 <p className="text-xs text-ink-3 leading-relaxed">
-                  <span className="font-medium text-ink-2">Notes:</span> {message.call_notes}
+                  <span className="font-medium text-ink-2">{t("thread.call.notes")}</span> {message.call_notes}
                 </p>
               )}
             </div>
@@ -663,6 +668,7 @@ export default function ConversationBubble({
   accountId,
   menu = null, // the "⋮" message menu (ChatThread), shown beside the bubble
 }) {
+  const { t } = useTranslation("conversations");
   const isNote = message.type === "note" || message.type === "Internal Comment";
   const isEmail = message.type === "email" || message.type === "Email";
   const isCall = message.type === "call";
@@ -710,7 +716,7 @@ export default function ConversationBubble({
           <div className="flex items-center justify-between gap-3 mb-1 text-[12px] text-amber-300 font-medium">
             <span className="flex items-center gap-1.5">
               <Lock aria-hidden="true" className="w-3 h-3" />
-              Internal Note · {resolved.name || message.sender || message.contact_name || message.owner_email?.split("@")[0] || "Team Member"}
+              {t("thread.note_by", { name: resolved.name || message.sender || message.contact_name || message.owner_email?.split("@")[0] || t("thread.team_member") })}
             </span>
             {time && <span className="text-[11.5px] text-ink-4 font-normal tabular-nums">{time}</span>}
           </div>
@@ -764,33 +770,33 @@ export default function ConversationBubble({
 
         {/* Delivery Status Indicator */}
         {status === "sending" && (
-          <Clock aria-label="Sending" className="w-3 h-3 text-ink-4 animate-pulse" />
+          <Clock aria-label={t("thread.status.sending")} className="w-3 h-3 text-ink-4 animate-pulse" />
         )}
         {status === "queued" && (
           // India DLT: a promotional SMS through MSG91 waits for 10:00-21:00 IST (queued_until)
-          <span title={message.queued_until ? `Waiting to send at ${new Date(message.queued_until).toLocaleString()} (promotional SMS go out between 10:00 and 21:00 IST)` : "Queued"} className="flex items-center gap-1 text-[11.5px] text-ink-4">
+          <span title={message.queued_until ? t("thread.status.queued_until", { when: formatDateTime(message.queued_until, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) }) : t("thread.status.queued")} className="flex items-center gap-1 text-[11.5px] text-ink-4">
             <Clock aria-hidden="true" className="w-3 h-3" />
-            {message.queued_until ? "Waiting for 10:00 IST" : "Queued"}
+            {message.queued_until ? t("thread.status.waiting_10") : t("thread.status.queued")}
           </span>
         )}
         {status === "sent" && (
-          <Check aria-label="Sent" className="w-3.5 h-3.5 text-ink-4" />
+          <Check aria-label={t("thread.status.sent")} className="w-3.5 h-3.5 text-ink-4" />
         )}
         {(status === "delivered" || status === "completed") && (
-          <CheckCheck aria-label="Delivered" className="w-3.5 h-3.5 text-blue-400" />
+          <CheckCheck aria-label={t("thread.status.delivered")} className="w-3.5 h-3.5 text-blue-400" />
         )}
         {status === "read" && message.direction === "outbound" && (
-          <CheckCheck aria-label="Read" className="w-3.5 h-3.5 text-emerald-400" />
+          <CheckCheck aria-label={t("thread.status.read")} className="w-3.5 h-3.5 text-emerald-400" />
         )}
         {(status === "failed" || status === "undelivered") && canRetry && (
           <button
             type="button"
             onClick={() => onRetry?.(message)}
             className="flex items-center gap-1 rounded px-1 text-[11.5px] text-red-300 hover:bg-red-500/10 font-medium"
-            title={message.error_message ? `Not delivered: ${message.error_message} Click to retry.` : "Not delivered. Click to retry."}
+            title={message.error_message ? t("thread.status.retry_reason", { reason: message.error_message }) : t("thread.status.retry_hint")}
           >
             <AlertCircle aria-hidden="true" className="w-3 h-3" />
-            Retry
+            {t("common:actions.retry")}
           </button>
         )}
 
@@ -814,7 +820,7 @@ export default function ConversationBubble({
         </div>
         {(status === "failed" || status === "undelivered") && (
           <p role="status" className="mt-1 text-right text-[11.5px] leading-5 text-red-300">
-            Not delivered{deliveryFailureText(message) ? `: ${deliveryFailureText(message)}` : "."}
+            {deliveryFailureText(message) ? t("thread.status.not_delivered_reason", { reason: deliveryFailureText(message) }) : t("thread.status.not_delivered")}
           </p>
         )}
       </div>

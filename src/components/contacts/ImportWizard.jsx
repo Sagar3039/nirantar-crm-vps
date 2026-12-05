@@ -24,8 +24,11 @@ import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { addTagsCaseInsensitive } from "@/utils/validation";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
+import { Trans, useTranslation } from "@/i18n/react";
+import i18n from "@/i18n";
+import { formatNumber } from "@/i18n/format";
 
-const rowsText = (n) => `${Number(n || 0).toLocaleString("en-US")} row${Number(n) === 1 ? "" : "s"}`;
+const rowsText = (n) => i18n.t("contacts:import.wizard.rows", { count: Number(n || 0), formatted: formatNumber(Number(n || 0)) });
 
 // Sample CSV for download
 const SAMPLE_CSV = `First Name,Last Name,Email,Phone,Business Name,Job Title,Status,Contact Source,Tags,Street Address,City,State,Postal Code,Country,Website
@@ -42,59 +45,56 @@ Alex,Taylor,alex.t@example.com,+15554567890,Apex Logistics,Director,prospect,Lin
 /** Settings > Custom Fields (Contact tab) of the sub-account: create a field there, then "Refresh fields". */
 const customFieldsUrl = (accountId) => `/account/${encodeURIComponent(accountId)}/settings-account?tab=custom-fields`;
 
+/** Steps of the wizard; labels are contacts:import.wizard.steps.<key>.label / .desc */
 const STEPS = [
-  { id: 1, label: "Start", desc: "Select objects to import" },
-  { id: 2, label: "Upload", desc: "Upload your file and configure settings" },
-  { id: 3, label: "Map", desc: "Map columns to fields" },
-  { id: 4, label: "Verify", desc: "Review and confirm import" }
+  { id: 1, key: "start" },
+  { id: 2, key: "upload" },
+  { id: 3, key: "map" },
+  { id: 4, key: "verify" }
 ];
 
 const IMPORT_OBJECTS = [
   {
     id: "contacts",
-    label: "Contacts",
     icon: Users,
-    desc: "Contains contact records and their associated details.",
     enabled: true
   },
   {
     id: "opportunities",
-    label: "Opportunities",
     icon: Sparkles,
-    desc: "Deals, stages and pipeline progress. Import directly via Opportunities > Import.",
     enabled: false,
-    badge: "Use Opportunities > Import"
+    badge: true
   },
   {
     id: "companies",
-    label: "Companies",
     icon: Building2,
-    desc: "Contains businesses and company details.",
     enabled: false,
-    badge: "Disabled until eligible"
+    badge: true
   }
 ];
 
-/** The duplicate rule (email first, then phone) as it applies to each mode, in one line under the mode picker. */
-const UPDATE_BY_EMAIL = "same email updates that contact (a new phone replaces the old one, which is kept as an additional phone)";
+/** The duplicate rule (email first, then phone) as it applies to each mode, in one line under the mode picker:
+ * contacts:import.wizard.duplicate_rule.<mode>. */
 const DUPLICATE_RULE = {
-  create_update: `Duplicates: ${UPDATE_BY_EMAIL}; same phone only leaves it unchanged; neither creates a new contact.`,
-  update: `Duplicates: ${UPDATE_BY_EMAIL}; same phone only leaves it unchanged; rows with neither are skipped.`,
-  create: "Duplicates: same email is skipped; same phone only leaves that contact unchanged; neither creates a new contact.",
+  create_update: "import.wizard.duplicate_rule.create_update",
+  update: "import.wizard.duplicate_rule.update",
+  create: "import.wizard.duplicate_rule.create",
 };
 
+/** Import modes (saved value) -> contacts:import.wizard.modes.<value> */
 const IMPORT_MODES = [
-  { value: "create", label: "Create contacts" },
-  { value: "create_update", label: "Create and update contacts" },
-  { value: "update", label: "Update contacts" }
+  { value: "create" },
+  { value: "create_update" },
+  { value: "update" }
 ];
 
 // ─────────────────────────────────────────────────────────────
 // Stepper Header Component
 // ─────────────────────────────────────────────────────────────
 function Stepper({ currentStep }) {
+  const { t } = useTranslation("contacts");
   return (
-    <ol className="mx-auto flex w-full max-w-5xl items-center gap-2 px-6 py-3 lg:px-8" aria-label="Import progress">
+    <ol className="mx-auto flex w-full max-w-5xl items-center gap-2 px-6 py-3 lg:px-8" aria-label={t("import.progress_label")}>
       {STEPS.map((step, idx) => {
         const isCompleted = currentStep > step.id;
         const isCurrent = currentStep === step.id;
@@ -111,8 +111,8 @@ function Stepper({ currentStep }) {
               {isCompleted ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : step.id}
             </span>
             <span className="hidden min-w-0 sm:block">
-              <span className={cn("block truncate text-[13px] font-medium", isCurrent || isCompleted ? "text-ink" : "text-ink-3")}>{step.label}</span>
-              <span className="block truncate text-[12px] text-ink-3">{step.desc}</span>
+              <span className={cn("block truncate text-[13px] font-medium", isCurrent || isCompleted ? "text-ink" : "text-ink-3")}>{t(`import.wizard.steps.${step.key}.label`)}</span>
+              <span className="block truncate text-[12px] text-ink-3">{t(`import.wizard.steps.${step.key}.desc`)}</span>
             </span>
             {idx < STEPS.length - 1 && <span aria-hidden="true" className={cn("mx-2 h-px min-w-6 flex-1", isCompleted ? "bg-primary/40" : "bg-line")} />}
           </li>
@@ -126,6 +126,7 @@ function Stepper({ currentStep }) {
 // Step 1: Start Component
 // ─────────────────────────────────────────────────────────────
 function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
+  const { t } = useTranslation("contacts");
   const toggleObject = (id) => {
     const obj = IMPORT_OBJECTS.find((o) => o.id === id);
     if (!obj || obj.enabled === false) return;
@@ -138,8 +139,8 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Select objects card */}
       <div className="bg-surface-1 border border-line rounded-xl p-6">
-        <h2 className="text-[14px] font-semibold text-ink">What are you importing?</h2>
-        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">Contacts are imported directly. Deals can be imported from Opportunities &gt; Import.</p>
+        <h2 className="text-[14px] font-semibold text-ink">{t("import.wizard.start.title")}</h2>
+        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">{t("import.wizard.start.subtitle")}</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {IMPORT_OBJECTS.map((obj) => {
@@ -171,16 +172,16 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
                     <div>
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-semibold text-ink leading-tight">
-                          {obj.label}
+                          {t(`import.wizard.objects.${obj.id}.label`)}
                         </h3>
                         {obj.badge && (
                           <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">
-                            {obj.badge}
+                            {t(`import.wizard.objects.${obj.id}.badge`)}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-ink-3 mt-1 leading-snug">
-                        {obj.desc}
+                        {t(`import.wizard.objects.${obj.id}.desc`)}
                       </p>
                     </div>
                   </div>
@@ -205,16 +206,16 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
 
       {/* Previous imports card */}
       <div className="bg-surface-1 border border-line rounded-xl p-6">
-        <h2 className="text-sm font-semibold text-ink mb-2">Previous imports</h2>
+        <h2 className="text-sm font-semibold text-ink mb-2">{t("import.wizard.start.previous_title")}</h2>
         <p className="text-xs text-ink-2">
-          View previous imports in bulk actions.
+          {t("import.wizard.start.previous_body")}
         </p>
         <button
           type="button"
           onClick={onViewBulkActions}
           className="mt-2 text-xs font-medium text-blue-400 hover:underline cursor-pointer"
         >
-          View bulk actions
+          {t("import.wizard.start.view_bulk_actions")}
         </button>
       </div>
     </div>
@@ -233,6 +234,7 @@ function StepUpload({
   onFileChosen,
   onFileRemoved
 }) {
+  const { t } = useTranslation("contacts");
   const fileInputRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -258,26 +260,26 @@ function StepUpload({
 
   const downloadSample = () => {
     downloadCsvFile(SAMPLE_CSV, "ghl-sample-contacts.csv");
-    toast.success("Downloaded sample CSV file");
+    toast.success(t("import.wizard.upload.sample_downloaded"));
   };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="bg-surface-1 border border-line rounded-xl p-8">
         <div className="mb-6">
-          <h2 className="text-base font-semibold text-ink">Upload your file</h2>
+          <h2 className="text-base font-semibold text-ink">{t("import.wizard.upload.title")}</h2>
           <p className="text-xs text-ink-3 mt-1">
-            Before uploading, make sure your file is ready to import.{" "}
+            {t("import.wizard.upload.before")}{" "}
             <button
               type="button"
               onClick={downloadSample}
               className="text-blue-400 hover:underline font-medium cursor-pointer"
             >
-              Download a sample file
+              {t("import.wizard.upload.download_sample")}
             </button>{" "}
-            or{" "}
+            {t("import.wizard.upload.or")}{" "}
             <span className="text-blue-400 hover:underline font-medium cursor-pointer">
-              learn more.
+              {t("import.wizard.upload.learn_more")}
             </span>
           </p>
         </div>
@@ -312,10 +314,10 @@ function StepUpload({
               <UploadCloud aria-hidden="true" className="w-6 h-6 stroke-[1.75]" />
             </div>
             <p className="text-xs font-semibold text-ink-2">
-              Click to upload or drag and drop
+              {t("import.wizard.upload.drop_hint")}
             </p>
             <p className="text-[11px] text-ink-3 mt-1">
-              CSV (max size 30 MB)
+              {t("import.wizard.upload.max_size")}
             </p>
           </div>
         ) : (
@@ -328,16 +330,16 @@ function StepUpload({
                 <p className="text-xs font-semibold text-ink">{file.name}</p>
                 <p className="text-[11px] text-ink-3 tabular-nums" role="status">
                   {reading
-                    ? `Reading the file… ${reading.percent}% (${rowsText(reading.rows)})`
-                    : `${(file.size / 1024).toFixed(1)} KB • CSV${rowCount ? ` • ${rowsText(rowCount)}` : ""}`}
+                    ? t("import.wizard.upload.reading", { percent: reading.percent, rows: rowsText(reading.rows) })
+                    : `${t("import.wizard.upload.file_size", { kb: (file.size / 1024).toFixed(1) })}${rowCount ? ` • ${rowsText(rowCount)}` : ""}`}
                 </p>
               </div>
             </div>
-            <button aria-label="Remove file"
+            <button aria-label={t("import.wizard.upload.remove_file")}
               type="button"
               onClick={onFileRemoved}
               className="p-1.5 text-ink-3 hover:text-red-500 hover:bg-surface-1 rounded-lg transition-colors cursor-pointer"
-              title="Remove file"
+              title={t("import.wizard.upload.remove_file")}
             >
               <Trash2 aria-hidden="true" className="w-4 h-4" />
             </button>
@@ -347,7 +349,7 @@ function StepUpload({
         {/* Import Mode Dropdown */}
         <div className="mt-8 max-w-xl">
           <label className="block text-xs font-semibold text-ink-2 mb-2">
-            Choose how to import contacts
+            {t("import.wizard.upload.mode_label")}
           </label>
           <div className="relative">
             <button
@@ -357,7 +359,7 @@ function StepUpload({
               onKeyDown={(e) => { if (e.key === "Escape" && dropdownOpen) { e.preventDefault(); setDropdownOpen(false); } }}
               className="w-full flex items-center justify-between border border-blue-400/80 ring-2 ring-blue-500/10 rounded-lg px-3.5 py-2.5 bg-surface-1 text-xs text-ink font-medium text-left cursor-pointer"
             >
-              <span>{IMPORT_MODES.find((m) => m.value === importMode)?.label}</span>
+              <span>{IMPORT_MODES.some((m) => m.value === importMode) ? t(`import.wizard.modes.${importMode}`) : null}</span>
               <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
             </button>
 
@@ -375,7 +377,7 @@ function StepUpload({
                       importMode === mode.value ? "text-blue-400 font-semibold bg-blue-500/5" : "text-ink-2 font-normal"
                     )}
                   >
-                    <span>{mode.label}</span>
+                    <span>{t(`import.wizard.modes.${mode.value}`)}</span>
                     {importMode === mode.value && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
                   </div>
                 ))}
@@ -384,7 +386,7 @@ function StepUpload({
           </div>
           {/* The duplicate rule (server/src/lib/contactMatch.js), in one line. */}
           <p data-duplicate-rule="" className="mt-2 text-[11.5px] text-ink-3">
-            {DUPLICATE_RULE[importMode] || DUPLICATE_RULE.create_update}
+            {t(DUPLICATE_RULE[importMode] || DUPLICATE_RULE.create_update)}
           </p>
         </div>
       </div>
@@ -413,14 +415,15 @@ function StepMap({
   setTagColumns = () => {},
   knownTags = []
 }) {
+  const { t } = useTranslation("contacts");
   // Field -> the column that uses it (a field takes one column; the others show it as used).
   const usedBy = useMemo(() => {
     const m = new Map();
     Object.entries(columnMappings).forEach(([idx, val]) => {
-      if (val && !m.has(val)) m.set(val, csvHeaders[Number(idx)] || `Column ${Number(idx) + 1}`);
+      if (val && !m.has(val)) m.set(val, csvHeaders[Number(idx)] || t("import.wizard.map.column_n", { n: Number(idx) + 1 }));
     });
     return m;
-  }, [columnMappings, csvHeaders]);
+  }, [columnMappings, csvHeaders, t]);
 
   // Short dates that read either way (03/04/1990) in a mapped date column: ask which way round they are.
   const ambiguousCols = useMemo(() => ambiguousDateColumns(csvRows, columnMappings, fields), [csvRows, columnMappings, fields]);
@@ -430,11 +433,11 @@ function StepMap({
     <div className="flex items-center justify-between gap-2 text-[11.5px]">
       {accountId ? (
         <a href={customFieldsUrl(accountId)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-blue-400 hover:underline">
-          <ExternalLink aria-hidden="true" className="h-3 w-3" /> Create custom field
+          <ExternalLink aria-hidden="true" className="h-3 w-3" /> {t("import.wizard.map.create_custom_field")}
         </a>
       ) : <span />}
       <button type="button" onClick={onRefreshFields} disabled={refreshingFields} className="inline-flex items-center gap-1 text-ink-3 hover:text-ink disabled:opacity-50">
-        <RefreshCw aria-hidden="true" className={cn("h-3 w-3", refreshingFields && "animate-spin")} /> Refresh fields
+        <RefreshCw aria-hidden="true" className={cn("h-3 w-3", refreshingFields && "animate-spin")} /> {t("import.wizard.map.refresh_fields")}
       </button>
     </div>
   );
@@ -444,12 +447,12 @@ function StepMap({
   const tagPreviews = useMemo(() => {
     const out = {};
     csvHeaders.forEach((_, i) => {
-      const t = tagColumns[i];
+      const tc = tagColumns[i];
       const asTags = columnMappings[i] === "tags";
-      if (!asTags && !t?.on) return;
+      if (!asTags && !tc?.on) return;
       const cells = csvRows.map((r) => r?.[i]);
       if (asTags) out[`f${i}`] = tagCounts(cells, { split: true }, knownTags);
-      if (t?.on) out[`t${i}`] = tagCounts(cells, { prefix: t.prefix || "", split: t.split === true }, knownTags);
+      if (tc?.on) out[`t${i}`] = tagCounts(cells, { prefix: tc.prefix || "", split: tc.split === true }, knownTags);
     });
     return out;
   }, [csvHeaders, csvRows, columnMappings, tagColumns, knownTags]);
@@ -477,36 +480,36 @@ function StepMap({
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Mapping requirements */}
       <div className="bg-surface-1 border border-line rounded-xl p-5">
-        <h2 className="text-sm font-semibold text-ink">Mapping requirements</h2>
+        <h2 className="text-sm font-semibold text-ink">{t("import.wizard.map.requirements_title")}</h2>
         <p className="text-xs text-ink-3 mt-0.5">
-          Make sure all required fields are mapped before continuing. You can review and adjust mappings before completing the import.
+          {t("import.wizard.map.requirements_body")}
         </p>
 
         <div className="mt-4 border border-line rounded-xl p-4 bg-surface-2/40">
-          <p className="text-xs font-semibold text-ink-2 mb-2">Fields required to</p>
+          <p className="text-xs font-semibold text-ink-2 mb-2">{t("import.wizard.map.required_to")}</p>
           <div className="space-y-1.5 text-xs text-ink-2">
             <div className="flex items-center gap-1.5">
               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-ink">Create contacts:</strong> First Name, Full Name, Email or Phone is required.
+                <Trans t={t} i18nKey="import.wizard.map.required_create" components={{ b: <strong className="text-ink" /> }} />
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-ink">Update contacts:</strong> Contact ID, then Email, then Phone is used to match existing records.
+                <Trans t={t} i18nKey="import.wizard.map.required_update" components={{ b: <strong className="text-ink" /> }} />
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-ink">Custom fields</strong> must exist before the import ({customFieldCount} contact custom field{customFieldCount === 1 ? "" : "s"} here).
+                <Trans t={t} i18nKey="import.wizard.map.custom_fields_exist" count={customFieldCount} values={{ count: customFieldCount }} components={{ b: <strong className="text-ink" /> }} />
                 {accountId && (
                   <>
                     {" "}
-                    <a href={customFieldsUrl(accountId)} target="_blank" rel="noreferrer" className="font-medium text-blue-400 hover:underline">Create one</a>
-                    {", then "}
-                    <button type="button" onClick={onRefreshFields} disabled={refreshingFields} className="font-medium text-blue-400 hover:underline disabled:opacity-50">refresh fields</button>.
+                    <a href={customFieldsUrl(accountId)} target="_blank" rel="noreferrer" className="font-medium text-blue-400 hover:underline">{t("import.wizard.map.create_link")}</a>
+                    {t("import.wizard.map.then")}
+                    <button type="button" onClick={onRefreshFields} disabled={refreshingFields} className="font-medium text-blue-400 hover:underline disabled:opacity-50">{t("import.wizard.map.refresh_fields_lower")}</button>{t("import.wizard.map.period")}
                   </>
                 )}
               </span>
@@ -517,7 +520,7 @@ function StepMap({
         {ambiguousCols.length > 0 && (
           <div className="mt-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
             <label htmlFor="import-date-order" className="text-xs font-semibold text-ink-2">
-              Dates like &ldquo;{ambiguousSample}&rdquo; mean
+              {t("import.wizard.map.dates_like", { sample: ambiguousSample })}
             </label>
             <select
               id="import-date-order"
@@ -525,8 +528,8 @@ function StepMap({
               onChange={(e) => setDateOrder(e.target.value)}
               className="rounded-lg border border-line-2 bg-surface-1 px-2.5 py-1.5 text-xs text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
             >
-              <option value="dmy">Day first (DD/MM/YYYY)</option>
-              <option value="mdy">Month first (MM/DD/YYYY)</option>
+              <option value="dmy">{t("import.wizard.map.day_first")}</option>
+              <option value="mdy">{t("import.wizard.map.month_first")}</option>
             </select>
           </div>
         )}
@@ -534,33 +537,33 @@ function StepMap({
 
       {/* Mapped columns table */}
       <div>
-        <h3 className="text-sm font-semibold text-ink mb-3">Mapped columns</h3>
+        <h3 className="text-sm font-semibold text-ink mb-3">{t("import.wizard.map.mapped_columns")}</h3>
 
         <div className="bg-surface-1 border border-line rounded-xl overflow-hidden">
           <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0 z-10">
                 <tr>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">Column in file</th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Sample values</th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[100px]">Status</th>
+                  <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">{t("import.wizard.map.col_column")}</th>
+                  <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_samples")}</th>
+                  <th className="px-4 py-3 whitespace-nowrap min-w-[100px]">{t("import.wizard.map.col_status")}</th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[90px]">
                     <div className="flex items-center gap-1">
-                      <span>Object</span>
+                      <span>{t("import.wizard.map.col_object")}</span>
                       <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
                     </div>
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
                     <div className="flex items-center gap-1">
-                      <span>Field</span>
+                      <span>{t("import.wizard.map.col_field")}</span>
                       <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
                     </div>
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">
-                    Update empty values
+                    {t("import.wizard.map.col_update_empty")}
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
-                    Add as tag
+                    {t("import.wizard.map.col_add_tag")}
                   </th>
                 </tr>
               </thead>
@@ -608,19 +611,19 @@ function StepMap({
                               isMapped ? "bg-emerald-500" : "bg-ink-4"
                             )}
                           />
-                          {isMapped ? "Mapped" : "Not mapped"}
+                          {isMapped ? t("import.wizard.map.mapped") : t("import.wizard.map.not_mapped")}
                         </span>
                       </td>
 
                       {/* Object */}
                       <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
-                        Contact
+                        {t("import.wizard.map.object_contact")}
                       </td>
 
                       {/* Field */}
                       <td className="px-4 py-3">
                         <FieldPicker
-                          ariaLabel={`Field for column ${header}`}
+                          ariaLabel={t("import.wizard.map.field_for_column", { header })}
                           value={mappedField}
                           onChange={(val) => handleFieldChange(idx, val)}
                           fields={fields}
@@ -629,14 +632,14 @@ function StepMap({
                         />
                         {tagPreviews[`f${idx}`] && (
                           <p className="mt-1 max-w-[260px] text-[11px] leading-snug text-ink-3" data-testid={`tags-field-preview-${idx}`}>
-                            Each contact gets its own tags from this column (split on commas). {tagPreviewText(tagPreviews[`f${idx}`])}
+                            {t("import.wizard.map.tags_field_note")} {tagPreviewText(tagPreviews[`f${idx}`])}
                           </p>
                         )}
                       </td>
 
                       {/* Update empty values */}
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <label className="flex items-center gap-2 cursor-pointer select-none" title="Off: an empty cell clears this field on contacts the import updates">
+                        <label className="flex items-center gap-2 cursor-pointer select-none" title={t("import.wizard.map.update_empty_hint")}>
                           <input
                             type="checkbox"
                             checked={skipEmpty[idx] !== false}
@@ -648,7 +651,7 @@ function StepMap({
                             }
                             className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
                           />
-                          <span className="text-xs text-ink-2">Don&apos;t update empty values</span>
+                          <span className="text-xs text-ink-2">{t("import.wizard.map.dont_update_empty")}</span>
                         </label>
                       </td>
 
@@ -659,10 +662,10 @@ function StepMap({
                             type="checkbox"
                             checked={tagColumns[idx]?.on === true}
                             onChange={(e) => setTagOption(idx, { on: e.target.checked })}
-                            aria-label={`Also add ${header} value as a tag`}
+                            aria-label={t("import.wizard.map.also_tag_aria", { header })}
                             className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
                           />
-                          <span className="text-xs text-ink-2 whitespace-nowrap">Also add value as a tag</span>
+                          <span className="text-xs text-ink-2 whitespace-nowrap">{t("import.wizard.map.also_tag")}</span>
                         </label>
                         {tagColumns[idx]?.on && (
                           <div className="mt-2 space-y-1.5">
@@ -670,8 +673,8 @@ function StepMap({
                               type="text"
                               value={tagColumns[idx]?.prefix || ""}
                               onChange={(e) => setTagOption(idx, { prefix: e.target.value })}
-                              placeholder={`Prefix (optional), e.g. ${header}:`}
-                              aria-label={`Tag prefix for ${header}`}
+                              placeholder={t("import.wizard.map.prefix_placeholder", { header })}
+                              aria-label={t("import.wizard.map.prefix_aria", { header })}
                               maxLength={60}
                               className="w-full rounded-md border border-line-2 bg-surface-1 px-2 py-1 text-[11.5px] text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                             />
@@ -680,10 +683,10 @@ function StepMap({
                                 type="checkbox"
                                 checked={tagColumns[idx]?.split === true}
                                 onChange={(e) => setTagOption(idx, { split: e.target.checked })}
-                                aria-label={`Split ${header} on commas`}
+                                aria-label={t("import.wizard.map.split_aria", { header })}
                                 className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
                               />
-                              <span className="text-[11.5px] text-ink-2">Split on commas</span>
+                              <span className="text-[11.5px] text-ink-2">{t("import.wizard.map.split")}</span>
                             </label>
                             <p className="max-w-[240px] text-[11px] leading-snug text-ink-3" data-testid={`tag-column-preview-${idx}`}>
                               {tagPreviewText(tagPreviews[`t${idx}`])}
@@ -747,6 +750,7 @@ function StepVerify({
   loadingWorkflows = false,
   fields = []
 }) {
+  const { t } = useTranslation("contacts");
   const [tagInput, setTagInput] = useState("");
   const tagInputRef = useRef(null);
 
@@ -757,7 +761,7 @@ function StepVerify({
   };
 
   const handleRemoveTag = (tagToRemove) => {
-    setSelectedTags(selectedTags.filter((t) => t !== tagToRemove));
+    setSelectedTags(selectedTags.filter((tag) => tag !== tagToRemove));
   };
 
   const getSampleValue = (colIdx) => {
@@ -777,9 +781,9 @@ function StepVerify({
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Card 1: Preferences */}
       <div className="bg-surface-1 border border-line rounded-xl p-6">
-        <h2 className="text-base font-semibold text-ink">Preferences</h2>
+        <h2 className="text-base font-semibold text-ink">{t("import.wizard.verify.preferences")}</h2>
         <p className="text-xs text-ink-3 mt-0.5">
-          Review your data and settings before starting the import.
+          {t("import.wizard.verify.preferences_body")}
         </p>
 
         <div className="mt-5 space-y-4">
@@ -793,7 +797,7 @@ function StepVerify({
                 className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
               <span className="text-xs text-ink">
-                Create a Smartlist for new contacts created by the import
+                {t("import.wizard.verify.create_smartlist")}
               </span>
             </label>
             <div className="w-full sm:w-80">
@@ -808,7 +812,7 @@ function StepVerify({
                     ? "border-line-2 bg-surface-1 text-ink focus-visible:ring-1 focus-visible:ring-blue-500 focus:border-blue-500"
                     : "border-line bg-surface-2 text-ink-3 cursor-not-allowed"
                 )}
-                placeholder="Smartlist Name"
+                placeholder={t("import.wizard.verify.smartlist_name")}
               />
             </div>
           </div>
@@ -823,7 +827,7 @@ function StepVerify({
                 className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
               <span className="text-xs text-ink">
-                Add imported contacts to a workflow
+                {t("import.wizard.verify.add_to_workflow")}
               </span>
             </label>
             <div className="w-full sm:w-80">
@@ -838,10 +842,10 @@ function StepVerify({
                     : "border-line bg-surface-2 text-ink-3 cursor-not-allowed"
                 )}
               >
-                <option value="">Please select workflow</option>
+                <option value="">{t("import.wizard.verify.select_workflow")}</option>
                 {workflows.map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.name || "Untitled Workflow"}
+                    {w.name || t("import.wizard.verify.untitled_workflow")}
                   </option>
                 ))}
               </select>
@@ -858,7 +862,7 @@ function StepVerify({
                 className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
               <span className="text-xs text-ink">
-                Add tags to imported contacts
+                {t("import.wizard.verify.add_tags")}
               </span>
             </label>
             <div className="w-full sm:w-80 relative">
@@ -871,17 +875,17 @@ function StepVerify({
                     : "border-line bg-surface-2 opacity-60 cursor-not-allowed"
                 )}
               >
-                {selectedTags.map((t) => (
+                {selectedTags.map((tag) => (
                   <span
-                    key={t}
+                    key={tag}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/30 text-xs font-medium"
                   >
-                    {t}
-                    <button aria-label="Remove tag"
+                    {tag}
+                    <button aria-label={t("import.wizard.verify.remove_tag")}
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleRemoveTag(t);
+                        handleRemoveTag(tag);
                       }}
                       className="text-blue-500 hover:text-blue-300 cursor-pointer"
                     >
@@ -892,7 +896,7 @@ function StepVerify({
                 {/* The list opens under the whole box (the outer div is `relative`): the wrapper here is static. */}
                 <TagSuggestInput
                   ref={tagInputRef}
-                  aria-label="Tags to add to the imported contacts"
+                  aria-label={t("import.wizard.verify.tags_aria")}
                   disabled={!addTags}
                   value={tagInput}
                   onChange={setTagInput}
@@ -906,7 +910,7 @@ function StepVerify({
                       handleRemoveTag(selectedTags[selectedTags.length - 1]);
                     }
                   }}
-                  placeholder={selectedTags.length === 0 ? "Select tags" : "Add tag…"}
+                  placeholder={selectedTags.length === 0 ? t("import.wizard.verify.select_tags") : t("import.wizard.verify.add_tag")}
                   className="static flex-1 min-w-[80px]"
                   inputClassName="w-full bg-transparent text-xs text-ink outline-none placeholder:text-ink-4"
                 />
@@ -920,11 +924,11 @@ function StepVerify({
 
       {/* Card 2: Review import */}
       <div className="bg-surface-1 border border-line rounded-xl p-6 space-y-6">
-        <h2 className="text-base font-semibold text-ink">Review import</h2>
+        <h2 className="text-base font-semibold text-ink">{t("import.wizard.verify.review_import")}</h2>
 
         {/* File Subsection */}
         <div>
-          <h3 className="text-xs font-semibold text-ink-2 mb-2">File</h3>
+          <h3 className="text-xs font-semibold text-ink-2 mb-2">{t("import.wizard.verify.file")}</h3>
           <div className="border border-line rounded-xl p-3 bg-surface-1 flex items-center gap-3 max-w-sm">
             <div className="w-8 h-8 rounded-lg bg-surface-3 flex items-center justify-center text-ink-3 shrink-0">
               <FileText aria-hidden="true" className="w-4 h-4 stroke-[1.75]" />
@@ -942,17 +946,17 @@ function StepVerify({
 
         {/* Mapping Subsection */}
         <div>
-          <h3 className="text-xs font-semibold text-ink-2 mb-2">Mapping</h3>
+          <h3 className="text-xs font-semibold text-ink-2 mb-2">{t("import.wizard.verify.mapping")}</h3>
           <div className="border border-line rounded-xl overflow-hidden">
             <div className="overflow-x-auto max-h-[550px] overflow-y-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0 z-10">
                   <tr>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Column in file</th>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Sample values</th>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">Status</th>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">Object</th>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Field</th>
+                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_column")}</th>
+                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_samples")}</th>
+                    <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">{t("import.wizard.map.col_status")}</th>
+                    <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">{t("import.wizard.map.col_object")}</th>
+                    <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_field")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line bg-surface-1">
@@ -975,20 +979,20 @@ function StepVerify({
                           {isMapped ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
                               <Check aria-hidden="true" className="w-3 h-3 text-emerald-400 stroke-[3]" />
-                              Mapped
+                              {t("import.wizard.map.mapped")}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-surface-3 text-ink-3 border border-line">
-                              Don't import
+                              {t("import.wizard.verify.dont_import")}
                             </span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
-                          Contact
+                          {t("import.wizard.map.object_contact")}
                         </td>
                         <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
                           {fieldLabel || <span className="text-ink-3 italic">—</span>}
-                          {field?.custom && <span className="font-normal text-ink-4"> · Custom · {field.typeLabel}</span>}
+                          {field?.custom && <span className="font-normal text-ink-4"> · {t("import.wizard.verify.custom")} · {field.typeLabel}</span>}
                         </td>
                       </tr>
                     );
@@ -1002,17 +1006,17 @@ function StepVerify({
         {/* Custom fields subsection: which file columns fill which custom fields */}
         <div>
           <h3 className="text-xs font-semibold text-ink-2 mb-2">
-            Custom fields <span className="font-normal tabular-nums text-ink-3">({customMapped.length})</span>
+            {t("import.wizard.verify.custom_fields")} <span className="font-normal tabular-nums text-ink-3">({customMapped.length})</span>
           </h3>
           {customMapped.length === 0 ? (
-            <p className="text-xs text-ink-3">No column goes to a custom field.</p>
+            <p className="text-xs text-ink-3">{t("import.wizard.verify.no_custom")}</p>
           ) : (
-            <ul className="space-y-1 text-xs text-ink-2" aria-label="Custom fields this import fills">
+            <ul className="space-y-1 text-xs text-ink-2" aria-label={t("import.wizard.verify.custom_aria")}>
               {customMapped.map(({ column, field }) => (
                 <li key={column} className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-ink">{csvHeaders[column]}</span>{" "}
                   <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
-                  <span className="sr-only">goes to</span>{" "}
+                  <span className="sr-only">{t("import.wizard.verify.goes_to")}</span>{" "}
                   <span>{field.label}</span>{" "}
                   <span className="text-ink-4">({field.group} · {field.typeLabel})</span>
                 </li>
@@ -1020,8 +1024,7 @@ function StepVerify({
             </ul>
           )}
           <p className="mt-2 text-[11.5px] text-ink-3">
-            A value that doesn&apos;t fit its field (not a date, not one of a dropdown&apos;s options, not a number) is left out
-            and listed with its row under Bulk Actions; the rest of the row is still imported.
+            {t("import.wizard.verify.value_left_out")}
           </p>
         </div>
       </div>
@@ -1043,6 +1046,7 @@ function WizardShell({ variant, children }) {
 }
 
 export default function ImportWizard({ onClose, onComplete, accountId, onViewBulkActions, variant = "overlay" }) {
+  const { t } = useTranslation("contacts");
   const [currentStep, setCurrentStep] = useState(1);
 
   // Step 1: Selected objects (Contacts selected by default)
@@ -1099,7 +1103,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       loadAccountContacts(accountId)
     ]).then(([saved, loaded]) => {
       const tagSet = new Set();
-      const add = (t) => { if (typeof t === "string" && t.trim()) tagSet.add(t.trim()); };
+      const add = (tag) => { if (typeof tag === "string" && tag.trim()) tagSet.add(tag.trim()); };
       if (saved.status === "fulfilled") saved.value.forEach((d) => add(d?.name));
       if (loaded.status === "fulfilled") loaded.value.contacts.forEach((c) => (Array.isArray(c.tags) ? c.tags : []).forEach(add));
       else console.warn("Could not load contact tags for import:", loaded.reason);
@@ -1115,14 +1119,14 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     setRefreshingFields(true);
     try {
       setCustomFieldDocs(await scopedList("CustomField", accountId));
-      if (announce) toast.success("Custom fields refreshed");
+      if (announce) toast.success(t("import.wizard.toasts.fields_refreshed"));
     } catch (err) {
       console.warn("Could not load custom fields for import:", err);
-      if (announce) toast.error("Could not load the custom fields. Try again.");
+      if (announce) toast.error(t("import.wizard.toasts.fields_failed"));
     } finally {
       setRefreshingFields(false);
     }
-  }, [accountId]);
+  }, [accountId, t]);
   useEffect(() => {
     loadCustomFields();
   }, [loadCustomFields]);
@@ -1171,11 +1175,11 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const chooseFile = useCallback(async (selected) => {
     if (!selected) return;
     if (!selected.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please upload a valid .csv file");
+      toast.error(t("import.wizard.toasts.not_csv"));
       return;
     }
     if (selected.size > 30 * 1024 * 1024) {
-      toast.error("File size exceeds 30 MB");
+      toast.error(t("import.wizard.toasts.too_big"));
       return;
     }
     clearFile();
@@ -1187,7 +1191,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       const parsed = await parseCsvFile(selected, { isCancelled: stale, onProgress: (p) => { if (!stale()) setReading(p); } });
       if (!parsed || stale()) return;
       if (parsed.length < 2) {
-        toast.error("CSV file appears to be empty or missing data rows");
+        toast.error(t("import.wizard.toasts.empty_file"));
         clearFile();
         return;
       }
@@ -1196,10 +1200,10 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     } catch (err) {
       if (stale()) return;
       console.warn("The import file could not be read:", err);
-      toast.error("The file could not be read. Try saving it as CSV again.");
+      toast.error(t("import.wizard.toasts.unreadable"));
       clearFile();
     }
-  }, [clearFile, handleRowsParsed]);
+  }, [clearFile, handleRowsParsed, t]);
 
   // Custom fields loaded (or refreshed) after the file was read: match the columns nobody has set yet, and drop
   // mappings to fields that no longer exist. A column set to "Do not import" ("") is left alone.
@@ -1249,7 +1253,10 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const dirty = Boolean(file);
   const { confirmLeave, release } = useAbandonGuard({
     active: dirty,
-    description: `Nothing has been imported yet. “${file?.name || "The file"}”${csvRows.length ? ` (${rowsText(csvRows.length)})` : ""}${currentStep > 2 ? " and the column mapping" : ""} will be discarded.`
+    description: t(`import.wizard.discard.${csvRows.length ? "file_rows" : "file"}${currentStep > 2 ? "_mapping" : ""}`, {
+      file: file?.name || t("import.the_file"),
+      rows: csvRows.length ? rowsText(csvRows.length) : "",
+    })
   });
   const requestClose = useCallback(async () => {
     if (await confirmLeave()) onClose?.();
@@ -1300,7 +1307,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     const { records: contactsToImport, invalid: invalidRows } = built;
     if (contactsToImport.length === 0) {
       setPreparing(null);
-      toast.error("No valid records found to import");
+      toast.error(t("import.wizard.toasts.no_records"));
       return;
     }
 
@@ -1346,13 +1353,13 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       <div className="flex-shrink-0 border-b border-line px-6 pb-4 pt-6 lg:px-8">
         <div className="mx-auto flex max-w-5xl items-end justify-between gap-6">
           <div className="min-w-0">
-            <p className="eyebrow mb-1.5">Contacts</p>
-            <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">Import Data</h1>
+            <p className="eyebrow mb-1.5">{t("import.wizard.header.eyebrow")}</p>
+            <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{t("import.wizard.header.title")}</h1>
             <p className="mt-1 text-[13px] leading-5 text-ink-3">
-              Bring in contacts, opportunities and companies from a CSV file.
+              {t("import.wizard.header.subtitle")}
             </p>
           </div>
-          <button aria-label="Close import"
+          <button aria-label={t("import.wizard.header.close")}
             type="button"
             onClick={requestClose}
             className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -1446,7 +1453,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       <div className="flex flex-shrink-0 items-center justify-between gap-4 border-t border-line px-6 py-3 lg:px-8">
         <div>
           <Button type="button" variant="outline" size="sm" onClick={currentStep === 1 ? requestClose : handleBack}>
-            Back
+            {t("common:actions.back")}
           </Button>
         </div>
 
@@ -1462,12 +1469,12 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
                   className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
                 />
                 <span className="text-[12.5px] text-ink-2">
-                  Don't import data in {unmappedCount} unmapped column{unmappedCount !== 1 ? "s" : ""}
+                  {t("import.wizard.footer.dont_import_unmapped", { count: unmappedCount })}
                 </span>
               </label>
               {!dontImportUnmapped && (
                 <span role="status" className="text-[11.5px] text-amber-300">
-                  Map or skip {unmappedCount} column{unmappedCount !== 1 ? "s" : ""} to continue
+                  {t("import.wizard.footer.map_or_skip", { count: unmappedCount })}
                 </span>
               )}
             </div>
@@ -1483,17 +1490,17 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
                 className="h-4 w-4 shrink-0 cursor-pointer accent-[#2563eb]"
               />
               <span className="text-[12px] leading-4 text-ink-2">
-                I confirm everyone in this file agreed to hear from us, we contacted them within the past year, and the list is not from a third party.
+                {t("import.wizard.footer.consent")}
               </span>
             </label>
           )}
 
           <Button type="button" variant="ghost" size="sm" onClick={requestClose}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
 
           <Button type="button" size="sm" disabled={!canProceed || preparing !== null} onClick={handleNext}>
-            {preparing !== null ? `Preparing… ${preparing}%` : currentStep === 4 ? "Start Import" : "Continue"}
+            {preparing !== null ? t("import.wizard.footer.preparing", { percent: preparing }) : currentStep === 4 ? t("import.wizard.footer.start_import") : t("common:actions.continue")}
           </Button>
         </div>
       </div>

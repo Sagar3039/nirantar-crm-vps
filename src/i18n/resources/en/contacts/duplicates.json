@@ -1,0 +1,31 @@
+{
+  "unnamed": "Unnamed contact",
+  "lookup_failed": "The duplicates could not be looked up.",
+  "merge_confirm": {
+    "title_one": "Merge {{count}} contacts into {{name}}?",
+    "title_other": "Merge {{count}} contacts into {{name}}?",
+    "body_one": "{{name}} (the oldest record) is kept. Empty fields are filled from the others, tags are combined and all history moves to it. The other record is deleted. This cannot be undone.",
+    "body_other": "{{name}} (the oldest record) is kept. Empty fields are filled from the others, tags are combined and all history moves to it. The other {{count}} records are deleted. This cannot be undone.",
+    "confirm": "Merge Contacts"
+  },
+  "merged_one": "Merged {{count}} contacts into {{name}}",
+  "merged_other": "Merged {{count}} contacts into {{name}}",
+  "merge_failed": "Could not merge the contacts.",
+  "title": "Possible Duplicates",
+  "description_large": "Contacts that share an email address or phone number. The {{shown}} largest of {{total}} groups are listed; merge these to see more.",
+  "description": "Contacts that share an email address or phone number. Review a group to choose which values to keep.",
+  "error_title": "Duplicates could not be looked up",
+  "try_again": "Try Again",
+  "comparing": "Comparing every contact…",
+  "empty": {
+    "title": "No Duplicates Found",
+    "body": "No two contacts in this sub-account share an email address or phone number."
+  },
+  "group_size_one": "{{formatted}} contacts",
+  "group_size_other": "{{formatted}} contacts",
+  "oldest": "oldest",
+  "added": "Added {{date}}",
+  "review": "Review",
+  "merging": "Merging…",
+  "merge": "Merge"
+}

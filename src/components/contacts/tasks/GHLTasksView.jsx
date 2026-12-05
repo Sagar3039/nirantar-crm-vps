@@ -40,6 +40,8 @@ import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
 import AddListModal from "./AddListModal";
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 // Every task read / write goes to the VPS API (Firebase is sign-in only). The agency-wide view (no accountId) still
 // reads through the shared agency-scope helpers (src/lib/tenantScope.js, scopedContacts.js): see docs/vps/PARITY_CRM.md.
@@ -55,6 +57,8 @@ function getDayBounds(dateObj = new Date()) {
 }
 
 export default function GHLTasksView({ accountId: propAccountId, contacts: propContacts }) {
+  // `tr`, not `t`: this file names tasks `t` in many callbacks
+  const { t: tr } = useTranslation("contacts");
   const { user } = useAuth();
   const routeParams = useParams();
   const navigate = useNavigate();
@@ -201,7 +205,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       setOlderTasks(null);
     } catch (err) {
       console.error("Error loading tasks:", err);
-      toast.error("Failed to load tasks");
+      toast.error(tr("tasks.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -248,7 +252,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       setTasks(Array.from(map.values()));
     } catch (err) {
       console.error("Error loading tasks:", err);
-      toast.error("Failed to load tasks");
+      toast.error(tr("tasks.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -420,12 +424,12 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       };
       const coll = task.collectionSource || "Activity";
       await taskUpdate(coll, task.id, payload, { accountId: task.sub_account_id || accountId });
-      toast.success(newCompleted ? "Task marked completed" : "Task marked pending");
+      toast.success(newCompleted ? tr("tasks.toasts.marked_completed") : tr("tasks.toasts.marked_pending"));
       // the list may no longer match the filters, and a repeating task's next occurrence was created
       if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
-      toast.error("Failed to update task status");
+      toast.error(tr("tasks.toasts.status_failed"));
       loadTasks();
     }
   };
@@ -433,7 +437,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   // Handle delete task
   const handleDeleteTask = async (taskId, collSource, e) => {
     if (e) e.stopPropagation();
-    if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
+    if (!(await confirmAction({ title: tr("tasks.delete.title"), description: tr("tasks.delete.description"), confirmText: tr("tasks.delete.confirm") }))) return;
 
     setTasks(prev => prev.filter(t => t.id !== taskId));
     setSelectedTaskIds(prev => prev.filter(id => id !== taskId));
@@ -441,11 +445,11 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     try {
       const coll = collSource || "Activity";
       await taskDelete(coll, taskId, { accountId: tasks.find((t) => t.id === taskId)?.sub_account_id || accountId });
-      toast.success("Task deleted");
+      toast.success(tr("tasks.toasts.deleted"));
       if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete task");
+      toast.error(tr("tasks.toasts.delete_failed"));
       loadTasks();
     }
   };
@@ -456,7 +460,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     try {
       const copyData = {
         ...task,
-        title: `(Copy) ${task.title}`,
+        title: `(Copy) ${task.title}`, // i18n-ignore: saved data
         status: "pending",
         completed: false,
         created_date: new Date().toISOString(),
@@ -468,11 +472,11 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       const created = await taskAdd(copyData);
       setTasks(prev => [{ ...copyData, id: created.id, collectionSource: "Activity" }, ...prev]);
-      toast.success("Task duplicated");
+      toast.success(tr("tasks.toasts.duplicated"));
       if (serverMode) loadServerPage();
     } catch (err) {
       console.error(err);
-      toast.error("Failed to duplicate task");
+      toast.error(tr("tasks.toasts.duplicate_failed"));
     }
   };
 
@@ -503,7 +507,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       const coll = existing?.collectionSource || "Activity";
       await taskUpdate(coll, editingId, finalData);
       setTasks(prev => prev.map(t => t.id === editingId ? { ...t, ...finalData } : t));
-      toast.success("Task updated");
+      toast.success(tr("tasks.toasts.updated"));
       if (serverMode) loadServerPage();
     } else {
       // Create new
@@ -514,7 +518,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       const created = await taskAdd(finalData);
       setTasks(prev => [{ ...finalData, id: created.id, collectionSource: "Activity" }, ...prev]);
-      toast.success("Task created");
+      toast.success(tr("tasks.toasts.created"));
       if (serverMode) loadServerPage();
     }
   };
@@ -541,10 +545,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       // one request for the whole selection (repeating tasks get their next occurrence on the server)
       try {
         await pgTasksBatch(accountId, isCompleted ? "complete" : "reopen", selectedTaskIds);
-        toast.success(`Marked ${selectedTaskIds.length} tasks as ${targetStatus}`);
+        toast.success(tr(isCompleted ? "tasks.toasts.bulk_marked_completed" : "tasks.toasts.bulk_marked_pending", { count: selectedTaskIds.length }));
         setSelectedTaskIds([]);
       } catch {
-        toast.error("Bulk update failed");
+        toast.error(tr("tasks.toasts.bulk_update_failed"));
       }
       loadServerPage();
       return;
@@ -562,25 +566,25 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
           }, { accountId: t?.sub_account_id || accountId });
         })
       );
-      toast.success(`Marked ${selectedTaskIds.length} tasks as ${targetStatus}`);
+      toast.success(tr(isCompleted ? "tasks.toasts.bulk_marked_completed" : "tasks.toasts.bulk_marked_pending", { count: selectedTaskIds.length }));
       setSelectedTaskIds([]);
     } catch {
-      toast.error("Bulk update failed");
+      toast.error(tr("tasks.toasts.bulk_update_failed"));
       loadTasks();
     }
   };
 
   const handleBulkDelete = async () => {
-    if (!(await confirmAction({ title: selectedTaskIds.length === 1 ? "Delete 1 task?" : `Delete ${selectedTaskIds.length} tasks?`, description: "The selected tasks are permanently deleted.", confirmText: "Delete Tasks" }))) return;
+    if (!(await confirmAction({ title: tr("tasks.bulk.delete_title", { count: selectedTaskIds.length }), description: tr("tasks.bulk.delete_description"), confirmText: tr("tasks.bulk.delete_confirm") }))) return;
     const toDelete = [...selectedTaskIds];
     setTasks(prev => prev.filter(t => !toDelete.includes(t.id)));
     setSelectedTaskIds([]);
     if (serverMode) {
       try {
         await pgTasksBatch(accountId, "delete", toDelete);
-        toast.success("Tasks deleted");
+        toast.success(tr("tasks.toasts.bulk_deleted"));
       } catch {
-        toast.error("Bulk delete failed");
+        toast.error(tr("tasks.toasts.bulk_delete_failed"));
       }
       loadServerPage();
       return;
@@ -594,9 +598,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
           return taskDelete(coll, id, { accountId: t?.sub_account_id || accountId });
         })
       );
-      toast.success("Tasks deleted");
+      toast.success(tr("tasks.toasts.bulk_deleted"));
     } catch {
-      toast.error("Bulk delete failed");
+      toast.error(tr("tasks.toasts.bulk_delete_failed"));
       loadTasks();
     }
   };
@@ -614,12 +618,12 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
           if (!rows.length || all.length >= total) break;
         }
       } catch {
-        return toast.error("Could not export the tasks");
+        return toast.error(tr("tasks.export.failed"));
       }
       source = all.map((t) => viewTask(t, teamMembers));
     }
-    if (source.length === 0) return toast.info("No tasks to export");
-    const headers = ["Title", "Status", "Due Date", "Due Time", "Assignee", "Associated Objects", "Description"];
+    if (source.length === 0) return toast.info(tr("tasks.export.empty"));
+    const headers = ["Title", "Status", "Due Date", "Due Time", "Assignee", "Associated Objects", "Description"]; // CSV columns stay English (re-import)
     const rows = source.map(t => [
       `"${(t.title || "").replace(/"/g, '""')}"`,
       `"${t.status || "pending"}"`,
@@ -638,7 +642,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success("Tasks exported to CSV");
+    toast.success(tr("tasks.export.done"));
   };
 
   // Open Edit Task Drawer
@@ -657,14 +661,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
   // Determine active sort label
   const sortLabel = useMemo(() => {
-    if (sortOption === "due_date_asc") return "Sort (Due Date)";
-    if (sortOption === "due_date_desc") return "Sort (Due Date desc)";
-    if (sortOption === "title_asc") return "Sort (Title A-Z)";
-    if (sortOption === "title_desc") return "Sort (Title Z-A)";
-    if (sortOption === "newest") return "Sort (Newest)";
-    if (sortOption === "oldest") return "Sort (Oldest)";
-    return "Sort (1)";
-  }, [sortOption]);
+    const known = ["due_date_asc", "due_date_desc", "title_asc", "title_desc", "newest", "oldest"];
+    return tr(`tasks.sort.label.${known.includes(sortOption) ? sortOption : "default"}`);
+  }, [sortOption, tr]);
 
   // Active filter count for Filters button
   const activeExtraFiltersCount = (objectTypeFilter !== "all" ? 1 : 0);
@@ -674,10 +673,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     on ? "border-line-2 bg-surface-4 text-ink" : "border-transparent text-ink-3 hover:bg-surface-2 hover:text-ink-2"
   );
   const BUILT_IN_VIEWS = [
-    { key: "all", label: "All Tasks" },
-    { key: "due_today", label: "Due Today" },
-    { key: "overdue", label: "Overdue" },
-    { key: "upcoming", label: "Upcoming" },
+    { key: "all", label: tr("tasks.views.all") },
+    { key: "due_today", label: tr("tasks.filters.due_today") },
+    { key: "overdue", label: tr("tasks.filters.overdue") },
+    { key: "upcoming", label: tr("tasks.filters.upcoming") },
   ];
 
   return (
@@ -685,7 +684,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       {/* 1. Saved views + primary actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label="Task views">
+        <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label={tr("tasks.views.label")}>
           {BUILT_IN_VIEWS.map(v => (
             <button
               key={v.key}
@@ -709,7 +708,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               >
                 {l.name}
               </button>
-              <button aria-label={`Remove list ${l.name}`}
+              <button aria-label={tr("tasks.lists.remove", { name: l.name })}
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -729,37 +728,37 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             onClick={() => setAddListOpen(true)}
             className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" /> New List
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" /> {tr("tasks.lists.new")}
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="More task actions" className="h-8 w-8">
+              <Button variant="ghost" size="icon" aria-label={tr("tasks.more_actions")} className="h-8 w-8">
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48 p-1">
               <DropdownMenuItem onClick={handleExportCsv} className="flex cursor-pointer items-center gap-2 text-[13px]">
                 <Download aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                <span>Export to CSV</span>
+                <span>{tr("tasks.export.action")}</span>
               </DropdownMenuItem>
               <DropdownMenuItem onClick={loadTasks} className="flex cursor-pointer items-center gap-2 text-[13px]">
                 <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                <span>Refresh Tasks</span>
+                <span>{tr("tasks.refresh")}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           {(loading || filteredTasks.length > 0 || tasks.length > 0) && (
             <Button size="sm" onClick={openNewTaskDrawer}>
-              <Plus aria-hidden="true" /> Add Task
+              <Plus aria-hidden="true" /> {tr("tasks.add")}
             </Button>
           )}
         </div>
       </div>
 
-      <section className="panel flex min-h-[420px] flex-col overflow-hidden" aria-label="Tasks table">
+      <section className="panel flex min-h-[420px] flex-col overflow-hidden" aria-label={tr("tasks.table_label")}>
 
       {/* 3. Filter Toolbar Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
@@ -776,33 +775,35 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               >
                 <User aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
-                  {assigneeFilter === "any"
-                    ? "Assignee: Any"
-                    : assigneeFilter === "unassigned"
-                    ? "Assignee: Unassigned"
-                    : assigneeFilter === "me"
-                    ? "Assignee: Me"
-                    : `Assignee: ${teamMembers.find(m => m.id === assigneeFilter)?.name || "User"}`}
+                  {tr("tasks.filters.assignee_chip", {
+                    value: assigneeFilter === "any"
+                      ? tr("tasks.filters.any")
+                      : assigneeFilter === "unassigned"
+                      ? tr("tasks.unassigned")
+                      : assigneeFilter === "me"
+                      ? tr("tasks.filters.me")
+                      : teamMembers.find(m => m.id === assigneeFilter)?.name || tr("tasks.filters.user_fallback"),
+                  })}
                 </span>
                 <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48 bg-surface-1 p-1">
               <DropdownMenuItem onClick={() => setAssigneeFilter("any")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Any</span>
+                <span>{tr("tasks.filters.any")}</span>
                 {assigneeFilter === "any" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setAssigneeFilter("unassigned")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Unassigned</span>
+                <span>{tr("tasks.unassigned")}</span>
                 {assigneeFilter === "unassigned" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setAssigneeFilter("me")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Assigned to me</span>
+                <span>{tr("tasks.filters.assigned_to_me")}</span>
                 {assigneeFilter === "me" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-[11px] uppercase text-ink-3 font-semibold px-2 py-1">
-                Team Members
+                {tr("tasks.filters.team_members")}
               </DropdownMenuLabel>
               {teamMembers.map(m => (
                 <DropdownMenuItem
@@ -826,22 +827,22 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               >
                 <Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
-                  {statusFilter === "all" ? "Status: All" : statusFilter === "pending" ? "Status: Incomplete" : "Status: Completed"}
+                  {tr("tasks.filters.status_chip", { value: statusFilter === "all" ? tr("common:status.all") : statusFilter === "pending" ? tr("tasks.status.incomplete") : tr("tasks.status.completed") })}
                 </span>
                 <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-40 bg-surface-1 p-1">
               <DropdownMenuItem onClick={() => setStatusFilter("all")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>All</span>
+                <span>{tr("common:status.all")}</span>
                 {statusFilter === "all" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setStatusFilter("pending")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Incomplete</span>
+                <span>{tr("tasks.status.incomplete")}</span>
                 {statusFilter === "pending" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setStatusFilter("completed")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Completed</span>
+                <span>{tr("tasks.status.completed")}</span>
                 {statusFilter === "completed" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -856,44 +857,36 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               >
                 <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
-                  {dueDateFilter === "any"
-                    ? "Due Date: Any"
-                    : dueDateFilter === "today"
-                    ? "Due Date: Today"
-                    : dueDateFilter === "tomorrow"
-                    ? "Due Date: Tomorrow"
-                    : dueDateFilter === "this_week"
-                    ? "Due Date: This Week"
-                    : dueDateFilter === "next_week"
-                    ? "Due Date: Next Week"
-                    : "Due Date: Overdue"}
+                  {tr("tasks.filters.due_chip", {
+                    value: tr(`tasks.filters.due.${["any", "today", "tomorrow", "this_week", "next_week"].includes(dueDateFilter) ? dueDateFilter : "overdue"}`),
+                  })}
                 </span>
                 <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-44 bg-surface-1 p-1">
               <DropdownMenuItem onClick={() => setDueDateFilter("any")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Any date</span>
+                <span>{tr("tasks.filters.any_date")}</span>
                 {dueDateFilter === "any" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDueDateFilter("today")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Today</span>
+                <span>{tr("tasks.filters.due.today")}</span>
                 {dueDateFilter === "today" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDueDateFilter("tomorrow")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Tomorrow</span>
+                <span>{tr("tasks.filters.due.tomorrow")}</span>
                 {dueDateFilter === "tomorrow" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDueDateFilter("this_week")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>This Week</span>
+                <span>{tr("tasks.filters.due.this_week")}</span>
                 {dueDateFilter === "this_week" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDueDateFilter("next_week")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Next Week</span>
+                <span>{tr("tasks.filters.due.next_week")}</span>
                 {dueDateFilter === "next_week" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDueDateFilter("overdue")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Overdue</span>
+                <span>{tr("tasks.filters.overdue")}</span>
                 {dueDateFilter === "overdue" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -910,12 +903,12 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                 )}
               >
                 <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                <span>Filters {activeExtraFiltersCount > 0 ? `(${activeExtraFiltersCount})` : ""}</span>
+                <span>{activeExtraFiltersCount > 0 ? tr("tasks.filters.button_count", { count: activeExtraFiltersCount }) : tr("tasks.filters.button")}</span>
               </button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-64 p-3 bg-surface-1 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-line">
-                <span className="text-[13px] font-semibold text-ink">More Filters</span>
+                <span className="text-[13px] font-semibold text-ink">{tr("tasks.filters.more")}</span>
                 {activeExtraFiltersCount > 0 && (
                   <button
                     onClick={() => {
@@ -924,22 +917,22 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                     }}
                     className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-blue-400 hover:bg-surface-3 hover:text-blue-300"
                   >
-                    Reset
+                    {tr("common:actions.reset")}
                   </button>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="eyebrow block">Linked To</label>
+                <label className="eyebrow block">{tr("tasks.fields.linked_to")}</label>
                 <select
                   value={objectTypeFilter}
                   onChange={e => setObjectTypeFilter(e.target.value)}
                   className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                 >
-                  <option value="all">All Objects</option>
-                  <option value="contact">Contacts Only</option>
-                  <option value="opportunity">Opportunities Only</option>
-                  <option value="company">Companies Only</option>
+                  <option value="all">{tr("tasks.filters.objects.all")}</option>
+                  <option value="contact">{tr("tasks.filters.objects.contact")}</option>
+                  <option value="opportunity">{tr("tasks.filters.objects.opportunity")}</option>
+                  <option value="company">{tr("tasks.filters.objects.company")}</option>
                 </select>
               </div>
             </PopoverContent>
@@ -958,27 +951,27 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48 bg-surface-1 p-1">
               <DropdownMenuItem onClick={() => setSortOption("due_date_asc")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Due Date (Earliest)</span>
+                <span>{tr("tasks.sort.options.due_date_asc")}</span>
                 {sortOption === "due_date_asc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortOption("due_date_desc")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Due Date (Latest)</span>
+                <span>{tr("tasks.sort.options.due_date_desc")}</span>
                 {sortOption === "due_date_desc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortOption("title_asc")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Title (A - Z)</span>
+                <span>{tr("tasks.sort.options.title_asc")}</span>
                 {sortOption === "title_asc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortOption("title_desc")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Title (Z - A)</span>
+                <span>{tr("tasks.sort.options.title_desc")}</span>
                 {sortOption === "title_desc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortOption("newest")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Newest Created</span>
+                <span>{tr("tasks.sort.options.newest")}</span>
                 {sortOption === "newest" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortOption("oldest")} className="text-[13px] cursor-pointer flex justify-between">
-                <span>Oldest Created</span>
+                <span>{tr("tasks.sort.options.oldest")}</span>
                 {sortOption === "oldest" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -992,15 +985,15 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <Input
               type="search"
-              aria-label="Search tasks"
+              aria-label={tr("tasks.search.label")}
               autoComplete="off"
-              placeholder="Search tasks…"
+              placeholder={tr("tasks.search.placeholder")}
               value={searchQuery}
               onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }}
               className="h-8 w-56 pl-8 pr-7 text-[13px] placeholder:text-ink-4"
             />
             {searchQuery && (
-              <button aria-label="Clear search"
+              <button aria-label={tr("tasks.search.clear")}
                 onClick={() => setSearchQuery("")}
                 type="button"
                 className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
@@ -1016,7 +1009,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <Columns3 aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
-            <span>Columns</span>
+            <span>{tr("tasks.columns_button")}</span>
           </button>
         </div>
 
@@ -1024,13 +1017,13 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       {/* Selection bar */}
       {selectedTaskIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label="Bulk actions for selected tasks">
-          <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selectedTaskIds.length} selected</span>
-          <button type="button" onClick={() => setSelectedTaskIds([])} className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-ink-3 hover:bg-surface-4 hover:text-ink">Clear</button>
+        <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label={tr("tasks.bulk.label")}>
+          <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{tr("tasks.bulk.selected", { count: selectedTaskIds.length })}</span>
+          <button type="button" onClick={() => setSelectedTaskIds([])} className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-ink-3 hover:bg-surface-4 hover:text-ink">{tr("common:actions.clear")}</button>
           <span aria-hidden="true" className="mx-1.5 h-4 w-px bg-line-2" />
-          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("completed")}><Check aria-hidden="true" className="!h-3.5 !w-3.5" /> Mark Complete</Button>
-          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("pending")}>Mark Incomplete</Button>
-          <Button variant="ghost" size="sm" onClick={handleBulkDelete} className="ml-auto text-red-300 hover:bg-red-500/10 hover:text-red-300"><Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> Delete</Button>
+          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("completed")}><Check aria-hidden="true" className="!h-3.5 !w-3.5" /> {tr("tasks.bulk.mark_complete")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("pending")}>{tr("tasks.bulk.mark_incomplete")}</Button>
+          <Button variant="ghost" size="sm" onClick={handleBulkDelete} className="ml-auto text-red-300 hover:bg-red-500/10 hover:text-red-300"><Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> {tr("common:actions.delete")}</Button>
         </div>
       )}
 
@@ -1038,7 +1031,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         
         {loading ? (
-          <div className="divide-y divide-line" aria-busy="true" aria-label="Loading tasks">
+          <div className="divide-y divide-line" aria-busy="true" aria-label={tr("tasks.loading")}>
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="flex h-11 items-center gap-4 px-4">
                 <span className="h-3.5 w-3.5 rounded bg-surface-3" />
@@ -1051,16 +1044,16 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
           (searchQuery || tasks.length > 0) ? (
             <EmptyState
               icon={Search}
-              title="No tasks in this view"
-              body="Change the view or filters, or clear your search to see more tasks."
-              action={searchQuery ? <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>Clear Search</Button> : null}
+              title={tr("tasks.empty.view_title")}
+              body={tr("tasks.empty.view_body")}
+              action={searchQuery ? <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>{tr("tasks.search.clear_button")}</Button> : null}
             />
           ) : (
             <EmptyState
               icon={CheckSquare}
-              title="No tasks yet"
-              body="Create a task to track follow-ups, then link it to a contact, deal or company."
-              action={<Button size="sm" onClick={openNewTaskDrawer}><Plus aria-hidden="true" /> Add Task</Button>}
+              title={tr("tasks.empty.none_title")}
+              body={tr("tasks.empty.none_body")}
+              action={<Button size="sm" onClick={openNewTaskDrawer}><Plus aria-hidden="true" /> {tr("tasks.add")}</Button>}
             />
           )
         ) : (
@@ -1080,7 +1073,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                   </th>
 
                   {visibleColumns.includes("status") && (
-                    <th className="w-16 px-3 py-3">Status</th>
+                    <th className="w-16 px-3 py-3">{tr("tasks.fields.status")}</th>
                   )}
 
                   {visibleColumns.includes("title") && (
@@ -1089,22 +1082,22 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                       onClick={() => setSortOption(sortOption === "title_asc" ? "title_desc" : "title_asc")}
                     >
                       <div className="flex items-center gap-1">
-                        <span>Title</span>
+                        <span>{tr("tasks.fields.title")}</span>
                         <ArrowUpDown aria-hidden="true" className="w-3 h-3 text-ink-3" />
                       </div>
                     </th>
                   )}
 
                   {visibleColumns.includes("description") && (
-                    <th className="px-4 py-3 min-w-[180px]">Description</th>
+                    <th className="px-4 py-3 min-w-[180px]">{tr("tasks.fields.description")}</th>
                   )}
 
                   {visibleColumns.includes("associated") && (
-                    <th className="px-4 py-3 min-w-[160px]">Linked To</th>
+                    <th className="px-4 py-3 min-w-[160px]">{tr("tasks.fields.linked_to")}</th>
                   )}
 
                   {visibleColumns.includes("assignee") && (
-                    <th className="px-4 py-3 min-w-[140px]">Assignee</th>
+                    <th className="px-4 py-3 min-w-[140px]">{tr("tasks.fields.assignee")}</th>
                   )}
 
                   {visibleColumns.includes("due_date") && (
@@ -1113,14 +1106,14 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                       onClick={() => setSortOption(sortOption === "due_date_asc" ? "due_date_desc" : "due_date_asc")}
                     >
                       <div className="flex items-center gap-1">
-                        <span>Due</span>
+                        <span>{tr("tasks.fields.due")}</span>
                         <ArrowDown aria-hidden="true" className="w-3 h-3 text-ink-3" />
                       </div>
                     </th>
                   )}
 
                   {visibleColumns.includes("actions") && (
-                    <th className="w-14 px-4 py-3 text-right"><span className="sr-only">Actions</span></th>
+                    <th className="w-14 px-4 py-3 text-right"><span className="sr-only">{tr("tasks.fields.actions")}</span></th>
                   )}
                 </tr>
               </thead>
@@ -1167,8 +1160,8 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                                 ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
                                 : "border-line-2 bg-surface-1 hover:border-ink-3"
                             )}
-                            title={isCompleted ? "Mark incomplete" : "Mark complete"}
-                            aria-label={isCompleted ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
+                            title={isCompleted ? tr("tasks.row.mark_incomplete") : tr("tasks.row.mark_complete")}
+                            aria-label={isCompleted ? tr("tasks.row.mark_named_incomplete", { title: task.title }) : tr("tasks.row.mark_named_complete", { title: task.title })}
                             aria-pressed={isCompleted}
                           >
                             {isCompleted && <Check aria-hidden="true" className="w-3 h-3 stroke-[3]" />}
@@ -1184,7 +1177,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                               {task.title}
                             </span>
                             {task.is_recurring && (
-                              <RotateCcw className="w-3 h-3 text-ink-3 shrink-0" title="Recurring task" />
+                              <RotateCcw className="w-3 h-3 text-ink-3 shrink-0" title={tr("tasks.row.recurring")} />
                             )}
                           </div>
                         </td>
@@ -1249,7 +1242,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                               </span>
                             </div>
                           ) : (
-                            <span className="text-ink-4">Unassigned</span>
+                            <span className="text-ink-4">{tr("tasks.unassigned")}</span>
                           )}
                         </td>
                       )}
@@ -1267,10 +1260,10 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                                 {task.due_date} {task.due_time ? `• ${task.due_time}` : ""}
                               </span>
                               {isOverdue && (
-                                <StatusPill tone="red" dot={false}>Overdue</StatusPill>
+                                <StatusPill tone="red" dot={false}>{tr("tasks.filters.overdue")}</StatusPill>
                               )}
                               {isDueToday && (
-                                <StatusPill tone="amber" dot={false}>Due Today</StatusPill>
+                                <StatusPill tone="amber" dot={false}>{tr("tasks.filters.due_today")}</StatusPill>
                               )}
                             </div>
                           ) : (
@@ -1284,7 +1277,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                         <td className="w-20 px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <button aria-label="More actions"
+                              <button aria-label={tr("tasks.row.more_actions")}
                                 type="button"
                                 className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-surface-3 text-ink-3 hover:text-ink"
                               >
@@ -1297,21 +1290,21 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                                 className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
                                 <Edit2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                <span>Edit</span>
+                                <span>{tr("common:actions.edit")}</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={(e) => handleToggleTask(task, e)}
                                 className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
                                 <CheckSquare aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                <span>{isCompleted ? "Mark pending" : "Mark complete"}</span>
+                                <span>{isCompleted ? tr("tasks.row.mark_pending") : tr("tasks.row.mark_complete")}</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={(e) => handleDuplicateTask(task, e)}
                                 className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
                                 <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                                <span>Duplicate</span>
+                                <span>{tr("tasks.row.duplicate")}</span>
                               </DropdownMenuItem>
                               <DropdownMenuSeparator className="my-1" />
                               <DropdownMenuItem
@@ -1319,7 +1312,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                                 className="text-[13px] cursor-pointer text-red-400 hover:bg-red-500/10 flex items-center gap-2"
                               >
                                 <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                                <span>Delete</span>
+                                <span>{tr("common:actions.delete")}</span>
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -1338,12 +1331,14 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       {/* Pagination */}
       <div className="flex shrink-0 select-none items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
         <span className="tabular-nums">
-          {totalTasks.toLocaleString()} {totalTasks === 1 ? "task" : "tasks"}
-          {olderTasks && ` · newest ${olderTasks.shown.toLocaleString()}${olderTasks.total ? ` of ${olderTasks.total.toLocaleString()}` : ""} loaded`}
+          {tr("tasks.footer.count", { count: totalTasks, n: formatNumber(totalTasks) })}
+          {olderTasks && (olderTasks.total
+            ? tr("tasks.footer.newest_of", { shown: formatNumber(olderTasks.shown), total: formatNumber(olderTasks.total) })
+            : tr("tasks.footer.newest", { shown: formatNumber(olderTasks.shown) }))}
         </span>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
-            <span>Rows per page</span>
+            <span>{tr("tasks.footer.rows_per_page")}</span>
             <select
               value={pageSize}
               onChange={e => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
@@ -1355,11 +1350,11 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               <option value="100">100</option>
             </select>
           </label>
-          <span className="tabular-nums">Page {currentPage} of {totalPages}</span>
+          <span className="tabular-nums">{tr("tasks.footer.page_of", { page: currentPage, pages: totalPages })}</span>
           <div className="flex items-center gap-1">
             <button
               type="button"
-              aria-label="Previous page"
+              aria-label={tr("tasks.footer.previous_page")}
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage <= 1}
               className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
@@ -1368,7 +1363,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             </button>
             <button
               type="button"
-              aria-label="Next page"
+              aria-label={tr("tasks.footer.next_page")}
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage >= totalPages}
               className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"

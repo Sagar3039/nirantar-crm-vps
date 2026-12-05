@@ -10,75 +10,73 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 824 | 336 | 2 | 17859 | 9 | 0.1% |
+| 825 | 387 | 56 | 15963 | 3105 | 16.3% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 55 | 55 | 100% | 2 | 0 | 0 |
+| es | 3206 | 3206 | 100% | 34 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| settings | 71 | 10 | 3032 | 0 | 0% |
-| contacts | 40 | 7 | 1900 | 0 | 0% |
-| marketing | 51 | 11 | 1792 | 0 | 0% |
-| automation | 34 | 10 | 1301 | 0 | 0% |
-| pages | 27 | 2 | 1204 | 0 | 0% |
-| pipeline | 53 | 14 | 980 | 0 | 0% |
-| conversations | 27 | 7 | 909 | 0 | 0% |
-| lib | 218 | 179 | 659 | 0 | 0% |
-| documents | 33 | 6 | 591 | 0 | 0% |
-| billing | 13 | 0 | 569 | 0 | 0% |
-| app-shell | 16 | 4 | 448 | 7 | 1.5% |
-| account:AccountPayments | 1 | 0 | 446 | 0 | 0% |
-| sites | 9 | 1 | 445 | 0 | 0% |
-| platform | 17 | 1 | 422 | 0 | 0% |
+| settings | 71 | 9 | 3239 | 0 | 0% |
+| marketing | 51 | 11 | 1857 | 0 | 0% |
+| automation | 34 | 9 | 1430 | 0 | 0% |
+| pages | 27 | 2 | 1318 | 0 | 0% |
+| pipeline | 53 | 14 | 1030 | 0 | 0% |
+| lib | 218 | 179 | 660 | 0 | 0% |
+| documents | 33 | 6 | 631 | 0 | 0% |
+| billing | 13 | 0 | 604 | 0 | 0% |
+| sites | 9 | 1 | 486 | 0 | 0% |
+| platform | 17 | 1 | 462 | 0 | 0% |
+| account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
+| app-shell | 16 | 4 | 456 | 7 | 1.5% |
 | search | 3 | 1 | 244 | 0 | 0% |
-| account:AccountCalendars | 1 | 0 | 195 | 0 | 0% |
-| suggestions | 7 | 0 | 186 | 0 | 0% |
+| account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
+| suggestions | 7 | 0 | 191 | 0 | 0% |
 | snippets | 5 | 0 | 169 | 0 | 0% |
-| account:AccountReputation | 1 | 0 | 137 | 0 | 0% |
-| account:AccountWorkflowBuilder | 1 | 0 | 125 | 0 | 0% |
+| account:AccountAutomation | 1 | 0 | 154 | 0 | 0% |
+| account:AccountReputation | 1 | 0 | 142 | 0 | 0% |
+| account:AccountWorkflowBuilder | 1 | 0 | 127 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
-| account:AccountAutomation | 1 | 0 | 118 | 0 | 0% |
+| account:Launchpad | 1 | 0 | 108 | 0 | 0% |
+| account:AccountSites | 1 | 0 | 102 | 0 | 0% |
+| auth | 8 | 0 | 101 | 0 | 0% |
 | notifications | 9 | 3 | 100 | 0 | 0% |
-| auth | 8 | 0 | 99 | 0 | 0% |
-| account:Launchpad | 1 | 0 | 98 | 0 | 0% |
 | recordings | 5 | 0 | 97 | 0 | 0% |
-| account:AccountSites | 1 | 0 | 96 | 0 | 0% |
-| support | 7 | 1 | 88 | 0 | 0% |
-| public | 6 | 1 | 86 | 0 | 0% |
-| ai | 8 | 1 | 82 | 0 | 0% |
-| account:AccountRecordings | 1 | 0 | 81 | 0 | 0% |
+| account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
+| support | 7 | 1 | 91 | 0 | 0% |
+| public | 6 | 1 | 90 | 0 | 0% |
+| account:AccountAIAgents | 1 | 0 | 85 | 0 | 0% |
+| ai | 8 | 1 | 84 | 0 | 0% |
 | bulk | 6 | 1 | 81 | 0 | 0% |
-| account:AccountAIAgents | 1 | 0 | 77 | 0 | 0% |
-| audit | 5 | 1 | 71 | 0 | 0% |
-| onboarding | 2 | 1 | 71 | 0 | 0% |
+| audit | 5 | 1 | 79 | 0 | 0% |
+| onboarding | 2 | 1 | 74 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
+| portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
-| portal | 4 | 1 | 63 | 0 | 0% |
-| calendar | 7 | 4 | 58 | 0 | 0% |
-| access | 6 | 1 | 55 | 0 | 0% |
-| account:AccountDashboard | 1 | 0 | 50 | 0 | 0% |
+| account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
+| calendar | 7 | 4 | 60 | 0 | 0% |
+| access | 6 | 0 | 57 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
+| account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
-| dashboard | 2 | 0 | 38 | 0 | 0% |
-| account:AccountMemberships | 1 | 0 | 37 | 0 | 0% |
-| snapshots | 1 | 0 | 28 | 0 | 0% |
+| dashboard | 2 | 0 | 39 | 0 | 0% |
+| snapshots | 1 | 0 | 30 | 0 | 0% |
 | ui-primitives | 51 | 42 | 28 | 0 | 0% |
 | app | 6 | 1 | 24 | 0 | 0% |
+| account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
+| account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
 | account:AccountMobileApp | 1 | 0 | 19 | 0 | 0% |
-| agency | 1 | 0 | 18 | 0 | 0% |
+| agency | 1 | 0 | 19 | 0 | 0% |
 | sms | 1 | 0 | 17 | 0 | 0% |
-| account:AccountPhoneSystem | 1 | 0 | 15 | 0 | 0% |
+| account:AccountDocuments | 1 | 0 | 13 | 0 | 0% |
 | customFields | 1 | 0 | 13 | 0 | 0% |
-| account:AccountAppMarketplace | 1 | 0 | 9 | 0 | 0% |
 | help | 1 | 0 | 9 | 0 | 0% |
 | common | 3 | 0 | 8 | 0 | 0% |
-| account:AccountDocuments | 1 | 0 | 6 | 0 | 0% |
 | hooks | 10 | 9 | 5 | 0 | 0% |
 | import | 2 | 1 | 3 | 0 | 0% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
@@ -89,154 +87,118 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
-| i18n | 2 | 2 | 0 | 2 | 100% |
+| contacts | 41 | 41 | 0 | 2069 | 100% |
+| conversations | 27 | 27 | 0 | 1025 | 100% |
+| i18n | 2 | 2 | 0 | 4 | 100% |
 
 ## Files with hard-coded strings
 
 `baseline` = listed in tests/i18n-untranslated.json (not translated yet). A file without the mark is held at zero by CI.
 
-<details><summary>settings: 3032 in 61 files</summary>
+<details><summary>settings: 3239 in 62 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/settings/SubAccountStaffManager.jsx | 264 | 0 | baseline |
-| src/components/settings/TagsManager.jsx | 213 | 0 | baseline |
-| src/components/settings/CalendarSettingsTab.jsx | 177 | 0 | baseline |
-| src/components/settings/BasicDetailsTab.jsx | 145 | 0 | baseline |
-| src/components/settings/calendar/CalendarEditorDialog.jsx | 144 | 0 | baseline |
-| src/components/settings/CustomFieldsManager.jsx | 127 | 0 | baseline |
+| src/components/settings/SubAccountStaffManager.jsx | 273 | 0 | baseline |
+| src/components/settings/TagsManager.jsx | 220 | 0 | baseline |
+| src/components/settings/CalendarSettingsTab.jsx | 203 | 0 | baseline |
+| src/components/settings/BasicDetailsTab.jsx | 149 | 0 | baseline |
+| src/components/settings/calendar/CalendarEditorDialog.jsx | 149 | 0 | baseline |
+| src/components/settings/CustomFieldsManager.jsx | 141 | 0 | baseline |
+| src/components/settings/subaccount/ChatWidgetSettings.jsx | 114 | 0 | baseline |
 | src/components/settings/PhoneSystemVps.jsx | 112 | 0 | baseline |
-| src/components/settings/subaccount/ChatWidgetSettings.jsx | 104 | 0 | baseline |
-| src/components/settings/AgencyPhoneIntegration.jsx | 98 | 0 | baseline |
-| src/components/settings/AgencyCompanySettings.jsx | 79 | 0 | baseline |
-| src/components/settings/SubAccountPhoneSystem.jsx | 76 | 0 | baseline |
-| src/components/settings/subaccount/DltRegistry.jsx | 74 | 0 | baseline |
+| src/components/settings/AgencyPhoneIntegration.jsx | 99 | 0 | baseline |
+| src/components/settings/SubAccountPhoneSystem.jsx | 86 | 0 | baseline |
+| src/components/settings/AgencyCompanySettings.jsx | 82 | 0 | baseline |
+| src/components/settings/subaccount/DltRegistry.jsx | 78 | 0 | baseline |
+| src/components/settings/subaccount/WhatsAppChannelSettings.jsx | 73 | 0 | baseline |
 | src/components/settings/EmailServicesSettings.jsx | 72 | 0 | baseline |
-| src/components/settings/subaccount/WhatsAppChannelSettings.jsx | 70 | 0 | baseline |
-| src/components/settings/integrations/MetaConnectAppSettings.jsx | 66 | 0 | baseline |
-| src/components/settings/CustomValuesManager.jsx | 64 | 0 | baseline |
-| src/components/settings/subaccount/ComplianceSettings.jsx | 60 | 0 | baseline |
-| src/components/settings/ImportDataSection.jsx | 54 | 0 | baseline |
-| src/components/settings/subaccount/WhatsAppTemplatesManager.jsx | 52 | 0 | baseline |
-| src/components/settings/subaccount/SmsProviderSettings.jsx | 48 | 0 | baseline |
+| src/components/settings/CustomValuesManager.jsx | 68 | 0 | baseline |
+| src/components/settings/integrations/MetaConnectAppSettings.jsx | 68 | 0 | baseline |
+| src/components/settings/ImportDataSection.jsx | 63 | 0 | baseline |
+| src/components/settings/subaccount/ComplianceSettings.jsx | 62 | 0 | baseline |
+| src/components/settings/subaccount/WhatsAppTemplatesManager.jsx | 54 | 0 | baseline |
+| src/components/settings/subaccount/SmsProviderSettings.jsx | 52 | 0 | baseline |
+| src/components/settings/subaccount/UrlRedirects.jsx | 47 | 0 | baseline |
+| src/components/settings/agency/ApiDocsPanel.jsx | 46 | 0 | baseline |
+| src/components/settings/integrations/WhatsAppPlatformSettings.jsx | 46 | 0 | baseline |
 | src/components/settings/integrations/LeadAdsManager.jsx | 44 | 0 | baseline |
-| src/components/settings/integrations/WhatsAppPlatformSettings.jsx | 43 | 0 | baseline |
-| src/components/settings/subaccount/UrlRedirects.jsx | 41 | 0 | baseline |
+| src/components/settings/subaccount/PipelinesSettings.jsx | 44 | 0 | baseline |
+| src/components/settings/subaccount/ScoringRules.jsx | 41 | 0 | baseline |
 | src/components/settings/integrations/LeadAdsFormDialog.jsx | 38 | 0 | baseline |
-| src/components/settings/subaccount/PipelinesSettings.jsx | 38 | 0 | baseline |
 | src/components/settings/integrations/leadAdsModel.js | 36 | 0 | baseline |
-| src/components/settings/WorkspaceDeletionSection.jsx | 35 | 0 | baseline |
+| src/components/settings/VersionHistory.jsx | 36 | 0 | baseline |
+| src/components/settings/WorkspaceDeletionSection.jsx | 36 | 0 | baseline |
+| src/components/settings/agency/AnnouncementsSettings.jsx | 34 | 0 | baseline |
 | src/components/settings/agency/AgencyDataDeletion.jsx | 33 | 0 | baseline |
-| src/components/settings/subaccount/ScoringRules.jsx | 33 | 0 | baseline |
-| src/components/settings/VersionHistory.jsx | 32 | 0 | baseline |
-| src/components/settings/agency/AnnouncementsSettings.jsx | 31 | 0 | baseline |
-| src/components/settings/agency/CustomMenuLinksSettings.jsx | 30 | 0 | baseline |
-| src/components/settings/integrations/LeadAdsAppSettings.jsx | 28 | 0 | baseline |
-| src/components/settings/agency/ApiDocsPanel.jsx | 27 | 0 | baseline |
-| src/components/settings/EmailSynchronizationSection.jsx | 26 | 0 | baseline |
-| src/components/settings/integrations/MediaAppsSettings.jsx | 26 | 0 | baseline |
-| src/components/settings/subaccount/WhatsAppSettings.jsx | 26 | 0 | baseline |
-| src/components/settings/integrations/SocialAppsSettings.jsx | 25 | 0 | baseline |
-| src/components/settings/IntegrationsView.jsx | 25 | 0 | baseline |
+| src/components/settings/agency/CustomMenuLinksSettings.jsx | 32 | 0 | baseline |
+| src/components/settings/integrations/LeadAdsAppSettings.jsx | 30 | 0 | baseline |
+| src/components/settings/subaccount/FeaturesLimitsTab.jsx | 29 | 0 | baseline |
+| src/components/settings/subaccount/WhatsAppSettings.jsx | 29 | 0 | baseline |
+| src/components/settings/EmailSynchronizationSection.jsx | 28 | 0 | baseline |
+| src/components/settings/integrations/MediaAppsSettings.jsx | 27 | 0 | baseline |
+| src/components/settings/integrations/SocialAppsSettings.jsx | 27 | 0 | baseline |
+| src/components/settings/IntegrationsView.jsx | 27 | 0 | baseline |
 | src/components/settings/subaccount/ConversationProviders.jsx | 25 | 0 | baseline |
 | src/components/settings/integrations/MetaConnect.jsx | 24 | 0 | baseline |
+| src/components/settings/agency/SystemEmailsSettings.jsx | 23 | 0 | baseline |
 | src/components/settings/agency/TwoFactorSettings.jsx | 23 | 0 | baseline |
 | src/components/settings/TasksNotesPanel.jsx | 22 | 0 | baseline |
 | src/components/settings/email/parts.jsx | 21 | 0 | baseline |
 | src/components/settings/calendar/constants.js | 20 | 0 | baseline |
-| src/components/settings/agency/SystemEmailsSettings.jsx | 18 | 0 | baseline |
+| src/components/settings/agency/MediaStorageUsage.jsx | 18 | 0 | baseline |
 | src/components/settings/ExportDataSection.jsx | 17 | 0 | baseline |
 | src/components/settings/integrations/MetaConnectPagePicker.jsx | 17 | 0 | baseline |
-| src/components/settings/agency/MediaStorageUsage.jsx | 16 | 0 | baseline |
 | src/components/settings/agency/MobileAppSettings.jsx | 16 | 0 | baseline |
-| src/components/settings/subaccount/FeaturesLimitsTab.jsx | 16 | 0 | baseline |
 | src/components/settings/integrations/LeadAds.jsx | 14 | 0 | baseline |
 | src/components/settings/subaccount/chatWidgetModel.js | 14 | 0 | baseline |
 | src/components/settings/subaccount/ExternalTracking.jsx | 14 | 0 | baseline |
+| src/components/settings/subaccount/MediaStorageUsage.jsx | 10 | 0 | baseline |
 | src/components/settings/calendar/WeeklyHoursEditor.jsx | 9 | 0 | baseline |
-| src/components/settings/subaccount/MediaStorageUsage.jsx | 9 | 0 | baseline |
 | src/components/settings/email/WorkspaceDomain.jsx | 7 | 0 | baseline |
 | src/components/settings/agency/LabsSettings.jsx | 6 | 0 | baseline |
 | src/components/settings/agency/CustomLinkFrame.jsx | 4 | 0 | baseline |
+| src/components/settings/agency/labs.js | 3 | 0 | baseline |
 | src/components/settings/agency/PlatformStatusBanner.jsx | 2 | 0 | baseline |
 | src/components/settings/subaccount/shell.jsx | 2 | 0 | baseline |
 
 </details>
 
-<details><summary>contacts: 1900 in 33 files</summary>
+<details><summary>marketing: 1857 in 40 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountContacts.jsx | 287 | 0 | baseline |
-| src/pages/account/ContactDetail.jsx | 272 | 0 | baseline |
-| src/components/contacts/tabs/CompaniesView.jsx | 126 | 0 | baseline |
-| src/components/contacts/ImportWizard.jsx | 121 | 0 | baseline |
-| src/components/contacts/tasks/GHLTasksView.jsx | 120 | 0 | baseline |
-| src/components/contacts/tabs/BulkActionsView.jsx | 117 | 0 | baseline |
-| src/components/contacts/ContactsTab.jsx | 100 | 0 | baseline |
-| src/components/contacts/tasks/TaskDrawer.jsx | 95 | 0 | baseline |
-| src/components/contacts/ContactDetailsPanel.jsx | 75 | 0 | baseline |
-| src/components/ContactDetailDrawer.jsx | 70 | 0 | baseline |
-| src/components/contacts/BulkEmailModal.jsx | 55 | 0 | baseline |
-| src/components/contacts/tabs/RecycleBinView.jsx | 46 | 0 | baseline |
-| src/components/contacts/AddSmartListPanel.jsx | 44 | 0 | baseline |
-| src/components/contacts/BulkSmsModal.jsx | 40 | 0 | baseline |
-| src/components/contacts/CompaniesTab.jsx | 34 | 0 | baseline |
-| src/components/contacts/TagByFieldModal.jsx | 32 | 0 | baseline |
-| src/components/contacts/ImportCompaniesModal.jsx | 31 | 0 | baseline |
-| src/components/contacts/BackgroundImportPopup.jsx | 27 | 0 | baseline |
-| src/components/contacts/tabs/SmartListsView.jsx | 27 | 0 | baseline |
-| src/components/contacts/ImportCompanyConfirmModal.jsx | 21 | 0 | baseline |
-| src/components/contacts/BulkTagModal.jsx | 18 | 0 | baseline |
-| src/components/contacts/SmartListConditions.jsx | 18 | 0 | baseline |
-| src/components/contacts/tabs/DuplicatesView.jsx | 16 | 0 | baseline |
-| src/components/contacts/tasks/AddListModal.jsx | 16 | 0 | baseline |
-| src/components/contacts/ConditionValueInput.jsx | 15 | 0 | baseline |
-| src/components/contacts/FilterDrawer.jsx | 15 | 0 | baseline |
-| src/components/contacts/ImportConfirmModal.jsx | 15 | 0 | baseline |
-| src/components/contacts/MergeContactsDialog.jsx | 13 | 0 | baseline |
-| src/components/contacts/BulkDeleteModal.jsx | 11 | 0 | baseline |
-| src/components/contacts/tasks/ManageFieldsModal.jsx | 11 | 0 | baseline |
-| src/components/contacts/ContactAuditLogDialog.jsx | 9 | 0 | baseline |
-| src/components/contacts/LastActivityCell.jsx | 2 | 0 | baseline |
-| src/pages/account/ContactsImportPage.jsx | 1 | 0 | baseline |
-
-</details>
-
-<details><summary>marketing: 1792 in 40 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/marketing/reporting/ReportViews.jsx | 146 | 0 | baseline |
-| src/components/marketing/social/PlannerTools.jsx | 127 | 0 | baseline |
-| src/components/marketing/media/MediaLibrary.jsx | 116 | 0 | baseline |
-| src/components/marketing/memberships/CourseBuilder.jsx | 107 | 0 | baseline |
-| src/components/marketing/social/SocialComposer.jsx | 89 | 0 | baseline |
-| src/components/marketing/CampaignsManagementView.jsx | 81 | 0 | baseline |
+| src/components/marketing/reporting/ReportViews.jsx | 159 | 0 | baseline |
+| src/components/marketing/social/PlannerTools.jsx | 129 | 0 | baseline |
+| src/components/marketing/media/MediaLibrary.jsx | 117 | 0 | baseline |
+| src/components/marketing/memberships/CourseBuilder.jsx | 115 | 0 | baseline |
+| src/components/marketing/social/SocialComposer.jsx | 91 | 0 | baseline |
+| src/components/marketing/CampaignsManagementView.jsx | 85 | 0 | baseline |
+| src/components/marketing/EmailTemplatesView.jsx | 82 | 0 | baseline |
 | src/components/marketing/memberships/OffersPanel.jsx | 77 | 0 | baseline |
-| src/components/marketing/EmailTemplatesView.jsx | 76 | 0 | baseline |
-| src/components/marketing/AffiliateManagerView.jsx | 66 | 0 | baseline |
+| src/components/marketing/AffiliateManagerView.jsx | 67 | 0 | baseline |
 | src/components/marketing/media/MediaDialogs.jsx | 65 | 0 | baseline |
-| src/components/marketing/AdManagerView.jsx | 58 | 0 | baseline |
-| src/components/marketing/memberships/MembersPanel.jsx | 57 | 0 | baseline |
-| src/components/marketing/CampaignEditorDialog.jsx | 55 | 0 | baseline |
+| src/components/marketing/memberships/MembersPanel.jsx | 60 | 0 | baseline |
+| src/components/marketing/AdManagerView.jsx | 59 | 0 | baseline |
+| src/components/marketing/CampaignEditorDialog.jsx | 57 | 0 | baseline |
 | src/components/marketing/media/MediaSources.jsx | 53 | 0 | baseline |
 | src/components/marketing/memberships/ImportMembersDialog.jsx | 53 | 0 | baseline |
-| src/components/marketing/CountdownTimersView.jsx | 51 | 0 | baseline |
+| src/components/marketing/CountdownTimersView.jsx | 52 | 0 | baseline |
+| src/components/marketing/EmailStatisticsView.jsx | 47 | 0 | baseline |
 | src/components/marketing/memberships/MemberDetailSheet.jsx | 46 | 0 | baseline |
 | src/components/marketing/EmailBuilder.jsx | 44 | 0 | baseline |
-| src/components/marketing/MarketingProspectingView.jsx | 42 | 0 | baseline |
+| src/components/marketing/MarketingProspectingView.jsx | 43 | 0 | baseline |
+| src/components/marketing/ai/AgentEditorDialog.jsx | 41 | 0 | baseline |
 | src/components/marketing/marketingConstants.js | 41 | 0 | baseline |
-| src/components/marketing/ai/AgentEditorDialog.jsx | 39 | 0 | baseline |
-| src/components/marketing/EmailStatisticsView.jsx | 39 | 0 | baseline |
 | src/components/marketing/social/SocialLanding.jsx | 34 | 0 | baseline |
+| src/components/marketing/social/SocialCalendar.jsx | 33 | 0 | baseline |
 | src/components/marketing/BrandBoardsView.jsx | 30 | 0 | baseline |
-| src/components/marketing/social/SocialCalendar.jsx | 30 | 0 | baseline |
 | src/components/marketing/social/ConnectDialogs.jsx | 24 | 0 | baseline |
-| src/components/marketing/SocialPlannerView.jsx | 22 | 0 | baseline |
+| src/components/marketing/SocialPlannerView.jsx | 23 | 0 | baseline |
 | src/components/marketing/social/socialModel.js | 21 | 0 | baseline |
 | src/components/marketing/CampaignStatsDialog.jsx | 17 | 0 | baseline |
 | src/components/marketing/media/mediaModel.js | 16 | 0 | baseline |
+| src/components/marketing/systemEmailTemplates.js | 12 | 0 | baseline |
 | src/components/marketing/memberships/membershipsModel.js | 10 | 0 | baseline |
 | src/components/marketing/ai/AiSuggestionCard.jsx | 9 | 0 | baseline |
 | src/components/marketing/emailBlocks.js | 9 | 0 | baseline |
@@ -245,31 +207,31 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/marketing/media/MediaParts.jsx | 7 | 0 | baseline |
 | src/components/marketing/MediaPicker.jsx | 6 | 0 | baseline |
 | src/components/marketing/reporting/reportData.js | 6 | 0 | baseline |
-| src/components/marketing/systemEmailTemplates.js | 6 | 0 | baseline |
 | src/components/marketing/TemplatesHubView.jsx | 1 | 0 | baseline |
 
 </details>
 
-<details><summary>automation: 1301 in 24 files</summary>
+<details><summary>automation: 1430 in 25 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/automation/workflowModel.js | 273 | 0 | baseline |
-| src/components/automation/actionFields/ActionExtras.jsx | 205 | 0 | baseline |
-| src/components/automation/panels.jsx | 174 | 0 | baseline |
+| src/components/automation/workflowModel.js | 348 | 0 | baseline |
+| src/components/automation/actionFields/ActionExtras.jsx | 210 | 0 | baseline |
+| src/components/automation/panels.jsx | 178 | 0 | baseline |
+| src/components/automation/catalog/extraTriggers.js | 111 | 0 | baseline |
 | src/components/automation/RunsViews.jsx | 96 | 0 | baseline |
 | src/components/automation/catalog/extraTriggerFields.jsx | 91 | 0 | baseline |
-| src/components/automation/catalog/extraTriggers.js | 87 | 0 | baseline |
 | src/components/automation/actionFields/WaitFields.jsx | 62 | 0 | baseline |
-| src/components/automation/actionFields/MessageComposer.jsx | 56 | 0 | baseline |
-| src/components/automation/BuilderExtras.jsx | 47 | 0 | baseline |
-| src/components/automation/list/WorkflowStats.jsx | 32 | 0 | baseline |
+| src/components/automation/actionFields/MessageComposer.jsx | 57 | 0 | baseline |
+| src/components/automation/BuilderExtras.jsx | 49 | 0 | baseline |
+| src/components/automation/list/WorkflowStats.jsx | 33 | 0 | baseline |
 | src/components/automation/ConditionsEditor.jsx | 28 | 0 | baseline |
 | src/components/automation/list/TransferDialogs.jsx | 26 | 0 | baseline |
 | src/components/automation/CanvasSurface.jsx | 20 | 0 | baseline |
 | src/components/automation/list/FolderDialogs.jsx | 18 | 0 | baseline |
 | src/components/automation/runLabels.js | 18 | 0 | baseline |
 | src/components/automation/list/RecipePicker.jsx | 17 | 0 | baseline |
+| src/components/automation/workflowTemplates.js | 17 | 0 | baseline |
 | src/components/automation/Canvas.jsx | 16 | 0 | baseline |
 | src/components/automation/catalog/leadAdsTriggerFields.jsx | 13 | 0 | baseline |
 | src/components/automation/actionFields/shared.jsx | 7 | 0 | baseline |
@@ -281,61 +243,61 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>pages: 1204 in 25 files</summary>
+<details><summary>pages: 1318 in 25 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/Team.jsx | 239 | 0 | baseline |
-| src/pages/Settings.jsx | 106 | 0 | baseline |
-| src/pages/SubAccounts.jsx | 101 | 0 | baseline |
-| src/pages/Reselling.jsx | 99 | 0 | baseline |
+| src/pages/Team.jsx | 247 | 0 | baseline |
+| src/pages/SubAccounts.jsx | 116 | 0 | baseline |
+| src/pages/Settings.jsx | 110 | 0 | baseline |
+| src/pages/Reselling.jsx | 107 | 0 | baseline |
 | src/pages/Login.jsx | 98 | 0 | baseline |
-| src/pages/PlatformAgencies.jsx | 88 | 0 | baseline |
-| src/pages/AccountSnapshots.jsx | 72 | 0 | baseline |
+| src/pages/PlatformAgencies.jsx | 92 | 0 | baseline |
+| src/pages/AccountSnapshots.jsx | 83 | 0 | baseline |
+| src/pages/Dashboard.jsx | 74 | 0 | baseline |
+| src/pages/AcceptInvitation.jsx | 65 | 0 | baseline |
 | src/pages/PublicPay.jsx | 64 | 0 | baseline |
-| src/pages/AcceptInvitation.jsx | 59 | 0 | baseline |
-| src/pages/Dashboard.jsx | 55 | 0 | baseline |
-| src/pages/Automations.jsx | 46 | 0 | baseline |
+| src/pages/Automations.jsx | 54 | 0 | baseline |
 | src/pages/PublicBooking.jsx | 36 | 0 | baseline |
-| src/pages/Notifications.jsx | 23 | 0 | baseline |
+| src/pages/AgencyLaunchpad.jsx | 32 | 0 | baseline |
+| src/pages/Notifications.jsx | 25 | 0 | baseline |
 | src/pages/AffiliatePortal.jsx | 22 | 0 | baseline |
-| src/pages/AgencyLaunchpad.jsx | 19 | 0 | baseline |
-| src/pages/SupportPage.jsx | 15 | 0 | baseline |
+| src/pages/SupportPage.jsx | 19 | 0 | baseline |
+| src/pages/TemplateLibrary.jsx | 18 | 0 | baseline |
+| src/pages/Reports.jsx | 14 | 0 | baseline |
 | src/pages/StatusPage.jsx | 13 | 0 | baseline |
-| src/pages/Reports.jsx | 12 | 0 | baseline |
-| src/pages/TemplateLibrary.jsx | 12 | 0 | baseline |
-| src/pages/SubAccountConfig.jsx | 9 | 0 | baseline |
+| src/pages/SubAccountConfig.jsx | 11 | 0 | baseline |
 | src/pages/Pipelines.jsx | 6 | 0 | baseline |
 | src/pages/Campaigns.jsx | 5 | 0 | baseline |
-| src/pages/AddOns.jsx | 3 | 0 | baseline |
-| src/pages/Ideas.jsx | 1 | 0 | baseline |
+| src/pages/AddOns.jsx | 4 | 0 | baseline |
+| src/pages/Ideas.jsx | 2 | 0 | baseline |
 | src/pages/LandingPage.jsx | 1 | 0 | baseline |
 
 </details>
 
-<details><summary>pipeline: 980 in 39 files</summary>
+<details><summary>pipeline: 1030 in 39 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
+| src/components/pipeline/PipelineBoard.jsx | 104 | 0 | baseline |
 | src/components/pipeline/ImportOpportunitiesModal.jsx | 99 | 0 | baseline |
 | src/components/pipeline/OpportunityModal.jsx | 95 | 0 | baseline |
-| src/components/pipeline/ForecastTab.jsx | 87 | 0 | baseline |
-| src/components/pipeline/PipelineBoard.jsx | 87 | 0 | baseline |
+| src/components/pipeline/ForecastTab.jsx | 94 | 0 | baseline |
+| src/components/pipeline/CustomizeCardDrawer.jsx | 56 | 0 | baseline |
 | src/components/pipeline/OpportunityCard.jsx | 51 | 0 | baseline |
-| src/components/pipeline/CustomizeCardDrawer.jsx | 45 | 0 | baseline |
 | src/components/pipeline/board/BulkActionBar.jsx | 43 | 0 | baseline |
+| src/components/pipeline/PipelineManagerModal.jsx | 39 | 0 | baseline |
 | src/components/pipeline/pipelineConstants.js | 38 | 0 | baseline |
-| src/components/pipeline/PipelineManagerModal.jsx | 37 | 0 | baseline |
-| src/components/pipeline/board/FilterBar.jsx | 35 | 0 | baseline |
+| src/components/pipeline/board/FilterBar.jsx | 36 | 0 | baseline |
 | src/components/pipeline/board/SavedViews.jsx | 27 | 0 | baseline |
-| src/components/pipeline/modal/AppointmentsTab.jsx | 26 | 0 | baseline |
+| src/components/pipeline/modal/AppointmentsTab.jsx | 27 | 0 | baseline |
+| src/components/pipeline/modal/TasksTab.jsx | 26 | 0 | baseline |
+| src/components/pipeline/PipelinesTab.jsx | 25 | 0 | baseline |
+| src/components/pipeline/modal/ContactOpportunities.jsx | 24 | 0 | baseline |
 | src/components/pipeline/manage/StageEditor.jsx | 23 | 0 | baseline |
-| src/components/pipeline/modal/ContactOpportunities.jsx | 23 | 0 | baseline |
-| src/components/pipeline/modal/TasksTab.jsx | 23 | 0 | baseline |
 | src/components/pipeline/board/boardModel.js | 22 | 0 | baseline |
 | src/components/pipeline/manage/DeletePipelineDialog.jsx | 22 | 0 | baseline |
 | src/components/pipeline/modal/NotesTab.jsx | 22 | 0 | baseline |
-| src/components/pipeline/PipelinesTab.jsx | 22 | 0 | baseline |
 | src/components/pipeline/manage/importModel.js | 21 | 0 | baseline |
 | src/components/pipeline/board/ListView.jsx | 20 | 0 | baseline |
 | src/components/pipeline/QuickContactModal.jsx | 19 | 0 | baseline |
@@ -347,6 +309,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/pipeline/forecast/forecastMath.js | 7 | 0 | baseline |
 | src/components/pipeline/manage/MoveStageDealsDialog.jsx | 7 | 0 | baseline |
 | src/components/pipeline/modal/ActivityTab.jsx | 7 | 0 | baseline |
+| src/components/pipeline/EmptyOpportunitiesState.jsx | 5 | 0 | baseline |
 | src/components/pipeline/manage/stageModel.js | 5 | 0 | baseline |
 | src/components/pipeline/board/PipelineStageDialog.jsx | 4 | 0 | baseline |
 | src/components/pipeline/modal/ContactPicker.jsx | 4 | 0 | baseline |
@@ -354,39 +317,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/pipeline/board/SortMenu.jsx | 2 | 0 | baseline |
 | src/components/pipeline/modal/shared.jsx | 2 | 0 | baseline |
 | src/components/pipeline/card/cardConfig.js | 1 | 0 | baseline |
-| src/components/pipeline/EmptyOpportunitiesState.jsx | 1 | 0 | baseline |
 | src/components/pipeline/modal/CustomFieldInputs.jsx | 1 | 0 | baseline |
 
 </details>
 
-<details><summary>conversations: 909 in 20 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/conversations/ChatThread.jsx | 169 | 0 | baseline |
-| src/components/conversations/ConversationContextPanel.jsx | 149 | 0 | baseline |
-| src/pages/account/Conversations.jsx | 70 | 0 | baseline |
-| src/components/conversations/ConversationsBusinessView.jsx | 67 | 0 | baseline |
-| src/components/conversations/InboxList.jsx | 64 | 0 | baseline |
-| src/components/conversations/SnippetsView.jsx | 64 | 0 | baseline |
-| src/components/conversations/TriggerLinksView.jsx | 57 | 0 | baseline |
-| src/components/conversations/ManualActionsView.jsx | 51 | 0 | baseline |
-| src/components/conversations/ConversationBubble.jsx | 40 | 0 | baseline |
-| src/components/conversations/ScheduledMessages.jsx | 24 | 0 | baseline |
-| src/components/conversations/ConversationSettingsView.jsx | 22 | 0 | baseline |
-| src/components/conversations/ContactChannels.jsx | 20 | 0 | baseline |
-| src/components/conversations/ConversationFiltersDrawer.jsx | 20 | 0 | baseline |
-| src/components/conversations/MessageInfo.jsx | 20 | 0 | baseline |
-| src/components/conversations/BulkWorkflowModal.jsx | 16 | 0 | baseline |
-| src/components/conversations/ConversationsAnalyticsView.jsx | 15 | 0 | baseline |
-| src/components/conversations/PaymentLinkPicker.jsx | 13 | 0 | baseline |
-| src/components/conversations/NewConversationModal.jsx | 12 | 0 | baseline |
-| src/components/conversations/ConversationRail.jsx | 8 | 0 | baseline |
-| src/components/conversations/SimilarMessagesModal.jsx | 8 | 0 | baseline |
-
-</details>
-
-<details><summary>lib: 659 in 39 files</summary>
+<details><summary>lib: 660 in 39 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
@@ -396,7 +331,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/lib/messageInfoModel.js | 50 | 0 | baseline |
 | src/lib/platformSettingsModel.js | 38 | 0 | baseline |
 | src/lib/permissions.js | 30 | 0 | baseline |
-| src/lib/emailModel.js | 28 | 0 | baseline |
+| src/lib/emailModel.js | 29 | 0 | baseline |
 | src/lib/conversationContactFilters.js | 27 | 0 | baseline |
 | src/lib/contactImportModel.js | 24 | 0 | baseline |
 | src/lib/snapshotsApi.js | 20 | 0 | baseline |
@@ -432,33 +367,33 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>documents: 591 in 27 files</summary>
+<details><summary>documents: 631 in 27 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/documents/manage/DocumentDetailDrawer.jsx | 66 | 0 | baseline |
-| src/components/documents/manage/SendDocumentDialog.jsx | 60 | 0 | baseline |
-| src/components/documents/manage/DocumentEditorPage.jsx | 58 | 0 | baseline |
-| src/components/documents/manage/DocumentsList.jsx | 45 | 0 | baseline |
+| src/components/documents/manage/SendDocumentDialog.jsx | 66 | 0 | baseline |
+| src/components/documents/manage/DocumentEditorPage.jsx | 61 | 0 | baseline |
+| src/components/documents/manage/DocumentsList.jsx | 52 | 0 | baseline |
+| src/components/documents/manage/TemplatesTab.jsx | 40 | 0 | baseline |
 | src/components/documents/editor/blocks/PricingBlock.jsx | 37 | 0 | baseline |
-| src/components/documents/editor/SidePanel.jsx | 36 | 0 | baseline |
-| src/components/documents/manage/TemplatesTab.jsx | 27 | 0 | baseline |
+| src/components/documents/editor/SidePanel.jsx | 37 | 0 | baseline |
 | src/components/documents/manage/documentActions.js | 26 | 0 | baseline |
 | src/components/documents/manage/NewDocumentDialog.jsx | 26 | 0 | baseline |
 | src/components/documents/editor/editorModel.js | 23 | 0 | baseline |
 | src/components/documents/render/DocumentView.jsx | 23 | 0 | baseline |
+| src/components/documents/editor/DocumentEditor.jsx | 20 | 0 | baseline |
 | src/components/documents/render/SignaturePad.jsx | 20 | 0 | baseline |
 | src/components/documents/editor/blocks/FieldBlock.jsx | 19 | 0 | baseline |
-| src/components/documents/editor/DocumentEditor.jsx | 17 | 0 | baseline |
-| src/components/documents/manage/ContactContracts.jsx | 14 | 0 | baseline |
+| src/components/documents/editor/BlockCanvas.jsx | 15 | 0 | baseline |
+| src/components/documents/editor/blocks/ImageBlock.jsx | 15 | 0 | baseline |
+| src/components/documents/manage/ContactContracts.jsx | 15 | 0 | baseline |
 | src/components/documents/documentModel.js | 13 | 0 | baseline |
-| src/components/documents/editor/blocks/ImageBlock.jsx | 13 | 0 | baseline |
 | src/components/documents/editor/blocks/TextBlock.jsx | 13 | 0 | baseline |
-| src/components/documents/editor/BlockCanvas.jsx | 12 | 0 | baseline |
 | src/components/documents/editor/blocks/TableBlock.jsx | 9 | 0 | baseline |
+| src/components/documents/manage/ui.jsx | 8 | 0 | baseline |
 | src/components/documents/editor/blocks/SimpleBlocks.jsx | 7 | 0 | baseline |
 | src/components/documents/manage/manageModel.js | 7 | 0 | baseline |
-| src/components/documents/manage/ui.jsx | 7 | 0 | baseline |
 | src/components/documents/editor/MergeTagPicker.jsx | 4 | 0 | baseline |
 | src/components/documents/render/renderModel.js | 4 | 0 | baseline |
 | src/components/documents/manage/starterTemplates.js | 3 | 0 | baseline |
@@ -466,33 +401,79 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>billing: 569 in 13 files</summary>
+<details><summary>billing: 604 in 13 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/billing/AgencyBilling.jsx | 180 | 0 | baseline |
-| src/components/billing/panels.jsx | 125 | 0 | baseline |
-| src/components/billing/StripeConnectPanel.jsx | 52 | 0 | baseline |
-| src/components/billing/PlatformTaxProfile.jsx | 45 | 0 | baseline |
-| src/components/billing/StartTrialScreen.jsx | 43 | 0 | baseline |
+| src/components/billing/AgencyBilling.jsx | 187 | 0 | baseline |
+| src/components/billing/panels.jsx | 132 | 0 | baseline |
+| src/components/billing/StripeConnectPanel.jsx | 62 | 0 | baseline |
+| src/components/billing/PlatformTaxProfile.jsx | 47 | 0 | baseline |
+| src/components/billing/StartTrialScreen.jsx | 45 | 0 | baseline |
 | src/components/billing/AccountLockScreen.jsx | 40 | 0 | baseline |
-| src/components/billing/UpgradeWall.jsx | 25 | 0 | baseline |
-| src/components/billing/SubAccountBilling.jsx | 22 | 0 | baseline |
-| src/components/billing/razorpay.jsx | 13 | 0 | baseline |
-| src/components/billing/shared.jsx | 13 | 0 | baseline |
+| src/components/billing/UpgradeWall.jsx | 28 | 0 | baseline |
+| src/components/billing/SubAccountBilling.jsx | 24 | 0 | baseline |
+| src/components/billing/razorpay.jsx | 14 | 0 | baseline |
+| src/components/billing/shared.jsx | 14 | 0 | baseline |
 | src/components/billing/StripeCardForm.jsx | 5 | 0 | baseline |
 | src/components/billing/SubAccountStatusBanner.jsx | 5 | 0 | baseline |
 | src/components/billing/BillingBanner.jsx | 1 | 0 | baseline |
 
 </details>
 
-<details><summary>app-shell: 448 in 12 files</summary>
+<details><summary>sites: 486 in 8 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/Dialer.jsx | 129 | 0 | baseline |
-| src/components/SubAccountLayout.jsx | 85 | 7 | baseline |
-| src/components/DialerTabs.jsx | 62 | 0 | baseline |
+| src/components/sites/SiteEditor.jsx | 133 | 0 | baseline |
+| src/components/sites/blockLibrary.js | 127 | 0 | baseline |
+| src/components/sites/FormBuilder.jsx | 127 | 0 | baseline |
+| src/components/sites/formModel.js | 31 | 0 | baseline |
+| src/components/sites/editorControls.jsx | 21 | 0 | baseline |
+| src/components/sites/FormSubmissions.jsx | 18 | 0 | baseline |
+| src/components/sites/SiteRenderer.jsx | 15 | 0 | baseline |
+| src/components/sites/FormRenderer.jsx | 14 | 0 | baseline |
+
+</details>
+
+<details><summary>platform: 462 in 16 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/platform/PlatformEmailSettings.jsx | 101 | 0 | baseline |
+| src/pages/platform/PlatformUsers.jsx | 54 | 0 | baseline |
+| src/pages/platform/PlatformSubAccounts.jsx | 46 | 0 | baseline |
+| src/pages/platform/PlatformSuggestions.jsx | 39 | 0 | baseline |
+| src/components/platform/settings/PaymentsSection.jsx | 34 | 0 | baseline |
+| src/pages/platform/PlatformSupport.jsx | 31 | 0 | baseline |
+| src/pages/platform/PlatformDashboard.jsx | 26 | 0 | baseline |
+| src/components/platform/settings/AgencyDefaultsSection.jsx | 24 | 0 | baseline |
+| src/components/platform/settings/OverviewSection.jsx | 19 | 0 | baseline |
+| src/components/platform/settings/AccessSection.jsx | 16 | 0 | baseline |
+| src/pages/platform/PlatformSettings.jsx | 15 | 0 | baseline |
+| src/components/platform/settings/parts.jsx | 14 | 0 | baseline |
+| src/components/platform/settings/SupportSection.jsx | 13 | 0 | baseline |
+| src/components/platform/settings/ChangeHistorySection.jsx | 12 | 0 | baseline |
+| src/components/platform/settings/LegalSection.jsx | 9 | 0 | baseline |
+| src/components/platform/settings/SmsSection.jsx | 9 | 0 | baseline |
+
+</details>
+
+<details><summary>account:AccountPayments: 457 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountPayments.jsx | 457 | 0 | baseline |
+
+</details>
+
+<details><summary>app-shell: 456 in 12 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/Dialer.jsx | 133 | 0 | baseline |
+| src/components/SubAccountLayout.jsx | 86 | 7 | baseline |
+| src/components/DialerTabs.jsx | 65 | 0 | baseline |
 | src/components/QuickNotesWidget.jsx | 39 | 0 | baseline |
 | src/components/Layout.jsx | 36 | 0 | baseline |
 | src/components/PlatformLayout.jsx | 34 | 0 | baseline |
@@ -505,52 +486,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountPayments: 446 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountPayments.jsx | 446 | 0 | baseline |
-
-</details>
-
-<details><summary>sites: 445 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/sites/blockLibrary.js | 122 | 0 | baseline |
-| src/components/sites/SiteEditor.jsx | 113 | 0 | baseline |
-| src/components/sites/FormBuilder.jsx | 111 | 0 | baseline |
-| src/components/sites/formModel.js | 31 | 0 | baseline |
-| src/components/sites/editorControls.jsx | 21 | 0 | baseline |
-| src/components/sites/FormSubmissions.jsx | 18 | 0 | baseline |
-| src/components/sites/SiteRenderer.jsx | 15 | 0 | baseline |
-| src/components/sites/FormRenderer.jsx | 14 | 0 | baseline |
-
-</details>
-
-<details><summary>platform: 422 in 16 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/platform/PlatformEmailSettings.jsx | 97 | 0 | baseline |
-| src/pages/platform/PlatformUsers.jsx | 52 | 0 | baseline |
-| src/pages/platform/PlatformSubAccounts.jsx | 42 | 0 | baseline |
-| src/pages/platform/PlatformSuggestions.jsx | 35 | 0 | baseline |
-| src/components/platform/settings/PaymentsSection.jsx | 34 | 0 | baseline |
-| src/pages/platform/PlatformSupport.jsx | 27 | 0 | baseline |
-| src/components/platform/settings/AgencyDefaultsSection.jsx | 23 | 0 | baseline |
-| src/pages/platform/PlatformDashboard.jsx | 19 | 0 | baseline |
-| src/components/platform/settings/OverviewSection.jsx | 15 | 0 | baseline |
-| src/pages/platform/PlatformSettings.jsx | 15 | 0 | baseline |
-| src/components/platform/settings/AccessSection.jsx | 14 | 0 | baseline |
-| src/components/platform/settings/parts.jsx | 14 | 0 | baseline |
-| src/components/platform/settings/ChangeHistorySection.jsx | 11 | 0 | baseline |
-| src/components/platform/settings/SupportSection.jsx | 10 | 0 | baseline |
-| src/components/platform/settings/LegalSection.jsx | 7 | 0 | baseline |
-| src/components/platform/settings/SmsSection.jsx | 7 | 0 | baseline |
-
-</details>
-
 <details><summary>search: 244 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -560,22 +495,22 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountCalendars: 195 in 1 files</summary>
+<details><summary>account:AccountCalendars: 216 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountCalendars.jsx | 195 | 0 | baseline |
+| src/pages/account/AccountCalendars.jsx | 216 | 0 | baseline |
 
 </details>
 
-<details><summary>suggestions: 186 in 7 files</summary>
+<details><summary>suggestions: 191 in 7 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/suggestions/team/TeamSuggestionDrawer.jsx | 66 | 0 | baseline |
-| src/components/suggestions/SuggestionDetail.jsx | 36 | 0 | baseline |
+| src/components/suggestions/team/TeamSuggestionDrawer.jsx | 67 | 0 | baseline |
+| src/components/suggestions/SuggestionDetail.jsx | 38 | 0 | baseline |
 | src/components/suggestions/SuggestionFormDialog.jsx | 32 | 0 | baseline |
-| src/components/suggestions/SuggestionsBoard.jsx | 26 | 0 | baseline |
+| src/components/suggestions/SuggestionsBoard.jsx | 28 | 0 | baseline |
 | src/components/suggestions/parts.jsx | 13 | 0 | baseline |
 | src/components/suggestions/team/MergeDialog.jsx | 9 | 0 | baseline |
 | src/components/suggestions/TagInput.jsx | 4 | 0 | baseline |
@@ -594,19 +529,27 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountReputation: 137 in 1 files</summary>
+<details><summary>account:AccountAutomation: 154 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountReputation.jsx | 137 | 0 | baseline |
+| src/pages/account/AccountAutomation.jsx | 154 | 0 | baseline |
 
 </details>
 
-<details><summary>account:AccountWorkflowBuilder: 125 in 1 files</summary>
+<details><summary>account:AccountReputation: 142 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountWorkflowBuilder.jsx | 125 | 0 | baseline |
+| src/pages/account/AccountReputation.jsx | 142 | 0 | baseline |
+
+</details>
+
+<details><summary>account:AccountWorkflowBuilder: 127 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountWorkflowBuilder.jsx | 127 | 0 | baseline |
 
 </details>
 
@@ -620,11 +563,34 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountAutomation: 118 in 1 files</summary>
+<details><summary>account:Launchpad: 108 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountAutomation.jsx | 118 | 0 | baseline |
+| src/pages/account/Launchpad.jsx | 108 | 0 | baseline |
+
+</details>
+
+<details><summary>account:AccountSites: 102 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountSites.jsx | 102 | 0 | baseline |
+
+</details>
+
+<details><summary>auth: 101 in 8 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/auth/ResetPasswordDialog.jsx | 33 | 0 | baseline |
+| src/components/auth/ContactVerification.jsx | 22 | 0 | baseline |
+| src/components/auth/FirstLoginPasswordModal.jsx | 15 | 0 | baseline |
+| src/components/auth/PhoneOtpForm.jsx | 14 | 0 | baseline |
+| src/components/auth/ChangeEmailDialog.jsx | 6 | 0 | baseline |
+| src/components/auth/VerifyContactBanner.jsx | 5 | 0 | baseline |
+| src/components/auth/sendResetLink.js | 4 | 0 | baseline |
+| src/components/auth/ResetReadiness.jsx | 2 | 0 | baseline |
 
 </details>
 
@@ -641,29 +607,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>auth: 99 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/auth/ResetPasswordDialog.jsx | 33 | 0 | baseline |
-| src/components/auth/ContactVerification.jsx | 20 | 0 | baseline |
-| src/components/auth/FirstLoginPasswordModal.jsx | 15 | 0 | baseline |
-| src/components/auth/PhoneOtpForm.jsx | 14 | 0 | baseline |
-| src/components/auth/ChangeEmailDialog.jsx | 6 | 0 | baseline |
-| src/components/auth/VerifyContactBanner.jsx | 5 | 0 | baseline |
-| src/components/auth/sendResetLink.js | 4 | 0 | baseline |
-| src/components/auth/ResetReadiness.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>account:Launchpad: 98 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/Launchpad.jsx | 98 | 0 | baseline |
-
-</details>
-
 <details><summary>recordings: 97 in 5 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -676,58 +619,58 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountSites: 96 in 1 files</summary>
+<details><summary>account:AccountRecordings: 92 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountSites.jsx | 96 | 0 | baseline |
+| src/pages/account/AccountRecordings.jsx | 92 | 0 | baseline |
 
 </details>
 
-<details><summary>support: 88 in 6 files</summary>
+<details><summary>support: 91 in 6 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/support/team/TeamSupportDrawer.jsx | 40 | 0 | baseline |
+| src/components/support/team/TeamSupportDrawer.jsx | 41 | 0 | baseline |
+| src/components/support/RequestThread.jsx | 15 | 0 | baseline |
 | src/components/support/Screenshots.jsx | 14 | 0 | baseline |
-| src/components/support/RequestThread.jsx | 13 | 0 | baseline |
 | src/components/support/SupportForm.jsx | 12 | 0 | baseline |
 | src/components/support/MessageList.jsx | 7 | 0 | baseline |
 | src/components/support/ContactCard.jsx | 2 | 0 | baseline |
 
 </details>
 
-<details><summary>public: 86 in 5 files</summary>
+<details><summary>public: 90 in 5 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/public/AppointmentManage.jsx | 35 | 0 | baseline |
-| src/pages/public/SignDocument.jsx | 31 | 0 | baseline |
+| src/pages/public/SignDocument.jsx | 35 | 0 | baseline |
 | src/pages/public/SocialConnectInvite.jsx | 16 | 0 | baseline |
 | src/pages/public/sites/PublicForm.jsx | 2 | 0 | baseline |
 | src/pages/public/sites/PublicSitePage.jsx | 2 | 0 | baseline |
 
 </details>
 
-<details><summary>ai: 82 in 7 files</summary>
+<details><summary>account:AccountAIAgents: 85 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/ai/AiConversationTools.jsx | 22 | 0 | baseline |
-| src/components/ai/AiAssistPanel.jsx | 20 | 0 | baseline |
+| src/pages/account/AccountAIAgents.jsx | 85 | 0 | baseline |
+
+</details>
+
+<details><summary>ai: 84 in 7 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/ai/AiConversationTools.jsx | 23 | 0 | baseline |
+| src/components/ai/AiAssistPanel.jsx | 21 | 0 | baseline |
 | src/components/ai/AiAssistSettingsCard.jsx | 18 | 0 | baseline |
 | src/components/ai/AiInsightCard.jsx | 14 | 0 | baseline |
 | src/components/ai/AiAssistProvider.jsx | 4 | 0 | baseline |
 | src/components/ai/AiAssistMenu.jsx | 2 | 0 | baseline |
 | src/components/ai/AiCard.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountRecordings: 81 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountRecordings.jsx | 81 | 0 | baseline |
 
 </details>
 
@@ -743,30 +686,22 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountAIAgents: 77 in 1 files</summary>
+<details><summary>audit: 79 in 4 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountAIAgents.jsx | 77 | 0 | baseline |
-
-</details>
-
-<details><summary>audit: 71 in 4 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/audit/AuditLogsView.jsx | 30 | 0 | baseline |
+| src/components/audit/AuditLogsView.jsx | 35 | 0 | baseline |
 | src/components/audit/AuditLogDrawer.jsx | 20 | 0 | baseline |
-| src/components/audit/AuditExportsTab.jsx | 14 | 0 | baseline |
+| src/components/audit/AuditExportsTab.jsx | 17 | 0 | baseline |
 | src/components/audit/AuditUserSelect.jsx | 7 | 0 | baseline |
 
 </details>
 
-<details><summary>onboarding: 71 in 1 files</summary>
+<details><summary>onboarding: 74 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/onboarding/OnboardingWizard.jsx | 71 | 0 | baseline |
+| src/components/onboarding/OnboardingWizard.jsx | 74 | 0 | baseline |
 
 </details>
 
@@ -781,6 +716,16 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
+<details><summary>portal: 65 in 3 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/portal/MemberPortal.jsx | 38 | 0 | baseline |
+| src/pages/portal/CoursePlayer.jsx | 25 | 0 | baseline |
+| src/pages/portal/portalModel.js | 2 | 0 | baseline |
+
+</details>
+
 <details><summary>account:AccountSettings: 63 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -789,27 +734,25 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>portal: 63 in 3 files</summary>
+<details><summary>account:AccountDashboard: 60 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/portal/MemberPortal.jsx | 36 | 0 | baseline |
-| src/pages/portal/CoursePlayer.jsx | 25 | 0 | baseline |
-| src/pages/portal/portalModel.js | 2 | 0 | baseline |
+| src/pages/account/AccountDashboard.jsx | 60 | 0 | baseline |
 
 </details>
 
-<details><summary>calendar: 58 in 3 files</summary>
+<details><summary>calendar: 60 in 3 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/calendar/CalendarIntegrations.jsx | 32 | 0 | baseline |
+| src/components/calendar/CalendarIntegrations.jsx | 34 | 0 | baseline |
 | src/components/calendar/GoogleCalendarSync.jsx | 14 | 0 | baseline |
 | src/components/calendar/SlotPicker.jsx | 12 | 0 | baseline |
 
 </details>
 
-<details><summary>access: 55 in 5 files</summary>
+<details><summary>access: 57 in 6 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
@@ -818,14 +761,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/access/RequestAccessButton.jsx | 9 | 0 | baseline |
 | src/components/access/AccessWall.jsx | 5 | 0 | baseline |
 | src/components/access/LockedButton.jsx | 4 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountDashboard: 50 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountDashboard.jsx | 50 | 0 | baseline |
+| src/components/access/accessRequestUtils.js | 2 | 0 | baseline |
 
 </details>
 
@@ -834,6 +770,14 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/landing/meta.js | 48 | 0 | baseline |
+
+</details>
+
+<details><summary>account:AccountMemberships: 41 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountMemberships.jsx | 41 | 0 | baseline |
 
 </details>
 
@@ -847,28 +791,20 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>dashboard: 38 in 2 files</summary>
+<details><summary>dashboard: 39 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/dashboard/RangeWidgets.jsx | 32 | 0 | baseline |
+| src/components/dashboard/RangeWidgets.jsx | 33 | 0 | baseline |
 | src/components/dashboard/rangeModel.js | 6 | 0 | baseline |
 
 </details>
 
-<details><summary>account:AccountMemberships: 37 in 1 files</summary>
+<details><summary>snapshots: 30 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountMemberships.jsx | 37 | 0 | baseline |
-
-</details>
-
-<details><summary>snapshots: 28 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/snapshots/DeploySnapshotDialog.jsx | 28 | 0 | baseline |
+| src/components/snapshots/DeploySnapshotDialog.jsx | 30 | 0 | baseline |
 
 </details>
 
@@ -900,6 +836,22 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
+<details><summary>account:AccountPhoneSystem: 20 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountPhoneSystem.jsx | 20 | 0 | baseline |
+
+</details>
+
+<details><summary>account:AccountAppMarketplace: 19 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/account/AccountAppMarketplace.jsx | 19 | 0 | baseline |
+
+</details>
+
 <details><summary>account:AccountMobileApp: 19 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -908,11 +860,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>agency: 18 in 1 files</summary>
+<details><summary>agency: 19 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/agency/CrossAccountList.jsx | 18 | 0 | baseline |
+| src/components/agency/CrossAccountList.jsx | 19 | 0 | baseline |
 
 </details>
 
@@ -924,11 +876,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountPhoneSystem: 15 in 1 files</summary>
+<details><summary>account:AccountDocuments: 13 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/account/AccountPhoneSystem.jsx | 15 | 0 | baseline |
+| src/pages/account/AccountDocuments.jsx | 13 | 0 | baseline |
 
 </details>
 
@@ -937,14 +889,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/customFields/CustomFieldControl.jsx | 13 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountAppMarketplace: 9 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountAppMarketplace.jsx | 9 | 0 | baseline |
 
 </details>
 
@@ -963,14 +907,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/common/TagColorPicker.jsx | 3 | 0 | baseline |
 | src/components/common/TagSuggestInput.jsx | 3 | 0 | baseline |
 | src/components/common/TagBadge.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountDocuments: 6 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountDocuments.jsx | 6 | 0 | baseline |
 
 </details>
 

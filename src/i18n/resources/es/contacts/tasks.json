@@ -1,0 +1,278 @@
+{
+  "add": "Agregar tarea",
+  "unassigned": "Sin asignar",
+  "more_actions": "Más acciones de tareas",
+  "refresh": "Actualizar tareas",
+  "table_label": "Tabla de tareas",
+  "loading": "Cargando tareas",
+  "columns_button": "Columnas",
+  "views": {
+    "label": "Vistas de tareas",
+    "all": "Todas las tareas"
+  },
+  "status": {
+    "completed": "Completada",
+    "incomplete": "Pendiente"
+  },
+  "fields": {
+    "status": "Estado",
+    "title": "Título",
+    "description": "Descripción",
+    "linked_to": "Vinculada a",
+    "assignee": "Responsable",
+    "due": "Vence",
+    "due_date": "Fecha de vencimiento",
+    "actions": "Acciones"
+  },
+  "columns": {
+    "status": "Estado",
+    "title": "Título",
+    "description": "Descripción",
+    "associated": "Contactos / objetos asociados",
+    "assignee": "Responsable",
+    "due_date": "Fecha de vencimiento",
+    "actions": "Acciones"
+  },
+  "columns_modal": {
+    "title": "Gestionar columnas de la tabla",
+    "description": "Elige qué columnas aparecen en la tabla de tareas.",
+    "apply": "Aplicar columnas",
+    "reset": "Restablecer valores predeterminados"
+  },
+  "lists": {
+    "new": "Nueva lista",
+    "remove": "Quitar la lista {{name}}",
+    "name_required": "El nombre de la lista es obligatorio",
+    "created": "Lista creada",
+    "create_title": "Crear lista de tareas",
+    "create_description": "Guarda una vista filtrada de tus tareas como lista.",
+    "create_submit": "Crear lista",
+    "name": "Nombre de la lista",
+    "name_placeholder": "p. ej., Mis tareas urgentes"
+  },
+  "filters": {
+    "all_statuses": "Todos los estados",
+    "incomplete_pending": "Incompleta / pendiente",
+    "any_date": "Cualquier fecha",
+    "due_today": "Vence hoy",
+    "overdue": "Vencida",
+    "upcoming": "Próximas",
+    "any": "Cualquiera",
+    "me": "Yo",
+    "user_fallback": "Usuario",
+    "assigned_to_me": "Asignadas a mí",
+    "team_members": "Miembros del equipo",
+    "assignee_chip": "Responsable: {{value}}",
+    "status_chip": "Estado: {{value}}",
+    "due_chip": "Vencimiento: {{value}}",
+    "due": {
+      "any": "Cualquiera",
+      "today": "Hoy",
+      "tomorrow": "Mañana",
+      "this_week": "Esta semana",
+      "next_week": "La próxima semana",
+      "overdue": "Vencida"
+    },
+    "button": "Filtros",
+    "button_count": "Filtros ({{count}})",
+    "more": "Más filtros",
+    "objects": {
+      "all": "Todos los objetos",
+      "contact": "Solo contactos",
+      "opportunity": "Solo oportunidades",
+      "company": "Solo empresas"
+    }
+  },
+  "sort": {
+    "label": {
+      "due_date_asc": "Ordenar (vencimiento)",
+      "due_date_desc": "Ordenar (vencimiento desc.)",
+      "title_asc": "Ordenar (título A-Z)",
+      "title_desc": "Ordenar (título Z-A)",
+      "newest": "Ordenar (más recientes)",
+      "oldest": "Ordenar (más antiguas)",
+      "default": "Ordenar (1)"
+    },
+    "options": {
+      "due_date_asc": "Vencimiento (más próximo)",
+      "due_date_desc": "Vencimiento (más lejano)",
+      "title_asc": "Título (A - Z)",
+      "title_desc": "Título (Z - A)",
+      "newest": "Creadas más recientemente",
+      "oldest": "Creadas hace más tiempo"
+    }
+  },
+  "search": {
+    "label": "Buscar tareas",
+    "placeholder": "Buscar tareas…",
+    "clear": "Borrar búsqueda",
+    "clear_button": "Borrar búsqueda"
+  },
+  "bulk": {
+    "label": "Acciones masivas para las tareas seleccionadas",
+    "selected": "{{count}} seleccionadas",
+    "mark_complete": "Marcar como completada",
+    "mark_incomplete": "Marcar como pendiente",
+    "delete_title_one": "¿Eliminar 1 tarea?",
+    "delete_title_other": "¿Eliminar {{count}} tareas?",
+    "delete_description": "Las tareas seleccionadas se eliminan de forma permanente.",
+    "delete_confirm": "Eliminar tareas",
+    "delete_title_many": "¿Eliminar {{count}} tareas?"
+  },
+  "delete": {
+    "title": "¿Eliminar esta tarea?",
+    "description": "La tarea se elimina de forma permanente.",
+    "confirm": "Eliminar tarea"
+  },
+  "export": {
+    "action": "Exportar a CSV",
+    "failed": "No se pudieron exportar las tareas",
+    "empty": "No hay tareas para exportar",
+    "done": "Tareas exportadas a CSV"
+  },
+  "empty": {
+    "view_title": "No hay tareas en esta vista",
+    "view_body": "Cambia la vista o los filtros, o borra la búsqueda para ver más tareas.",
+    "none_title": "Aún no hay tareas",
+    "none_body": "Crea una tarea para dar seguimiento y vincúlala a un contacto, una oportunidad o una empresa."
+  },
+  "row": {
+    "mark_complete": "Marcar como completada",
+    "mark_incomplete": "Marcar como pendiente",
+    "mark_pending": "Marcar como pendiente",
+    "mark_named_complete": "Marcar {{title}} como completada",
+    "mark_named_incomplete": "Marcar {{title}} como pendiente",
+    "recurring": "Tarea recurrente",
+    "more_actions": "Más acciones",
+    "duplicate": "Duplicar"
+  },
+  "footer": {
+    "count_one": "{{n}} tarea",
+    "count_other": "{{n}} tareas",
+    "newest": " · {{shown}} más recientes cargadas",
+    "newest_of": " · {{shown}} más recientes de {{total}} cargadas",
+    "rows_per_page": "Filas por página",
+    "page_of": "Página {{page}} de {{pages}}",
+    "previous_page": "Página anterior",
+    "next_page": "Página siguiente",
+    "count_many": "{{n}} tareas"
+  },
+  "toasts": {
+    "load_failed": "No se pudieron cargar las tareas",
+    "marked_completed": "Tarea marcada como completada",
+    "marked_pending": "Tarea marcada como pendiente",
+    "status_failed": "No se pudo actualizar el estado de la tarea",
+    "deleted": "Tarea eliminada",
+    "delete_failed": "No se pudo eliminar la tarea",
+    "duplicated": "Tarea duplicada",
+    "duplicate_failed": "No se pudo duplicar la tarea",
+    "updated": "Tarea actualizada",
+    "created": "Tarea creada",
+    "save_failed": "No se pudo guardar la tarea",
+    "bulk_marked_completed_one": "{{count}} tarea marcada como completada",
+    "bulk_marked_completed_other": "{{count}} tareas marcadas como completadas",
+    "bulk_marked_pending_one": "{{count}} tarea marcada como pendiente",
+    "bulk_marked_pending_other": "{{count}} tareas marcadas como pendientes",
+    "bulk_update_failed": "La actualización masiva falló",
+    "bulk_deleted": "Tareas eliminadas",
+    "bulk_delete_failed": "La eliminación masiva falló",
+    "bulk_marked_completed_many": "{{count}} tareas marcadas como completadas",
+    "bulk_marked_pending_many": "{{count}} tareas marcadas como pendientes"
+  },
+  "drawer": {
+    "new_title": "Nueva tarea",
+    "edit_title": "Editar tarea",
+    "new_description": "Agrega una tarea con fecha de vencimiento, responsable y registros vinculados.",
+    "edit_description": "Actualiza los detalles, la programación y los vínculos de esta tarea.",
+    "sections": {
+      "details": "Detalles",
+      "schedule": "Programación",
+      "assignment": "Asignación"
+    },
+    "title_required": "El título es obligatorio",
+    "title_placeholder": "p. ej., Devolver la llamada sobre la propuesta",
+    "remove_description": "Quitar descripción",
+    "add_description": "Agregar descripción",
+    "description_placeholder": "Agrega notas, contexto o próximos pasos",
+    "char_count": "{{count}} / {{max}}",
+    "insert_link": "Insertar enlace",
+    "toolbar": {
+      "formatting": "Formato",
+      "bold": "Negrita",
+      "underline": "Subrayado",
+      "italic": "Cursiva",
+      "strikethrough": "Tachado",
+      "text_color": "Color del texto",
+      "text_color_title": "Color del texto",
+      "insert_link": "Insertar enlace",
+      "bulleted_list": "Lista con viñetas",
+      "numbered_list": "Lista numerada",
+      "redo": "Rehacer"
+    },
+    "colors": {
+      "default": "Predeterminado",
+      "blue": "Azul",
+      "green": "Verde",
+      "red": "Rojo",
+      "orange": "Naranja",
+      "purple": "Morado"
+    },
+    "due_date_tz": "Fecha de vencimiento ({{timezone}})",
+    "due_time": "Hora de vencimiento",
+    "repeat": {
+      "title": "Repetir tarea",
+      "description": "Vuelve a crear esta tarea según una programación.",
+      "every": "Repetir cada",
+      "unit": "Unidad de repetición",
+      "units": {
+        "days": "Día(s)",
+        "weeks": "Semana(s)",
+        "months": "Mes(es)",
+        "years": "Año(s)"
+      },
+      "on": "Repetir el",
+      "ends": "Termina",
+      "never": "Nunca",
+      "on_date": "En una fecha",
+      "end_date": "Fecha de finalización",
+      "after": "Después de",
+      "occurrences_label": "Número de repeticiones",
+      "occurrences": "repeticiones"
+    },
+    "assign_to": "Asignar a",
+    "select_assignee": "Seleccionar responsable",
+    "search_assignee": "Buscar responsable…",
+    "associated": {
+      "title": "Registros asociados",
+      "about": "Acerca de los registros asociados",
+      "tooltip": "Vincula esta tarea a contactos, oportunidades o empresas.",
+      "link_record": "Vincular registro",
+      "record_type": "Tipo de registro",
+      "types": {
+        "contacts": "Contactos",
+        "opportunities": "Oportunidades",
+        "companies": "Empresas"
+      },
+      "search": {
+        "contacts": "Buscar contactos…",
+        "opportunities": "Buscar oportunidades…",
+        "companies": "Buscar empresas…"
+      },
+      "close_picker": "Cerrar el selector de registros",
+      "loading_contacts": "Cargando contactos…",
+      "searching": "Buscando…",
+      "newest_of": "Los más recientes de {{total}} contactos. Busca para encontrar a cualquier otro.",
+      "contact_fallback": "Contacto",
+      "deal_fallback": "Oportunidad",
+      "type": {
+        "contact": "contacto",
+        "opportunity": "oportunidad",
+        "company": "empresa"
+      },
+      "remove": "Quitar {{name}}",
+      "empty": "Aún no hay registros vinculados. Usa Vincular registro para agregar un contacto, una oportunidad o una empresa."
+    },
+    "save_and_add": "Guardar y agregar otra",
+    "save": "Guardar tarea"
+  }
+}

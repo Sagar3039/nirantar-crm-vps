@@ -7,6 +7,7 @@ import { NativeSelect, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { operatorsFor } from "@/lib/smartListFilter";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+import { useTranslation } from "@/i18n/react";
 
 const input = cn(fieldClass, "h-8 text-[13px]");
 const asArray = (v) => (Array.isArray(v) ? v : String(v ?? "").trim() ? String(v).split(",").map((s) => s.trim()).filter(Boolean) : []);
@@ -35,6 +36,7 @@ function OptionChecklist({ options, value, onChange, label }) {
 }
 
 export default function ConditionValueInput({ def, cond, onChange, tagsList = [], idPrefix = "cond" }) {
+  const { t } = useTranslation("contacts");
   const op = operatorsFor(def.type).find((o) => o.key === cond.operator);
   if (!op || op.noValue) return null;
   const id = `${idPrefix}-value`;
@@ -45,16 +47,16 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
     const type = def.type === "date" ? "date" : "number";
     return (
       <div className="grid grid-cols-2 gap-1.5">
-        <input id={id} aria-label="From" type={type} className={cn(input, "tabular-nums")} value={v.from ?? ""} onChange={(e) => onChange({ ...v, from: e.target.value })} />
-        <input aria-label="To" type={type} className={cn(input, "tabular-nums")} value={v.to ?? ""} onChange={(e) => onChange({ ...v, to: e.target.value })} />
+        <input id={id} aria-label={t("filters.value.from")} type={type} className={cn(input, "tabular-nums")} value={v.from ?? ""} onChange={(e) => onChange({ ...v, from: e.target.value })} />
+        <input aria-label={t("filters.value.to")} type={type} className={cn(input, "tabular-nums")} value={v.to ?? ""} onChange={(e) => onChange({ ...v, to: e.target.value })} />
       </div>
     );
   }
   if (op.days) {
-    return <input id={id} aria-label="Number of days" type="number" min="0" step="1" inputMode="numeric" className={cn(input, "tabular-nums")} placeholder="30" value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+    return <input id={id} aria-label={t("filters.value.days")} type="number" min="0" step="1" inputMode="numeric" className={cn(input, "tabular-nums")} placeholder="30" value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
   }
   if ((op.list || def.type === "multi") && options.length) {
-    return <OptionChecklist options={options} value={cond.value} onChange={onChange} label="Values" />;
+    return <OptionChecklist options={options} value={cond.value} onChange={onChange} label={t("filters.value.values")} />;
   }
   if (def.type === "tags" || op.list || def.type === "multi") {
     const value = Array.isArray(cond.value) ? cond.value.join(", ") : cond.value || "";
@@ -63,17 +65,17 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
       <>
         <input
           id={id}
-          aria-label={def.type === "tags" ? "Tags (comma separated)" : "Values (comma separated)"}
+          aria-label={def.type === "tags" ? t("filters.value.tags_csv") : t("filters.value.values_csv")}
           list={suggestions.length ? `${idPrefix}-tags` : undefined}
           className={input}
-          placeholder={def.type === "tags" ? "vip, follow-up" : "one, two"}
+          placeholder={def.type === "tags" ? t("filters.value.tags_example") : t("filters.value.values_example")}
           value={value}
-          onChange={(e) => onChange(e.target.value.split(",").map((t) => t.trimStart()))}
-          onBlur={(e) => onChange(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))}
+          onChange={(e) => onChange(e.target.value.split(",").map((x) => x.trimStart()))}
+          onBlur={(e) => onChange(e.target.value.split(",").map((x) => x.trim()).filter(Boolean))}
         />
         {suggestions.length > 0 && (
           <datalist id={`${idPrefix}-tags`}>
-            {suggestions.map((t) => <option key={t} value={t} />)}
+            {suggestions.map((tag) => <option key={tag} value={tag} />)}
           </datalist>
         )}
       </>
@@ -86,8 +88,8 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
     const raw = typeof cond.value === "string" ? cond.value : String(cond.value ?? "");
     const legacy = raw.trim() && !resolveAssignee(raw, members) ? raw : "";
     return (
-      <NativeSelect id={id} size="sm" aria-label="Team member" value={assigneeUid(raw, members)} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose a team member…</option>
+      <NativeSelect id={id} size="sm" aria-label={t("filters.value.team_member")} value={assigneeUid(raw, members)} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t("filters.value.choose_member")}</option>
         {members.map((m) => {
           const uid = m.id || m.uid;
           return <option key={uid} value={uid}>{m.name || m.full_name || m.email || uid}</option>;
@@ -98,17 +100,17 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
   }
   if (def.type === "select" && options.length) {
     return (
-      <NativeSelect id={id} size="sm" aria-label="Value" value={cond.value || ""} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose…</option>
-        {options.map((o) => <option key={o} value={o} className="capitalize">{o}</option>)}
+      <NativeSelect id={id} size="sm" aria-label={t("filters.value.value")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t("filters.value.choose")}</option>
+        {options.map((o) => <option key={o} value={o} className="capitalize">{def.key === "status" ? t(`list.contact_types.${o}`, { defaultValue: o }) : o}</option>)}
       </NativeSelect>
     );
   }
   if (def.type === "date") {
-    return <input id={id} aria-label="Date" type="date" className={cn(input, "tabular-nums")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)} />;
+    return <input id={id} aria-label={t("filters.value.date")} type="date" className={cn(input, "tabular-nums")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)} />;
   }
   if (def.type === "number") {
-    return <input id={id} aria-label="Value" type="number" inputMode="decimal" className={cn(input, "tabular-nums")} value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+    return <input id={id} aria-label={t("filters.value.value")} type="number" inputMode="decimal" className={cn(input, "tabular-nums")} value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
   }
-  return <input id={id} aria-label="Value" autoComplete="off" className={input} value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+  return <input id={id} aria-label={t("filters.value.value")} autoComplete="off" className={input} value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
 }

@@ -12,11 +12,16 @@ import { confirmAction } from "@/components/app/confirm";
 import { listAssignees } from "@/lib/crmApi";
 import { resolveAssignee } from "@/lib/assignees";
 import { taskAssignee } from "@/lib/taskFields";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 
-const contactLabel = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || "Unnamed contact";
+// "Unnamed contact" is only a sort / display fallback; the screens show their translated label (contactName below).
+const contactLabel = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || "Unnamed contact"; // i18n-ignore
 
 /** "New Manual Action": a pending task Activity (type "task") for a person to call or text a contact. */
 function NewManualActionDialog({ open, onOpenChange, accountId, assignees, members = [], onCreated }) {
+  const { t } = useTranslation("conversations");
+  const shownName = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || t("tools.manual.unnamed_contact");
   // Every contact of a small sub-account; the newest ones of a large one, where `search` asks the server.
   const [contacts, setContacts] = useState([]);
   const [complete, setComplete] = useState(true);
@@ -62,9 +67,9 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
 
   const submit = async () => {
     const contact = contacts.find((c) => c.id === contactId);
-    if (!contact) return setError("Choose the contact to follow up with.");
-    if (kind === "call" && !contact.phone) return setError("This contact has no phone number to call.");
-    if (kind === "sms" && !contact.phone) return setError("This contact has no phone number to text.");
+    if (!contact) return setError(t("tools.manual.choose_contact_error"));
+    if (kind === "call" && !contact.phone) return setError(t("tools.manual.no_phone_call"));
+    if (kind === "sms" && !contact.phone) return setError(t("tools.manual.no_phone_sms"));
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -76,7 +81,7 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
       const created = await _addDoc("Activity", {
         type: "task",
         task_type: kind,
-        title: `Manual: ${kind === "call" ? "Call" : "SMS"} ${name}`,
+        title: `Manual: ${kind === "call" ? "Call" : "SMS"} ${name}`, // saved on the task (data): stays English, i18n-ignore
         description: notes.trim(),
         contact_id: contact.id,
         contact_name: name,
@@ -90,41 +95,41 @@ function NewManualActionDialog({ open, onOpenChange, accountId, assignees, membe
         ...(dueDate ? { due_date: new Date(`${dueDate}T09:00:00`).toISOString() } : {}),
         created_date: now,
       });
-      toast.success(`${kind === "call" ? "Call" : "SMS"} action added for ${name}`);
+      toast.success(kind === "call" ? t("tools.manual.added_call", { name: shownName(contact) }) : t("tools.manual.added_sms", { name: shownName(contact) }));
       onCreated?.(created);
       onOpenChange(false);
     } catch (err) {
-      setError(err?.message || "Could not create the action.");
+      setError(err?.message || t("tools.manual.create_failed"));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title="New Manual Action" description="Queue a call or text for someone on your team to do by hand." onSubmit={submit} submitText={saving ? "Adding…" : "Add Action"} submitting={saving}>
+    <FormDialog open={open} onOpenChange={onOpenChange} title={t("tools.manual.new_title")} description={t("tools.manual.new_description")} onSubmit={submit} submitText={saving ? t("tools.manual.adding") : t("tools.manual.add_action")} submitting={saving}>
       <div className="space-y-4">
-        <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search contacts…" aria-label="Search contacts" />
-        <Field label="Contact" required error={error}>
+        <SearchInput size="sm" value={search} onChange={setSearch} placeholder={t("tools.manual.search_contacts_placeholder")} aria-label={t("tools.manual.search_contacts")} />
+        <Field label={t("tools.manual.contact")} required error={error}>
           <NativeSelect value={contactId} onChange={(e) => { setContactId(e.target.value); setError(""); }}>
-            <option value="">{loadingContacts ? "Loading contacts…" : searching ? "Searching…" : matches.length ? "Choose a contact…" : "No contacts match"}</option>
-            {matches.map((c) => <option key={c.id} value={c.id}>{contactLabel(c)}{c.phone ? ` · ${c.phone}` : ""}</option>)}
+            <option value="">{loadingContacts ? t("tools.manual.loading_contacts") : searching ? t("tools.manual.searching") : matches.length ? t("tools.manual.choose_contact") : t("tools.manual.no_contacts_match")}</option>
+            {matches.map((c) => <option key={c.id} value={c.id}>{shownName(c)}{c.phone ? ` · ${c.phone}` : ""}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Action">
+        <Field label={t("tools.manual.action")}>
           <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="call">Call</option>
+            <option value="call">{t("tools.manual.type_call")}</option>
             <option value="sms">SMS</option>
           </NativeSelect>
         </Field>
-        <Field label="Assigned To">
+        <Field label={t("tools.manual.assigned_to")}>
           <NativeSelect value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-            {assigneeOptions.map((a) => <option key={a} value={a}>{a === me?.email ? `${a} (Me)` : a}</option>)}
+            {assigneeOptions.map((a) => <option key={a} value={a}>{a === me?.email ? t("tools.manual.me", { email: a }) : a}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Due Date" hint="Optional">
+        <Field label={t("tools.manual.due_date")} hint={t("common:status.optional")}>
           <input type="date" className={fieldClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </Field>
-        <Field label="Notes" hint="Optional - what to say or ask">
+        <Field label={t("tools.manual.notes")} hint={t("tools.manual.notes_hint")}>
           <textarea className={`${fieldClass} h-auto min-h-[72px] py-2`} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
         </Field>
       </div>
@@ -145,11 +150,15 @@ const byDue = (a, b) => millis(a.due_date || a.created_date) - millis(b.due_date
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "h-11 px-4";
 
-/** Which workflow queued the task (Activity.automation_name from automation/runner.js), or "Manual". */
-const workflowOf = (t) => t.automation_name || (t.automation_id ? "Untitled workflow" : "Manual");
+/** Which workflow queued the task (Activity.automation_name from automation/runner.js), or "Manual" (a filter value, not shown). */
+const workflowOf = (t) => t.automation_name || (t.automation_id ? "Untitled workflow" : "Manual"); // i18n-ignore
+// "SMS" / "Call" / "Task": a value the screen compares; shown through typeLabel.
 const typeOf = (t) => (t.task_type === "sms" ? "SMS" : t.task_type === "call" ? "Call" : /\bcall\b/i.test(t.title || "") ? "Call" : /\bsms\b|\btext\b/i.test(t.title || "") ? "SMS" : "Task");
 
 export default function ManualActionsView({ accountId }) {
+  const { t: tr } = useTranslation("conversations"); // `t` is a task throughout this screen
+  const workflowLabel = (w) => (w === "Manual" ? tr("tools.manual.added_manually") : w === "Untitled workflow" ? tr("tools.manual.untitled_workflow") : w);
+  const typeLabel = (type) => (type === "SMS" ? "SMS" : type === "Call" ? tr("tools.manual.type_call") : tr("tools.manual.type_task"));
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -185,7 +194,7 @@ export default function ManualActionsView({ accountId }) {
     } catch (err) {
       if (accountRef.current !== accountId) return;
       console.warn("Manual actions:", err?.code || err?.message);
-      toast.error("Could not load the manual actions. Check your connection and try again.");
+      toast.error(tr("tools.manual.load_failed"));
       setMore((m) => ({ ...m, loading: false }));
     }
     setLoading(false);
@@ -243,17 +252,21 @@ export default function ManualActionsView({ accountId }) {
   }, [accountId, pageContactIds]);
   const contactNameOf = (t) => {
     const c = contacts.get(t.contact_id);
-    return c ? contactLabel(c) : t.contact_name || "—";
+    if (!c) return t.contact_name || "—";
+    return `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || tr("tools.manual.unnamed_contact");
   };
 
   const complete = async (t) => {
     await _updateDoc("Activity", t.id, { status: "completed" });
     setTasks(p => p.filter(x => x.id !== t.id));
-    toast.success("Action completed");
+    toast.success(tr("tools.manual.completed"));
   };
 
   const remove = async (t) => {
-    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${typeOf(t) === "Task" ? "" : `${typeOf(t) === "SMS" ? "SMS" : "call"} `}task for ${contacts.get(t.contact_id) ? contactNameOf(t) : t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
+    const name = contacts.get(t.contact_id) ? contactNameOf(t) : t.contact_name || tr("tools.manual.this_contact");
+    const type = typeOf(t);
+    const description = type === "SMS" ? tr("tools.manual.delete_description_sms", { name }) : type === "Call" ? tr("tools.manual.delete_description_call", { name }) : tr("tools.manual.delete_description_task", { name });
+    if (!(await confirmAction({ title: tr("tools.manual.delete_title"), description, confirmText: tr("tools.manual.delete_action"), tone: "danger" }))) return;
     await _deleteDoc("Activity", t.id);
     setTasks(p => p.filter(x => x.id !== t.id));
   };
@@ -262,11 +275,11 @@ export default function ManualActionsView({ accountId }) {
     <Page>
       <PageHeader
         as="h2"
-        title="Manual Actions"
-        description="Tasks that need you to place a call or send an SMS to a contact yourself."
+        title={tr("tools.manual.title")}
+        description={tr("tools.manual.description")}
         actions={
           <Button type="button" onClick={() => setShowNew(true)}>
-            <Plus aria-hidden="true" /> New Manual Action
+            <Plus aria-hidden="true" /> {tr("tools.manual.new_title")}
           </Button>
         }
       />
@@ -276,70 +289,70 @@ export default function ManualActionsView({ accountId }) {
           <NativeSelect
             size="sm"
             className="min-w-[180px]"
-            aria-label="Filter by workflow"
+            aria-label={tr("tools.manual.filter_workflow")}
             value={workflowFilter}
             onChange={e => { setWorkflowFilter(e.target.value); setPage(1); }}
           >
-            <option value="all">All Workflows</option>
-            {workflows.map(w => <option key={w} value={w}>{w === "Manual" ? "Added manually" : w}</option>)}
+            <option value="all">{tr("tools.manual.all_workflows")}</option>
+            {workflows.map(w => <option key={w} value={w}>{workflowLabel(w)}</option>)}
           </NativeSelect>
           <NativeSelect
             size="sm"
             className="min-w-[180px]"
-            aria-label="Filter by assignee"
+            aria-label={tr("tools.manual.filter_assignee")}
             value={assigneeFilter}
             onChange={e => { setAssigneeFilter(e.target.value); setPage(1); }}
           >
-            <option value="all">All Assignees</option>
+            <option value="all">{tr("tools.manual.all_assignees")}</option>
             {assigneeChoices.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </NativeSelect>
         </Toolbar>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-14 text-[13px] text-ink-3" role="status">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading manual actions…
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {tr("tools.manual.loading")}
           </div>
         ) : paginated.length === 0 ? (
           <EmptyState
             icon={CheckCircle2}
-            title={tasks.length ? "No actions match these filters" : "No pending manual actions"}
-            body={tasks.length ? "Pick another workflow or assignee." : "When a workflow or teammate assigns you a call or SMS task, it shows up here."}
+            title={tasks.length ? tr("tools.manual.empty_filtered_title") : tr("tools.manual.empty_title")}
+            body={tasks.length ? tr("tools.manual.empty_filtered_body") : tr("tools.manual.empty_body")}
           />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[13px]">
               <thead className="border-b border-line">
                 <tr>
-                  <th className={th}>Contact</th>
-                  <th className={th}>Workflow</th>
-                  <th className={th}>Assigned To</th>
-                  <th className={th}>Type</th>
-                  <th className={th}>Status</th>
-                  <th className={th}>Date Added</th>
-                  <th className="h-9 px-4"><span className="sr-only">Actions</span></th>
+                  <th className={th}>{tr("tools.manual.contact")}</th>
+                  <th className={th}>{tr("tools.manual.workflow")}</th>
+                  <th className={th}>{tr("tools.manual.assigned_to")}</th>
+                  <th className={th}>{tr("tools.manual.type")}</th>
+                  <th className={th}>{tr("tools.manual.status")}</th>
+                  <th className={th}>{tr("tools.manual.date_added")}</th>
+                  <th className="h-9 px-4"><span className="sr-only">{tr("tools.manual.actions")}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {paginated.map(t => (
                   <tr key={t.id} className="transition-colors hover:bg-surface-2">
                     <td className={`${td} font-medium text-ink`}>{contactNameOf(t)}</td>
-                    <td className={`${td} text-ink-2`}>{workflowOf(t)}</td>
+                    <td className={`${td} text-ink-2`}>{workflowLabel(workflowOf(t))}</td>
                     <td className={`${td} text-ink-2`}>{assigneeOf(t).name}</td>
                     <td className={td}>
-                      <StatusPill tone="neutral" dot={false}>{typeOf(t)}</StatusPill>
+                      <StatusPill tone="neutral" dot={false}>{typeLabel(typeOf(t))}</StatusPill>
                     </td>
                     <td className={td}>
-                      <StatusPill tone="amber" className="capitalize">{t.status || "pending"}</StatusPill>
+                      <StatusPill tone="amber" className="capitalize">{!t.status || t.status === "pending" ? tr("tools.manual.pending") : t.status}</StatusPill>
                     </td>
                     <td className={`${td} whitespace-nowrap text-[12.5px] text-ink-3 tabular-nums`}>
-                      {new Date(t.created_date?.seconds ? t.created_date.seconds * 1000 : t.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      {formatDate(t.created_date?.seconds ? t.created_date.seconds * 1000 : t.created_date, { month: "short", day: "numeric", year: "numeric" })}
                     </td>
                     <td className={`${td} text-right`}>
                       <div className="flex items-center justify-end gap-1">
-                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-emerald-400" aria-label="Mark done" title="Mark done" onClick={() => complete(t)}>
+                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-emerald-400" aria-label={tr("tools.manual.mark_done")} title={tr("tools.manual.mark_done")} onClick={() => complete(t)}>
                           <Check aria-hidden="true" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-red-400" aria-label="Delete action" title="Delete" onClick={() => remove(t)}>
+                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-red-400" aria-label={tr("tools.manual.delete_action_label")} title={tr("common:actions.delete")} onClick={() => remove(t)}>
                           <Trash2 aria-hidden="true" />
                         </Button>
                       </div>
@@ -354,9 +367,9 @@ export default function ManualActionsView({ accountId }) {
         <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         {more.after && (
           <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
-            <p>The {tasks.length.toLocaleString()} oldest pending actions{total ? ` of ${total.toLocaleString()}` : ""} are loaded.</p>
+            <p>{total ? tr("tools.manual.loaded_of_total", { n: formatNumber(tasks.length), total: formatNumber(total) }) : tr("tools.manual.loaded", { n: formatNumber(tasks.length) })}</p>
             <Button type="button" variant="outline" size="sm" disabled={more.loading} onClick={() => load(more.after)}>
-              {more.loading ? "Loading…" : "Load more"}
+              {more.loading ? tr("common:status.loading") : tr("common:actions.load_more")}
             </Button>
           </div>
         )}

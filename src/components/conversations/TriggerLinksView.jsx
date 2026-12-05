@@ -11,6 +11,8 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import { localDayKey } from "@/lib/localeDefaults";
 import { pgRequest } from "@/lib/contactsApi";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 
 const PAGE_SIZE = 20;
 // The links live on the VPS (server/src/conversations/triggerLinks.js).
@@ -18,14 +20,16 @@ const pgPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(acco
 // absolute (the build's API base may be "/api" on the app's own host)
 const linkUrlFor = (accountId, key) => triggerLinkUrl(key, null, accountId);
 
-const copy = async (text, label) => {
-  try { await navigator.clipboard.writeText(text); toast.success(`${label} copied`); } catch { toast.error("Could not copy - select it and copy manually."); }
+/** `copied` / `failed`: the (translated) messages shown after copying. */
+const copy = async (text, copied, failed) => {
+  try { await navigator.clipboard.writeText(text); toast.success(copied); } catch { toast.error(failed); }
 };
 
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "h-11 px-4";
 
 export default function TriggerLinksView({ accountId }) {
+  const { t } = useTranslation("conversations");
   const [links, setLinks] = useState([]);
   const [clicks, setClicks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -66,19 +70,19 @@ export default function TriggerLinksView({ accountId }) {
 
   const save = async () => {
     const name = form.name.trim();
-    if (!name) return toast.error("Give the link a name.");
+    if (!name) return toast.error(t("tools.trigger.name_required"));
     const { url, error } = normalizeTargetUrl(form.target_url);
     if (error) return toast.error(error);
     setSaving(true);
     try {
       if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body: { name, target_url: url } });
       else await pgRequest("POST", pgPath(accountId), { body: { name, target_url: url } });
-      toast.success(modal.mode === "edit" ? "Link updated - messages already sent keep working and now go to the new address." : "Link created");
+      toast.success(modal.mode === "edit" ? t("tools.trigger.updated") : t("tools.trigger.created"));
       setModal(null);
       await load();
     } catch (err) {
       console.error(err);
-      toast.error(err?.code === "permission-denied" ? "You don't have permission to change trigger links." : "Could not save the link.");
+      toast.error(err?.code === "permission-denied" ? t("tools.trigger.no_permission_change") : t("tools.trigger.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -86,18 +90,18 @@ export default function TriggerLinksView({ accountId }) {
 
   const remove = async (link) => {
     const ok = await confirmAction({
-      title: `Delete “${link.name}”?`,
-      description: "Messages that already contain this link will show a “link not found” page, and workflows using it stop triggering.",
-      confirmText: "Delete Trigger Link",
+      title: t("tools.trigger.delete_title", { name: link.name }),
+      description: t("tools.trigger.delete_description"),
+      confirmText: t("tools.trigger.delete_confirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await pgRequest("DELETE", pgPath(accountId, `/${encodeURIComponent(link.id)}`));
       setLinks((p) => p.filter((l) => l.id !== link.id));
-      toast.success("Link deleted");
+      toast.success(t("tools.trigger.deleted"));
     } catch (err) {
-      toast.error(err?.code === "permission-denied" ? "You don't have permission to delete trigger links." : "Could not delete the link.");
+      toast.error(err?.code === "permission-denied" ? t("tools.trigger.no_permission_delete") : t("tools.trigger.delete_failed"));
     }
   };
 
@@ -105,17 +109,17 @@ export default function TriggerLinksView({ accountId }) {
     <Page>
       <PageHeader
         as="h2"
-        title="Trigger Links"
-        description="Put these links in SMS, email and workflow messages. Each click is recorded on the contact, counted here, and can start a workflow (“Trigger link clicked”) or release a contact waiting for a click."
+        title={t("tools.trigger.title")}
+        description={t("tools.trigger.description")}
         actions={
           <Button type="button" onClick={() => openModal("add")}>
-            <Plus aria-hidden="true" /> Add Trigger Link
+            <Plus aria-hidden="true" /> {t("tools.trigger.add")}
           </Button>
         }
       >
         <PageTabs
           size="sm"
-          items={[{ key: "link", label: "Links" }, { key: "analyze", label: "Analyze" }]}
+          items={[{ key: "link", label: t("tools.trigger.tab_links") }, { key: "analyze", label: t("tools.trigger.tab_analyze") }]}
           value={tab}
           onChange={setTab}
         />
@@ -123,8 +127,8 @@ export default function TriggerLinksView({ accountId }) {
 
       {loadError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
-          <span>Couldn't load trigger links. Check your connection and try again.</span>
-          <Button type="button" variant="outline" size="sm" onClick={load}>Try Again</Button>
+          <span>{t("tools.trigger.load_failed")}</span>
+          <Button type="button" variant="outline" size="sm" onClick={load}>{t("tools.trigger.try_again")}</Button>
         </div>
       )}
 
@@ -134,29 +138,29 @@ export default function TriggerLinksView({ accountId }) {
             <SearchInput
               value={search}
               onChange={(v) => { setSearch(v); setPage(1); }}
-              placeholder="Search trigger links…"
+              placeholder={t("tools.trigger.search_placeholder")}
               className="w-72"
             />
           </Toolbar>
 
           {loading ? (
             <div role="status" className="flex items-center justify-center gap-2 py-14 text-[13px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading trigger links…
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("tools.trigger.loading")}
             </div>
           ) : paginated.length === 0 ? (
             search ? (
               <EmptyState
                 icon={Search}
-                title="No trigger links match your search"
-                body="Try a different name, address or key, or clear the search."
-                action={<Button type="button" variant="outline" onClick={() => { setSearch(""); setPage(1); }}>Clear Search</Button>}
+                title={t("tools.trigger.no_match_title")}
+                body={t("tools.trigger.no_match_body")}
+                action={<Button type="button" variant="outline" onClick={() => { setSearch(""); setPage(1); }}>{t("tools.trigger.clear_search")}</Button>}
               />
             ) : (
               <EmptyState
                 icon={Link2}
-                title="No trigger links yet"
-                body="Add a trigger link, then paste its merge tag into any SMS, email or workflow message to track clicks."
-                action={<Button type="button" onClick={() => openModal("add")}><Plus aria-hidden="true" /> Add Trigger Link</Button>}
+                title={t("tools.trigger.empty_title")}
+                body={t("tools.trigger.empty_body")}
+                action={<Button type="button" onClick={() => openModal("add")}><Plus aria-hidden="true" /> {t("tools.trigger.add")}</Button>}
               />
             )
           ) : (
@@ -164,13 +168,13 @@ export default function TriggerLinksView({ accountId }) {
               <table className="w-full min-w-[900px] text-[13px]">
                 <thead className="border-b border-line">
                   <tr>
-                    <th className={th}>Name</th>
-                    <th className={th}>Destination</th>
-                    <th className={th}>Merge Tag</th>
-                    <th className={cn(th, "text-right")}>Clicks</th>
-                    <th className={cn(th, "text-right")}>Unique</th>
-                    <th className={th}>Date Added</th>
-                    <th className="h-9 px-4"><span className="sr-only">Actions</span></th>
+                    <th className={th}>{t("tools.trigger.col_name")}</th>
+                    <th className={th}>{t("tools.trigger.col_destination")}</th>
+                    <th className={th}>{t("tools.trigger.col_merge_tag")}</th>
+                    <th className={cn(th, "text-right")}>{t("tools.trigger.col_clicks")}</th>
+                    <th className={cn(th, "text-right")}>{t("tools.trigger.col_unique")}</th>
+                    <th className={th}>{t("tools.trigger.col_date_added")}</th>
+                    <th className="h-9 px-4"><span className="sr-only">{t("tools.trigger.col_actions")}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -185,23 +189,23 @@ export default function TriggerLinksView({ accountId }) {
                       <td className={td}>
                         <span className="flex items-center gap-1">
                           <code className="rounded-md border border-line bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-ink-2">{`{{trigger_link.${l.key}}}`}</code>
-                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-ink-3 hover:text-ink" aria-label="Copy merge tag" title="Copy merge tag" onClick={() => copy(`{{trigger_link.${l.key}}}`, "Merge tag")}>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-ink-3 hover:text-ink" aria-label={t("tools.trigger.copy_merge_tag")} title={t("tools.trigger.copy_merge_tag")} onClick={() => copy(`{{trigger_link.${l.key}}}`, t("tools.trigger.merge_tag_copied"), t("tools.trigger.copy_failed"))}>
                             <Copy aria-hidden="true" className="!size-3.5" />
                           </Button>
                         </span>
                       </td>
                       <td className={cn(td, "text-right tabular-nums text-ink-2")}>{l.click_count || 0}</td>
                       <td className={cn(td, "text-right tabular-nums text-ink-2")}>{l.unique_click_count || 0}</td>
-                      <td className={cn(td, "whitespace-nowrap text-[12.5px] text-ink-3 tabular-nums")}>{l.created_date ? new Date(l.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}</td>
+                      <td className={cn(td, "whitespace-nowrap text-[12.5px] text-ink-3 tabular-nums")}>{(l.created_date && formatDate(l.created_date, { month: "short", day: "numeric", year: "numeric" })) || "—"}</td>
                       <td className={cn(td, "text-right whitespace-nowrap")}>
                         <div className="flex items-center justify-end gap-1">
-                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label="Copy tracked URL (clicks are counted but not tied to a contact)" title="Copy tracked URL (clicks are counted but not tied to a contact)" onClick={() => copy(linkUrlFor(accountId, l.key), "Tracked URL")}>
+                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label={t("tools.trigger.copy_tracked_url")} title={t("tools.trigger.copy_tracked_url")} onClick={() => copy(linkUrlFor(accountId, l.key), t("tools.trigger.tracked_url_copied"), t("tools.trigger.copy_failed"))}>
                             <Link2 aria-hidden="true" className="!size-3.5" />
                           </Button>
-                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label={`Edit ${l.name}`} title="Edit" onClick={() => openModal("edit", l)}>
+                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label={t("tools.trigger.edit_named", { name: l.name })} title={t("common:actions.edit")} onClick={() => openModal("edit", l)}>
                             <Pencil aria-hidden="true" className="!size-3.5" />
                           </Button>
-                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-red-400" aria-label={`Delete ${l.name}`} title="Delete" onClick={() => remove(l)}>
+                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-red-400" aria-label={t("tools.trigger.delete_named", { name: l.name })} title={t("common:actions.delete")} onClick={() => remove(l)}>
                             <Trash2 aria-hidden="true" className="!size-3.5" />
                           </Button>
                         </div>
@@ -214,7 +218,7 @@ export default function TriggerLinksView({ accountId }) {
           )}
 
           <p className="border-t border-line px-5 py-2.5 text-[12px] text-ink-3">
-            Use the merge tag in any email, SMS or workflow message - it becomes a personalised link for each contact.
+            {t("tools.trigger.merge_tag_note")}
           </p>
           <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </Section>
@@ -225,27 +229,27 @@ export default function TriggerLinksView({ accountId }) {
       <FormDialog
         open={!!modal}
         onOpenChange={(o) => { if (!o) setModal(null); }}
-        title={modal?.mode === "edit" ? "Edit Trigger Link" : "Add Trigger Link"}
-        description="Clicks on this link are recorded on the contact and can start a workflow."
+        title={modal?.mode === "edit" ? t("tools.trigger.edit_title") : t("tools.trigger.add")}
+        description={t("tools.trigger.dialog_description")}
         onSubmit={save}
-        submitText={saving ? "Saving…" : modal?.mode === "edit" ? "Save Changes" : "Add Trigger Link"}
+        submitText={saving ? t("common:status.saving") : modal?.mode === "edit" ? t("common:actions.save_changes") : t("tools.trigger.add")}
         submitting={saving}
         size="sm"
       >
         <div className="space-y-4">
-          <Field label="Name" required>
+          <Field label={t("tools.trigger.col_name")} required>
             <Input
               autoFocus
               autoComplete="off"
               value={form.name}
               onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              placeholder="e.g. Book a call"
+              placeholder={t("tools.trigger.name_placeholder")}
             />
           </Field>
           <Field
-            label="Destination URL"
+            label={t("tools.trigger.destination_url")}
             required
-            hint={modal?.mode === "edit" ? <>The link key <code className="font-mono text-ink-2">{modal.link.key}</code> never changes, so existing messages keep working.</> : undefined}
+            hint={modal?.mode === "edit" ? <Trans t={t} i18nKey="tools.trigger.key_never_changes" values={{ key: modal.link.key }} components={{ code: <code className="font-mono text-ink-2" /> }} /> : undefined}
           >
             <Input
               type="text"
@@ -264,13 +268,14 @@ export default function TriggerLinksView({ accountId }) {
 }
 
 function Analyze({ links, clicks, loading }) {
+  const { t } = useTranslation("conversations");
   const days = useMemo(() => {
     const out = [];
     for (let i = 29; i >= 0; i--) {
       const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
       // Local day keys on both sides: the bars were keyed by the UTC day of local midnight (the day before, east of
       // UTC) while clicks used the local day, so in IST every click landed a bar late and today's were dropped.
-      out.push({ key: localDayKey(d), label: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }), n: 0 });
+      out.push({ key: localDayKey(d), label: formatDate(d, { month: "short", day: "numeric" }), n: 0 });
     }
     const byKey = Object.fromEntries(out.map((d) => [d.key, d]));
     for (const c of clicks) {
@@ -288,7 +293,7 @@ function Analyze({ links, clicks, loading }) {
   if (loading) {
     return (
       <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading click data…
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("tools.trigger.loading_clicks")}
       </div>
     );
   }
@@ -297,8 +302,8 @@ function Analyze({ links, clicks, loading }) {
       <Section flush>
         <EmptyState
           icon={MousePointerClick}
-          title="No trigger links to analyze"
-          body="Create a trigger link first - clicks will be analysed here."
+          title={t("tools.trigger.analyze_empty_title")}
+          body={t("tools.trigger.analyze_empty_body")}
         />
       </Section>
     );
@@ -307,15 +312,15 @@ function Analyze({ links, clicks, loading }) {
   return (
     <div className="flex flex-col gap-6">
       <StatGrid>
-        {[["Total Clicks", links.reduce((n, l) => n + (l.click_count || 0), 0)], ["Unique Contacts Who Clicked", uniquePeople], ["Clicks Tied to a Contact", attributed.length], ["Links", links.length]].map(([label, value]) => (
+        {[[t("tools.trigger.total_clicks"), links.reduce((n, l) => n + (l.click_count || 0), 0)], [t("tools.trigger.unique_contacts"), uniquePeople], [t("tools.trigger.clicks_tied"), attributed.length], [t("tools.trigger.tab_links"), links.length]].map(([label, value]) => (
           <StatCard key={label} label={label} value={value} />
         ))}
       </StatGrid>
 
-      <Section title="Clicks per Day" description="Last 30 days. Most recent 1,000 clicks; link scanners and previews are ignored.">
-        <div className="flex h-32 items-end gap-1" role="img" aria-label="Bar chart of clicks per day for the last 30 days">
+      <Section title={t("tools.trigger.per_day")} description={t("tools.trigger.per_day_hint", { n: formatNumber(1000) })}>
+        <div className="flex h-32 items-end gap-1" role="img" aria-label={t("tools.trigger.chart_label")}>
           {days.map((d) => (
-            <div key={d.key} className="relative flex h-full flex-1 items-end" title={`${d.label}: ${d.n} click${d.n === 1 ? "" : "s"}`}>
+            <div key={d.key} className="relative flex h-full flex-1 items-end" title={t("tools.trigger.bar_title", { day: d.label, count: d.n })}>
               <div className={cn("w-full rounded-t-sm", d.n ? "bg-primary" : "bg-surface-4")} style={{ height: `${Math.max(4, (d.n / max) * 100)}%` }} />
             </div>
           ))}
@@ -324,31 +329,31 @@ function Analyze({ links, clicks, loading }) {
       </Section>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <Section title="By Link" flush>
+        <Section title={t("tools.trigger.by_link")} flush>
           <table className="w-full text-[13px]">
-            <thead className="sr-only"><tr><th>Link</th><th>Clicks</th></tr></thead>
+            <thead className="sr-only"><tr><th>{t("tools.trigger.link")}</th><th>{t("tools.trigger.col_clicks")}</th></tr></thead>
             <tbody className="divide-y divide-line border-t border-line">
               {perLink.map((l) => (
                 <tr key={l.id}>
                   <td className="h-11 px-5 text-ink">{l.name}</td>
-                  <td className="h-11 px-5 text-right tabular-nums text-ink-2">{l.total} <span className="text-[12px] text-ink-3">({l.unique} unique)</span></td>
+                  <td className="h-11 px-5 text-right tabular-nums text-ink-2">{l.total} <span className="text-[12px] text-ink-3">{t("tools.trigger.unique_count", { n: l.unique })}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Section>
-        <Section title="Recent Clicks" flush>
+        <Section title={t("tools.trigger.recent_clicks")} flush>
           {clicks.length === 0 ? (
-            <EmptyState compact icon={MousePointerClick} title="No clicks yet" body="Clicks on your trigger links appear here as they happen." className="border-t border-line" />
+            <EmptyState compact icon={MousePointerClick} title={t("tools.trigger.no_clicks_title")} body={t("tools.trigger.no_clicks_body")} className="border-t border-line" />
           ) : (
             <ul className="max-h-72 divide-y divide-line overflow-y-auto border-t border-line">
               {clicks.slice(0, 30).map((c) => (
                 <li key={c.id} className="flex min-h-11 items-center justify-between gap-3 px-5 py-2 text-[13px]">
                   <span className="min-w-0">
-                    <span className="block truncate font-medium text-ink">{c.contact_name || "Unknown visitor"}</span>
+                    <span className="block truncate font-medium text-ink">{c.contact_name || t("tools.trigger.unknown_visitor")}</span>
                     <span className="block truncate text-[12px] text-ink-3">{nameOf[c.link_id] || c.link_name}</span>
                   </span>
-                  <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">{new Date(c.clicked_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                  <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">{formatDateTime(c.clicked_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                 </li>
               ))}
             </ul>

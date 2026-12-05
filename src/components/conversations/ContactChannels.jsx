@@ -10,12 +10,11 @@ import { MessagesSquare, Facebook, Instagram, ExternalLink, Loader2 } from "luci
 import { loadChatSession } from "@/lib/appsLists";
 import { watchLive } from "@/lib/liveUpdates";
 import { chatSessionDetails, socialIdentity, composerChannelFor } from "@/lib/conversationChannels";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
-const formatWhen = (iso) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-};
+/** Medium date + short time in the person's interface language ("" for a missing or bad value). */
+const formatWhen = (iso) => (iso ? formatDateTime(iso) : "");
 
 /** "example.com/pricing" for a full URL (the whole URL stays in the link and its title). */
 const shortUrl = (url) => {
@@ -39,6 +38,7 @@ function Row({ label, children }) {
 }
 
 function ChannelBlock({ icon: Icon, iconClass, title, onReply, replyLabel, children }) {
+  const { t } = useTranslation("conversations");
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -53,7 +53,7 @@ function ChannelBlock({ icon: Icon, iconClass, title, onReply, replyLabel, child
             aria-label={replyLabel}
             className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-blue-300 transition-colors hover:bg-surface-3 hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
-            Reply
+            {t("context.channels.reply")}
           </button>
         )}
       </div>
@@ -63,6 +63,7 @@ function ChannelBlock({ icon: Icon, iconClass, title, onReply, replyLabel, child
 }
 
 export default function ContactChannels({ contact, chatChannels = [], onReplyOn }) {
+  const { t } = useTranslation("conversations");
   const sessionId = contact?.chat_session_id || null;
   const [session, setSession] = useState({ id: null, loading: false, details: null, error: false });
 
@@ -100,15 +101,15 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
   return (
     <div className="space-y-3" data-contact-channels>
       {showChat && (
-        <ChannelBlock icon={MessagesSquare} iconClass="text-violet-300" title="Website chat" onReply={reply("live_chat")} replyLabel="Reply on website chat">
+        <ChannelBlock icon={MessagesSquare} iconClass="text-violet-300" title={t("context.channels.website_chat")} onReply={reply("live_chat")} replyLabel={t("context.channels.reply_website_chat")}>
           {session.loading ? (
             <p className="flex items-center gap-1.5 text-[12px] text-ink-4">
-              <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" /> Loading visitor details…
+              <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" /> {t("context.channels.loading_visitor")}
             </p>
           ) : s ? (
             <div className="space-y-1">
               {s.pageUrl && (
-                <Row label="Page">
+                <Row label={t("context.channels.page")}>
                   {pageHref ? (
                     <a href={pageHref} target="_blank" rel="noreferrer noopener" title={s.pageUrl} className="inline-flex max-w-full items-center gap-1 text-blue-300 hover:text-blue-200">
                       <span className="truncate">{s.pageTitle || shortUrl(s.pageUrl)}</span>
@@ -119,50 +120,50 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
                   )}
                 </Row>
               )}
-              {s.startedAt && <Row label="Started">{formatWhen(s.startedAt)}</Row>}
-              {s.lastSeenAt && <Row label="Last active">{formatWhen(s.lastSeenAt)}</Row>}
-              {s.visitorName && <Row label="Name given">{s.visitorName}</Row>}
-              {s.visitorEmail && <Row label="Email given">{s.visitorEmail}</Row>}
-              {s.visitorPhone && <Row label="Phone given">{s.visitorPhone}</Row>}
-              {s.referrer && <Row label="Came from"><span title={s.referrer}>{shortUrl(s.referrer)}</span></Row>}
+              {s.startedAt && <Row label={t("context.channels.started")}>{formatWhen(s.startedAt)}</Row>}
+              {s.lastSeenAt && <Row label={t("context.channels.last_active")}>{formatWhen(s.lastSeenAt)}</Row>}
+              {s.visitorName && <Row label={t("context.channels.name_given")}>{s.visitorName}</Row>}
+              {s.visitorEmail && <Row label={t("context.channels.email_given")}>{s.visitorEmail}</Row>}
+              {s.visitorPhone && <Row label={t("context.channels.phone_given")}>{s.visitorPhone}</Row>}
+              {s.referrer && <Row label={t("context.channels.came_from")}><span title={s.referrer}>{shortUrl(s.referrer)}</span></Row>}
             </div>
           ) : (
             <p className="text-[12px] text-ink-4">
-              {session.error ? "Visitor details aren't available right now." : sessionId ? "This chat session has ended." : "Chatted with you through your website."}
+              {session.error ? t("context.channels.visitor_unavailable") : sessionId ? t("context.channels.session_ended") : t("context.channels.chatted_via_website")}
             </p>
           )}
         </ChannelBlock>
       )}
 
       {showFacebook && (
-        <ChannelBlock icon={Facebook} iconClass="text-blue-300" title="Facebook Messenger" onReply={reply("facebook")} replyLabel="Reply on Facebook">
+        <ChannelBlock icon={Facebook} iconClass="text-blue-300" title="Facebook Messenger" onReply={reply("facebook")} replyLabel={t("context.channels.reply_facebook")}>
           <div className="space-y-1">
-            {social?.facebook?.name && <Row label="Name">{social.facebook.name}</Row>}
-            <Row label="Page">{social?.facebook?.pageName || "Your connected page"}</Row>
+            {social?.facebook?.name && <Row label={t("context.channels.name")}>{social.facebook.name}</Row>}
+            <Row label={t("context.channels.page")}>{social?.facebook?.pageName || t("context.channels.your_connected_page")}</Row>
           </div>
         </ChannelBlock>
       )}
 
       {showInstagram && (
-        <ChannelBlock icon={Instagram} iconClass="text-pink-300" title="Instagram" onReply={reply("instagram")} replyLabel="Reply on Instagram">
+        <ChannelBlock icon={Instagram} iconClass="text-pink-300" title="Instagram" onReply={reply("instagram")} replyLabel={t("context.channels.reply_instagram")}>
           <div className="space-y-1">
-            <Row label="Username">
+            <Row label={t("context.channels.username")}>
               {social?.instagram?.username ? (
                 <a href={`https://instagram.com/${encodeURIComponent(social.instagram.username)}`} target="_blank" rel="noreferrer noopener" className="text-blue-300 hover:text-blue-200">
                   @{social.instagram.username}
                 </a>
               ) : (
-                "Not shared"
+                t("context.channels.not_shared")
               )}
             </Row>
-            {social?.instagram?.accountName && <Row label="Account">{social.instagram.accountName}</Row>}
+            {social?.instagram?.accountName && <Row label={t("context.channels.account")}>{social.instagram.accountName}</Row>}
           </div>
         </ChannelBlock>
       )}
 
       {(showFacebook || showInstagram) && (
         <p className="text-[11.5px] leading-relaxed text-ink-4">
-          Facebook and Instagram let you reply for 24 hours after the contact's last message.
+          {t("context.channels.meta_window_note")}
         </p>
       )}
     </div>

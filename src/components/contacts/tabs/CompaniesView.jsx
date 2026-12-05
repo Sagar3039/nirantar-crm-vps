@@ -40,6 +40,8 @@ import {
 import { confirmAction } from "@/components/app/confirm";
 import { importCompaniesOnServer } from "@/lib/companyImport";
 import { topIndustry } from "@/lib/contactListModel";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /** At most this many contacts in a pick list; the rest are found by typing. */
 const PICK_MAX = 100;
@@ -70,6 +72,7 @@ export default function CompaniesView({
   // Settings > Custom Fields of object Company ("Business"): shown in the Add / Edit Business window.
   companyFields = [],
 }) {
+  const { t } = useTranslation("contacts");
   const navigate = useNavigate();
   const [compact, setCompact] = useState({ rows: [], loading: large, done: 0, total: 0, error: "" });
   const [compactReload, setCompactReload] = useState(0);
@@ -79,7 +82,7 @@ export default function CompaniesView({
     setCompact((p) => ({ ...p, loading: true, error: "" }));
     fetchCompactContacts(accountId, { spec: {}, onProgress: (done, total) => { if (alive) setCompact((p) => ({ ...p, done, total })); } })
       .then((rows) => { if (alive) setCompact({ rows, loading: false, done: rows.length, total: rows.length, error: "" }); })
-      .catch((err) => { if (alive) setCompact((p) => ({ ...p, loading: false, error: err?.message || "The companies could not be loaded." })); });
+      .catch((err) => { if (alive) setCompact((p) => ({ ...p, loading: false, error: err?.message || t("companies.view.load_failed") })); });
     return () => { alive = false; };
   }, [large, accountId, version, compactReload]);
   const contacts = large ? compact.rows : givenContacts;
@@ -244,8 +247,8 @@ export default function CompaniesView({
     const totalBiz = businessList.length;
     const totalContactsLinked = businessList.reduce((acc, b) => acc + b.contacts.length, 0);
     const avgContacts = totalBiz > 0 ? (totalContactsLinked / totalBiz).toFixed(1) : 0;
-    return { totalBiz, totalContactsLinked, avgContacts, topIndustry: topIndustry(businessList) };
-  }, [businessList]);
+    return { totalBiz, totalContactsLinked, avgContacts, topIndustry: topIndustry(businessList, t("companies.view.stats.general")) };
+  }, [businessList, t]);
 
   // Contacts without any company
   const unlinkedContacts = useMemo(() => {
@@ -317,7 +320,7 @@ export default function CompaniesView({
     e?.preventDefault();
     const bName = bForm.name.trim();
     if (!bName) {
-      toast.error("Business Name is required");
+      toast.error(t("companies.view.name_required"));
       return;
     }
 
@@ -389,12 +392,12 @@ export default function CompaniesView({
       }
 
       await fetchDbCompanies();
-      toast.success(editingBusiness ? "Business details updated" : `Business "${bName}" added successfully`);
+      toast.success(editingBusiness ? t("companies.view.updated") : t("companies.view.added", { name: bName }));
       setShowAddModal(false);
       onRefresh?.();
     } catch (err) {
       console.error("Failed to save business:", err);
-      toast.error("Failed to save business");
+      toast.error(t("companies.view.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -403,8 +406,8 @@ export default function CompaniesView({
   // Delete Company
   const handleDeleteCompany = async (business) => {
     if (!business) return;
-    if (!(await confirmAction({ title: `Delete company "${business.name}"?`, description: "The company is permanently deleted.", confirmText: "Delete Company" }))) return;
-    toast.loading(`Deleting "${business.name}"...`, { id: "del-company" });
+    if (!(await confirmAction({ title: t("companies.view.delete_title", { name: business.name }), description: t("companies.delete.description"), confirmText: t("companies.delete.confirm") }))) return;
+    toast.loading(t("companies.view.deleting", { name: business.name }), { id: "del-company" });
     try {
       if (business.id) {
         await deleteCompany(accountId, business.id);
@@ -419,11 +422,11 @@ export default function CompaniesView({
       if (selectedCompanyDrawer?.name?.toLowerCase() === business.name.toLowerCase()) {
         setSelectedCompanyDrawer(null);
       }
-      toast.success(`Company "${business.name}" deleted`, { id: "del-company" });
+      toast.success(t("companies.view.deleted", { name: business.name }), { id: "del-company" });
       onRefresh?.();
     } catch (err) {
       console.error("Failed to delete company:", err);
-      toast.error("Failed to delete company", { id: "del-company" });
+      toast.error(t("companies.delete.failed"), { id: "del-company" });
     }
   };
 
@@ -439,18 +442,18 @@ export default function CompaniesView({
     reader.onload = (event) => {
       const text = event.target?.result;
       if (!text) {
-        toast.error("The selected file is empty");
+        toast.error(t("companies.view.file_empty"));
         return;
       }
 
       const parsed = parseCompaniesCsv(text, accountId);
       if (parsed.length === 0) {
-        toast.error("No valid company records found in CSV");
+        toast.error(t("companies.import.no_records"));
         setImportHistory((prev) => [
           {
             id: Date.now(),
             source: fileName,
-            importedBy: "You",
+            importedBy: t("companies.import_modal.you"),
             status: "failed",
             records: 0,
             updated: 0,
@@ -477,7 +480,7 @@ export default function CompaniesView({
     const { companies: parsed, fileName, startedAt } = csvPreview;
 
     setCsvImporting(true);
-    toast.loading(`Sending ${parsed.length} companies to the server…`, { id: "import-companies" });
+    toast.loading(t("companies.view.sending", { count: parsed.length }), { id: "import-companies" });
 
     try {
       // Runs on the server (src/lib/companyImport.js): this window may close, the import carries on.
@@ -490,10 +493,10 @@ export default function CompaniesView({
         onStarted: () => {
           setCsvImporting(false);
           setCsvPreview(null);
-          toast.loading(`Importing ${parsed.length} companies on the server… You can leave this page: it carries on.`, { id: "import-companies" });
+          toast.loading(t("companies.import.on_server", { count: parsed.length }), { id: "import-companies" });
         },
         onProgress: (done, total) => {
-          toast.loading(`Importing ${done} of ${total} companies on the server…`, { id: "import-companies" });
+          toast.loading(t("companies.import.progress", { done, total }), { id: "import-companies" });
         }
       });
       if (res.running) return;
@@ -508,7 +511,7 @@ export default function CompaniesView({
         {
           id: Date.now(),
           source: fileName,
-          importedBy: "You",
+          importedBy: t("companies.import_modal.you"),
           status: errors > 0 && imported === 0 && updated === 0 ? "failed" : "completed",
           records: imported,
           updated,
@@ -521,36 +524,36 @@ export default function CompaniesView({
 
       const undoImport = async () => {
         if (!createdIds || createdIds.length === 0) return;
-        toast.loading("Reverting imported companies…", { id: "undo-import" });
+        toast.loading(t("companies.view.reverting"), { id: "undo-import" });
         try {
           await Promise.all(createdIds.map((id) => deleteCompany(accountId, id)));
           await fetchDbCompanies();
           onRefresh?.();
-          toast.success(`Import undone — removed ${createdIds.length} companies`, { id: "undo-import" });
+          toast.success(t("companies.view.undone", { count: createdIds.length }), { id: "undo-import" });
         } catch (e) {
           console.error("Undo failed:", e);
-          toast.error("Failed to undo import", { id: "undo-import" });
+          toast.error(t("companies.view.undo_failed"), { id: "undo-import" });
         }
       };
 
-      let msg = `Successfully imported ${imported} companies!`;
+      let msg = t("companies.view.import_success", { count: imported });
       if (updated > 0 || skippedDuplicates > 0 || errors > 0) {
         const parts = [];
-        if (imported > 0) parts.push(`${imported} added`);
-        if (updated > 0) parts.push(`${updated} updated`);
-        if (skippedDuplicates > 0) parts.push(`${skippedDuplicates} skipped as duplicates`);
-        if (errors > 0) parts.push(`${errors} failed`);
-        msg = `Company import finished (${parts.join(", ")})`;
+        if (imported > 0) parts.push(t("companies.view.import_parts.added", { count: imported }));
+        if (updated > 0) parts.push(t("companies.view.import_parts.updated", { count: updated }));
+        if (skippedDuplicates > 0) parts.push(t("companies.view.import_parts.skipped", { count: skippedDuplicates }));
+        if (errors > 0) parts.push(t("companies.view.import_parts.failed", { count: errors }));
+        msg = t("companies.view.import_finished", { parts: parts.join(", ") });
       }
 
       toast.success(msg, {
         id: "import-companies",
         duration: 10000,
-        action: createdIds.length > 0 ? { label: "Undo", onClick: undoImport } : undefined
+        action: createdIds.length > 0 ? { label: t("companies.view.undo"), onClick: undoImport } : undefined
       });
     } catch (err) {
       console.error("Company import error:", err);
-      toast.error(`Failed to import companies${err?.message ? `: ${err.message}` : ""}`, { id: "import-companies" });
+      toast.error(err?.message ? t("companies.view.import_failed_reason", { reason: err.message }) : t("companies.view.import_failed"), { id: "import-companies" });
     } finally {
       setCsvImporting(false);
       setCsvPreview(null);
@@ -561,13 +564,13 @@ export default function CompaniesView({
   const handleExportCsv = () => {
     const listToExport = filteredBusinesses.length > 0 ? filteredBusinesses : businessList;
     if (listToExport.length === 0) {
-      toast.error("No companies to export");
+      toast.error(t("companies.export.none"));
       return;
     }
 
     const csvContent = exportCompaniesToCsv(listToExport);
     downloadCsvFile(csvContent, `companies-${new Date().toISOString().slice(0, 10)}.csv`);
-    toast.success(`Exported ${listToExport.length} companies to CSV`);
+    toast.success(t("companies.export.done", { count: listToExport.length }));
   };
 
   // Link single contact to business
@@ -581,11 +584,11 @@ export default function CompaniesView({
         city: bObj?.city,
         state: bObj?.state,
       }, bObj?.id || null);
-      toast.success(`Contact linked to ${businessName}`);
+      toast.success(t("companies.view.linked", { name: businessName }));
       setShowAddContactModal(null);
       onRefresh?.();
     } catch (err) {
-      toast.error("Failed to link contact");
+      toast.error(t("companies.view.link_failed"));
     }
   };
 
@@ -598,11 +601,11 @@ export default function CompaniesView({
         // PostgreSQL keeps the link itself (company_id): it goes too.
         company_id: null,
       });
-      toast.success("Contact unlinked from company");
+      toast.success(t("companies.view.unlinked"));
       onRefresh?.();
     } catch (err) {
       console.error("Failed to unlink contact:", err);
-      toast.error("Failed to unlink contact");
+      toast.error(t("companies.view.unlink_failed"));
     }
   };
 
@@ -630,10 +633,10 @@ export default function CompaniesView({
 
       {/* Metrics */}
       <StatGrid>
-        <StatCard label="Companies" value={metrics.totalBiz} />
-        <StatCard label="Linked Contacts" value={metrics.totalContactsLinked} />
-        <StatCard label="Contacts per Company" value={metrics.avgContacts} />
-        <StatCard label="Top Industry" value={<span className="block truncate text-[18px] leading-8">{metrics.topIndustry}</span>} />
+        <StatCard label={t("companies.view.stats.companies")} value={metrics.totalBiz} />
+        <StatCard label={t("companies.view.stats.linked")} value={metrics.totalContactsLinked} />
+        <StatCard label={t("companies.view.stats.per_company")} value={metrics.avgContacts} />
+        <StatCard label={t("companies.view.stats.top_industry")} value={<span className="block truncate text-[18px] leading-8">{metrics.topIndustry}</span>} />
       </StatGrid>
 
       <div className="flex flex-col gap-3">
@@ -642,15 +645,15 @@ export default function CompaniesView({
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
               type="search"
-              aria-label="Search companies"
+              aria-label={t("companies.view.search_aria")}
               autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, city or industry…"
+              placeholder={t("companies.view.search_placeholder")}
               className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
             />
             {search && (
-              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+              <button aria-label={t("companies.view.clear_search")} type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                 <X aria-hidden="true" className="h-3 w-3" />
               </button>
             )}
@@ -658,13 +661,13 @@ export default function CompaniesView({
 
           {industries.length > 0 && (
             <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-              <span className="text-ink-3">Industry</span>
+              <span className="text-ink-3">{t("companies.fields.industry")}</span>
               <select
                 value={industryFilter}
                 onChange={(e) => setIndustryFilter(e.target.value)}
                 className="h-7 cursor-pointer rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
               >
-                <option value="all">Any</option>
+                <option value="all">{t("companies.view.industry_any")}</option>
                 {industries.map((ind) => (
                   <option key={ind} value={ind}>{ind}</option>
                 ))}
@@ -673,27 +676,27 @@ export default function CompaniesView({
           )}
 
           <span className="text-[12.5px] tabular-nums text-ink-3">
-            {filteredBusinesses.length} {filteredBusinesses.length === 1 ? "company" : "companies"}
+            {t("companies.view.count", { count: filteredBusinesses.length })}
           </span>
 
           <div className="ml-auto flex items-center gap-2">
             <Segmented
               items={[
-                { key: "table", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="h-3.5 w-3.5" />Table</span> },
-                { key: "cards", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />Cards</span> },
+                { key: "table", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="h-3.5 w-3.5" />{t("companies.view.mode.table")}</span> },
+                { key: "cards", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />{t("companies.view.mode.cards")}</span> },
               ]}
               value={viewMode}
               onChange={setViewMode}
             />
             <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
-              <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> Import
+              <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("common:actions.import")}
             </Button>
             <Button variant="outline" size="sm" onClick={handleExportCsv}>
-              <Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export
+              <Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("common:actions.export")}
             </Button>
             {businessList.length > 0 && (
               <Button size="sm" onClick={handleOpenAddModal}>
-                <Plus aria-hidden="true" /> Add Company
+                <Plus aria-hidden="true" /> {t("companies.actions.add")}
               </Button>
             )}
           </div>
@@ -702,12 +705,12 @@ export default function CompaniesView({
       {/* Main Companies View: Empty state or Table / Cards */}
       {large && compact.error ? (
         <Section flush>
-          <EmptyState icon={Building2} title="The companies could not be loaded" body={compact.error} action={<Button variant="outline" size="sm" onClick={() => setCompactReload((n) => n + 1)}>Try Again</Button>} />
+          <EmptyState icon={Building2} title={t("companies.view.load_failed_title")} body={compact.error} action={<Button variant="outline" size="sm" onClick={() => setCompactReload((n) => n + 1)}>{t("common:actions.try_again")}</Button>} />
         </Section>
       ) : large && compact.loading && !compact.rows.length ? (
         <Section flush>
           <p className="px-5 py-12 text-center text-[13px] text-ink-3" role="status">
-            {compact.total ? `Grouping contacts by company… ${compact.done.toLocaleString()} of ${compact.total.toLocaleString()}` : "Grouping contacts by company…"}
+            {compact.total ? t("companies.view.grouping_progress", { done: formatNumber(compact.done), total: formatNumber(compact.total) }) : t("companies.view.grouping")}
           </p>
         </Section>
       ) : filteredBusinesses.length === 0 ? (
@@ -715,22 +718,22 @@ export default function CompaniesView({
           {search || industryFilter !== "all" ? (
             <EmptyState
               icon={Search}
-              title="No companies match this search"
-              body="Try another name, city or industry, or clear the filters."
-              action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setIndustryFilter("all"); }}>Clear Search</Button>}
+              title={t("companies.view.no_match_title")}
+              body={t("companies.view.no_match_body")}
+              action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setIndustryFilter("all"); }}>{t("companies.view.clear_search_button")}</Button>}
             />
           ) : (
             <EmptyState
               icon={Building2}
-              title="No companies yet"
-              body="Add a company, or import a CSV, to group contacts who work at the same business."
+              title={t("companies.view.empty_title")}
+              body={t("companies.view.empty_body")}
               action={
                 <>
                   <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
-                    <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> Import CSV
+                    <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("companies.view.import_csv")}
                   </Button>
                   <Button size="sm" onClick={handleOpenAddModal}>
-                    <Plus aria-hidden="true" /> Add Company
+                    <Plus aria-hidden="true" /> {t("companies.actions.add")}
                   </Button>
                 </>
               }
@@ -743,13 +746,13 @@ export default function CompaniesView({
             <table className="w-full border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>Company</th>
-                  <th scope="col" className={TH}>Phone</th>
-                  <th scope="col" className={TH}>Email</th>
-                  <th scope="col" className={TH}>Website</th>
-                  <th scope="col" className={TH}>Location</th>
-                  <th scope="col" className={TH}>Contacts</th>
-                  <th scope="col" className={TH}><span className="sr-only">Row actions</span></th>
+                  <th scope="col" className={TH}>{t("companies.view.cols.company")}</th>
+                  <th scope="col" className={TH}>{t("companies.fields.phone")}</th>
+                  <th scope="col" className={TH}>{t("companies.fields.email")}</th>
+                  <th scope="col" className={TH}>{t("companies.fields.website")}</th>
+                  <th scope="col" className={TH}>{t("companies.fields.location")}</th>
+                  <th scope="col" className={TH}>{t("companies.view.cols.contacts")}</th>
+                  <th scope="col" className={TH}><span className="sr-only">{t("companies.view.cols.row_actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -785,7 +788,7 @@ export default function CompaniesView({
                           <button
                             type="button"
                             onClick={() => requestDialer(b.phone, true)}
-                            aria-label={`Call ${b.name}`}
+                            aria-label={t("companies.view.call_name", { name: b.name })}
                             className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums transition-colors hover:bg-surface-3 hover:text-ink"
                           >
                             <Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />
@@ -829,13 +832,13 @@ export default function CompaniesView({
                             onClick={() => setSelectedCompanyDrawer(b)}
                             className="rounded-md px-1.5 py-0.5 tabular-nums transition-colors hover:bg-surface-3 hover:text-ink"
                           >
-                            {b.contacts.length} {b.contacts.length === 1 ? "contact" : "contacts"}
+                            {t("companies.view.contacts_count", { count: b.contacts.length })}
                           </button>
-                          <button aria-label={`Link a contact to ${b.name}`}
+                          <button aria-label={t("companies.view.link_to_name", { name: b.name })}
                             type="button"
                             onClick={() => setShowAddContactModal(b.name)}
                             className={ICON_BTN}
-                            title="Link contact"
+                            title={t("companies.view.link_contact_title")}
                           >
                             <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
@@ -843,13 +846,13 @@ export default function CompaniesView({
                       </td>
                       <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          <button aria-label={`Open ${b.name}`} type="button" onClick={() => setSelectedCompanyDrawer(b)} className={ICON_BTN} title="Open company">
+                          <button aria-label={t("companies.view.open_name", { name: b.name })} type="button" onClick={() => setSelectedCompanyDrawer(b)} className={ICON_BTN} title={t("companies.view.open_company")}>
                             <Eye aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
-                          <button aria-label={`Edit ${b.name}`} type="button" onClick={() => handleOpenEditModal(b)} className={ICON_BTN} title="Edit company">
+                          <button aria-label={t("companies.view.edit_name", { name: b.name })} type="button" onClick={() => handleOpenEditModal(b)} className={ICON_BTN} title={t("companies.view.edit_company_lower")}>
                             <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
-                          <button aria-label={`Delete ${b.name}`} type="button" onClick={() => handleDeleteCompany(b)} className={`${ICON_BTN} hover:bg-red-500/10 hover:text-red-300`} title="Delete company">
+                          <button aria-label={t("companies.view.delete_name", { name: b.name })} type="button" onClick={() => handleDeleteCompany(b)} className={`${ICON_BTN} hover:bg-red-500/10 hover:text-red-300`} title={t("companies.delete.aria")}>
                             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -906,27 +909,27 @@ export default function CompaniesView({
                     </div>
 
                     <div className="flex items-center gap-0.5">
-                      <button aria-label="View Company"
+                      <button aria-label={t("companies.view.view_company")}
                         type="button"
                         onClick={() => setSelectedCompanyDrawer(b)}
                         className="p-1 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
-                        title="View Company"
+                        title={t("companies.view.view_company")}
                       >
                         <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
-                      <button aria-label="Edit Company"
+                      <button aria-label={t("companies.view.edit_company")}
                         type="button"
                         onClick={() => handleOpenEditModal(b)}
                         className="p-1 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
-                        title="Edit Company"
+                        title={t("companies.view.edit_company")}
                       >
                         <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
-                      <button aria-label="Delete Company"
+                      <button aria-label={t("companies.delete.confirm")}
                         type="button"
                         onClick={() => handleDeleteCompany(b)}
                         className="p-1 text-ink-3 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
-                        title="Delete Company"
+                        title={t("companies.delete.confirm")}
                       >
                         <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
@@ -963,20 +966,20 @@ export default function CompaniesView({
                   <div className="mt-3 space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-ink-3">
                       <span className="flex items-center gap-1">
-                        <Users aria-hidden="true" className="w-3 h-3" /> Contacts ({b.contacts.length})
+                        <Users aria-hidden="true" className="w-3 h-3" /> {t("companies.view.card_contacts", { count: b.contacts.length })}
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAddContactModal(b.name)}
                         className="text-[11px] text-blue-400 hover:underline font-semibold cursor-pointer"
                       >
-                        + Link Contact
+                        {t("companies.view.plus_link_contact")}
                       </button>
                     </div>
 
                     <div className="space-y-1 max-h-24 overflow-y-auto pr-1">
                       {b.contacts.slice(0, 20).map((ct) => {
-                        const ctName = `${ct.first_name || ""} ${ct.last_name || ""}`.trim() || ct.phone || "Contact";
+                        const ctName = `${ct.first_name || ""} ${ct.last_name || ""}`.trim() || ct.phone || t("companies.view.contact_fallback");
                         return (
                           <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={ct.id}
@@ -1007,14 +1010,14 @@ export default function CompaniesView({
                     className="flex-1 py-1.5 px-3 border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Eye aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Company Details</span>
+                    <span>{t("companies.view.details")}</span>
                   </button>
                   {b.phone && (
-                    <button aria-label="Call Company"
+                    <button aria-label={t("companies.view.call_company")}
                       type="button"
                       onClick={() => requestDialer(b.phone, true)}
                       className="p-1.5 border border-line rounded-xl text-ink-2 hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                      title="Call Company"
+                      title={t("companies.view.call_company")}
                     >
                       <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
@@ -1057,28 +1060,28 @@ export default function CompaniesView({
                     )}
                   </div>
                   <p className="text-[11px] text-ink-3 truncate">
-                    {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.country].filter(Boolean).join(", ") || "No address set"}
+                    {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.country].filter(Boolean).join(", ") || t("companies.view.no_address")}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                <button aria-label="Edit Company"
+                <button aria-label={t("companies.view.edit_company")}
                   type="button"
                   onClick={() => handleOpenEditModal(activeDrawerCompany)}
                   className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
-                  title="Edit Company"
+                  title={t("companies.view.edit_company")}
                 >
                   <Edit3 aria-hidden="true" className="w-4 h-4" />
                 </button>
-                <button aria-label="Delete Company"
+                <button aria-label={t("companies.delete.confirm")}
                   type="button"
                   onClick={() => handleDeleteCompany(activeDrawerCompany)}
                   className="p-1.5 text-ink-3 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
-                  title="Delete Company"
+                  title={t("companies.delete.confirm")}
                 >
                   <Trash2 aria-hidden="true" className="w-4 h-4" />
                 </button>
-                <button aria-label="Close"
+                <button aria-label={t("common:actions.close")}
                   type="button"
                   onClick={() => setSelectedCompanyDrawer(null)}
                   className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
@@ -1100,7 +1103,7 @@ export default function CompaniesView({
                   >
                     <Phone aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 flex-shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[11px] text-ink-3">Phone</p>
+                      <p className="text-[11px] text-ink-3">{t("companies.fields.phone")}</p>
                       <p className="font-semibold text-ink truncate">{activeDrawerCompany.phone}</p>
                     </div>
                   </button>
@@ -1112,7 +1115,7 @@ export default function CompaniesView({
                   >
                     <Mail aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[11px] text-ink-3">Email</p>
+                      <p className="text-[11px] text-ink-3">{t("companies.fields.email")}</p>
                       <p className="font-semibold text-ink truncate">{activeDrawerCompany.email}</p>
                     </div>
                   </a>
@@ -1126,7 +1129,7 @@ export default function CompaniesView({
                   >
                     <Globe aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] text-ink-3">Website</p>
+                      <p className="text-[11px] text-ink-3">{t("companies.fields.website")}</p>
                       <p className="font-semibold text-blue-400 truncate flex items-center gap-1">
                         <span>{activeDrawerCompany.website}</span>
                         <ExternalLink aria-hidden="true" className="w-2.5 h-2.5" />
@@ -1142,7 +1145,7 @@ export default function CompaniesView({
                   <div className="flex items-center gap-1.5">
                     <Users aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                     <h4 className="text-xs font-semibold text-ink">
-                      Associated Contacts ({activeDrawerCompany.contacts.length})
+                      {t("companies.view.associated", { count: activeDrawerCompany.contacts.length })}
                     </h4>
                   </div>
                   <button
@@ -1151,18 +1154,18 @@ export default function CompaniesView({
                     className="text-[11px] text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <UserPlus aria-hidden="true" className="w-3 h-3" />
-                    <span>Link Contact</span>
+                    <span>{t("companies.view.link_contact")}</span>
                   </button>
                 </div>
 
                 {activeDrawerCompany.contacts.length === 0 ? (
                   <div className="border border-dashed border-line rounded-xl p-4 text-center text-xs text-ink-3">
-                    No contacts associated yet.
+                    {t("companies.view.no_associated")}
                   </div>
                 ) : (
                   <div className="space-y-2">
                     {activeDrawerCompany.contacts.slice(0, 200).map((c) => {
-                      const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                      const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("companies.view.contact_fallback");
                       return (
                         <div
                           key={c.id}
@@ -1186,28 +1189,28 @@ export default function CompaniesView({
 
                           <div className="flex items-center gap-1 flex-shrink-0">
                             {c.phone && (
-                              <button aria-label="Call Contact"
+                              <button aria-label={t("companies.view.call_contact")}
                                 type="button"
                                 onClick={() => requestDialer(c.phone, true)}
                                 className="p-1.5 text-ink-2 hover:bg-surface-3 hover:text-ink rounded-lg cursor-pointer"
-                                title="Call Contact"
+                                title={t("companies.view.call_contact")}
                               >
                                 <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            <button aria-label="View Contact Profile"
+                            <button aria-label={t("companies.view.view_profile")}
                               type="button"
                               onClick={() => navigate(`/account/${accountId}/contacts/${c.id}`)}
                               className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg cursor-pointer"
-                              title="View Contact Profile"
+                              title={t("companies.view.view_profile")}
                             >
                               <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Unlink from Company"
+                            <button aria-label={t("companies.view.unlink")}
                               type="button"
                               onClick={() => handleUnlinkContact(c.id, activeDrawerCompany.name)}
                               className="p-1.5 text-ink-3 hover:text-red-400 hover:bg-red-500/10 :bg-red-950 rounded-lg cursor-pointer"
-                              title="Unlink from Company"
+                              title={t("companies.view.unlink")}
                             >
                               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
@@ -1222,12 +1225,12 @@ export default function CompaniesView({
               {/* Full Address Details */}
               <div className="border-t border-line pt-4">
                 <h4 className="text-xs font-semibold text-ink mb-2 flex items-center gap-1.5">
-                  <MapPin aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" /> Address Details
+                  <MapPin aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" /> {t("companies.view.address_details")}
                 </h4>
                 <div className="space-y-1 text-xs text-ink-3 bg-surface-2 p-3 rounded-xl border border-line">
                   {activeDrawerCompany.address && <p>{activeDrawerCompany.address}</p>}
                   <p>
-                    {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.postal_code].filter(Boolean).join(", ") || "City / State not specified"}
+                    {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.postal_code].filter(Boolean).join(", ") || t("companies.view.no_city")}
                   </p>
                   {activeDrawerCompany.country && <p>{activeDrawerCompany.country}</p>}
                 </div>
@@ -1244,14 +1247,14 @@ export default function CompaniesView({
                 }}
                 className="text-xs text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <Users aria-hidden="true" className="w-3.5 h-3.5" /> View Contacts in List
+                <Users aria-hidden="true" className="w-3.5 h-3.5" /> {t("companies.view.view_in_list")}
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedCompanyDrawer(null)}
                 className="px-4 py-1.5 bg-surface-3 text-ink text-xs font-semibold rounded-xl hover:bg-surface-2 cursor-pointer"
               >
-                Close
+                {t("common:actions.close")}
               </button>
             </div>
           </div>
@@ -1269,10 +1272,10 @@ export default function CompaniesView({
                   <Building2 aria-hidden="true" className="w-4 h-4" />
                 </div>
                 <h3 className="text-sm font-semibold text-ink">
-                  {editingBusiness ? `Edit Business: ${editingBusiness.name}` : "Add New Business"}
+                  {editingBusiness ? t("companies.view.edit_business", { name: editingBusiness.name }) : t("companies.view.add_business")}
                 </h3>
               </div>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 type="button"
                 onClick={() => setShowAddModal(false)}
                 className="p-1 hover:bg-surface-3 rounded-lg text-ink-3 hover:text-ink"
@@ -1285,29 +1288,29 @@ export default function CompaniesView({
             <form onSubmit={handleSaveBusiness} className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
                 <label className="text-xs font-semibold text-ink mb-1 block">
-                  Business Name <span className="text-red-400" aria-hidden="true">*</span>
+                  {t("companies.view.form.name")} <span className="text-red-400" aria-hidden="true">*</span>
                 </label>
                 <input
                   required
                   value={bForm.name}
                   onChange={(e) => setBForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="e.g. Acme Corporation"
+                  placeholder={t("companies.view.form.name_placeholder")}
                   className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">Industry</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.fields.industry")}</label>
                   <input
                     value={bForm.industry}
                     onChange={(e) => setBForm((prev) => ({ ...prev, industry: e.target.value }))}
-                    placeholder="e.g. Technology, Healthcare"
+                    placeholder={t("companies.view.form.industry_placeholder")}
                     className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">Website</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.fields.website")}</label>
                   <input
                     value={bForm.website}
                     onChange={(e) => setBForm((prev) => ({ ...prev, website: e.target.value }))}
@@ -1319,7 +1322,7 @@ export default function CompaniesView({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">Business Phone</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.phone")}</label>
                   <PhoneInput
                     value={bForm.phone}
                     onChange={(e) => setBForm((prev) => ({ ...prev, phone: e.target.value }))}
@@ -1327,7 +1330,7 @@ export default function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">Business Email</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.email")}</label>
                   <input spellCheck={false}
                     type="email"
                     value={bForm.email}
@@ -1339,27 +1342,27 @@ export default function CompaniesView({
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-ink mb-1 block">Street Address</label>
+                <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.street")}</label>
                 <input
                   value={bForm.address}
                   onChange={(e) => setBForm((prev) => ({ ...prev, address: e.target.value }))}
-                  placeholder="123 Market St, Suite 100"
+                  placeholder={t("companies.view.form.street_placeholder")}
                   className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">City</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.city")}</label>
                   <input
                     value={bForm.city}
                     onChange={(e) => setBForm((prev) => ({ ...prev, city: e.target.value }))}
-                    placeholder="New York"
+                    placeholder={t("companies.view.form.city_placeholder")}
                     className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">State</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.state")}</label>
                   <input
                     value={bForm.state}
                     onChange={(e) => setBForm((prev) => ({ ...prev, state: e.target.value }))}
@@ -1368,7 +1371,7 @@ export default function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-ink mb-1 block">Postal Code</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.postal")}</label>
                   <input
                     value={bForm.postal_code}
                     onChange={(e) => setBForm((prev) => ({ ...prev, postal_code: e.target.value }))}
@@ -1380,7 +1383,7 @@ export default function CompaniesView({
 
               {companyFields.length > 0 && (
                 <fieldset className="space-y-3">
-                  <legend className="text-xs font-semibold text-ink mb-1.5">Custom Fields</legend>
+                  <legend className="text-xs font-semibold text-ink mb-1.5">{t("companies.view.form.custom_fields")}</legend>
                   {companyFields.map((cf) => (
                     <div key={cf.id}>
                       <label htmlFor={`biz-cf-${cf.id}`} className="text-xs font-semibold text-ink mb-1 block">{cf.field_name || cf.name}</label>
@@ -1400,26 +1403,26 @@ export default function CompaniesView({
               {/* Assign Contacts */}
               <div>
                 <label className="text-xs font-semibold text-ink mb-1.5 flex items-center justify-between">
-                  <span>Assign Contacts to this Business</span>
+                  <span>{t("companies.view.form.assign")}</span>
                   <span className="text-[11px] text-ink-3 font-normal">
-                    {bForm.selectedContactIds.length} selected
+                    {t("companies.view.form.selected", { count: bForm.selectedContactIds.length })}
                   </span>
                 </label>
                 {contacts.length > 20 && (
                   <input
                     value={assignSearch}
                     onChange={(e) => setAssignSearch(e.target.value)}
-                    aria-label="Search contacts to assign"
-                    placeholder={contacts.length > PICK_MAX ? `Search ${contacts.length.toLocaleString()} contacts` : "Search contacts"}
+                    aria-label={t("companies.view.form.search_assign_aria")}
+                    placeholder={contacts.length > PICK_MAX ? t("companies.view.form.search_n", { n: formatNumber(contacts.length) }) : t("companies.view.form.search")}
                     className="mb-1.5 w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 )}
                 <div className="max-h-36 overflow-y-auto border border-line-2 rounded-xl p-2 divide-y divide-border/60 bg-surface-2">
                   {contacts.length === 0 ? (
-                    <p className="text-xs text-ink-3 p-2">No contacts in account</p>
+                    <p className="text-xs text-ink-3 p-2">{t("companies.view.form.no_contacts")}</p>
                   ) : (
                     pickable(contacts, assignSearch, bForm.selectedContactIds).map((c) => {
-                      const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                      const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("companies.view.contact_fallback");
                       const isChecked = bForm.selectedContactIds.includes(c.id);
                       return (
                         <label
@@ -1443,7 +1446,7 @@ export default function CompaniesView({
                             <span className="text-xs font-medium text-ink">{cName}</span>
                           </div>
                           <span className="text-[11px] text-ink-3">
-                            {c.company ? `(${c.company})` : "Unassigned"}
+                            {c.company ? `(${c.company})` : t("companies.view.form.unassigned")}
                           </span>
                         </label>
                       );
@@ -1459,14 +1462,14 @@ export default function CompaniesView({
                   onClick={() => setShowAddModal(false)}
                   className="px-4 py-2 border border-line rounded-xl text-xs font-medium hover:bg-surface-3 text-ink"
                 >
-                  Cancel
+                  {t("common:actions.cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="px-5 py-2 bg-primary text-white rounded-xl text-xs font-semibold hover:bg-[#3b76f6] disabled:opacity-60 flex items-center gap-1.5"
                 >
-                  {saving ? "Saving…" : <><Check aria-hidden="true" className="w-3.5 h-3.5" /> Save Business</>}
+                  {saving ? t("common:status.saving") : <><Check aria-hidden="true" className="w-3.5 h-3.5" /> {t("companies.view.form.save")}</>}
                 </button>
               </div>
             </form>
@@ -1480,10 +1483,10 @@ export default function CompaniesView({
           <div className="bg-surface-1 rounded-xl w-[440px] max-h-[80vh] flex flex-col shadow-2xl border border-line animate-in zoom-in-95 duration-150 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
               <div>
-                <h3 className="text-sm font-semibold text-ink">Link Contact to {showAddContactModal}</h3>
-                <p className="text-xs text-ink-3 mt-0.5">Select an unlinked contact to associate with this business</p>
+                <h3 className="text-sm font-semibold text-ink">{t("companies.view.link_modal.title", { name: showAddContactModal })}</h3>
+                <p className="text-xs text-ink-3 mt-0.5">{t("companies.view.link_modal.hint")}</p>
               </div>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 type="button"
                 onClick={() => setShowAddContactModal(null)}
                 className="p-1 hover:bg-surface-3 rounded-lg text-ink-3 hover:text-ink"
@@ -1497,8 +1500,8 @@ export default function CompaniesView({
                 <input
                   value={linkSearch}
                   onChange={(e) => setLinkSearch(e.target.value)}
-                  aria-label="Search contacts to link"
-                  placeholder={`Search ${unlinkedContacts.length.toLocaleString()} contacts`}
+                  aria-label={t("companies.view.link_modal.search_aria")}
+                  placeholder={t("companies.view.form.search_n", { n: formatNumber(unlinkedContacts.length) })}
                   className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                 />
               </div>
@@ -1506,11 +1509,11 @@ export default function CompaniesView({
             <div className="flex-1 overflow-y-auto p-4 divide-y divide-border/60">
               {unlinkedContacts.length === 0 ? (
                 <p className="text-xs text-ink-3 text-center py-6">
-                  All current contacts already have a business assigned!
+                  {t("companies.view.link_modal.all_assigned")}
                 </p>
               ) : (
                 pickable(unlinkedContacts, linkSearch).map((c) => {
-                  const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                  const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("companies.view.contact_fallback");
                   return (
                     <div
                       key={c.id}
@@ -1518,14 +1521,14 @@ export default function CompaniesView({
                     >
                       <div>
                         <p className="text-xs font-semibold text-ink">{cName}</p>
-                        <p className="text-[11px] text-ink-3">{c.phone || c.email || "No details"}</p>
+                        <p className="text-[11px] text-ink-3">{c.phone || c.email || t("companies.view.link_modal.no_details")}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleLinkContact(c.id, showAddContactModal)}
                         className="px-3 py-1 border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                       >
-                        Link
+                        {t("companies.view.link_modal.link")}
                       </button>
                     </div>
                   );

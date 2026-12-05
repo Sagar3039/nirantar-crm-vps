@@ -3,9 +3,13 @@ import { Loader2, CheckCircle2, AlertCircle, X, ChevronDown, ChevronUp } from "l
 import { confirmAction } from "@/components/app/confirm";
 import "@/lib/backGuard"; // loaded with the app, before the router mounts (see there)
 import { cancelActiveImport, importPhaseLine, useBackgroundImport } from "@/lib/backgroundImport";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 export default function BackgroundImportPopup() {
   const { importJob, dismiss } = useBackgroundImport();
+  const { t } = useTranslation("contacts");
+  const strong = { n: <span className="font-semibold text-ink" /> };
   const [minimized, setMinimized] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const jobId = importJob?.id;
@@ -32,14 +36,14 @@ export default function BackgroundImportPopup() {
   const phase = importPhaseLine(importJob);
 
   const cancel = async () => {
-    const n = (v) => Number(v || 0).toLocaleString("en-US");
+    const n = (v) => formatNumber(Number(v || 0));
     const ok = await confirmAction({
-      title: "Cancel this import?",
+      title: t("import.background.cancel_title"),
       description: importJob.done > 0
-        ? `${n(importJob.done)} of ${n(importJob.total)} rows are already imported and stay. The rest will not be imported.`
-        : "Nothing has been imported yet. No contacts will be added.",
-      confirmText: "Yes, Cancel Import",
-      cancelText: "Keep Importing",
+        ? t("import.background.cancel_partial", { done: n(importJob.done), total: n(importJob.total) })
+        : t("import.background.cancel_nothing"),
+      confirmText: t("import.background.cancel_confirm"),
+      cancelText: t("import.background.keep_importing"),
     });
     if (!ok) return;
     setCancelling(true);
@@ -53,13 +57,13 @@ export default function BackgroundImportPopup() {
         {isCompleted && <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />}
         {isError && <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />}
         <span className="font-medium text-ink-2">
-          {isImporting ? `Importing (${importJob.progress}%)` : isCompleted ? "Import done" : "Import error"}
+          {isImporting ? t("import.background.importing_percent", { percent: importJob.progress }) : isCompleted ? t("import.background.done_short") : t("import.background.error")}
         </span>
-        <button aria-label="Expand"
+        <button aria-label={t("import.background.expand")}
           type="button"
           onClick={() => setMinimized(false)}
           className="p-0.5 text-ink-3 hover:text-ink-2 rounded cursor-pointer ml-1"
-          title="Expand"
+          title={t("import.background.expand")}
         >
           <ChevronUp aria-hidden="true" className="w-3.5 h-3.5" />
         </button>
@@ -93,9 +97,9 @@ export default function BackgroundImportPopup() {
           )}
           <div className="truncate">
             <h4 className="font-semibold text-ink leading-tight">
-              {isImporting && "Importing contacts"}
-              {isCompleted && "Import complete"}
-              {isError && "Import error"}
+              {isImporting && t("import.background.importing")}
+              {isCompleted && t("import.background.complete")}
+              {isError && t("import.background.error")}
             </h4>
             <p className="text-[11px] text-ink-3 truncate mt-0.5">
               {importJob.fileName}
@@ -104,22 +108,22 @@ export default function BackgroundImportPopup() {
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button aria-label="Minimize"
+          <button aria-label={t("import.background.minimize")}
             type="button"
             onClick={() => setMinimized(true)}
             className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
-            title="Minimize"
+            title={t("import.background.minimize")}
           >
             <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
           {/* While the rows are still being sent the popup stays (closing the tab then would stop it); once the server
               runs the import it can be closed: the import carries on and Bulk Actions shows it. */}
           {(!isImporting || importJob.onServer) && (
-            <button aria-label="Close"
+            <button aria-label={t("common:actions.close")}
               type="button"
               onClick={dismiss}
               className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
-              title="Close"
+              title={t("common:actions.close")}
             >
               <X aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
@@ -137,14 +141,14 @@ export default function BackgroundImportPopup() {
             />
           </div>
           <div className="flex items-center justify-between text-[11px] text-ink-3 mt-1.5 font-mono">
-            <span>{phase || `${importJob.done.toLocaleString("en-US")} of ${importJob.total.toLocaleString("en-US")} contacts`}</span>
+            <span>{phase || t("import.background.done_of_total", { done: formatNumber(importJob.done), total: formatNumber(importJob.total) })}</span>
             <span className="font-semibold text-blue-400">{importJob.progress}%</span>
           </div>
           <div className="mt-1 flex items-center justify-between gap-2">
             <p className="text-[11px] text-ink-3 italic">
-              {cancelling ? "Stopping after the current batch…" : importJob.onServer ? "Running on the server: you can close this tab." : "Keep this tab open until the rows are sent."}
+              {cancelling ? t("import.background.stopping") : importJob.onServer ? t("import.background.on_server") : t("import.background.keep_tab_open")}
             </p>
-            {!cancelling && <button type="button" onClick={cancel} className="shrink-0 text-[11.5px] text-red-300 hover:underline">Cancel</button>}
+            {!cancelling && <button type="button" onClick={cancel} className="shrink-0 text-[11.5px] text-red-300 hover:underline">{t("common:actions.cancel")}</button>}
           </div>
         </div>
       )}
@@ -153,21 +157,21 @@ export default function BackgroundImportPopup() {
       {isCompleted && (
         <div className="mt-2 text-[11px] text-ink-2">
           <p>
-            <span data-import-summary="created"><span className="font-semibold text-ink">{importJob.result?.imported ?? importJob.done}</span> created.</span>
+            <span data-import-summary="created"><Trans t={t} i18nKey="import.background.created" values={{ n: importJob.result?.imported ?? importJob.done }} components={strong} /></span>
             {Boolean(importJob.result?.updatedByEmail) && (
-              <span data-import-summary="updated_by_email"> <span className="font-semibold text-ink">{importJob.result.updatedByEmail}</span> updated by email.</span>
+              <span data-import-summary="updated_by_email"> <Trans t={t} i18nKey="import.background.updated_by_email" values={{ n: importJob.result.updatedByEmail }} components={strong} /></span>
             )}
             {Boolean(importJob.result?.updated) && importJob.result.updated > (importJob.result.updatedByEmail || 0) && (
-              <span> <span className="font-semibold text-ink">{importJob.result.updated - (importJob.result.updatedByEmail || 0)}</span> updated by Contact ID.</span>
+              <span> <Trans t={t} i18nKey="import.background.updated_by_id" values={{ n: importJob.result.updated - (importJob.result.updatedByEmail || 0) }} components={strong} /></span>
             )}
             {Boolean(importJob.result?.unchangedByPhone) && (
-              <span data-import-summary="unchanged_by_phone"> <span className="font-semibold text-ink">{importJob.result.unchangedByPhone}</span> left unchanged (matched by phone).</span>
+              <span data-import-summary="unchanged_by_phone"> <Trans t={t} i18nKey="import.background.unchanged_by_phone" values={{ n: importJob.result.unchangedByPhone }} components={strong} /></span>
             )}
             {Boolean(importJob.result?.skippedDuplicates) && (
               <span className="text-ink-3">
-                {" "}({importJob.result.skippedNoMatch
-                  ? `${importJob.result.skippedDuplicates - importJob.result.skippedNoMatch} duplicates skipped, ${importJob.result.skippedNoMatch} without a matching contact skipped`
-                  : `${importJob.result.skippedDuplicates} duplicates skipped`})
+                {" "}{importJob.result.skippedNoMatch
+                  ? t("import.background.skipped_both", { duplicates: importJob.result.skippedDuplicates - importJob.result.skippedNoMatch, nomatch: importJob.result.skippedNoMatch })
+                  : t("import.background.skipped_duplicates", { duplicates: importJob.result.skippedDuplicates })}
               </span>
             )}
           </p>
@@ -177,7 +181,7 @@ export default function BackgroundImportPopup() {
       {/* Error details */}
       {isError && (
         <div className="mt-2 text-[11px] text-red-400">
-          <p>{importJob.error || "An unexpected error occurred during import."}</p>
+          <p>{importJob.error || t("import.background.unexpected_error")}</p>
         </div>
       )}
     </div>

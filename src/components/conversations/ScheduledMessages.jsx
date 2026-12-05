@@ -11,8 +11,11 @@ import { confirmAction } from "@/components/app/confirm";
 import { scheduleConversationMessage } from "@/lib/conversationMessaging";
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
-const CHANNEL_LABEL = { sms: "SMS", whatsapp: "WhatsApp", email: "Email" };
+// Channel names: inbox.channels.<channel> (sms, whatsapp, email).
+const CHANNELS = new Set(["sms", "whatsapp", "email"]);
 
 /** "2026-11-16T09:30" in the person's local time, for <input type="datetime-local">. */
 export function toLocalInputValue(date) {
@@ -27,10 +30,11 @@ function defaultSendTime() {
   return d;
 }
 
-const formatWhen = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const formatWhen = (iso) => formatDateTime(iso, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Date/time (and optional text) dialog. onSubmit({ sendAtIso, body, subject }) resolves true to close. */
-export function ScheduleDialog({ open, onOpenChange, title = "Schedule Message", description, initial, editText = false, isEmail = false, submitText = "Schedule Send", onSubmit }) {
+export function ScheduleDialog({ open, onOpenChange, title, description, initial, editText = false, isEmail = false, submitText, onSubmit }) {
+  const { t } = useTranslation("conversations");
   const [when, setWhen] = useState("");
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
@@ -47,10 +51,10 @@ export function ScheduleDialog({ open, onOpenChange, title = "Schedule Message",
 
   const submit = async () => {
     const d = new Date(when);
-    if (!when || isNaN(d.getTime())) return setError("Pick a date and time.");
-    if (d.getTime() < Date.now() + 60 * 1000) return setError("Pick a time at least 1 minute from now.");
-    if (editText && !body.trim()) return setError("The message cannot be empty.");
-    if (editText && isEmail && !subject.trim()) return setError("Add a subject.");
+    if (!when || isNaN(d.getTime())) return setError(t("thread.schedule.pick_time"));
+    if (d.getTime() < Date.now() + 60 * 1000) return setError(t("thread.schedule.too_soon"));
+    if (editText && !body.trim()) return setError(t("thread.schedule.empty_message"));
+    if (editText && isEmail && !subject.trim()) return setError(t("thread.schedule.no_subject"));
     setSaving(true);
     try {
       const ok = await onSubmit({ sendAtIso: d.toISOString(), body: body.trim(), subject: subject.trim() });
@@ -61,41 +65,41 @@ export function ScheduleDialog({ open, onOpenChange, title = "Schedule Message",
   };
 
   const quick = [
-    { label: "In 1 Hour", at: () => new Date(Date.now() + 3600 * 1000) },
-    { label: "Tomorrow 9 AM", at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
-    { label: "Monday 9 AM", at: () => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); d.setHours(9, 0, 0, 0); return d; } },
+    { id: "in_1_hour", at: () => new Date(Date.now() + 3600 * 1000) },
+    { id: "tomorrow_9", at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
+    { id: "monday_9", at: () => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); d.setHours(9, 0, 0, 0); return d; } },
   ];
 
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
-      description={description || "Sent automatically at this time (your local time zone), even if nobody is signed in."}
+      title={title || t("thread.schedule.title")}
+      description={description || t("thread.schedule.description")}
       onSubmit={submit}
-      submitText={saving ? "Saving…" : submitText}
+      submitText={saving ? t("common:status.saving") : submitText || t("thread.schedule.submit")}
       submitting={saving}
       size="sm"
     >
       <div className="space-y-4">
-        <Field label="Send At" required error={error}>
-          <DateTimePicker aria-label="Send At" value={when} min={toLocalInputValue(new Date(Date.now() + 60 * 1000))} minuteStep={1} onChange={(v) => { setWhen(v); setError(""); }} />
+        <Field label={t("thread.schedule.send_at")} required error={error}>
+          <DateTimePicker aria-label={t("thread.schedule.send_at")} value={when} min={toLocalInputValue(new Date(Date.now() + 60 * 1000))} minuteStep={1} onChange={(v) => { setWhen(v); setError(""); }} />
         </Field>
         <div className="flex flex-wrap gap-1.5">
           {quick.map((q) => (
-            <button key={q.label} type="button" onClick={() => { setWhen(toLocalInputValue(q.at())); setError(""); }}
+            <button key={q.id} type="button" onClick={() => { setWhen(toLocalInputValue(q.at())); setError(""); }}
               className="h-7 rounded-lg border border-line-2 px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
-              {q.label}
+              {t(`thread.schedule.quick.${q.id}`)}
             </button>
           ))}
         </div>
         {editText && isEmail && (
-          <Field label="Subject" required>
+          <Field label={t("thread.schedule.subject")} required>
             <input className={fieldClass} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} />
           </Field>
         )}
         {editText && (
-          <Field label="Message" required>
+          <Field label={t("thread.schedule.message")} required>
             <textarea className={cn(fieldClass, "h-auto min-h-[96px] py-2")} rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
           </Field>
         )}
@@ -106,6 +110,8 @@ export function ScheduleDialog({ open, onOpenChange, title = "Schedule Message",
 
 /** Live list of this contact's scheduled (and failed) messages, shown under the thread with Edit / Cancel. */
 export default function ScheduledMessages({ accountId, contactId }) {
+  const { t } = useTranslation("conversations");
+  const channelName = (channel) => (CHANNELS.has(channel) ? t(`inbox.channels.${channel}`) : null);
   const [items, setItems] = useState([]);
   const [editing, setEditing] = useState(null);
 
@@ -122,28 +128,30 @@ export default function ScheduledMessages({ accountId, contactId }) {
 
   const cancel = async (m) => {
     const ok = await confirmAction({
-      title: "Cancel this scheduled message?",
-      description: `The ${CHANNEL_LABEL[m.channel] || "message"} set for ${formatWhen(m.send_at)} will not be sent. This cannot be undone.`,
-      confirmText: "Cancel Message",
-      cancelText: "Keep It",
+      title: t("thread.scheduled.cancel_title"),
+      description: channelName(m.channel)
+        ? t("thread.scheduled.cancel_body_channel", { channel: channelName(m.channel), when: formatWhen(m.send_at) })
+        : t("thread.scheduled.cancel_body", { when: formatWhen(m.send_at) }),
+      confirmText: t("thread.scheduled.cancel_confirm"),
+      cancelText: t("thread.scheduled.keep"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await scheduleConversationMessage({ accountId, op: "cancel", id: m.id });
-      toast.success("Scheduled message canceled");
+      toast.success(t("thread.scheduled.canceled"));
     } catch (err) {
-      toast.error(err.message || "Could not cancel the message");
+      toast.error(err.message || t("thread.scheduled.cancel_failed"));
     }
   };
 
   const saveEdit = async ({ sendAtIso, body, subject }) => {
     try {
       await scheduleConversationMessage({ accountId, op: "update", id: editing.id, send_at: sendAtIso, body, ...(editing.channel === "email" ? { subject } : {}) });
-      toast.success("Scheduled message updated");
+      toast.success(t("thread.scheduled.updated"));
       return true;
     } catch (err) {
-      toast.error(err.message || "Could not update the message");
+      toast.error(err.message || t("thread.scheduled.update_failed"));
       return false;
     }
   };
@@ -156,18 +164,18 @@ export default function ScheduledMessages({ accountId, contactId }) {
         <div key={m.id} className="ml-auto flex max-w-[85%] flex-col items-end gap-1 sm:max-w-[68%]">
           <div className="flex items-center gap-2 text-[12px] text-ink-3">
             {m.status === "failed" ? (
-              <StatusPill tone="red"><AlertCircle aria-hidden="true" className="h-3 w-3" /> Not Sent</StatusPill>
+              <StatusPill tone="red"><AlertCircle aria-hidden="true" className="h-3 w-3" /> {t("thread.scheduled.not_sent")}</StatusPill>
             ) : (
-              <StatusPill tone="amber" dot={false}><CalendarClock aria-hidden="true" className="h-3 w-3" /> {m.status === "sending" ? "Sending…" : `Scheduled · ${formatWhen(m.send_at)}`}</StatusPill>
+              <StatusPill tone="amber" dot={false}><CalendarClock aria-hidden="true" className="h-3 w-3" /> {m.status === "sending" ? t("common:status.sending") : t("thread.scheduled.scheduled_at", { when: formatWhen(m.send_at) })}</StatusPill>
             )}
-            <span>{CHANNEL_LABEL[m.channel] || m.channel}</span>
+            <span>{channelName(m.channel) || m.channel}</span>
             {m.status === "scheduled" && (
-              <button type="button" aria-label="Edit scheduled message" onClick={() => setEditing(m)} className="grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
+              <button type="button" aria-label={t("thread.scheduled.edit_label")} onClick={() => setEditing(m)} className="grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
                 <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             )}
             {["scheduled", "failed"].includes(m.status) && (
-              <button type="button" aria-label={m.status === "failed" ? "Dismiss failed message" : "Cancel scheduled message"} onClick={() => cancel(m)} className="grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-red-500/10 hover:text-red-300">
+              <button type="button" aria-label={m.status === "failed" ? t("thread.scheduled.dismiss_label") : t("thread.scheduled.cancel_label")} onClick={() => cancel(m)} className="grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-red-500/10 hover:text-red-300">
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             )}
@@ -176,7 +184,7 @@ export default function ScheduledMessages({ accountId, contactId }) {
             {m.channel === "email" && m.subject && <p className="mb-1 border-b border-line pb-1 text-[12.5px] font-medium text-ink">{m.subject}</p>}
             <p className="whitespace-pre-wrap break-words">{m.body}</p>
             {m.attachments?.length > 0 && (
-              <p className="mt-1.5 flex items-center gap-1 text-[12px] text-ink-3"><Paperclip aria-hidden="true" className="h-3 w-3" /> {m.attachments.length} attachment{m.attachments.length === 1 ? "" : "s"}</p>
+              <p className="mt-1.5 flex items-center gap-1 text-[12px] text-ink-3"><Paperclip aria-hidden="true" className="h-3 w-3" /> {t("thread.scheduled.attachments", { count: m.attachments.length })}</p>
             )}
             {m.status === "failed" && m.error && <p role="alert" className="mt-1.5 text-[12px] text-red-300">{m.error}</p>}
           </div>
@@ -185,11 +193,11 @@ export default function ScheduledMessages({ accountId, contactId }) {
       <ScheduleDialog
         open={Boolean(editing)}
         onOpenChange={(o) => { if (!o) setEditing(null); }}
-        title="Edit Scheduled Message"
+        title={t("thread.scheduled.edit_title")}
         initial={editing}
         editText
         isEmail={editing?.channel === "email"}
-        submitText="Save Changes"
+        submitText={t("common:actions.save_changes")}
         onSubmit={saveEdit}
       />
     </div>

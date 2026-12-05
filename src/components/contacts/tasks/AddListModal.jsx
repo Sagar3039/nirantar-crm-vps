@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 export default function AddListModal({
   isOpen,
   onClose,
   onAddList
 }) {
+  const { t } = useTranslation("contacts");
   const [listName, setListName] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dueDateFilter, setDueDateFilter] = useState("any");
@@ -15,7 +17,7 @@ export default function AddListModal({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!listName.trim()) {
-      return toast.error("List name is required");
+      return toast.error(t("tasks.lists.name_required"));
     }
 
     onAddList({
@@ -29,51 +31,51 @@ export default function AddListModal({
     setStatusFilter("all");
     setDueDateFilter("any");
     onClose();
-    toast.success("List created");
+    toast.success(t("tasks.lists.created"));
   };
 
   return (
     <FormDialog
       open={isOpen}
       onOpenChange={(o) => !o && onClose()}
-      title="Create Task List"
-      description="Save a filtered view of your tasks as a list."
+      title={t("tasks.lists.create_title")}
+      description={t("tasks.lists.create_description")}
       onSubmit={handleSubmit}
-      submitText="Create List"
+      submitText={t("tasks.lists.create_submit")}
       size="sm"
     >
       <div className="space-y-4">
-        <Field label="List Name" required>
+        <Field label={t("tasks.lists.name")} required>
           <Input
             value={listName}
             onChange={e => setListName(e.target.value)}
-            placeholder="e.g. My Urgent Tasks"
+            placeholder={t("tasks.lists.name_placeholder")}
             autoComplete="off"
             autoFocus
           />
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Status">
+          <Field label={t("tasks.fields.status")}>
             <NativeSelect
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
             >
-              <option value="all">All statuses</option>
-              <option value="pending">Incomplete / Pending</option>
-              <option value="completed">Completed</option>
+              <option value="all">{t("tasks.filters.all_statuses")}</option>
+              <option value="pending">{t("tasks.filters.incomplete_pending")}</option>
+              <option value="completed">{t("tasks.status.completed")}</option>
             </NativeSelect>
           </Field>
 
-          <Field label="Due Date">
+          <Field label={t("tasks.fields.due_date")}>
             <NativeSelect
               value={dueDateFilter}
               onChange={e => setDueDateFilter(e.target.value)}
             >
-              <option value="any">Any date</option>
-              <option value="today">Due Today</option>
-              <option value="overdue">Overdue</option>
-              <option value="upcoming">Upcoming</option>
+              <option value="any">{t("tasks.filters.any_date")}</option>
+              <option value="today">{t("tasks.filters.due_today")}</option>
+              <option value="overdue">{t("tasks.filters.overdue")}</option>
+              <option value="upcoming">{t("tasks.filters.upcoming")}</option>
             </NativeSelect>
           </Field>
         </div>

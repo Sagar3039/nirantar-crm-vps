@@ -25,13 +25,17 @@ export const USER_ATTRS = new Set([
   "placeholder", "title", "alt", "aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "aria-valuetext",
   "label", "description", "tooltip", "helperText", "helpText", "hint", "emptyText", "emptyMessage", "emptyLabel", "emptyTitle",
   "confirmText", "confirmLabel", "cancelText", "cancelLabel", "submitLabel", "submitText", "heading", "subtitle", "subTitle",
-  "message", "searchPlaceholder", "actionLabel", "buttonText", "buttonLabel", "noResultsText", "loadingText", "caption",
+  "message", "reason", "searchPlaceholder", "actionLabel", "buttonText", "buttonLabel", "noResultsText", "loadingText", "caption",
 ]);
+
+/** Attributes never shown as text (not even what is nested in them). */
+const NEVER_TEXT_ATTRS = new Set(["className", "style", "key", "id", "href", "to", "src", "type", "name", "htmlFor", "role", "variant", "size"]);
 
 /** Object properties that hold a label shown on screen (option lists, column definitions, tabs, menus). */
 export const LABEL_PROPS = new Set([
   "label", "title", "description", "placeholder", "helpText", "hint", "tooltip", "heading", "subtitle",
   "emptyText", "emptyLabel", "confirmLabel", "cancelLabel", "submitLabel", "buttonText", "shortLabel", "pluralLabel",
+  "desc", "badge", "subLabel", "sublabel",
 ]);
 
 const TOAST_FNS = new Set(["toast", "alert", "confirm", "prompt"]);
@@ -44,7 +48,7 @@ const BRANDS = new Set([
 ]);
 
 const hasWords = (s) => /\p{L}{2,}/u.test(s);
-const isCodeLike = (s) => /^[a-z0-9][a-z0-9_.\-/:#@]*$/.test(s) || /^[A-Z][A-Z0-9_]+$/.test(s) && s.includes("_");
+const isCodeLike = (s) => /^[a-z0-9][a-z0-9_.\-/:#@[\]()!]*$/.test(s) || /^[A-Z][A-Z0-9_]+$/.test(s) && s.includes("_");
 const isUrlOrEmail = (s) => /^(https?:|mailto:|tel:|\/|\.\/|#)/.test(s) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) || /^(www\.)?[\w-]+\.(com|io|in|org|net)(\/\S*)?$/i.test(s);
 const isAcronym = (s) => /^[A-Z0-9&+/.\- ]{2,8}$/.test(s) && !/[a-z]/.test(s) && s.replace(/[^A-Z]/g, "").length <= 6;
 const isBrand = (s) => s.split(/[\s/&+,()-]+/).filter(Boolean).every((w) => BRANDS.has(w.toLowerCase()));
@@ -161,11 +165,14 @@ export function scanSource(code, file = "file.jsx") {
     if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") return false;
     if (node.type === "JSXAttribute") {
       const name = node.name.type === "JSXNamespacedName" ? `${node.name.namespace.name}:${node.name.name.name}` : node.name.name;
-      if (!USER_ATTRS.has(name)) return false;
+      if (NEVER_TEXT_ATTRS.has(name)) return false;
+      // Other attributes: their own strings are code (variant="outline"), but JSX, option lists and t() calls inside
+      // them are walked (action={<Button>Retry</Button>}, items={[{ label: "Open" }]}).
+      if (!USER_ATTRS.has(name)) return true;
       const v = node.value;
       if (!v) return false;
       for (const s of shownStrings(v.type === "StringLiteral" ? v : v.type === "JSXExpressionContainer" ? v.expression : null)) add(s.node, "attr", s.value);
-      return false;
+      return v.type === "JSXExpressionContainer"; // count the t() calls inside
     }
     if (node.type === "JSXText") {
       add(node, "text", node.value, true);

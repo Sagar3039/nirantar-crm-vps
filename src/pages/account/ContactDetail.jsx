@@ -54,6 +54,8 @@ import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/l
 import { pgUploadFile } from "@/lib/marketingApi";
 import { CONTACT_ACTIVITY_MAX, vpsContactActivities as contactActivities, watchVpsContactActivities as watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 
 
 // Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): the contact through
@@ -104,6 +106,9 @@ const DEFAULT_DND = {
 };
 const DND_CHANNEL_KEYS = Object.keys(DEFAULT_DND).filter((k) => k !== "all");
 
+/** Document categories: the value saved on the record (English) and its key under detail.page.documents.categories. */
+const DOC_CATEGORIES = [["Contract", "contract"], ["Proposal", "proposal"], ["Invoice", "invoice"], ["ID Verification", "id_verification"], ["Other", "other"]];
+
 const ACTIVITY_ICONS = {
   call: PhoneCall,
   sms: MessageSquare,
@@ -125,6 +130,7 @@ const ACTIVITY_ICONS = {
 
 
 export default function ContactDetail() {
+  const { t } = useTranslation("contacts");
   const { accountId, contactId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -619,17 +625,17 @@ export default function ContactDetail() {
     const previous = tags;
     setTags(updated);
     // Add / remove only the tags that changed so tags added elsewhere meanwhile are kept.
-    const added = updated.filter(t => !previous.includes(t));
-    const removed = previous.filter(t => !updated.includes(t));
+    const added = updated.filter(tag => !previous.includes(tag));
+    const removed = previous.filter(tag => !updated.includes(tag));
     try {
       await changeContactTags(accountId, contact.id, { add: added, remove: removed });
       setContact(prev => {
         const cur = Array.isArray(prev?.tags) ? prev.tags : [];
-        return { ...prev, tags: [...cur.filter(t => !removed.includes(t)), ...added.filter(t => !cur.includes(t))] };
+        return { ...prev, tags: [...cur.filter(tag => !removed.includes(tag)), ...added.filter(tag => !cur.includes(tag))] };
       });
     } catch (err) {
       setTags(previous);
-      toast.error("Failed to save tags");
+      toast.error(t("detail.page.toasts.tags_failed"));
     }
   };
 
@@ -645,8 +651,8 @@ export default function ContactDetail() {
     }
   };
 
-  const removeTag = (t) => {
-    persistTags(tags.filter(x => x !== t));
+  const removeTag = (tag) => {
+    persistTags(tags.filter(x => x !== tag));
   };
 
   const persistDnd = async (next) => {
@@ -664,7 +670,7 @@ export default function ContactDetail() {
       setContact(prev => applyPartial(prev, patch));
     } catch (err) {
       setDnd(previous);
-      toast.error("Failed to save DND settings");
+      toast.error(t("detail.page.toasts.dnd_failed"));
     }
   };
 
@@ -718,7 +724,7 @@ export default function ContactDetail() {
       baselineRef.current = { ...baselineRef.current, ...updatePayload };
       if (key === "assigned_to") setForm(p => ({ ...p, assigned_to: value }));
     } catch (err) {
-      toast.error("Failed to save changes");
+      toast.error(t("detail.page.toasts.changes_failed"));
     }
   };
 
@@ -753,7 +759,7 @@ export default function ContactDetail() {
       setContact(prev => applyPartial(prev, patch));
       markCustomSaved(values, changed);
     } catch (err) {
-      toast.error("Failed to save custom field");
+      toast.error(t("detail.page.toasts.custom_field_failed"));
     }
   };
 
@@ -761,7 +767,7 @@ export default function ContactDetail() {
     const { isValid, errors } = validateContactForm(form);
     if (!isValid) {
       setFormErrors(errors);
-      toast.error("Please fill in required contact fields");
+      toast.error(t("detail.page.toasts.required_fields"));
       return;
     }
 
@@ -818,7 +824,7 @@ export default function ContactDetail() {
       Object.assign(payload, custom.patch);
 
       if (Object.keys(payload).length === 0) {
-        toast.success("Contact is up to date");
+        toast.success(t("detail.page.toasts.up_to_date"));
         return;
       }
       await updateContact(accountId, contact.id, payload);
@@ -830,11 +836,11 @@ export default function ContactDetail() {
       markCustomSaved(customValues, custom.changed);
       if (payload.assigned_to !== undefined) setForm(p => ({ ...p, assigned_to: payload.assigned_to }));
 
-      // Audit log activity
+      // Audit log activity (saved data: stays in English whatever the interface language)
       await vpsAdd(accountId, "Activity", {
         type: "note",
-        title: "Contact Updated",
-        description: `Updated profile details for ${updated.first_name} ${updated.last_name}`,
+        title: "Contact Updated", // i18n-ignore
+        description: `Updated profile details for ${updated.first_name} ${updated.last_name}`, // i18n-ignore
         contact_id: contactId,
         contact_name: `${updated.first_name} ${updated.last_name}`,
         sub_account_id: accountId,
@@ -845,10 +851,10 @@ export default function ContactDetail() {
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
-      toast.success("Contact profile updated successfully");
+      toast.success(t("detail.page.toasts.profile_updated"));
     } catch (err) {
       console.error("Failed to save contact:", err);
-      toast.error("Failed to update contact");
+      toast.error(t("detail.page.toasts.update_failed"));
     } finally {
       setSaving(false);
     }
@@ -859,26 +865,26 @@ export default function ContactDetail() {
       await updateContact(accountId, contact.id, { [field]: value });
       setContact(prev => ({ ...prev, [field]: value }));
       setForm(p => ({ ...p, [field]: value }));
-      toast.success(`Updated ${field.replace("_", " ")}`);
+      toast.success(t("detail.page.toasts.field_updated", { field: field.replace("_", " ") }));
     } catch (err) {
-      toast.error("Failed to update field");
+      toast.error(t("detail.page.toasts.field_failed"));
     }
   };
 
   const handleDeleteContact = async () => {
-    if (!(await confirmAction({ title: "Delete this contact?", description: "The contact moves to the Recycle Bin (Contacts > Recycle Bin). For 30 days it can be restored with its conversations, notes, tasks and opportunities.", confirmText: "Delete Contact" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.confirm.delete_contact_title"), description: t("detail.page.confirm.delete_contact_body"), confirmText: t("detail.page.confirm.delete_contact_confirm") }))) return;
     try {
       await deleteContact(accountId, contact.id);
       forgetContactCount(accountId);
-      toast.success("Contact deleted");
+      toast.success(t("detail.page.toasts.deleted"));
       navigate(`/account/${accountId}/contacts`);
     } catch (err) {
-      toast.error("Failed to delete contact");
+      toast.error(t("detail.page.toasts.delete_failed"));
     }
   };
 
   const handleAddFollower = async () => {
-    const email = await promptText({ title: "Add Follower", label: "Email address", description: "Followers on your team are notified about this contact's replies, missed calls, appointments and opportunities.", inputType: "email", placeholder: "name@company.com", confirmText: "Add Follower" });
+    const email = await promptText({ title: t("detail.page.follower.title"), label: t("detail.page.follower.label"), description: t("detail.page.follower.body"), inputType: "email", placeholder: "name@company.com", confirmText: t("detail.page.follower.title") });
     if (email && email.trim()) {
       const current = contact.followers || [];
       const updatedFollowers = Array.from(new Set([...current, email.trim()]));
@@ -890,7 +896,7 @@ export default function ContactDetail() {
   const sendMsg = async () => {
     if (!msgInput.trim() && msgTab !== "Email") return;
     if (msgTab === "Email" && (!emailSubject.trim() || !msgInput.trim())) {
-      toast.error("Email requires both subject and message body");
+      toast.error(t("detail.page.toasts.email_needs_subject"));
       return;
     }
 
@@ -916,7 +922,7 @@ export default function ContactDetail() {
 
     if (msgTab === "SMS") {
       if (!form.phone) {
-        setMsgError("Contact has no phone number");
+        setMsgError(t("detail.page.compose.no_phone"));
         setMsgSending(false);
         return;
       }
@@ -965,7 +971,7 @@ export default function ContactDetail() {
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
         const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-        toast.success("SMS sent");
+        toast.success(t("detail.page.toasts.sms_sent"));
       } catch (err) {
         setMsgError(friendlySendError(err, "sms").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
@@ -975,7 +981,7 @@ export default function ContactDetail() {
       }
     } else if (msgTab === "WhatsApp") {
       if (!form.phone) {
-        setMsgError("Contact has no phone number");
+        setMsgError(t("detail.page.compose.no_phone"));
         setMsgSending(false);
         return;
       }
@@ -1019,7 +1025,7 @@ export default function ContactDetail() {
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
         const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-        toast.success("WhatsApp message dispatched");
+        toast.success(t("detail.page.toasts.whatsapp_sent"));
       } catch (err) {
         setMsgError(friendlySendError(err, "whatsapp").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
@@ -1029,12 +1035,12 @@ export default function ContactDetail() {
       }
     } else if (msgTab === "Email") {
       if (!form.email) {
-        setMsgError("Contact has no email address");
+        setMsgError(t("detail.page.compose.no_email"));
         setMsgSending(false);
         return;
       }
       if (!emailSubject.trim()) {
-        setMsgError("Email subject is required");
+        setMsgError(t("detail.page.compose.subject_required"));
         setMsgSending(false);
         return;
       }
@@ -1058,7 +1064,7 @@ export default function ContactDetail() {
 
         const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-        toast.success(`Email sent to ${form.email}!`);
+        toast.success(t("detail.page.toasts.email_sent", { email: form.email }));
       } catch (err) {
         setMsgError(friendlySendError(err, "email").message);
         toast.error(friendlySendError(err, "email").message);
@@ -1070,7 +1076,7 @@ export default function ContactDetail() {
         const senderDisplayName = user?.displayName || user?.name || user?.email?.split("@")[0] || "Team Member";
         await vpsAdd(accountId, "Activity", {
           type: "note",
-          title: "Internal Comment",
+          title: "Internal Comment", // i18n-ignore (saved activity)
           description: text,
           contact_id: contactId,
           contact_name: `${form.first_name} ${form.last_name}`,
@@ -1090,9 +1096,9 @@ export default function ContactDetail() {
         setMsgInput("");
         const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-        toast.success("Internal note posted to stream");
+        toast.success(t("detail.page.toasts.internal_posted"));
       } catch (err) {
-        setMsgError("Failed to post note");
+        setMsgError(t("detail.page.compose.post_note_failed"));
       } finally {
         setMsgSending(false);
       }
@@ -1120,10 +1126,10 @@ export default function ContactDetail() {
         contactId
       });
       setMessages(p => p.map(m => m.id === msg.id ? { ...m, status: "sent" } : m));
-      toast.success("Message resent");
+      toast.success(t("detail.page.toasts.resent"));
     } catch (err) {
       setMessages(p => p.map(m => m.id === msg.id ? { ...m, status: "failed" } : m));
-      toast.error(err.message || "Retry failed");
+      toast.error(err.message || t("detail.page.toasts.retry_failed"));
     }
   };
 
@@ -1147,9 +1153,9 @@ export default function ContactDetail() {
       setTaskDueDate("");
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-      toast.success("Task created");
+      toast.success(t("detail.page.tasks.created"));
     } catch (err) {
-      toast.error("Failed to add task");
+      toast.error(t("detail.page.tasks.add_failed"));
     }
   };
 
@@ -1158,26 +1164,26 @@ export default function ContactDetail() {
     try {
       if (taskAct._coll === "Task") {
         await vpsUpdate(accountId, "Task", taskAct.id, { status: newStatus, completed: newStatus === "completed", updated_at: new Date().toISOString() });
-        setDirectTasks(prev => prev.map(t => t.id === taskAct.id ? { ...t, status: newStatus, completed: newStatus === "completed" } : t));
+        setDirectTasks(prev => prev.map(task => task.id === taskAct.id ? { ...task, status: newStatus, completed: newStatus === "completed" } : task));
         return;
       }
       await vpsUpdate(accountId, "Activity", taskAct.id, { status: newStatus });
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
     } catch (err) {
-      toast.error("Failed to update task");
+      toast.error(t("detail.page.tasks.update_failed"));
     }
   };
 
   const handleDeleteTask = async (taskId, coll = "Activity") => {
-    if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.tasks.confirm_title"), description: t("detail.page.tasks.confirm_body"), confirmText: t("detail.page.tasks.confirm_button") }))) return;
     try {
       await vpsDelete(accountId, coll, taskId);
-      if (coll === "Task") setDirectTasks(prev => prev.filter(t => t.id !== taskId));
+      if (coll === "Task") setDirectTasks(prev => prev.filter(task => task.id !== taskId));
       else setActivities(prev => prev.filter(a => a.id !== taskId));
-      toast.success("Task deleted");
+      toast.success(t("detail.page.tasks.deleted"));
     } catch (err) {
-      toast.error("Failed to delete task");
+      toast.error(t("detail.page.tasks.delete_failed"));
     }
   };
 
@@ -1195,7 +1201,7 @@ export default function ContactDetail() {
     try {
       await vpsAdd(accountId, "Activity", {
         type: "note",
-        title: "Note",
+        title: "Note", // i18n-ignore (saved activity)
         description: text,
         contact_id: contactId,
         sub_account_id: accountId,
@@ -1208,14 +1214,14 @@ export default function ContactDetail() {
       });
     } catch (err) {
       console.error("Failed to save note:", err);
-      toast.error("The note could not be saved. Try again.");
+      toast.error(t("detail.page.notes.save_failed"));
       setSavingNote(false);
       return;
     }
     // Saved: empty the composer (unless the person already started typing the next note) and show the note.
     setNoteContent((current) => (current.trim() === text ? "" : current));
     setSavingNote(false);
-    toast.success("Note saved");
+    toast.success(t("detail.page.notes.saved"));
     try {
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
@@ -1230,20 +1236,20 @@ export default function ContactDetail() {
       await vpsUpdate(accountId, "Activity", noteAct.id, { is_pinned: isPinned });
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-      toast.success(isPinned ? "Note pinned to top" : "Note unpinned");
+      toast.success(isPinned ? t("detail.page.notes.pinned_toast") : t("detail.page.notes.unpinned_toast"));
     } catch (err) {
-      toast.error("Failed to pin note");
+      toast.error(t("detail.page.notes.pin_failed"));
     }
   };
 
   const handleDeleteNote = async (noteId) => {
-    if (await confirmAction({ title: "Delete this note?", description: "The note is removed from this contact.", confirmText: "Delete Note" })) {
+    if (await confirmAction({ title: t("detail.page.notes.confirm_title"), description: t("detail.page.notes.confirm_body"), confirmText: t("detail.page.notes.confirm_button") })) {
       try {
         await vpsDelete(accountId, "Activity", noteId);
         setActivities(prev => prev.filter(a => a.id !== noteId));
-        toast.success("Note deleted");
+        toast.success(t("detail.page.notes.deleted"));
       } catch (err) {
-        toast.error("Failed to delete note");
+        toast.error(t("detail.page.notes.delete_failed"));
       }
     }
   };
@@ -1256,9 +1262,9 @@ export default function ContactDetail() {
       setEditingNoteText("");
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-      toast.success("Note updated");
+      toast.success(t("detail.page.notes.updated"));
     } catch (err) {
-      toast.error("Failed to update note");
+      toast.error(t("detail.page.notes.update_failed"));
     }
   };
 
@@ -1274,13 +1280,13 @@ export default function ContactDetail() {
   const handlePrevContact = () => {
     if (!neighboursReady) return;
     if (neighbours.prevId) openNeighbour(neighbours.prevId);
-    else toast.info("This is the first contact in your list");
+    else toast.info(t("detail.page.toasts.first_contact"));
   };
 
   const handleNextContact = () => {
     if (!neighboursReady) return;
     if (neighbours.nextId) openNeighbour(neighbours.nextId);
-    else toast.info("This is the last contact in your list");
+    else toast.info(t("detail.page.toasts.last_contact"));
   };
 
   // "Verify email": checked on the server now, the result kept on the contact (VPS sub-accounts).
@@ -1290,10 +1296,10 @@ export default function ContactDetail() {
       const r = await pgVerifyContactEmail(accountId, contactId);
       setContact(prev => ({ ...prev, email_verification: r.verification }));
       const v = r.verification || {};
-      if (v.status === "valid") toast.success("Email verified");
-      else toast.warning(v.reason || "This email address may not receive mail.");
+      if (v.status === "valid") toast.success(t("detail.page.toasts.email_verified"));
+      else toast.warning(v.reason || t("detail.page.toasts.email_may_fail"));
     } catch (err) {
-      toast.error(err?.message || "The email could not be verified.");
+      toast.error(err?.message || t("detail.page.toasts.email_verify_failed"));
     } finally {
       setVerifyingEmail(false);
     }
@@ -1303,7 +1309,7 @@ export default function ContactDetail() {
   const handleBookAppointment = async (e) => {
     e?.preventDefault();
     if (!apptTitle.trim() || !apptDate) {
-      toast.error("Please provide title and date for the appointment");
+      toast.error(t("detail.page.appointments.missing"));
       return;
     }
     try {
@@ -1339,10 +1345,10 @@ export default function ContactDetail() {
       setApptTitle("");
       setApptDate("");
       setApptNotes("");
-      toast.success("Appointment booked successfully");
+      toast.success(t("detail.page.appointments.booked"));
     } catch (err) {
       console.error("Failed to book appointment:", err);
-      toast.error("Failed to book appointment");
+      toast.error(t("detail.page.appointments.book_failed"));
     }
   };
 
@@ -1350,53 +1356,53 @@ export default function ContactDetail() {
     try {
       await calUpdate(accountId, "Appointment", apptId, { status });
       setAppointments(prev => prev.map(a => a.id === apptId ? { ...a, status } : a));
-      toast.success(`Appointment status updated to ${status}`);
+      toast.success(t("detail.page.appointments.status_updated", { status }));
     } catch (err) {
-      toast.error("Failed to update appointment");
+      toast.error(t("detail.page.appointments.update_failed"));
     }
   };
 
   const handleDeleteAppt = async (apptId) => {
-    if (!(await confirmAction({ title: "Cancel this appointment?", description: "The appointment is canceled and removed from this contact.", confirmText: "Cancel Appointment", cancelText: "Keep Appointment" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.appointments.confirm_title"), description: t("detail.page.appointments.confirm_body"), confirmText: t("detail.page.appointments.confirm_button"), cancelText: t("detail.page.appointments.keep_button") }))) return;
     try {
       await calDelete(accountId, "Appointment", apptId);
       setAppointments(prev => prev.filter(a => a.id !== apptId));
-      toast.success("Appointment removed");
+      toast.success(t("detail.page.appointments.removed"));
     } catch (err) {
-      toast.error("Failed to delete appointment");
+      toast.error(t("detail.page.appointments.delete_failed"));
     }
   };
 
   // Workflow Handlers
   const handleEnrollWorkflow = async () => {
-    if (!selectedWorkflowId) return toast.error("Pick a workflow");
+    if (!selectedWorkflowId) return toast.error(t("detail.page.workflows.pick"));
     setEnrollingWorkflow(true);
     try {
       const res = await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflows/${enc(selectedWorkflowId)}/enroll`, { body: { contactIds: [contactId], source: "contacts" } });
       if (Number(res?.enrolled ?? res?.queued ?? 0) > 0) {
-        toast.success("Contact enrolled in workflow");
+        toast.success(t("detail.page.workflows.enrolled_toast"));
         setShowAddWorkflowModal(false);
         setSelectedWorkflowId("");
         loadAll();
       } else {
-        toast.error(res.message || "Could not enroll contact (already in workflow or not eligible)");
+        toast.error(res.message || t("detail.page.workflows.enroll_refused"));
       }
     } catch (e) {
-      toast.error(e.message || "Failed to enroll in workflow");
+      toast.error(e.message || t("detail.page.workflows.enroll_failed"));
     } finally {
       setEnrollingWorkflow(false);
     }
   };
 
   const handleCancelWorkflowRun = async (runId) => {
-    if (!(await confirmAction({ title: "Remove from workflow?", description: "This will cancel any pending actions for this contact in this workflow.", confirmText: "Remove" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.workflows.confirm_title"), description: t("detail.page.workflows.confirm_body"), confirmText: t("common:actions.remove") }))) return;
     setWorkflowBusyId(runId);
     try {
       await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflow-runs/${enc(runId)}/stop`, { body: {} });
-      toast.success("Removed from workflow");
+      toast.success(t("detail.page.workflows.removed"));
       loadAll();
     } catch (e) {
-      toast.error("Failed to cancel workflow run");
+      toast.error(t("detail.page.workflows.cancel_failed"));
     } finally {
       setWorkflowBusyId(null);
     }
@@ -1406,10 +1412,10 @@ export default function ContactDetail() {
     setWorkflowBusyId(runId);
     try {
       await vpsRequest("POST", `/v1/accounts/${enc(accountId)}/workflow-runs/${enc(runId)}/retry`, { body: {} });
-      toast.success("Workflow step retried");
+      toast.success(t("detail.page.workflows.retried"));
       loadAll();
     } catch (e) {
-      toast.error(e.message || "Failed to retry workflow");
+      toast.error(e.message || t("detail.page.workflows.retry_failed"));
     } finally {
       setWorkflowBusyId(null);
     }
@@ -1417,7 +1423,7 @@ export default function ContactDetail() {
 
   // Company Association Handlers
   const handleLinkCompany = async () => {
-    if (!selectedCompanyId) return toast.error("Pick a company to link");
+    if (!selectedCompanyId) return toast.error(t("detail.page.company.pick"));
     const targetComp = subAccountCompanies.find((c) => c.id === selectedCompanyId);
     if (!targetComp) return;
     try {
@@ -1435,14 +1441,14 @@ export default function ContactDetail() {
       }));
       setShowLinkCompanyModal(false);
       setSelectedCompanyId("");
-      toast.success(`Linked to ${targetComp.name}`);
+      toast.success(t("detail.page.company.linked_toast", { name: targetComp.name }));
     } catch (err) {
-      toast.error("Failed to link company");
+      toast.error(t("detail.page.company.link_failed"));
     }
   };
 
   const handleUnlinkCompany = async () => {
-    if (!(await confirmAction({ title: "Unlink business?", description: "This removes the association with this company.", confirmText: "Unlink" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.company.confirm_title"), description: t("detail.page.company.confirm_body"), confirmText: t("detail.page.company.confirm_button") }))) return;
     try {
       await updateContact(accountId, contactId, {
         company_id: null,
@@ -1454,9 +1460,9 @@ export default function ContactDetail() {
         company_id: null,
         company: ""
       }));
-      toast.success("Business unlinked");
+      toast.success(t("detail.page.company.unlinked"));
     } catch (err) {
-      toast.error("Failed to unlink business");
+      toast.error(t("detail.page.company.unlink_failed"));
     }
   };
 
@@ -1464,25 +1470,25 @@ export default function ContactDetail() {
   const handleAddDocument = async (e) => {
     e?.preventDefault();
     if (docMode === "file" && !docFile) {
-      toast.error("Choose a file to upload");
+      toast.error(t("detail.page.documents.choose_file"));
       return;
     }
     if (docMode === "file" && docFile.size > 25 * 1024 * 1024) {
-      toast.error("Files must be 25 MB or smaller");
+      toast.error(t("detail.page.documents.too_big"));
       return;
     }
     let link = docUrl.trim();
     if (docMode === "link") {
       if (!link) {
-        toast.error("Paste the document link");
+        toast.error(t("detail.page.documents.paste_link"));
         return;
       }
       if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
-      try { new URL(link); } catch { toast.error("That link is not a valid URL"); return; }
+      try { new URL(link); } catch { toast.error(t("detail.page.documents.bad_link")); return; }
     }
     const title = docTitle.trim() || (docMode === "file" ? docFile.name : "");
     if (!title) {
-      toast.error("Please enter a document title");
+      toast.error(t("detail.page.documents.need_title"));
       return;
     }
     setDocUploading(true);
@@ -1514,8 +1520,9 @@ export default function ContactDetail() {
 
       await vpsAdd(accountId, "Activity", {
         type: "document",
-        title: `Document Added: ${payload.title}`,
-        description: `Category: ${payload.category}.${payload.notes ? ` Notes: ${payload.notes}` : ""}`,
+        // saved activity: stays in English whatever the interface language
+        title: `Document Added: ${payload.title}`, // i18n-ignore
+        description: `Category: ${payload.category}.${payload.notes ? ` Notes: ${payload.notes}` : ""}`, // i18n-ignore
         contact_id: contactId,
         sub_account_id: accountId,
         owner_email: user?.email || "system",
@@ -1529,26 +1536,26 @@ export default function ContactDetail() {
       setDocUrl("");
       setDocNotes("");
       setDocFile(null);
-      toast.success(docMode === "file" ? "File uploaded" : "Link saved");
+      toast.success(docMode === "file" ? t("detail.page.documents.uploaded") : t("detail.page.documents.link_saved"));
     } catch (err) {
       console.error("Failed to add document:", err);
       const code = String(err?.code || "");
       toast.error(code.includes("unauthorized") || code.includes("permission")
-        ? "You do not have permission to upload files here."
-        : code.includes("quota") ? "Storage quota exceeded." : "Could not save the document. Try again.");
+        ? t("detail.page.documents.no_permission")
+        : code.includes("quota") ? t("detail.page.documents.quota") : t("detail.page.documents.save_failed"));
     } finally {
       setDocUploading(false);
     }
   };
 
   const handleDeleteDoc = async (docId) => {
-    if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
+    if (!(await confirmAction({ title: t("detail.page.documents.confirm_title"), description: t("detail.page.documents.confirm_body"), confirmText: t("detail.page.documents.confirm_button") }))) return;
     try {
       await vpsDelete(accountId, "ContactFile", docId); // the stored file stays in the VPS file store (no delete route yet)
       setDocuments(prev => prev.filter(d => d.id !== docId));
-      toast.success("Document deleted");
+      toast.success(t("detail.page.documents.deleted"));
     } catch (err) {
-      toast.error("Failed to delete document");
+      toast.error(t("detail.page.documents.delete_failed"));
     }
   };
 
@@ -1564,29 +1571,30 @@ export default function ContactDetail() {
         const code = String(err?.code || "");
         setPayData({
           loading: false, loaded: true, invoices: [], transactions: [],
-          error: code.includes("permission-denied") ? "Only sub-account admins can see billing for a contact." : "Payments could not be loaded. Try again in a moment."
+          error: code.includes("permission-denied") ? t("detail.page.payments.admins_only") : t("detail.page.payments.load_failed")
         });
       });
     return () => { cancelled = true; };
-  }, [rightPanel, mainView, accountId, contactId]);
+  }, [rightPanel, mainView, accountId, contactId, t]);
 
   // Filtered lists for right panel. The timeline also shows the contact's tasks (Task collection) and
   // appointments, so everything that happened with this contact is in one place (GHL activity view).
   const timeline = useMemo(() => {
     const seenAppts = new Set(activities.map(a => a.appointment_id).filter(Boolean));
-    const taskItems = directTasks.map(t => ({
-      id: `task_${t.id}`, type: "task", title: `Task: ${t.title || "Untitled"}${t.status === "completed" || t.completed ? " (done)" : ""}`,
-      description: t.description || (t.due_date ? `Due ${new Date(t.due_date).toLocaleDateString()}` : ""), created_date: t.created_date || t.created_at,
+    const taskItems = directTasks.map(task => ({
+      id: `task_${task.id}`, type: "task",
+      title: t(task.status === "completed" || task.completed ? "detail.page.activity.task_title_done" : "detail.page.activity.task_title", { title: task.title || t("detail.page.activity.untitled") }),
+      description: task.description || (task.due_date ? t("detail.page.activity.due", { date: formatDate(task.due_date, { year: "numeric", month: "numeric", day: "numeric" }) }) : ""), created_date: task.created_date || task.created_at,
     }));
     const apptItems = appointments.filter(a => !seenAppts.has(a.id)).map(a => ({
-      id: `appt_${a.id}`, type: "appointment", title: `${a.status === "cancelled" ? "Cancelled" : "Appointment"}: ${a.title || "Appointment"}`,
-      description: a.start_time ? new Date(a.start_time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "",
+      id: `appt_${a.id}`, type: "appointment", title: t(a.status === "cancelled" ? "detail.page.activity.cancelled_title" : "detail.page.activity.appointment_title", { title: a.title || t("detail.page.activity.appointment") }),
+      description: a.start_time ? formatDateTime(a.start_time) : "",
       created_date: a.created_at || a.created_date || a.start_time,
     }));
     return [...activities, ...taskItems, ...apptItems]
       .filter(a => a.created_date)
       .sort((a, b) => new Date(b.created_date) - new Date(a.created_date));
-  }, [activities, directTasks, appointments]);
+  }, [activities, directTasks, appointments, t]);
 
   const filteredActivities = useMemo(() => {
     return timeline.filter(act => {
@@ -1603,11 +1611,11 @@ export default function ContactDetail() {
   }, [timeline, activityFilter]);
 
   const taskActivities = useMemo(() => {
-    const fromTasks = directTasks.map(t => ({
-      ...t,
+    const fromTasks = directTasks.map(task => ({
+      ...task,
       _coll: "Task",
-      status: t.status === "completed" || t.completed === true ? "completed" : "pending",
-      created_date: t.created_date || t.created_at
+      status: task.status === "completed" || task.completed === true ? "completed" : "pending",
+      created_date: task.created_date || task.created_at
     }));
     return [...activities.filter(a => a.type === "task"), ...fromTasks]
       .filter(a => {
@@ -1628,31 +1636,31 @@ export default function ContactDetail() {
       <div className="flex h-full items-center justify-center bg-canvas" role="status">
         <div className="flex flex-col items-center gap-3">
           <div aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
-          <p className="text-[13px] text-ink-3">Loading contact…</p>
+          <p className="text-[13px] text-ink-3">{t("detail.page.header.loading")}</p>
         </div>
       </div>
     );
   }
 
-  const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || "Contact Profile";
+  const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || t("detail.page.header.profile_fallback");
   const detailInitials = `${(contact.first_name || "")[0] || ""}${(contact.last_name || "")[0] || ""}`.toUpperCase() || "C";
   const STATUS_TONE = { customer: "green", lead: "blue", prospect: "amber", churned: "red", unqualified: "neutral" };
   const statusKey = String(form.status || contact.status || "lead").toLowerCase();
   const createdLabel = contact.created_date && !isNaN(new Date(contact.created_date).getTime())
-    ? new Date(contact.created_date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    ? formatDate(contact.created_date, { month: "short", day: "numeric", year: "numeric" })
     : null;
   const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length
-    + directTasks.filter(t => !(t.status === "completed" || t.completed === true)).length;
+    + directTasks.filter(task => !(task.status === "completed" || task.completed === true)).length;
   const VIEW_TABS = [
-    { key: "Activity", label: "Activity" },
-    { key: "Conversation", label: "Conversation" },
-    { key: "Tasks", label: "Tasks", count: openTaskCount || null },
-    { key: "Notes", label: "Notes", count: userNotes.length || null },
-    { key: "Appointments", label: "Appointments", count: appointments.length || null },
-    { key: "Workflows", label: "Workflows", count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
-    { key: "Documents", label: "Documents" },
-    { key: "Payments", label: "Payments" },
-    { key: "Associations", label: "Associations" },
+    { key: "Activity", label: t("detail.page.tabs.Activity") },
+    { key: "Conversation", label: t("detail.page.tabs.Conversation") },
+    { key: "Tasks", label: t("detail.page.tabs.Tasks"), count: openTaskCount || null },
+    { key: "Notes", label: t("detail.page.tabs.Notes"), count: userNotes.length || null },
+    { key: "Appointments", label: t("detail.page.tabs.Appointments"), count: appointments.length || null },
+    { key: "Workflows", label: t("detail.page.tabs.Workflows"), count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
+    { key: "Documents", label: t("detail.page.tabs.Documents") },
+    { key: "Payments", label: t("detail.page.tabs.Payments") },
+    { key: "Associations", label: t("detail.page.tabs.Associations") },
   ];
   const currentView = mainView === "Conversation" ? "Conversation" : rightPanel;
   const openPanel = (key) => {
@@ -1664,8 +1672,13 @@ export default function ContactDetail() {
     if (contact?.phone) {
       requestDialer(contact.phone, true);
     } else {
-      toast.error("This contact does not have a phone number");
+      toast.error(t("detail.page.toasts.no_phone"));
     }
+  };
+
+  const docCategoryLabel = (value) => {
+    const key = DOC_CATEGORIES.find(([v]) => v === value)?.[1];
+    return key ? t(`detail.page.documents.categories.${key}`) : value;
   };
 
   const headerSub = contactHeaderSubline({ ...contact, company: form.company || contact?.company, job_title: form.job_title || contact?.job_title });
@@ -1676,9 +1689,9 @@ export default function ContactDetail() {
       {/* Identity header */}
       <header className="shrink-0 border-b border-line px-5 pt-4 lg:px-8">
         <div className="flex items-center justify-between gap-3">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3">
+          <nav aria-label={t("detail.page.header.breadcrumb")} className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3">
             <Link to={`/account/${accountId}/contacts`} className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:bg-surface-2 hover:text-ink">
-              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /> Contacts
+              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /> {t("detail.page.header.contacts")}
             </Link>
             <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
             <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
@@ -1686,13 +1699,13 @@ export default function ContactDetail() {
           <div className="flex items-center gap-1">
             {neighboursReady && neighbours.position && neighbours.total ? (
               <span className="mr-1 text-[12px] tabular-nums text-ink-3" data-testid="contact-position">
-                {neighbours.position.toLocaleString()} / {neighbours.total.toLocaleString()}
+                {formatNumber(neighbours.position)} / {formatNumber(neighbours.total)}
               </span>
             ) : null}
-            <button type="button" aria-label="Previous contact" title="Previous contact" onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+            <button type="button" aria-label={t("detail.page.header.previous")} title={t("detail.page.header.previous")} onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
-            <button type="button" aria-label="Next contact" title="Next contact" onClick={handleNextContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+            <button type="button" aria-label={t("detail.page.header.next")} title={t("detail.page.header.next")} onClick={handleNextContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -1707,34 +1720,34 @@ export default function ContactDetail() {
             <div className="min-w-0 flex-1" data-contact-header="">
               <div className="flex min-w-0 items-center gap-2">
                 <h1 className="min-w-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink" title={fullName}>{fullName}</h1>
-                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="shrink-0 capitalize">{statusKey}</StatusPill>
+                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="shrink-0 capitalize">{t(`detail.page.statuses.${statusKey}`, { defaultValue: statusKey })}</StatusPill>
               </div>
               <p className="mt-1 flex min-w-0 items-center gap-x-3 text-[12.5px] text-ink-3">
                 {headerSub && <span data-contact-company="" className="inline-flex min-w-0 items-center gap-1.5" title={headerSub}><Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" /><span className="truncate">{headerSub}</span></span>}
-                {createdLabel && <span className="shrink-0 tabular-nums">Added {createdLabel}</span>}
+                {createdLabel && <span className="shrink-0 tabular-nums">{t("detail.page.header.added", { date: createdLabel })}</span>}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" aria-label={starred ? "Unstar contact" : "Star contact"} aria-pressed={starred} title={starred ? "Unstar contact" : "Star contact"} onClick={handleToggleStar}>
+            <Button variant="ghost" size="icon" aria-label={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} aria-pressed={starred} title={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} onClick={handleToggleStar}>
               <Star aria-hidden="true" className={cn(starred && "fill-amber-400 text-amber-400")} />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Delete contact" title="Delete contact" onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
+            <Button variant="ghost" size="icon" aria-label={t("detail.page.header.delete")} title={t("detail.page.header.delete")} onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
               <Trash2 aria-hidden="true" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label={showRightPanel ? "Hide details panel" : "Show details panel"} aria-pressed={showRightPanel} title={showRightPanel ? "Hide details panel" : "Show details panel"} onClick={() => setShowRightPanel(p => !p)}>
+            <Button variant="ghost" size="icon" aria-label={showRightPanel ? t("detail.page.header.hide_panel") : t("detail.page.header.show_panel")} aria-pressed={showRightPanel} title={showRightPanel ? t("detail.page.header.hide_panel") : t("detail.page.header.show_panel")} onClick={() => setShowRightPanel(p => !p)}>
               <PanelRight aria-hidden="true" />
             </Button>
             <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
             <Button variant="outline" size="sm" onClick={() => { setMsgTab("Email"); openPanel("Conversation"); }}>
-              <Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Email
+              <Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.email")}
             </Button>
             <Button variant="outline" size="sm" onClick={() => { setMsgTab("SMS"); openPanel("Conversation"); }}>
-              <MessageSquare aria-hidden="true" className="!h-3.5 !w-3.5" /> Text
+              <MessageSquare aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.text")}
             </Button>
             <Button size="sm" onClick={callContact}>
-              <Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> Call
+              <Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.call")}
             </Button>
           </div>
         </div>
@@ -1773,7 +1786,7 @@ export default function ContactDetail() {
             if (ph) {
               requestDialer(ph, true);
             } else {
-              toast.error("This contact does not have a phone number");
+              toast.error(t("detail.page.toasts.no_phone"));
             }
           }}
           user={user}
@@ -1797,33 +1810,33 @@ export default function ContactDetail() {
           <div className="h-full overflow-y-auto">
           <div className="mx-auto w-full max-w-[820px] px-5 py-6 lg:px-8">
           <div className="mb-4 flex min-h-8 items-center justify-between gap-3">
-            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? "Activity Timeline" : rightPanel}</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? t("detail.page.activity.timeline") : t(`detail.page.tabs.${rightPanel}`, { defaultValue: rightPanel })}</h2>
             {rightPanel === "Tasks" && (
               <Segmented
-                items={[{ key: "open", label: "Open" }, { key: "completed", label: "Completed" }, { key: "all", label: "All" }]}
+                items={[{ key: "open", label: t("detail.page.tasks.filter_open") }, { key: "completed", label: t("detail.page.tasks.filter_completed") }, { key: "all", label: t("detail.page.tasks.filter_all") }]}
                 value={taskFilter}
                 onChange={setTaskFilter}
               />
             )}
             {rightPanel === "Activity" && (
               <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
-                <span className="text-ink-3">Show</span>
+                <span className="text-ink-3">{t("detail.page.activity.show")}</span>
                 <select
                   value={activityFilter}
                   onChange={e => setActivityFilter(e.target.value)}
                   className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
                 >
-                  <option value="all">All Events</option>
+                  <option value="all">{t("detail.page.activity.filters.all")}</option>
                   <option value="sms">SMS</option>
                   <option value="whatsapp">WhatsApp</option>
-                  <option value="email">Email</option>
-                  <option value="live_chat">Website chat</option>
+                  <option value="email">{t("detail.page.activity.filters.email")}</option>
+                  <option value="live_chat">{t("detail.page.activity.filters.live_chat")}</option>
                   <option value="facebook">Facebook</option>
                   <option value="instagram">Instagram</option>
-                  <option value="calls">Calls</option>
-                  <option value="notes">Notes</option>
-                  <option value="tasks">Tasks</option>
-                  <option value="appointments">Appointments</option>
+                  <option value="calls">{t("detail.page.activity.filters.calls")}</option>
+                  <option value="notes">{t("detail.page.activity.filters.notes")}</option>
+                  <option value="tasks">{t("detail.page.activity.filters.tasks")}</option>
+                  <option value="appointments">{t("detail.page.activity.filters.appointments")}</option>
                 </select>
               </label>
             )}
@@ -1842,7 +1855,7 @@ export default function ContactDetail() {
 
             {/* 1. ACTIVITY TIMELINE */}
             {rightPanel === "Activity" && activities.length >= CONTACT_ACTIVITY_MAX && (
-              <p className="text-[12.5px] text-ink-3">This contact has a very long history: the newest {CONTACT_ACTIVITY_MAX.toLocaleString()} entries and all tasks and notes are shown.</p>
+              <p className="text-[12.5px] text-ink-3">{t("detail.page.activity.long_history", { max: formatNumber(CONTACT_ACTIVITY_MAX) })}</p>
             )}
             {rightPanel === "Activity" && (
               filteredActivities.length > 0 ? (
@@ -1860,14 +1873,14 @@ export default function ContactDetail() {
                           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                             <p className="text-[13.5px] font-medium text-ink">{act.title}</p>
                             <time className="shrink-0 text-[12px] tabular-nums text-ink-3" dateTime={act.created_date}>
-                              {new Date(act.created_date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                              {formatDateTime(act.created_date, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                             </time>
                           </div>
-                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type === "email_event" ? "email" : act.type === "lead_ad" ? "lead ad" : act.type}</p>
+                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{t(`detail.page.activity.types.${act.type === "email_event" ? "email" : act.type}`, { defaultValue: act.type === "email_event" ? "email" : act.type })}</p>
                           {(act.description || act.type === "call") && (
                             <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">
                               {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))
-                                ? `Duration: ${formatCallDuration(act.duration_seconds ?? act.duration)}`
+                                ? t("detail.page.activity.duration", { duration: formatCallDuration(act.duration_seconds ?? act.duration) })
                                 : act.type === "call" || act.type === "voicemail"
                                   ? stripRecordingUrls(act.description)
                                   : act.description}
@@ -1876,7 +1889,7 @@ export default function ContactDetail() {
                           {/* The dialer's after-call screen stores these as fields (the server owns the description). */}
                           {act.type === "call" && (act.disposition || act.notes) && !String(act.description || "").includes("Disposition:") && (
                             <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-5 text-ink-3">
-                              {[act.disposition && `Disposition: ${act.disposition}`, act.notes && `Notes: ${act.notes}`].filter(Boolean).join(" · ")}
+                              {[act.disposition && t("detail.page.activity.disposition", { value: act.disposition }), act.notes && t("detail.page.activity.notes", { value: act.notes })].filter(Boolean).join(" · ")}
                             </p>
                           )}
                           {(act.type === "call" || act.type === "voicemail") && (act.has_recording || activityRecordingSid(act)) && (
@@ -1910,9 +1923,9 @@ export default function ContactDetail() {
                 <div className="panel">
                   <EmptyState
                     icon={Clock}
-                    title={activityFilter === "all" ? "No activity yet" : "No events of this type yet"}
-                    body="Calls, messages, notes and tasks for this contact appear here as they happen."
-                    action={<Button variant="outline" size="sm" onClick={() => openPanel("Notes")}>Add Note</Button>}
+                    title={activityFilter === "all" ? t("detail.page.activity.empty_all") : t("detail.page.activity.empty_type")}
+                    body={t("detail.page.activity.empty_body")}
+                    action={<Button variant="outline" size="sm" onClick={() => openPanel("Notes")}>{t("detail.page.notes.add_title")}</Button>}
                   />
                 </div>
               )
@@ -1923,9 +1936,9 @@ export default function ContactDetail() {
               <div className="space-y-3.5">
                 {/* Add Task Box */}
                 <div className="panel p-4 space-y-3">
-                  <p className="text-[13px] font-semibold text-ink">Create Task</p>
+                  <p className="text-[13px] font-semibold text-ink">{t("detail.page.tasks.create_title")}</p>
                   <input
-                    placeholder="Task title…"
+                    placeholder={t("detail.page.tasks.title_placeholder")}
                     value={taskTitle}
                     onChange={e => setTaskTitle(e.target.value)}
                     className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
@@ -1942,23 +1955,23 @@ export default function ContactDetail() {
                     disabled={!taskTitle.trim()}
                     className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
-                    Add Task
+                    {t("detail.page.tasks.add")}
                   </button>
                 </div>
 
                 {/* Tasks List */}
                 <div className="space-y-2">
                   {taskActivities.length === 0 ? (
-                    <p className="text-[13px] text-ink-3 text-center py-6">No tasks in this view</p>
+                    <p className="text-[13px] text-ink-3 text-center py-6">{t("detail.page.tasks.empty")}</p>
                   ) : (
-                    taskActivities.map(t => {
-                      const isCompleted = t.status === "completed";
-                      const isOverdue = t.due_date && new Date(t.due_date) < new Date() && !isCompleted;
-                      const isToday = t.due_date && new Date(t.due_date).toDateString() === new Date().toDateString();
+                    taskActivities.map(task => {
+                      const isCompleted = task.status === "completed";
+                      const isOverdue = task.due_date && new Date(task.due_date) < new Date() && !isCompleted;
+                      const isToday = task.due_date && new Date(task.due_date).toDateString() === new Date().toDateString();
 
                       return (
                         <div
-                          key={t.id}
+                          key={task.id}
                           className={cn(
                             "flex items-start justify-between gap-2 border rounded-xl p-2.5 transition-colors bg-surface-1",
                             isCompleted ? "border-line bg-surface-2" : "border-line"
@@ -1968,14 +1981,14 @@ export default function ContactDetail() {
                             <input
                               type="checkbox"
                               checked={isCompleted}
-                              onChange={() => handleToggleTaskStatus(t)}
+                              onChange={() => handleToggleTaskStatus(task)}
                               className="mt-0.5 rounded text-blue-400 focus:ring-primary h-3.5 w-3.5"
                             />
                             <div>
                               <p className={cn("text-[13px] font-medium text-ink", isCompleted && "line-through text-ink-3")}>
-                                {t.title}
+                                {task.title}
                               </p>
-                              {t.due_date && (
+                              {task.due_date && (
                                 <span
                                   className={cn(
                                     "inline-block text-[11px] font-semibold px-1.5 py-0.5 rounded mt-1",
@@ -1986,17 +1999,17 @@ export default function ContactDetail() {
                                         : "bg-surface-3 text-ink-3"
                                   )}
                                 >
-                                  Due: {t.due_date} {isOverdue && "(Overdue)"}
+                                  {t(isOverdue ? "detail.page.tasks.due_overdue" : "detail.page.tasks.due", { date: task.due_date })}
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          <button aria-label="Delete task"
+                          <button aria-label={t("detail.page.tasks.delete_aria")}
                             type="button"
-                            onClick={() => handleDeleteTask(t.id, t._coll || "Activity")}
+                            onClick={() => handleDeleteTask(task.id, task._coll || "Activity")}
                             className="p-1 text-ink-3 hover:text-red-400 rounded"
-                            title="Delete Task"
+                            title={t("detail.page.tasks.confirm_button")}
                           >
                             <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
@@ -2014,12 +2027,12 @@ export default function ContactDetail() {
                 {/* Add Note Box */}
                 <div className="panel p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[13px] font-semibold text-ink">Add Note</p>
+                    <p className="text-[13px] font-semibold text-ink">{t("detail.page.notes.add_title")}</p>
                     <AiAssistMenu accountId={accountId} value={noteContent} onChange={setNoteContent} surface="notes" channel="note" label="AI" />
                   </div>
                   <textarea
-                    aria-label="Note"
-                    placeholder="Write note content…"
+                    aria-label={t("detail.page.notes.aria")}
+                    placeholder={t("detail.page.notes.placeholder")}
                     value={noteContent}
                     onChange={e => setNoteContent(e.target.value)}
                     readOnly={savingNote}
@@ -2032,14 +2045,14 @@ export default function ContactDetail() {
                     disabled={!noteContent.trim() || savingNote}
                     className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
-                    {savingNote ? "Saving…" : "Save Note"}
+                    {savingNote ? t("common:status.saving") : t("detail.page.notes.save")}
                   </button>
                 </div>
 
                 {/* Notes List */}
                 <div className="space-y-2.5">
                   {userNotes.length === 0 ? (
-                    <p className="text-[13px] text-ink-3 text-center py-6">No notes recorded yet</p>
+                    <p className="text-[13px] text-ink-3 text-center py-6">{t("detail.page.notes.empty")}</p>
                   ) : (
                     userNotes.map(n => {
                       return (
@@ -2054,39 +2067,39 @@ export default function ContactDetail() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {n.is_pinned && (
                               <span className="flex items-center gap-0.5 text-[11px] font-semibold text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded">
-                                <Pin aria-hidden="true" className="w-2.5 h-2.5" /> Pinned
+                                <Pin aria-hidden="true" className="w-2.5 h-2.5" /> {t("detail.page.notes.pinned")}
                               </span>
                             )}
                             <span className="text-[11px] text-ink-3">
-                              {new Date(n.created_date).toLocaleString()}
+                              {formatDateTime(n.created_date, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })}
                             </span>
                           </div>
 
                           <div className="flex items-center gap-1">
-                            <button aria-label={n.is_pinned ? "Unpin note" : "Pin note"}
+                            <button aria-label={n.is_pinned ? t("detail.page.notes.unpin_aria") : t("detail.page.notes.pin_aria")}
                               type="button"
                               onClick={() => handleTogglePinNote(n)}
                               className={cn("p-1 rounded hover:bg-surface-3", n.is_pinned ? "text-amber-400 font-semibold" : "text-ink-3")}
-                              title={n.is_pinned ? "Unpin Note" : "Pin Note"}
+                              title={n.is_pinned ? t("detail.page.notes.unpin_title") : t("detail.page.notes.pin_title")}
                             >
                               <Pin aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Edit note"
+                            <button aria-label={t("detail.page.notes.edit_aria")}
                               type="button"
                               onClick={() => {
                                 setEditingNoteId(n.id);
                                 setEditingNoteText(n.description);
                               }}
                               className="p-1 text-ink-3 hover:text-ink rounded"
-                              title="Edit Note"
+                              title={t("detail.page.notes.edit_title")}
                             >
                               <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Delete note"
+                            <button aria-label={t("detail.page.notes.delete_aria")}
                               type="button"
                               onClick={() => handleDeleteNote(n.id)}
                               className="p-1 text-ink-3 hover:text-red-400 rounded"
-                              title="Delete Note"
+                              title={t("detail.page.notes.confirm_button")}
                             >
                               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
@@ -2108,14 +2121,14 @@ export default function ContactDetail() {
                                 onClick={() => setEditingNoteId(null)}
                                 className="px-2 py-0.5 text-[11px] border border-line rounded"
                               >
-                                Cancel
+                                {t("common:actions.cancel")}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleSaveEditNote(n.id)}
                                 className="px-2 py-0.5 text-[11px] bg-primary text-white rounded-md font-medium"
                               >
-                                Save
+                                {t("common:actions.save")}
                               </button>
                             </div>
                           </div>
@@ -2129,7 +2142,7 @@ export default function ContactDetail() {
                         <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3">
                           <span className="flex items-center gap-1 font-medium truncate">
                             <Users aria-hidden="true" className="w-3 h-3 text-blue-400 flex-shrink-0" />
-                            <span>Created by: <strong className="text-ink font-semibold">{n.owner_name || n.owner_email || "Team Member"}</strong></span>
+                            <span>{t("detail.page.notes.created_by")} <strong className="text-ink font-semibold">{n.owner_name || n.owner_email || t("detail.page.notes.team_member")}</strong></span>
                           </span>
                         </div>
                       </div>
@@ -2146,25 +2159,25 @@ export default function ContactDetail() {
                 {/* Associated Business / Company */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-[13px] font-semibold text-ink">Associated Company</p>
+                    <p className="text-[13px] font-semibold text-ink">{t("detail.page.company.heading")}</p>
                     {form.company ? (
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
-                          Linked
+                          {t("detail.page.company.linked")}
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowLinkCompanyModal(true)}
                           className="text-[11px] text-blue-400 hover:underline font-medium"
                         >
-                          Change
+                          {t("detail.page.company.change")}
                         </button>
                         <button
                           type="button"
                           onClick={handleUnlinkCompany}
                           className="text-[11px] text-red-400 hover:underline font-medium"
                         >
-                          Unlink
+                          {t("detail.page.company.unlink")}
                         </button>
                       </div>
                     ) : (
@@ -2174,7 +2187,7 @@ export default function ContactDetail() {
                         className="h-7 text-xs"
                         onClick={() => setShowLinkCompanyModal(true)}
                       >
-                        <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> Link Company
+                        <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" /> {t("detail.page.company.link")}
                       </Button>
                     )}
                   </div>
@@ -2183,7 +2196,7 @@ export default function ContactDetail() {
                   {showLinkCompanyModal && (
                     <div className="panel p-4 border border-primary/30 bg-surface-2/60 space-y-3">
                       <div className="flex items-center justify-between">
-                        <p className="text-[13px] font-semibold text-ink">Link Company Record</p>
+                        <p className="text-[13px] font-semibold text-ink">{t("detail.page.company.link_record")}</p>
                         <button
                           type="button"
                           onClick={() => setShowLinkCompanyModal(false)}
@@ -2193,13 +2206,13 @@ export default function ContactDetail() {
                         </button>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[12px] font-medium text-ink-2">Select Company</label>
+                        <label className="text-[12px] font-medium text-ink-2">{t("detail.page.company.select")}</label>
                         <select
                           value={selectedCompanyId}
                           onChange={(e) => setSelectedCompanyId(e.target.value)}
                           className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-primary/40"
                         >
-                          <option value="">Choose a company…</option>
+                          <option value="">{t("detail.page.company.choose")}</option>
                           {subAccountCompanies.map((c) => (
                             <option key={c.id} value={c.id}>{c.name}{c.industry ? ` (${c.industry})` : ""}</option>
                           ))}
@@ -2212,14 +2225,14 @@ export default function ContactDetail() {
                           size="sm"
                           onClick={() => setShowLinkCompanyModal(false)}
                         >
-                          Cancel
+                          {t("common:actions.cancel")}
                         </Button>
                         <Button
                           size="sm"
                           onClick={handleLinkCompany}
                           disabled={!selectedCompanyId}
                         >
-                          Link to Contact
+                          {t("detail.page.company.link_to_contact")}
                         </Button>
                       </div>
                     </div>
@@ -2251,27 +2264,27 @@ export default function ContactDetail() {
                             <span className="truncate">{form.website.replace(/^https?:\/\//, "")}</span>
                           </a>
                         ) : (
-                          <span>No website</span>
+                          <span>{t("detail.page.company.no_website")}</span>
                         )}
                         <button
                           type="button"
                           onClick={() => navigate(`/account/${accountId}/contacts?tab=Business`)}
                           className="text-blue-400 font-semibold hover:underline"
                         >
-                          View Business ↗
+                          {t("detail.page.company.view")}
                         </button>
                       </div>
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-line-2 p-6 text-center space-y-2">
                       <Building2 aria-hidden="true" className="w-5 h-5 text-ink-3 mx-auto" />
-                      <p className="text-[13px] text-ink-3">No business associated with this contact.</p>
+                      <p className="text-[13px] text-ink-3">{t("detail.page.company.none")}</p>
                       <button
                         type="button"
                         onClick={() => setShowLinkCompanyModal(true)}
                         className="text-[13px] text-blue-400 font-semibold hover:underline"
                       >
-                        + Link Company Record
+                        {t("detail.page.company.link_record_plus")}
                       </button>
                     </div>
                   )}
@@ -2289,14 +2302,14 @@ export default function ContactDetail() {
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-semibold text-ink">
-                    Appointments ({appointments.length})
+                    {t("detail.page.appointments.heading", { n: appointments.length })}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowApptModal(true)}
                     className="flex items-center gap-1 px-2.5 py-1 bg-primary text-white rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Book Appointment
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("detail.page.appointments.book")}
                   </button>
                 </div>
 
@@ -2304,13 +2317,13 @@ export default function ContactDetail() {
                 {showApptModal && (
                   <form onSubmit={handleBookAppointment} className="border border-primary/30 rounded-xl p-3 bg-primary/5 space-y-2.5 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between">
-                      <p className="text-[13px] font-semibold text-ink">Book New Appointment</p>
-                      <button aria-label="Close" type="button" onClick={() => setShowApptModal(false)} className="text-ink-3 hover:text-ink">
+                      <p className="text-[13px] font-semibold text-ink">{t("detail.page.appointments.book_new")}</p>
+                      <button aria-label={t("common:actions.close")} type="button" onClick={() => setShowApptModal(false)} className="text-ink-3 hover:text-ink">
                         <X aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <input
-                      placeholder="Appointment title (e.g. Discovery Call)…"
+                      placeholder={t("detail.page.appointments.title_placeholder")}
                       value={apptTitle}
                       onChange={e => setApptTitle(e.target.value)}
                       required
@@ -2318,7 +2331,7 @@ export default function ContactDetail() {
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Date</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">{t("detail.page.appointments.date")}</label>
                         <input
                           type="date"
                           value={apptDate}
@@ -2328,7 +2341,7 @@ export default function ContactDetail() {
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Time</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">{t("detail.page.appointments.time")}</label>
                         <input
                           type="time"
                           value={apptTime}
@@ -2339,22 +2352,22 @@ export default function ContactDetail() {
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Duration</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">{t("detail.page.appointments.duration")}</label>
                         <select
                           value={apptDuration}
                           onChange={e => setApptDuration(e.target.value)}
                           className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         >
-                          <option value="15">15 mins</option>
-                          <option value="30">30 mins</option>
-                          <option value="45">45 mins</option>
-                          <option value="60">60 mins</option>
+                          <option value="15">{t("detail.page.appointments.minutes", { n: 15 })}</option>
+                          <option value="30">{t("detail.page.appointments.minutes", { n: 30 })}</option>
+                          <option value="45">{t("detail.page.appointments.minutes", { n: 45 })}</option>
+                          <option value="60">{t("detail.page.appointments.minutes", { n: 60 })}</option>
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Notes</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">{t("detail.page.appointments.notes")}</label>
                         <input
-                          placeholder="Optional notes…"
+                          placeholder={t("detail.page.appointments.notes_placeholder")}
                           value={apptNotes}
                           onChange={e => setApptNotes(e.target.value)}
                           className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
@@ -2367,13 +2380,13 @@ export default function ContactDetail() {
                         onClick={() => setShowApptModal(false)}
                         className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
                       >
-                        Cancel
+                        {t("common:actions.cancel")}
                       </button>
                       <button
                         type="submit"
                         className="px-3.5 py-1 text-[13px] bg-primary text-white font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
                       >
-                        Save Appointment
+                        {t("detail.page.appointments.save")}
                       </button>
                     </div>
                   </form>
@@ -2384,7 +2397,7 @@ export default function ContactDetail() {
                   {appointments.length === 0 ? (
                     <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
                       <Calendar aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
-                      <p>No appointments booked for this contact.</p>
+                      <p>{t("detail.page.appointments.empty")}</p>
                     </div>
                   ) : (
                     appointments.map(a => {
@@ -2405,10 +2418,10 @@ export default function ContactDetail() {
                                 <Calendar aria-hidden="true" className="w-3 h-3 text-blue-400 flex-shrink-0" />
                                 <span className="tabular-nums">
                                   {a.date
-                                    ? `${a.date} at ${a.time || ""}${a.duration ? ` (${a.duration}m)` : ""}`
+                                    ? t(a.duration ? "detail.page.appointments.when_duration" : "detail.page.appointments.when", { date: a.date, time: a.time || "", duration: a.duration })
                                     : a.start_time
-                                      ? new Date(a.start_time).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-                                      : "No time set"}
+                                      ? formatDateTime(a.start_time, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+                                      : t("detail.page.appointments.no_time")}
                                 </span>
                               </p>
                             </div>
@@ -2422,7 +2435,7 @@ export default function ContactDetail() {
                                   : "bg-blue-500/15 text-blue-300"
                               )}
                             >
-                              {a.status}
+                              {t(`detail.page.appointment_statuses.${a.status}`, { defaultValue: a.status })}
                             </span>
                           </div>
 
@@ -2439,7 +2452,7 @@ export default function ContactDetail() {
                                 onClick={() => handleUpdateApptStatus(a.id, "completed")}
                                 className="px-2 py-0.5 text-[11px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 font-semibold rounded cursor-pointer"
                               >
-                                Mark Completed
+                                {t("detail.page.appointments.mark_completed")}
                               </button>
                             )}
                             {!isCancelled && !isCompleted && (
@@ -2448,14 +2461,14 @@ export default function ContactDetail() {
                                 onClick={() => handleUpdateApptStatus(a.id, "cancelled")}
                                 className="px-2 py-0.5 text-[11px] text-amber-300 bg-amber-500/10 hover:bg-amber-500/15 font-semibold rounded cursor-pointer"
                               >
-                                Cancel
+                                {t("common:actions.cancel")}
                               </button>
                             )}
-                            <button aria-label="Delete appointment"
+                            <button aria-label={t("detail.page.appointments.delete_aria")}
                               type="button"
                               onClick={() => handleDeleteAppt(a.id)}
                               className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
-                              title="Delete Appointment"
+                              title={t("detail.page.appointments.delete_title")}
                             >
                               <Trash2 aria-hidden="true" className="w-3 h-3" />
                             </button>
@@ -2473,8 +2486,8 @@ export default function ContactDetail() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-[13px] font-semibold text-ink">Workflows</h3>
-                    <p className="text-[11.5px] text-ink-3">Automations and drip sequences for this contact.</p>
+                    <h3 className="text-[13px] font-semibold text-ink">{t("detail.page.workflows.title")}</h3>
+                    <p className="text-[11.5px] text-ink-3">{t("detail.page.workflows.subtitle")}</p>
                   </div>
                   <Button
                     size="sm"
@@ -2482,7 +2495,7 @@ export default function ContactDetail() {
                     className="flex items-center gap-1.5"
                   >
                     <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Add to Workflow</span>
+                    <span>{t("detail.page.workflows.add")}</span>
                   </Button>
                 </div>
 
@@ -2490,7 +2503,7 @@ export default function ContactDetail() {
                 {showAddWorkflowModal && (
                   <div className="panel p-4 border border-primary/30 bg-surface-2/60 space-y-3">
                     <div className="flex items-center justify-between">
-                      <p className="text-[13px] font-semibold text-ink">Enroll in Workflow</p>
+                      <p className="text-[13px] font-semibold text-ink">{t("detail.page.workflows.enroll_title")}</p>
                       <button
                         type="button"
                         onClick={() => setShowAddWorkflowModal(false)}
@@ -2500,15 +2513,15 @@ export default function ContactDetail() {
                       </button>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[12px] font-medium text-ink-2">Select Active Workflow</label>
+                      <label className="text-[12px] font-medium text-ink-2">{t("detail.page.workflows.select_label")}</label>
                       <select
                         value={selectedWorkflowId}
                         onChange={(e) => setSelectedWorkflowId(e.target.value)}
                         className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-primary/40"
                       >
-                        <option value="">Choose a workflow…</option>
+                        <option value="">{t("detail.page.workflows.choose")}</option>
                         {availableWorkflows.map((w) => (
-                          <option key={w.id} value={w.id}>{w.name || w.title || "Untitled Workflow"}</option>
+                          <option key={w.id} value={w.id}>{w.name || w.title || t("detail.page.workflows.untitled")}</option>
                         ))}
                       </select>
                     </div>
@@ -2520,14 +2533,14 @@ export default function ContactDetail() {
                         onClick={() => setShowAddWorkflowModal(false)}
                         disabled={enrollingWorkflow}
                       >
-                        Cancel
+                        {t("common:actions.cancel")}
                       </Button>
                       <Button
                         size="sm"
                         onClick={handleEnrollWorkflow}
                         disabled={enrollingWorkflow || !selectedWorkflowId}
                       >
-                        {enrollingWorkflow ? "Enrolling…" : "Enroll Contact"}
+                        {enrollingWorkflow ? t("detail.page.workflows.enrolling") : t("detail.page.workflows.enroll")}
                       </Button>
                     </div>
                   </div>
@@ -2535,10 +2548,10 @@ export default function ContactDetail() {
 
                 {/* Active Workflows Section */}
                 <div className="space-y-2">
-                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">Active Workflows</h4>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">{t("detail.page.workflows.active")}</h4>
                   {workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length === 0 ? (
                     <div className="rounded-lg border border-line bg-surface-1 p-4 text-center text-[12.5px] text-ink-4">
-                      No active workflows for this contact.
+                      {t("detail.page.workflows.no_active")}
                     </div>
                   ) : (
                     workflowRuns
@@ -2553,21 +2566,21 @@ export default function ContactDetail() {
                               <div>
                                 <p className="font-semibold text-[13px] text-ink">{run.automation_name}</p>
                                 <p className="text-[11.5px] text-ink-3">
-                                  Enrolled {run.created_at ? new Date(run.created_at).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "recently"}
+                                  {run.created_at ? t("detail.page.workflows.enrolled_on", { date: formatDateTime(run.created_at, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) }) : t("detail.page.workflows.enrolled_recently")}
                                 </p>
                               </div>
                             </div>
                             <StatusPill tone="blue" className="capitalize">{run.status}</StatusPill>
                           </div>
                           <div className="flex items-center justify-between border-t border-line/60 pt-2 text-[12px]">
-                            <span className="text-ink-4">Step: {run.current_step_name || run.current_node_id || "In progress"}</span>
+                            <span className="text-ink-4">{t("detail.page.workflows.step", { step: run.current_step_name || run.current_node_id || t("detail.page.workflows.in_progress") })}</span>
                             <button
                               type="button"
                               onClick={() => handleCancelWorkflowRun(run.id)}
                               disabled={workflowBusyId === run.id}
                               className="text-red-400 hover:text-red-300 text-[11.5px] font-medium"
                             >
-                              {workflowBusyId === run.id ? "Removing…" : "Remove from workflow"}
+                              {workflowBusyId === run.id ? t("detail.page.workflows.removing") : t("detail.page.workflows.remove")}
                             </button>
                           </div>
                         </div>
@@ -2577,10 +2590,10 @@ export default function ContactDetail() {
 
                 {/* Past Workflows Section */}
                 <div className="space-y-2 pt-2">
-                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">Past Workflows</h4>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">{t("detail.page.workflows.past")}</h4>
                   {workflowRuns.filter((r) => r.status === "completed" || r.status === "failed" || r.status === "cancelled" || r.status === "partial").length === 0 ? (
                     <div className="rounded-lg border border-line bg-surface-1 p-4 text-center text-[12.5px] text-ink-4">
-                      No past workflow history.
+                      {t("detail.page.workflows.no_past")}
                     </div>
                   ) : (
                     workflowRuns
@@ -2591,7 +2604,7 @@ export default function ContactDetail() {
                             <div>
                               <p className="font-medium text-[13px] text-ink">{run.automation_name}</p>
                               <p className="text-[11.5px] text-ink-3">
-                                Ended {run.updated_at ? new Date(run.updated_at).toLocaleDateString([], { month: "short", day: "numeric" }) : ""}
+                                {t("detail.page.workflows.ended", { date: run.updated_at ? formatDate(run.updated_at, { month: "short", day: "numeric" }) : "" })}
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5">
@@ -2606,7 +2619,7 @@ export default function ContactDetail() {
                                   type="button"
                                   onClick={() => handleRetryWorkflowRun(run.id)}
                                   disabled={workflowBusyId === run.id}
-                                  title="Retry failed step"
+                                  title={t("detail.page.workflows.retry_title")}
                                   className="grid h-6 w-6 place-items-center rounded bg-surface-2 text-ink-3 hover:text-ink hover:bg-surface-3"
                                 >
                                   <RotateCw aria-hidden="true" className={cn("w-3 h-3", workflowBusyId === run.id && "animate-spin")} />
@@ -2627,14 +2640,14 @@ export default function ContactDetail() {
                 <ContactContracts accountId={accountId} contactId={contactId} contact={mergedContact} />
                 <div className="flex items-center justify-between border-t border-line pt-3.5">
                   <span className="text-[13px] font-semibold text-ink">
-                    Documents & Files ({documents.length})
+                    {t("detail.page.documents.heading", { n: documents.length })}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowDocModal(true)}
                     className="flex items-center gap-1 px-2.5 py-1 bg-primary text-white rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Document
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("detail.page.documents.add")}
                   </button>
                 </div>
 
@@ -2642,16 +2655,16 @@ export default function ContactDetail() {
                 {showDocModal && (
                   <form onSubmit={handleAddDocument} className="panel space-y-3 p-4">
                     <div className="flex items-center justify-between">
-                      <p className="text-[13px] font-semibold text-ink">Add Document</p>
+                      <p className="text-[13px] font-semibold text-ink">{t("detail.page.documents.add")}</p>
                       <Segmented
-                        items={[{ key: "file", label: "Upload File" }, { key: "link", label: "Link" }]}
+                        items={[{ key: "file", label: t("detail.page.documents.mode_file") }, { key: "link", label: t("detail.page.documents.mode_link") }]}
                         value={docMode}
                         onChange={setDocMode}
                       />
                     </div>
                     {docMode === "file" ? (
                       <div>
-                        <label htmlFor="doc-file" className="mb-1 block text-[12.5px] font-medium text-ink-2">File</label>
+                        <label htmlFor="doc-file" className="mb-1 block text-[12.5px] font-medium text-ink-2">{t("detail.page.documents.file")}</label>
                         <input
                           key="doc-file"
                           id="doc-file"
@@ -2663,11 +2676,11 @@ export default function ContactDetail() {
                           }}
                           className="block w-full text-[13px] text-ink-2 file:mr-3 file:h-8 file:rounded-lg file:border file:border-line-2 file:bg-surface-2 file:px-3 file:text-[13px] file:text-ink hover:file:bg-surface-3"
                         />
-                        <p className="mt-1 text-[12px] text-ink-4">Up to 25 MB. Stored privately for this sub-account.</p>
+                        <p className="mt-1 text-[12px] text-ink-4">{t("detail.page.documents.file_hint")}</p>
                       </div>
                     ) : (
                       <div>
-                        <label htmlFor="doc-url" className="mb-1 block text-[12.5px] font-medium text-ink-2">Link / URL</label>
+                        <label htmlFor="doc-url" className="mb-1 block text-[12.5px] font-medium text-ink-2">{t("detail.page.documents.link_label")}</label>
                         <input
                           key="doc-url"
                           id="doc-url"
@@ -2684,47 +2697,43 @@ export default function ContactDetail() {
                     )}
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label htmlFor="doc-title" className="mb-1 block text-[12.5px] font-medium text-ink-2">Title</label>
+                        <label htmlFor="doc-title" className="mb-1 block text-[12.5px] font-medium text-ink-2">{t("detail.page.documents.title")}</label>
                         <input
                           id="doc-title"
-                          placeholder="e.g. Signed Agreement"
+                          placeholder={t("detail.page.documents.title_placeholder")}
                           value={docTitle}
                           onChange={e => setDocTitle(e.target.value)}
                           className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                         />
                       </div>
                       <div>
-                        <label htmlFor="doc-category" className="mb-1 block text-[12.5px] font-medium text-ink-2">Category</label>
+                        <label htmlFor="doc-category" className="mb-1 block text-[12.5px] font-medium text-ink-2">{t("detail.page.documents.category")}</label>
                         <select
                           id="doc-category"
                           value={docCategory}
                           onChange={e => setDocCategory(e.target.value)}
                           className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13.5px] text-ink focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                         >
-                          <option value="Contract">Contract</option>
-                          <option value="Proposal">Proposal</option>
-                          <option value="Invoice">Invoice</option>
-                          <option value="ID Verification">ID Verification</option>
-                          <option value="Other">Other</option>
+                          {DOC_CATEGORIES.map(([value, key]) => <option key={value} value={value}>{t(`detail.page.documents.categories.${key}`)}</option>)}
                         </select>
                       </div>
                     </div>
                     <input
-                      aria-label="Notes"
-                      placeholder="Optional notes…"
+                      aria-label={t("detail.page.documents.notes")}
+                      placeholder={t("detail.page.documents.notes_placeholder")}
                       value={docNotes}
                       onChange={e => setDocNotes(e.target.value)}
                       className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                     />
                     {docUploading && docMode === "file" && (
-                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={docProgress} aria-valuemin={0} aria-valuemax={100} aria-label="Upload progress">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={docProgress} aria-valuemin={0} aria-valuemax={100} aria-label={t("detail.page.documents.progress")}>
                         <div className="h-full bg-primary transition-[width]" style={{ width: `${docProgress}%` }} />
                       </div>
                     )}
                     <div className="flex items-center justify-end gap-2">
-                      <Button type="button" variant="outline" size="sm" onClick={() => setShowDocModal(false)} disabled={docUploading}>Cancel</Button>
+                      <Button type="button" variant="outline" size="sm" onClick={() => setShowDocModal(false)} disabled={docUploading}>{t("common:actions.cancel")}</Button>
                       <Button type="submit" size="sm" disabled={docUploading}>
-                        {docUploading ? (docMode === "file" ? `Uploading… ${docProgress}%` : "Saving…") : docMode === "file" ? "Upload File" : "Save Link"}
+                        {docUploading ? (docMode === "file" ? t("detail.page.documents.uploading", { percent: docProgress }) : t("common:status.saving")) : docMode === "file" ? t("detail.page.documents.upload") : t("detail.page.documents.save_link")}
                       </Button>
                     </div>
                   </form>
@@ -2735,7 +2744,7 @@ export default function ContactDetail() {
                   {documents.length === 0 ? (
                     <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
                       <FileText aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
-                      <p>No documents uploaded for this contact.</p>
+                      <p>{t("detail.page.documents.empty")}</p>
                     </div>
                   ) : (
                     documents.map(d => (
@@ -2751,8 +2760,8 @@ export default function ContactDetail() {
                             <div>
                               <p className="font-semibold text-[13px] text-ink">{d.title}</p>
                               <div className="flex items-center gap-2 mt-0.5 text-[11px] text-ink-3">
-                                <span className="bg-surface-3 px-1.5 py-0.2 rounded font-medium">{d.category}</span>
-                                <span>{new Date(d.created_date).toLocaleDateString()}</span>
+                                <span className="bg-surface-3 px-1.5 py-0.2 rounded font-medium">{docCategoryLabel(d.category)}</span>
+                                <span>{formatDate(d.created_date, { year: "numeric", month: "numeric", day: "numeric" })}</span>
                                 {d.size_bytes ? <span className="tabular-nums">{d.size_bytes >= 1048576 ? `${(d.size_bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.size_bytes / 1024))} KB`}</span> : null}
                               </div>
                             </div>
@@ -2765,17 +2774,17 @@ export default function ContactDetail() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="p-1 text-blue-400 hover:bg-primary/10 rounded"
-                                title={d.storage_path ? "Open File" : "Open Link"}
-                                aria-label={d.storage_path ? `Open ${d.title}` : `Open link for ${d.title}`}
+                                title={d.storage_path ? t("detail.page.documents.open_file") : t("detail.page.documents.open_link")}
+                                aria-label={d.storage_path ? t("detail.page.documents.open_named", { title: d.title }) : t("detail.page.documents.open_link_named", { title: d.title })}
                               >
                                 <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                               </a>
                             )}
-                            <button aria-label="Delete document"
+                            <button aria-label={t("detail.page.documents.delete_aria")}
                               type="button"
                               onClick={() => handleDeleteDoc(d.id)}
                               className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
-                              title="Delete Document"
+                              title={t("detail.page.documents.confirm_button")}
                             >
                               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
@@ -2798,50 +2807,50 @@ export default function ContactDetail() {
             {rightPanel === "Payments" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-semibold text-ink">Invoices & Payments</span>
+                  <span className="text-[13px] font-semibold text-ink">{t("detail.page.payments.heading")}</span>
                   <Link
                     to={`/account/${accountId}/payments`}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Invoice
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5" /> {t("detail.page.payments.create_invoice")}
                   </Link>
                 </div>
 
                 {payData.loading ? (
-                  <p className="py-8 text-center text-[13px] text-ink-3" role="status">Loading payments…</p>
+                  <p className="py-8 text-center text-[13px] text-ink-3" role="status">{t("detail.page.payments.loading")}</p>
                 ) : payData.error ? (
-                  <div className="panel"><EmptyState icon={DollarSign} title="Payments Unavailable" body={payData.error} /></div>
+                  <div className="panel"><EmptyState icon={DollarSign} title={t("detail.page.payments.unavailable")} body={payData.error} /></div>
                 ) : payData.invoices.length === 0 && payData.transactions.length === 0 && payments.length === 0 ? (
                   <div className="panel">
                     <EmptyState
                       icon={DollarSign}
-                      title="No Invoices or Payments"
-                      body="Invoices sent to this contact and the payments they make show up here."
+                      title={t("detail.page.payments.empty_title")}
+                      body={t("detail.page.payments.empty_body")}
                     />
                   </div>
                 ) : (
                   <>
                     {payData.invoices.length > 0 && (
-                      <section className="panel overflow-hidden" aria-label="Invoices">
-                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Invoices</h3>
+                      <section className="panel overflow-hidden" aria-label={t("detail.page.payments.invoices")}>
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">{t("detail.page.payments.invoices")}</h3>
                         <ul className="divide-y divide-line">
                           {payData.invoices.map(inv => (
                             <li key={inv.id} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13px] font-medium text-ink">{inv.title}{inv.number ? <span className="ml-1.5 font-mono text-[11.5px] text-ink-4">{inv.number}</span> : null}</p>
                                 <p className="text-[12px] text-ink-3 tabular-nums">
-                                  {inv.created_at ? new Date(inv.created_at).toLocaleDateString() : ""}
-                                  {inv.due_date ? ` · Due ${inv.due_date}` : ""}
+                                  {inv.created_at ? formatDate(inv.created_at, { year: "numeric", month: "numeric", day: "numeric" }) : ""}
+                                  {inv.due_date ? ` · ${t("detail.page.payments.due", { date: inv.due_date })}` : ""}
                                 </p>
                               </div>
                               <StatusPill tone={inv.status === "paid" ? "green" : inv.status === "void" ? "neutral" : inv.status === "draft" ? "neutral" : "amber"} className="capitalize">{inv.status}</StatusPill>
                               <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">{formatMinor(inv.total_cents, inv.currency || currencyForAccount(subAccountData))}</span>
                               {inv.public_token ? (
-                                <a href={`/pay/invoice/${inv.public_token}`} target="_blank" rel="noreferrer" aria-label={`Open invoice ${inv.number || inv.title}`} title="Open invoice" className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                                <a href={`/pay/invoice/${inv.public_token}`} target="_blank" rel="noreferrer" aria-label={t("detail.page.payments.open_invoice_named", { name: inv.number || inv.title })} title={t("detail.page.payments.open_invoice")} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                                   <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                                 </a>
                               ) : (
-                                <Link to={`/account/${accountId}/payments`} aria-label={`Open ${inv.title} in Payments`} title="Open in Payments" className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                                <Link to={`/account/${accountId}/payments`} aria-label={t("detail.page.payments.open_named_in_payments", { name: inv.title })} title={t("detail.page.payments.open_in_payments")} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                                   <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                                 </Link>
                               )}
@@ -2852,15 +2861,15 @@ export default function ContactDetail() {
                     )}
 
                     {payData.transactions.length > 0 && (
-                      <section className="panel overflow-hidden" aria-label="Transactions">
-                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Transactions</h3>
+                      <section className="panel overflow-hidden" aria-label={t("detail.page.payments.transactions")}>
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">{t("detail.page.payments.transactions")}</h3>
                         <ul className="divide-y divide-line">
                           {payData.transactions.map(tx => (
                             <li key={tx.id} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13px] font-medium text-ink">{tx.description}</p>
                                 <p className="text-[12px] text-ink-3 tabular-nums">
-                                  {tx.created_at ? new Date(tx.created_at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
+                                  {tx.created_at ? formatDateTime(tx.created_at, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
                                   {tx.method ? ` · ${String(tx.method).replace(/_/g, " ")}` : ""}
                                 </p>
                               </div>
@@ -2873,8 +2882,8 @@ export default function ContactDetail() {
                     )}
 
                     {payments.length > 0 && (
-                      <section className="panel overflow-hidden" aria-label="Earlier payment records">
-                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Earlier Records <span className="text-ink-4">(read-only)</span></h3>
+                      <section className="panel overflow-hidden" aria-label={t("detail.page.payments.earlier")}>
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">{t("detail.page.payments.earlier_heading")} <span className="text-ink-4">{t("detail.page.payments.read_only")}</span></h3>
                         <ul className="divide-y divide-line">
                           {payments.map(p => {
                             // Legacy Payment docs: method / payment_method, paid / completed, Timestamp or ISO dates (lib/paymentDisplay.js).
@@ -2883,8 +2892,8 @@ export default function ContactDetail() {
                             return (
                             <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-[13px] font-medium text-ink">{p.description || "Payment"}</p>
-                                <p className="text-[12px] text-ink-3 tabular-nums">{v.method}{v.date ? ` · ${v.date.toLocaleDateString()}` : ""}</p>
+                                <p className="truncate text-[13px] font-medium text-ink">{p.description || t("detail.page.payments.payment")}</p>
+                                <p className="text-[12px] text-ink-3 tabular-nums">{v.method}{v.date ? ` · ${formatDate(v.date, { year: "numeric", month: "numeric", day: "numeric" })}` : ""}</p>
                               </div>
                               <StatusPill tone={v.paid ? "green" : "amber"} className="capitalize">{v.status}</StatusPill>
                               <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">{formatMinor(toMinor(Number(p.amount) || 0, cur), cur)}</span>

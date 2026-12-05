@@ -4,10 +4,12 @@ import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 import AccessWall from "@/components/access/AccessWall";
 import { Upload } from "lucide-react";
+import { useTranslation } from "@/i18n/react";
 
 export default function ContactsImportPage() {
   const { accountId } = useParams();
   const navigate = useNavigate();
+  const { t } = useTranslation("contacts");
 
   const handleClose = () => {
     if (accountId) {
@@ -47,13 +49,13 @@ export default function ContactsImportPage() {
   if (accountId && !hasSubPermission(scoped, "contacts", "import_contacts")) {
     return (
       <AccessWall
-        label="Import contacts"
+        label={t("import.page.access_label")}
         requestKey="contacts:import_contacts"
         accountId={accountId}
         icon={Upload}
         reason={scoped?.isViewer
-          ? "Viewers can look but not change anything, so importing contacts from a CSV is locked for you."
-          : "Importing contacts from a CSV is switched off for your role in this sub-account."}
+          ? t("import.page.viewer_locked")
+          : t("import.page.role_locked")}
         backTo={`/account/${accountId}/contacts`}
       />
     );

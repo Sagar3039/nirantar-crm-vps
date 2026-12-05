@@ -1,0 +1,185 @@
+{
+  "sections": {
+    "info": "Contact information",
+    "dnd": "DND",
+    "activity": "Contact activity",
+    "custom": "Custom fields"
+  },
+  "fields": {
+    "first_name": "First Name",
+    "last_name": "Last Name",
+    "full_name": "Full Name",
+    "email": "Email",
+    "phone": "Phone",
+    "company": "Business Name",
+    "job_title": "Job Title",
+    "status": "Contact Type",
+    "source": "Contact Source",
+    "created_source": "Source Type",
+    "assigned_to": "Owner",
+    "address": "Street Address",
+    "city": "City",
+    "state": "State",
+    "postal_code": "Postal Zip Code",
+    "country": "Country",
+    "website": "Website",
+    "timezone": "Timezone",
+    "date_of_birth": "Date of Birth",
+    "lead_score": "Lead Score",
+    "tags": "Tag",
+    "created": "Created",
+    "created_by": "Created By",
+    "updated_by": "Last Updated By",
+    "dnd": "DND All",
+    "dnd_sms": "SMS DND",
+    "dnd_email": "Email DND",
+    "dnd_calls": "Calls & Voicemails DND",
+    "dnd_whatsapp": "WhatsApp DND",
+    "import_list": "Import",
+    "last_activity": "Last Activity",
+    "last_activity_type": "Last Activity Type",
+    "updated": "Updated"
+  },
+  "operators": {
+    "text": {
+      "is": "is",
+      "is_not": "is not",
+      "contains": "contains",
+      "not_contains": "does not contain",
+      "starts_with": "starts with",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "ends_with": "ends with",
+      "is_any_of": "is any of",
+      "is_none_of": "is none of"
+    },
+    "select": {
+      "is": "is",
+      "is_not": "is not",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "is_any_of": "is any of",
+      "is_none_of": "is none of"
+    },
+    "multi": {
+      "has_any": "has any of",
+      "has_all": "has all of",
+      "has_none": "has none of",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty"
+    },
+    "number": {
+      "eq": "equals",
+      "gt": "greater than",
+      "lt": "less than",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "neq": "does not equal",
+      "gte": "greater than or equal to",
+      "lte": "less than or equal to",
+      "between": "is between"
+    },
+    "tags": {
+      "has_any": "has any of",
+      "has_all": "has all of",
+      "has_none": "has none of",
+      "is_empty": "has no tags",
+      "is_not_empty": "has any tag"
+    },
+    "date": {
+      "before": "is before",
+      "after": "is after",
+      "within_last": "within the last (days)",
+      "more_than_days_ago": "more than N days ago",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "is": "is on",
+      "is_not": "is not on",
+      "between": "is between",
+      "within_next": "within the next (days)",
+      "today": "is today",
+      "yesterday": "is yesterday",
+      "tomorrow": "is tomorrow",
+      "this_week": "is this week",
+      "last_week": "is last week",
+      "this_month": "is this month",
+      "last_month": "is last month",
+      "this_quarter": "is this quarter",
+      "this_year": "is this year",
+      "last_year": "is last year"
+    },
+    "boolean": {
+      "is_true": "is enabled",
+      "is_false": "is disabled"
+    },
+    "presence": {
+      "is_not_empty": "has a value",
+      "is_empty": "is empty"
+    }
+  },
+  "chip": {
+    "no_value": "{{field}} {{operator}}",
+    "value": "{{field}} {{operator}} {{value}}",
+    "days": {
+      "within_last": "{{field}} within the last {{n}} days",
+      "more_than_days_ago": "{{field}} more than {{n}} days ago",
+      "within_next": "{{field}} within the next {{n}} days"
+    },
+    "and": "and {{text}}",
+    "or": "or {{text}}"
+  },
+  "drawer": {
+    "title": "Filters",
+    "close": "Close filters",
+    "description": "Filters in one group must all match; a contact matching any group is shown.",
+    "group": "Filter group {{n}}",
+    "add_nested": "Add nested filter",
+    "add_filter": "Add Filter",
+    "clear_all": "Clear all filters",
+    "and": "AND",
+    "or": "OR"
+  },
+  "picker": {
+    "search": "Search field",
+    "no_match": "No field matches “{{query}}”.",
+    "back": "Back to filters"
+  },
+  "row": {
+    "change_field": "Change field {{field}}",
+    "remove": "Remove filter {{field}}",
+    "operator": "{{field}} operator"
+  },
+  "conditions": {
+    "show_match": "Show contacts that match",
+    "match_groups": "Match groups",
+    "all": "all",
+    "any": "any",
+    "of_groups": "of these groups",
+    "group": "Group {{n}}",
+    "match": "· match",
+    "group_match": "Group {{n}} match",
+    "conditions": "conditions",
+    "remove_group": "Remove group {{n}}",
+    "no_conditions": "No conditions: every contact matches this group.",
+    "field": "Field",
+    "operator": "Operator",
+    "remove_condition": "Remove condition",
+    "add_condition": "Add Condition",
+    "add_group": "Add Group"
+  },
+  "value": {
+    "from": "From",
+    "to": "To",
+    "days": "Number of days",
+    "values": "Values",
+    "tags_csv": "Tags (comma separated)",
+    "values_csv": "Values (comma separated)",
+    "tags_example": "vip, follow-up",
+    "values_example": "one, two",
+    "team_member": "Team member",
+    "choose_member": "Choose a team member…",
+    "value": "Value",
+    "choose": "Choose…",
+    "date": "Date"
+  }
+}

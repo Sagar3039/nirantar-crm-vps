@@ -7,11 +7,13 @@ import * as contactsApi from "@/lib/contactsApi";
 import { pgWriter } from "@/lib/contactsWriteModel";
 
 import { MERGE_FIELD_LABELS, defaultFieldChoices } from "@/lib/crmModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 // Merge runs on the VPS (POST /contacts/merge, server/src/repo/merge.js); Firebase is used for sign-in only.
 const { mergeContacts } = pgWriter(contactsApi);
 
-const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "Unnamed contact";
+const nameOf = (c, unnamed) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || unnamed;
 const has = (v) => !(v === undefined || v === null || (typeof v === "string" && !v.trim()));
 const show = (v) => (Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
 
@@ -21,6 +23,7 @@ const show = (v) => (Array.isArray(v) ? v.join(", ") : typeof v === "object" && 
  * the kept contact (mergeContacts callable). The other records are deleted.
  */
 export default function MergeContactsDialog({ open, onOpenChange, accountId, contacts = [], customFields = [], onMerged }) {
+  const { t } = useTranslation("contacts");
   const [primaryId, setPrimaryId] = useState("");
   const [choices, setChoices] = useState({});
   const [saving, setSaving] = useState(false);
@@ -53,13 +56,13 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
   const rows = useMemo(() => {
     const standard = MERGE_FIELD_LABELS
       .filter(([f]) => contacts.some((c) => has(c[f])))
-      .map(([f, label]) => ({ key: f, label, get: (c) => c[f] }));
+      .map(([f, label]) => ({ key: f, label: t(`detail.merge.fields.${f}`, { defaultValue: label }), get: (c) => c[f] }));
     const custom = customKeys
       .filter((k) => contacts.some((c) => has(c.custom_fields?.[k])))
       .map((k) => ({ key: `custom_fields.${k}`, label: cfLabel(k), get: (c) => c.custom_fields?.[k] }));
     return [...standard, ...custom];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contacts, customKeys, customFields]);
+  }, [contacts, customKeys, customFields, t]);
 
   const combinedTags = useMemo(() => {
     const seen = new Set();
@@ -79,12 +82,13 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
     try {
       const res = await mergeContacts({ accountId, primaryId, duplicateIds: duplicates.map((d) => d.id), fieldChoices: choices });
       const moved = Object.values(res?.moved || {}).reduce((a, b) => a + b, 0);
-      toast.success(`Merged ${duplicates.length + 1} contacts into ${nameOf(contacts.find((c) => c.id === primaryId) || {})}${moved ? ` · ${moved} related records moved` : ""}`);
+      const vars = { total: duplicates.length + 1, name: nameOf(contacts.find((c) => c.id === primaryId) || {}, t("detail.merge.unnamed")), moved };
+      toast.success(moved ? t("detail.merge.toast_merged_moved", vars) : t("detail.merge.toast_merged", vars));
       onMerged?.(res);
       onOpenChange(false);
     } catch (err) {
       console.error("Merge failed:", err);
-      toast.error(err?.message || "Could not merge the contacts.");
+      toast.error(err?.message || t("detail.merge.failed"));
     } finally {
       setSaving(false);
     }
@@ -97,9 +101,9 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
       open={open}
       onOpenChange={(v) => { if (!saving) onOpenChange(v); }}
       size="xl"
-      title={`Merge ${contacts.length} Contacts?`}
-      description="Pick the record to keep and the value to keep for each field. Tags are combined and all history moves to the kept record. The other records are deleted; this cannot be undone."
-      submitText={saving ? "Merging…" : "Merge Contacts"}
+      title={t("detail.merge.title", { total: contacts.length })}
+      description={t("detail.merge.description")}
+      submitText={saving ? t("detail.merge.merging") : t("detail.merge.submit")}
       submitting={saving}
       submitDisabled={!primaryId || !duplicates.length}
       onSubmit={submit}
@@ -108,7 +112,7 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
         <table className="w-full min-w-[560px] border-separate border-spacing-0 text-left text-[13px]">
           <thead>
             <tr>
-              <th scope="col" className="w-36 border-b border-line pb-2 pr-3 text-[12px] font-medium text-ink-3">Field</th>
+              <th scope="col" className="w-36 border-b border-line pb-2 pr-3 text-[12px] font-medium text-ink-3">{t("detail.merge.field")}</th>
               {contacts.map((c) => {
                 const isPrimary = c.id === primaryId;
                 return (
@@ -124,11 +128,11 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
                       )}
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[13px] font-medium text-ink">{nameOf(c)}</span>
-                        {isPrimary ? <StatusPill tone="blue" dot={false}>Keep</StatusPill> : <span className="text-[11.5px] text-ink-4">Merge in</span>}
+                        <span className="truncate text-[13px] font-medium text-ink">{nameOf(c, t("detail.merge.unnamed"))}</span>
+                        {isPrimary ? <StatusPill tone="blue" dot={false}>{t("detail.merge.keep")}</StatusPill> : <span className="text-[11.5px] text-ink-4">{t("detail.merge.merge_in")}</span>}
                       </span>
                       <span className="mt-0.5 block truncate text-[11.5px] text-ink-4 tabular-nums">
-                        {c.created_date ? `Added ${new Date(c.created_date).toLocaleDateString()}` : c.id}
+                        {c.created_date ? t("detail.merge.added_on", { date: formatDate(c.created_date, { year: "numeric", month: "numeric", day: "numeric" }) }) : c.id}
                       </span>
                     </button>
                   </th>
@@ -168,9 +172,9 @@ export default function MergeContactsDialog({ open, onOpenChange, accountId, con
               </tr>
             ))}
             <tr>
-              <th scope="row" className="py-2 pr-3 text-[12.5px] font-medium text-ink-3">Tags</th>
+              <th scope="row" className="py-2 pr-3 text-[12.5px] font-medium text-ink-3">{t("detail.merge.tags")}</th>
               <td colSpan={cols} className="px-1.5 py-2 text-[12.5px] text-ink-2">
-                {combinedTags.length ? `Combined: ${combinedTags.join(", ")}` : "No tags"}
+                {combinedTags.length ? t("detail.merge.combined_tags", { tags: combinedTags.join(", ") }) : t("detail.merge.no_tags")}
               </td>
             </tr>
           </tbody>
