@@ -122,8 +122,8 @@ export function moduleFromPath(path) {
 }
 export const cleanModule = (m) => (MODULES.includes(m) ? m : null);
 
-export const CHANNELS = Object.freeze(["widget", "email", "web_form", "phone"]);
-export const CHANNEL_LABELS = Object.freeze({ widget: "In-app widget", email: "Email", web_form: "Web form", phone: "Phone" });
+export const CHANNELS = Object.freeze(["widget", "email", "web_form", "phone", "chat"]);
+export const CHANNEL_LABELS = Object.freeze({ widget: "In-app widget", email: "Email", web_form: "Web form", phone: "Phone", chat: "Assistant hand-off" });
 export const LEVELS = Object.freeze(["L1", "L2", "L3"]);
 export const LANGUAGES = Object.freeze(["en", "es", "pt", "hi"]);
 

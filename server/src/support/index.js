@@ -36,6 +36,8 @@ import { createMarketingContext } from "../email/register.js";
 import { supportMailer, notificationSender } from "./mail.js";
 import { afterSupportAction, beforeSupportAction, deskCallables, getDesk } from "./deskApi.js";
 import { DeskError } from "./desk/model.js";
+import { getKb, kbCallables } from "./kbApi.js";
+import { KbError } from "./kb/model.js";
 
 const require = createRequire(import.meta.url);
 const { createStore } = require("../apps/docStore.cjs");
@@ -237,9 +239,15 @@ export function emailOf(pool, config, env) {
 const SUPPORT_PER_MINUTE = { config: 30, list: 60, get: 90, messages: 60, file: 120, create: 4, reply: 10, solve: 20 };
 const SUPPORT_PER_DAY = { create: 5, reply: 60, screenshots: 12 };
 // The desk actions (deskApi.js): reads share one bucket, writes another; CSAT and entitlement have their own.
-const deskBucket = (a) => (a === "csat" || a === "entitlement" ? a : /^desk_(counts|queue|case|reports|settings|entitlements|agents|macros)$/.test(a) ? "desk_read" : a.startsWith("desk_") ? "desk_write" : undefined);
+// Help center (kbApi.js): reading shares "kb", the assistant "bot", the hand-off to a case "bot_handoff".
+const deskBucket = (a) => (a === "csat" || a === "entitlement" ? a
+  : /^desk_(counts|queue|case|reports|settings|entitlements|agents|macros|kb_list|kb_get|kb_taxonomy|kb_reports)$/.test(a) ? "desk_read"
+  : a.startsWith("desk_") ? "desk_write"
+  : a.startsWith("kb_") ? "kb"
+  : a === "bot_ask" || a === "bot_feedback" ? "bot"
+  : a === "bot_handoff" ? "bot_handoff" : undefined);
 const DESK_BUCKET = new Proxy({}, { get: (_, a) => (typeof a === "string" ? deskBucket(a) : undefined) });
-Object.assign(SUPPORT_PER_MINUTE, { desk_read: 180, desk_write: 90, csat: 10, entitlement: 30 });
+Object.assign(SUPPORT_PER_MINUTE, { desk_read: 180, desk_write: 90, csat: 10, entitlement: 30, kb: 120, bot: 12, bot_handoff: 4 });
 const IDEAS_PER_MINUTE = {
   list: 90, similar: 60, popular_tags: 30, get: 90, comments: 60,
   create: 3, update: 10, delete: 10, vote: 60, unvote: 60, follow: 30, unfollow: 30, comment: 6, delete_comment: 20,
@@ -259,6 +267,8 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
   const support = createSupportService({ db: store, notifier, files: supportFiles(cfg), mailer: vendorMailer, audit });
   const desk = getDesk(pool, { config, env });
   const DESK = deskCallables({ desk, support });
+  const { kb, bot } = getKb(pool, { config, env });
+  const KB = kbCallables({ kb, bot, desk, pool, day: (bucket, key, limit, opts) => dailyLimit(pool, bucket, key, limit, opts) });
   const board = createIdeasService({ db: store, notifier, files: ideaFiles(cfg) });
   const team = createIdeasTeam({ db: store, board, audit });
   const day = (bucket, key, limit, opts) => dailyLimit(pool, bucket, key, limit, opts);
@@ -349,7 +359,7 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
     const action = String(data.action || "list");
     const isAdmin = isPlatformAdmin(profile);
     const [USER, TEAM, PM, BUCKET] = kind === "support"
-      ? [{ ...SUPPORT_USER, ...DESK.USER }, { ...SUPPORT_TEAM, ...DESK.TEAM }, SUPPORT_PER_MINUTE, DESK_BUCKET]
+      ? [{ ...SUPPORT_USER, ...DESK.USER, ...KB.USER }, { ...SUPPORT_TEAM, ...DESK.TEAM, ...KB.TEAM }, SUPPORT_PER_MINUTE, DESK_BUCKET]
       : [IDEAS_USER, IDEAS_TEAM, IDEAS_PER_MINUTE, IDEAS_BUCKET];
     const fn = Object.hasOwn(USER, action) ? USER[action] : Object.hasOwn(TEAM, action) ? TEAM[action] : null;
     if (!fn) throw new CallError("invalid-argument", `Unknown ${kind} action "${action.slice(0, 40)}".`);
@@ -362,9 +372,11 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
       const out = await fn({ viewer: { uid, isAdmin }, caller, profile, data, userAgent });
       if (kind === "ideas") return signShots(out, cfg);
       const extra = await afterSupportAction(desk, action, { uid, profile, data, out });
+      // The support form showed help articles and was sent anyway: that visit counts as a case, not a deflection.
+      if (action === "create" && data.kbSession && out?.request?.id) await kb.markCase(String(data.kbSession), uid, out.request.id).catch(() => null);
       return extra ? { ...out, ...extra } : out;
     } catch (err) {
-      if (err instanceof DeskError) throw new CallError(err.code, err.message, err.details);
+      if (err instanceof DeskError || err instanceof KbError) throw new CallError(err.code, err.message, err.details);
       if (err instanceof M.SupportError || err instanceof IdeaError || err?.name === "IdeaError" || err?.name === "SupportError") throw new CallError(err.code, err.message, err.details);
       throw err;
     }
@@ -443,5 +455,7 @@ export async function eraseLoginFromSupport(pool, uid, { files = null, env = pro
   const mails = await pool.query("DELETE FROM app_notification_emails WHERE doc->>'user_id' = $1", [uid]);
   // Their cases go with their requests (timeline, SLA clocks and e-mail ids by ON DELETE CASCADE).
   const cases = await pool.query("DELETE FROM support_cases WHERE requester_uid = $1", [uid]);
-  return { ideas, support, notification_emails: mails.rowCount, cases: cases.rowCount };
+  // Help center: their votes, support-form visits and assistant conversations; their searches lose the uid.
+  const help = await getKb(pool, { env }).kb.eraseLogin(uid);
+  return { ideas, support, notification_emails: mails.rowCount, cases: cases.rowCount, help };
 }
