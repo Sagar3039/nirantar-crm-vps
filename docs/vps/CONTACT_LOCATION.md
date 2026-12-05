@@ -7,7 +7,11 @@ the primary Email / Phone, not custom fields.
 
 ## The rule (`src/lib/contactLocation.js` = `server/src/lib/contactLocation.js`)
 
-A contact's effective country and time zone, in order:
+**Time zone (owner, 2026-12-05):** a contact's time zone is the sub-account's time zone, whatever its country or state.
+Only a value the contact already has wins: a mapped time zone column in an uploaded file, or a zone picked by hand.
+State / country inference for the time zone is used only when the sub-account has no time zone.
+
+A contact's effective country (and, without a sub-account zone, time zone), in order:
 
 1. its own stored value (a zone written `GMT-5 US/Eastern (EST)` is read as `America/New_York`);
 2. else inferred from its own address / phone: a US state (name or abbreviation) -> United States and the state's main
