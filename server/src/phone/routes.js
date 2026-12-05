@@ -82,7 +82,9 @@ export function phoneRoutes(api, { pool, HttpError, guard, cx }) {
       voice_configured: Boolean(cred?.twiml_app_sid && cred?.api_key_sid && cred?.api_secret),
       whatsapp_configured: Boolean(cred?.whatsapp_number),
       default_number: cred?.default_number || assigned[0] || null,
-      default_country_code: cred?.default_country_code || "91",
+      // The code numbers without "+" are read with: the sub-account's location (repo.getCredFor, lib/phoneDefault.js).
+      default_country_code: cred?.default_country_code || "1",
+      saved_country_code: cred?.stored_default_country_code || null,
       assigned_numbers: assigned,
       cached_numbers: cred?.phone_numbers || [],
       platform_managed: cred?.platform_managed === true,

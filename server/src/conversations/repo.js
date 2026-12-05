@@ -139,7 +139,7 @@ export async function getCredFor(db, box, accountId, agencyId = undefined) {
   const cred = await getCredForRaw(db, box, accountId, agencyId);
   if (!cred || isDefaultKey(accountId)) return cred;
   const dial = await subAccountDialCodeOf(db, accountId);
-  return { ...cred, default_country_code: dial || cred.default_country_code || "1" };
+  return { ...cred, default_country_code: dial || cred.default_country_code || "1", stored_default_country_code: cred.default_country_code || null };
 }
 
 /**
