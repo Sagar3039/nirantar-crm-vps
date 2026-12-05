@@ -12,6 +12,7 @@ import { getSupportConfig, listRequests } from "@/lib/supportApi";
 import ContactCard from "@/components/support/ContactCard";
 import RequestThread from "@/components/support/RequestThread";
 import SupportForm from "@/components/support/SupportForm";
+import AssistantPanel from "@/components/support/kb/AssistantPanel";
 import { RequestStatus, SkeletonRows, UnreadDot, When } from "@/components/support/parts";
 import LegalLinks from "@/components/app/LegalLinks";
 
@@ -131,7 +132,10 @@ export default function SupportPage() {
         <div className="min-w-0 max-w-[880px]">
           {openId && <RequestThread key={openId} requestId={openId} onBack={back} />}
           {/* The form stays mounted: what was typed is still there after a look at My Requests. */}
-          <div hidden={Boolean(openId) || tab !== "new"}><SupportForm accountId={accountId || ""} fromPath={from.current} onSent={(r) => open(r.id)} onOpen={open} /></div>
+          <div hidden={Boolean(openId) || tab !== "new"} className="space-y-6">
+            <AssistantPanel accountId={accountId || ""} onCase={() => list.load()} />
+            <SupportForm accountId={accountId || ""} fromPath={from.current} onSent={(r) => open(r.id)} onOpen={open} />
+          </div>
           {!openId && tab === "requests" && <RequestList list={list} onOpen={open} onNew={() => go({ tab: "" })} />}
         </div>
         {groups.length > 0 && <aside className={cn("min-w-0 lg:order-none", !openId && tab === "new" && "order-first")} aria-label="Contact details"><ContactCard groups={groups} /></aside>}

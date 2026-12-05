@@ -10,11 +10,14 @@ import { BUILD_ID } from "@/lib/errorReporting";
 import { stripPath } from "@/lib/suggestionModel";
 import { isCode } from "@/lib/suggestionsApi";
 import { LIMITS, TOPICS, draftErrors, topicLabel } from "@/lib/supportModel";
-import { createRequest, getEntitlement } from "@/lib/supportApi";
+import { createRequest, getEntitlement, kb } from "@/lib/supportApi";
+import { newSessionId } from "@/lib/helpCenterModel";
 import { TIER_LABELS } from "@/lib/supportDeskModel";
 import UpgradePrompt from "./desk/UpgradePrompt";
 import { FormError } from "./parts";
 import { ScreenshotPicker, useScreenshots } from "./Screenshots";
+import ArticleSuggestions from "./kb/ArticleSuggestions";
+import ArticleDialog from "./kb/ArticleDialog";
 
 const EMPTY = { topic: "question", subject: "", message: "", severity: "" };
 /** What the customer picks; the team confirms the severity at triage. */
@@ -30,6 +33,9 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
   const [failure, setFailure] = useState(null);
   const [sending, setSending] = useState(false);
   const pictures = useScreenshots();
+  // Deflection (docs/vps/HELP_CENTER.md): one id per visit of the form; matching articles show while the subject is typed.
+  const [session, setSession] = useState(newSessionId);
+  const [reading, setReading] = useState(null);
   // The plan's support (Free: the upgrade prompt instead of the form). Unknown (an old server, an error): the form.
   const [entitlement, setEntitlement] = useState(null);
   useEffect(() => {
@@ -51,9 +57,10 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
       const { severity, ...rest } = draft;
       const { request } = await createRequest({
         ...rest, ...(severity ? { severity } : {}), path: stripPath(fromPath), version: BUILD_ID,
-        ...(accountId ? { accountId } : {}), ...(pictures.payload.length ? { screenshots: pictures.payload } : {}),
+        ...(accountId ? { accountId } : {}), ...(pictures.payload.length ? { screenshots: pictures.payload } : {}), kbSession: session,
       });
       setDraft(EMPTY);
+      setSession(newSessionId());
       pictures.clear();
       toast.success("Sent. You will be told here, in the bell and by email when we answer.");
       onSent(request);
@@ -85,6 +92,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
         <Field label="Subject" required error={errors.subject}>
           <Input value={draft.subject} maxLength={LIMITS.subjectMax} onChange={(e) => set({ subject: e.target.value })} placeholder="e.g. Invoice e-mails are not sent" autoComplete="off" />
         </Field>
+        <ArticleSuggestions subject={draft.subject} session={session} accountId={accountId} onOpen={(a) => setReading(a.id)} />
         <Field label="Message" required error={errors.message} hint="What did you want to do, what happened instead, and since when?">
           <Textarea rows={7} maxLength={LIMITS.messageMax} value={draft.message} onChange={(e) => set({ message: e.target.value })} />
         </Field>
@@ -103,6 +111,17 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
           {plan && <p className="w-full text-[12px] text-ink-3" data-testid="support-plan">{plan}</p>}
         </div>
       </form>
+      <ArticleDialog
+        articleId={reading}
+        accountId={accountId}
+        session={session}
+        onClose={() => setReading(null)}
+        onSolved={() => {
+          kb.deflect(session, { solved: true }).catch(() => {});
+          setReading(null);
+          toast.success("Glad that helped. You don't need to send the form.");
+        }}
+      />
     </Section>
   );
 }

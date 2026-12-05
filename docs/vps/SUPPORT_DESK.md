@@ -3,7 +3,7 @@
 The customer support desk of Inasuitcase. It is a relational **case** layer on top of the existing support requests: the
 old inbox (`/platform/support`) and the in-app Customer Support page keep working, and every request is also a case.
 
-The knowledge base and the chatbot are Phase 5 and are not part of this work.
+The knowledge base, the public help center and the support assistant (Phase 5) are in `docs/vps/HELP_CENTER.md`.
 
 ## Where the code is
 
@@ -75,6 +75,7 @@ The nine states, as the UI labels them:
 
   The desk ignores auto-replies, duplicates, unknown senders and senders without a plan, and never answers them, so there are no mail loops. Attachments are not stored; the case only notes them.
 - **Web form.** `/help-desk/contact` needs no sign-in and posts to `POST /v1/public/support/web-form`. It has a honeypot field and allows 20 requests a day per IP and 5 per e-mail. The e-mail must belong to an Inasuitcase login whose plan includes cases; otherwise the page shows "Support cases come with Gold and Platinum". Web-form cases are marked unverified.
+- **Assistant hand-off** (`chat`). "Talk to a Person" in the support assistant opens a case with the conversation as the first message (Gold and Platinum). See `docs/vps/HELP_CENTER.md`.
 
 ## 3. Entitlement
 
@@ -245,7 +246,6 @@ The two sides stay in sync both ways: the old inbox's replies, notes and status 
 
 ## Not done yet
 
-- The knowledge base and the chatbot (Phase 5).
 - The phone channel.
 - Storing attachments of email cases.
 - Auto-close of cases left Waiting on Customer with no answer.

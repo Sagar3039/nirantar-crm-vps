@@ -19,7 +19,7 @@ export const MODULE_LABELS = Object.freeze({
   automation: "Automation", sites: "Sites & Funnels", payments: "Payments", phone: "Phone System", reporting: "Reporting",
   settings: "Settings", billing: "Billing & Plans", integrations: "Integrations", other: "Other",
 });
-export const CHANNEL_LABELS = Object.freeze({ widget: "In-app widget", email: "Email", web_form: "Web form", phone: "Phone" });
+export const CHANNEL_LABELS = Object.freeze({ widget: "In-app widget", email: "Email", web_form: "Web form", phone: "Phone", chat: "Assistant hand-off" });
 export const TIERS = Object.freeze(["free", "gold", "platinum"]);
 export const TIER_LABELS = Object.freeze({ free: "Free", gold: "Gold", platinum: "Platinum" });
 export const LEVELS = Object.freeze(["L1", "L2", "L3"]);

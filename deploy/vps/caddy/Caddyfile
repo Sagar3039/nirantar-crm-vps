@@ -71,6 +71,14 @@
 	# Twilio webhooks (conversations, SMS, voice: server/src/conversations/webhooks.js). NOT stripped: the API's
 	# routes are /webhooks/..., and Twilio signs the exact public URL, which the API rebuilds as PUBLIC_BASE_URL + path.
 	# Nothing reaches these routes until a sub-account's numbers are repointed here (docs/vps/CONVERSATIONS.md).
+	# The help center's sitemap (published articles for everyone, server/src/support/kbApi.js): served from /help-desk/ so
+	# it may list the /help-desk/... pages. robots.txt names it.
+	handle /help-desk/sitemap.xml {
+		rewrite * /v1/public/help/sitemap.xml
+		import compress
+		import api_proxy api:8080
+	}
+
 	# Published funnels / websites, server-rendered with their SEO tags (server/src/sites/public.js). Not stripped.
 	handle /s/* {
 		import compress

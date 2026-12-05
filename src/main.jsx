@@ -76,6 +76,7 @@ const SignDocument = lazy(() => import('@/pages/public/SignDocument'));
 const SocialConnectInvite = lazy(() => import('@/pages/public/SocialConnectInvite'));
 const HelpDeskContact = lazy(() => import('@/pages/public/helpdesk/HelpDeskContact'));
 const HelpDeskFeedback = lazy(() => import('@/pages/public/helpdesk/HelpDeskFeedback'));
+const HelpCenter = lazy(() => import('@/pages/public/helpdesk/HelpCenter'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
 // Toasts for visitor pages (the full app mounts its own). Fetched only on a visitor path, never on marketing pages.
 const CutoverFreezeNotice = lazy(() => import('@/components/app/CutoverFreezeNotice'));
@@ -138,6 +139,10 @@ function LightRoutes({ onLeave }) {
           <Route path="/social-connect/:token" element={<SocialConnectInvite />} />
           <Route path="/help-desk/contact" element={<HelpDeskContact />} />
           <Route path="/help-desk/feedback/:token" element={<HelpDeskFeedback />} />
+          <Route path="/help-desk" element={<HelpCenter view="home" />} />
+          <Route path="/help-desk/search" element={<HelpCenter view="search" />} />
+          <Route path="/help-desk/categories/:slug" element={<HelpCenter view="category" />} />
+          <Route path="/help-desk/articles/:slug" element={<HelpCenter view="article" />} />
           <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />

@@ -14,6 +14,7 @@ import { SkeletonRows, When } from "@/components/support/parts";
 import CasePanel from "@/components/support/desk/CasePanel";
 import DeskReports from "@/components/support/desk/DeskReports";
 import DeskSettings from "@/components/support/desk/DeskSettings";
+import KnowledgeBase from "@/components/support/desk/KnowledgeBase";
 
 const EMPTY = { search: "", severity: "", tier: "", module: "", assignee: "" };
 const CLOSE_LABELS = { merged: "Merged", duplicate: "Duplicate", spam: "Spam", no_response: "No response", confirmed: "Customer confirmed", auto: "Auto" };
@@ -240,7 +241,11 @@ function Queue({ people, macros }) {
  * countdowns, bulk actions, the case panel (?case=), reports and settings.
  */
 export default function SupportDesk() {
-  const [tab, setTab] = useState("queue");
+  const [params] = useSearchParams();
+  const articleParam = params.get("article");
+  const [tab, setTab] = useState(() => (articleParam ? "kb" : "queue"));
+  // ?article= (an editor link, "Create Article" on a case) opens the Knowledge Base tab.
+  useEffect(() => { if (articleParam) setTab("kb"); }, [articleParam]);
   const [people, setPeople] = useState([]);
   const [macros, setMacros] = useState([]);
   useEffect(() => {
@@ -251,12 +256,13 @@ export default function SupportDesk() {
     <Page>
       <PageHeader
         title="Support Desk"
-        description="Cases from the in-app widget, e-mail and the web form, with SLA clocks, routing and escalation."
+        description="Cases from the in-app widget, the assistant, e-mail and the web form, with SLA clocks, routing and escalation, and the help center's articles."
         actions={<Button asChild size="sm" variant="outline"><Link to="/platform/support"><Headset aria-hidden="true" /> Old Inbox</Link></Button>}
       >
-        <PageTabs items={[{ key: "queue", label: "Queue" }, { key: "reports", label: "Reports" }, { key: "settings", label: "Settings" }]} value={tab} onChange={setTab} />
+        <PageTabs items={[{ key: "queue", label: "Queue" }, { key: "kb", label: "Knowledge Base" }, { key: "reports", label: "Reports" }, { key: "settings", label: "Settings" }]} value={tab} onChange={setTab} />
       </PageHeader>
       {tab === "queue" && <Queue people={people} macros={macros} />}
+      {tab === "kb" && <KnowledgeBase />}
       {tab === "reports" && <DeskReports />}
       {tab === "settings" && <DeskSettings />}
     </Page>

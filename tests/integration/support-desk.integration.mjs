@@ -250,7 +250,7 @@ handlers = {
 const DESK = [['/platform/support-desk', SupportDesk]];
 await mount('/platform/support-desk', DESK);
 const tabsText = () => [...document.querySelectorAll('[role="tab"]')].map(text).join();
-check('console: page tabs and view tabs with counts', tabsText().startsWith('Queue,Reports,Settings,My Cases1,Unassigned2,All Open3,SLA at Risk1,Escalated'), tabsText());
+check('console: page tabs and view tabs with counts', tabsText().startsWith('Queue,Knowledge Base,Reports,Settings,My Cases1,Unassigned2,All Open3,SLA at Risk1,Escalated'), tabsText());
 check('console: the open view is asked first', last('desk_queue')?.view === 'open', JSON.stringify(last('desk_queue')));
 const rows = () => [...document.querySelectorAll('table tbody tr')];
 check('console: rows with case number, severity, plan and status', rows().length === 3 && text(rows()[0]).includes('#1001 Case 1001 subject') && text(rows()[0]).includes('P2') && text(rows()[0]).includes('Gold') && text(rows()[0]).includes('In Progress'), rows().map(text).join(' | '));

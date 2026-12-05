@@ -252,7 +252,25 @@
         ]
       },
       {
-        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite|social-connect|suggestions|support|help-desk)/**",
+        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite|social-connect|suggestions|support)/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/help-desk/@(contact|feedback|search)",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/help-desk/feedback/**",
         "headers": [
           {
             "key": "X-Robots-Tag",

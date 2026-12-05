@@ -56,6 +56,7 @@ import { cspAdminRoutes, cspPublicRoutes } from "./ops/csp.js";
 import { recordRoutes, recordDoc } from "./records/routes.js";
 import { supportRoutes } from "./support/index.js";
 import { supportPublicRoutes } from "./support/deskApi.js";
+import { kbPublicRoutes } from "./support/kbApi.js";
 import { opportunityHistoryRoutes } from "./records/opportunityHistory.js";
 import { activityRoutes } from "./records/activities.js";
 import { taskRoutes } from "./records/tasks.js";
@@ -285,6 +286,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
   supportPublicRoutes(app, { pool, config }); // support desk: public web form + satisfaction survey (src/support/deskApi.js)
+  kbPublicRoutes(app, { pool, config }); // help center: articles, search, votes, the assistant, sitemap (src/support/kbApi.js)
   clientHealthRoutes(app, { pool, log: (m) => app.log.warn(m) }); // /status page check + browser error reports (src/ops/clientHealth.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */

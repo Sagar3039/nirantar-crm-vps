@@ -1,5 +1,5 @@
 # Inasuitcase: https://crm.inasuitcase.com
-# Public: the marketing pages, sign-up / sign-in, booking pages and published sites (/s/).
+# Public: the marketing pages, sign-up / sign-in, booking pages, published sites (/s/) and the help center (/help-desk).
 # Private links (checkout, signing, appointments, portals, invitations) and the signed-in app are
 # kept out of search results with noindex (X-Robots-Tag and <meta name="robots">), not hidden here,
 # so crawlers can still read that noindex. Only machine endpoints are disallowed.
@@ -9,9 +9,12 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Allow: /api/sitesPublic/sitemap.xml
+# The help center's pages read their articles from here while they render.
+Allow: /api/v1/public/help/
 Disallow: /webhooks/
 Disallow: /auth/
 Disallow: /oauth/
 Disallow: /taste/*.html$
 
 Sitemap: https://crm.inasuitcase.com/sitemap.xml
+Sitemap: https://crm.inasuitcase.com/help-desk/sitemap.xml
