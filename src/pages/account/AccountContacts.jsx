@@ -28,6 +28,7 @@ import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import BulkWhatsAppModal from "@/components/whatsapp/BulkWhatsAppModal";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
+import TagByFieldModal from "@/components/contacts/TagByFieldModal";
 import BulkDeleteModal from "@/components/contacts/BulkDeleteModal";
 import SmartListsView from "@/components/contacts/tabs/SmartListsView";
 import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
@@ -351,6 +352,7 @@ export default function AccountContacts() {
   const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
   const [showBulkSmsModal, setShowBulkSmsModal] = useState(false);
   const [showBulkTagModal, setShowBulkTagModal] = useState(false);
+  const [showTagByFieldModal, setShowTagByFieldModal] = useState(false);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [deletingBulk, setDeletingBulk] = useState(false);
 
@@ -1082,7 +1084,21 @@ export default function AccountContacts() {
   };
 
   // Add / Edit Smart List
-  const handleSaveSmartList = async (listData) => {
+  /** "Tag everyone in this list": the saved list's own filter, worked out on the server (every match, any size). */
+  const tagEveryoneIn = async (listId, tags) => {
+    if (!listId || !tags?.length) return;
+    try {
+      const res = await startContactsJob({ accountId, op: "add_tags", spec: { listId }, params: { tags } });
+      toast.success(res.total
+        ? `Tagging ${Number(res.total).toLocaleString()} contact${res.total === 1 ? "" : "s"} in this list with ${tags.join(", ")}. Follow it under Bulk Actions.`
+        : "No contacts match this list yet: nobody was tagged.", { duration: 6000, action: res.total ? { label: "Details", onClick: () => setActiveTab("Bulk Actions") } : undefined });
+    } catch (err) {
+      toast.error(err?.message || "The list was saved, but tagging its contacts could not be started.");
+    }
+  };
+
+  const handleSaveSmartList = async (incoming) => {
+    const { tag_everyone: tagEveryone = [], ...listData } = incoming || {};
     const listName = (listData?.name || newSmartListName || "").trim();
     if (!listName) return toast.error("Smart list name is required");
 
@@ -1107,6 +1123,7 @@ export default function AccountContacts() {
         setShowAddSmartListModal(false);
         setEditingSmartList(null);
         toast.success(`Smart list '${listName}' updated`);
+        await tagEveryoneIn(listData.id, tagEveryone);
         return;
       }
 
@@ -1141,6 +1158,7 @@ export default function AccountContacts() {
       setNewSmartListStatus("all");
       setEditingSmartList(null);
       toast.success(`Smart list '${listName}' created`);
+      await tagEveryoneIn(created?.id, tagEveryone);
     } catch (e) {
       console.error(e);
       toast.error("Failed to save smart list");
@@ -1950,6 +1968,7 @@ export default function AccountContacts() {
                       <div className={MENU_SEP} />
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> Add Tags</button>
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> Remove Tags</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowTagByFieldModal(true); }}><Tag aria-hidden="true" /> Tag by Field Value</button>
                       <div className={MENU_SEP} />
                       {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button> : lockedMenuItem("bulk-export", Upload, "Export", "Export contacts")}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
@@ -2949,8 +2968,20 @@ export default function AccountContacts() {
         accountId={accountId}
         tagsMeta={subAccountData?.tags_meta}
         timeZone={bulkTimeZone}
+        selection={showBulkTagModal ? bulkSelection : null}
         onApplied={(ids, _tags, merge) => { const done = new Set(ids); setContacts(prev => prev.map(c => (done.has(c.id) ? { ...c, tags: merge(c.tags) } : c))); }}
         onComplete={() => setSelected([])}
+      />
+
+      <TagByFieldModal
+        open={showTagByFieldModal}
+        onClose={() => setShowTagByFieldModal(false)}
+        accountId={accountId}
+        contactIds={selected}
+        selection={showTagByFieldModal ? bulkSelection : null}
+        selectedCount={selected.length}
+        customFields={customFields}
+        onStarted={() => setSelected([])}
       />
 
       <BulkDeleteModal

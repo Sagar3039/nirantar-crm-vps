@@ -42,10 +42,12 @@ function watchVpsAction(accountId, actionId, onRecord, onError = () => {}) {
 }
 
 /** Server contacts job. op: delete | add_tags | remove_tags | set_field. `schedule`: now or at one time. */
-export async function startContactsJob({ accountId, op, contactIds, params = null, origin = "contacts", schedule = null }) {
+export async function startContactsJob({ accountId, op, contactIds, spec = null, params = null, origin = "contacts", schedule = null }) {
   if (op === "add_to_workflow") throw new Error("Adding contacts to a workflow from here is not available on the new servers yet. Use the workflow's own enrolment.");
   const s = apiSchedule(schedule);
-  return jobAnswer(await pgStartContactsJob(accountId, { op, ids: contactIds, params, origin, ...(s ? { schedule: s } : {}) }));
+  // `spec`: "Select all" on a filtered list / smart list - the server works out every match (no id list to send).
+  const who = spec ? { spec } : { ids: contactIds };
+  return jobAnswer(await pgStartContactsJob(accountId, { op, ...who, params, origin, ...(s ? { schedule: s } : {}) }));
 }
 
 /** Settings > Tags: rename a tag on every contact, or take tags off them. -> { actionId (null: no contact has it), total, title } */

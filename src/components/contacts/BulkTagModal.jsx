@@ -18,7 +18,8 @@ import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from 
 /**
  * Add tags to the selected contacts. Runs as a server bulk job - at once, at a scheduled time or in drip mode (as in
  * HighLevel, in the sub-account's time zone); `onApplied(contactIds, tags, merge)` lets a page show the new tags right
- * away when they are added at once (merge(currentTags) -> tags after the change).
+ * away when they are added at once (merge(currentTags) -> tags after the change). `selection` ({ spec } from "Select
+ * all"): the job goes by the list's filter instead of the id list.
  */
 // A stable default: a new [] each render re-ran the loading effect below forever (and cleared the picked tags).
 const NO_TAGS = [];
@@ -33,6 +34,7 @@ export default function BulkTagModal({
   onComplete,
   onApplied,
   timeZone: knownTz = null,
+  selection = null,
 }) {
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
   const [schedule, setSchedule] = useState(defaultScheduleForm);
@@ -120,7 +122,10 @@ export default function BulkTagModal({
       // A server bulk job (functions/src/bulkJobs.js): a version-history snapshot first, tracked in Bulk Actions and
       // the floating tray from the start, keeps going if this tab is closed.
       const ids = selectedContacts.map((c) => c.id);
-      const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, params: { tags: finalTags }, schedule: buildSchedulePayload(schedule, tz) });
+      // "Select all" on a filtered list / smart list: the list's spec, so the server tags EVERY match (166,000 contacts
+      // as well), not only the rows loaded here.
+      const spec = selection?.spec || null;
+      const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, spec, params: { tags: finalTags }, schedule: buildSchedulePayload(schedule, tz) });
       if (schedule.mode === "now") onApplied?.(ids, finalTags, (tags) => addTagsCaseInsensitive(finalTags.join(", "), tags || []));
       const when = res.batches > 1 ? ` in ${res.batches} batches` : res.status === "scheduled" ? " at the scheduled time" : " in the background";
       toast.success(`Adding ${finalTags.length} tag${finalTags.length === 1 ? "" : "s"} to ${res.total} contact${res.total === 1 ? "" : "s"}${when}.`, { id: "bulk-tag" });

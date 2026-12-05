@@ -193,6 +193,8 @@ export const pgPurgeContacts = (accountId, ids) => request("POST", `${acc(accoun
 
 /* jobs (server/src/jobs): bulk actions, Recycle Bin and tag jobs, imports. Records are BulkAction-shaped. */
 export const pgStartContactsJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/contacts`, { body });
+/** "Tag by field value" dry run: { field, prefix, split, ids | spec } -> { label, total, with_value, distinct, too_many, tags } */
+export const pgPreviewTagFromField = (accountId, body) => request("POST", `${acc(accountId)}/contacts/tag-from-field/preview`, { body });
 export const pgStartRecycleBinJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/recycle-bin`, { body });
 export const pgStartTagJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/tags`, { body });
 export const pgStartImport = (accountId, body) => request("POST", `${acc(accountId)}/jobs/imports`, { body });
