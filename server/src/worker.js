@@ -3,6 +3,7 @@
  * handlers) and the job runner (imports, bulk actions, Recycle Bin and tag jobs, src/jobs/runner.js).
  */
 import pg from "pg";
+import { poolOptions } from "./db/poolOptions.js";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
 import { createJobRunner } from "./jobs/runner.js";
@@ -44,7 +45,7 @@ if (!url) {
   console.error("Missing DATABASE_URL");
   process.exit(1);
 }
-const pool = new pg.Pool({ connectionString: url, max: 5 });
+const pool = new pg.Pool(poolOptions("worker", { connectionString: url, max: 5 })); // timeouts: src/db/poolOptions.js
 const connect = async () => {
   const c = new pg.Client({ connectionString: url });
   await c.connect();

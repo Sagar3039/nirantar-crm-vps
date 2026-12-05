@@ -50,6 +50,11 @@ ALTER ROLE nirantar_staging_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPL
 ALTER ROLE nirantar_api         SET statement_timeout = '60s';
 ALTER ROLE nirantar_staging     SET statement_timeout = '60s';
 ALTER ROLE nirantar_staging_api SET statement_timeout = '60s';
+-- Database safety (docs/vps/DB_SAFETY.md): a session of the runtime roles left idle inside a transaction is ended after
+-- 2 minutes (its locks go with it). The API / worker / scripts also send their own values at connect
+-- (server/src/db/poolOptions.js: API 30 s / 60 s, worker 60 s / 5 min); these role defaults cover everything else.
+ALTER ROLE nirantar_api         SET idle_in_transaction_session_timeout = '2min';
+ALTER ROLE nirantar_staging_api SET idle_in_transaction_session_timeout = '2min';
 SELECT 'CREATE DATABASE nirantar_staging OWNER nirantar_staging TEMPLATE template1'
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'nirantar_staging') \gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE nirantar FROM PUBLIC;

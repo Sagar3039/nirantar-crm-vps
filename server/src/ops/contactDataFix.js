@@ -32,6 +32,7 @@
  *   options: --account <id> (repeat for more), --chunk <n> (default 5000), --json (machine-readable report)
  */
 import pg from "pg";
+import { poolOptions } from "../db/poolOptions.js";
 import { pathToFileURL } from "node:url";
 import { locationFill, subAccountLocation, countryCode, normalizeTimeZone, stateLocation, countryName } from "../lib/contactLocation.js";
 import { regionForTimezone } from "../lib/timezoneRegion.js";
@@ -449,7 +450,7 @@ export function reportLines(r) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+  const pool = new pg.Pool(poolOptions("script", { connectionString: process.env.DATABASE_URL, max: 3 }));
   Promise.resolve()
     .then(() => {
       const opts = parseArgs(process.argv.slice(2));
