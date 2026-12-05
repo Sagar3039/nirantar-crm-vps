@@ -8,7 +8,7 @@
 import Fastify from "fastify";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { authorize, checkAccountAccess, checkActiveUser, isAdminOf, seesOnlyAssigned } from "./auth/permissions.js";
-import { withTx } from "./db/tx.js";
+import { withTx, RLS_ACCOUNT } from "./db/tx.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDoc } from "./lib/contactModel.js";
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
@@ -221,7 +221,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     if (!r.ok) throw new HttpError(r.status, r.code, r.message);
     if (need.admin && !isAdminOf(profile, uid, accountId, subAccount)) throw new HttpError(403, "permission-denied", "This action requires a sub-account admin.");
     ctx.onlyAssignedUid = config.restrictAssignedContacts && seesOnlyAssigned(ctx) ? uid : null;
-    ctx.actor = { type: "user", id: uid, name: profile?.full_name || profile?.name || token?.email || null, source: "web" };
+    ctx.actor = { type: "user", id: uid, name: profile?.full_name || profile?.name || token?.email || null, source: "web", [RLS_ACCOUNT]: accountId }; // RLS: src/db/tx.js
     return ctx;
   }
 
