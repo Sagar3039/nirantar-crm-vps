@@ -161,7 +161,7 @@ await click(btn('Send a Message'));
 check('a look at the list keeps what was typed', visible(form()) && field('Message').value === 'Since yesterday.\nAll of them.');
 await submit(form());
 const sent = last('create');
-check('what is sent: topic, text, the page without ids, the build, this sub-account', JSON.stringify({ ...sent, version: 'v' }) === JSON.stringify({ action: 'create', topic: 'billing', subject: 'Invoice e-mails are not sent', message: 'Since yesterday.\nAll of them.', path: '/account/:id/contacts/:id', version: 'v', accountId: 'acc1' }) && Boolean(sent.version), JSON.stringify(sent));
+check('what is sent: topic, text, the page without ids, the build, this sub-account, the help-article session', JSON.stringify({ ...sent, version: 'v', kbSession: 'k' }) === JSON.stringify({ action: 'create', topic: 'billing', subject: 'Invoice e-mails are not sent', message: 'Since yesterday.\nAll of them.', path: '/account/:id/contacts/:id', version: 'v', accountId: 'acc1', kbSession: 'k' }) && Boolean(sent.version) && /^[A-Za-z0-9_-]{8,}$/.test(sent.kbSession), JSON.stringify(sent));
 check('sent: the thread opens, the form is empty again', where.search === '?r=r9' && last('get')?.requestId === 'r9' && toasted(/^Sent\./) && form() && field('Subject').value === '', where.search);
 
 // ---------------------------------------------------------------- a thread ----
