@@ -3,6 +3,7 @@
  * handlers) and the job runner (imports, bulk actions, Recycle Bin and tag jobs, src/jobs/runner.js).
  */
 import pg from "pg";
+import { poolOptions } from "./db/poolOptions.js";
 import { createWorker } from "./events/worker.js";
 import { defaultHandlers, housekeeping } from "./events/handlers.js";
 import { createJobRunner } from "./jobs/runner.js";
@@ -44,7 +45,7 @@ if (!url) {
   console.error("Missing DATABASE_URL");
   process.exit(1);
 }
-const pool = new pg.Pool({ connectionString: url, max: 5 });
+const pool = new pg.Pool(poolOptions("worker", { connectionString: url, max: 5 })); // timeouts: src/db/poolOptions.js
 const connect = async () => {
   const c = new pg.Client({ connectionString: url });
   await c.connect();
@@ -57,7 +58,7 @@ const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyH
 await worker.start({ connect });
 // Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, log: (m) => console.warn(`[jobs] ${m}`) });
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => console.warn(`[jobs] ${m}`) }); // fair scheduling: src/jobs/runner.js
 await jobs.start({ connect });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
 // Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.

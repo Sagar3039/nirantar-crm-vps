@@ -2,13 +2,15 @@
  * Operations routes.
  *   GET /v1/public/backend-config   (no sign-in) which sub-accounts the web app serves from PostgreSQL, which are frozen
  *                                   for a cutover; read by src/lib/backendEnv.js at start-up and every minute
- *   GET /v1/admin/status            (platform admins) queues, lag, worker heartbeat, recent server errors, pool, DB
+ *   GET /v1/admin/status            (platform admins) queues, lag, worker heartbeat, recent server errors, pool, DB,
+ *                                   DB safety (role, timeouts, owned tables: src/db/safety.js)
  *   GET /v1/admin/watchdog          (platform admins) the newest production watchdog run (src/ops/watchdog.js) and the
  *                                   ok / failing count of the last 14 runs
  */
 import { checkActiveUser, isPlatformAdmin } from "../auth/permissions.js";
 import { problems, queueStatus } from "./status.js";
 import { latestWatchdog } from "./watchdog.js";
+import { dbSafety } from "../db/safety.js";
 
 const STARTED = Date.now();
 
@@ -51,6 +53,7 @@ export function opsAdminRoutes(api, { pool, identity, HttpError, hub, backendCon
         errors: { total: errorLog?.total?.() ?? 0, recent: errorLog?.recent?.() ?? [] },
       },
       ...queues,
+      dbSafety: await dbSafety(pool).catch((e) => ({ error: e.message })),
       backend: await backendConfig.get(),
     };
   });

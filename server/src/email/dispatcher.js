@@ -117,18 +117,32 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
   }
 
   /* 5. claim + send */
+  // Round robin between sub-accounts (docs/vps/DB_SAFETY.md "Per-tenant fairness"): one agency's 100k-recipient
+  // campaign no longer holds back everybody else's mail. Each claim takes an equal share of the batch from every
+  // sub-account with due rows, the one served least recently first; a sub-account alone gets the whole batch.
+  const DUE = `r.status = 'pending' AND r.send_after <= now() AND r.channel = 'email'
+            AND ((r.parent_collection = 'Campaign' AND EXISTS (SELECT 1 FROM campaigns c WHERE c.id = r.campaign_id AND (c.status = 'sending' OR c.ab_status = 'sending_winner')))
+              OR (r.parent_collection = 'BulkAction' AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = r.campaign_id AND j.status = 'in_progress' AND j.cancel_requested_at IS NULL)))`;
+  const served = new Map(); // sub_account_id -> when it last got rows (this process)
   async function claim(n) {
+    const { rows: accts } = await pool.query(`SELECT DISTINCT r.sub_account_id AS id FROM campaign_recipients r WHERE ${DUE} LIMIT 1000`);
+    if (!accts.length) return [];
+    const order = accts.map((a) => a.id).sort((a, b) => (served.get(a) || 0) - (served.get(b) || 0) || (a < b ? -1 : 1));
+    const share = Math.max(1, Math.ceil(n / order.length));
     const { rows } = await pool.query(
       `WITH due AS (
-         SELECT r.id FROM campaign_recipients r
-          WHERE r.status = 'pending' AND r.send_after <= now() AND r.channel = 'email'
-            AND ((r.parent_collection = 'Campaign' AND EXISTS (SELECT 1 FROM campaigns c WHERE c.id = r.campaign_id AND (c.status = 'sending' OR c.ab_status = 'sending_winner')))
-              OR (r.parent_collection = 'BulkAction' AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = r.campaign_id AND j.status = 'in_progress' AND j.cancel_requested_at IS NULL)))
-          ORDER BY r.send_after, r.id LIMIT $1 FOR UPDATE OF r SKIP LOCKED)
+         SELECT x.id FROM unnest($3::text[]) WITH ORDINALITY AS u(acc, o)
+         CROSS JOIN LATERAL (
+           SELECT r.id FROM campaign_recipients r WHERE r.sub_account_id = u.acc AND ${DUE}
+            ORDER BY r.send_after, r.id LIMIT $4 FOR UPDATE OF r SKIP LOCKED) x
+         ORDER BY u.o LIMIT $1)
        UPDATE campaign_recipients r SET status = 'sending', claimed_at = now(), claimed_by = $2, attempts = r.attempts + 1, updated_at = now()
          FROM due WHERE r.id = due.id RETURNING r.*`,
-      [n, owner],
+      [n, owner, order, share],
     );
+    const now = Date.now();
+    for (const r of rows) served.set(r.sub_account_id, now);
+    if (served.size > 5000) served.clear();
     return rows;
   }
 
@@ -297,6 +311,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
     owner,
     runOnce,
     drain,
+    claim, // claims due rows fairly (tests: test/fairness.test.js)
     async start({ connect, pollMs = 3000 } = {}) {
       if (connect) {
         try {

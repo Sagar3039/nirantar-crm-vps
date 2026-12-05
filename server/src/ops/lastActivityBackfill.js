@@ -16,6 +16,7 @@
  * The worker runs the first form once at start (startLastActivityBackfill; LAST_ACTIVITY_BACKFILL=off skips it).
  */
 import pg from "pg";
+import { poolOptions } from "../db/poolOptions.js";
 import { pathToFileURL } from "node:url";
 
 export const RULE_VERSION = 1;
@@ -162,7 +163,7 @@ export function parseArgs(argv) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+  const pool = new pg.Pool(poolOptions("script", { connectionString: process.env.DATABASE_URL, max: 3 }));
   Promise.resolve()
     .then(() => runLastActivityBackfill(pool, { ...parseArgs(process.argv.slice(2)), log: console.log }))
     .then((r) => {

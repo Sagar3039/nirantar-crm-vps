@@ -6,7 +6,7 @@
 # "Push" monitor or healthchecks.io URL); it is called only when everything is OK.
 # Alerts: on CRIT an e-mail goes to ALERT_EMAIL through SES (server/src/ops/alert.js in a throw-away container of the
 # API image, so it works while api / worker are down). Rate limited: the same set of problems is mailed at most once
-# per ALERT_REPEAT_MIN (60); a new problem mails at once; one "recovered" mail when everything is OK again.
+# per ALERT_REPEAT_MIN (1440 = once a day); a new problem mails at once; one "recovered" mail when everything is OK again.
 # ALERT=off in health.env switches the mails off. State: /var/lib/nirantar/alert.state.
 set -uo pipefail
 COMPOSE_DIR=/opt/nirantar/deploy
@@ -14,7 +14,7 @@ SITE=srv2214325.hstgr.cloud
 PUSH_URL=
 ALERT=on
 ALERT_EMAIL=sagar.nirjaninternational@gmail.com
-ALERT_REPEAT_MIN=60
+ALERT_REPEAT_MIN=1440
 # shellcheck disable=SC1091
 [ -f /etc/nirantar/health.env ] && . /etc/nirantar/health.env
 LOG=/var/log/nirantar/health.log

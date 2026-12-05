@@ -15,6 +15,59 @@ export const MAX_JOB_ITEMS = 200000;
 export const RUNNING = ["preparing", "queued", "scheduled", "in_progress"];
 export const FINAL = ["completed", "completed_with_errors", "failed", "cancelled"];
 
+/**
+ * Per-tenant caps on heavy jobs (master plan 1.6, docs/vps/DB_SAFETY.md "Per-tenant fairness"): how many unfinished
+ * jobs of a class one sub-account / one agency may have at once. Over the cap a new one is refused with 429
+ * ("resource-exhausted") until one finishes. JOB_QUOTA_<CLASS>_ACCOUNT / _AGENCY override (e.g. JOB_QUOTA_IMPORT_ACCOUNT).
+ */
+export const JOB_QUOTAS = Object.freeze({
+  import: { account: 3, agency: 10, label: "imports" },
+  export: { account: 3, agency: 10, label: "exports" },
+  bulk_send: { account: 5, agency: 20, label: "bulk sends" },
+});
+const UNFINISHED = ["preparing", "queued", "scheduled", "in_progress", "paused"];
+
+/** "import" | "export" | "bulk_send" | null (not capped). */
+export function jobClass(type) {
+  const t = String(type || "");
+  if (/_import$/.test(t)) return "import";
+  if (/_export$/.test(t)) return "export";
+  if (/^send_/.test(t)) return "bulk_send";
+  return null;
+}
+
+export class QuotaError extends InputError {
+  constructor(message) {
+    super(message);
+    this.statusCode = 429;
+    this.code = "resource-exhausted";
+  }
+}
+
+const quotaOf = (cls, env) => {
+  const q = JOB_QUOTAS[cls];
+  const n = (v, d) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : d);
+  return { account: n(env[`JOB_QUOTA_${cls.toUpperCase()}_ACCOUNT`], q.account), agency: n(env[`JOB_QUOTA_${cls.toUpperCase()}_AGENCY`], q.agency), label: q.label };
+};
+
+/** Throws QuotaError when the sub-account / agency already has its cap of unfinished jobs of this class. */
+export async function assertJobQuota(db, { accountId, agencyId = null, type, env = process.env }) {
+  const cls = jobClass(type);
+  if (!cls) return;
+  const q = quotaOf(cls, env);
+  const { rows: [c] } = await db.query(
+    `SELECT count(*) FILTER (WHERE sub_account_id = $1)::int AS account,
+            count(*) FILTER (WHERE $2::text IS NOT NULL AND agency_id = $2)::int AS agency
+       FROM jobs WHERE (sub_account_id = $1 OR ($2::text IS NOT NULL AND agency_id = $2)) AND status = ANY ($3::text[]) AND type LIKE $4`,
+    [accountId, agencyId, UNFINISHED, CLASS_PATTERN[cls]],
+  );
+  if (c.account >= q.account) throw new QuotaError(`This sub-account already has ${c.account} ${q.label} running or waiting (at most ${q.account} at once). Wait for one to finish, or cancel one in Bulk Actions.`);
+  if (agencyId && c.agency >= q.agency) throw new QuotaError(`This agency already has ${c.agency} ${q.label} running or waiting across its sub-accounts (at most ${q.agency} at once). Wait for one to finish.`);
+}
+
+/** LIKE patterns of the classes (same as jobClass). */
+const CLASS_PATTERN = { import: "%\\_import", export: "%\\_export", bulk_send: "send\\_%" };
+
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
 const PROBLEM_RANK = { failed: 0, warning: 1, skipped: 2 };
 
@@ -93,6 +146,7 @@ function messagingFields(row, running) {
  * -> the job row
  */
 export async function createJob(db, { accountId, agencyId = null, type, title, params = {}, createdBy, items = null, stats = {}, errors = [], errorCount = 0, totalExtra = 0, fileName = null, runAfter = null }) {
+  await assertJobQuota(db, { accountId, agencyId, type });
   const id = `job_${newId()}`;
   const preparing = items === null;
   const { rows } = await db.query(

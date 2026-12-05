@@ -137,6 +137,8 @@ export function createTwilioClient({ accountSid, authToken = null, apiKeySid = n
       }
       return out.slice(0, limit);
     },
+    /** GET /Messages/{SM}.json: one message's current status / error_code (statusRecheck.js). */
+    fetchMessage: (messageSid) => call("GET", `/Messages/${encodeURIComponent(messageSid)}.json`),
     listMessageMedia: async (messageSid) => (await call("GET", `/Messages/${encodeURIComponent(messageSid)}/Media.json?PageSize=10`)).media_list || [],
     fetchRecordingMedia: (recordingSid) => fetchImpl(`${base}/Recordings/${encodeURIComponent(recordingSid)}.mp3`, {
       method: "GET", headers: { authorization: authHeader }, redirect: "follow", signal: AbortSignal.timeout(60000),
