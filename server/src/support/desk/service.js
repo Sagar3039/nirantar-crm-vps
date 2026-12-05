@@ -885,6 +885,11 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     return { presence };
   }
 
+  /** The agent's presence, or null when they are not on the support team. */
+  async function presenceOf(uid) {
+    return (await pool.query("SELECT presence FROM support_agents WHERE uid = $1 AND active", [uid || ""])).rows[0]?.presence || null;
+  }
+
   async function listMacros() {
     return { items: (await pool.query("SELECT * FROM support_macros ORDER BY lower(name), id")).rows.map((m) => ({ id: m.id, name: m.name, body: m.body, set_status: m.set_status, set_severity: m.set_severity })) };
   }
@@ -1061,7 +1066,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
   return {
     noteEvent, caseByNumber, settings, saveSettings, entitlementForAgency, entitlementForProfile, assertCanOpen, listEntitlements, setEntitlement,
     openCase, route, transition, onAgentReply, onCustomerMessage, assertCanReply, assign, update, escalate, merge, csat, bulk, refreshSla,
-    queue, counts, detail, reports, listAgents, saveAgent, setPresence, listMacros, saveMacro, deleteMacro, fillMacro, macroOf,
+    queue, counts, detail, reports, listAgents, saveAgent, setPresence, presenceOf, listMacros, saveMacro, deleteMacro, fillMacro, macroOf,
     tick, createRequestDoc, appendCustomerMessage, findCase, caseOf, present, managers,
   };
 }

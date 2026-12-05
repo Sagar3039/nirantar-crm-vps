@@ -34,3 +34,37 @@ export function pictureUrl({ type, data }) {
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
   return URL.createObjectURL(new Blob([bytes], { type: safe }));
 }
+
+/* ---- the support desk (server/src/support/deskApi.js, docs/vps/SUPPORT_DESK.md) ---- */
+
+/** { entitlement: { tier, status, grace_until, capabilities: { open_case, live_chat, ... }, chat_hours } } */
+export const getEntitlement = (accountId) => supportApi("entitlement", accountId ? { accountId } : {});
+/** Rate a resolved request 1-5 (once). */
+export const rateRequest = (requestId, score, comment = "") => supportApi("csat", { requestId, score, ...(comment ? { comment } : {}) });
+
+/** The agent console (platform admins; the server checks). */
+export const desk = {
+  counts: () => supportApi("desk_counts"),
+  queue: (payload) => supportApi("desk_queue", payload),
+  get: (caseId) => supportApi("desk_case", { caseId }),
+  transition: (caseId, to, extra = {}) => supportApi("desk_transition", { caseId, to, ...extra }),
+  update: (caseId, changes) => supportApi("desk_update", { caseId, changes }),
+  assign: (caseId, assignee) => supportApi("desk_assign", { caseId, assignee }),
+  reply: (caseId, message, then, summary = "") => supportApi("desk_reply", { caseId, message, then, ...(summary ? { summary } : {}) }),
+  note: (caseId, body) => supportApi("desk_note", { caseId, body }),
+  escalate: (caseId, to, summary, warRoom = false) => supportApi("desk_escalate", { caseId, to, summary, war_room: warRoom }),
+  merge: (caseId, into) => supportApi("desk_merge", { caseId, into }),
+  bulk: (caseIds, op, value) => supportApi("desk_bulk", { caseIds, op, value }),
+  macros: () => supportApi("desk_macros"),
+  saveMacro: (macro) => supportApi("desk_macro_save", { macro }),
+  deleteMacro: (macroId) => supportApi("desk_macro_delete", { macroId }),
+  applyMacro: (caseId, macroId) => supportApi("desk_apply_macro", { caseId, macroId }),
+  reports: (from, to) => supportApi("desk_reports", { from, to }),
+  settings: () => supportApi("desk_settings"),
+  saveSettings: (settings) => supportApi("desk_settings_save", { settings }),
+  entitlements: (search, cursor) => supportApi("desk_entitlements", { search, ...(cursor ? { cursor } : {}) }),
+  saveEntitlement: (agencyId, entitlement) => supportApi("desk_entitlement_save", { agencyId, entitlement }),
+  agents: () => supportApi("desk_agents"),
+  saveAgent: (agent) => supportApi("desk_agent_save", { agent }),
+  presence: (presence) => supportApi("desk_presence", { presence }),
+};

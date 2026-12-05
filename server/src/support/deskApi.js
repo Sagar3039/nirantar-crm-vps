@@ -158,7 +158,7 @@ export function deskCallables({ desk, support }) {
   };
 
   const TEAM = {
-    desk_counts: ({ viewer }) => desk.counts(viewer.uid),
+    desk_counts: async ({ viewer }) => ({ ...(await desk.counts(viewer.uid)), presence: await desk.presenceOf(viewer.uid) }),
     desk_queue: ({ viewer, data }) => desk.queue({ ...data, uid: viewer.uid }),
     desk_case: (ctx) => withThread(ctx, ctx.data.caseId),
     desk_transition: async (ctx) => {

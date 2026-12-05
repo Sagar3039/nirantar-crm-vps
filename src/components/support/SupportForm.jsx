@@ -1,5 +1,5 @@
 import { BRAND } from "@/lib/brand";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,11 +10,18 @@ import { BUILD_ID } from "@/lib/errorReporting";
 import { stripPath } from "@/lib/suggestionModel";
 import { isCode } from "@/lib/suggestionsApi";
 import { LIMITS, TOPICS, draftErrors, topicLabel } from "@/lib/supportModel";
-import { createRequest } from "@/lib/supportApi";
+import { createRequest, getEntitlement } from "@/lib/supportApi";
+import { TIER_LABELS } from "@/lib/supportDeskModel";
+import UpgradePrompt from "./desk/UpgradePrompt";
 import { FormError } from "./parts";
 import { ScreenshotPicker, useScreenshots } from "./Screenshots";
 
-const EMPTY = { topic: "question", subject: "", message: "" };
+const EMPTY = { topic: "question", subject: "", message: "", severity: "" };
+/** What the customer picks; the team confirms the severity at triage. */
+const URGENCY = [
+  ["", "Let the support team decide"], ["P1", "Critical: the CRM is down or data is lost"], ["P2", "High: a main feature is broken, no workaround"],
+  ["P3", "Medium: something works badly, there is a workaround"], ["P4", "Low: a question or a small issue"],
+];
 
 /** "Send us a message". fromPath: the page the person came from (its ids never leave the browser). onSent(request). */
 export default function SupportForm({ accountId = "", fromPath = "", onSent, onOpen }) {
@@ -23,6 +30,13 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
   const [failure, setFailure] = useState(null);
   const [sending, setSending] = useState(false);
   const pictures = useScreenshots();
+  // The plan's support (Free: the upgrade prompt instead of the form). Unknown (an old server, an error): the form.
+  const [entitlement, setEntitlement] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getEntitlement(accountId || undefined).then((r) => { if (live) setEntitlement(r?.entitlement || null); }, () => {});
+    return () => { live = false; };
+  }, [accountId]);
   const set = (patch) => { setDraft((d) => ({ ...d, ...patch })); setErrors({}); setFailure(null); };
 
   const submit = async (e) => {
@@ -34,8 +48,9 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
     setSending(true);
     setFailure(null);
     try {
+      const { severity, ...rest } = draft;
       const { request } = await createRequest({
-        ...draft, path: stripPath(fromPath), version: BUILD_ID,
+        ...rest, ...(severity ? { severity } : {}), path: stripPath(fromPath), version: BUILD_ID,
         ...(accountId ? { accountId } : {}), ...(pictures.payload.length ? { screenshots: pictures.payload } : {}),
       });
       setDraft(EMPTY);
@@ -43,18 +58,28 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
       toast.success("Sent. You will be told here, in the bell and by email when we answer.");
       onSent(request);
     } catch (err) {
-      setFailure({ message: err.message, requestId: isCode(err, "already-exists") ? err.details?.requestId : null });
+      if (err.details?.upgrade) setEntitlement((e) => ({ ...(e || {}), tier: err.details.tier || "free", capabilities: { ...(e?.capabilities || {}), open_case: false } }));
+      else setFailure({ message: err.message, requestId: isCode(err, "already-exists") ? err.details?.requestId : null });
     } finally {
       setSending(false);
     }
   };
 
+  if (entitlement?.capabilities && entitlement.capabilities.open_case === false) return <UpgradePrompt entitlement={entitlement} />;
+  const plan = entitlement?.capabilities?.sla && !entitlement.staff
+    ? `${TIER_LABELS[entitlement.tier] || entitlement.tier} support${entitlement.chat_hours ? `: ${entitlement.chat_hours === "24x7" ? "24x7" : entitlement.chat_hours}` : ""}. We reply within your plan's response times.${entitlement.status === "grace" ? " Your payment is overdue: support continues during the grace period." : ""}`
+    : "";
   return (
     <Section title="Send us a message" description={`Only you and the ${BRAND.name} support team can read it.`}>
       <form onSubmit={submit} className="space-y-4" noValidate aria-label="Send us a message">
         <Field label="Topic" error={errors.topic}>
           <NativeSelect value={draft.topic} onChange={(e) => set({ topic: e.target.value })}>
             {TOPICS.map((t) => <option key={t} value={t}>{topicLabel(t)}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label="How much does it block you?">
+          <NativeSelect value={draft.severity} onChange={(e) => set({ severity: e.target.value })}>
+            {URGENCY.map(([v, l]) => <option key={v || "none"} value={v}>{l}</option>)}
           </NativeSelect>
         </Field>
         <Field label="Subject" required error={errors.subject}>
@@ -75,6 +100,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
             {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} Send Message
           </Button>
           <p className="text-[12px] text-ink-3">The page you came from, the app version and your browser are sent along.</p>
+          {plan && <p className="w-full text-[12px] text-ink-3" data-testid="support-plan">{plan}</p>}
         </div>
       </form>
     </Section>

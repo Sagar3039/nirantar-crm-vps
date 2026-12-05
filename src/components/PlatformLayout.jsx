@@ -5,7 +5,7 @@ import PageLoader from "@/components/PageLoader";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Building2, Shield, Users, Settings,
-  Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft, Headset, Lightbulb
+  Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft, Headset, Inbox, Lightbulb
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
@@ -35,6 +35,7 @@ const platformNavItems = [
   { label: "Agencies", icon: Shield, path: "/platform/agencies" },
   { label: "Sub-Accounts", icon: Building2, path: "/platform/sub-accounts" },
   { label: "Users & Roles", icon: Users, path: "/platform/users" },
+  { label: "Support Desk", icon: Inbox, path: "/platform/support-desk" },
   { label: "Customer Support", icon: Headset, path: "/platform/support" },
   { label: "Suggestions", icon: Lightbulb, path: "/platform/suggestions" },
   { label: "Platform Settings", icon: Settings, path: "/platform/settings" },

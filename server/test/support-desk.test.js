@@ -81,6 +81,7 @@ describe("a widget request becomes a case", () => {
     assert.ok(q.items.some((i) => i.id === id && i.sla?.kind === "first_response"));
     const counts = await ok("platform", { action: "desk_counts" });
     assert.ok(counts.mine >= 1);
+    assert.equal(counts.presence, "online"); // the agent's own presence, for the console's toggle
   });
 
   test("an answer from the old inbox: first response met, Waiting on Customer; the customer replies: In Progress", async () => {

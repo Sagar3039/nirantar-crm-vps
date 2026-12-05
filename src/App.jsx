@@ -52,6 +52,8 @@ const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
 const AppointmentManage = lazyWithRetry(() => import('./pages/public/AppointmentManage'));
 const SignDocument = lazyWithRetry(() => import('./pages/public/SignDocument'));
 const SocialConnectInvite = lazyWithRetry(() => import('./pages/public/SocialConnectInvite'));
+const HelpDeskContact = lazyWithRetry(() => import('./pages/public/helpdesk/HelpDeskContact'));
+const HelpDeskFeedback = lazyWithRetry(() => import('./pages/public/helpdesk/HelpDeskFeedback'));
 const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm'));
 const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
 const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
@@ -84,6 +86,7 @@ const PlatformSuggestions = lazyWithRetry(() => import('./pages/platform/Platfor
 const SupportPage = lazyWithRetry(() => import('./pages/SupportPage'));
 const SupportLink = lazyWithRetry(() => import('./pages/SupportLink'));
 const PlatformSupport = lazyWithRetry(() => import('./pages/platform/PlatformSupport'));
+const SupportDesk = lazyWithRetry(() => import('./pages/platform/SupportDesk'));
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
@@ -206,6 +209,8 @@ const AuthenticatedApp = () => {
       <Route path="/pay/:type/:token" element={<PublicPay />} />
       <Route path="/sign/:token" element={<SignDocument />} />
       <Route path="/social-connect/:token" element={<SocialConnectInvite />} />
+      <Route path="/help-desk/contact" element={<HelpDeskContact />} />
+      <Route path="/help-desk/feedback/:token" element={<HelpDeskFeedback />} />
       <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/book/:slug" element={<PublicBooking />} />
       <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />
@@ -231,6 +236,7 @@ const AuthenticatedApp = () => {
           <Route path="users" element={<PlatformUsers />} />
           <Route path="suggestions" element={<PlatformSuggestions />} />
           <Route path="support" element={<PlatformSupport />} />
+          <Route path="support-desk" element={<SupportDesk />} />
           <Route path="settings" element={<PlatformSettings />} />
         </Route>
       </Route>
