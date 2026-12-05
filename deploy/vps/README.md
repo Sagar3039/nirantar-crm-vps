@@ -295,7 +295,7 @@ object lock so a compromised VPS cannot destroy old backups.
   (`REASSIGN OWNED BY postgres` in that DB moves the restored objects to the app role;
   extensions stay usable.) Roles can be recreated from `globals.sql.gz` on a new server:
   `zcat globals.sql.gz | docker compose exec -T postgres psql -U postgres`.
-- **From the off-server copy**: `sudo rclone copy <remote>:<bucket>/pg/daily/<set> /srv/nirantar/backups/daily/<set>` then as above.
+- **From the off-server copy** (Google Drive, encrypted): `sudo rclone copy gdrive-crypt:daily/<set> /srv/nirantar/backups/daily/<set>` then as above. Full steps: `docs/vps/RECOVERY_RUNBOOK.md`.
 
 Test restore recorded 2026-11-29: 200,000-row contacts table (citext + trigram GIN index) +
 50,000-row notes table -> 9.9 MB dump, restored in 5 s, row counts identical, all extensions

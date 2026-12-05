@@ -48,7 +48,7 @@ check('three choices, in order', items().length === 3 && /^Help Center/.test(ite
 const opened = [];
 w.open = (...a) => { opened.push(a); return null; };
 await pick('Help Center');
-check('Help Center opens the docs site in a new tab, no navigation', opened.length === 1 && opened[0][0] === 'https://docs.inasuitcase.com' && opened[0][1] === '_blank' && /noopener/.test(opened[0][2]) && where.pathname === '/account/acc1/contacts/k9XyZ', JSON.stringify(opened));
+check('Help Center opens the help center in a new tab, no navigation', opened.length === 1 && opened[0][0] === '/help-desk' && opened[0][1] === '_blank' && /noopener/.test(opened[0][2]) && where.pathname === '/account/acc1/contacts/k9XyZ', JSON.stringify(opened));
 await mount(SUB);
 await open();
 await pick('Customer Support');
