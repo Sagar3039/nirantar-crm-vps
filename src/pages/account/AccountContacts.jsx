@@ -28,6 +28,7 @@ import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import BulkWhatsAppModal from "@/components/whatsapp/BulkWhatsAppModal";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
+import TagByFieldModal from "@/components/contacts/TagByFieldModal";
 import BulkDeleteModal from "@/components/contacts/BulkDeleteModal";
 import SmartListsView from "@/components/contacts/tabs/SmartListsView";
 import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
@@ -351,6 +352,7 @@ export default function AccountContacts() {
   const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
   const [showBulkSmsModal, setShowBulkSmsModal] = useState(false);
   const [showBulkTagModal, setShowBulkTagModal] = useState(false);
+  const [showTagByFieldModal, setShowTagByFieldModal] = useState(false);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [deletingBulk, setDeletingBulk] = useState(false);
 
@@ -1950,6 +1952,7 @@ export default function AccountContacts() {
                       <div className={MENU_SEP} />
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> Add Tags</button>
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> Remove Tags</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowTagByFieldModal(true); }}><Tag aria-hidden="true" /> Tag by Field Value</button>
                       <div className={MENU_SEP} />
                       {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button> : lockedMenuItem("bulk-export", Upload, "Export", "Export contacts")}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
@@ -2949,8 +2952,20 @@ export default function AccountContacts() {
         accountId={accountId}
         tagsMeta={subAccountData?.tags_meta}
         timeZone={bulkTimeZone}
+        selection={showBulkTagModal ? bulkSelection : null}
         onApplied={(ids, _tags, merge) => { const done = new Set(ids); setContacts(prev => prev.map(c => (done.has(c.id) ? { ...c, tags: merge(c.tags) } : c))); }}
         onComplete={() => setSelected([])}
+      />
+
+      <TagByFieldModal
+        open={showTagByFieldModal}
+        onClose={() => setShowTagByFieldModal(false)}
+        accountId={accountId}
+        contactIds={selected}
+        selection={showTagByFieldModal ? bulkSelection : null}
+        selectedCount={selected.length}
+        customFields={customFields}
+        onStarted={() => setSelected([])}
       />
 
       <BulkDeleteModal

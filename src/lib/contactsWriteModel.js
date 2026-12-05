@@ -196,10 +196,12 @@ export function pgWriter(api, { now = () => Date.now() } = {}) {
 
     mergeContacts: ({ accountId, primaryId, duplicateIds, fieldChoices }) => api.pgMergeContacts(accountId, { primaryId, duplicateIds, fieldChoices }),
 
-    async startContactsJob({ accountId, op, contactIds, params = null, origin = "contacts", schedule = null }) {
+    async startContactsJob({ accountId, op, contactIds, spec = null, params = null, origin = "contacts", schedule = null }) {
       // add_to_workflow / remove_from_workflow / export / verify_email run as server jobs too (server/src/jobs/contactParityHandlers.js).
+      // `spec`: "Select all" on a filtered list / smart list - the server works out every match (no id list to send).
       const s = apiSchedule(schedule);
-      return jobAnswer(await api.pgStartContactsJob(accountId, { op, ids: contactIds, params, origin, ...(s ? { schedule: s } : {}) }));
+      const who = spec ? { spec } : { ids: contactIds };
+      return jobAnswer(await api.pgStartContactsJob(accountId, { op, ...who, params, origin, ...(s ? { schedule: s } : {}) }));
     },
     async startTagJob({ accountId, op, tag = null, to = null, tags = null }) {
       const r = await api.pgStartTagJob(accountId, op === "rename" ? { op, tag, to } : { op, tags });

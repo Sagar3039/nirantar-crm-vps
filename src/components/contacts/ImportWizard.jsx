@@ -15,6 +15,7 @@ import {
 import {
   contactImportFields, autoMapContactColumns, buildContactImportRecordsAsync, mappedCustomFields, ambiguousDateColumns, shortDateSample
 } from "@/lib/contactImportModel";
+import { tagCounts, tagPreviewText } from "@/lib/tagNames";
 import { scopedList } from "@/lib/accountDocs";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import { loadAccountContacts } from "@/lib/contactsData";
@@ -406,7 +407,10 @@ function StepMap({
   refreshingFields,
   customFieldCount,
   dateOrder,
-  setDateOrder
+  setDateOrder,
+  tagColumns = {},
+  setTagColumns = () => {},
+  knownTags = []
 }) {
   // Field -> the column that uses it (a field takes one column; the others show it as used).
   const usedBy = useMemo(() => {
@@ -433,6 +437,22 @@ function StepMap({
       </button>
     </div>
   );
+
+  // The tags each column would give: a column mapped to Tags (its cells split on commas) and a column with "Also add
+  // value as a tag" on. Counted over the whole file, spelled as the sub-account's tag list spells them.
+  const tagPreviews = useMemo(() => {
+    const out = {};
+    csvHeaders.forEach((_, i) => {
+      const t = tagColumns[i];
+      const asTags = columnMappings[i] === "tags";
+      if (!asTags && !t?.on) return;
+      const cells = csvRows.map((r) => r?.[i]);
+      if (asTags) out[`f${i}`] = tagCounts(cells, { split: true }, knownTags);
+      if (t?.on) out[`t${i}`] = tagCounts(cells, { prefix: t.prefix || "", split: t.split === true }, knownTags);
+    });
+    return out;
+  }, [csvHeaders, csvRows, columnMappings, tagColumns, knownTags]);
+  const setTagOption = (idx, patch) => setTagColumns((prev) => ({ ...prev, [idx]: { on: false, prefix: "", split: false, ...(prev[idx] || {}), ...patch } }));
 
   const getSampleValues = (colIdx) => {
     const samples = [];
@@ -538,6 +558,9 @@ function StepMap({
                   <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">
                     Update empty values
                   </th>
+                  <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
+                    Add as tag
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line bg-surface-1">
@@ -603,6 +626,11 @@ function StepMap({
                           usedBy={usedBy}
                           footer={pickerFooter}
                         />
+                        {tagPreviews[`f${idx}`] && (
+                          <p className="mt-1 max-w-[260px] text-[11px] leading-snug text-ink-3" data-testid={`tags-field-preview-${idx}`}>
+                            Each contact gets its own tags from this column (split on commas). {tagPreviewText(tagPreviews[`f${idx}`])}
+                          </p>
+                        )}
                       </td>
 
                       {/* Update empty values */}
@@ -621,6 +649,46 @@ function StepMap({
                           />
                           <span className="text-xs text-ink-2">Don&apos;t update empty values</span>
                         </label>
+                      </td>
+
+                      {/* Also add value as a tag (any column, mapped or not) */}
+                      <td className="px-4 py-3 align-top">
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={tagColumns[idx]?.on === true}
+                            onChange={(e) => setTagOption(idx, { on: e.target.checked })}
+                            aria-label={`Also add ${header} value as a tag`}
+                            className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
+                          />
+                          <span className="text-xs text-ink-2 whitespace-nowrap">Also add value as a tag</span>
+                        </label>
+                        {tagColumns[idx]?.on && (
+                          <div className="mt-2 space-y-1.5">
+                            <input
+                              type="text"
+                              value={tagColumns[idx]?.prefix || ""}
+                              onChange={(e) => setTagOption(idx, { prefix: e.target.value })}
+                              placeholder={`Prefix (optional), e.g. ${header}:`}
+                              aria-label={`Tag prefix for ${header}`}
+                              maxLength={60}
+                              className="w-full rounded-md border border-line-2 bg-surface-1 px-2 py-1 text-[11.5px] text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+                            />
+                            <label className="flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={tagColumns[idx]?.split === true}
+                                onChange={(e) => setTagOption(idx, { split: e.target.checked })}
+                                aria-label={`Split ${header} on commas`}
+                                className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
+                              />
+                              <span className="text-[11.5px] text-ink-2">Split on commas</span>
+                            </label>
+                            <p className="max-w-[240px] text-[11px] leading-snug text-ink-3" data-testid={`tag-column-preview-${idx}`}>
+                              {tagPreviewText(tagPreviews[`t${idx}`])}
+                            </p>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -989,6 +1057,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const [csvRows, setCsvRows] = useState([]);
   const [columnMappings, setColumnMappings] = useState({});
   const [skipEmpty, setSkipEmpty] = useState({});
+  // "Also add value as a tag" per column: { [index]: { on, prefix, split } }
+  const [tagColumns, setTagColumns] = useState({});
   // "Don't import data in N unmapped columns": off by default; Continue waits until each column is mapped or skipped,
   // or this is ticked (GoHighLevel).
   const [dontImportUnmapped, setDontImportUnmapped] = useState(false);
@@ -1071,6 +1141,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     setCsvRows([]);
     setColumnMappings({});
     setSkipEmpty({});
+    setTagColumns({});
   }, []);
 
   const handleRowsParsed = useCallback((parsed) => {
@@ -1093,6 +1164,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
     setColumnMappings(autoMappings);
     setSkipEmpty(autoSkip);
+    setTagColumns({});
   }, [fields]);
 
   const chooseFile = useCallback(async (selected) => {
@@ -1161,7 +1233,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       case 3: {
         const mappedVals = new Set(Object.values(columnMappings).filter(Boolean));
         const hasIdentity = ["first_name", "email", "full_name", "phone", "id"].some((k) => mappedVals.has(k));
-        const undecided = csvHeaders.some((_, i) => columnMappings[i] === undefined);
+        // A column used only for "Also add value as a tag" is decided too.
+        const undecided = csvHeaders.some((_, i) => columnMappings[i] === undefined && !tagColumns[i]?.on);
         return hasIdentity && (!undecided || dontImportUnmapped);
       }
       case 4:
@@ -1169,7 +1242,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       default:
         return false;
     }
-  }, [currentStep, selectedObjects, file, reading, csvRows, csvHeaders, columnMappings, dontImportUnmapped, consentAgreed]);
+  }, [currentStep, selectedObjects, file, reading, csvRows, csvHeaders, columnMappings, tagColumns, dontImportUnmapped, consentAgreed]);
 
   // A file was chosen: leaving now (Cancel, X, Escape, Back, another page, closing the tab) asks first.
   const dirty = Boolean(file);
@@ -1204,7 +1277,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     dateOrder,
     accountId,
     fileName: file?.name || "contacts-import.csv",
-  }, progress), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file]);
+    tagColumns,
+  }, progress), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file, tagColumns]);
 
   // Execute import in the background so user is never blocked
   const [preparing, setPreparing] = useState(null); // percent while the rows are prepared
@@ -1262,7 +1336,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   };
 
   // Columns nobody has decided on yet: not matched to a field and not set to "Do not import".
-  const unmappedCount = csvHeaders.filter((_, i) => columnMappings[i] === undefined).length;
+  const unmappedCount = csvHeaders.filter((_, i) => columnMappings[i] === undefined && !tagColumns[i]?.on).length;
 
   return (
     <WizardShell variant={variant}>
@@ -1332,6 +1406,9 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             customFieldCount={customFieldCount}
             dateOrder={dateOrder}
             setDateOrder={setDateOrder}
+            tagColumns={tagColumns}
+            setTagColumns={setTagColumns}
+            knownTags={suggestTags}
           />
         )}
 
