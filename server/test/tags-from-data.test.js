@@ -189,4 +189,18 @@ describe("Tag by field value and bulk tags on a whole list", () => {
     assert.equal(rows[0].n, 7);
     assert.equal((await call("POST", "/v1/accounts/S1/jobs/contacts", "agencyOwner", { op: "add_tags", params: { tags: ["x"] } })).statusCode, 400);
   });
+
+  test('"Tag everyone in this list": a saved smart list by its id, every match', async () => {
+    for (let i = 0; i < 4; i++) await make({ first_name: `Sl${i}`, email: `sl${i}@list.test`, tags: ["SL Batch"] });
+    await make({ first_name: "Out", email: "out@list.test", tags: ["Other"] });
+    const list = (await ok("POST", "/v1/accounts/S1/records/SmartList", { record: { name: "SL people", tag: "SL Batch" } }, "agencyOwner", 201)).record;
+    const r = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "add_tags", spec: { listId: list.id }, params: { tags: ["In The List"] } }, "agencyOwner", 201);
+    assert.equal(r.total, 4);
+    await drain();
+    assert.deepEqual(await tagsOf("sl0@list.test"), ["SL Batch", "In The List"]);
+    assert.deepEqual(await tagsOf("out@list.test"), ["Other"]);
+    assert.ok((await accountTags()).includes("In The List"), "in the tag list for filters at once");
+    const gone = await call("POST", "/v1/accounts/S1/jobs/contacts", "agencyOwner", { op: "add_tags", spec: { listId: "nope" }, params: { tags: ["x"] } });
+    assert.equal(gone.statusCode, 404);
+  });
 });

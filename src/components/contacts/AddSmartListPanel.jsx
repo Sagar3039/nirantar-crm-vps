@@ -10,6 +10,7 @@ import { SMART_LIST_VISIBILITY, buildFieldCatalog, countConditions, filtersOf, m
 import { queryListCounts } from "@/lib/contactsServer";
 import { listAssignees } from "@/lib/crmApi";
 import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastActivity";
+import { canonicalTagText } from "@/lib/tagNames";
 
 const SORT_FIELD_OPTIONS = [
   { value: "name", label: "Contact Name" },
@@ -77,6 +78,9 @@ export default function AddSmartListPanel({
   const [sharedWith, setSharedWith] = useState(Array.isArray(initialData?.shared_with) ? initialData.shared_with : []);
   const [sortField, setSortField] = useState(normalizeContactColumnKey(initialData?.sortField || "created_date"));
   const [sortDirection, setSortDirection] = useState(initialData?.sortDirection || "desc");
+  // "Tag everyone in this list": after saving, a server job adds these tags to every contact the list matches.
+  const [tagEveryone, setTagEveryone] = useState(false);
+  const [tagEveryoneText, setTagEveryoneText] = useState("");
 
   const [selectedColumns, setSelectedColumns] = useState(() => {
     if (Array.isArray(initialData?.visibleColumns) && initialData.visibleColumns.length > 0) {
@@ -165,6 +169,9 @@ export default function AddSmartListPanel({
       visibility,
       shared_with: visibility === "shared" ? sharedWith : [],
     };
+    // Not part of the list: the page starts the bulk tag job once the list is saved.
+    const everyone = tagEveryone ? canonicalTagText(tagEveryoneText, availableTags).split(", ").filter(Boolean) : [];
+    if (everyone.length) payload.tag_everyone = everyone;
 
     if (onSave) {
       onSave(payload);
@@ -257,6 +264,34 @@ export default function AddSmartListPanel({
                   );
                 })}
               </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-line p-3.5 space-y-2">
+            <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-semibold text-ink">
+              <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={tagEveryone} onChange={(e) => setTagEveryone(e.target.checked)} />
+              Tag everyone in this list
+            </label>
+            {tagEveryone && (
+              <>
+                <input
+                  id="sl-tag-everyone"
+                  aria-label="Tag to add to everyone in this list"
+                  autoComplete="off"
+                  list="sl-tag-everyone-options"
+                  value={tagEveryoneText}
+                  onChange={(e) => setTagEveryoneText(e.target.value)}
+                  placeholder="Tag name, e.g. Florida Leads (several: separate with commas)"
+                  className="w-full border border-line-2 rounded-lg px-2.5 py-1.5 text-xs text-ink bg-surface-1 placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                />
+                <datalist id="sl-tag-everyone-options">
+                  {(availableTags || []).slice(0, 500).map((t) => {
+                    const n = typeof t === "string" ? t : t?.name;
+                    return n ? <option key={n} value={n} /> : null;
+                  })}
+                </datalist>
+                <p className="text-[11.5px] text-ink-3">When you save, every contact this list matches gets the tag (on the server, in the background - all of them, not only the ones on screen). Existing tags are kept. Follow it under Bulk Actions.</p>
+              </>
             )}
           </div>
 

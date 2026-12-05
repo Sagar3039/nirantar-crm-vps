@@ -1084,7 +1084,21 @@ export default function AccountContacts() {
   };
 
   // Add / Edit Smart List
-  const handleSaveSmartList = async (listData) => {
+  /** "Tag everyone in this list": the saved list's own filter, worked out on the server (every match, any size). */
+  const tagEveryoneIn = async (listId, tags) => {
+    if (!listId || !tags?.length) return;
+    try {
+      const res = await startContactsJob({ accountId, op: "add_tags", spec: { listId }, params: { tags } });
+      toast.success(res.total
+        ? `Tagging ${Number(res.total).toLocaleString()} contact${res.total === 1 ? "" : "s"} in this list with ${tags.join(", ")}. Follow it under Bulk Actions.`
+        : "No contacts match this list yet: nobody was tagged.", { duration: 6000, action: res.total ? { label: "Details", onClick: () => setActiveTab("Bulk Actions") } : undefined });
+    } catch (err) {
+      toast.error(err?.message || "The list was saved, but tagging its contacts could not be started.");
+    }
+  };
+
+  const handleSaveSmartList = async (incoming) => {
+    const { tag_everyone: tagEveryone = [], ...listData } = incoming || {};
     const listName = (listData?.name || newSmartListName || "").trim();
     if (!listName) return toast.error("Smart list name is required");
 
@@ -1109,6 +1123,7 @@ export default function AccountContacts() {
         setShowAddSmartListModal(false);
         setEditingSmartList(null);
         toast.success(`Smart list '${listName}' updated`);
+        await tagEveryoneIn(listData.id, tagEveryone);
         return;
       }
 
@@ -1143,6 +1158,7 @@ export default function AccountContacts() {
       setNewSmartListStatus("all");
       setEditingSmartList(null);
       toast.success(`Smart list '${listName}' created`);
+      await tagEveryoneIn(created?.id, tagEveryone);
     } catch (e) {
       console.error(e);
       toast.error("Failed to save smart list");
