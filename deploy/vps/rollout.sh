@@ -19,6 +19,7 @@
 #   rollout.sh rollback prod|staging  deploy the tag that was live before the current one
 #   rollout.sh prune                  keep the 3 newest api images / web / docs releases (+ whatever is live)
 #   rollout.sh status                 tags, containers, health
+#   rollout.sh note TEXT...           append one line to /var/lib/nirantar/releases.log (release.sh --force-untested)
 #
 # Migrations must be backward compatible with the previous API version: a rollback does not undo them.
 set -euo pipefail
@@ -286,5 +287,7 @@ case "${1:-}" in
   activate-docs) cmd_activate_docs "${2:?tag}" ;;
   prune) cmd_prune ;;
   status) cmd_status ;;
+  # one line in the release log (release.sh --force-untested writes "UNTESTED-release ..." here before shipping)
+  note) shift; echo "$(date -Is) note $(printf '%s' "$*" | tr -c 'A-Za-z0-9=._:@ -' '_' | cut -c1-300)" >> "$STATE/releases.log" ;;
   *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

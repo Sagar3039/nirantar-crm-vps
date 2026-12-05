@@ -1,14 +1,38 @@
 name: CI
 
+# The checks every commit must pass before deploy/vps/release.sh (and the "Deploy to VPS" workflow) will ship it:
+# both refuse a commit unless this workflow ("CI") concluded "success" for exactly that commit SHA
+# (docs/vps/RELEASE_GATE.md).
+#
+# What runs (the VPS stack: React app + Node API / worker on PostgreSQL; Firebase is Authentication only):
+#   web     lint, root unit / model tests (tests/run-tests.js), the jsdom page suites, the production build
+#   server  server/ tests against a real PostgreSQL 17 (service container; server/test/helpers/pg.js creates a fresh
+#           database per suite on TEST_DATABASE_URL)
+#
+# Not run any more (see docs/vps/RELEASE_GATE.md): the Firestore / Storage rules emulator tests, the Cloud Functions
+# tests and the Playwright run against the Firebase emulators. They test Firebase pieces the product no longer uses
+# (Firestore / Storage are deny-all, Cloud Functions are legacy) and need Java + the emulators.
+#
+# Step names are quoted: a plain YAML value may not contain ": " (that is what broke every run since 2026-11-20).
+
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  check:
+  web:
+    name: "Web app (lint, unit, pages, build)"
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,29 +42,38 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             functions/package-lock.json
-      - uses: actions/setup-java@v4   # the Firestore emulator (rules tests) needs Java
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: npm ci
-      - run: npm --prefix functions ci
-      - name: Lint (unused imports, hooks rules)
+      - name: "Install (functions/ too - parity tests still import the legacy functions/src code; nothing deploys it)"
+        run: |
+          npm ci --no-audit --no-fund
+          npm --prefix functions ci --no-audit --no-fund
+      - name: "Lint (unused imports, hooks rules)"
         run: npm run lint
-      - name: Unit + model tests
+      - name: "Unit and model tests"
         run: npm test
-      - name: Page-level tests (jsdom: sidebar on every route, read/unread, crash panels)
+      - name: "Page tests (jsdom - sidebar on every route, read / unread, crash panels, ...)"
         run: npm run test:pages
-      - name: Security rules (real firestore.rules in the Firestore emulator)
-        run: npm run test:rules
-      - name: Backend (Cloud Functions) tests
-        run: npm run test:functions
-      - name: Production build
+      - name: "Production build"
         run: npm run build
 
-  e2e:
-    name: Browser smoke tests (Playwright, Firebase emulators)
+  server:
+    name: "Server (API / worker on PostgreSQL 17)"
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,28 +82,10 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            functions/package-lock.json
-      - uses: actions/setup-java@v4   # the Firestore emulator needs Java
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: actions/cache@v4        # emulator jars that firebase-tools downloads on first use
-        with:
-          path: ~/.cache/firebase/emulators
-          key: firebase-emulators-14.27.0
-      - run: npm ci
-      - run: npm --prefix functions ci
-      - name: Install Playwright's headless Chromium
-        run: npx playwright install --with-deps --only-shell chromium
-      - name: Sign in and walk the main screens (real build, emulators, demo project; no secrets)
-        run: npm run test:e2e
-      - name: Upload Playwright report and traces
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            tests/e2e/.cache/report/
-            tests/e2e/.cache/test-results/
-          include-hidden-files: true   # the paths are under a dot folder
-          retention-days: 14
+            server/package-lock.json
+      - name: "Install (root too - some server tests compare with the app's src/lib copies)"
+        run: |
+          npm ci --no-audit --no-fund
+          npm --prefix server ci --no-audit --no-fund
+      - name: "Server tests"
+        run: npm --prefix server test
