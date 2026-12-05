@@ -11,27 +11,13 @@ import { queryListCounts } from "@/lib/contactsServer";
 import { listAssignees } from "@/lib/crmApi";
 import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastActivity";
 import { canonicalTagText } from "@/lib/tagNames";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
-const SORT_FIELD_OPTIONS = [
-  { value: "name", label: "Contact Name" },
-  { value: "created_date", label: "Date Created" },
-  { value: "last_activity_at", label: "Last Activity" },
-  { value: "opportunity_value", label: "Opportunity Value" },
-  { value: "lead_score", label: "Lead Score" },
-];
+// Labels: contacts:smartLists.sort_fields.<value> / smartLists.columns.<key>.
+const SORT_FIELD_OPTIONS = ["name", "created_date", "last_activity_at", "opportunity_value", "lead_score"];
 
-const POPULAR_COLUMNS = [
-  { key: "phone", label: "Phone" },
-  { key: "email", label: "Email" },
-  { key: "company", label: "Business Name" },
-  { key: "created_date", label: "Created Date" },
-  { key: "last_activity_at", label: "Last Activity" },
-  { key: "tags", label: "Tags" },
-  { key: "status", label: "Contact Status" },
-  { key: "source", label: "Source" },
-  { key: "job_title", label: "Job Title" },
-  { key: "city", label: "City" },
-];
+const POPULAR_COLUMNS = ["phone", "email", "company", "created_date", "last_activity_at", "tags", "status", "source", "job_title", "city"];
 
 export default function AddSmartListPanel({
   name: propName,
@@ -54,6 +40,7 @@ export default function AddSmartListPanel({
   onDuplicate,
   onExport
 }) {
+  const { t } = useTranslation("contacts");
   const isEditing = Boolean(initialData?.id);
 
   // Form State
@@ -190,10 +177,10 @@ export default function AddSmartListPanel({
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
           <div className="flex items-center gap-2">
             <h2 id="smart-list-panel-title" className="text-[15px] font-semibold text-ink">
-              {isEditing ? "Edit Smart List" : "New Smart List"}
+              {isEditing ? t("smartLists.panel.edit") : t("smartLists.panel.new")}
             </h2>
           </div>
-          <button aria-label="Close"
+          <button aria-label={t("common:actions.close")}
             type="button"
             onClick={onClose}
             className="-mr-1.5 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -208,7 +195,7 @@ export default function AddSmartListPanel({
           {/* Smart List Name */}
           <div>
             <label htmlFor="smart-list-name" className="text-[12.5px] font-medium text-ink-2 mb-1.5 block">
-              List Name <span aria-hidden="true" className="text-red-400">*</span>
+              {t("smartLists.panel.name")} <span aria-hidden="true" className="text-red-400">*</span>
             </label>
             <div className="flex items-center gap-2 border border-line-2 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25 rounded-lg px-3 h-9 bg-surface-1 transition">
               <Pencil aria-hidden="true" className="w-4 h-4 text-ink-3 flex-shrink-0" />
@@ -221,7 +208,7 @@ export default function AddSmartListPanel({
                   setName(e.target.value);
                   if (propSetName) propSetName(e.target.value);
                 }}
-                placeholder="e.g. VIP Customers, New Leads"
+                placeholder={t("smartLists.panel.name_placeholder")}
                 className="flex-1 text-xs outline-none bg-transparent text-ink placeholder:text-ink-4"
               />
             </div>
@@ -230,29 +217,29 @@ export default function AddSmartListPanel({
           {/* Contact Count Badge */}
           {(contacts.length > 0 || large) && (
             <div className="flex items-center justify-between bg-blue-500/7 border border-blue-500/30 rounded-lg px-3 py-2 text-xs text-blue-300">
-              <span className="font-medium">Matching contacts:</span>
+              <span className="font-medium">{t("smartLists.panel.matching")}</span>
               <span className="font-semibold bg-blue-500/15 text-blue-300 px-2 py-0.5 rounded-full text-[11px]">
                 {large
-                  ? serverCount === null ? "Counting…" : serverCount === undefined ? "Could not be counted" : `${serverCount.toLocaleString()} of ${accountTotal.toLocaleString()}`
-                  : `${matchingCount.toLocaleString()} of ${contacts.length.toLocaleString()}`}
+                  ? serverCount === null ? t("smartLists.panel.counting") : serverCount === undefined ? t("smartLists.panel.count_failed") : t("smartLists.panel.of", { count: formatNumber(serverCount), total: formatNumber(accountTotal) })
+                  : t("smartLists.panel.of", { count: formatNumber(matchingCount), total: formatNumber(contacts.length) })}
               </span>
             </div>
           )}
 
           {/* SECTION 1: FILTERS */}
           <div className="rounded-xl border border-line p-3.5 space-y-2">
-            <label htmlFor="sl-visibility" className="text-xs font-semibold text-ink block">Who can see this list</label>
+            <label htmlFor="sl-visibility" className="text-xs font-semibold text-ink block">{t("smartLists.panel.visibility")}</label>
             <select
               id="sl-visibility"
               value={visibility}
               onChange={e => setVisibility(e.target.value)}
               className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
             >
-              {SMART_LIST_VISIBILITY.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {SMART_LIST_VISIBILITY.map(o => <option key={o.value} value={o.value}>{t(`smartLists.visibility.${o.value}`, { defaultValue: o.label })}</option>)}
             </select>
             {visibility === "shared" && (
-              <div role="group" aria-label="Team members who can see it" className="max-h-36 overflow-y-auto rounded-lg border border-line bg-surface-1 px-2 py-1">
-                {members.length === 0 && <p className="py-1 text-[12px] text-ink-4">No team members found.</p>}
+              <div role="group" aria-label={t("smartLists.panel.members")} className="max-h-36 overflow-y-auto rounded-lg border border-line bg-surface-1 px-2 py-1">
+                {members.length === 0 && <p className="py-1 text-[12px] text-ink-4">{t("smartLists.panel.no_members")}</p>}
                 {members.map(m => {
                   const uid = m.id || m.uid;
                   const on = sharedWith.includes(uid);
@@ -270,27 +257,27 @@ export default function AddSmartListPanel({
           <div className="rounded-xl border border-line p-3.5 space-y-2">
             <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-semibold text-ink">
               <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={tagEveryone} onChange={(e) => setTagEveryone(e.target.checked)} />
-              Tag everyone in this list
+              {t("smartLists.tag_everyone.label")}
             </label>
             {tagEveryone && (
               <>
                 <input
                   id="sl-tag-everyone"
-                  aria-label="Tag to add to everyone in this list"
+                  aria-label={t("smartLists.tag_everyone.input")}
                   autoComplete="off"
                   list="sl-tag-everyone-options"
                   value={tagEveryoneText}
                   onChange={(e) => setTagEveryoneText(e.target.value)}
-                  placeholder="Tag name, e.g. Florida Leads (several: separate with commas)"
+                  placeholder={t("smartLists.tag_everyone.placeholder")}
                   className="w-full border border-line-2 rounded-lg px-2.5 py-1.5 text-xs text-ink bg-surface-1 placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                 />
                 <datalist id="sl-tag-everyone-options">
-                  {(availableTags || []).slice(0, 500).map((t) => {
-                    const n = typeof t === "string" ? t : t?.name;
+                  {(availableTags || []).slice(0, 500).map((tag) => {
+                    const n = typeof tag === "string" ? tag : tag?.name;
                     return n ? <option key={n} value={n} /> : null;
                   })}
                 </datalist>
-                <p className="text-[11.5px] text-ink-3">When you save, every contact this list matches gets the tag (on the server, in the background - all of them, not only the ones on screen). Existing tags are kept. Follow it under Bulk Actions.</p>
+                <p className="text-[11.5px] text-ink-3">{t("smartLists.tag_everyone.hint")}</p>
               </>
             )}
           </div>
@@ -303,7 +290,7 @@ export default function AddSmartListPanel({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                 <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                <span>Conditions{countConditions(filters) ? ` (${countConditions(filters)})` : ""}</span>
+                <span>{countConditions(filters) ? t("smartLists.sections.conditions_count", { count: countConditions(filters) }) : t("smartLists.sections.conditions")}</span>
               </div>
               {openSections.filters ? (
                 <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
@@ -328,7 +315,7 @@ export default function AddSmartListPanel({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                 <ArrowUpDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sort order</span>
+                <span>{t("smartLists.sections.sort")}</span>
               </div>
               {openSections.sort ? (
                 <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
@@ -340,27 +327,27 @@ export default function AddSmartListPanel({
             {openSections.sort && (
               <div className="p-3.5 space-y-3 border-t border-line">
                 <div>
-                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Sort By Field</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">{t("smartLists.sections.sort_field")}</label>
                   <select
                     value={sortField}
                     onChange={e => setSortField(e.target.value)}
                     className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
-                    {SORT_FIELD_OPTIONS.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    {SORT_FIELD_OPTIONS.map(value => (
+                      <option key={value} value={value}>{t(`smartLists.sort_fields.${value}`)}</option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Direction</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">{t("smartLists.sections.direction")}</label>
                   <select
                     value={sortDirection}
                     onChange={e => setSortDirection(e.target.value)}
                     className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
-                    <option value="desc">Descending (Newest / Highest First)</option>
-                    <option value="asc">Ascending (Oldest / A-Z First)</option>
+                    <option value="desc">{t("smartLists.sections.desc")}</option>
+                    <option value="asc">{t("smartLists.sections.asc")}</option>
                   </select>
                 </div>
               </div>
@@ -376,7 +363,7 @@ export default function AddSmartListPanel({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                 <LayoutGrid aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                <span>Columns & Fields ({selectedColumns.length})</span>
+                <span>{t("smartLists.sections.columns", { count: selectedColumns.length })}</span>
               </div>
               {openSections.columns ? (
                 <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
@@ -387,15 +374,15 @@ export default function AddSmartListPanel({
 
             {openSections.columns && (
               <div className="p-3.5 border-t border-line">
-                <p className="text-[11px] text-ink-3 mb-2">Select visible columns when viewing this smart list:</p>
+                <p className="text-[11px] text-ink-3 mb-2">{t("smartLists.sections.columns_hint")}</p>
                 <div className="grid grid-cols-2 gap-2">
-                  {POPULAR_COLUMNS.map(col => {
-                    const isChecked = selectedColumns.includes(col.key);
+                  {POPULAR_COLUMNS.map(key => {
+                    const isChecked = selectedColumns.includes(key);
                     return (
                       <button
-                        key={col.key}
+                        key={key}
                         type="button"
-                        onClick={() => toggleColumn(col.key)}
+                        onClick={() => toggleColumn(key)}
                         className={cn(
                           "flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs text-left transition-colors",
                           isChecked
@@ -409,7 +396,7 @@ export default function AddSmartListPanel({
                         )}>
                           {isChecked && <Check aria-hidden="true" className="w-2.5 h-2.5 stroke-[3]" />}
                         </div>
-                        <span className="truncate">{col.label}</span>
+                        <span className="truncate">{t(`smartLists.columns.${key}`)}</span>
                       </button>
                     );
                   })}
@@ -428,7 +415,7 @@ export default function AddSmartListPanel({
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink-2 hover:bg-surface-3 rounded-lg transition-colors"
                 >
                   <Download aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  <span>Export contacts in list</span>
+                  <span>{t("smartLists.actions.export")}</span>
                 </button>
               )}
               {onDuplicate && (
@@ -438,7 +425,7 @@ export default function AddSmartListPanel({
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink-2 hover:bg-surface-3 rounded-lg transition-colors"
                 >
                   <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  <span>Duplicate this list</span>
+                  <span>{t("smartLists.actions.duplicate")}</span>
                 </button>
               )}
               {onDelete && (
@@ -448,7 +435,7 @@ export default function AddSmartListPanel({
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                 >
                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Delete smart list</span>
+                  <span>{t("smartLists.actions.delete")}</span>
                 </button>
               )}
             </div>
@@ -462,7 +449,7 @@ export default function AddSmartListPanel({
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-surface-4/60 rounded-lg transition-colors"
           >
-            Cancel
+            {t("common:actions.cancel")}
           </button>
           <button
             type="button"
@@ -470,7 +457,7 @@ export default function AddSmartListPanel({
             disabled={!name.trim()}
             className="px-4 py-2 bg-primary text-white text-xs font-semibold rounded-lg hover:bg-[#3b76f6] disabled:opacity-50 transition-colors shadow-sm"
           >
-            {isEditing ? "Save Changes" : "Create Smart List"}
+            {isEditing ? t("common:actions.save_changes") : t("smartLists.actions.create")}
           </button>
         </div>
       </div>

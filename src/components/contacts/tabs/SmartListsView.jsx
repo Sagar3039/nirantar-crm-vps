@@ -15,9 +15,12 @@ import { queryListCounts } from "@/lib/contactsServer";
 import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
+import { filterLabels } from "@/components/contacts/filterLabels";
 
-/** Short human summary of each condition ("Tags has any of vip"). */
-function describeConditions(list, catalog) {
+/** Short human summary of each condition ("Tags has any of vip"), in the interface language. */
+function describeConditions(list, catalog, { fieldLabel, operatorLabel }) {
   const out = [];
   for (const g of filtersOf(list).groups || []) {
     for (const c of g.conditions || []) {
@@ -26,7 +29,7 @@ function describeConditions(list, catalog) {
       const op = operatorsFor(def.type).find((o) => o.key === c.operator);
       const shown = def.assignee ? assigneeLabel(c.value, def.members || [], "") : c.value;
       const val = op?.noValue ? "" : ` ${Array.isArray(c.value) ? c.value.join(", ") : shown ?? ""}`;
-      out.push(`${def.label} ${op?.label || c.operator}${val}`.trim());
+      out.push(`${fieldLabel(def)} ${op ? operatorLabel(def.type, op) : c.operator}${val}`.trim());
     }
   }
   return out;
@@ -47,6 +50,8 @@ export default function SmartListsView({
   large = false,
   accountTotal = 0,
 }) {
+  const { t } = useTranslation("contacts");
+  const labels = useMemo(() => filterLabels(t), [t]);
   const [loadedMembers, setLoadedMembers] = useState([]);
   useEffect(() => {
     if (teamMembers !== undefined || !accountId) return undefined;
@@ -99,9 +104,9 @@ export default function SmartListsView({
   /** "1,234", "…" while the server counts, "—" when it could not. */
   const countForList = (l) => {
     if (!l) return "0";
-    if (!large) return contacts.filter((c) => matchesSmartList(c, l, catalog)).length.toLocaleString();
+    if (!large) return formatNumber(contacts.filter((c) => matchesSmartList(c, l, catalog)).length);
     if (serverCounts === null) return "…";
-    return serverCounts[l.id] === undefined ? "—" : serverCounts[l.id].toLocaleString();
+    return serverCounts[l.id] === undefined ? "—" : formatNumber(serverCounts[l.id]);
   };
 
   const handleOpenCreate = () => {
@@ -122,7 +127,7 @@ export default function SmartListsView({
     try {
       if (listData.id) {
         await updateSmartList(accountId, listData.id, listData);
-        toast.success(`Smart list '${listData.name}' updated`);
+        toast.success(t("list.smart.updated", { name: listData.name }));
       } else {
         const payload = {
           ...listData,
@@ -130,14 +135,14 @@ export default function SmartListsView({
           created_at: new Date().toISOString()
         };
         await createSmartList(accountId, payload);
-        toast.success(`Smart list '${listData.name}' created`);
+        toast.success(t("list.smart.created", { name: listData.name }));
       }
       setPanelOpen(false);
       setEditingList(null);
       await load();
     } catch (err) {
       console.error(err);
-      toast.error("Failed to save smart list");
+      toast.error(t("list.smart.save_failed"));
     }
   };
 
@@ -152,11 +157,11 @@ export default function SmartListsView({
       };
       delete payload.id;
       await createSmartList(accountId, payload);
-      toast.success(`Smart list '${copyName}' created`);
+      toast.success(t("list.smart.created", { name: copyName }));
       setPanelOpen(false);
       await load();
     } catch (err) {
-      toast.error("Failed to duplicate smart list");
+      toast.error(t("list.smart.duplicate_failed"));
     }
   };
 
@@ -165,13 +170,13 @@ export default function SmartListsView({
       onDeleteList(id, name);
       return;
     }
-    if (!(await confirmAction({ title: name ? `Delete smart list "${name}"?` : "Delete this smart list?", description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
+    if (!(await confirmAction({ title: name ? t("list.smart.delete_title", { name }) : t("smartLists.delete_this"), description: t("list.smart.delete_body"), confirmText: t("list.smart.delete_confirm") }))) return;
     try {
       await deleteSmartList(accountId, id);
       setInternalLists(p => p.filter(l => l.id !== id));
-      toast.success("Smart list deleted");
+      toast.success(t("list.smart.deleted"));
     } catch (e) {
-      toast.error("Failed to delete smart list");
+      toast.error(t("list.smart.delete_failed"));
     }
   };
 
@@ -190,27 +195,27 @@ export default function SmartListsView({
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
           <input
             type="search"
-            aria-label="Search smart lists"
+            aria-label={t("smartLists.search.label")}
             autoComplete="off"
-            placeholder="Search smart lists…"
+            placeholder={t("smartLists.search.placeholder")}
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
           />
         </div>
         <span className="text-[12.5px] tabular-nums text-ink-3">
-          {filteredLists.length} {filteredLists.length === 1 ? "list" : "lists"}
+          {t("smartLists.count", { count: filteredLists.length })}
         </span>
         {(loading || lists.length > 0) && (
           <Button size="sm" className="ml-auto" onClick={handleOpenCreate}>
-            <Plus aria-hidden="true" /> New Smart List
+            <Plus aria-hidden="true" /> {t("smartLists.new")}
           </Button>
         )}
       </Toolbar>
 
       <Section flush>
         {loading ? (
-          <div className="divide-y divide-line" aria-busy="true" aria-label="Loading smart lists">
+          <div className="divide-y divide-line" aria-busy="true" aria-label={t("smartLists.loading")}>
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="flex h-11 items-center gap-4 px-4">
                 <span className="h-2.5 w-40 animate-pulse rounded bg-surface-3" />
@@ -222,16 +227,16 @@ export default function SmartListsView({
           search.trim() ? (
             <EmptyState
               icon={Search}
-              title="No smart lists match your search"
-              body="Try a different name, tag or status."
-              action={<Button variant="outline" size="sm" onClick={() => setSearch("")}>Clear Search</Button>}
+              title={t("smartLists.empty.no_match_title")}
+              body={t("smartLists.empty.no_match_body")}
+              action={<Button variant="outline" size="sm" onClick={() => setSearch("")}>{t("smartLists.empty.clear")}</Button>}
             />
           ) : (
             <EmptyState
               icon={ListFilter}
-              title="No smart lists yet"
-              body="Save a set of filters as a smart list to reopen that view of your contacts in one click."
-              action={<Button size="sm" onClick={handleOpenCreate}><Plus aria-hidden="true" /> New Smart List</Button>}
+              title={t("smartLists.empty.none_title")}
+              body={t("smartLists.empty.none_body")}
+              action={<Button size="sm" onClick={handleOpenCreate}><Plus aria-hidden="true" /> {t("smartLists.new")}</Button>}
             />
           )
         ) : (
@@ -239,10 +244,10 @@ export default function SmartListsView({
             <table className="w-full border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  {["Name", "Filters", "Contacts", "Created"].map(h => (
-                    <th key={h} scope="col" className={cn("h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3", h === "Contacts" && "text-right")}>{h}</th>
+                  {["name", "filters", "contacts", "created"].map(h => (
+                    <th key={h} scope="col" className={cn("h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3", h === "contacts" && "text-right")}>{t(`smartLists.table.${h}`)}</th>
                   ))}
-                  <th scope="col" className="h-9 border-b border-line px-4"><span className="sr-only">Actions</span></th>
+                  <th scope="col" className="h-9 border-b border-line px-4"><span className="sr-only">{t("smartLists.table.actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -261,13 +266,13 @@ export default function SmartListsView({
 
                     <td className="h-11 border-b border-line px-4">
                       <div className="flex flex-wrap items-center gap-1">
-                        {l.import_file ? <span className={criteriaChip}>Import: {l.import_file}</span> : null}
+                        {l.import_file ? <span className={criteriaChip}>{t("smartLists.import_chip", { file: l.import_file })}</span> : null}
                         {(() => {
-                          const parts = describeConditions(l, catalog);
-                          if (!parts.length) return l.import_file ? null : <span className="text-[12.5px] text-ink-3">All contacts</span>;
+                          const parts = describeConditions(l, catalog, labels);
+                          if (!parts.length) return l.import_file ? null : <span className="text-[12.5px] text-ink-3">{t("smartLists.all_contacts")}</span>;
                           return (
                             <>
-                              {parts.slice(0, 3).map((t) => <span key={t} className={criteriaChip}>{t}</span>)}
+                              {parts.slice(0, 3).map((part) => <span key={part} className={criteriaChip}>{part}</span>)}
                               {parts.length > 3 && <span className="text-[12px] text-ink-4 tabular-nums">+{parts.length - 3}</span>}
                             </>
                           );
@@ -280,23 +285,23 @@ export default function SmartListsView({
                     </td>
 
                     <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
-                      {l.created_at ? new Date(l.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                      {l.created_at ? formatDate(l.created_at, { month: "short", day: "numeric", year: "numeric" }) || "—" : "—"}
                     </td>
 
                     <td className="h-11 border-b border-line px-3 text-right">
                       <div className="flex items-center justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                         {onOpenList && (
-                          <button aria-label={`Open ${l.name}`} title="Open list" type="button" onClick={() => onOpenList(l.name)} className={ICON_BTN}>
+                          <button aria-label={t("smartLists.row.open", { name: l.name })} title={t("smartLists.row.open_title")} type="button" onClick={() => onOpenList(l.name)} className={ICON_BTN}>
                             <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        <button aria-label={`Edit ${l.name}`} title="Edit list" type="button" onClick={() => handleOpenEdit(l)} className={ICON_BTN}>
+                        <button aria-label={t("smartLists.row.edit", { name: l.name })} title={t("smartLists.row.edit_title")} type="button" onClick={() => handleOpenEdit(l)} className={ICON_BTN}>
                           <Edit2 aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
-                        <button aria-label={`Duplicate ${l.name}`} title="Duplicate list" type="button" onClick={() => handleDuplicate(l)} className={ICON_BTN}>
+                        <button aria-label={t("smartLists.row.duplicate", { name: l.name })} title={t("smartLists.row.duplicate_title")} type="button" onClick={() => handleDuplicate(l)} className={ICON_BTN}>
                           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
-                        <button aria-label={`Delete ${l.name}`} title="Delete list" type="button" onClick={() => remove(l.id, l.name)} className={cn(ICON_BTN, "hover:bg-red-500/10 hover:text-red-300")}>
+                        <button aria-label={t("smartLists.row.delete", { name: l.name })} title={t("smartLists.row.delete_title")} type="button" onClick={() => remove(l.id, l.name)} className={cn(ICON_BTN, "hover:bg-red-500/10 hover:text-red-300")}>
                           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </div>

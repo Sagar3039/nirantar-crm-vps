@@ -7,8 +7,11 @@ import { confirmAction } from "@/components/app/confirm";
 import { findDuplicateGroups, defaultFieldChoices } from "@/lib/crmModel";
 import { mergeContacts } from "@/lib/contactsWrite";
 import { queryDuplicates } from "@/lib/contactsServer";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 
-const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Unnamed contact";
+const nameOf = (c, t) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || t("duplicates.unnamed");
+const SHORT_DATE = { year: "numeric", month: "numeric", day: "numeric" };
 
 /**
  * "Possible duplicates": contacts sharing an email or a normalised phone number. Review opens the
@@ -17,6 +20,7 @@ const nameOf = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || "Un
  * `large`: the sub-account has too many contacts for the browser; the server finds the groups (the largest 200).
  */
 export default function DuplicatesView({ accountId, contacts = [], onReview, onMerged, large = false, version = 0 }) {
+  const { t } = useTranslation("contacts");
   const local = useMemo(() => (large ? [] : findDuplicateGroups(contacts)), [large, contacts]);
   const [remote, setRemote] = useState({ groups: [], total: 0, loading: large, error: "" });
   const [reload, setReload] = useState(0);
@@ -26,7 +30,7 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
     setRemote((p) => ({ ...p, loading: true, error: "" }));
     queryDuplicates(accountId, { limit: 200, fresh: reload > 0 })
       .then((r) => { if (alive) setRemote({ groups: r.groups || [], total: r.total || 0, loading: false, error: "" }); })
-      .catch((err) => { if (alive) setRemote((p) => ({ ...p, loading: false, error: err?.message || "The duplicates could not be looked up." })); });
+      .catch((err) => { if (alive) setRemote((p) => ({ ...p, loading: false, error: err?.message || t("duplicates.lookup_failed") })); });
     return () => { alive = false; };
   }, [large, accountId, version, reload]);
   const groups = large ? remote.groups : local;
@@ -37,9 +41,9 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
   const quickMerge = async (group) => {
     const [primary, ...rest] = group.contacts;
     const ok = await confirmAction({
-      title: `Merge ${group.contacts.length} contacts into ${nameOf(primary)}?`,
-      description: `${nameOf(primary)} (the oldest record) is kept. Empty fields are filled from the others, tags are combined and all history moves to it. The other ${rest.length === 1 ? "record is" : `${rest.length} records are`} deleted. This cannot be undone.`,
-      confirmText: "Merge Contacts",
+      title: t("duplicates.merge_confirm.title", { count: group.contacts.length, name: nameOf(primary, t) }),
+      description: t("duplicates.merge_confirm.body", { count: rest.length, name: nameOf(primary, t) }),
+      confirmText: t("duplicates.merge_confirm.confirm"),
       tone: "default"
     });
     if (!ok) return;
@@ -52,12 +56,12 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
         duplicateIds: rest.map((c) => c.id),
         fieldChoices: defaultFieldChoices(group.contacts, primary.id, customKeys)
       });
-      toast.success(`Merged ${group.contacts.length} contacts into ${nameOf(primary)}`);
+      toast.success(t("duplicates.merged", { count: group.contacts.length, name: nameOf(primary, t) }));
       if (large) setReload((n) => n + 1);
       onMerged?.();
     } catch (err) {
       console.error("Quick merge failed:", err);
-      toast.error(err?.message || "Could not merge the contacts.");
+      toast.error(err?.message || t("duplicates.merge_failed"));
     } finally {
       setBusyKey("");
     }
@@ -68,22 +72,22 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
   return (
     <Section
       flush
-      title="Possible Duplicates"
+      title={t("duplicates.title")}
       description={large && remote.total > groups.length
-        ? `Contacts that share an email address or phone number. The ${groups.length.toLocaleString()} largest of ${remote.total.toLocaleString()} groups are listed; merge these to see more.`
-        : "Contacts that share an email address or phone number. Review a group to choose which values to keep."}
+        ? t("duplicates.description_large", { shown: formatNumber(groups.length), total: formatNumber(remote.total) })
+        : t("duplicates.description")}
     >
       {large && remote.error ? (
         <div className="border-t border-line">
-          <EmptyState icon={Copy} title="Duplicates could not be looked up" body={remote.error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try Again</Button>} />
+          <EmptyState icon={Copy} title={t("duplicates.error_title")} body={remote.error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>{t("duplicates.try_again")}</Button>} />
         </div>
       ) : large && remote.loading && !groups.length ? (
         <p className="flex items-center justify-center gap-2 border-t border-line px-5 py-12 text-[13px] text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Comparing every contact…
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("duplicates.comparing")}
         </p>
       ) : groups.length === 0 ? (
         <div className="border-t border-line">
-          <EmptyState icon={Copy} title="No Duplicates Found" body="No two contacts in this sub-account share an email address or phone number." />
+          <EmptyState icon={Copy} title={t("duplicates.empty.title")} body={t("duplicates.empty.body")} />
         </div>
       ) : (
         <>
@@ -93,27 +97,27 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex items-center gap-2">
                     <StatusPill tone="amber">{g.reason}</StatusPill>
-                    <span className="text-[12.5px] text-ink-3 tabular-nums">{(g.size || g.contacts.length).toLocaleString()} contacts</span>
+                    <span className="text-[12.5px] text-ink-3 tabular-nums">{t("duplicates.group_size", { count: g.size || g.contacts.length, formatted: formatNumber(g.size || g.contacts.length) })}</span>
                   </div>
                   <ul className="space-y-1">
                     {g.contacts.map((c, i) => (
                       <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px]">
-                        <span className="font-medium text-ink">{nameOf(c)}</span>
-                        {i === 0 && <span className="text-[11.5px] text-ink-4">oldest</span>}
+                        <span className="font-medium text-ink">{nameOf(c, t)}</span>
+                        {i === 0 && <span className="text-[11.5px] text-ink-4">{t("duplicates.oldest")}</span>}
                         {c.email && <span className="text-ink-3">{c.email}</span>}
                         {c.phone && <span className="text-ink-3 tabular-nums">{c.phone}</span>}
-                        {c.created_date && <span className="text-[12px] text-ink-4 tabular-nums">Added {new Date(c.created_date).toLocaleDateString()}</span>}
+                        {c.created_date && <span className="text-[12px] text-ink-4 tabular-nums">{t("duplicates.added", { date: formatDate(c.created_date, SHORT_DATE) })}</span>}
                       </li>
                     ))}
                   </ul>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => onReview?.(g.contacts)} disabled={busyKey === g.key}>
-                    Review
+                    {t("duplicates.review")}
                   </Button>
                   <Button size="sm" onClick={() => quickMerge(g)} disabled={Boolean(busyKey)}>
                     {busyKey === g.key ? <Loader2 aria-hidden="true" className="animate-spin" /> : <GitMerge aria-hidden="true" />}
-                    {busyKey === g.key ? "Merging…" : "Merge"}
+                    {busyKey === g.key ? t("duplicates.merging") : t("duplicates.merge")}
                   </Button>
                 </div>
               </li>

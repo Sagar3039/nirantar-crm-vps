@@ -7,7 +7,7 @@ import { ConfirmHost } from "@/components/app/confirm"
 import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
 import PwaHost from "@/components/pwa/PwaHost"
 import ThemeHost from "@/components/theme/ThemeHost"
-import "@/i18n" // interface language: initialised before the first render
+import { t } from "@/i18n" // interface language: initialised before the first render
 import LanguageHost from "@/components/i18n/LanguageHost"
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
@@ -152,9 +152,9 @@ const AuthenticatedApp = () => {
     if (authError.type === 'profile_error') {
       return (
         <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-surface-1 text-ink-2 p-6 text-center">
-          <p className="text-lg font-semibold">We couldn't load your account</p>
+          <p className="text-lg font-semibold">{t("common:errors.load_account")}</p>
           <p className="text-sm text-ink-3 max-w-md">{authError.message}</p>
-          <button className="px-4 py-2 rounded-md bg-blue-600 text-white text-sm" onClick={() => window.location.reload()}>Try again</button>
+          <button className="px-4 py-2 rounded-md bg-blue-600 text-white text-sm" onClick={() => window.location.reload()}>{t("common:actions.try_again")}</button>
         </div>
       );
     }

@@ -75,6 +75,9 @@ import { confirmAction } from "@/components/app/confirm";
 import { storeWatch } from "@/lib/accountStore";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDateTime, formatNumber } from "@/i18n/format";
 
 /* ── Activity → Message mapper ─────────────────── */
 
@@ -85,11 +88,11 @@ function activityToMessage(a) {
   if (a.type === "call") {
     const rawDur = a.duration_seconds ?? a.duration;
     if ((!text || text.includes("0m 0s") || text.includes("00 Min 00 Sec")) && rawDur != null && rawDur > 0) {
-      text = `Duration: ${formatCallDuration(rawDur)}. Status: ${a.status || "completed"}.`;
+      text = tr("conversations:thread.call.duration_status", { duration: formatCallDuration(rawDur), status: a.status || "completed" });
     } else if (!text && rawDur != null) {
-      text = `Duration: ${formatCallDuration(rawDur)}. Status: ${a.status || "completed"}.`;
+      text = tr("conversations:thread.call.duration_status", { duration: formatCallDuration(rawDur), status: a.status || "completed" });
     } else if (!text) {
-      text = `Voice Call (${a.status || "completed"})`;
+      text = tr("conversations:thread.call.voice_call", { status: a.status || "completed" });
     }
   }
 
@@ -240,14 +243,15 @@ function sanitizeContact(c) {
 
 /* ── Horizontal nav items ──────────────────────── */
 
+// `key` is the view id the page compares and remembers; the tab label is inbox.views.<id>.
 const horizontalNavItems = [
-  { key: "Conversations", label: "Conversations Inbox", icon: MessageSquare },
-  { key: "Business", label: "Business Accounts", icon: Building2 },
-  { key: "Manual Actions", label: "Manual Actions Queue", icon: Zap },
-  { key: "Snippets", label: "Snippet Templates", icon: FileText },
-  { key: "Trigger Links", label: "Trigger Links", icon: Link2 },
-  { key: "Analytics", label: "Conversations Analytics", icon: BarChart3 },
-  { key: "Settings", label: "Phone & Dispatch Settings", icon: Settings },
+  { key: "Conversations", id: "inbox", icon: MessageSquare },
+  { key: "Business", id: "business", icon: Building2 },
+  { key: "Manual Actions", id: "manual_actions", icon: Zap },
+  { key: "Snippets", id: "snippets", icon: FileText },
+  { key: "Trigger Links", id: "trigger_links", icon: Link2 },
+  { key: "Analytics", id: "analytics", icon: BarChart3 },
+  { key: "Settings", id: "settings", icon: Settings },
 ];
 
 /* ── STARRED: shared state lives in Firestore (ConversationState.starred_by, see useConversationState). This
@@ -322,6 +326,9 @@ function usePhoneLayout() {
    ═══════════════════════════════════════════════════ */
 
 export default function Conversations() {
+  const { t } = useTranslation("conversations");
+  const channelName = (type) => t(`inbox.channels.${type}`, { defaultValue: CHANNEL_LABELS[type] || type });
+  const conversationsText = (count) => t("inbox.read.conversation_count", { count });
   const { accountId } = useParams();
   const navigate = useNavigate();
   const { numbers: phoneNumbers, defaultNumber } = useTwilioNumbers(accountId);
@@ -817,24 +824,24 @@ export default function Conversations() {
       ? renderTemplate(emailSubject.trim(), { contact: targetContact, user: u })
       : "";
     if (channel === "Email") {
-      if (!targetContact.email) { setMsgError("This contact has no email address. Add one to send an email."); return null; }
-      if (!subject) { setMsgError("Add a subject to send an email."); return null; }
+      if (!targetContact.email) { setMsgError(t("thread.send.errors.no_email")); return null; }
+      if (!subject) { setMsgError(t("thread.send.errors.no_subject")); return null; }
     } else if (isChatComposerChannel(channel)) {
       // Website chat / Facebook / Instagram: no phone or email needed, the channel's own id is.
       const type = COMPOSER_CHANNEL_TYPE[channel];
-      const label = CHANNEL_LABELS[type];
+      const label = channelName(type);
       if (!reachableChatChannels(targetContact, selectedThreadMessages).includes(type)) {
-        setMsgError(type === "live_chat" ? "This contact hasn't started a website chat, so there's no chat to reply to." : `This contact hasn't messaged you on ${label} yet, so there's no ${label} conversation to reply to.`);
+        setMsgError(type === "live_chat" ? t("thread.send.errors.no_chat") : t("thread.send.errors.not_reachable", { channel: label }));
         return null;
       }
       if (isChannelDnd(targetContact, type)) {
-        setMsgError(`This contact has Do Not Disturb turned on for ${type === "live_chat" ? "website chat" : label}. Turn it off in the DND tab to message them.`);
+        setMsgError(type === "live_chat" ? t("thread.send.errors.dnd_chat") : t("thread.send.errors.dnd_channel", { channel: label }));
         return null;
       }
-      if (text.length > MAX_CHANNEL_TEXT) { setMsgError(`${label} messages are limited to 2,000 characters. Shorten the message and try again.`); return null; }
-      if (files.length > MAX_CHANNEL_ATTACHMENTS) { setMsgError(`${label} messages can carry up to ${MAX_CHANNEL_ATTACHMENTS} files. Remove some and try again.`); return null; }
+      if (text.length > MAX_CHANNEL_TEXT) { setMsgError(t("thread.send.errors.too_long", { channel: label, max: formatNumber(MAX_CHANNEL_TEXT) })); return null; }
+      if (files.length > MAX_CHANNEL_ATTACHMENTS) { setMsgError(t("thread.send.errors.too_many_files", { channel: label, max: MAX_CHANNEL_ATTACHMENTS })); return null; }
     } else if (channel !== "Note" && !targetContact.phone) {
-      setMsgError("This contact has no phone number. Add one to send a text.");
+      setMsgError(t("thread.send.errors.no_phone"));
       return null;
     }
     return { targetContact, u, text, subject, files };
@@ -843,7 +850,7 @@ export default function Conversations() {
   /** Website chat / Facebook / Instagram reply through sendChannelMessage (the server writes the Activity). */
   const sendChatChannelMessage = async ({ targetContact, u, text, files }) => {
     const type = COMPOSER_CHANNEL_TYPE[channel];
-    const label = CHANNEL_LABELS[type];
+    const label = channelName(type);
     const optimisticId = Date.now();
     setMsgError("");
     setMsgSending(true);
@@ -877,7 +884,7 @@ export default function Conversations() {
       });
       markConversationAsRead(targetContact.id); // replying handles the conversation, like GoHighLevel
       dropOptimistic(targetContact.id, optimisticId);
-      toast.success(`${label} message sent`);
+      toast.success(t("thread.send.channel_sent", { channel: label }));
     } catch (err) {
       const errMsg = channelSendErrorMessage(err, channel);
       setMsgError(errMsg);
@@ -904,10 +911,10 @@ export default function Conversations() {
       try {
         await pgAddNote(accountId, targetContact.id, text, { mentions: extraOpts.mentions || [] });
         setMessage("");
-        toast.success("Internal note added");
+        toast.success(t("thread.send.note_added"));
       } catch (err) {
-        setMsgError(err.message || "Failed to add note");
-        toast.error("Failed to add note");
+        setMsgError(err.message || t("thread.send.note_failed"));
+        toast.error(t("thread.send.note_failed"));
       } finally {
         setMsgSending(false);
       }
@@ -973,8 +980,8 @@ export default function Conversations() {
       // The listener shows the stored Activity (written by the server) - drop the stand-in.
       dropOptimistic(targetContact.id, optimisticId);
       // A promotional SMS through MSG91 outside 10:00-21:00 IST is queued, not sent (India DLT rules).
-      if (smsResult?.queued) toast.success(smsResult.notice || "Promotional SMS queued until 10:00 IST.");
-      else toast.success(isEmail ? `Email sent to ${targetContact.email}` : `${isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS"} sent`);
+      if (smsResult?.queued) toast.success(smsResult.notice || t("thread.send.promo_queued"));
+      else toast.success(isEmail ? t("thread.send.email_sent", { email: targetContact.email }) : t("thread.send.text_sent", { channel: isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS" }));
     } catch (err) {
       // Never show a provider's raw error ("SendGrid: Maximum credits exceeded"): say what happened and who can fix it.
       const { message: errMsg, detail } = friendlySendError(err, isEmail ? "email" : isWhatsApp ? "whatsapp" : "sms");
@@ -1001,16 +1008,16 @@ export default function Conversations() {
   /** "Schedule Send": stores a ScheduledMessage; the server sends it at `sendAtIso` (every-minute job). */
   const scheduleMessage = async (sendAtIso) => {
     if (channel === "Note") {
-      toast.error("Internal notes are saved straight away; switch to SMS, WhatsApp or Email to schedule.");
+      toast.error(t("thread.schedule.note_not_scheduled"));
       return false;
     }
     if (isChatComposerChannel(channel)) {
-      toast.error("Scheduling works for SMS, WhatsApp and email. Send chat, Facebook and Instagram replies now.");
+      toast.error(t("thread.schedule.chat_not_scheduled"));
       return false;
     }
     const out = buildOutgoing();
     if (!out) {
-      if (!message.trim()) setMsgError("Write a message to schedule.");
+      if (!message.trim()) setMsgError(t("thread.schedule.empty"));
       return false;
     }
     const { targetContact, text, subject, files } = out;
@@ -1031,10 +1038,10 @@ export default function Conversations() {
       setAttachments([]);
       if (channel === "Email") setEmailSubject("");
       setMsgError("");
-      toast.success(`Scheduled for ${new Date(sendAtIso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+      toast.success(t("thread.schedule.scheduled_for", { when: formatDateTime(sendAtIso) }));
       return true;
     } catch (err) {
-      const errMsg = err.message || "Could not schedule the message";
+      const errMsg = err.message || t("thread.schedule.failed");
       setMsgError(errMsg);
       toast.error(errMsg);
       return false;
@@ -1072,24 +1079,26 @@ export default function Conversations() {
     });
     return { actionId, finished };
   };
-  const deletedText = (final, label) => {
+  /** `count`: how many conversations a bulk delete covered; null for the open one. */
+  const deletedText = (final, count = null) => {
     if (!final) return null;
     const n = Number(final.stats?.deleted) || 0;
-    if (final.status === "completed") return { ok: true, text: `${label} deleted (${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"})` };
-    if (final.status === "cancelled") return { ok: false, text: `Delete cancelled after ${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"}` };
-    return { ok: false, text: final.last_error || "Some messages could not be deleted. See Bulk Actions for details." };
+    const messages = t("inbox.delete.message_count", { count: n, n: formatNumber(n) });
+    if (final.status === "completed") return { ok: true, text: count == null ? t("inbox.delete.done_single", { messages }) : t("inbox.delete.done_bulk", { count, messages }) };
+    if (final.status === "cancelled") return { ok: false, text: t("inbox.delete.cancelled", { messages }) };
+    return { ok: false, text: final.last_error || t("inbox.delete.partial") };
   };
 
   const deleteConversation = async () => {
-    if (!activeSelected || !(await confirmAction({ title: "Delete this conversation?", description: "All messages in this conversation are permanently deleted. The contact is kept. It runs on the server: you can close this page.", confirmText: "Delete Conversation" }))) return;
+    if (!activeSelected || !(await confirmAction({ title: t("inbox.delete.confirm_title_single"), description: t("inbox.delete.confirm_body_single"), confirmText: t("inbox.delete.confirm_single") }))) return;
     try {
       const job = await deleteThreads([activeSelected]);
-      toast.message("Deleting the conversation", { description: "It runs on the server and shows under Bulk Actions." });
-      const out = deletedText(await job.finished, "Conversation");
+      toast.message(t("inbox.delete.deleting_single"), { description: t("inbox.delete.runs_on_server") });
+      const out = deletedText(await job.finished);
       if (out) (out.ok ? toast.success : toast.error)(out.text);
     } catch (err) {
       console.error("Delete conversation:", err);
-      toast.error(err?.message ? `Could not delete the conversation: ${err.message}` : "Could not delete the conversation. Check your connection and permissions, then try again.");
+      toast.error(err?.message ? t("inbox.delete.failed_single_reason", { reason: err.message }) : t("inbox.delete.failed_single"));
     }
   };
 
@@ -1199,12 +1208,12 @@ export default function Conversations() {
     const nowMs = Date.now();
     const plan = planMarkUnread([canonId], canonicalContacts, canonicalMessages, nowMs);
     if (!plan.done.length) {
-      toast.info("This conversation has no messages to mark as unread.");
+      toast.info(t("inbox.read.no_messages_single"));
       return;
     }
     const failed = await applyMarkUnread(plan, nowMs);
-    if (failed) toast.warning("Marked as unread on this device only - you don't have permission to share it with the team.");
-    else toast.success("Marked as unread");
+    if (failed) toast.warning(t("inbox.read.unread_local_single"));
+    else toast.success(t("inbox.read.unread_single"));
   };
 
   /** Opens a conversation the person picked. It stays unread unless they turned on "mark read when I open them". */
@@ -1230,9 +1239,9 @@ export default function Conversations() {
     if (checked.length === 0) return;
     const ids = [...checked];
     const failed = await markConversationsAsRead(ids);
-    const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
-    if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
-    else toast.success(`Marked ${label} as read`);
+    const label = conversationsText(ids.length);
+    if (failed) toast.warning(t("inbox.read.read_partial", { conversations: label, count: failed }));
+    else toast.success(t("inbox.read.read_done", { conversations: label }));
     setChecked([]);
   };
 
@@ -1241,13 +1250,13 @@ export default function Conversations() {
     const nowMs = Date.now();
     const plan = planMarkUnread(checked, canonicalContacts, canonicalMessages, nowMs);
     if (plan.done.length === 0) {
-      toast.info("None of the selected conversations have a message to mark as unread.");
+      toast.info(t("inbox.read.no_messages_bulk"));
       return;
     }
     const failed = await applyMarkUnread(plan, nowMs);
-    const label = `${plan.done.length} conversation${plan.done.length === 1 ? "" : "s"}`;
-    if (failed) toast.warning(`Marked ${label} as unread on this device only - you don't have permission to share it with the team.`);
-    else toast.success(`Marked ${label} as unread` + (plan.skipped.length ? ` (${plan.skipped.length} had no messages)` : ""));
+    const label = conversationsText(plan.done.length);
+    if (failed) toast.warning(t("inbox.read.unread_local_bulk", { conversations: label }));
+    else toast.success(plan.skipped.length ? t("inbox.read.unread_done_skipped", { conversations: label, count: plan.skipped.length }) : t("inbox.read.unread_done", { conversations: label }));
     setChecked([]);
   };
 
@@ -1256,40 +1265,40 @@ export default function Conversations() {
     const allCheckedStarred = checked.every((id) => starredConversations.has(id));
     const results = await Promise.all(checked.map((id) => setStar(id, !allCheckedStarred)));
     const failed = results.filter((ok) => !ok).length;
-    const label = `${checked.length} conversation${checked.length === 1 ? "" : "s"}`;
-    if (failed) toast.error(`Could not update ${failed} of ${label}. Check your connection and try again.`);
-    else toast.success(`${allCheckedStarred ? "Unstarred" : "Starred"} ${label}`);
+    const label = conversationsText(checked.length);
+    if (failed) toast.error(t("inbox.star.bulk_failed", { failed, conversations: label }));
+    else toast.success(allCheckedStarred ? t("inbox.star.bulk_unstarred", { conversations: label }) : t("inbox.star.bulk_starred", { conversations: label }));
     setChecked([]);
   };
 
   const handleBulkDelete = async () => {
     if (checked.length === 0) return;
-    if (!(await confirmAction({ title: checked.length === 1 ? "Delete 1 conversation?" : `Delete ${checked.length} conversations?`, description: "All messages with the selected contacts are permanently deleted. The contacts are kept. It runs on the server: you can close this page.", confirmText: "Delete Conversations" }))) return;
+    if (!(await confirmAction({ title: t("inbox.delete.confirm_title_bulk", { count: checked.length }), description: t("inbox.delete.confirm_body_bulk"), confirmText: t("inbox.delete.confirm_bulk") }))) return;
 
-    const label = `${checked.length} ${checked.length === 1 ? "conversation" : "conversations"}`;
+    const count = checked.length;
     try {
       const job = await deleteThreads(checked.map((cid) => rowById.get(cid)?.contact || { id: cid, _allIds: [cid] }));
       setChecked([]);
-      toast.message(`Deleting ${label}`, { description: "It runs on the server and shows under Bulk Actions: you can close this page." });
-      const out = deletedText(await job.finished, label.charAt(0).toUpperCase() + label.slice(1));
+      toast.message(t("inbox.delete.deleting_bulk", { count }), { description: t("inbox.delete.runs_on_server_close") });
+      const out = deletedText(await job.finished, count);
       if (out) (out.ok ? toast.success : toast.error)(out.text);
     } catch (err) {
-      toast.error(err?.message ? `Could not delete the selected conversations: ${err.message}` : "Could not delete the selected conversations");
+      toast.error(err?.message ? t("inbox.delete.failed_bulk_reason", { reason: err.message }) : t("inbox.delete.failed_bulk"));
     }
   };
 
   const handleBulkExport = () => {
     if (checked.length === 0) return;
     const targetContacts = checked.map((id) => contactById.get(id)).filter(Boolean);
-    if (targetContacts.length === 0) return toast.error("No contacts found to export");
+    if (targetContacts.length === 0) return toast.error(t("inbox.export.no_contacts"));
     downloadCsvFile(exportContactsToCsv(targetContacts), "selected_conversations.csv");
-    toast.success(`Exported ${targetContacts.length} contacts to CSV`);
+    toast.success(t("inbox.export.contacts_done", { count: targetContacts.length }));
     setChecked([]);
   };
 
   const executeBulkAssign = async () => {
     if (!selectedStaffId || checked.length === 0) {
-      toast.error("Please select a staff member");
+      toast.error(t("inbox.assign.pick_member"));
       return;
     }
     try {
@@ -1312,12 +1321,12 @@ export default function Conversations() {
       const assigned = new Set(allTargetDocIds);
       setContacts((prev) => prev.map((c) => (assigned.has(c.id) ? { ...c, assigned_to: selectedStaffId } : c)));
 
-      toast.success(`Assigned ${checked.length} contacts to ${assigneeLabel(selectedStaffId, teamMembers, "team member")}`);
+      toast.success(t("inbox.assign.done", { count: checked.length, name: assigneeLabel(selectedStaffId, teamMembers, t("inbox.assign.team_member")) }));
       setShowAssignModal(false);
       setSelectedStaffId("");
       setChecked([]);
     } catch (err) {
-      toast.error("Failed to assign contacts");
+      toast.error(t("inbox.assign.failed"));
     }
   };
 
@@ -1516,9 +1525,9 @@ export default function Conversations() {
     const ids = allRows.filter((r) => r.isUnread).map((r) => r.contact.id);
     if (ids.length === 0) return;
     const failed = await markConversationsAsRead(ids);
-    const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
-    if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
-    else toast.success(`Marked ${label} as read`);
+    const label = conversationsText(ids.length);
+    if (failed) toast.warning(t("inbox.read.read_partial", { conversations: label, count: failed }));
+    else toast.success(t("inbox.read.read_done", { conversations: label }));
   };
 
   // Is the conversation open right now unread? Opening it does not change that; the header offers "Mark as read".
@@ -1533,8 +1542,8 @@ export default function Conversations() {
       const next = canonId === activeSelected?.id ? nextUnreadRow(items, canonId) : null;
       const failed = await markConversationAsRead(canonId);
       if (next) openConversation(next.contact);
-      if (failed) toast.warning("Marked as read on this device. The update could not be shared with the team.");
-      else toast.success("Marked as read");
+      if (failed) toast.warning(t("inbox.read.read_local_single"));
+      else toast.success(t("inbox.read.read_single"));
     } else if (!read && !isUnread) {
       await markConversationAsUnread(canonId);
     }
@@ -1583,13 +1592,14 @@ export default function Conversations() {
     return () => clearTimeout(timer);
   }, [items, canonicalMessages, inboxTab]);
 
+  /** `what`: "sms" | "email" | "workflow" (which bulk action, for the message). */
   const openBulkChannel = (setter, what) => {
     if (bulkSelection.contacts.length === 0) {
-      toast.error(`None of the selected conversations is a saved contact, so ${what} is not possible.`);
+      toast.error(t(`inbox.bulk_channel.none_saved_${what}`));
       return;
     }
     if (bulkSelection.unsaved.length > 0) {
-      toast.info(`${bulkSelection.unsaved.length} selected conversation${bulkSelection.unsaved.length === 1 ? " is" : "s are"} not a saved contact and will be left out.`);
+      toast.info(t("inbox.bulk_channel.unsaved_left_out", { count: bulkSelection.unsaved.length }));
     }
     setter(true);
   };
@@ -1597,7 +1607,7 @@ export default function Conversations() {
   const selectQuestionGroup = (group) => {
     setChecked(group.contactIds);
     setShowGroups(false);
-    toast.success(`Selected ${group.size} conversations about "${group.label}". Pick an action from the bar.`);
+    toast.success(t("inbox.groups.selected", { count: group.size, label: group.label }));
   };
 
   /** Stars a conversation, or takes the star off every merged contact doc it was saved on. */
@@ -1610,7 +1620,7 @@ export default function Conversations() {
 
   const toggleStar = async (id) => {
     const ok = await setStar(id, !starredConversations.has(id));
-    if (!ok) toast.error("Could not update the star. Check your connection and try again.");
+    if (!ok) toast.error(t("inbox.star.failed"));
   };
 
   // Handle contact updates from the context panel
@@ -1637,7 +1647,7 @@ export default function Conversations() {
   }, [findCanonical, selected]);
 
   const loadOlderConversations = async () => {
-    if (!(await inbox.loadOlder())) toast.error("Could not load older conversations. Check your connection and try again.");
+    if (!(await inbox.loadOlder())) toast.error(t("inbox.list.load_older_failed"));
   };
 
   /* ═══ RENDER ═══════════════════════════════════ */
@@ -1685,9 +1695,9 @@ export default function Conversations() {
       onBulkMarkRead={handleBulkMarkRead}
       onBulkMarkUnread={handleBulkMarkUnread}
       onMarkAllRead={handleMarkAllRead}
-      onBulkSms={() => openBulkChannel(setShowBulkSms, "texting them")}
-      onBulkEmail={() => openBulkChannel(setShowBulkEmail, "emailing them")}
-      onBulkWorkflow={() => openBulkChannel(setShowBulkWorkflow, "adding them to a workflow")}
+      onBulkSms={() => openBulkChannel(setShowBulkSms, "sms")}
+      onBulkEmail={() => openBulkChannel(setShowBulkEmail, "email")}
+      onBulkWorkflow={() => openBulkChannel(setShowBulkWorkflow, "workflow")}
       onOpenGroups={() => setShowGroups(true)}
       groupCount={questionGroups.length}
       onBulkStar={handleBulkStar}
@@ -1729,7 +1739,7 @@ export default function Conversations() {
         if (activeSelected?.phone) {
           requestDialer(activeSelected.phone, true);
         } else {
-          toast.error("This contact does not have a phone number");
+          toast.error(t("thread.send.errors.no_phone_call"));
         }
       }}
       onDelete={deleteConversation}
@@ -1779,7 +1789,7 @@ export default function Conversations() {
       onTabChange={setContextPanelTab}
       onCall={() => {
         if (activeSelected?.phone) requestDialer(activeSelected.phone, true);
-        else toast.error("No phone number");
+        else toast.error(t("thread.send.errors.no_phone_short"));
       }}
       onEmail={() => {
         setChannel("Email");
@@ -1803,27 +1813,27 @@ export default function Conversations() {
         {/* Page header: title, section tabs, primary action */}
         <header className={cn("flex flex-shrink-0 items-end justify-between border-b border-line bg-canvas pt-3 select-none", phone ? "gap-2 px-3" : "gap-4 px-5")}>
           <div className={cn("flex min-w-0 items-end", phone ? "gap-3" : "gap-5")}>
-            <h1 className="flex h-9 items-center text-[15px] font-semibold tracking-[-0.01em] text-ink">Conversations</h1>
+            <h1 className="flex h-9 items-center text-[15px] font-semibold tracking-[-0.01em] text-ink">{t("inbox.page_title")}</h1>
             <PageTabs
               size="sm"
               className="min-w-0 border-b-0"
               value={currentView}
               onChange={setCurrentView}
-              items={horizontalNavItems.map(({ key }) => ({
+              items={horizontalNavItems.map(({ key, id }) => ({
                 key,
-                label: key === "Conversations" ? "Inbox" : key,
+                label: t(`inbox.views.${id}`),
                 count: key === "Conversations" && unreadCount > 0 ? unreadCount : null,
               }))}
             />
           </div>
           {currentView === "Conversations" && (phone ? (
-            <Button size="icon" className="mb-1 h-10 w-10 shrink-0" aria-label="New Conversation" title="New Conversation" onClick={() => setShowNew(true)}>
+            <Button size="icon" className="mb-1 h-10 w-10 shrink-0" aria-label={t("inbox.new_conversation.button")} title={t("inbox.new_conversation.button")} onClick={() => setShowNew(true)}>
               <Plus aria-hidden="true" />
             </Button>
           ) : (
             <Button size="sm" className="mb-1 shrink-0" onClick={() => setShowNew(true)}>
               <Plus aria-hidden="true" />
-              New Conversation
+              {t("inbox.new_conversation.button")}
             </Button>
           ))}
         </header>
@@ -1851,9 +1861,9 @@ export default function Conversations() {
                   onNew={() => setShowNew(true)}
                   onExport={() => {
                     const targets = items.map((i) => i.contact);
-                    if (targets.length === 0) return toast.error("Nothing to export");
+                    if (targets.length === 0) return toast.error(t("inbox.export.nothing"));
                     downloadCsvFile(exportContactsToCsv(targets), "conversations.csv");
-                    toast.success(`Exported ${targets.length} conversations`);
+                    toast.success(t("inbox.export.conversations_done", { count: targets.length }));
                   }}
                 />
                 {React.cloneElement(inboxListEl, { className: "conv-touch h-full w-full min-w-0 flex-1 border-r-0" })}
@@ -1868,9 +1878,9 @@ export default function Conversations() {
                 onNew={() => setShowNew(true)}
                 onExport={() => {
                   const targets = items.map((i) => i.contact);
-                  if (targets.length === 0) return toast.error("Nothing to export");
+                  if (targets.length === 0) return toast.error(t("inbox.export.nothing"));
                   downloadCsvFile(exportContactsToCsv(targets), "conversations.csv");
-                  toast.success(`Exported ${targets.length} conversations`);
+                  toast.success(t("inbox.export.conversations_done", { count: targets.length }));
                 }}
               />
 
@@ -1958,8 +1968,8 @@ export default function Conversations() {
         {phone && (
           <Sheet open={currentView === "Conversations" && phonePane === "details" && Boolean(contextPanelEl)} onOpenChange={(open) => { if (!open) phoneBack(); }}>
             <SheetContent side="right" data-phone-pane="details" className="conv-touch flex w-full flex-col gap-0 border-l-0 bg-canvas p-0 sm:max-w-none [&>button.absolute]:hidden">
-              <SheetTitle className="sr-only">Details</SheetTitle>
-              <SheetDescription className="sr-only">Contact details of this conversation</SheetDescription>
+              <SheetTitle className="sr-only">{t("inbox.details.title")}</SheetTitle>
+              <SheetDescription className="sr-only">{t("inbox.details.description")}</SheetDescription>
               {contextPanelEl ? React.cloneElement(contextPanelEl, {
                 onClose: phoneBack,
                 visible: true,
@@ -2027,8 +2037,8 @@ export default function Conversations() {
           <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowAssignModal(false)}>
             <div role="dialog" aria-modal="true" aria-labelledby="assign-staff-title" className="bg-surface-1 border border-line-2 rounded-xl p-5 w-full max-w-sm shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between">
-                <h3 id="assign-staff-title" className="text-[15px] font-semibold text-ink">Assign Conversations</h3>
-                <button aria-label="Close"
+                <h3 id="assign-staff-title" className="text-[15px] font-semibold text-ink">{t("inbox.assign.title")}</h3>
+                <button aria-label={t("common:actions.close")}
                   onClick={() => setShowAssignModal(false)}
                   className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
                 >
@@ -2037,7 +2047,7 @@ export default function Conversations() {
               </div>
 
               <label htmlFor="assign-staff-select" className="block text-[13px] text-ink-3">
-                Assign {checked.length} selected {checked.length === 1 ? "contact" : "contacts"} to a team member.
+                {t("inbox.assign.description", { count: checked.length })}
               </label>
 
               <select
@@ -2046,23 +2056,23 @@ export default function Conversations() {
                 onChange={(e) => setSelectedStaffId(e.target.value)}
                 className="h-9 w-full bg-surface-2 border border-line-2 rounded-lg px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                <option value="">Select a team member…</option>
+                <option value="">{t("inbox.assign.placeholder")}</option>
                 {assignChoices.map((s) => (
                   <option key={s.id || s.uid} value={s.id || s.uid}>
-                    {s.name || s.email} ({s.role || "Staff"})
+                    {s.name || s.email} ({s.role || t("inbox.assign.staff_role")})
                   </option>
                 ))}
                 {myself?.uid && !assignChoices.some((s) => (s.id || s.uid) === myself.uid) && (
-                  <option value={myself.uid}>Myself ({myself.email || myself.uid})</option>
+                  <option value={myself.uid}>{t("inbox.assign.myself", { who: myself.email || myself.uid })}</option>
                 )}
               </select>
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <Button type="button" size="sm" variant="outline" onClick={() => setShowAssignModal(false)}>
-                  Cancel
+                  {t("common:actions.cancel")}
                 </Button>
                 <Button type="button" size="sm" onClick={executeBulkAssign}>
-                  Assign Staff
+                  {t("inbox.bulk.assign_staff")}
                 </Button>
               </div>
             </div>

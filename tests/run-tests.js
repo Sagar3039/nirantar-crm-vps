@@ -29,6 +29,9 @@ const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 const waveFiles = [
   // Interface languages (src/i18n): registry, resolution, key/placeholder parity, server codes, formatters.
   'i18n-resources.test.js',
+  // i18n CI gates: dictionaries parse, key / plural / placeholder parity, keys used exist, no new hard-coded strings in
+  // translated files (baseline tests/i18n-untranslated.json), coverage report (docs/vps/I18N.md).
+  'i18n-gates.test.js',
   'ai-assist.test.js',
   'firebase-zero-guard.test.js',
   // Regression guards (docs/vps/RELEASE_GATE.md): every fixed bug keeps a test that fails if the fix is reverted, and

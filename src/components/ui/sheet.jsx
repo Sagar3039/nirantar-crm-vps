@@ -6,6 +6,7 @@ import { cva } from "class-variance-authority";
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Tr } from "@/i18n/react"
 
 const Sheet = SheetPrimitive.Root
 
@@ -58,7 +59,7 @@ const SheetContent = React.forwardRef(({ side = "right", className, children, on
       <SheetPrimitive.Close
         className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary">
         <X aria-hidden="true" className="h-4 w-4" />
-        <span className="sr-only">Close</span>
+        <span className="sr-only"><Tr k="actions.close" /></span>
       </SheetPrimitive.Close>
       {children}
     </SheetPrimitive.Content>

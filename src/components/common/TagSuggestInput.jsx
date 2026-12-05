@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { canonicalTagText, existingTag, tagKey, tagSuggestions } from "@/lib/tagNames";
 import { getTagColorStyle } from "@/utils/tagColors";
 import { accountOfTags, rememberAccountTags } from "@/hooks/useAccountTags";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * The one tag box: type a tag and press Enter (or a comma) to add it - as before - while the sub-account's existing
@@ -32,6 +33,7 @@ const TagSuggestInput = forwardRef(function TagSuggestInput({
   value = "", onChange, onCommit, suggestions = [], exclude = [], onKeyDown, commaCommits = true, accountId = null,
   showAllWhenEmpty = false, limit = 50, className, inputClassName, listClassName, onFocus, onBlur, as: Field = "input", ...inputProps
 }, ref) {
+  const { t } = useTranslation("common");
   const listId = `${useId()}-tags`;
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -127,7 +129,7 @@ const TagSuggestInput = forwardRef(function TagSuggestInput({
         ref={listRef}
         id={listId}
         role="listbox"
-        aria-label="Existing tags"
+        aria-label={t("tags.existing")}
         hidden={!open}
         className={cn(
           "absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 text-left shadow-[0_12px_32px_var(--shade-45)]",
@@ -155,13 +157,13 @@ const TagSuggestInput = forwardRef(function TagSuggestInput({
               <span className="min-w-0 flex-1 truncate">
                 {cut ? <><strong className="font-semibold text-ink">{o.name.slice(0, cut)}</strong>{o.name.slice(cut)}</> : o.name}
               </span>
-              {o.parent_name ? <span className="shrink-0 text-[11px] text-ink-4">in {o.parent_name}</span> : null}
+              {o.parent_name ? <span className="shrink-0 text-[11px] text-ink-4">{t("tags.in_parent", { parent: o.parent_name })}</span> : null}
             </li>
           );
         })}
         {open && isNew && (
           <li role="presentation" className="border-t border-line-1 px-2 pb-1 pt-1.5 text-[11.5px] text-ink-4">
-            Press Enter to create &ldquo;{text.trim()}&rdquo;
+            {t("tags.press_enter", { name: text.trim() })}
           </li>
         )}
       </ul>

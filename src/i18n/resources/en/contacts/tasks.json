@@ -1,0 +1,274 @@
+{
+  "add": "Add Task",
+  "unassigned": "Unassigned",
+  "more_actions": "More task actions",
+  "refresh": "Refresh Tasks",
+  "table_label": "Tasks table",
+  "loading": "Loading tasks",
+  "columns_button": "Columns",
+  "views": {
+    "label": "Task views",
+    "all": "All Tasks"
+  },
+  "status": {
+    "completed": "Completed",
+    "incomplete": "Incomplete"
+  },
+  "fields": {
+    "status": "Status",
+    "title": "Title",
+    "description": "Description",
+    "linked_to": "Linked To",
+    "assignee": "Assignee",
+    "due": "Due",
+    "due_date": "Due Date",
+    "actions": "Actions"
+  },
+  "columns": {
+    "status": "Status",
+    "title": "Title",
+    "description": "Description",
+    "associated": "Associated Contacts / Objects",
+    "assignee": "Assignee",
+    "due_date": "Due Date",
+    "actions": "Actions"
+  },
+  "columns_modal": {
+    "title": "Manage Table Columns",
+    "description": "Choose which columns appear in the tasks table.",
+    "apply": "Apply Columns",
+    "reset": "Reset to Default"
+  },
+  "lists": {
+    "new": "New List",
+    "remove": "Remove list {{name}}",
+    "name_required": "List name is required",
+    "created": "List created",
+    "create_title": "Create Task List",
+    "create_description": "Save a filtered view of your tasks as a list.",
+    "create_submit": "Create List",
+    "name": "List Name",
+    "name_placeholder": "e.g. My Urgent Tasks"
+  },
+  "filters": {
+    "all_statuses": "All statuses",
+    "incomplete_pending": "Incomplete / Pending",
+    "any_date": "Any date",
+    "due_today": "Due Today",
+    "overdue": "Overdue",
+    "upcoming": "Upcoming",
+    "any": "Any",
+    "me": "Me",
+    "user_fallback": "User",
+    "assigned_to_me": "Assigned to me",
+    "team_members": "Team Members",
+    "assignee_chip": "Assignee: {{value}}",
+    "status_chip": "Status: {{value}}",
+    "due_chip": "Due Date: {{value}}",
+    "due": {
+      "any": "Any",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "this_week": "This Week",
+      "next_week": "Next Week",
+      "overdue": "Overdue"
+    },
+    "button": "Filters",
+    "button_count": "Filters ({{count}})",
+    "more": "More Filters",
+    "objects": {
+      "all": "All Objects",
+      "contact": "Contacts Only",
+      "opportunity": "Opportunities Only",
+      "company": "Companies Only"
+    }
+  },
+  "sort": {
+    "label": {
+      "due_date_asc": "Sort (Due Date)",
+      "due_date_desc": "Sort (Due Date desc)",
+      "title_asc": "Sort (Title A-Z)",
+      "title_desc": "Sort (Title Z-A)",
+      "newest": "Sort (Newest)",
+      "oldest": "Sort (Oldest)",
+      "default": "Sort (1)"
+    },
+    "options": {
+      "due_date_asc": "Due Date (Earliest)",
+      "due_date_desc": "Due Date (Latest)",
+      "title_asc": "Title (A - Z)",
+      "title_desc": "Title (Z - A)",
+      "newest": "Newest Created",
+      "oldest": "Oldest Created"
+    }
+  },
+  "search": {
+    "label": "Search tasks",
+    "placeholder": "Search tasks…",
+    "clear": "Clear search",
+    "clear_button": "Clear Search"
+  },
+  "bulk": {
+    "label": "Bulk actions for selected tasks",
+    "selected": "{{count}} selected",
+    "mark_complete": "Mark Complete",
+    "mark_incomplete": "Mark Incomplete",
+    "delete_title_one": "Delete 1 task?",
+    "delete_title_other": "Delete {{count}} tasks?",
+    "delete_description": "The selected tasks are permanently deleted.",
+    "delete_confirm": "Delete Tasks"
+  },
+  "delete": {
+    "title": "Delete this task?",
+    "description": "The task is permanently deleted.",
+    "confirm": "Delete Task"
+  },
+  "export": {
+    "action": "Export to CSV",
+    "failed": "Could not export the tasks",
+    "empty": "No tasks to export",
+    "done": "Tasks exported to CSV"
+  },
+  "empty": {
+    "view_title": "No tasks in this view",
+    "view_body": "Change the view or filters, or clear your search to see more tasks.",
+    "none_title": "No tasks yet",
+    "none_body": "Create a task to track follow-ups, then link it to a contact, deal or company."
+  },
+  "row": {
+    "mark_complete": "Mark complete",
+    "mark_incomplete": "Mark incomplete",
+    "mark_pending": "Mark pending",
+    "mark_named_complete": "Mark {{title}} complete",
+    "mark_named_incomplete": "Mark {{title}} incomplete",
+    "recurring": "Recurring task",
+    "more_actions": "More actions",
+    "duplicate": "Duplicate"
+  },
+  "footer": {
+    "count_one": "{{n}} task",
+    "count_other": "{{n}} tasks",
+    "newest": " · newest {{shown}} loaded",
+    "newest_of": " · newest {{shown}} of {{total}} loaded",
+    "rows_per_page": "Rows per page",
+    "page_of": "Page {{page}} of {{pages}}",
+    "previous_page": "Previous page",
+    "next_page": "Next page"
+  },
+  "toasts": {
+    "load_failed": "Failed to load tasks",
+    "marked_completed": "Task marked completed",
+    "marked_pending": "Task marked pending",
+    "status_failed": "Failed to update task status",
+    "deleted": "Task deleted",
+    "delete_failed": "Failed to delete task",
+    "duplicated": "Task duplicated",
+    "duplicate_failed": "Failed to duplicate task",
+    "updated": "Task updated",
+    "created": "Task created",
+    "save_failed": "Failed to save task",
+    "bulk_marked_completed_one": "Marked {{count}} task as completed",
+    "bulk_marked_completed_other": "Marked {{count}} tasks as completed",
+    "bulk_marked_pending_one": "Marked {{count}} task as pending",
+    "bulk_marked_pending_other": "Marked {{count}} tasks as pending",
+    "bulk_update_failed": "Bulk update failed",
+    "bulk_deleted": "Tasks deleted",
+    "bulk_delete_failed": "Bulk delete failed"
+  },
+  "drawer": {
+    "new_title": "New Task",
+    "edit_title": "Edit Task",
+    "new_description": "Add a task with a due date, assignee and linked records.",
+    "edit_description": "Update the details, schedule and links for this task.",
+    "sections": {
+      "details": "Details",
+      "schedule": "Schedule",
+      "assignment": "Assignment"
+    },
+    "title_required": "Title is required",
+    "title_placeholder": "e.g. Call back about the proposal",
+    "remove_description": "Remove Description",
+    "add_description": "Add Description",
+    "description_placeholder": "Add notes, context or next steps",
+    "char_count": "{{count}} / {{max}}",
+    "insert_link": "Insert Link",
+    "toolbar": {
+      "formatting": "Formatting",
+      "bold": "Bold",
+      "underline": "Underline",
+      "italic": "Italic",
+      "strikethrough": "Strikethrough",
+      "text_color": "Text color",
+      "text_color_title": "Text Color",
+      "insert_link": "Insert link",
+      "bulleted_list": "Bulleted list",
+      "numbered_list": "Numbered list",
+      "redo": "Redo"
+    },
+    "colors": {
+      "default": "Default",
+      "blue": "Blue",
+      "green": "Green",
+      "red": "Red",
+      "orange": "Orange",
+      "purple": "Purple"
+    },
+    "due_date_tz": "Due Date ({{timezone}})",
+    "due_time": "Due Time",
+    "repeat": {
+      "title": "Repeat Task",
+      "description": "Create this task again on a schedule.",
+      "every": "Repeat every",
+      "unit": "Repeat unit",
+      "units": {
+        "days": "Day(s)",
+        "weeks": "Week(s)",
+        "months": "Month(s)",
+        "years": "Year(s)"
+      },
+      "on": "Repeat On",
+      "ends": "Ends",
+      "never": "Never",
+      "on_date": "On date",
+      "end_date": "End date",
+      "after": "After",
+      "occurrences_label": "Number of occurrences",
+      "occurrences": "occurrences"
+    },
+    "assign_to": "Assign To",
+    "select_assignee": "Select assignee",
+    "search_assignee": "Search assignee…",
+    "associated": {
+      "title": "Associated Records",
+      "about": "About associated records",
+      "tooltip": "Link this task to contacts, opportunities, or companies.",
+      "link_record": "Link Record",
+      "record_type": "Record Type",
+      "types": {
+        "contacts": "Contacts",
+        "opportunities": "Opportunities",
+        "companies": "Companies"
+      },
+      "search": {
+        "contacts": "Search contacts…",
+        "opportunities": "Search opportunities…",
+        "companies": "Search companies…"
+      },
+      "close_picker": "Close record picker",
+      "loading_contacts": "Loading contacts…",
+      "searching": "Searching…",
+      "newest_of": "Newest of {{total}} contacts. Search to find anyone else.",
+      "contact_fallback": "Contact",
+      "deal_fallback": "Deal",
+      "type": {
+        "contact": "contact",
+        "opportunity": "opportunity",
+        "company": "company"
+      },
+      "remove": "Remove {{name}}",
+      "empty": "No linked records yet. Use Link Record to add a contact, opportunity or company."
+    },
+    "save_and_add": "Save and Add Another",
+    "save": "Save Task"
+  }
+}

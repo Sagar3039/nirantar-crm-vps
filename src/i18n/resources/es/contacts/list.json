@@ -1,0 +1,563 @@
+{
+  "columns": {
+    "name": "Nombre",
+    "phone": "Teléfono",
+    "email": "Correo electrónico",
+    "company": "Empresa",
+    "created_date": "Creado",
+    "last_activity_at": "Última actividad",
+    "tags": "Etiquetas",
+    "status": "Tipo de contacto / Estado",
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "job_title": "Cargo",
+    "source": "Origen",
+    "address": "Dirección",
+    "city": "Ciudad",
+    "state": "Estado / Región",
+    "postal_code": "Código postal",
+    "country": "País",
+    "website": "Sitio web",
+    "date_of_birth": "Fecha de nacimiento",
+    "timezone": "Zona horaria",
+    "assigned_to": "Asignado a / Responsable",
+    "opportunity_value": "Valor de la oportunidad",
+    "opportunity_stage": "Etapa de la oportunidad",
+    "pipeline": "Embudo",
+    "follow_up_date": "Fecha de seguimiento",
+    "dnd": "No molestar (DND)",
+    "lead_score": "Puntuación del prospecto",
+    "notes_count": "Número de notas",
+    "tasks_count": "Número de tareas",
+    "last_outbound_call": "Última llamada saliente",
+    "last_inbound_call": "Última llamada entrante",
+    "last_sms_date": "Fecha del último SMS",
+    "last_email_date": "Fecha del último correo",
+    "total_calls": "Total de llamadas",
+    "total_sms": "Total de SMS",
+    "total_emails": "Total de correos",
+    "industry": "Sector",
+    "company_size": "Tamaño de la empresa",
+    "annual_revenue": "Ingresos anuales",
+    "linkedin_url": "URL de LinkedIn",
+    "twitter": "Usuario de Twitter / X",
+    "facebook": "Perfil de Facebook",
+    "middle_name": "Segundo nombre",
+    "suffix": "Sufijo",
+    "prefix": "Prefijo / Tratamiento",
+    "nickname": "Apodo",
+    "secondary_phone": "Teléfono secundario",
+    "secondary_email": "Correo secundario",
+    "fax": "Fax",
+    "contact_method": "Método de contacto preferido",
+    "id": "ID del contacto",
+    "custom_fields_count": "Número de campos personalizados"
+  },
+  "dnd": {
+    "all": "Todos los canales",
+    "channels": {
+      "email": "Correo",
+      "sms": "SMS",
+      "calls": "Llamadas",
+      "call": "Llamadas",
+      "whatsapp": "WhatsApp",
+      "live_chat": "Chat del sitio web",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "gmb": "Google"
+    }
+  },
+  "denied": {
+    "send_bulk": "No tienes permiso para enviar mensajes masivos. Pide a un administrador que cambie tu rol.",
+    "export": "No tienes permiso para exportar contactos. Pide a un administrador que cambie tu rol.",
+    "import": "No tienes permiso para importar contactos. Pide a un administrador que cambie tu rol."
+  },
+  "lock": {
+    "viewer": "Los lectores pueden ver, pero no cambiar nada.",
+    "title": "Bloqueado: pide a un administrador «{{label}}»",
+    "locked": "(bloqueado)",
+    "export": "Exportar contactos",
+    "import": "Importar contactos",
+    "bulk": "Mensajería masiva"
+  },
+  "toasts": {
+    "load_failed": "No se pudieron cargar los contactos",
+    "first_selected": "Se seleccionaron los primeros {{selected}} de {{total}} contactos.",
+    "select_failed": "No se pudieron seleccionar los contactos. Inténtalo de nuevo.",
+    "bulk_failed": "No se pudo iniciar la acción masiva.",
+    "nothing_to_export": "No hay contactos para exportar",
+    "export_starting": "Iniciando la exportación…",
+    "exporting_server": "Exportando {{total}} contactos en el servidor…",
+    "exporting_progress": "Exportando {{done}} de {{total}} contactos…",
+    "export_failed": "No se pudo terminar la exportación.",
+    "exported": "Se exportaron {{total}} contactos a CSV",
+    "reading": "Leyendo {{file}}…",
+    "reading_progress": "Leyendo {{file}}… {{percent}} %",
+    "csv_empty": "No se encontraron contactos válidos en el CSV",
+    "file_unreadable": "No se pudo leer el archivo.",
+    "fill_required": "Completa correctamente todos los campos obligatorios",
+    "matched_email": "Ya existe un contacto con este correo: se actualizó (un teléfono nuevo reemplaza al anterior, que se conserva como teléfono adicional).",
+    "matched_phone": "Ya existe un contacto con este número de teléfono: no se modificó.",
+    "added_next": "¡Contacto agregado! Listo para el siguiente.",
+    "created": "Contacto creado correctamente",
+    "create_failed": "No se pudo crear el contacto",
+    "pick_workflow": "Primero elige un flujo de trabajo publicado.",
+    "company_required": "Escribe el nombre de una empresa",
+    "pick_pipeline": "Elige un embudo y una etapa.",
+    "creating_opps": "Creando oportunidades para {{count}} contactos en {{pipeline}} en segundo plano. Síguelo en Acciones masivas.",
+    "opps_denied": "No tienes permiso para crear oportunidades.",
+    "opps_failed": "No se pudieron crear las oportunidades.",
+    "merge_min": "Selecciona al menos 2 contactos para combinar",
+    "merge_max": "Combina como máximo 11 contactos a la vez",
+    "whatsapp_sending_one": "Enviando WhatsApp a {{count}} contacto{{skipped}}. Sigue el progreso en Acciones masivas.",
+    "whatsapp_sending_many": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas.",
+    "whatsapp_sending_other": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas."
+  },
+  "bulk": {
+    "verbs": {
+      "deleting_one": "Eliminando {{count}} contacto",
+      "deleting_many": "Eliminando {{count}} contactos",
+      "deleting_other": "Eliminando {{count}} contactos",
+      "updating_one": "Actualizando {{count}} contacto",
+      "updating_many": "Actualizando {{count}} contactos",
+      "updating_other": "Actualizando {{count}} contactos",
+      "adding_to_workflow_one": "Agregando a «{{name}}»: {{count}} contacto",
+      "adding_to_workflow_many": "Agregando a «{{name}}»: {{count}} contactos",
+      "adding_to_workflow_other": "Agregando a «{{name}}»: {{count}} contactos",
+      "removing_tag_one": "Quitando «{{tag}}» de {{count}} contacto",
+      "removing_tag_many": "Quitando «{{tag}}» de {{count}} contactos",
+      "removing_tag_other": "Quitando «{{tag}}» de {{count}} contactos",
+      "verifying_one": "Verificando las direcciones de correo de {{count}} contacto",
+      "verifying_many": "Verificando las direcciones de correo de {{count}} contactos",
+      "verifying_other": "Verificando las direcciones de correo de {{count}} contactos"
+    },
+    "when": {
+      "batches": " en {{batches}} lotes",
+      "scheduled": " a la hora programada",
+      "background": " en segundo plano"
+    },
+    "started": "{{action}}{{when}}. Síguelo en Acciones masivas.",
+    "menu": {
+      "send_email": "Enviar correo",
+      "send_sms": "Enviar SMS",
+      "send_whatsapp": "Enviar WhatsApp",
+      "add_tags": "Agregar etiquetas",
+      "add_to_workflow": "Agregar a un flujo de trabajo",
+      "request_reviews": "Solicitar reseñas",
+      "set_company": "Asignar empresa",
+      "create_opportunities": "Crear oportunidades",
+      "remove_tags": "Quitar etiquetas",
+      "tag_by_field": "Etiquetar por valor de campo",
+      "merge": "Combinar contactos",
+      "verify_emails": "Verificar direcciones de correo"
+    }
+  },
+  "actions": {
+    "details": "Detalles",
+    "view": "Ver",
+    "add": "Agregar contacto"
+  },
+  "smart": {
+    "saved": "Lista inteligente «{{name}}» guardada",
+    "save_failed": "No se pudo guardar la lista inteligente",
+    "tagging_one": "Etiquetando {{formatted}} contacto de esta lista con {{tags}}. Síguelo en Acciones masivas.",
+    "tagging_many": "Etiquetando {{formatted}} contactos de esta lista con {{tags}}. Síguelo en Acciones masivas.",
+    "tagging_other": "Etiquetando {{formatted}} contactos de esta lista con {{tags}}. Síguelo en Acciones masivas.",
+    "tag_none": "Ningún contacto coincide aún con esta lista: no se etiquetó a nadie.",
+    "tag_failed": "La lista se guardó, pero no se pudo empezar a etiquetar sus contactos.",
+    "name_required": "El nombre de la lista inteligente es obligatorio",
+    "updated": "Lista inteligente «{{name}}» actualizada",
+    "exists": "Ya existe una lista inteligente con este nombre",
+    "created": "Lista inteligente «{{name}}» creada",
+    "duplicate_failed": "No se pudo duplicar la lista inteligente",
+    "delete_title": "¿Eliminar la lista inteligente «{{name}}»?",
+    "delete_body": "Solo se quita la lista guardada. Los contactos que contiene no se eliminan.",
+    "delete_confirm": "Eliminar lista",
+    "deleted": "Lista inteligente eliminada",
+    "delete_failed": "No se pudo eliminar la lista inteligente"
+  },
+  "workflow": {
+    "fallback_name": "flujo de trabajo",
+    "title": "Agregar a un flujo de trabajo",
+    "description_one": "Inscribe {{count}} contacto seleccionado en un flujo de trabajo publicado. Se omiten los contactos que ya están en él.",
+    "description_many": "Inscribe {{count}} contactos seleccionados en un flujo de trabajo publicado. Se omiten los contactos que ya están en él.",
+    "description_other": "Inscribe {{count}} contactos seleccionados en un flujo de trabajo publicado. Se omiten los contactos que ya están en él.",
+    "adding": "Agregando…",
+    "enroll": "Inscribir contactos",
+    "label": "Flujo de trabajo",
+    "loading": "Cargando flujos de trabajo…",
+    "untitled": "Flujo de trabajo sin título",
+    "none": "Aún no hay flujos de trabajo publicados. <link>Crea y publica uno</link> y vuelve aquí."
+  },
+  "reviews": {
+    "sending": "Enviando solicitudes de reseña a {{count}} contactos…",
+    "sent_one": "Solicitud de reseña enviada a {{count}} contacto{{skipped}}",
+    "sent_many": "Solicitud de reseña enviada a {{count}} contactos{{skipped}}",
+    "sent_other": "Solicitud de reseña enviada a {{count}} contactos{{skipped}}",
+    "skipped": " ({{count}} omitidos)",
+    "failed": "No se pudieron enviar las solicitudes de reseña.",
+    "title": "Solicitar reseñas",
+    "description_one": "Envía una solicitud de reseña a {{count}} contacto. El mensaje y el enlace de reseña vienen de tu configuración de Reputación.",
+    "description_many": "Envía una solicitud de reseña a {{count}} contactos. El mensaje y el enlace de reseña vienen de tu configuración de Reputación.",
+    "description_other": "Envía una solicitud de reseña a {{count}} contactos. El mensaje y el enlace de reseña vienen de tu configuración de Reputación.",
+    "send": "Enviar solicitud",
+    "send_by": "Enviar por",
+    "channels": {
+      "sms": "SMS",
+      "email": "Correo"
+    }
+  },
+  "tabs": {
+    "contacts": "Contactos",
+    "smart_lists": "Listas inteligentes",
+    "duplicates": "Duplicados",
+    "bulk_actions": "Acciones masivas",
+    "custom_fields": "Campos personalizados",
+    "tasks": "Tareas",
+    "companies": "Empresas",
+    "recycle_bin": "Papelera"
+  },
+  "sort": {
+    "newest": "Más recientes primero",
+    "oldest": "Más antiguos primero",
+    "name_asc": "Nombre A–Z",
+    "name_desc": "Nombre Z–A",
+    "business_asc": "Empresa A–Z",
+    "recent_activity": "Actividad reciente",
+    "least_recent_activity": "Actividad menos reciente",
+    "custom": "Personalizado",
+    "label": "Ordenar:"
+  },
+  "page": {
+    "title": "Contactos",
+    "description": "Prospectos, pacientes y clientes, cada uno con su historial completo."
+  },
+  "menu": {
+    "more": "Más acciones de contactos",
+    "export_all": "Exportar todos los contactos",
+    "upload_csv": "Subir CSV directamente",
+    "manage_fields": "Gestionar campos personalizados",
+    "refresh": "Actualizar lista"
+  },
+  "recycle": {
+    "ask_title": "Pide acceso a un administrador",
+    "ask_body": "La papelera es para quienes pueden eliminar contactos. Pide a un administrador de esta cuenta el permiso «Eliminar contactos» en Mi equipo."
+  },
+  "views": {
+    "label": "Vistas guardadas",
+    "all": "Todos los contactos",
+    "leads": "Prospectos",
+    "customers": "Clientes",
+    "prospects": "Posibles clientes",
+    "churned": "Perdidos",
+    "edit": "Editar la lista inteligente {{name}}",
+    "new": "Nueva lista",
+    "manage": "Gestionar listas"
+  },
+  "table": {
+    "label": "Tabla de contactos",
+    "select_page": "Seleccionar todos los contactos de esta página",
+    "unnamed": "Contacto sin nombre",
+    "select": "Seleccionar a {{name}}",
+    "call": "Llamar a {{name}} al {{phone}}"
+  },
+  "search": {
+    "label": "Buscar contactos",
+    "placeholder": "Buscar contactos…",
+    "clear": "Borrar búsqueda"
+  },
+  "toolbar": {
+    "filters": "Filtros"
+  },
+  "unsaved": {
+    "label": "Cambios sin guardar en esta lista inteligente",
+    "text": "Cambios sin guardar",
+    "save_new": "Guardar como nueva"
+  },
+  "large": {
+    "quick": "Se muestran coincidencias rápidas; revisando todos los contactos…",
+    "looking": "Revisando {{total}} contactos…",
+    "missing": "Puede que falten algunas coincidencias.",
+    "counting": "Contando…"
+  },
+  "count_one": "{{formatted}} contacto",
+  "count_many": "{{formatted}} contactos",
+  "count_other": "{{formatted}} contactos",
+  "columns_picker": {
+    "button": "Columnas",
+    "title": "Columnas visibles",
+    "reset": "Restablecer valores predeterminados",
+    "search": "Buscar columnas",
+    "search_placeholder": "Buscar columnas…"
+  },
+  "chips": {
+    "label": "Filtros aplicados",
+    "type": "Tipo de contacto es {{value}}",
+    "source": "Origen del contacto es {{value}}",
+    "tag": "Etiqueta es {{value}}",
+    "has_phone": "Teléfono no está vacío",
+    "has_email": "Correo electrónico no está vacío",
+    "remove": "Quitar filtro: {{text}}",
+    "clear": "Borrar filtros",
+    "save_list": "Guardar como lista inteligente"
+  },
+  "selection": {
+    "label": "Acciones masivas para los contactos seleccionados",
+    "count": "{{total}} seleccionados",
+    "selecting": "Seleccionando…",
+    "select_all": "Seleccionar los {{total}}"
+  },
+  "empty": {
+    "error_title": "No se pudieron cargar los contactos",
+    "try_again": "Intentar de nuevo",
+    "no_match_title": "Ningún contacto coincide con esta vista",
+    "no_match_body": "Prueba con otra búsqueda o borra los filtros para ver todos los contactos.",
+    "clear_all": "Borrar búsqueda y filtros",
+    "none_title": "Aún no hay contactos",
+    "none_body": "Agrega tu primer contacto a mano o importa un CSV de tu sistema anterior.",
+    "import_csv": "Importar CSV"
+  },
+  "pager": {
+    "first_matches": "Se muestran las primeras <b>{{count}}</b> coincidencias",
+    "none": "Sin contactos",
+    "range": "Mostrando <b>{{start}}–{{end}}</b> de <b>{{total}}</b>",
+    "rows": "Filas por página",
+    "rows_label": "Filas por página: {{size}}",
+    "page": "Página {{page}} de {{pages}}",
+    "previous": "Página anterior",
+    "next": "Página siguiente"
+  },
+  "add": {
+    "title": "Agregar contacto",
+    "hint": "Solo el nombre es obligatorio. Puedes completar el resto más tarde.",
+    "sections": {
+      "person": "Persona",
+      "reach": "Contacto",
+      "work": "Trabajo",
+      "classification": "Clasificación",
+      "custom_fields": "Campos personalizados"
+    },
+    "fields": {
+      "first_name": "Nombre",
+      "last_name": "Apellido",
+      "email": "Correo electrónico",
+      "phone": "Teléfono",
+      "company": "Nombre de la empresa",
+      "job_title": "Cargo",
+      "status": "Tipo de contacto",
+      "source": "Origen",
+      "tags": "Etiquetas"
+    },
+    "placeholders": {
+      "first_name": "Jordán",
+      "last_name": "López",
+      "email": "jordan@empresa.com",
+      "company": "Acme S.A.",
+      "job_title": "Director de ventas",
+      "tags": "nuevo prospecto, vip…"
+    },
+    "default": "Predeterminado",
+    "add_email": "Agregar correo adicional",
+    "additional_email": "Correo adicional",
+    "default_email": "Usar como correo predeterminado",
+    "remove_email": "Quitar correo adicional",
+    "add_phone": "Agregar teléfono adicional",
+    "additional_phone": "Teléfono adicional",
+    "default_phone": "Usar como teléfono predeterminado",
+    "remove_phone": "Quitar teléfono adicional",
+    "remove_tag": "Quitar la etiqueta {{tag}}",
+    "tags_hint": "Pulsa Intro o coma para agregar una etiqueta, o elige una existente.",
+    "save_another": "Guardar y agregar otro",
+    "save": "Guardar contacto"
+  },
+  "contact_types": {
+    "lead": "Prospecto",
+    "prospect": "Posible cliente",
+    "customer": "Cliente",
+    "churned": "Perdido",
+    "unqualified": "No calificado"
+  },
+  "sources": {
+    "website": "Sitio web",
+    "referral": "Recomendación",
+    "social_media": "Redes sociales",
+    "cold_outreach": "Prospección en frío",
+    "paid_ads": "Anuncios pagados",
+    "event": "Evento",
+    "other": "Otro"
+  },
+  "company": {
+    "title": "Asignar empresa",
+    "description_one": "Asigna el nombre de la empresa a {{count}} contacto seleccionado.",
+    "description_many": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
+    "description_other": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
+    "update": "Actualizar empresa",
+    "placeholder": "Talleres Cinco Estrellas"
+  },
+  "opps": {
+    "title": "Crear oportunidades",
+    "description_one": "Abre una oportunidad en el embudo para {{count}} contacto seleccionado.",
+    "description_many": "Abre una oportunidad en el embudo para cada uno de los {{count}} contactos seleccionados.",
+    "description_other": "Abre una oportunidad en el embudo para cada uno de los {{count}} contactos seleccionados.",
+    "creating": "Creando…",
+    "create": "Crear oportunidades",
+    "none": "Esta subcuenta aún no tiene embudos. <link>Abre Oportunidades</link> para configurar uno.",
+    "pipeline": "Embudo",
+    "stage": "Etapa",
+    "value": "Valor ({{currency}})"
+  },
+  "remove_tag": {
+    "title": "Quitar etiqueta",
+    "description_one": "Elige una etiqueta para quitar de {{count}} contacto seleccionado.",
+    "description_many": "Elige una etiqueta para quitar de {{count}} contactos seleccionados.",
+    "description_other": "Elige una etiqueta para quitar de {{count}} contactos seleccionados.",
+    "label": "Etiqueta para quitar",
+    "none": "Ninguno de los contactos seleccionados tiene etiquetas."
+  },
+  "activity": {
+    "none": "Aún no hay actividad",
+    "label": "Última actividad {{relative}}: {{title}}"
+  },
+  "activity_types": {
+    "call_inbound": "Llamada entrante",
+    "call_outbound": "Llamada saliente",
+    "call_missed": "Llamada perdida",
+    "call": "Llamada",
+    "voicemail": "Buzón de voz",
+    "note": "Nota agregada",
+    "task": "Tarea",
+    "appointment": "Cita",
+    "form": "Formulario enviado",
+    "lead_ad": "Anuncio de prospectos",
+    "opportunity": "Oportunidad",
+    "payment": "Pago",
+    "document": "Documento",
+    "sms_inbound": "SMS recibido",
+    "sms_outbound": "SMS enviado",
+    "whatsapp_inbound": "WhatsApp recibido",
+    "whatsapp_outbound": "WhatsApp enviado",
+    "email_inbound": "Correo recibido",
+    "email_outbound": "Correo enviado",
+    "chat_inbound": "Chat del sitio web recibido",
+    "chat_outbound": "Chat del sitio web enviado",
+    "facebook_inbound": "Mensaje de Facebook recibido",
+    "facebook_outbound": "Mensaje de Facebook enviado",
+    "instagram_inbound": "Mensaje de Instagram recibido",
+    "instagram_outbound": "Mensaje de Instagram enviado",
+    "gmb_inbound": "Mensaje de Google Business recibido",
+    "gmb_outbound": "Mensaje de Google Business enviado"
+  },
+  "agency": {
+    "no_sub_account": "Este contacto no está vinculado a una subcuenta, así que no tiene página de contacto.",
+    "pick_sub_account": "Primero elige una subcuenta: estos contactos no están en ninguna.",
+    "delete": {
+      "title_one": "¿Eliminar {{count}} contacto?",
+      "title_many": "¿Eliminar {{count}} contactos?",
+      "title_other": "¿Eliminar {{count}} contactos?",
+      "body": "Estos contactos pasan a la Papelera, donde se pueden restaurar durante 30 días. Esto se ejecuta en segundo plano; síguelo en Acciones masivas.",
+      "confirm": "Eliminar contactos",
+      "failed": "No se pudieron eliminar los contactos",
+      "partial": "Eliminando en segundo plano; parte de la selección no pudo iniciarse: {{error}}",
+      "started_one": "Eliminando {{count}} contacto en segundo plano.",
+      "started_many": "Eliminando {{count}} contactos en segundo plano.",
+      "started_other": "Eliminando {{count}} contactos en segundo plano."
+    },
+    "tags": {
+      "title_one": "Agregar etiquetas a {{count}} contacto",
+      "title_many": "Agregar etiquetas a {{count}} contactos",
+      "title_other": "Agregar etiquetas a {{count}} contactos",
+      "label": "Etiquetas",
+      "description": "Separa varias etiquetas con comas.",
+      "placeholder": "p. ej., vip, seguimiento",
+      "confirm": "Agregar etiquetas",
+      "failed": "No se pudieron actualizar las etiquetas",
+      "partial": "Agregando etiquetas en segundo plano; parte de la selección no pudo iniciarse: {{error}}",
+      "started": "Agregando las etiquetas en segundo plano."
+    },
+    "updated": "Contacto actualizado correctamente",
+    "choose_contact_account": "Elige la subcuenta a la que pertenece este contacto.",
+    "save_failed": "No se pudo guardar el contacto",
+    "delete_one": {
+      "title": "¿Eliminar este contacto?",
+      "body": "El contacto pasa a la Papelera, donde se puede restaurar durante 30 días.",
+      "confirm": "Eliminar contacto",
+      "done": "Contacto eliminado"
+    },
+    "choose_list_account": "Primero elige una subcuenta para esta lista inteligente.",
+    "badge": "{{total}} contactos",
+    "target": {
+      "label": "Subcuenta para contactos nuevos",
+      "choose": "Elegir subcuenta…",
+      "first": "Primero elige una subcuenta"
+    },
+    "more": "Más acciones",
+    "export_selected": "Exportar {{count}} seleccionados (CSV)",
+    "export_shown": "Exportar {{count}} mostrados (CSV)",
+    "custom_fields": "Administrar campos personalizados",
+    "bulk_history": "Historial de acciones masivas",
+    "tabs": {
+      "all": "Todos",
+      "leads": "Prospectos",
+      "customers": "Clientes",
+      "prospects": "Posibles clientes",
+      "churned": "Perdidos"
+    },
+    "add_smart_list": "Agregar lista inteligente",
+    "sort": {
+      "created_desc": "Más recientes primero",
+      "created_asc": "Más antiguos primero",
+      "name_asc": "Nombre A–Z",
+      "name_desc": "Nombre Z–A",
+      "activity_desc": "Actividad más reciente",
+      "activity_asc": "Actividad menos reciente",
+      "title": "Ordenar contactos"
+    },
+    "search_placeholder": "Buscar contactos",
+    "manage_fields": "Administrar campos",
+    "filters": {
+      "status": "Estado",
+      "tag": "Etiqueta",
+      "sub_account": "Subcuenta",
+      "any": "Cualquiera",
+      "has_phone": "Tiene teléfono",
+      "has_email": "Tiene correo"
+    },
+    "selected": "{{count}} seleccionados",
+    "add_tag": "Agregar etiqueta",
+    "clear_selection": "Borrar selección",
+    "columns": {
+      "name": "Nombre del contacto",
+      "phone": "Teléfono",
+      "email": "Correo electrónico",
+      "company": "Nombre de la empresa",
+      "created": "Creado ({{zone}})",
+      "last_activity": "Última actividad ({{zone}})",
+      "tags": "Etiquetas"
+    },
+    "row": {
+      "more": "Más acciones para {{name}}",
+      "contact": "contacto",
+      "open": "Abrir contacto"
+    },
+    "pager": {
+      "showing": "Mostrando del {{start}} al {{end}} de {{total}} contactos",
+      "searching": "Buscando…",
+      "zero": "0 contactos",
+      "partial": "Se muestran los {{loaded}} más recientes de {{total}}. La búsqueda y los filtros de estado, etiqueta y subcuenta revisan todos (hasta {{max}} resultados); para ver la lista completa, abre la página de Contactos de una subcuenta.",
+      "rows": "Filas por página:",
+      "prev": "Anterior"
+    },
+    "form": {
+      "edit": "Editar contacto",
+      "new": "Agregar contacto nuevo",
+      "adding_to": "Agregando a {{name}}.",
+      "selected_account": "la subcuenta seleccionada",
+      "email": "Correo electrónico",
+      "phone": "Número de teléfono",
+      "remove_tag": "Quitar etiqueta",
+      "add_tag": "Agregar etiqueta",
+      "tag_placeholder": "Escribe la etiqueta y presiona Enter",
+      "saving": "Guardando…"
+    }
+  }
+}

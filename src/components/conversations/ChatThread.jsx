@@ -82,32 +82,36 @@ import WhatsAppComposerBar from "@/components/whatsapp/WhatsAppComposerBar";
 import { useWhatsAppStatus } from "@/components/whatsapp/useWhatsApp";
 import { whatsappWindow } from "@/lib/whatsappModel";
 import { senderNoteFor, sameNumber } from "@/lib/conversationNumber";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDate, formatNumber } from "@/i18n/format";
 
 function formatDayLabel(ts) {
   if (!ts) return "";
   const d = new Date(ts);
   const today = new Date();
   const yest = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === yest.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  if (d.toDateString() === today.toDateString()) return tr("conversations:thread.today");
+  if (d.toDateString() === yest.toDateString()) return tr("conversations:thread.yesterday");
+  return formatDate(d, { month: "short", day: "numeric", year: "numeric" });
 }
 
+// Composer channels; the button label is thread.composer.channels.<id> (the ids are what the page compares).
 const CHANNELS = [
-  { id: "SMS", icon: MessageCircle, label: "SMS", color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "phone" },
-  { id: "WhatsApp", icon: MessageSquare, label: "WhatsApp", color: "text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950 dark:text-emerald-400", needs: "phone" },
-  { id: "Email", icon: Mail, label: "Email", color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "email" },
-  { id: "Chat", icon: MessagesSquare, label: "Chat", color: "text-violet-400 bg-violet-500/10", needs: "chat" },
-  { id: "Facebook", icon: Facebook, label: "Facebook", color: "text-blue-400 bg-blue-500/10", needs: "chat" },
-  { id: "Instagram", icon: Instagram, label: "Instagram", color: "text-pink-400 bg-pink-500/10", needs: "chat" },
-  { id: "Note", icon: StickyNote, label: "Internal Note", color: "text-amber-400 bg-amber-500/10 dark:bg-amber-950 dark:text-amber-400", needs: null },
+  { id: "SMS", icon: MessageCircle, color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "phone" },
+  { id: "WhatsApp", icon: MessageSquare, color: "text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950 dark:text-emerald-400", needs: "phone" },
+  { id: "Email", icon: Mail, color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "email" },
+  { id: "Chat", icon: MessagesSquare, color: "text-violet-400 bg-violet-500/10", needs: "chat" },
+  { id: "Facebook", icon: Facebook, color: "text-blue-400 bg-blue-500/10", needs: "chat" },
+  { id: "Instagram", icon: Instagram, color: "text-pink-400 bg-pink-500/10", needs: "chat" },
+  { id: "Note", icon: StickyNote, color: "text-amber-400 bg-amber-500/10 dark:bg-amber-950 dark:text-amber-400", needs: null },
 ];
 
-/** "From" / "To" of the composer on website chat, Facebook and Instagram. */
-const CHAT_FROM = { Chat: "Your website chat", Facebook: "Your Facebook page", Instagram: "Your Instagram account" };
+/** "From" / "To" of the composer on website chat, Facebook and Instagram (thread.composer.chat_from.<channel>). */
+const CHAT_FROM = new Set(["Chat", "Facebook", "Instagram"]);
 function chatRecipient(channel, contact, name) {
   if (channel === "Instagram" && contact?.instagram_username) return `@${String(contact.instagram_username).replace(/^@/, "")}`;
-  if (channel === "Chat") return `${name} (website visitor)`;
+  if (channel === "Chat") return tr("conversations:thread.composer.website_visitor", { name });
   return name;
 }
 
@@ -143,14 +147,6 @@ const STARTER_SNIPPETS = [
     folder: "General",
   },
 ];
-
-const CHANNEL_BADGE = {
-  sms: { label: "SMS", className: "text-blue-400 bg-blue-500/10 dark:bg-blue-950" },
-  whatsapp: { label: "WhatsApp", className: "text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950" },
-  email: { label: "Email", className: "text-blue-400 bg-blue-500/10 dark:bg-blue-950" },
-  call: { label: "Call", className: "text-orange-400 bg-orange-500/10 dark:bg-orange-950" },
-  note: { label: "Team Note", className: "text-amber-400 bg-amber-500/10 dark:bg-amber-950" },
-};
 
 export default function ChatThread({
   contact,
@@ -198,6 +194,8 @@ export default function ChatThread({
   compact = false, // phone layout (Conversations.jsx): a Back button, fewer header buttons, 40px tap targets
   onBack, // phone layout: back to the conversation list
 }) {
+  const { t } = useTranslation("conversations");
+  const channelText = (id) => t(`thread.composer.channels.${String(id).toLowerCase()}`);
   const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
   const shownRef = useRef({ contactId: null, newestId: null, oldestId: null, height: 0 });
@@ -346,7 +344,7 @@ export default function ChatThread({
 
   const handleSeedStarterSnippets = async () => {
     if (!accountId) {
-      toast.error("Sub-account context missing");
+      toast.error(t("thread.snippets.no_account"));
       return;
     }
     setIsSeedingSnippets(true);
@@ -362,10 +360,10 @@ export default function ChatThread({
           })
         )
       );
-      toast.success("Standard starter snippets saved to your account!");
+      toast.success(t("thread.snippets.starters_saved"));
     } catch (err) {
       console.error("Failed to seed snippets:", err);
-      toast.error("Failed to add starter snippets");
+      toast.error(t("thread.snippets.starters_failed"));
     } finally {
       setIsSeedingSnippets(false);
     }
@@ -373,7 +371,7 @@ export default function ChatThread({
 
   const handleSaveNewSnippet = async (snippetData) => {
     if (!accountId) {
-      toast.error("Missing account context");
+      toast.error(t("thread.snippets.no_account_short"));
       return;
     }
     const now = new Date().toISOString();
@@ -387,7 +385,7 @@ export default function ChatThread({
       created_date: now,
       updated_date: now,
     });
-    toast.success("Snippet created successfully!");
+    toast.success(t("thread.snippets.created"));
   };
 
   const handleInsertTemplate = (templateText, snippetAttachments = []) => {
@@ -426,7 +424,7 @@ export default function ChatThread({
       });
     }
     setShowSnippetModal(false);
-    toast.success(files.length ? `Snippet inserted with ${files.length} attachment${files.length === 1 ? "" : "s"}.` : "Snippet template inserted!");
+    toast.success(files.length ? t("thread.snippets.inserted_files", { count: files.length }) : t("thread.snippets.inserted"));
   };
 
   // Real attachments: each file is uploaded to accounts/{accountId}/conversations/{contactId}/ and sent with the
@@ -438,8 +436,8 @@ export default function ChatThread({
     const used = attachments.reduce((n, a) => n + (Number(a.size) || 0), 0);
     let budget = MAX_ATTACHMENT_BYTES - used;
     for (const file of files) {
-      if (attachments.length >= 10) { toast.error("Attach at most 10 files."); break; }
-      if (file.size > budget) { toast.error(`${file.name} is too large - attachments are limited to 10 MB in total.`); continue; }
+      if (attachments.length >= 10) { toast.error(t("thread.attach.max_files", { max: 10 })); break; }
+      if (file.size > budget) { toast.error(t("thread.attach.too_large", { name: file.name })); continue; }
       budget -= file.size;
       const localPreview = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
       const tempId = `${Date.now()}_${file.name}`;
@@ -450,7 +448,7 @@ export default function ChatThread({
         setAttachments((prev) => prev.map((a) => (a.tempId === tempId ? { ...uploaded, tempId, preview: localPreview } : a)));
       } catch (err) {
         console.error("Upload failed:", err);
-        toast.error(`Could not upload ${file.name}. Check your connection and try again.`);
+        toast.error(t("thread.attach.upload_failed", { name: file.name }));
         setAttachments((prev) => prev.filter((a) => a.tempId !== tempId));
       } finally {
         setUploading((n) => n - 1);
@@ -466,10 +464,10 @@ export default function ChatThread({
     let count = attachments.length;
     const add = [];
     for (const f of list) {
-      if (!f?.storage_path) { toast.error(`${f?.name || "This file"} can't be attached: upload it again in Media Storage.`); continue; }
+      if (!f?.storage_path) { toast.error(f?.name ? t("thread.attach.not_attachable", { name: f.name }) : t("thread.attach.not_attachable_unnamed")); continue; }
       if (attachments.some((a) => a.path === f.storage_path)) continue;
-      if (count >= 10) { toast.error("Attach at most 10 files."); break; }
-      if (used + (Number(f.size) || 0) > MAX_ATTACHMENT_BYTES) { toast.error(`${f.name} is too large - attachments are limited to 10 MB in total.`); continue; }
+      if (count >= 10) { toast.error(t("thread.attach.max_files", { max: 10 })); break; }
+      if (used + (Number(f.size) || 0) > MAX_ATTACHMENT_BYTES) { toast.error(t("thread.attach.too_large", { name: f.name })); continue; }
       used += Number(f.size) || 0;
       count += 1;
       const ct = f.content_type || "application/octet-stream";
@@ -497,7 +495,7 @@ export default function ChatThread({
         mailboxProvider: mailboxProvider || undefined,
         user: currentUser || auth.currentUser,
       });
-      toast.success(res?.queued ? (res.notice || "Promotional SMS queued until 10:00 IST.") : "Message sent again");
+      toast.success(res?.queued ? (res.notice || t("thread.send.promo_queued")) : t("thread.send.sent_again"));
     } catch (err) {
       const type = messageSource(m).type;
       toast.error(isChatType(type)
@@ -540,7 +538,7 @@ export default function ChatThread({
 
   const onMenuSelect = async (m, item) => {
     if (item.key === "info") setInfoId(m.id);
-    else if (item.key === "copy") copyToClipboard(copyTextOf(m), "Message");
+    else if (item.key === "copy") copyToClipboard(copyTextOf(m), t("thread.schedule.message"));
     else if (item.key === "reply") {
       const ch = replyChannelFor(m, { contact, chatChannels });
       if (ch) replyTo(m, ch);
@@ -618,33 +616,33 @@ export default function ChatThread({
       <div className="flex-1 flex flex-col items-center justify-center bg-canvas p-8 select-none">
         <EmptyState
           icon={MessageSquare}
-          title="Select a Conversation"
-          body="Pick a conversation from the inbox, or start a new one by text, WhatsApp or email."
+          title={t("thread.empty.title")}
+          body={t("thread.empty.body")}
         />
       </div>
     );
   }
 
-  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || contact.phone || "Unnamed Contact";
+  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || contact.phone || t("inbox.unnamed_contact");
   const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
   const headerSub = contactHeaderSubline(contact);
   const missingField = activeChannel.needs === "email" ? !contact.email
     : activeChannel.needs === "phone" ? !contact.phone
       : activeChannel.needs === "chat" ? !chatChannels.includes(COMPOSER_CHANNEL_TYPE[channel])
         : false;
-  const missingHint = activeChannel.needs === "phone" ? "Add a phone number to this contact to send a text."
-    : activeChannel.needs === "email" ? "Add an email address to this contact to send an email."
-      : `This contact hasn't messaged you on ${activeChannel.label === "Chat" ? "website chat" : activeChannel.label} yet.`;
+  const missingHint = activeChannel.needs === "phone" ? t("thread.composer.missing_phone")
+    : activeChannel.needs === "email" ? t("thread.composer.missing_email")
+      : activeChannel.id === "Chat" ? t("thread.composer.missing_chat") : t("thread.composer.missing_channel", { channel: channelText(activeChannel.id) });
   // Composer channel buttons: SMS / WhatsApp / Email always, Chat / Facebook / Instagram when the contact can be
   // reached there (or is selected - e.g. after a Retry), Internal Note last.
   const reachableComposer = chatChannels.map(composerChannelFor);
   const channelButtons = [
-    { key: "SMS", label: "SMS", icon: MessageCircle },
-    { key: "WhatsApp", label: "WhatsApp", icon: MessageSquare },
-    { key: "Email", label: "Email", icon: Mail },
+    { key: "SMS", label: channelText("SMS"), icon: MessageCircle },
+    { key: "WhatsApp", label: channelText("WhatsApp"), icon: MessageSquare },
+    { key: "Email", label: channelText("Email"), icon: Mail },
     ...CHANNELS.filter((c) => c.needs === "chat" && (reachableComposer.includes(c.id) || channel === c.id))
-      .map((c) => ({ key: c.id, label: c.label, icon: c.icon })),
-    { key: "Note", label: "Internal Note", icon: StickyNote },
+      .map((c) => ({ key: c.id, label: channelText(c.id), icon: c.icon })),
+    { key: "Note", label: channelText("Note"), icon: StickyNote },
   ];
   const composerIcon = "grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink";
 
@@ -655,14 +653,14 @@ export default function ChatThread({
         <div className={cn("h-14 border-b border-line flex items-center justify-between flex-shrink-0", compact ? "conv-touch gap-1 px-1.5" : "gap-3 px-4")}>
           <div className={cn("flex min-w-0 flex-1 items-center", compact ? "gap-1.5" : "gap-3")}>
             {compact && onBack ? (
-              <button type="button" onClick={onBack} aria-label="Back to conversations" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+              <button type="button" onClick={onBack} aria-label={t("thread.header.back")} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
                 <ArrowLeft aria-hidden="true" className="h-5 w-5" />
               </button>
             ) : null}
             <button
               type="button"
               onClick={onOpenContact}
-              aria-label={`Open ${name}'s contact record`}
+              aria-label={t("thread.header.open_contact_named", { name })}
               className="shrink-0 rounded-full transition-opacity hover:opacity-90"
             >
               <BubbleAvatar
@@ -699,7 +697,7 @@ export default function ChatThread({
                   onClick={onOpenBusinessTab}
                   data-contact-company=""
                   className="flex max-w-full items-center gap-1 text-left text-[12px] leading-4 text-ink-3 transition-colors hover:text-ink"
-                  title={onOpenBusinessTab ? `${headerSub} - view and edit business details` : headerSub}
+                  title={onOpenBusinessTab ? t("thread.header.business_hint", { business: headerSub }) : headerSub}
                 >
                   <Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
                   <span className="truncate">{headerSub}</span>
@@ -709,10 +707,10 @@ export default function ChatThread({
                   type="button"
                   onClick={onOpenBusinessTab}
                   className="inline-flex items-center gap-1 text-[12px] leading-4 text-ink-4 transition-colors hover:text-ink"
-                  title="Add a business to this contact"
+                  title={t("thread.header.add_business_hint")}
                 >
                   <Plus aria-hidden="true" className="h-3 w-3" />
-                  Add Business
+                  {t("thread.header.add_business")}
                 </button>
               ) : null}
             </div>
@@ -722,26 +720,26 @@ export default function ChatThread({
           {/* Header actions (phone: call, star, details and a "more" menu) */}
           {compact ? (
             <div className="flex shrink-0 items-center text-ink-3">
-              <button type="button" onClick={onCall} aria-label="Call" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+              <button type="button" onClick={onCall} aria-label={t("thread.header.call")} className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
                 <Phone aria-hidden="true" className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={onToggleStar}
-                aria-label={starred ? "Unstar conversation" : "Star conversation"}
+                aria-label={starred ? t("inbox.row.unstar") : t("inbox.row.star")}
                 aria-pressed={Boolean(starred)}
                 className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
               >
                 <Star aria-hidden="true" className={cn("h-4 w-4", starred && "fill-amber-400 text-amber-400")} />
               </button>
               {onToggleContextPanel && (
-                <button type="button" onClick={onToggleContextPanel} aria-label="Show details" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+                <button type="button" onClick={onToggleContextPanel} aria-label={t("thread.header.show_details")} className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
                   <PanelRightOpen aria-hidden="true" className="h-4 w-4" />
                 </button>
               )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button type="button" aria-label="More actions" className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
+                  <button type="button" aria-label={t("thread.header.more_actions")} className="grid h-10 w-10 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink">
                     <MoreVertical aria-hidden="true" className="h-4 w-4" />
                   </button>
                 </DropdownMenuTrigger>
@@ -749,20 +747,20 @@ export default function ChatThread({
                   {onToggleRead && (
                     <DropdownMenuItem className="min-h-10" data-read-toggle={isUnread ? "read" : "unread"} onSelect={onToggleRead}>
                       {isUnread ? <MailOpen aria-hidden="true" className="mr-2 h-4 w-4" /> : <Mail aria-hidden="true" className="mr-2 h-4 w-4" />}
-                      {isUnread ? "Mark as read" : "Mark as unread"}
+                      {isUnread ? t("inbox.row.mark_read") : t("inbox.row.mark_unread")}
                     </DropdownMenuItem>
                   )}
                   {onOpenBusinessTab && (
                     <DropdownMenuItem className="min-h-10" onSelect={onOpenBusinessTab}>
                       <Building2 aria-hidden="true" className="mr-2 h-4 w-4" />
-                      {(contact.company || contact.business_name || contact.company_name) ? "Business details" : "Add Business"}
+                      {(contact.company || contact.business_name || contact.company_name) ? t("thread.header.business_details") : t("thread.header.add_business")}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem className="min-h-10" onSelect={onOpenContact}>
-                    <ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />Open contact record
+                    <ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />{t("thread.header.open_contact")}
                   </DropdownMenuItem>
                   <DropdownMenuItem className="min-h-10 text-red-300 focus:text-red-200" onSelect={onDelete}>
-                    <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Delete conversation
+                    <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />{t("thread.header.delete")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -774,20 +772,20 @@ export default function ChatThread({
               <Button
                 size="sm"
                 onClick={onToggleRead}
-                aria-label="Mark as read"
+                aria-label={t("inbox.row.mark_read")}
                 aria-keyshortcuts="Shift+I"
-                title="Mark as read (Shift+I)"
+                title={t("thread.header.mark_read_shortcut")}
                 data-read-toggle="read"
                 className="mr-1"
               >
                 <MailOpen aria-hidden="true" />
-                Mark as read
+                {t("inbox.row.mark_read")}
               </Button>
             )}
 
             <Button size="sm" variant="outline" onClick={onCall} className="mr-1">
               <Phone aria-hidden="true" />
-              Call
+              {t("thread.header.call")}
             </Button>
 
             {onToggleRead && !isUnread && (
@@ -796,7 +794,7 @@ export default function ChatThread({
                   <button
                     type="button"
                     onClick={onToggleRead}
-                    aria-label="Mark as unread"
+                    aria-label={t("inbox.row.mark_unread")}
                     aria-keyshortcuts="Shift+U"
                     data-read-toggle="unread"
                     className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
@@ -804,14 +802,14 @@ export default function ChatThread({
                     <Mail aria-hidden="true" className="h-4 w-4" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent className="text-xs">Mark as Unread (Shift+U)</TooltipContent>
+                <TooltipContent className="text-xs">{t("thread.header.mark_unread_shortcut")}</TooltipContent>
               </Tooltip>
             )}
 
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  aria-label={starred ? "Unstar conversation" : "Star conversation"}
+                  aria-label={starred ? t("inbox.row.unstar") : t("inbox.row.star")}
                   aria-pressed={Boolean(starred)}
                   type="button"
                   onClick={onToggleStar}
@@ -820,13 +818,13 @@ export default function ChatThread({
                   <Star aria-hidden="true" className={cn("h-4 w-4", starred && "fill-amber-400 text-amber-400")} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="text-xs">{starred ? "Unstar" : "Star"} Conversation</TooltipContent>
+              <TooltipContent className="text-xs">{starred ? t("thread.header.unstar_tip") : t("thread.header.star_tip")}</TooltipContent>
             </Tooltip>
 
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  aria-label="Open contact record"
+                  aria-label={t("thread.header.open_contact")}
                   type="button"
                   onClick={onOpenContact}
                   className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
@@ -834,13 +832,13 @@ export default function ChatThread({
                   <ExternalLink aria-hidden="true" className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="text-xs">Open Contact Record</TooltipContent>
+              <TooltipContent className="text-xs">{t("thread.header.open_contact_tip")}</TooltipContent>
             </Tooltip>
 
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  aria-label="Delete conversation"
+                  aria-label={t("thread.header.delete")}
                   type="button"
                   onClick={onDelete}
                   className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-red-500/10 hover:text-red-300"
@@ -848,7 +846,7 @@ export default function ChatThread({
                   <Trash2 aria-hidden="true" className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="text-xs">Delete Conversation</TooltipContent>
+              <TooltipContent className="text-xs">{t("inbox.delete.confirm_single")}</TooltipContent>
             </Tooltip>
 
             {onToggleContextPanel && (
@@ -859,7 +857,7 @@ export default function ChatThread({
                     <button
                       type="button"
                       onClick={onToggleContextPanel}
-                      aria-label={showContextPanel ? "Hide details panel" : "Show details panel"}
+                      aria-label={showContextPanel ? t("thread.header.hide_panel") : t("thread.header.show_panel")}
                       aria-pressed={Boolean(showContextPanel)}
                       className={cn(
                         "grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink",
@@ -869,7 +867,7 @@ export default function ChatThread({
                       {showContextPanel ? <PanelRightClose aria-hidden="true" className="h-4 w-4" /> : <PanelRightOpen aria-hidden="true" className="h-4 w-4" />}
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent className="text-xs">{showContextPanel ? "Hide" : "Show"} Details</TooltipContent>
+                  <TooltipContent className="text-xs">{showContextPanel ? t("thread.header.hide_details_tip") : t("thread.header.show_details_tip")}</TooltipContent>
                 </Tooltip>
               </>
             )}
@@ -879,16 +877,9 @@ export default function ChatThread({
 
         {/* Message filter toolbar matching HighLevel */}
         <div className={cn("flex items-center justify-between border-b border-line bg-surface-1 py-1 text-[12px]", compact ? "px-3" : "px-4")}>
-          <div className="flex items-center gap-1 overflow-x-auto py-0.5" role="group" aria-label="Filter messages by channel">
-            <span className="text-[11.5px] font-medium text-ink-4 mr-1">Filter:</span>
-            {[
-              { id: "all", label: "All" },
-              { id: "sms", label: "SMS" },
-              { id: "email", label: "Email" },
-              { id: "whatsapp", label: "WhatsApp" },
-              { id: "notes", label: "Notes" },
-              { id: "call", label: "Calls" }
-            ].map((f) => (
+          <div className="flex items-center gap-1 overflow-x-auto py-0.5" role="group" aria-label={t("thread.filter.label")}>
+            <span className="text-[11.5px] font-medium text-ink-4 mr-1">{t("thread.filter.prefix")}</span>
+            {["all", "sms", "email", "whatsapp", "notes", "call"].map((id) => ({ id, label: t(`thread.filter.options.${id}`) })).map((f) => (
               <button
                 key={f.id}
                 type="button"
@@ -912,7 +903,7 @@ export default function ChatThread({
               className="flex items-center gap-1 text-[11.5px] text-ink-3 hover:text-ink shrink-0 ml-2"
             >
               <StickyNote aria-hidden="true" className="h-3 w-3 text-amber-400" />
-              <span>{showNoteFilter ? "Hide Notes" : "Show Notes"}</span>
+              <span>{showNoteFilter ? t("thread.filter.hide_notes") : t("thread.filter.show_notes")}</span>
             </button>
           )}
         </div>
@@ -928,18 +919,18 @@ export default function ChatThread({
                 disabled={loadingMessages}
                 className="rounded-md px-3 py-1 text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
               >
-                {loadingMessages ? "Loading…" : "Load older messages"}
+                {loadingMessages ? t("common:status.loading") : t("thread.load_older")}
               </button>
             </div>
           )}
           {displayMessages.length === 0 && loadingMessages ? (
-            <p role="status" className="py-10 text-center text-[12.5px] text-ink-3">Loading messages…</p>
+            <p role="status" className="py-10 text-center text-[12.5px] text-ink-3">{t("thread.loading")}</p>
           ) : displayMessages.length === 0 ? (
             <EmptyState
               className="h-full"
               icon={MessageCircle}
-              title="No Messages Yet"
-              body={`Write a message below to start the conversation with ${name}.`}
+              title={t("thread.no_messages_title")}
+              body={t("thread.no_messages_body", { name })}
             />
           ) : (
             groupedMessages.map((item) => {
@@ -1019,9 +1010,9 @@ export default function ChatThread({
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[12.5px] font-medium text-ink">{a.name}</p>
-                    <p className="text-[11.5px] text-ink-3 tabular-nums">{a.uploading ? "Uploading…" : formatBytes(a.size)}</p>
+                    <p className="text-[11.5px] text-ink-3 tabular-nums">{a.uploading ? t("thread.composer.uploading") : formatBytes(a.size)}</p>
                   </div>
-                  <button aria-label={`Remove ${a.name}`} type="button" onClick={() => removeAttachment(a.tempId)} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                  <button aria-label={t("thread.composer.remove_file", { name: a.name })} type="button" onClick={() => removeAttachment(a.tempId)} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                     <X aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1037,7 +1028,7 @@ export default function ChatThread({
           >
             {/* Channel switch + window controls */}
             <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5 select-none">
-              <div role="radiogroup" aria-label="Send as" className={cn("flex min-w-0 items-center gap-0.5", compact ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
+              <div role="radiogroup" aria-label={t("thread.composer.send_as")} className={cn("flex min-w-0 items-center gap-0.5", compact ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
                 {channelButtons.map(({ key, label, icon: Icon }) => {
                   const active = key === "Note" ? isNoteChannel : !isNoteChannel && channel === key;
                   return (
@@ -1065,20 +1056,20 @@ export default function ChatThread({
 
               <div className="flex items-center gap-0.5 text-ink-4">
                 <button
-                  aria-label={isMinimized ? "Expand composer" : "Minimize composer"}
+                  aria-label={isMinimized ? t("thread.composer.expand_label") : t("thread.composer.minimize_label")}
                   type="button"
                   onClick={() => setIsMinimized((p) => !p)}
                   className="grid h-6 w-6 place-items-center rounded-md hover:bg-surface-3 hover:text-ink"
-                  title={isMinimized ? "Expand" : "Minimize"}
+                  title={isMinimized ? t("thread.composer.expand") : t("thread.composer.minimize")}
                 >
                   <Minus aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
                 <button
-                  aria-label={isExpanded ? "Collapse height" : "Maximize height"}
+                  aria-label={isExpanded ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
                   type="button"
                   onClick={() => setIsExpanded((p) => !p)}
                   className="grid h-6 w-6 place-items-center rounded-md hover:bg-surface-3 hover:text-ink"
-                  title={isExpanded ? "Collapse height" : "Maximize height"}
+                  title={isExpanded ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
                 >
                   <Expand aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
@@ -1089,17 +1080,17 @@ export default function ChatThread({
             {!isMinimized && (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line px-3 py-1.5 text-[12px]">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="text-ink-4">From</span>
+                  <span className="text-ink-4">{t("thread.composer.from")}</span>
                   {isNoteChannel ? (
-                    <span className="text-ink-2">{currentUser?.displayName || currentUser?.name || "You"}</span>
+                    <span className="text-ink-2">{currentUser?.displayName || currentUser?.name || t("thread.composer.you")}</span>
                   ) : isChatChannel ? (
-                    <span className="text-ink-2">{CHAT_FROM[channel]}</span>
+                    <span className="text-ink-2">{CHAT_FROM.has(channel) ? t(`thread.composer.chat_from.${channel.toLowerCase()}`) : null}</span>
                   ) : channel === "WhatsApp" && waMeta ? (
-                    <span className="text-ink-2 tabular-nums">{waStatus?.connection?.display_phone_number || "WhatsApp Business"} <span className="text-ink-4">WhatsApp Business Platform</span></span>
+                    <span className="text-ink-2 tabular-nums">{waStatus?.connection?.display_phone_number || "WhatsApp Business" /* i18n-ignore: product name */} <span className="text-ink-4">{t("thread.composer.wa_platform")}</span></span>
                   ) : (channel === "SMS" || channel === "WhatsApp") && phoneNumbers && phoneNumbers.length > 0 ? (
                     <div className="relative inline-block">
                       <select
-                        aria-label="Send from number"
+                        aria-label={t("thread.composer.from_number")}
                         value={selectedNumber || defaultNumber || phoneNumbers[0] || ""}
                         onChange={(e) => setSelectedNumber?.(e.target.value)}
                         className="cursor-pointer appearance-none rounded bg-transparent py-0.5 pr-5 text-[12px] text-ink-2 tabular-nums hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -1119,7 +1110,7 @@ export default function ChatThread({
                     mailboxHook.connections.length > 1 ? (
                       <div className="relative inline-block">
                         <select
-                          aria-label="Send from mailbox"
+                          aria-label={t("thread.composer.from_mailbox")}
                           value={mailboxProvider || mailboxHook.selectedProvider || ""}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1143,32 +1134,32 @@ export default function ChatThread({
                       </span>
                     ) : (
                       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ink-2">
-                        Workspace email
+                        {t("thread.composer.workspace_email", { defaultValue: "Workspace email" })}
                         {workspaceEmail?.address && <span className="truncate text-ink-4">{workspaceEmail.address}</span>}
                         {workspaceEmail?.problem && <span className="text-amber-300">{workspaceEmail.problem}</span>}
                       </span>
                     )
                   ) : (
-                    <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || "Default"}</span>
+                    <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || t("thread.composer.default_number")}</span>
                   )}
                   {channel === "SMS" && conversationNumber && phoneNumbers?.length > 0
                     && sameNumber(selectedNumber || defaultNumber || phoneNumbers[0], conversationNumber) && (
-                    <span className="text-[11.5px] text-ink-4" title="This contact last texted or called this number, so replies go out from it. Pick another number to change it.">
-                      Last used with this contact
+                    <span className="text-[11.5px] text-ink-4" title={t("thread.composer.last_used_hint")}>
+                      {t("thread.composer.last_used")}
                     </span>
                   )}
                 </div>
 
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="text-ink-4">To</span>
+                  <span className="text-ink-4">{t("thread.composer.to")}</span>
                   <span className={cn("truncate tabular-nums", missingField ? "text-amber-300" : "text-ink-2")}>
                     {isNoteChannel
-                      ? "Your team only"
+                      ? t("thread.composer.team_only")
                       : isChatChannel
-                        ? (missingField ? `Not reachable on ${activeChannel.label}` : chatRecipient(channel, contact, name))
+                        ? (missingField ? t("thread.composer.not_reachable", { channel: channelText(activeChannel.id) }) : chatRecipient(channel, contact, name))
                         : channel === "Email"
-                          ? (contact?.email || "No email on file")
-                          : (contact?.phone || "No phone on file")}
+                          ? (contact?.email || t("thread.composer.no_email"))
+                          : (contact?.phone || t("thread.composer.no_phone"))}
                   </span>
                 </div>
               </div>
@@ -1184,10 +1175,10 @@ export default function ChatThread({
               <div className="border-b border-line px-3 py-1.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <input
-                    aria-label="Email subject"
+                    aria-label={t("thread.composer.subject_label")}
                     value={emailSubject || ""}
                     onChange={(e) => setEmailSubject?.(e.target.value)}
-                    placeholder="Subject"
+                    placeholder={t("thread.schedule.subject")}
                     className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
                   <AiAssistMenu accountId={accountId} value={emailSubject || ""} onChange={(v) => setEmailSubject?.(v)} surface="conversations" channel="email" field="subject" subjectSource={message} resetKey={contact?.id || ""} />
@@ -1196,13 +1187,13 @@ export default function ChatThread({
                     onClick={() => setShowCcBcc((p) => !p)}
                     className="shrink-0 rounded border border-line-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                   >
-                    {showCcBcc ? "Hide CC/BCC" : "CC / BCC"}
+                    {showCcBcc ? t("thread.composer.hide_cc_bcc") : t("thread.composer.cc_bcc")}
                   </button>
                 </div>
                 {showCcBcc && (
                   <div className="grid grid-cols-2 gap-2 border-t border-line/60 pt-1 text-[12px]">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">CC:</span>
+                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">{t("thread.composer.cc")}</span>
                       <input
                         type="email"
                         value={emailCc}
@@ -1212,7 +1203,7 @@ export default function ChatThread({
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">BCC:</span>
+                      <span className="w-8 shrink-0 text-right font-medium text-ink-4">{t("thread.composer.bcc")}</span>
                       <input
                         type="email"
                         value={emailBcc}
@@ -1230,7 +1221,7 @@ export default function ChatThread({
             {!isMinimized && (
               <div className="relative px-3 py-2.5">
                 {mentionList.length > 0 && (
-                  <div role="listbox" aria-label="Mention a teammate" data-mention-list="" className="absolute bottom-full left-3 z-20 mb-1 w-64 overflow-hidden rounded-lg border border-line-2 bg-surface-1 py-1 shadow-xl">
+                  <div role="listbox" aria-label={t("thread.composer.mention")} data-mention-list="" className="absolute bottom-full left-3 z-20 mb-1 w-64 overflow-hidden rounded-lg border border-line-2 bg-surface-1 py-1 shadow-xl">
                     {mentionList.map((m, i) => (
                       <button
                         key={m.uid || m.id}
@@ -1249,7 +1240,7 @@ export default function ChatThread({
                 )}
                 <textarea
                   ref={textareaRef}
-                  aria-label={isNoteChannel ? "Internal note" : "Message"}
+                  aria-label={isNoteChannel ? t("thread.composer.note_label") : t("thread.schedule.message")}
                   value={message}
                   onChange={(e) => { setMessage(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
                   onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? message.length)}
@@ -1275,8 +1266,8 @@ export default function ChatThread({
                     missingField
                       ? missingHint
                       : isNoteChannel
-                        ? "Write a note only your team can see… Type @ to mention a teammate"
-                        : `Message ${name}…`
+                        ? t("thread.composer.note_placeholder")
+                        : t("thread.composer.placeholder", { name })
                   }
                   className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"
                   style={{ minHeight: isExpanded ? "150px" : "64px" }}
@@ -1291,7 +1282,7 @@ export default function ChatThread({
               <div className={cn("flex items-center gap-0.5 text-ink-3", compact && "min-w-0 flex-wrap")}>
                 <Popover>
                   <PopoverTrigger asChild>
-                    <button aria-label="Insert emoji" type="button" className={composerIcon} title="Insert emoji">
+                    <button aria-label={t("thread.composer.emoji")} type="button" className={composerIcon} title={t("thread.composer.emoji")}>
                       <Smile aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </PopoverTrigger>
@@ -1301,7 +1292,7 @@ export default function ChatThread({
                         <button
                           key={emoji}
                           type="button"
-                          aria-label={`Insert ${emoji}`}
+                          aria-label={t("thread.composer.insert_named", { name: emoji })}
                           onClick={() => setMessage((prev) => (prev ? `${prev} ${emoji}` : emoji))}
                           className="rounded-lg p-1.5 transition-colors hover:bg-surface-3"
                         >
@@ -1315,18 +1306,18 @@ export default function ChatThread({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      aria-label="Attach file"
+                      aria-label={t("thread.composer.attach")}
                       type="button"
                       disabled={isNoteChannel}
                       className={cn(composerIcon, "disabled:opacity-40")}
-                      title="Attach file"
+                      title={t("thread.composer.attach")}
                     >
                       <Paperclip aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>Upload from Computer</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setMediaPickerOpen(true)} disabled={!accountId}>Choose from Media Storage</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>{t("thread.composer.upload_computer")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setMediaPickerOpen(true)} disabled={!accountId}>{t("thread.composer.from_media", { defaultValue: "Choose from Media Storage" })}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 {mediaPickerOpen ? (
@@ -1343,28 +1334,28 @@ export default function ChatThread({
                   align="start"
                   resetKey={`${contact?.id || ""}|${channel}`}
                 />
-                <button aria-label="Insert snippet" type="button" onClick={handleOpenSnippetModal} className={composerIcon} title="Insert snippet">
+                <button aria-label={t("thread.composer.snippet")} type="button" onClick={handleOpenSnippetModal} className={composerIcon} title={t("thread.composer.snippet")}>
                   <FileText aria-hidden="true" className="h-4 w-4" />
                 </button>
 
                 <Popover>
                   <PopoverTrigger asChild>
-                    <button aria-label="Insert a quick link" type="button" className={composerIcon} title="Insert a quick link">
+                    <button aria-label={t("thread.composer.quick_link")} type="button" className={composerIcon} title={t("thread.composer.quick_link")}>
                       <Zap aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent className="w-60 p-1.5" align="start">
-                    <p className="eyebrow px-2 pb-1 pt-1">Quick Links</p>
+                    <p className="eyebrow px-2 pb-1 pt-1">{t("thread.composer.quick_links")}</p>
                     <button
                       type="button"
                       onClick={() => {
                         const link = `${window.location.origin}/account/${accountId || ""}/calendars`;
                         setMessage((p) => (p ? `${p}\nBook here: ${link}` : `Book here: ${link}`));
-                        toast.success("Calendar link added");
+                        toast.success(t("thread.composer.calendar_added"));
                       }}
                       className="w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
                     >
-                      Calendar Booking Link
+                      {t("thread.composer.calendar_link")}
                     </button>
                     <button
                       type="button"
@@ -1373,27 +1364,27 @@ export default function ChatThread({
                       }}
                       className="w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
                     >
-                      Request a Callback
+                      {t("thread.composer.callback")}
                     </button>
                   </PopoverContent>
                 </Popover>
 
                 <Popover>
                   <PopoverTrigger asChild>
-                    <button aria-label="Insert merge field" type="button" className={composerIcon} title="Insert merge field">
+                    <button aria-label={t("thread.composer.merge_field")} type="button" className={composerIcon} title={t("thread.composer.merge_field")}>
                       <Tag aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent className="w-64 p-1.5" align="start">
-                    <p className="eyebrow px-2 pb-1 pt-1">Merge Fields</p>
+                    <p className="eyebrow px-2 pb-1 pt-1">{t("thread.composer.merge_fields")}</p>
                     {[
-                      { label: "First Name", tag: "{{contact.first_name}}" },
-                      { label: "Last Name", tag: "{{contact.last_name}}" },
-                      { label: "Full Name", tag: "{{contact.name}}" },
-                      { label: "Phone", tag: "{{contact.phone}}" },
-                      { label: "Email", tag: "{{contact.email}}" },
-                      { label: "User Name", tag: "{{user.name}}" },
-                    ].map(({ label, tag }) => {
+                      { id: "first_name", tag: "{{contact.first_name}}" },
+                      { id: "last_name", tag: "{{contact.last_name}}" },
+                      { id: "full_name", tag: "{{contact.name}}" },
+                      { id: "phone", tag: "{{contact.phone}}" },
+                      { id: "email", tag: "{{contact.email}}" },
+                      { id: "user_name", tag: "{{user.name}}" },
+                    ].map(({ id, tag }) => ({ label: t(`thread.composer.fields.${id}`), tag })).map(({ label, tag }) => {
                       const sampleResolved = renderTemplate(tag, {
                         contact: contact || {},
                         user: currentUser || auth.currentUser || {}
@@ -1406,7 +1397,7 @@ export default function ChatThread({
                           type="button"
                           onClick={() => {
                             setMessage((p) => (p ? `${p} ${previewVal}` : previewVal));
-                            toast.success(`Inserted ${label}: ${previewVal}`);
+                            toast.success(t("thread.composer.inserted_field", { label, value: previewVal }));
                           }}
                           className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
                         >
@@ -1419,11 +1410,11 @@ export default function ChatThread({
                 </Popover>
 
                 <button
-                  aria-label="Insert payment link"
+                  aria-label={t("thread.composer.payment_link")}
                   type="button"
                   onClick={() => setPaymentOpen(true)}
                   className={composerIcon}
-                  title="Insert payment link"
+                  title={t("thread.composer.payment_link")}
                 >
                   <DollarSign aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -1431,7 +1422,7 @@ export default function ChatThread({
                 <span aria-hidden="true" className="mx-1 h-4 w-px bg-line" />
 
                 <button
-                  aria-label="Clear message"
+                  aria-label={t("thread.composer.clear")}
                   type="button"
                   onClick={() => {
                     if (!message && !attachments.length) return;
@@ -1439,7 +1430,7 @@ export default function ChatThread({
                     clearAttachment();
                   }}
                   className={cn(composerIcon, "hover:bg-red-500/10 hover:text-red-300")}
-                  title="Clear message"
+                  title={t("thread.composer.clear")}
                 >
                   <Delete aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -1448,11 +1439,11 @@ export default function ChatThread({
               <div className="flex items-center gap-3">
                 {isChatChannel ? (
                   <span className={cn("hidden text-[11.5px] tabular-nums select-none sm:inline", smsCharInfo.len > MAX_CHANNEL_TEXT ? "text-red-300" : "text-ink-4")}>
-                    {smsCharInfo.len} / {MAX_CHANNEL_TEXT.toLocaleString()}
+                    {smsCharInfo.len} / {formatNumber(MAX_CHANNEL_TEXT)}
                   </span>
                 ) : smsCharInfo && !isNoteChannel && channel !== "Email" && (
                   <span className="hidden text-[11.5px] text-ink-4 tabular-nums select-none sm:inline">
-                    {smsCharInfo.len} chars · {smsCharInfo.segments} {smsCharInfo.segments === 1 ? "segment" : "segments"}
+                    {t("thread.composer.chars", { chars: smsCharInfo.len, segments: t("thread.composer.segments", { count: smsCharInfo.segments }) })}
                   </span>
                 )}
                 <div className={cn("inline-flex shrink-0 overflow-hidden rounded-lg bg-primary text-white", compact ? "h-10" : "h-8")}>
@@ -1460,7 +1451,7 @@ export default function ChatThread({
                     type="button"
                     onClick={handleSend}
                     disabled={missingField || sending || uploading > 0 || waFreeTextBlocked || (!message.trim() && !(attachments.length && !isNoteChannel))}
-                    title={waFreeTextBlocked ? "The 24-hour WhatsApp reply window is closed: send an approved template instead." : undefined}
+                    title={waFreeTextBlocked ? t("thread.composer.wa_window_closed") : undefined}
                     className="flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
                     {sending ? (
@@ -1468,13 +1459,13 @@ export default function ChatThread({
                     ) : (
                       <Send aria-hidden="true" className="h-3.5 w-3.5" />
                     )}
-                    {sending ? "Sending…" : uploading > 0 ? "Uploading…" : isNoteChannel ? "Add Note" : "Send"}
+                    {sending ? t("common:status.sending") : uploading > 0 ? t("thread.composer.uploading") : isNoteChannel ? t("thread.composer.add_note") : t("thread.composer.send")}
                   </button>
 
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button
-                        aria-label="More send options"
+                        aria-label={t("thread.composer.more_send")}
                         type="button"
                         disabled={missingField || sending || uploading > 0 || isNoteChannel}
                         className="grid w-7 min-w-0 place-items-center border-l border-white/20 transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
@@ -1483,18 +1474,18 @@ export default function ChatThread({
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className={isChatChannel ? "w-64" : "w-40"}>
-                      <DropdownMenuItem onClick={handleSend} disabled={waFreeTextBlocked}>Send Now</DropdownMenuItem>
+                      <DropdownMenuItem onClick={handleSend} disabled={waFreeTextBlocked}>{t("thread.composer.send_now")}</DropdownMenuItem>
                       <DropdownMenuItem
                         disabled={!onSchedule || isChatChannel}
                         onClick={() => {
                           if (!message.trim()) {
-                            toast.error("Write the message first, then pick when to send it.");
+                            toast.error(t("thread.composer.write_first"));
                             return;
                           }
                           setScheduleOpen(true);
                         }}
                       >
-                        {isChatChannel ? "Schedule Send (SMS, WhatsApp, email)" : "Schedule Send…"}
+                        {isChatChannel ? t("thread.composer.schedule_limited") : t("thread.composer.schedule")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -1521,11 +1512,11 @@ export default function ChatThread({
               <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
                 <div>
                   <h3 id="insert-snippet-title" className="text-[15px] font-semibold text-ink">
-                    Insert Snippet
+                    {t("thread.snippets.insert_title")}
                     <span className="ml-1.5 font-normal text-ink-4 tabular-nums">{filteredSnippets.length}</span>
                   </h3>
                   <p className="text-[12.5px] text-ink-3">
-                    Pick a snippet. Merge fields fill in with this contact&apos;s details.
+                    {t("thread.snippets.insert_description")}
                   </p>
                 </div>
 
@@ -1536,9 +1527,9 @@ export default function ChatThread({
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[13px] font-medium text-ink hover:bg-surface-3 transition-colors"
                   >
                     <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Create Snippet</span>
+                    <span>{t("thread.snippets.create")}</span>
                   </button>
-                  <button aria-label="Close"
+                  <button aria-label={t("common:actions.close")}
                     type="button"
                     onClick={() => setShowSnippetModal(false)}
                     className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors"
@@ -1550,12 +1541,8 @@ export default function ChatThread({
 
               {/* Filter Tabs & Search Bar */}
               <div className="p-3 border-b border-line space-y-2 shrink-0">
-                <div role="radiogroup" aria-label="Snippet type" className="flex h-8 items-center gap-0.5 rounded-lg border border-line bg-surface-1 p-0.5">
-                  {[
-                    { id: "all", label: "All" },
-                    { id: "text", label: "Text" },
-                    { id: "email", label: "Email" },
-                  ].map((tab) => (
+                <div role="radiogroup" aria-label={t("thread.snippets.type_label")} className="flex h-8 items-center gap-0.5 rounded-lg border border-line bg-surface-1 p-0.5">
+                  {["all", "text", "email"].map((id) => ({ id, label: t(`thread.snippets.types.${id}`) })).map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
@@ -1580,12 +1567,12 @@ export default function ChatThread({
                     type="text"
                     value={snippetSearch}
                     onChange={(e) => setSnippetSearch(e.target.value)}
-                    placeholder="Search by name or text…"
-                    aria-label="Search snippets"
+                    placeholder={t("thread.snippets.search_placeholder")}
+                    aria-label={t("thread.snippets.search_label")}
                     className="h-8 w-full bg-surface-2 border border-line-2 rounded-lg pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors"
                   />
                   {snippetSearch && (
-                    <button aria-label="Clear search"
+                    <button aria-label={t("inbox.list.clear_search")}
                       type="button"
                       onClick={() => setSnippetSearch("")}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
@@ -1605,9 +1592,9 @@ export default function ChatThread({
                       <FileText aria-hidden="true" className="h-[18px] w-[18px] text-ink-3" />
                     </div>
                     <div className="space-y-1 max-w-sm">
-                      <h4 className="text-[14px] font-semibold text-ink">No Snippets Yet</h4>
+                      <h4 className="text-[14px] font-semibold text-ink">{t("thread.snippets.empty_title")}</h4>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        Add a set of starter snippets to get going, or write your own.
+                        {t("thread.snippets.empty_body")}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 pt-2">
@@ -1620,12 +1607,12 @@ export default function ChatThread({
                         {isSeedingSnippets ? (
                           <>
                             <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                            <span>Adding Starter Snippets…</span>
+                            <span>{t("thread.snippets.adding_starters")}</span>
                           </>
                         ) : (
                           <>
                             <Sparkles aria-hidden="true" className="w-3.5 h-3.5" />
-                            <span>Add Starter Snippets</span>
+                            <span>{t("thread.snippets.add_starters")}</span>
                           </>
                         )}
                       </button>
@@ -1634,15 +1621,15 @@ export default function ChatThread({
                         onClick={() => setShowCreateSnippetModal(true)}
                         className="inline-flex h-8 items-center rounded-lg border border-line-2 px-3 text-[13px] font-medium text-ink hover:bg-surface-3 transition-colors"
                       >
-                        Create Snippet
+                        {t("thread.snippets.create")}
                       </button>
                     </div>
                   </div>
                 ) : filteredSnippets.length === 0 ? (
                   /* Snippets exist but filter/search yielded 0 */
                   <div className="text-center py-10 px-4 space-y-2">
-                    <p className="text-[14px] font-semibold text-ink">No Matching Snippets</p>
-                    <p className="text-[13px] text-ink-3">Clear the search or pick another type.</p>
+                    <p className="text-[14px] font-semibold text-ink">{t("thread.snippets.no_match_title")}</p>
+                    <p className="text-[13px] text-ink-3">{t("thread.snippets.no_match_body")}</p>
                     <button
                       type="button"
                       onClick={() => {
@@ -1651,7 +1638,7 @@ export default function ChatThread({
                       }}
                       className="mt-2 inline-flex h-8 items-center rounded-lg border border-line-2 px-3 text-[13px] font-medium text-ink hover:bg-surface-3 transition-colors"
                     >
-                      Reset Filters
+                      {t("thread.snippets.reset")}
                     </button>
                   </div>
                 ) : (
@@ -1682,7 +1669,7 @@ export default function ChatThread({
                             )}
                           </div>
                           <span className="text-[11.5px] text-ink-3">
-                            {tmpl.type === "email" ? "Email" : "Text"}
+                            {tmpl.type === "email" ? t("thread.snippets.types.email") : t("thread.snippets.types.text")}
                           </span>
                         </div>
 
@@ -1699,7 +1686,7 @@ export default function ChatThread({
               {/* Modal Footer */}
               <div className="px-5 py-3 border-t border-line flex items-center justify-between shrink-0">
                 <p className="text-[12px] text-ink-4">
-                  Click a snippet to insert it into your message.
+                  {t("thread.snippets.footer")}
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -1707,7 +1694,7 @@ export default function ChatThread({
                     onClick={() => setShowSnippetModal(false)}
                     className="inline-flex h-8 items-center rounded-lg border border-line-2 px-3 text-[13px] font-medium text-ink hover:bg-surface-3 transition-colors"
                   >
-                    Close
+                    {t("common:actions.close")}
                   </button>
                 </div>
               </div>
@@ -1718,7 +1705,7 @@ export default function ChatThread({
         <ScheduleDialog
           open={scheduleOpen}
           onOpenChange={setScheduleOpen}
-          description={`Your ${channel === "Email" ? "email" : channel === "WhatsApp" ? "WhatsApp message" : "SMS"} to ${name} is sent automatically at this time (your local time zone). You can edit or cancel it until then.`}
+          description={t(`thread.schedule.dialog_${channel === "Email" ? "email" : channel === "WhatsApp" ? "whatsapp" : "sms"}`, { name })}
           onSubmit={({ sendAtIso }) => onSchedule?.(sendAtIso)}
         />
 

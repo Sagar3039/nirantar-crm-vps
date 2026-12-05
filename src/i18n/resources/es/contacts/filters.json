@@ -1,0 +1,185 @@
+{
+  "sections": {
+    "info": "Información del contacto",
+    "dnd": "No molestar (DND)",
+    "activity": "Actividad del contacto",
+    "custom": "Campos personalizados"
+  },
+  "fields": {
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "full_name": "Nombre completo",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "company": "Nombre de la empresa",
+    "job_title": "Cargo",
+    "status": "Tipo de contacto",
+    "source": "Origen del contacto",
+    "created_source": "Tipo de origen",
+    "assigned_to": "Responsable",
+    "address": "Dirección",
+    "city": "Ciudad",
+    "state": "Estado/Provincia",
+    "postal_code": "Código postal",
+    "country": "País",
+    "website": "Sitio web",
+    "timezone": "Zona horaria",
+    "date_of_birth": "Fecha de nacimiento",
+    "lead_score": "Puntuación del prospecto",
+    "tags": "Etiqueta",
+    "created": "Creado",
+    "created_by": "Creado por",
+    "updated_by": "Última actualización por",
+    "dnd": "No molestar (DND) en todo",
+    "dnd_sms": "DND de SMS",
+    "dnd_email": "DND de correo",
+    "dnd_calls": "DND de llamadas y buzón de voz",
+    "dnd_whatsapp": "DND de WhatsApp",
+    "import_list": "Importación",
+    "last_activity": "Última actividad",
+    "last_activity_type": "Tipo de última actividad",
+    "updated": "Actualizado"
+  },
+  "operators": {
+    "text": {
+      "is": "es",
+      "is_not": "no es",
+      "contains": "contiene",
+      "not_contains": "no contiene",
+      "starts_with": "empieza por",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "ends_with": "termina en",
+      "is_any_of": "es alguno de",
+      "is_none_of": "no es ninguno de"
+    },
+    "select": {
+      "is": "es",
+      "is_not": "no es",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "is_any_of": "es alguno de",
+      "is_none_of": "no es ninguno de"
+    },
+    "multi": {
+      "has_any": "tiene alguno de",
+      "has_all": "tiene todos",
+      "has_none": "no tiene ninguno de",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío"
+    },
+    "number": {
+      "eq": "es igual a",
+      "gt": "mayor que",
+      "lt": "menor que",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "neq": "no es igual a",
+      "gte": "mayor o igual que",
+      "lte": "menor o igual que",
+      "between": "está entre"
+    },
+    "tags": {
+      "has_any": "tiene alguno de",
+      "has_all": "tiene todos",
+      "has_none": "no tiene ninguno de",
+      "is_empty": "no tiene etiquetas",
+      "is_not_empty": "tiene alguna etiqueta"
+    },
+    "date": {
+      "before": "es anterior a",
+      "after": "es posterior a",
+      "within_last": "en los últimos (días)",
+      "more_than_days_ago": "hace más de N días",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "is": "es el",
+      "is_not": "no es el",
+      "between": "está entre",
+      "within_next": "en los próximos (días)",
+      "today": "es hoy",
+      "yesterday": "fue ayer",
+      "tomorrow": "es mañana",
+      "this_week": "es esta semana",
+      "last_week": "fue la semana pasada",
+      "this_month": "es este mes",
+      "last_month": "fue el mes pasado",
+      "this_quarter": "es este trimestre",
+      "this_year": "es este año",
+      "last_year": "fue el año pasado"
+    },
+    "boolean": {
+      "is_true": "está activado",
+      "is_false": "está desactivado"
+    },
+    "presence": {
+      "is_not_empty": "tiene un valor",
+      "is_empty": "está vacío"
+    }
+  },
+  "chip": {
+    "no_value": "{{field}} {{operator}}",
+    "value": "{{field}} {{operator}} {{value}}",
+    "days": {
+      "within_last": "{{field}} en los últimos {{n}} días",
+      "more_than_days_ago": "{{field}} hace más de {{n}} días",
+      "within_next": "{{field}} en los próximos {{n}} días"
+    },
+    "and": "y {{text}}",
+    "or": "o {{text}}"
+  },
+  "drawer": {
+    "title": "Filtros",
+    "close": "Cerrar filtros",
+    "description": "Los filtros de un grupo deben cumplirse todos; se muestra un contacto que cumpla cualquier grupo.",
+    "group": "Grupo de filtros {{n}}",
+    "add_nested": "Agregar filtro anidado",
+    "add_filter": "Agregar filtro",
+    "clear_all": "Borrar todos los filtros",
+    "and": "Y",
+    "or": "O"
+  },
+  "picker": {
+    "search": "Buscar campo",
+    "no_match": "Ningún campo coincide con “{{query}}”.",
+    "back": "Volver a los filtros"
+  },
+  "row": {
+    "change_field": "Cambiar el campo {{field}}",
+    "remove": "Quitar el filtro {{field}}",
+    "operator": "Operador de {{field}}"
+  },
+  "conditions": {
+    "show_match": "Mostrar contactos que cumplan",
+    "match_groups": "Coincidencia de grupos",
+    "all": "todos",
+    "any": "cualquiera",
+    "of_groups": "de estos grupos",
+    "group": "Grupo {{n}}",
+    "match": "· cumplir",
+    "group_match": "Coincidencia del grupo {{n}}",
+    "conditions": "las condiciones",
+    "remove_group": "Quitar el grupo {{n}}",
+    "no_conditions": "Sin condiciones: todos los contactos cumplen este grupo.",
+    "field": "Campo",
+    "operator": "Operador",
+    "remove_condition": "Quitar condición",
+    "add_condition": "Agregar condición",
+    "add_group": "Agregar grupo"
+  },
+  "value": {
+    "from": "Desde",
+    "to": "Hasta",
+    "days": "Número de días",
+    "values": "Valores",
+    "tags_csv": "Etiquetas (separadas por comas)",
+    "values_csv": "Valores (separados por comas)",
+    "tags_example": "vip, seguimiento",
+    "values_example": "uno, dos",
+    "team_member": "Miembro del equipo",
+    "choose_member": "Elige un miembro del equipo…",
+    "value": "Valor",
+    "choose": "Elegir…",
+    "date": "Fecha"
+  }
+}

@@ -17,12 +17,14 @@ import {
   LANGUAGES, ENABLED_LANGUAGES, DEFAULT_LANGUAGE, LANGUAGE_CODES, matchLanguage, resolveLanguage, directionOf, isEnabledLanguage, isKnownLanguage,
 } from '../src/i18n/languages.js';
 import i18next from 'i18next';
-import { formatDate, formatDateTime, formatNumber, formatCurrency, formatRelative, formatPercent, formatList, formatTime } from '../src/i18n/format.js';
+import { loadLanguage, compareWithEnglish } from '../scripts/lib/i18n-resources.mjs';
+import { formatDate, formatDateTime, formatNumber, formatCurrency, formatRelative, formatPercent, formatList, formatTime, formatRegion, isEnglish } from '../src/i18n/format.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RES = path.join(root, 'src/i18n/resources');
-const read = (lng, ns) => JSON.parse(readFileSync(path.join(RES, lng, `${ns}.json`), 'utf8'));
-const namespaces = readdirSync(path.join(RES, 'en')).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''));
+// A namespace is resources/<lng>/<ns>.json or a folder of section files (scripts/lib/i18n-resources.mjs).
+const read = (lng, ns) => loadLanguage(root, lng)[ns];
+const namespaces = Object.keys(loadLanguage(root, 'en'));
 
 /** { "a.b": "text" } for every leaf of a nested dictionary. */
 function leaves(obj, prefix = '', out = {}) {
@@ -90,23 +92,21 @@ describe('choosing the language', () => {
 describe('dictionaries', () => {
   test('English has the namespaces the runtime loads', () => {
     const index = readFileSync(path.join(root, 'src/i18n/index.js'), 'utf8');
-    const declared = JSON.parse(index.match(/NAMESPACES = (\[[^\]]*\])/)[1]);
+    const list = (name) => JSON.parse(index.slice(index.indexOf(`${name} = `) + name.length + 3).match(/^\[[^\]]*\]/)[0]);
+    const declared = [...list('CORE_NAMESPACES'), ...list('MODULE_NAMESPACES')];
     assert.deepEqual([...declared].sort(), [...namespaces].sort());
+    assert.deepEqual(list('CORE_NAMESPACES'), ['common', 'nav'], 'only the shell loads with the app; module namespaces load with their screens');
   });
 
-  for (const l of ENABLED_LANGUAGES) {
+  // Plural-aware: Spanish has _one / _many / _other where English has _one / _other (scripts/lib/i18n-resources.mjs).
+  for (const l of ENABLED_LANGUAGES.filter((x) => x.code !== DEFAULT_LANGUAGE)) {
     for (const ns of namespaces) {
       test(`${l.code}/${ns}: same keys as English, same placeholders, nothing empty`, () => {
-        const file = path.join(RES, l.code, `${ns}.json`);
-        assert.ok(existsSync(file), `missing ${l.code}/${ns}.json`);
-        const en = leaves(read('en', ns));
-        const other = leaves(read(l.code, ns));
-        assert.deepEqual(Object.keys(other).sort(), Object.keys(en).sort(), `${l.code}/${ns}: keys differ from English`);
-        for (const [k, v] of Object.entries(other)) {
-          assert.equal(typeof v, 'string', `${l.code}/${ns}:${k} is not a string`);
-          assert.ok(v.trim(), `${l.code}/${ns}:${k} is empty`);
-          assert.deepEqual(placeholders(v), placeholders(en[k]), `${l.code}/${ns}:${k} placeholders differ from English`);
-        }
+        assert.ok(existsSync(path.join(RES, l.code, `${ns}.json`)) || existsSync(path.join(RES, l.code, ns)), `missing ${l.code}/${ns}`);
+        const r = compareWithEnglish({ [ns]: read('en', ns) }, { [ns]: read(l.code, ns) || {} }, l.code);
+        assert.deepEqual([...r.missing, ...r.extra, ...r.pluralGaps], [], `${l.code}/${ns}: keys differ from English`);
+        assert.deepEqual(r.empty, [], `${l.code}/${ns}: empty messages`);
+        assert.deepEqual(r.placeholder, [], `${l.code}/${ns}: placeholders differ from English`);
       });
     }
   }
@@ -153,6 +153,14 @@ describe('locale-aware formatting', () => {
     assert.equal(formatCurrency(1234.5, 'USD', { locale: 'en' }), '$1,234.50');
     assert.match(formatCurrency(1234.5, 'EUR', { locale: 'es' }), /^1234,50\s€$/);
     assert.throws(() => formatCurrency(10), TypeError);
+  });
+
+  test('country names follow the language; unknown codes give ""', () => {
+    assert.equal(formatRegion('ES', { locale: 'es' }), 'España');
+    assert.equal(formatRegion('es', { locale: 'en' }), 'Spain');
+    assert.equal(formatRegion('ZZZ', { locale: 'es' }), '');
+    assert.equal(formatRegion(null), '');
+    assert.ok(isEnglish('en-GB') && !isEnglish('es'));
   });
 
   test('relative time and lists', () => {

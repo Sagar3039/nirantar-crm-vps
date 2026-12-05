@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { typeToConfirmLocked, typeToConfirmWord } from "@/lib/typeToConfirm";
+import { Trans, useTranslation } from "@/i18n/react";
 
 let current = null; // { opts, resolve, kind: "confirm" | "prompt" }
 const listeners = new Set();
@@ -70,6 +71,7 @@ function settle(value) {
 }
 
 export function ConfirmHost() {
+  const { t } = useTranslation("common");
   const req = useSyncExternalStore(subscribe, snapshot, snapshot);
   const [typed, setTyped] = useState("");
   const confirmRef = useRef(null);
@@ -106,11 +108,11 @@ export function ConfirmHost() {
             </div>
             <div className="min-w-0 flex-1">
               <AlertDialogTitle className="text-[15px] font-semibold leading-6 text-ink">
-                {o.title || "Are you sure?"}
+                {o.title || t("confirm.title")}
               </AlertDialogTitle>
               <AlertDialogDescription asChild>
                 <div className="mt-1 whitespace-pre-line text-[13px] leading-5 text-ink-3">
-                  {o.description || (isPrompt ? "" : "This action can't be undone.")}
+                  {o.description || (isPrompt ? "" : t("confirm.irreversible"))}
                 </div>
               </AlertDialogDescription>
               {isPrompt && (
@@ -134,7 +136,7 @@ export function ConfirmHost() {
               {needWord && (
                 <div className="mt-4">
                   <label htmlFor="confirm-type" className="mb-1.5 block text-[12.5px] font-medium text-ink-3">
-                    Type <span className="font-mono text-ink">{needWord}</span> to confirm
+                    <Trans t={t} i18nKey="confirm.type_to_confirm" values={{ word: needWord }} components={{ w: <span className="font-mono text-ink" /> }} />
                   </label>
                   <Input
                     id="confirm-type"
@@ -150,7 +152,7 @@ export function ConfirmHost() {
           </div>
           <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-3.5 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => settle(false)}>
-              {o.cancelText || "Cancel"}
+              {o.cancelText || t("actions.cancel")}
             </Button>
             <Button
               ref={confirmRef}
@@ -158,7 +160,7 @@ export function ConfirmHost() {
               disabled={Boolean(locked)}
               className={danger ? "bg-red-600 text-white hover:bg-red-500" : undefined}
             >
-              {o.confirmText || (isPrompt ? "Save" : danger ? "Delete" : "Confirm")}
+              {o.confirmText || (isPrompt ? t("actions.save") : danger ? t("actions.delete") : t("actions.confirm"))}
             </Button>
           </div>
         </form>

@@ -1,0 +1,35 @@
+{
+  "unnamed": "Contacto sin nombre",
+  "lookup_failed": "No se pudieron buscar los duplicados.",
+  "merge_confirm": {
+    "title_one": "¿Combinar {{count}} contacto en {{name}}?",
+    "title_many": "¿Combinar {{count}} contactos en {{name}}?",
+    "title_other": "¿Combinar {{count}} contactos en {{name}}?",
+    "body_one": "Se conserva {{name}} (el registro más antiguo). Los campos vacíos se completan con los de los demás, las etiquetas se combinan y todo el historial pasa a este registro. El otro registro se elimina. Esto no se puede deshacer.",
+    "body_many": "Se conserva {{name}} (el registro más antiguo). Los campos vacíos se completan con los de los demás, las etiquetas se combinan y todo el historial pasa a este registro. Los otros {{count}} registros se eliminan. Esto no se puede deshacer.",
+    "body_other": "Se conserva {{name}} (el registro más antiguo). Los campos vacíos se completan con los de los demás, las etiquetas se combinan y todo el historial pasa a este registro. Los otros {{count}} registros se eliminan. Esto no se puede deshacer.",
+    "confirm": "Combinar contactos"
+  },
+  "merged_one": "Se combinó {{count}} contacto en {{name}}",
+  "merged_many": "Se combinaron {{count}} contactos en {{name}}",
+  "merged_other": "Se combinaron {{count}} contactos en {{name}}",
+  "merge_failed": "No se pudieron combinar los contactos.",
+  "title": "Posibles duplicados",
+  "description_large": "Contactos que comparten una dirección de correo electrónico o un número de teléfono. Se muestran los {{shown}} grupos más grandes de {{total}}; combínalos para ver más.",
+  "description": "Contactos que comparten una dirección de correo electrónico o un número de teléfono. Revisa un grupo para elegir qué valores conservar.",
+  "error_title": "No se pudieron buscar los duplicados",
+  "try_again": "Intentar de nuevo",
+  "comparing": "Comparando todos los contactos…",
+  "empty": {
+    "title": "No se encontraron duplicados",
+    "body": "No hay dos contactos en esta subcuenta que compartan correo electrónico o número de teléfono."
+  },
+  "group_size_one": "{{formatted}} contacto",
+  "group_size_many": "{{formatted}} contactos",
+  "group_size_other": "{{formatted}} contactos",
+  "oldest": "más antiguo",
+  "added": "Agregado el {{date}}",
+  "review": "Revisar",
+  "merging": "Combinando…",
+  "merge": "Combinar"
+}

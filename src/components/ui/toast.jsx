@@ -2,6 +2,7 @@ import * as React from "react";
 import { cva } from "class-variance-authority";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 
 // A plain wrapper: only the viewport is positioned. (It used to be a second full-width fixed box with
 // its own padding around the viewport, which pushed toasts 16px past the screen edge on phones.)
@@ -58,20 +59,22 @@ const ToastAction = React.forwardRef(({ className, ...props }, ref) => (
 ));
 ToastAction.displayName = "ToastAction";
 
-const ToastClose = React.forwardRef(({ className, ...props }, ref) => (
-  <button
+const ToastClose = React.forwardRef(({ className, ...props }, ref) => {
+  const { t } = useTranslation("common");
+  return (<button
     ref={ref}
     className={cn(
       "absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity hover:text-foreground focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus-visible:ring-red-400 group-[.destructive]:focus-visible:ring-offset-red-600",
       className
     )}
     toast-close=""
-    aria-label="Close"
+    aria-label={t("actions.close")}
     {...props}
   >
     <X aria-hidden="true" className="h-4 w-4" />
   </button>
-));
+);
+});
 ToastClose.displayName = "ToastClose";
 
 const ToastTitle = React.forwardRef(({ className, ...props }, ref) => (

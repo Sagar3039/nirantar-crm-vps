@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 import { cn } from "@/lib/utils";
 
 const LABEL = "block text-[12.5px] font-medium text-ink-2";
@@ -43,6 +44,7 @@ const templateFormat = (t) => (t.body_format === "html" ? "html" : t.body_format
  * skipped. The server runs it. Attachment rules: src/lib/emailAttachmentModel.js (what AWS SES / Outlook accept).
  */
 export default function BulkEmailModal({ open, onClose, selectedContacts = [], selection: given = null, accountId, onComplete, onViewActions, timeZone: knownTz = null }) {
+  const { t } = useTranslation("contacts");
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
   const [actionName, setActionName] = useState("");
   const [subject, setSubject] = useState("");
@@ -105,7 +107,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
   const mailboxProvider = hasMailbox ? mailboxes.selectedProvider || mailboxes.connections[0].provider : null;
   const mail = emailSummary(emailStatus);
   const senderLine = hasMailbox ? `${mailboxes.selectedMailbox?.email || mailboxes.connections[0].email}` : mail.sender;
-  const providerProblem = serverView?.problem || (!mailboxes.loading && !hasMailbox && mail.known && !mail.ready ? `${mail.detail} See Settings → Email Services, or connect Gmail or Outlook in Settings → Email Synchronization.` : "");
+  const providerProblem = serverView?.problem || (!mailboxes.loading && !hasMailbox && mail.known && !mail.ready ? t("bulk.email.sender_problem", { detail: mail.detail }) : "");
 
   const problems = validateBulkMessage({
     channel: "email", actionName, subject, body, consent, schedule, tz, providerProblem, attachments, mailboxProvider,
@@ -128,14 +130,14 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
   };
 
   const openImagePicker = () => {
-    if (format !== "html") return toast.info("Pictures need the HTML editor: plain-text emails show text only. Switch to HTML editor, or attach the picture as a file below.");
+    if (format !== "html") return toast.info(t("bulk.email.pictures_need_html"));
     setPicker("image");
   };
 
   const insertImage = (file) => {
     const why = emailImageProblem(file);
     if (why) return toast.error(why);
-    if (Number(file.size) > LARGE_EMAIL_IMAGE_BYTES) toast.warning(`"${file.name}" is ${formatBytes(file.size)}: the email may open slowly on phones. A picture under 1 MB is best.`);
+    if (Number(file.size) > LARGE_EMAIL_IMAGE_BYTES) toast.warning(t("bulk.email.large_picture", { name: file.name, size: formatBytes(file.size) }));
     insertAtCursor(emailImageHtml(file));
   };
 
@@ -167,17 +169,17 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
       errors.forEach((e) => toast.error(e));
       if (created.length) {
         setAttachments((a) => [...a, ...created.map(toAttachment)]);
-        toast.success(created.length === 1 ? `"${created[0].name}" is saved in Media Storage and attached.` : `${created.length} files are saved in Media Storage and attached.`);
+        toast.success(created.length === 1 ? t("bulk.email.saved_named", { name: created[0].name }) : t("bulk.email.saved_files", { n: created.length }));
       }
     } catch (err) {
-      toast.error(err?.message || "Could not upload the file.");
+      toast.error(err?.message || t("bulk.message.upload_failed"));
     } finally {
       setUploading(false);
     }
   };
 
   const handleTest = async () => {
-    if (!subject.trim() || !body.trim()) return toast.error("Add a subject and the email first.");
+    if (!subject.trim() || !body.trim()) return toast.error(t("bulk.email.need_subject_body"));
     const fileProblem = attachmentProblems(attachments, mailboxProvider)[0];
     if (fileProblem) return toast.error(fileProblem);
     setTesting(true);
@@ -187,9 +189,9 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
         accountId, subject: p.subject, body: p.body, format: p.format, preview_text: p.preview_text, from_name: p.from_name,
         ...(p.mailbox_provider ? { mailbox_provider: p.mailbox_provider } : {}), ...(p.attachments ? { attachments: p.attachments } : {}),
       });
-      toast.success(`Test email sent to ${res.to}`);
+      toast.success(t("bulk.email.test_sent", { to: res.to }));
     } catch (err) {
-      toast.error(err?.message || "Could not send the test email.");
+      toast.error(err?.message || t("bulk.email.test_failed"));
     } finally {
       setTesting(false);
     }
@@ -201,12 +203,12 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
     setSending(true);
     try {
       const res = await startBulkMessage(payload());
-      toast.success(startedMessage(res, "Email"), { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) });
+      toast.success(startedMessage(res, "Email"), { duration: 8000, ...(onViewActions ? { action: { label: t("bulk.message.view"), onClick: onViewActions } } : {}) });
       onComplete?.(res);
       onClose();
     } catch (err) {
       console.error("Bulk email failed to start:", err);
-      toast.error(err?.message || "Could not start the bulk email.");
+      toast.error(err?.message || t("bulk.email.start_failed"));
       setSending(false);
     }
   };
@@ -219,60 +221,60 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
       <DialogContent className="flex max-h-[92vh] max-w-3xl flex-col gap-0 p-0">
         <div className="px-6 pb-2 pt-5 pr-12">
-          <DialogTitle className="text-[18px] font-semibold text-ink">Bulk Email</DialogTitle>
-          <DialogDescription className="mt-1 text-[13px] text-ink-3">Send emails to multiple contacts</DialogDescription>
+          <DialogTitle className="text-[18px] font-semibold text-ink">{t("bulk.email.title")}</DialogTitle>
+          <DialogDescription className="mt-1 text-[13px] text-ink-3">{t("bulk.email.subtitle")}</DialogDescription>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title="Send email to selected contacts" summary={summary} />
-          {checking && <p className="text-[12px] text-ink-3">Checking who can receive it…</p>}
+          <SelectedAvatars contacts={selectedContacts} total={selectedCount} title={t("bulk.email.selected_title")} summary={summary} />
+          {checking && <p className="text-[12px] text-ink-3">{t("bulk.message.checking")}</p>}
 
           <ActionNameField id="bulk-email-name" value={actionName} onChange={setActionName} disabled={sending} />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {mailboxes.connections.length > 1 ? (
-              <Field label="From address">
+              <Field label={t("bulk.email.from_address")}>
                 <NativeSelect value={mailboxes.selectedProvider || ""} onChange={(e) => mailboxes.setSelectedProvider(e.target.value)}>
                   {mailboxes.connections.map((c) => <option key={c.provider} value={c.provider}>{c.email} ({c.label || c.provider})</option>)}
                 </NativeSelect>
               </Field>
             ) : (
               <div className="space-y-1.5">
-                <p className={LABEL}>From address</p>
+                <p className={LABEL}>{t("bulk.email.from_address")}</p>
                 <p className="flex h-9 items-center gap-1.5 truncate rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-ink-3">
-                  {mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : mail.known ? <span className="text-amber-300">No sender yet</span> : "Your workspace's sender"}
+                  {mailboxes.loading ? t("common:status.loading") : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : mail.known ? <span className="text-amber-300">{t("bulk.email.no_sender")}</span> : t("bulk.email.workspace_sender")}
                 </p>
               </div>
             )}
-            <Field label="From name" hint="Optional.">
-              <Input value={fromName} maxLength={100} autoComplete="organization" placeholder="Your name or company" onChange={(e) => setFromName(e.target.value)} />
+            <Field label={t("bulk.email.from_name")} hint={t("bulk.email.optional")}>
+              <Input value={fromName} maxLength={100} autoComplete="organization" placeholder={t("bulk.email.from_name_placeholder")} onChange={(e) => setFromName(e.target.value)} />
             </Field>
           </div>
 
-          <Field label="Pick an email template">
-            <NativeSelect value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || t.html || ""); setFormat(templateFormat(t)); } }}>
-              <option value="">{templates.length ? "Start from scratch…" : "No email templates yet"}</option>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+          <Field label={t("bulk.email.template")}>
+            <NativeSelect value={templateId} onChange={(e) => { const tpl = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (tpl) { setSubject(tpl.subject || ""); setBody(tpl.body || tpl.html || ""); setFormat(templateFormat(tpl)); } }}>
+              <option value="">{templates.length ? t("bulk.email.from_scratch") : t("bulk.email.no_templates")}</option>
+              {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name || t("bulk.message.untitled")}</option>)}
             </NativeSelect>
           </Field>
 
-          <Field label="Subject" required>
+          <Field label={t("bulk.email.subject")} required>
             <div className="flex items-center gap-1.5">
-              <Input value={subject} maxLength={300} autoComplete="off" onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+              <Input value={subject} maxLength={300} autoComplete="off" onChange={(e) => setSubject(e.target.value)} placeholder={t("bulk.email.subject_placeholder", { tag: "{{first_name}}" })} />
               <AiAssistMenu accountId={accountId} value={subject} onChange={setSubject} surface="bulk_email" channel="email" field="subject" subjectSource={body} />
             </div>
           </Field>
-          <Field label="Preview text" hint="Optional. The grey line after the subject in the inbox.">
+          <Field label={t("bulk.email.preview_text")} hint={t("bulk.email.preview_text_hint")}>
             <Input value={previewLine} maxLength={200} autoComplete="off" onChange={(e) => setPreviewLine(e.target.value)} />
           </Field>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
-              <label htmlFor="bulk-email-body" className={LABEL}>Email<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <label htmlFor="bulk-email-body" className={LABEL}>{t("bulk.email.body")}<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
               <div className="flex items-center gap-1.5">
               <AiAssistMenu accountId={accountId} value={body} onChange={setBody} surface="bulk_email" channel="email" label="AI" />
-              <div role="radiogroup" aria-label="Editor" className="flex rounded-md border border-line p-0.5 text-[12px]">
-                {[["html", "HTML editor"], ["plain", "Plain text"]].map(([v, l]) => (
+              <div role="radiogroup" aria-label={t("bulk.email.editor")} className="flex rounded-md border border-line p-0.5 text-[12px]">
+                {[["html", t("bulk.email.html_editor")], ["plain", t("bulk.email.plain_text")]].map(([v, l]) => (
                   <button key={v} type="button" role="radio" aria-checked={format === v} onClick={() => setFormat(v)} className={cn("rounded px-2 py-0.5", format === v ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink")}>{l}</button>
                 ))}
               </div>
@@ -282,15 +284,15 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
               <textarea
                 id="bulk-email-body" ref={bodyRef} rows={10} value={body} onChange={(e) => setBody(e.target.value)}
                 className={cn("block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none", format === "html" && "font-mono text-[12.5px]")}
-                placeholder={format === "html" ? "<p>Hi {{first_name}},</p>" : "Hi {{first_name}},"}
+                placeholder={format === "html" ? t("bulk.email.body_placeholder_html", { tag: "{{first_name}}" }) : t("bulk.email.body_placeholder", { tag: "{{first_name}}" })}
               />
               <MessageToolbar
                 targetRef={bodyRef} value={body} onChange={setBody} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks} disabled={sending}
-                onPickMedia={openImagePicker} mediaLabel="Insert image" mediaTitle={format === "html" ? "Insert a picture from Media Storage" : "Pictures need the HTML editor"}
+                onPickMedia={openImagePicker} mediaLabel={t("bulk.email.insert_image")} mediaTitle={format === "html" ? t("bulk.email.insert_picture") : t("bulk.email.pictures_need_html_short")}
                 onAttach={() => setPicker("attach")}
               />
             </div>
-            <p className="text-[12px] text-ink-3">An unsubscribe link is added to every email (or put {"{{unsubscribe_link}}"} where you want it); opens and clicks are tracked.</p>
+            <p className="text-[12px] text-ink-3">{t("bulk.email.unsubscribe_note", { tag: "{{unsubscribe_link}}" })}</p>
           </div>
 
           <section
@@ -303,26 +305,26 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p id="bulk-email-files-label" className={cn(LABEL, "flex items-center gap-1.5")}>
                 <Paperclip aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                Attachments <span className="font-normal text-ink-3">(optional)</span>
+                {t("bulk.email.attachments")} <span className="font-normal text-ink-3">{t("bulk.email.optional_paren")}</span>
               </p>
               <div className="flex flex-wrap gap-1.5">
                 <Button type="button" size="sm" variant="outline" onClick={() => setPicker("attach")} disabled={sending || uploading || full}>
-                  <FolderOpen aria-hidden="true" />Add from Media Storage
+                  <FolderOpen aria-hidden="true" />{t("bulk.email.add_from_media")}
                 </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => uploadRef.current?.click()} disabled={sending || uploading || full}>
                   {uploading ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Upload aria-hidden="true" />}
-                  {uploading ? "Uploading…" : "Upload from computer"}
+                  {uploading ? t("bulk.email.uploading") : t("bulk.email.upload_computer")}
                 </Button>
               </div>
             </div>
             <input ref={uploadRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="bulk-email-upload" onChange={(e) => { uploadFiles(e.target.files); e.target.value = ""; }} />
             {attachments.length > 0 && (
-              <ul aria-label="Attached files" className="flex flex-wrap gap-2">
+              <ul aria-label={t("bulk.email.attached_files")} className="flex flex-wrap gap-2">
                 {attachments.map((f, i) => (
                   <li key={f.media_id || `${f.url}-${i}`} className="flex max-w-[16rem] items-center gap-1.5 rounded-md border border-line bg-surface-2 py-1 pl-2 pr-1 text-[12px] text-ink-2">
                     <span className="truncate" title={f.name}>{f.name}</span>
                     {f.size ? <span className="shrink-0 tabular-nums text-ink-4">{formatBytes(f.size)}</span> : null}
-                    <button type="button" aria-label={`Remove ${f.name}`} disabled={sending} onClick={() => setAttachments((a) => a.filter((_, k) => k !== i))} className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">
+                    <button type="button" aria-label={t("bulk.email.remove_file", { name: f.name })} disabled={sending} onClick={() => setAttachments((a) => a.filter((_, k) => k !== i))} className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">
                       <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </li>
@@ -330,22 +332,22 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
               </ul>
             )}
             <p className="text-[12px] text-ink-3">
-              {attachmentLimitText(mailboxProvider)} Uploads are saved in Media Storage. Drop files here to upload them.
-              {attachments.length > 0 && <span className="tabular-nums"> · {attachments.length} of {MAX_EMAIL_ATTACHMENTS} files, {formatBytes(totalBytes)}</span>}
+              {attachmentLimitText(mailboxProvider)} {t("bulk.email.uploads_saved")}
+              {attachments.length > 0 && <span className="tabular-nums"> · {t("bulk.email.files_count", { n: attachments.length, max: MAX_EMAIL_ATTACHMENTS, size: formatBytes(totalBytes) })}</span>}
             </p>
           </section>
 
           <div className="overflow-hidden rounded-lg border border-line">
             <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2">
-              <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.email || "the first contact"}</span>
+              <span>{t("bulk.message.preview_for", { name: `${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.email || t("bulk.message.first_contact") })}</span>
               {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
             {showPreview && (
               <div className="border-t border-line" data-testid="bulk-email-preview">
-                <p className="border-b border-line bg-surface-2 px-3.5 py-2 text-[12.5px]"><span className="text-ink-3">Subject: </span><span className="font-medium text-ink">{renderedSubject}</span></p>
+                <p className="border-b border-line bg-surface-2 px-3.5 py-2 text-[12.5px]"><span className="text-ink-3">{t("bulk.email.subject_prefix")} </span><span className="font-medium text-ink">{renderedSubject}</span></p>
                 {format === "html" && looksLikeHtml(renderedBody)
-                  ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-white" />
-                  : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13.5px] text-ink-2">{renderedBody || "(empty email)"}</p>}
+                  ? <iframe title={t("bulk.email.preview_title")} sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-white" />
+                  : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13.5px] text-ink-2">{renderedBody || t("bulk.email.empty_preview")}</p>}
                 {attachments.length > 0 && (
                   <p className="flex flex-wrap items-center gap-1.5 border-t border-line bg-surface-2 px-3.5 py-2 text-[12px] text-ink-3">
                     <Paperclip aria-hidden="true" className="h-3.5 w-3.5" />{attachments.map((a) => a.name).join(", ")}
@@ -363,13 +365,13 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
         <div className="flex items-center gap-2 border-t border-line px-6 py-3">
           <Button type="button" variant="ghost" onClick={handleTest} disabled={testing || sending || uploading} className="shrink-0">
             {testing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-            {testing ? "Sending Test…" : "Send Test to Me"}
+            {testing ? t("bulk.email.sending_test") : t("bulk.email.send_test_me")}
           </Button>
           <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400" title={problems[0] || ""}>{tried || (subject.trim() && body.trim() && actionName.trim()) ? problems[0] || "" : ""}</p>
-          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">Cancel</Button>
+          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">{t("common:actions.cancel")}</Button>
           <Button type="button" onClick={handleSend} disabled={sending || uploading || problems.length > 0} className="shrink-0">
             {sending && <Loader2 aria-hidden="true" className="animate-spin" />}
-            Send Email
+            {t("bulk.email.send")}
           </Button>
         </div>
       </DialogContent>

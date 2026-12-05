@@ -31,6 +31,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { totalLabel } from "@/lib/accountStatsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 // Standard time options in 30-min increments
 const TIME_OPTIONS = [
@@ -44,24 +46,21 @@ const TIME_OPTIONS = [
   "9:00 PM", "9:30 PM", "10:00 PM", "10:30 PM", "11:00 PM", "11:30 PM"
 ];
 
+// Shown as t("tasks.drawer.colors.<id>").
 const TEXT_COLORS = [
-  { label: "Default", value: "" },
-  { label: "Blue", value: "#188bf6" },
-  { label: "Green", value: "#16a34a" },
-  { label: "Red", value: "#dc2626" },
-  { label: "Orange", value: "#ea580c" },
-  { label: "Purple", value: "#3b82f6" }
+  { id: "default", value: "" },
+  { id: "blue", value: "#188bf6" },
+  { id: "green", value: "#16a34a" },
+  { id: "red", value: "#dc2626" },
+  { id: "orange", value: "#ea580c" },
+  { id: "purple", value: "#3b82f6" }
 ];
 
-const WEEK_DAYS = [
-  { key: "S", label: "Sunday" },
-  { key: "M", label: "Monday" },
-  { key: "T", label: "Tuesday" },
-  { key: "W", label: "Wednesday" },
-  { key: "T2", label: "Thursday", display: "T" },
-  { key: "F", label: "Friday" },
-  { key: "S2", label: "Saturday", display: "S" }
-];
+// `key` is what is saved (recurring_config.repeat_days); the names come from Intl in the person's language
+// (Sunday / domingo, S / D). 2023-01-01 was a Sunday.
+const WEEK_DAYS = ["S", "M", "T", "W", "T2", "F", "S2"].map((key, i) => ({ key, date: Date.UTC(2023, 0, 1 + i, 12) }));
+const dayName = (day) => formatDate(day.date, { weekday: "long", timeZone: "UTC" });
+const dayInitial = (day) => formatDate(day.date, { weekday: "narrow", timeZone: "UTC" });
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -85,6 +84,7 @@ export default function TaskDrawer({
   // The date / time inputs are in the viewer's own zone, so that is the zone named in the label.
   timezone = timeZoneAbbr(browserTimeZone())
 }) {
+  const { t } = useTranslation("contacts");
   const [title, setTitle] = useState("");
   const [hasDescription, setHasDescription] = useState(true);
   const [description, setDescription] = useState("");
@@ -252,7 +252,7 @@ export default function TaskDrawer({
   };
 
   const handleAddLink = async () => {
-    const url = await promptText({ title: "Insert Link", label: "URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Link" });
+    const url = await promptText({ title: t("tasks.drawer.insert_link"), label: "URL", defaultValue: "https://", inputType: "url", confirmText: t("tasks.drawer.insert_link") });
     if (!url) return;
     wrapSelection("[", `](${url})`);
   };
@@ -293,7 +293,7 @@ export default function TaskDrawer({
   // Build task payload
   const buildTaskData = () => {
     if (!title.trim()) {
-      setErrors({ title: "Title is required" });
+      setErrors({ title: t("tasks.drawer.title_required") });
       titleInputRef.current?.focus();
       return null;
     }
@@ -355,7 +355,7 @@ export default function TaskDrawer({
       }
     } catch (err) {
       console.error(err);
-      toast.error(err.message || "Failed to save task");
+      toast.error(err.message || t("tasks.toasts.save_failed"));
     } finally {
       setIsSaving(false);
     }
@@ -372,10 +372,10 @@ export default function TaskDrawer({
         {/* Header */}
         <div className="border-b border-line px-5 py-4 pr-12">
           <SheetTitle className="text-[15px] font-semibold text-ink">
-            {taskToEdit ? "Edit Task" : "New Task"}
+            {taskToEdit ? t("tasks.drawer.edit_title") : t("tasks.drawer.new_title")}
           </SheetTitle>
           <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            {taskToEdit ? "Update the details, schedule and links for this task." : "Add a task with a due date, assignee and linked records."}
+            {taskToEdit ? t("tasks.drawer.edit_description") : t("tasks.drawer.new_description")}
           </SheetDescription>
         </div>
 
@@ -384,8 +384,8 @@ export default function TaskDrawer({
 
           {/* Details */}
           <div className="space-y-4">
-            <p className={sectionTitle}>Details</p>
-            <Field label="Title" required error={errors.title}>
+            <p className={sectionTitle}>{t("tasks.drawer.sections.details")}</p>
+            <Field label={t("tasks.fields.title")} required error={errors.title}>
               <Input
                 ref={titleInputRef}
                 value={title}
@@ -393,7 +393,7 @@ export default function TaskDrawer({
                   setTitle(e.target.value);
                   if (errors.title) setErrors(prev => ({ ...prev, title: null }));
                 }}
-                placeholder="e.g. Call back about the proposal"
+                placeholder={t("tasks.drawer.title_placeholder")}
                 autoComplete="off"
                 className={cn(errors.title && "border-red-500/60")}
               />
@@ -402,7 +402,7 @@ export default function TaskDrawer({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 {hasDescription ? (
-                  <label htmlFor="task-description" className="block text-[12.5px] font-medium text-ink-2">Description</label>
+                  <label htmlFor="task-description" className="block text-[12.5px] font-medium text-ink-2">{t("tasks.fields.description")}</label>
                 ) : <span />}
                 <Button
                   type="button"
@@ -412,9 +412,9 @@ export default function TaskDrawer({
                   className="h-7 px-2 text-[12px] text-ink-3 hover:text-ink"
                 >
                   {hasDescription ? (
-                    <><MinusCircle aria-hidden="true" /> Remove Description</>
+                    <><MinusCircle aria-hidden="true" /> {t("tasks.drawer.remove_description")}</>
                   ) : (
-                    <><PlusCircle aria-hidden="true" /> Add Description</>
+                    <><PlusCircle aria-hidden="true" /> {t("tasks.drawer.add_description")}</>
                   )}
                 </Button>
               </div>
@@ -422,57 +422,57 @@ export default function TaskDrawer({
               {hasDescription && (
                 <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                   {/* Formatting toolbar */}
-                  <div role="toolbar" aria-label="Formatting" className="flex select-none flex-wrap items-center gap-0.5 border-b border-line bg-surface-2 px-1.5 py-1">
-                    <button type="button" aria-label="Bold" title="Bold" onClick={() => wrapSelection("**")} className={cn(toolBtn, "font-semibold")}>B</button>
-                    <button type="button" aria-label="Underline" title="Underline" onClick={() => wrapSelection("<u>", "</u>")} className={cn(toolBtn, "underline")}>U</button>
-                    <button type="button" aria-label="Italic" title="Italic" onClick={() => wrapSelection("*")} className={cn(toolBtn, "italic")}>I</button>
-                    <button type="button" aria-label="Strikethrough" title="Strikethrough" onClick={() => wrapSelection("~~")} className={cn(toolBtn, "line-through")}>S</button>
+                  <div role="toolbar" aria-label={t("tasks.drawer.toolbar.formatting")} className="flex select-none flex-wrap items-center gap-0.5 border-b border-line bg-surface-2 px-1.5 py-1">
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.bold")} title={t("tasks.drawer.toolbar.bold")} onClick={() => wrapSelection("**")} className={cn(toolBtn, "font-semibold")}>B</button>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.underline")} title={t("tasks.drawer.toolbar.underline")} onClick={() => wrapSelection("<u>", "</u>")} className={cn(toolBtn, "underline")}>U</button>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.italic")} title={t("tasks.drawer.toolbar.italic")} onClick={() => wrapSelection("*")} className={cn(toolBtn, "italic")}>I</button>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.strikethrough")} title={t("tasks.drawer.toolbar.strikethrough")} onClick={() => wrapSelection("~~")} className={cn(toolBtn, "line-through")}>S</button>
 
                     <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button type="button" aria-label="Text color" title="Text color" className={cn(toolBtn, "flex flex-col gap-0.5")}>
+                        <button type="button" aria-label={t("tasks.drawer.toolbar.text_color")} title={t("tasks.drawer.toolbar.text_color")} className={cn(toolBtn, "flex flex-col gap-0.5")}>
                           <span aria-hidden="true" className="text-[11px] font-semibold leading-none">A</span>
                           <span aria-hidden="true" className="h-[2px] w-3.5 rounded-full bg-ink-3" />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start" className="w-40">
-                        <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Text Color</DropdownMenuLabel>
+                        <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">{t("tasks.drawer.toolbar.text_color_title")}</DropdownMenuLabel>
                         {TEXT_COLORS.map(c => (
                           <DropdownMenuItem
-                            key={c.label}
+                            key={c.id}
                             onClick={() => {
                               if (c.value) wrapSelection(`<span style="color:${c.value}">`, `</span>`);
                             }}
                             className="flex cursor-pointer items-center gap-2 text-[13px]"
                           >
                             <span aria-hidden="true" className="h-3 w-3 rounded-full border border-line-2" style={{ backgroundColor: c.value || "hsl(var(--chart-quiet))" }} />
-                            <span>{c.label}</span>
+                            <span>{t(`tasks.drawer.colors.${c.id}`)}</span>
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    <button type="button" aria-label="Insert link" title="Insert link" onClick={handleAddLink} className={toolBtn}>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.insert_link")} title={t("tasks.drawer.toolbar.insert_link")} onClick={handleAddLink} className={toolBtn}>
                       <LinkIcon aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
                     <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
-                    <button type="button" aria-label="Bulleted list" title="Bulleted list" onClick={() => insertPrefixToLine("• ")} className={toolBtn}>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.bulleted_list")} title={t("tasks.drawer.toolbar.bulleted_list")} onClick={() => insertPrefixToLine("• ")} className={toolBtn}>
                       <List aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Numbered list" title="Numbered list" onClick={() => insertPrefixToLine("1. ")} className={toolBtn}>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.numbered_list")} title={t("tasks.drawer.toolbar.numbered_list")} onClick={() => insertPrefixToLine("1. ")} className={toolBtn}>
                       <ListOrdered aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
                     <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
-                    <button type="button" aria-label="Undo" title="Undo" onClick={handleUndo} disabled={historyIndex <= 0} className={toolBtn}>
+                    <button type="button" aria-label={t("common:actions.undo")} title={t("common:actions.undo")} onClick={handleUndo} disabled={historyIndex <= 0} className={toolBtn}>
                       <Undo2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Redo" title="Redo" onClick={handleRedo} disabled={historyIndex >= descHistory.length - 1} className={toolBtn}>
+                    <button type="button" aria-label={t("tasks.drawer.toolbar.redo")} title={t("tasks.drawer.toolbar.redo")} onClick={handleRedo} disabled={historyIndex >= descHistory.length - 1} className={toolBtn}>
                       <Redo2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                     <AiAssistMenu accountId={accountId || undefined} value={description} onChange={handleDescChange} surface="tasks" channel="note" />
@@ -484,7 +484,7 @@ export default function TaskDrawer({
                     rows={4}
                     value={description}
                     onChange={e => handleDescChange(e.target.value)}
-                    placeholder="Add notes, context or next steps"
+                    placeholder={t("tasks.drawer.description_placeholder")}
                     aria-describedby="task-description-count"
                     className="block min-h-[110px] w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
@@ -497,7 +497,7 @@ export default function TaskDrawer({
                         description.length >= 1950 ? "font-medium text-red-400" : "text-ink-4"
                       )}
                     >
-                      {description.length} / 2000
+                      {t("tasks.drawer.char_count", { count: description.length, max: 2000 })}
                     </span>
                   </div>
                 </div>
@@ -507,9 +507,9 @@ export default function TaskDrawer({
 
           {/* Schedule */}
           <div className="space-y-4 border-t border-line pt-5">
-            <p className={sectionTitle}>Schedule</p>
+            <p className={sectionTitle}>{t("tasks.drawer.sections.schedule")}</p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={`Due Date (${timezone})`}>
+              <Field label={t("tasks.drawer.due_date_tz", { timezone })}>
                 <Input
                   type="date"
                   value={dueDate}
@@ -517,7 +517,7 @@ export default function TaskDrawer({
                   className="tabular-nums"
                 />
               </Field>
-              <Field label="Due Time">
+              <Field label={t("tasks.drawer.due_time")}>
                 <NativeSelect
                   value={dueTime}
                   onChange={e => setDueTime(e.target.value)}
@@ -533,8 +533,8 @@ export default function TaskDrawer({
             <div className="rounded-xl border border-line bg-surface-2">
               <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                 <div>
-                  <label htmlFor="task-recurring" className="block text-[13px] font-medium text-ink">Repeat Task</label>
-                  <p className="text-[12px] text-ink-3">Create this task again on a schedule.</p>
+                  <label htmlFor="task-recurring" className="block text-[13px] font-medium text-ink">{t("tasks.drawer.repeat.title")}</label>
+                  <p className="text-[12px] text-ink-3">{t("tasks.drawer.repeat.description")}</p>
                 </div>
                 <Switch
                   id="task-recurring"
@@ -546,7 +546,7 @@ export default function TaskDrawer({
               {isRecurring && (
                 <div className="space-y-4 border-t border-line px-3.5 py-3.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor="task-repeat-interval" className="text-[13px] text-ink-2">Repeat every</label>
+                    <label htmlFor="task-repeat-interval" className="text-[13px] text-ink-2">{t("tasks.drawer.repeat.every")}</label>
                     <input
                       id="task-repeat-interval"
                       type="number"
@@ -558,21 +558,21 @@ export default function TaskDrawer({
                     />
                     <NativeSelect
                       size="sm"
-                      aria-label="Repeat unit"
+                      aria-label={t("tasks.drawer.repeat.unit")}
                       value={repeatUnit}
                       onChange={e => setRepeatUnit(e.target.value)}
                       className="w-[120px]"
                     >
-                      <option value="days">Day(s)</option>
-                      <option value="weeks">Week(s)</option>
-                      <option value="months">Month(s)</option>
-                      <option value="years">Year(s)</option>
+                      <option value="days">{t("tasks.drawer.repeat.units.days")}</option>
+                      <option value="weeks">{t("tasks.drawer.repeat.units.weeks")}</option>
+                      <option value="months">{t("tasks.drawer.repeat.units.months")}</option>
+                      <option value="years">{t("tasks.drawer.repeat.units.years")}</option>
                     </NativeSelect>
                   </div>
 
                   {repeatUnit === "weeks" && (
                     <fieldset>
-                      <legend className="mb-1.5 text-[12px] font-medium text-ink-3">Repeat On</legend>
+                      <legend className="mb-1.5 text-[12px] font-medium text-ink-3">{t("tasks.drawer.repeat.on")}</legend>
                       <div className="flex items-center gap-1.5">
                         {WEEK_DAYS.map(day => {
                           const active = repeatDays.includes(day.key);
@@ -582,8 +582,8 @@ export default function TaskDrawer({
                               type="button"
                               onClick={() => toggleRepeatDay(day.key)}
                               aria-pressed={active}
-                              aria-label={day.label}
-                              title={day.label}
+                              aria-label={dayName(day)}
+                              title={dayName(day)}
                               className={cn(
                                 "h-8 w-8 rounded-lg border text-[12px] font-medium transition-colors",
                                 active
@@ -591,7 +591,7 @@ export default function TaskDrawer({
                                   : "border-line-2 bg-surface-1 text-ink-3 hover:text-ink"
                               )}
                             >
-                              {day.display || day.key}
+                              {dayInitial(day)}
                             </button>
                           );
                         })}
@@ -600,7 +600,7 @@ export default function TaskDrawer({
                   )}
 
                   <fieldset>
-                    <legend className="mb-2 text-[12px] font-medium text-ink-3">Ends</legend>
+                    <legend className="mb-2 text-[12px] font-medium text-ink-3">{t("tasks.drawer.repeat.ends")}</legend>
                     <div className="space-y-1">
                       <label className="flex h-8 cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                         <input
@@ -610,7 +610,7 @@ export default function TaskDrawer({
                           onChange={() => setRecurringEnds("never")}
                           className="accent-blue-500"
                         />
-                        <span>Never</span>
+                        <span>{t("tasks.drawer.repeat.never")}</span>
                       </label>
                       <div className="flex h-8 items-center gap-2">
                         <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
@@ -621,12 +621,12 @@ export default function TaskDrawer({
                             onChange={() => setRecurringEnds("date")}
                             className="accent-blue-500"
                           />
-                          <span>On date</span>
+                          <span>{t("tasks.drawer.repeat.on_date")}</span>
                         </label>
                         {recurringEnds === "date" && (
                           <input
                             type="date"
-                            aria-label="End date"
+                            aria-label={t("tasks.drawer.repeat.end_date")}
                             value={recurringEndsDate}
                             onChange={e => setRecurringEndsDate(e.target.value)}
                             className={cn(smallField, "ml-1 tabular-nums")}
@@ -642,7 +642,7 @@ export default function TaskDrawer({
                             onChange={() => setRecurringEnds("count")}
                             className="accent-blue-500"
                           />
-                          <span>After</span>
+                          <span>{t("tasks.drawer.repeat.after")}</span>
                         </label>
                         {recurringEnds === "count" && (
                           <div className="ml-1 flex items-center gap-1.5">
@@ -650,12 +650,12 @@ export default function TaskDrawer({
                               type="number"
                               min="1"
                               max="999"
-                              aria-label="Number of occurrences"
+                              aria-label={t("tasks.drawer.repeat.occurrences_label")}
                               value={recurringEndsCount}
                               onChange={e => setRecurringEndsCount(Math.max(1, parseInt(e.target.value) || 1))}
                               className={cn(smallField, "w-16 text-center tabular-nums")}
                             />
-                            <span className="text-[13px] text-ink-3">occurrences</span>
+                            <span className="text-[13px] text-ink-3">{t("tasks.drawer.repeat.occurrences")}</span>
                           </div>
                         )}
                       </div>
@@ -668,9 +668,9 @@ export default function TaskDrawer({
 
           {/* Assignment */}
           <div className="space-y-4 border-t border-line pt-5">
-            <p className={sectionTitle}>Assignment</p>
+            <p className={sectionTitle}>{t("tasks.drawer.sections.assignment")}</p>
 
-            <Field label="Assign To">
+            <Field label={t("tasks.drawer.assign_to")}>
               <DropdownMenu open={assigneeDropdownOpen} onOpenChange={setAssigneeDropdownOpen}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -685,7 +685,7 @@ export default function TaskDrawer({
                         <span className="truncate">{selectedAssignee.name || selectedAssignee.display_name || selectedAssignee.email}</span>
                       </span>
                     ) : (
-                      <span className="text-ink-4">Select assignee</span>
+                      <span className="text-ink-4">{t("tasks.drawer.select_assignee")}</span>
                     )}
                     <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
                   </button>
@@ -695,7 +695,7 @@ export default function TaskDrawer({
                   <SearchInput
                     value={assigneeSearch}
                     onChange={setAssigneeSearch}
-                    placeholder="Search assignee…"
+                    placeholder={t("tasks.drawer.search_assignee")}
                     className="mb-1.5"
                     onKeyDown={e => e.stopPropagation()}
                   />
@@ -707,7 +707,7 @@ export default function TaskDrawer({
                     }}
                     className="flex cursor-pointer items-center justify-between text-[13px]"
                   >
-                    <span className="text-ink-3">Unassigned</span>
+                    <span className="text-ink-3">{t("tasks.unassigned")}</span>
                     {!assigneeId && <Check aria-hidden="true" className="h-4 w-4 text-blue-400" />}
                   </DropdownMenuItem>
 
@@ -752,16 +752,16 @@ export default function TaskDrawer({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[12.5px] font-medium text-ink-2">Associated Records</span>
+                  <span className="text-[12.5px] font-medium text-ink-2">{t("tasks.drawer.associated.title")}</span>
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <button type="button" aria-label="About associated records" className="grid h-5 w-5 place-items-center rounded text-ink-4 transition-colors hover:text-ink-2">
+                        <button type="button" aria-label={t("tasks.drawer.associated.about")} className="grid h-5 w-5 place-items-center rounded text-ink-4 transition-colors hover:text-ink-2">
                           <Info aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent className="text-[12px]">
-                        Link this task to contacts, opportunities, or companies.
+                        {t("tasks.drawer.associated.tooltip")}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
@@ -770,22 +770,22 @@ export default function TaskDrawer({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[12px]">
-                      <Plus aria-hidden="true" /> Link Record <ChevronDown aria-hidden="true" className="text-ink-4" />
+                      <Plus aria-hidden="true" /> {t("tasks.drawer.associated.link_record")} <ChevronDown aria-hidden="true" className="text-ink-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Record Type</DropdownMenuLabel>
+                    <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">{t("tasks.drawer.associated.record_type")}</DropdownMenuLabel>
                     <DropdownMenuItem onClick={() => setActiveAssociateType("contacts")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <User aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                      <span>Contacts</span>
+                      <span>{t("tasks.drawer.associated.types.contacts")}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setActiveAssociateType("opportunities")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <Briefcase aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                      <span>Opportunities</span>
+                      <span>{t("tasks.drawer.associated.types.opportunities")}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setActiveAssociateType("companies")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <Building2 aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                      <span>Companies</span>
+                      <span>{t("tasks.drawer.associated.types.companies")}</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -798,14 +798,14 @@ export default function TaskDrawer({
                     <SearchInput
                       value={objectSearch}
                       onChange={setObjectSearch}
-                      placeholder={`Search ${activeAssociateType}…`}
+                      placeholder={t(`tasks.drawer.associated.search.${activeAssociateType}`)}
                       className="flex-1"
                     />
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label="Close record picker"
+                      aria-label={t("tasks.drawer.associated.close_picker")}
                       onClick={() => { setActiveAssociateType(null); setObjectSearch(""); }}
                       className="h-8 w-8"
                     >
@@ -815,17 +815,17 @@ export default function TaskDrawer({
 
                   <ul className="max-h-44 divide-y divide-line overflow-y-auto">
                     {activeAssociateType === "contacts" && contactPicker.options.length === 0 && (contactPicker.loading || contactPicker.searching) && (
-                      <li role="status" className="px-3 py-2 text-[12.5px] text-ink-3">{contactPicker.loading ? "Loading contacts…" : "Searching…"}</li>
+                      <li role="status" className="px-3 py-2 text-[12.5px] text-ink-3">{contactPicker.loading ? t("tasks.drawer.associated.loading_contacts") : t("tasks.drawer.associated.searching")}</li>
                     )}
                     {activeAssociateType === "contacts" && !contactPicker.complete && !contactPicker.loading && !objectSearch.trim() && (
-                      <li className="px-3 py-1.5 text-[12px] text-ink-4">Newest of {totalLabel(contactPicker)} contacts. Search to find anyone else.</li>
+                      <li className="px-3 py-1.5 text-[12px] text-ink-4">{t("tasks.drawer.associated.newest_of", { total: totalLabel(contactPicker) })}</li>
                     )}
                     {activeAssociateType === "contacts" && (
                       contactPicker.options
                         .map(c => (
                           <li key={c.id}>
                             <button type="button" onClick={() => handleAddAssociation("contact", c)} className={pickerRow}>
-                              <span className="truncate text-ink">{c.first_name || c.name || "Contact"} {c.last_name || ""}</span>
+                              <span className="truncate text-ink">{c.first_name || c.name || t("tasks.drawer.associated.contact_fallback")} {c.last_name || ""}</span>
                               <span className="truncate text-[12px] text-ink-3">{c.email || c.phone || ""}</span>
                             </button>
                           </li>
@@ -839,7 +839,7 @@ export default function TaskDrawer({
                         .map(o => (
                           <li key={o.id}>
                             <button type="button" onClick={() => handleAddAssociation("opportunity", o)} className={pickerRow}>
-                              <span className="truncate text-ink">{o.name || o.title || "Deal"}</span>
+                              <span className="truncate text-ink">{o.name || o.title || t("tasks.drawer.associated.deal_fallback")}</span>
                               <span className="text-[12px] tabular-nums text-ink-3">{(o.value ?? o.monetary_value) ? formatMoney(o.value ?? o.monetary_value, o.currency || defaultCurrency()) : ""}</span>
                             </button>
                           </li>
@@ -874,12 +874,12 @@ export default function TaskDrawer({
                       {obj.type === "opportunity" && <Briefcase aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
                       {obj.type === "company" && <Building2 aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
                       <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">{obj.name}</span>
-                      <span className="text-[12px] capitalize text-ink-4">{obj.type}</span>
+                      <span className="text-[12px] capitalize text-ink-4">{t(`tasks.drawer.associated.type.${obj.type}`, { defaultValue: obj.type })}</span>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`Remove ${obj.name}`}
+                        aria-label={t("tasks.drawer.associated.remove", { name: obj.name })}
                         onClick={() => handleRemoveAssociation(obj.type, obj.id)}
                         className="h-7 w-7 text-ink-4 hover:text-ink"
                       >
@@ -889,7 +889,7 @@ export default function TaskDrawer({
                   ))}
                 </ul>
               ) : (
-                <p className="text-[12.5px] text-ink-4">No linked records yet. Use Link Record to add a contact, opportunity or company.</p>
+                <p className="text-[12.5px] text-ink-4">{t("tasks.drawer.associated.empty")}</p>
               )}
             </div>
           </div>
@@ -904,7 +904,7 @@ export default function TaskDrawer({
             onClick={onClose}
             disabled={isSaving}
           >
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           {!taskToEdit && (
             <Button
@@ -913,7 +913,7 @@ export default function TaskDrawer({
               onClick={() => handleSubmit(true)}
               disabled={isSaving}
             >
-              Save and Add Another
+              {t("tasks.drawer.save_and_add")}
             </Button>
           )}
           <Button
@@ -921,7 +921,7 @@ export default function TaskDrawer({
             onClick={() => handleSubmit(false)}
             disabled={isSaving}
           >
-            {isSaving ? <><Loader2 aria-hidden="true" className="animate-spin" /> Saving…</> : "Save Task"}
+            {isSaving ? <><Loader2 aria-hidden="true" className="animate-spin" /> {t("common:status.saving")}</> : t("tasks.drawer.save")}
           </Button>
         </div>
       </SheetContent>

@@ -8,6 +8,8 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { pgContactAuditLogs } from "@/lib/contactsApi";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 const show = (v) => {
   if (v === null || v === undefined || v === "") return "—";
@@ -18,10 +20,12 @@ const show = (v) => {
 
 const when = (iso) => {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : "";
+  return d && !Number.isNaN(d.getTime()) ? formatDateTime(d, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) : "";
 };
 
-export default function ContactAuditLogDialog({ accountId, contactId, contactName = "Contact", onClose }) {
+export default function ContactAuditLogDialog({ accountId, contactId, contactName: nameProp, onClose }) {
+  const { t } = useTranslation("contacts");
+  const contactName = nameProp ?? t("detail.audit.default_name");
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +39,7 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
       setCursor(r.nextCursor || null);
       setError(null);
     } catch (err) {
-      setError(err?.status === 403 || String(err?.code || "").includes("permission-denied") ? "Only sub-account admins can see audit logs." : err?.message || "The audit log could not be loaded.");
+      setError(err?.status === 403 || String(err?.code || "").includes("permission-denied") ? t("detail.audit.admins_only") : err?.message || t("detail.audit.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -48,13 +52,13 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Audit logs for ${contactName}`}
+        aria-label={t("detail.audit.dialog_label", { name: contactName })}
         className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-45)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-[14px] font-semibold text-ink">Audit logs · {contactName}</h2>
-          <button type="button" aria-label="Close audit logs" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink">
+          <h2 className="text-[14px] font-semibold text-ink">{t("detail.audit.title", { name: contactName })}</h2>
+          <button type="button" aria-label={t("detail.audit.close")} onClick={onClose} className="grid h-7 w-7 place-items-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink">
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -62,9 +66,9 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
           {error ? (
             <p className="py-6 text-center text-[13px] text-ink-3">{error}</p>
           ) : !loading && items.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-ink-3">No audit entries for this contact yet.</p>
+            <p className="py-6 text-center text-[13px] text-ink-3">{t("detail.audit.empty")}</p>
           ) : (
-            <ol className="space-y-3" aria-label="Audit entries">
+            <ol className="space-y-3" aria-label={t("detail.audit.entries")}>
               {items.map((e) => (
                 <li key={e.id} className="rounded-xl border border-line bg-surface-2 p-3" data-testid="audit-entry">
                   <div className="flex items-baseline justify-between gap-2">
@@ -72,7 +76,9 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
                     <time className="shrink-0 text-[11.5px] text-ink-4">{when(e.created_at)}</time>
                   </div>
                   <p className="mt-0.5 text-[12px] text-ink-3">
-                    by {e.actor?.name || e.actor?.email || "System"}{e.summary ? ` · ${e.summary}` : ""}
+                    {e.summary
+                      ? t("detail.audit.by_summary", { name: e.actor?.name || e.actor?.email || t("detail.audit.system"), summary: e.summary })
+                      : t("detail.audit.by", { name: e.actor?.name || e.actor?.email || t("detail.audit.system") })}
                   </p>
                   {Array.isArray(e.changes) && e.changes.length > 0 && (
                     <ul className="mt-2 space-y-0.5 text-[12px] text-ink-2">
@@ -87,11 +93,11 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
               ))}
             </ol>
           )}
-          {loading && <p className="py-3 text-center text-[12.5px] text-ink-3" role="status">Loading…</p>}
+          {loading && <p className="py-3 text-center text-[12.5px] text-ink-3" role="status">{t("common:status.loading")}</p>}
         </div>
         {cursor && !loading && !error && (
           <div className="border-t border-line px-5 py-2.5 text-right">
-            <Button variant="outline" size="sm" onClick={() => load(cursor)}>Load more</Button>
+            <Button variant="outline" size="sm" onClick={() => load(cursor)}>{t("common:actions.load_more")}</Button>
           </div>
         )}
       </div>

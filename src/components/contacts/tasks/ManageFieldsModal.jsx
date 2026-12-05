@@ -2,15 +2,17 @@ import React from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormDialog } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
+// The English labels are the fallback; what is shown is t("tasks.columns.<id>").
 export const ALL_COLUMNS = [
-  { id: "status", label: "Status", alwaysVisible: true },
-  { id: "title", label: "Title", alwaysVisible: true },
-  { id: "description", label: "Description" },
-  { id: "associated", label: "Associated Contacts / Objects" },
-  { id: "assignee", label: "Assignee" },
-  { id: "due_date", label: "Due Date" },
-  { id: "actions", label: "Actions", alwaysVisible: true }
+  { id: "status", label: "Status", alwaysVisible: true }, // i18n-ignore
+  { id: "title", label: "Title", alwaysVisible: true }, // i18n-ignore
+  { id: "description", label: "Description" }, // i18n-ignore
+  { id: "associated", label: "Associated Contacts / Objects" }, // i18n-ignore
+  { id: "assignee", label: "Assignee" }, // i18n-ignore
+  { id: "due_date", label: "Due Date" }, // i18n-ignore
+  { id: "actions", label: "Actions", alwaysVisible: true } // i18n-ignore
 ];
 
 export default function ManageFieldsModal({
@@ -19,6 +21,7 @@ export default function ManageFieldsModal({
   visibleColumns,
   onChangeVisibleColumns
 }) {
+  const { t } = useTranslation("contacts");
   const toggleColumn = (colId) => {
     if (visibleColumns.includes(colId)) {
       if (visibleColumns.length > 2) {
@@ -37,14 +40,14 @@ export default function ManageFieldsModal({
     <FormDialog
       open={isOpen}
       onOpenChange={(o) => !o && onClose()}
-      title="Manage Table Columns"
-      description="Choose which columns appear in the tasks table."
+      title={t("tasks.columns_modal.title")}
+      description={t("tasks.columns_modal.description")}
       onSubmit={() => onClose()}
-      submitText="Apply Columns"
+      submitText={t("tasks.columns_modal.apply")}
       size="sm"
       footerStart={
         <Button type="button" variant="ghost" onClick={resetDefaults}>
-          Reset to Default
+          {t("tasks.columns_modal.reset")}
         </Button>
       }
     >
@@ -59,8 +62,8 @@ export default function ManageFieldsModal({
                 className={`flex h-10 items-center justify-between gap-3 rounded-lg px-2 transition-colors ${col.alwaysVisible ? "cursor-not-allowed" : "cursor-pointer hover:bg-surface-2"}`}
               >
                 <span className="text-[13px] text-ink-2">
-                  {col.label}
-                  {col.alwaysVisible && <span className="ml-1.5 text-[12px] text-ink-4">Required</span>}
+                  {t(`tasks.columns.${col.id}`, { defaultValue: col.label })}
+                  {col.alwaysVisible && <span className="ml-1.5 text-[12px] text-ink-4">{t("common:status.required")}</span>}
                 </span>
                 <Checkbox
                   id={checkboxId}

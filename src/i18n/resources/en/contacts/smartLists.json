@@ -1,0 +1,97 @@
+{
+  "delete_this": "Delete this smart list?",
+  "search": {
+    "label": "Search smart lists",
+    "placeholder": "Search smart lists…"
+  },
+  "count_one": "{{count}} list",
+  "count_other": "{{count}} lists",
+  "new": "New Smart List",
+  "loading": "Loading smart lists",
+  "empty": {
+    "no_match_title": "No smart lists match your search",
+    "no_match_body": "Try a different name, tag or status.",
+    "clear": "Clear Search",
+    "none_title": "No smart lists yet",
+    "none_body": "Save a set of filters as a smart list to reopen that view of your contacts in one click."
+  },
+  "table": {
+    "name": "Name",
+    "filters": "Filters",
+    "contacts": "Contacts",
+    "created": "Created",
+    "actions": "Actions"
+  },
+  "import_chip": "Import: {{file}}",
+  "all_contacts": "All contacts",
+  "row": {
+    "open": "Open {{name}}",
+    "open_title": "Open list",
+    "edit": "Edit {{name}}",
+    "edit_title": "Edit list",
+    "duplicate": "Duplicate {{name}}",
+    "duplicate_title": "Duplicate list",
+    "delete": "Delete {{name}}",
+    "delete_title": "Delete list"
+  },
+  "sort_fields": {
+    "name": "Contact Name",
+    "created_date": "Date Created",
+    "last_activity_at": "Last Activity",
+    "opportunity_value": "Opportunity Value",
+    "lead_score": "Lead Score"
+  },
+  "columns": {
+    "phone": "Phone",
+    "email": "Email",
+    "company": "Business Name",
+    "created_date": "Created Date",
+    "last_activity_at": "Last Activity",
+    "tags": "Tags",
+    "status": "Contact Status",
+    "source": "Source",
+    "job_title": "Job Title",
+    "city": "City"
+  },
+  "panel": {
+    "edit": "Edit Smart List",
+    "new": "New Smart List",
+    "name": "List Name",
+    "name_placeholder": "e.g. VIP Customers, New Leads",
+    "matching": "Matching contacts:",
+    "counting": "Counting…",
+    "count_failed": "Could not be counted",
+    "of": "{{count}} of {{total}}",
+    "visibility": "Who can see this list",
+    "members": "Team members who can see it",
+    "no_members": "No team members found."
+  },
+  "visibility": {
+    "everyone": "Everyone in this sub-account",
+    "private": "Only me",
+    "shared": "Me and chosen team members"
+  },
+  "tag_everyone": {
+    "label": "Tag everyone in this list",
+    "input": "Tag to add to everyone in this list",
+    "placeholder": "Tag name, e.g. Florida Leads (several: separate with commas)",
+    "hint": "When you save, every contact this list matches gets the tag (on the server, in the background - all of them, not only the ones on screen). Existing tags are kept. Follow it under Bulk Actions."
+  },
+  "sections": {
+    "conditions": "Conditions",
+    "conditions_count": "Conditions ({{count}})",
+    "sort": "Sort order",
+    "sort_field": "Sort By Field",
+    "direction": "Direction",
+    "desc": "Descending (Newest / Highest First)",
+    "asc": "Ascending (Oldest / A-Z First)",
+    "columns": "Columns & Fields ({{count}})",
+    "columns_hint": "Select visible columns when viewing this smart list:"
+  },
+  "actions": {
+    "export": "Export contacts in list",
+    "duplicate": "Duplicate this list",
+    "delete": "Delete smart list",
+    "create": "Create Smart List"
+  }
+}

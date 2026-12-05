@@ -1,0 +1,238 @@
+{
+  "status": {
+    "lead": "Lead",
+    "prospect": "Prospect",
+    "customer": "Customer",
+    "churned": "Churned",
+    "unqualified": "Unqualified",
+    "lead_fallback": "lead"
+  },
+  "steps": {
+    "upload_file": "Upload File",
+    "review": "Review",
+    "import": "Import"
+  },
+  "unnamed": "Unnamed",
+  "progress_label": "Import progress",
+  "step_done": "(done)",
+  "discard_rows_one": "Nothing has been imported yet. “{{file}}” ({{formatted}} row) will be discarded.",
+  "discard_rows_other": "Nothing has been imported yet. “{{file}}” ({{formatted}} rows) will be discarded.",
+  "the_file": "The file",
+  "keep_reviewing": "Keep Reviewing",
+  "importing": "Importing…",
+  "review": {
+    "total_contacts": "Total Contacts",
+    "with_email": "With Email",
+    "with_phone": "With Phone",
+    "with_company": "With Company",
+    "title": "Review Contact Import",
+    "description": "Check the preview below before adding these records.",
+    "submit_one": "Import {{count}} Contact",
+    "submit_other": "Import {{count}} Contacts",
+    "will_be_added_one": "<n>{{count}}</n> record will be added to this account.",
+    "will_be_added_other": "<n>{{count}}</n> records will be added to this account.",
+    "preview": "Preview",
+    "showing": "Showing {{shown}} of {{total}}"
+  },
+  "columns": {
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "company": "Company",
+    "status": "Status"
+  },
+  "page": {
+    "access_label": "Import contacts",
+    "viewer_locked": "Viewers can look but not change anything, so importing contacts from a CSV is locked for you.",
+    "role_locked": "Importing contacts from a CSV is switched off for your role in this sub-account."
+  },
+  "background": {
+    "cancel_title": "Cancel this import?",
+    "cancel_partial": "{{done}} of {{total}} rows are already imported and stay. The rest will not be imported.",
+    "cancel_nothing": "Nothing has been imported yet. No contacts will be added.",
+    "cancel_confirm": "Yes, Cancel Import",
+    "keep_importing": "Keep Importing",
+    "importing_percent": "Importing ({{percent}}%)",
+    "done_short": "Import done",
+    "error": "Import error",
+    "expand": "Expand",
+    "minimize": "Minimize",
+    "importing": "Importing contacts",
+    "complete": "Import complete",
+    "done_of_total": "{{done}} of {{total}} contacts",
+    "stopping": "Stopping after the current batch…",
+    "on_server": "Running on the server: you can close this tab.",
+    "keep_tab_open": "Keep this tab open until the rows are sent.",
+    "created": "<n>{{n}}</n> created.",
+    "updated_by_email": "<n>{{n}}</n> updated by email.",
+    "updated_by_id": "<n>{{n}}</n> updated by Contact ID.",
+    "unchanged_by_phone": "<n>{{n}}</n> left unchanged (matched by phone).",
+    "skipped_both": "({{duplicates}} duplicates skipped, {{nomatch}} without a matching contact skipped)",
+    "skipped_duplicates": "({{duplicates}} duplicates skipped)",
+    "unexpected_error": "An unexpected error occurred during import."
+  },
+  "wizard": {
+    "rows_one": "{{formatted}} row",
+    "rows_other": "{{formatted}} rows",
+    "steps": {
+      "start": {
+        "label": "Start",
+        "desc": "Select objects to import"
+      },
+      "upload": {
+        "label": "Upload",
+        "desc": "Upload your file and configure settings"
+      },
+      "map": {
+        "label": "Map",
+        "desc": "Map columns to fields"
+      },
+      "verify": {
+        "label": "Verify",
+        "desc": "Review and confirm import"
+      }
+    },
+    "objects": {
+      "contacts": {
+        "label": "Contacts",
+        "desc": "Contains contact records and their associated details.",
+        "badge": "Use Opportunities > Import"
+      },
+      "opportunities": {
+        "label": "Opportunities",
+        "desc": "Deals, stages and pipeline progress. Import directly via Opportunities > Import.",
+        "badge": "Use Opportunities > Import"
+      },
+      "companies": {
+        "label": "Companies",
+        "desc": "Contains businesses and company details.",
+        "badge": "Disabled until eligible"
+      }
+    },
+    "duplicate_rule": {
+      "create_update": "Duplicates: same email updates that contact (a new phone replaces the old one, which is kept as an additional phone); same phone only leaves it unchanged; neither creates a new contact.",
+      "update": "Duplicates: same email updates that contact (a new phone replaces the old one, which is kept as an additional phone); same phone only leaves it unchanged; rows with neither are skipped.",
+      "create": "Duplicates: same email is skipped; same phone only leaves that contact unchanged; neither creates a new contact."
+    },
+    "modes": {
+      "create": "Create contacts",
+      "create_update": "Create and update contacts",
+      "update": "Update contacts"
+    },
+    "start": {
+      "title": "What are you importing?",
+      "subtitle": "Contacts are imported directly. Deals can be imported from Opportunities > Import.",
+      "previous_title": "Previous imports",
+      "previous_body": "View previous imports in bulk actions.",
+      "view_bulk_actions": "View bulk actions"
+    },
+    "upload": {
+      "sample_downloaded": "Downloaded sample CSV file",
+      "title": "Upload your file",
+      "before": "Before uploading, make sure your file is ready to import.",
+      "download_sample": "Download a sample file",
+      "or": "or",
+      "learn_more": "learn more.",
+      "drop_hint": "Click to upload or drag and drop",
+      "max_size": "CSV (max size 30 MB)",
+      "reading": "Reading the file… {{percent}}% ({{rows}})",
+      "file_size": "{{kb}} KB • CSV",
+      "remove_file": "Remove file",
+      "mode_label": "Choose how to import contacts"
+    },
+    "map": {
+      "column_n": "Column {{n}}",
+      "create_custom_field": "Create custom field",
+      "refresh_fields": "Refresh fields",
+      "requirements_title": "Mapping requirements",
+      "requirements_body": "Make sure all required fields are mapped before continuing. You can review and adjust mappings before completing the import.",
+      "required_to": "Fields required to",
+      "required_create": "<b>Create contacts:</b> First Name, Full Name, Email or Phone is required.",
+      "required_update": "<b>Update contacts:</b> Contact ID, then Email, then Phone is used to match existing records.",
+      "custom_fields_exist_one": "<b>Custom fields</b> must exist before the import ({{count}} contact custom field here).",
+      "custom_fields_exist_other": "<b>Custom fields</b> must exist before the import ({{count}} contact custom fields here).",
+      "create_link": "Create one",
+      "then": ", then ",
+      "refresh_fields_lower": "refresh fields",
+      "period": ".",
+      "dates_like": "Dates like “{{sample}}” mean",
+      "day_first": "Day first (DD/MM/YYYY)",
+      "month_first": "Month first (MM/DD/YYYY)",
+      "mapped_columns": "Mapped columns",
+      "col_column": "Column in file",
+      "col_samples": "Sample values",
+      "col_status": "Status",
+      "col_object": "Object",
+      "col_field": "Field",
+      "col_update_empty": "Update empty values",
+      "col_add_tag": "Add as tag",
+      "mapped": "Mapped",
+      "not_mapped": "Not mapped",
+      "object_contact": "Contact",
+      "field_for_column": "Field for column {{header}}",
+      "tags_field_note": "Each contact gets its own tags from this column (split on commas).",
+      "update_empty_hint": "Off: an empty cell clears this field on contacts the import updates",
+      "dont_update_empty": "Don't update empty values",
+      "also_tag_aria": "Also add {{header}} value as a tag",
+      "also_tag": "Also add value as a tag",
+      "prefix_placeholder": "Prefix (optional), e.g. {{header}}:",
+      "prefix_aria": "Tag prefix for {{header}}",
+      "split_aria": "Split {{header}} on commas",
+      "split": "Split on commas"
+    },
+    "verify": {
+      "preferences": "Preferences",
+      "preferences_body": "Review your data and settings before starting the import.",
+      "create_smartlist": "Create a Smartlist for new contacts created by the import",
+      "smartlist_name": "Smartlist Name",
+      "add_to_workflow": "Add imported contacts to a workflow",
+      "select_workflow": "Please select workflow",
+      "untitled_workflow": "Untitled Workflow",
+      "add_tags": "Add tags to imported contacts",
+      "remove_tag": "Remove tag",
+      "tags_aria": "Tags to add to the imported contacts",
+      "select_tags": "Select tags",
+      "add_tag": "Add tag…",
+      "review_import": "Review import",
+      "file": "File",
+      "mapping": "Mapping",
+      "dont_import": "Don't import",
+      "custom": "Custom",
+      "custom_fields": "Custom fields",
+      "no_custom": "No column goes to a custom field.",
+      "custom_aria": "Custom fields this import fills",
+      "goes_to": "goes to",
+      "value_left_out": "A value that doesn't fit its field (not a date, not one of a dropdown's options, not a number) is left out and listed with its row under Bulk Actions; the rest of the row is still imported."
+    },
+    "toasts": {
+      "fields_refreshed": "Custom fields refreshed",
+      "fields_failed": "Could not load the custom fields. Try again.",
+      "not_csv": "Please upload a valid .csv file",
+      "too_big": "File size exceeds 30 MB",
+      "empty_file": "CSV file appears to be empty or missing data rows",
+      "unreadable": "The file could not be read. Try saving it as CSV again.",
+      "no_records": "No valid records found to import"
+    },
+    "discard": {
+      "file": "Nothing has been imported yet. “{{file}}” will be discarded.",
+      "file_rows": "Nothing has been imported yet. “{{file}}” ({{rows}}) will be discarded.",
+      "file_mapping": "Nothing has been imported yet. “{{file}}” and the column mapping will be discarded.",
+      "file_rows_mapping": "Nothing has been imported yet. “{{file}}” ({{rows}}) and the column mapping will be discarded."
+    },
+    "header": {
+      "eyebrow": "Contacts",
+      "title": "Import Data",
+      "subtitle": "Bring in contacts, opportunities and companies from a CSV file.",
+      "close": "Close import"
+    },
+    "footer": {
+      "dont_import_unmapped_one": "Don't import data in {{count}} unmapped column",
+      "dont_import_unmapped_other": "Don't import data in {{count}} unmapped columns",
+      "map_or_skip_one": "Map or skip {{count}} column to continue",
+      "map_or_skip_other": "Map or skip {{count}} columns to continue",
+      "consent": "I confirm everyone in this file agreed to hear from us, we contacted them within the past year, and the list is not from a third party.",
+      "preparing": "Preparing… {{percent}}%",
+      "start_import": "Start Import"
+    }
+  }
+}

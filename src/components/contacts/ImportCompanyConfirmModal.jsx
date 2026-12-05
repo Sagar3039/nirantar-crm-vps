@@ -3,18 +3,22 @@ import { Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FormDialog, StatusPill } from "@/components/app/kit";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
-const STEPS = ["Upload File", "Review", "Import"];
+const STEPS = ["upload", "review", "import"]; // companies.confirm.steps.<id>
 
 /** Compact numbered stepper. `current` is the 0-based active step. */
 function ImportStepper({ steps, current }) {
+  const { t } = useTranslation("contacts");
   return (
-    <ol className="flex flex-wrap items-center gap-2" aria-label="Import progress">
-      {steps.map((label, i) => {
+    <ol className="flex flex-wrap items-center gap-2" aria-label={t("companies.confirm.progress_aria")}>
+      {steps.map((id, i) => {
+        const label = t(`companies.confirm.steps.${id}`);
         const done = i < current;
         const active = i === current;
         return (
-          <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+          <li key={id} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
             {i > 0 && <span aria-hidden="true" className="h-px w-5 bg-line" />}
             <span
               aria-hidden="true"
@@ -27,7 +31,7 @@ function ImportStepper({ steps, current }) {
             </span>
             <span className={cn("text-[12px]", active ? "font-medium text-ink" : "text-ink-3")}>
               {label}
-              {done && <span className="sr-only"> (done)</span>}
+              {done && <span className="sr-only"> {t("companies.confirm.step_done")}</span>}
             </span>
           </li>
         );
@@ -36,11 +40,8 @@ function ImportStepper({ steps, current }) {
   );
 }
 
-const STRATEGIES = [
-  ["skip", "Skip Duplicates", "Do not overwrite existing companies"],
-  ["update", "Update Existing", "Merge missing fields into existing records"],
-  ["create_all", "Import All", "Add all records without deduplication"],
-];
+/** Duplicate strategies; label and hint: companies.confirm.strategies.<id>.label / .hint */
+const STRATEGIES = ["skip", "update", "create_all"];
 
 export default function ImportCompanyConfirmModal({
   open,
@@ -51,14 +52,15 @@ export default function ImportCompanyConfirmModal({
   onCancel,
   importing
 }) {
+  const { t } = useTranslation("contacts");
   const [duplicateStrategy, setDuplicateStrategy] = useState("skip"); // 'skip' | 'update' | 'create_all'
 
   const total = companies.length;
   const { confirmLeave } = useAbandonGuard({
     active: Boolean(open) && total > 0,
     running: Boolean(importing),
-    description: `Nothing has been imported yet. “${fileName || "The file"}” (${total.toLocaleString("en-US")} row${total !== 1 ? "s" : ""}) will be discarded.`,
-    cancelText: "Keep Reviewing",
+    description: t("companies.confirm.discard", { count: total, rows: formatNumber(total), file: fileName || t("companies.confirm.the_file") }),
+    cancelText: t("companies.confirm.keep_reviewing"),
   });
   if (!open) return null;
 
@@ -74,25 +76,25 @@ export default function ImportCompanyConfirmModal({
   const potentialDuplicates = companies.filter((c) => existingNames.has((c.name || "").toLowerCase().trim())).length;
 
   const stats = [
-    ["Total Companies", total],
-    ["With Website", withWebsite],
-    ["With Phone", withPhone],
-    ["With Email", withEmail],
+    [t("companies.confirm.stats.total"), total],
+    [t("companies.confirm.stats.with_website"), withWebsite],
+    [t("companies.confirm.stats.with_phone"), withPhone],
+    [t("companies.confirm.stats.with_email"), withEmail],
   ];
 
   return (
     <FormDialog
       open={open}
       onOpenChange={async (v) => { if (!v && !importing && await confirmLeave()) onCancel?.(); }}
-      title="Review Company Import"
-      description="Check the preview and choose how to handle duplicates before importing."
+      title={t("companies.confirm.title")}
+      description={t("companies.confirm.description")}
       onSubmit={() => onConfirm(duplicateStrategy)}
-      submitText={importing ? "Importing…" : `Import ${total} Compan${total !== 1 ? "ies" : "y"}`}
+      submitText={importing ? t("companies.confirm.importing") : t("companies.confirm.submit", { count: total })}
       submitting={importing}
       size="lg"
       footerStart={
         <p className="text-[12px] text-ink-3">
-          <span className="tabular-nums">{total}</span> record{total !== 1 ? "s" : ""} ready for import
+          <Trans t={t} i18nKey="companies.confirm.ready" count={total} components={{ n: <span className="tabular-nums" /> }} />
         </p>
       }
     >
@@ -114,22 +116,24 @@ export default function ImportCompanyConfirmModal({
               <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
               <span className="truncate font-medium text-ink-2">{fileName}</span>
             </p>
-            <span className="shrink-0 text-[12px] tabular-nums text-ink-3">{total} records detected</span>
+            <span className="shrink-0 text-[12px] tabular-nums text-ink-3">{t("companies.confirm.detected", { count: total })}</span>
           </div>
         )}
 
         {/* Duplicate handling */}
         <fieldset className="min-w-0">
           <legend className="mb-2 flex w-full items-center justify-between gap-3 text-[12.5px] font-medium text-ink-2">
-            Duplicate Company Handling
+            {t("companies.confirm.duplicate_handling")}
             {potentialDuplicates > 0 && (
               <StatusPill tone="amber">
-                {potentialDuplicates} matching existing name{potentialDuplicates > 1 ? "s" : ""}
+                {t("companies.confirm.matching", { count: potentialDuplicates })}
               </StatusPill>
             )}
           </legend>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Duplicate company handling">
-            {STRATEGIES.map(([id, label, hint]) => {
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("companies.confirm.duplicate_aria")}>
+            {STRATEGIES.map((id) => {
+              const label = t(`companies.confirm.strategies.${id}.label`);
+              const hint = t(`companies.confirm.strategies.${id}.hint`);
               const active = duplicateStrategy === id;
               return (
                 <button
@@ -165,27 +169,27 @@ export default function ImportCompanyConfirmModal({
         {/* Preview table */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <p className="text-[12.5px] font-medium text-ink-2">Preview Sample</p>
-            <p className="text-[12px] tabular-nums text-ink-3">Showing first {preview.length} of {total}</p>
+            <p className="text-[12.5px] font-medium text-ink-2">{t("companies.confirm.preview")}</p>
+            <p className="text-[12px] tabular-nums text-ink-3">{t("companies.confirm.showing", { shown: preview.length, total })}</p>
           </div>
           <div className="overflow-hidden rounded-xl border border-line">
             <div className="max-h-56 overflow-auto">
               <table className="w-full text-[13px]">
                 <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] text-ink-3">
                   <tr>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Company Name</th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Phone</th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Email</th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Website</th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Industry</th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Location</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.company_name")}</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.phone")}</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.email")}</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.website")}</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.industry")}</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">{t("companies.fields.location")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {preview.map((c, i) => (
                     <tr key={i}>
                       <td className="whitespace-nowrap px-3 py-2 font-medium text-ink">
-                        {c.name || "Unnamed Company"}
+                        {c.name || t("companies.confirm.unnamed")}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-3">
                         {c.phone || c.business_phone || "—"}

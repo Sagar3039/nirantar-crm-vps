@@ -1,0 +1,98 @@
+{
+  "delete_this": "¿Eliminar esta lista inteligente?",
+  "search": {
+    "label": "Buscar listas inteligentes",
+    "placeholder": "Buscar listas inteligentes…"
+  },
+  "count_one": "{{count}} lista",
+  "count_many": "{{count}} listas",
+  "count_other": "{{count}} listas",
+  "new": "Nueva lista inteligente",
+  "loading": "Cargando listas inteligentes",
+  "empty": {
+    "no_match_title": "Ninguna lista inteligente coincide con tu búsqueda",
+    "no_match_body": "Prueba con otro nombre, etiqueta o estado.",
+    "clear": "Borrar búsqueda",
+    "none_title": "Aún no hay listas inteligentes",
+    "none_body": "Guarda un conjunto de filtros como lista inteligente para volver a abrir esa vista de tus contactos con un clic."
+  },
+  "table": {
+    "name": "Nombre",
+    "filters": "Filtros",
+    "contacts": "Contactos",
+    "created": "Creada",
+    "actions": "Acciones"
+  },
+  "import_chip": "Importación: {{file}}",
+  "all_contacts": "Todos los contactos",
+  "row": {
+    "open": "Abrir {{name}}",
+    "open_title": "Abrir lista",
+    "edit": "Editar {{name}}",
+    "edit_title": "Editar lista",
+    "duplicate": "Duplicar {{name}}",
+    "duplicate_title": "Duplicar lista",
+    "delete": "Eliminar {{name}}",
+    "delete_title": "Eliminar lista"
+  },
+  "sort_fields": {
+    "name": "Nombre del contacto",
+    "created_date": "Fecha de creación",
+    "last_activity_at": "Última actividad",
+    "opportunity_value": "Valor de la oportunidad",
+    "lead_score": "Puntuación del prospecto"
+  },
+  "columns": {
+    "phone": "Teléfono",
+    "email": "Correo electrónico",
+    "company": "Nombre de la empresa",
+    "created_date": "Fecha de creación",
+    "last_activity_at": "Última actividad",
+    "tags": "Etiquetas",
+    "status": "Estado del contacto",
+    "source": "Origen",
+    "job_title": "Cargo",
+    "city": "Ciudad"
+  },
+  "panel": {
+    "edit": "Editar lista inteligente",
+    "new": "Nueva lista inteligente",
+    "name": "Nombre de la lista",
+    "name_placeholder": "p. ej., Clientes VIP, Prospectos nuevos",
+    "matching": "Contactos que coinciden:",
+    "counting": "Contando…",
+    "count_failed": "No se pudo contar",
+    "of": "{{count}} de {{total}}",
+    "visibility": "Quién puede ver esta lista",
+    "members": "Miembros del equipo que pueden verla",
+    "no_members": "No se encontraron miembros del equipo."
+  },
+  "visibility": {
+    "everyone": "Todos en esta subcuenta",
+    "private": "Solo yo",
+    "shared": "Yo y los miembros del equipo elegidos"
+  },
+  "tag_everyone": {
+    "label": "Etiquetar a todos en esta lista",
+    "input": "Etiqueta para agregar a todos en esta lista",
+    "placeholder": "Nombre de la etiqueta, p. ej., Prospectos Florida (varias: sepáralas con comas)",
+    "hint": "Al guardar, cada contacto que coincide con esta lista recibe la etiqueta (en el servidor, en segundo plano: todos, no solo los que están en pantalla). Las etiquetas existentes se conservan. Síguelo en Acciones masivas."
+  },
+  "sections": {
+    "conditions": "Condiciones",
+    "conditions_count": "Condiciones ({{count}})",
+    "sort": "Orden",
+    "sort_field": "Ordenar por campo",
+    "direction": "Dirección",
+    "desc": "Descendente (más recientes / más altos primero)",
+    "asc": "Ascendente (más antiguos / A-Z primero)",
+    "columns": "Columnas y campos ({{count}})",
+    "columns_hint": "Elige las columnas visibles al ver esta lista inteligente:"
+  },
+  "actions": {
+    "export": "Exportar los contactos de la lista",
+    "duplicate": "Duplicar esta lista",
+    "delete": "Eliminar lista inteligente",
+    "create": "Crear lista inteligente"
+  }
+}

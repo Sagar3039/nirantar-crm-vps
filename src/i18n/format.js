@@ -104,3 +104,21 @@ export function formatList(items, { locale = current(), type = "conjunction", st
   if (typeof Intl.ListFormat !== "function") return list.join(", ");
   return formatter(Intl.ListFormat, locale, { type, style }).format(list);
 }
+
+/**
+ * A country / region name in the interface language ("ES" -> "Spain" / "España"), or "" when unknown.
+ * Screens keep their own English list for English (its wording is what the page tests and people know) and use this
+ * for every other language: `isEnglish() ? c.name : formatRegion(c.code) || c.name`.
+ */
+export function formatRegion(code, { locale = current() } = {}) {
+  if (typeof code !== "string" || !/^[A-Za-z]{2}$|^\d{3}$/.test(code) || typeof Intl.DisplayNames !== "function") return "";
+  try {
+    const name = formatter(Intl.DisplayNames, locale, { type: "region" }).of(code.toUpperCase());
+    return name && name !== code.toUpperCase() ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Is the interface in English (any English)? For lists that keep their own English wording. */
+export const isEnglish = (locale = current()) => String(locale || "").toLowerCase().startsWith("en");

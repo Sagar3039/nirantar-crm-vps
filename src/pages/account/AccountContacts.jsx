@@ -55,18 +55,21 @@ import { vpsList, vpsRequest, vpsWatch } from "@/lib/vpsRecords";
 import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, canSeeSmartList, countConditions, describeCondition, removeCondition } from "@/lib/smartListFilter";
+import { buildFieldCatalog, canSeeSmartList, countConditions, removeCondition } from "@/lib/smartListFilter";
 import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { customFieldObject } from "@/lib/customFieldValues";
-import { columnsStorageKey, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
+import { columnsStorageKey, contactDndChannels, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
 import { stripServerContactFields } from "@/lib/lastActivity";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDateTime, formatNumber } from "@/i18n/format";
+import { useFilterLabels } from "@/components/contacts/filterLabels";
 import { forgetContactCount } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
@@ -116,6 +119,7 @@ const CHECKBOX = "h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563
 
 /** Centered dialog shell used by the bulk-action modals on this screen. */
 function ContactsDialog({ title, description, children, footer, onClose, width = "max-w-md" }) {
+  const { t } = useTranslation("contacts");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/60" />
@@ -125,7 +129,7 @@ function ContactsDialog({ title, description, children, footer, onClose, width =
             <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
             {description && <p className="mt-1 text-[13px] text-ink-3">{description}</p>}
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="-mr-1.5 -mt-1 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
+          <button type="button" aria-label={t("common:actions.close")} onClick={onClose} className="-mr-1.5 -mt-1 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -169,61 +173,62 @@ function formatDateTimeEDT(dateVal) {
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const DEFAULT_SMART_LISTS = ["All", "Leads", "Customers", "Prospects", "Churned"];
 
-// Standard 52 Columns matching HighLevel Contacts
+// Standard 52 Columns matching HighLevel Contacts. The labels are the English names (column search, saved lists);
+// the table shows them through contacts:list.columns.<key> (colLabel).
 const ALL_52_COLUMNS = [
-  { key: "name", label: "Name", defaultVisible: true, sortable: true },
-  { key: "phone", label: "Phone", defaultVisible: true, sortable: true },
-  { key: "email", label: "Email", defaultVisible: true, sortable: true },
-  { key: "company", label: "Business", defaultVisible: true, sortable: true },
-  { key: "created_date", label: "Created", defaultVisible: true, sortable: true },
+  { key: "name", label: "Name", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "phone", label: "Phone", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "email", label: "Email", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "company", label: "Business", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "created_date", label: "Created", defaultVisible: true, sortable: true }, // i18n-ignore
   // Kept by the server (server/src/lib/lastActivityRule.cjs): messages and calls only, blank when there were none.
-  { key: "last_activity_at", label: "Last Activity", defaultVisible: true, sortable: true },
-  { key: "tags", label: "Tags", defaultVisible: true, sortable: true },
-  { key: "status", label: "Contact Type / Status", defaultVisible: false, sortable: true },
-  { key: "first_name", label: "First Name", defaultVisible: false, sortable: true },
-  { key: "last_name", label: "Last Name", defaultVisible: false, sortable: true },
-  { key: "job_title", label: "Job Title", defaultVisible: false, sortable: true },
-  { key: "source", label: "Source", defaultVisible: false, sortable: true },
-  { key: "address", label: "Street Address", defaultVisible: false, sortable: true },
-  { key: "city", label: "City", defaultVisible: false, sortable: true },
-  { key: "state", label: "State / Region", defaultVisible: false, sortable: true },
-  { key: "postal_code", label: "Postal Code", defaultVisible: false, sortable: true },
-  { key: "country", label: "Country", defaultVisible: false, sortable: true },
-  { key: "website", label: "Website", defaultVisible: false, sortable: true },
-  { key: "date_of_birth", label: "Date of Birth", defaultVisible: false, sortable: true },
-  { key: "timezone", label: "Timezone", defaultVisible: false, sortable: true },
-  { key: "assigned_to", label: "Assigned To / Owner", defaultVisible: false, sortable: true },
-  { key: "opportunity_value", label: "Opportunity Value", defaultVisible: false, sortable: true },
-  { key: "opportunity_stage", label: "Opportunity Stage", defaultVisible: false, sortable: true },
-  { key: "pipeline", label: "Pipeline", defaultVisible: false, sortable: true },
-  { key: "follow_up_date", label: "Follow Up Date", defaultVisible: false, sortable: true },
-  { key: "dnd", label: "DND (Do Not Disturb)", defaultVisible: false, sortable: true },
-  { key: "lead_score", label: "Lead Score", defaultVisible: false, sortable: true },
-  { key: "notes_count", label: "Notes Count", defaultVisible: false, sortable: true },
-  { key: "tasks_count", label: "Tasks Count", defaultVisible: false, sortable: true },
-  { key: "last_outbound_call", label: "Last Outbound Call", defaultVisible: false, sortable: true },
-  { key: "last_inbound_call", label: "Last Inbound Call", defaultVisible: false, sortable: true },
-  { key: "last_sms_date", label: "Last SMS Date", defaultVisible: false, sortable: true },
-  { key: "last_email_date", label: "Last Email Date", defaultVisible: false, sortable: true },
-  { key: "total_calls", label: "Total Calls", defaultVisible: false, sortable: true },
-  { key: "total_sms", label: "Total SMS", defaultVisible: false, sortable: true },
-  { key: "total_emails", label: "Total Emails", defaultVisible: false, sortable: true },
-  { key: "industry", label: "Industry", defaultVisible: false, sortable: true },
-  { key: "company_size", label: "Company Size", defaultVisible: false, sortable: true },
-  { key: "annual_revenue", label: "Annual Revenue", defaultVisible: false, sortable: true },
-  { key: "linkedin_url", label: "LinkedIn URL", defaultVisible: false, sortable: true },
-  { key: "twitter", label: "Twitter / X Handle", defaultVisible: false, sortable: true },
-  { key: "facebook", label: "Facebook Profile", defaultVisible: false, sortable: true },
-  { key: "middle_name", label: "Middle Name", defaultVisible: false, sortable: true },
-  { key: "suffix", label: "Suffix", defaultVisible: false, sortable: true },
-  { key: "prefix", label: "Prefix / Salutation", defaultVisible: false, sortable: true },
-  { key: "nickname", label: "Nickname", defaultVisible: false, sortable: true },
-  { key: "secondary_phone", label: "Secondary Phone", defaultVisible: false, sortable: true },
-  { key: "secondary_email", label: "Secondary Email", defaultVisible: false, sortable: true },
-  { key: "fax", label: "Fax", defaultVisible: false, sortable: true },
-  { key: "contact_method", label: "Preferred Contact Method", defaultVisible: false, sortable: true },
-  { key: "id", label: "Contact ID", defaultVisible: false, sortable: true },
-  { key: "custom_fields_count", label: "Custom Fields Count", defaultVisible: false, sortable: true },
+  { key: "last_activity_at", label: "Last Activity", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "tags", label: "Tags", defaultVisible: true, sortable: true }, // i18n-ignore
+  { key: "status", label: "Contact Type / Status", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "first_name", label: "First Name", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "last_name", label: "Last Name", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "job_title", label: "Job Title", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "source", label: "Source", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "address", label: "Street Address", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "city", label: "City", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "state", label: "State / Region", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "postal_code", label: "Postal Code", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "country", label: "Country", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "website", label: "Website", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "date_of_birth", label: "Date of Birth", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "timezone", label: "Timezone", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "assigned_to", label: "Assigned To / Owner", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "opportunity_value", label: "Opportunity Value", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "opportunity_stage", label: "Opportunity Stage", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "pipeline", label: "Pipeline", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "follow_up_date", label: "Follow Up Date", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "dnd", label: "DND (Do Not Disturb)", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "lead_score", label: "Lead Score", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "notes_count", label: "Notes Count", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "tasks_count", label: "Tasks Count", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "last_outbound_call", label: "Last Outbound Call", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "last_inbound_call", label: "Last Inbound Call", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "last_sms_date", label: "Last SMS Date", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "last_email_date", label: "Last Email Date", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "total_calls", label: "Total Calls", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "total_sms", label: "Total SMS", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "total_emails", label: "Total Emails", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "industry", label: "Industry", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "company_size", label: "Company Size", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "annual_revenue", label: "Annual Revenue", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "linkedin_url", label: "LinkedIn URL", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "twitter", label: "Twitter / X Handle", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "facebook", label: "Facebook Profile", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "middle_name", label: "Middle Name", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "suffix", label: "Suffix", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "prefix", label: "Prefix / Salutation", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "nickname", label: "Nickname", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "secondary_phone", label: "Secondary Phone", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "secondary_email", label: "Secondary Email", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "fax", label: "Fax", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "contact_method", label: "Preferred Contact Method", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "id", label: "Contact ID", defaultVisible: false, sortable: true }, // i18n-ignore
+  { key: "custom_fields_count", label: "Custom Fields Count", defaultVisible: false, sortable: true }, // i18n-ignore
 ];
 
 // Columns no code path writes yet (per-channel call / SMS / email stats, note / task counts, profile fields with no
@@ -234,6 +239,19 @@ const CONTACT_COLUMNS = ALL_52_COLUMNS.filter((c) => isTrackedContactColumn(c.ke
 const DEFAULT_VISIBLE_KEYS = ["name", "phone", "email", "company", "created_date", "last_activity_at", "tags"];
 
 export default function AccountContacts() {
+  const { t, i18n } = useTranslation("contacts");
+  const { describe: describeCondition } = useFilterLabels();
+  const colLabel = (col) => t(`list.columns.${col.key}`, { defaultValue: col.label });
+  // Created column: "Oct 30, 2026 03:11 PM" in English as before; other languages through Intl (same local time).
+  const lng = i18n.resolvedLanguage || i18n.language || "en";
+  const formatCreated = (v) => (lng === "en" || !v || Number.isNaN(new Date(v).getTime()) ? formatDateTimeEDT(v) : formatDateTime(v, { locale: lng }));
+  const dndText = (contact) => {
+    const on = contactDndChannels(contact);
+    if (lng === "en") return contactDndLabel(contact);
+    if (!on.length) return t("common:actions.no");
+    if (on[0] === "all") return t("list.dnd.all");
+    return on.map((k) => t(`list.dnd.channels.${k}`, { defaultValue: k })).join(", ");
+  };
   const { accountId } = useParams();
   // My Staff > Contacts checkboxes for THIS sub-account (the rules and functions enforce them too).
   const { user: authUser } = useAuth();
@@ -245,13 +263,13 @@ export default function AccountContacts() {
   // (SubAccountLayout says who is an admin; functions/src/recycleBin checks both again).
   const isAccountAdmin = Boolean(useOutletContext()?.subAccountAccess?.isAdmin || authUser?.isPlatformAdmin || scopedUser?.isSubAccountAdmin);
   const canDeleteContacts = isAccountAdmin || hasSubPermission(scopedUser, "contacts", "delete_contacts");
-  const denied =(what) => toast.error(`You don't have permission to ${what}. Ask an admin to change your role.`);
+  const denied = (what) => toast.error(t(`list.denied.${what}`));
   // Locked actions stay visible (with a lock) so people know they exist and can ask for them.
-  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
-  const lockedTitle = (label) => `Locked - ask an admin for '${label}'`;
+  const lockReason = scopedUser?.isViewer ? t("list.lock.viewer") : undefined;
+  const lockedTitle = (label) => t("list.lock.title", { label });
   const lockedMenuItem = (key, Icon, text, label) => (
     <button key={key} role="menuitem" type="button" disabled aria-disabled="true" title={lockedTitle(label)} className={cn(MENU_ITEM, "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-ink-2")}>
-      <Icon aria-hidden="true" /> {text} <Lock aria-hidden="true" className="ml-auto" /><span className="sr-only">(locked)</span>
+      <Icon aria-hidden="true" /> {text} <Lock aria-hidden="true" className="ml-auto" /><span className="sr-only">{t("list.lock.locked")}</span>
     </button>
   );
   const navigate = useNavigate();
@@ -470,7 +488,7 @@ export default function AccountContacts() {
       setListVersion((v) => v + 1);
     } catch (err) {
       console.error("Failed to load contacts:", err);
-      toast.error("Failed to load contacts");
+      toast.error(t("list.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -727,9 +745,9 @@ export default function AccountContacts() {
       setSelected(ids);
       setSelectAllSpec(spec && ids.length === total ? { ids, spec } : null);
       setSelectAllAcrossPages(true);
-      if (ids.length < total) toast.warning(`The first ${ids.length.toLocaleString()} of ${total.toLocaleString()} contacts are selected.`);
+      if (ids.length < total) toast.warning(t("list.toasts.first_selected", { selected: formatNumber(ids.length), total: formatNumber(total) }));
     } catch (err) {
-      toast.error(err?.message || "The contacts could not be selected. Please try again.");
+      toast.error(err?.message || t("list.toasts.select_failed"));
     } finally {
       setSelectingAll(false);
     }
@@ -749,7 +767,7 @@ export default function AccountContacts() {
     const ids = [...selected];
     setDeletingBulk(true);
     try {
-      await startBulkJob("delete", ids, null, { verb: "Deleting" });
+      await startBulkJob("delete", ids, null, { verb: "deleting" });
       const gone = new Set(ids);
       setContacts(prev => prev.filter(c => !gone.has(c.id)));
       forgetContactCount(accountId);
@@ -763,18 +781,19 @@ export default function AccountContacts() {
   };
 
   /** Starts a server bulk job for these contacts and says so. Resolves true when it started. */
-  const startBulkJob = async (op, ids, params, { verb = "Updating", schedule = null } = {}) => {
+  // verb: deleting | updating | adding_to_workflow ({ name }) | removing_tag ({ tag }) | verifying (contacts:list.bulk.verbs)
+  const startBulkJob = async (op, ids, params, { verb = "updating", values = {}, schedule = null } = {}) => {
     try {
       const res = await startContactsJob({ accountId, op, contactIds: ids, params, schedule });
-      const when = res.batches > 1 ? ` in ${res.batches} batches` : res.status === "scheduled" ? " at the scheduled time" : " in the background";
-      toast.success(`${verb} ${res.total} contact${res.total === 1 ? "" : "s"}${when}. Follow it under Bulk Actions.`, {
+      const when = res.batches > 1 ? t("list.bulk.when.batches", { batches: res.batches }) : res.status === "scheduled" ? t("list.bulk.when.scheduled") : t("list.bulk.when.background");
+      toast.success(t("list.bulk.started", { action: t(`list.bulk.verbs.${verb}`, { ...values, count: res.total }), when }), {
         duration: 6000,
-        action: { label: "Details", onClick: () => setActiveTab("Bulk Actions") }
+        action: { label: t("list.actions.details"), onClick: () => setActiveTab("Bulk Actions") }
       });
       return true;
     } catch (err) {
       console.error(`Bulk ${op} could not start:`, err);
-      toast.error(err?.message || "The bulk action could not be started.");
+      toast.error(err?.message || t("list.toasts.bulk_failed"));
       return false;
     }
   };
@@ -786,19 +805,19 @@ export default function AccountContacts() {
 
   const handleBulkSms = () => {
     if (!selected.length) return;
-    if (!canBulk) return denied("send bulk messages");
+    if (!canBulk) return denied("send_bulk");
     loadSelectedContacts(MAX_RECIPIENTS, "A bulk SMS").then((rows) => { if (rows) setShowBulkSmsModal(true); });
   };
 
   const handleBulkEmail = () => {
     if (!selected.length) return;
-    if (!canBulk) return denied("send bulk messages");
+    if (!canBulk) return denied("send_bulk");
     loadSelectedContacts(MAX_RECIPIENTS, "A bulk email").then((rows) => { if (rows) setShowBulkEmailModal(true); });
   };
 
   // CSV Export Handler
   const handleExportCsv = () => {
-    if (!canExport) return denied("export contacts");
+    if (!canExport) return denied("export");
     return exportOnServer();
   };
 
@@ -813,29 +832,29 @@ export default function AccountContacts() {
     const filters = selected.length > 0 ? null : jobFiltersFor(listSpec);
     // A hand-picked list (saved contact ids) is exported by its ids.
     const listIds = selected.length === 0 && !filters ? (await queryContactIds(accountId, serverSpec(listSpec))).ids || [] : null;
-    if (filters?.none) return toast.error("No contacts to export");
+    if (filters?.none) return toast.error(t("list.toasts.nothing_to_export"));
     exportingRef.current = true;
-    const id = toast.loading("Starting the export…");
+    const id = toast.loading(t("list.toasts.export_starting"));
     try {
       const res = await pgStartContactsJob(accountId, selected.length > 0 ? { op: "export", ids: selected } : listIds ? { op: "export", ids: listIds } : { op: "export", filters });
       if (!res.total) {
-        toast.error("No contacts to export", { id });
+        toast.error(t("list.toasts.nothing_to_export"), { id });
         return;
       }
-      toast.loading(`Exporting ${Number(res.total).toLocaleString()} contacts on the server…`, { id });
+      toast.loading(t("list.toasts.exporting_server", { total: formatNumber(Number(res.total)) }), { id });
       const final = await followBulkAction(res.actionId, (a) => {
         const done = Number(a?.stats?.processed) || 0;
-        if (done) toast.loading(`Exporting ${done.toLocaleString()} of ${Number(res.total).toLocaleString()} contacts…`, { id });
+        if (done) toast.loading(t("list.toasts.exporting_progress", { done: formatNumber(done), total: formatNumber(Number(res.total)) }), { id });
       });
       if (!final || !["completed", "completed_with_errors"].includes(final.status)) {
-        toast.error(final?.last_error || "The export could not be finished.", { id });
+        toast.error(final?.last_error || t("list.toasts.export_failed"), { id });
         return;
       }
       saveBlob(await pgDownloadExport(accountId, res.actionId), exportFileName());
-      toast.success(`Exported ${Number(final.stats?.exported ?? res.total).toLocaleString()} contacts to CSV`, { id });
+      toast.success(t("list.toasts.exported", { total: formatNumber(Number(final.stats?.exported ?? res.total)) }), { id });
     } catch (err) {
       console.error("Export failed:", err);
-      toast.error(err?.message || "The export could not be finished.", { id });
+      toast.error(err?.message || t("list.toasts.export_failed"), { id });
     } finally {
       exportingRef.current = false;
     }
@@ -847,34 +866,34 @@ export default function AccountContacts() {
   const handleImportCsv = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!canImport) { if (fileInputRef.current) fileInputRef.current.value = ""; return denied("import contacts"); }
+    if (!canImport) { if (fileInputRef.current) fileInputRef.current.value = ""; return denied("import"); }
 
     const startedAt = new Date().toISOString();
     const fileName = file.name;
 
     if (fileInputRef.current) fileInputRef.current.value = "";
-    const id = toast.loading(`Reading ${fileName}…`);
+    const id = toast.loading(t("list.toasts.reading", { file: fileName }));
     try {
       // Columns are matched like the import wizard: custom fields by name / key into custom_fields[<field id>].
       const read = await parseContactsCsvFile(file, accountId, {
         customFields: contactFieldDefs,
-        onProgress: ({ percent }) => toast.loading(`Reading ${fileName}… ${Math.round(percent || 0)}%`, { id })
+        onProgress: ({ percent }) => toast.loading(t("list.toasts.reading_progress", { file: fileName, percent: Math.round(percent || 0) }), { id })
       });
       if (!read?.contacts.length) {
-        toast.error("No valid contact records found in CSV", { id });
+        toast.error(t("list.toasts.csv_empty"), { id });
         return;
       }
       toast.dismiss(id);
       setCsvPreview({ contacts: read.contacts, rejected: read.rejected, fileName, startedAt });
     } catch (err) {
       console.error("CSV could not be read:", err);
-      toast.error("The file could not be read.", { id });
+      toast.error(t("list.toasts.file_unreadable"), { id });
     }
   };
 
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
-    if (!canImport) return denied("import contacts");
+    if (!canImport) return denied("import");
     const { contacts: parsed, rejected = [], fileName } = csvPreview;
     setCsvPreview(null);
 
@@ -956,7 +975,7 @@ export default function AccountContacts() {
     const { isValid, errors: valErrors } = validateContactForm(addForm);
     if (!isValid) {
       setAddFormErrors(valErrors);
-      toast.error("Please fill in all required fields accurately");
+      toast.error(t("list.toasts.fill_required"));
       return;
     }
 
@@ -996,13 +1015,13 @@ export default function AccountContacts() {
       const matched = created?.[CONTACT_MATCHED] || null;
       setContacts(prev => [created, ...prev.filter(c => c.id !== created.id)]);
       forgetContactCount(accountId);
-      if (!matched) setAccountTotal(t => t + 1);
+      if (!matched) setAccountTotal(n => n + 1);
       if (large) setListVersion(v => v + 1);
       setAddTagInput("");
       const savedMessage = matched === "email"
-        ? "A contact with this email already exists: it was updated (a new phone replaces the old one, which is kept as an additional phone)."
+        ? t("list.toasts.matched_email")
         : matched === "phone"
-          ? "A contact with this phone number already exists: it was left unchanged."
+          ? t("list.toasts.matched_phone")
           : null;
 
       if (andAddAnother) {
@@ -1022,7 +1041,7 @@ export default function AccountContacts() {
         setAddCustomValues({});
         setAddFormErrors({});
         if (savedMessage) toast.info(savedMessage, { duration: 8000 });
-        else toast.success("Contact added! Ready for next contact.");
+        else toast.success(t("list.toasts.added_next"));
       } else {
         setShowAddDrawer(false);
         setAddForm({
@@ -1041,12 +1060,12 @@ export default function AccountContacts() {
         setAddCustomValues({});
         setAddFormErrors({});
         if (savedMessage) toast.info(savedMessage, { duration: 8000 });
-        else toast.success("Contact created successfully");
+        else toast.success(t("list.toasts.created"));
         navigate(`/account/${accountId}/contacts/${created.id}`, { state: { contact: created } });
       }
     } catch (err) {
       console.error("Create contact error:", err);
-      toast.error("Failed to create contact");
+      toast.error(t("list.toasts.create_failed"));
     } finally {
       setSavingAdd(false);
     }
@@ -1069,10 +1088,10 @@ export default function AccountContacts() {
       setCustomSmartLists((prev) => prev.map((sl) => (sl.id === activeCustomList.id ? { ...sl, ...patch } : sl)));
       setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
       setAdvancedConditions(null);
-      toast.success(`Smart list '${activeCustomList.name}' saved`);
+      toast.success(t("list.smart.saved", { name: activeCustomList.name }));
     } catch (e) {
       console.error(e);
-      toast.error("Failed to save smart list");
+      toast.error(t("list.smart.save_failed"));
     } finally {
       setSavingList(false);
     }
@@ -1090,17 +1109,17 @@ export default function AccountContacts() {
     try {
       const res = await startContactsJob({ accountId, op: "add_tags", spec: { listId }, params: { tags } });
       toast.success(res.total
-        ? `Tagging ${Number(res.total).toLocaleString()} contact${res.total === 1 ? "" : "s"} in this list with ${tags.join(", ")}. Follow it under Bulk Actions.`
-        : "No contacts match this list yet: nobody was tagged.", { duration: 6000, action: res.total ? { label: "Details", onClick: () => setActiveTab("Bulk Actions") } : undefined });
+        ? t("list.smart.tagging", { count: Number(res.total), formatted: formatNumber(Number(res.total)), tags: tags.join(", ") })
+        : t("list.smart.tag_none"), { duration: 6000, action: res.total ? { label: t("list.actions.details"), onClick: () => setActiveTab("Bulk Actions") } : undefined });
     } catch (err) {
-      toast.error(err?.message || "The list was saved, but tagging its contacts could not be started.");
+      toast.error(err?.message || t("list.smart.tag_failed"));
     }
   };
 
   const handleSaveSmartList = async (incoming) => {
     const { tag_everyone: tagEveryone = [], ...listData } = incoming || {};
     const listName = (listData?.name || newSmartListName || "").trim();
-    if (!listName) return toast.error("Smart list name is required");
+    if (!listName) return toast.error(t("list.smart.name_required"));
 
     try {
       if (listData?.id) {
@@ -1122,13 +1141,13 @@ export default function AccountContacts() {
         setActiveSmartList(listName);
         setShowAddSmartListModal(false);
         setEditingSmartList(null);
-        toast.success(`Smart list '${listName}' updated`);
+        toast.success(t("list.smart.updated", { name: listName }));
         await tagEveryoneIn(listData.id, tagEveryone);
         return;
       }
 
       if (DEFAULT_SMART_LISTS.includes(listName) || customSmartLists.some(sl => sl.name.toLowerCase() === listName.toLowerCase())) {
-        return toast.error("A smart list with this name already exists");
+        return toast.error(t("list.smart.exists"));
       }
 
       const payload = {
@@ -1157,11 +1176,11 @@ export default function AccountContacts() {
       setNewSmartListName("");
       setNewSmartListStatus("all");
       setEditingSmartList(null);
-      toast.success(`Smart list '${listName}' created`);
+      toast.success(t("list.smart.created", { name: listName }));
       await tagEveryoneIn(created?.id, tagEveryone);
     } catch (e) {
       console.error(e);
-      toast.error("Failed to save smart list");
+      toast.error(t("list.smart.save_failed"));
     }
   };
 
@@ -1180,23 +1199,23 @@ export default function AccountContacts() {
       setActiveSmartList(copyName);
       setShowAddSmartListModal(false);
       setEditingSmartList(null);
-      toast.success(`Smart list '${copyName}' created`);
+      toast.success(t("list.smart.created", { name: copyName }));
     } catch (e) {
-      toast.error("Failed to duplicate smart list");
+      toast.error(t("list.smart.duplicate_failed"));
     }
   };
 
   const handleDeleteSmartList = async (sl) => {
-    if (!(await confirmAction({ title: `Delete smart list "${sl.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
+    if (!(await confirmAction({ title: t("list.smart.delete_title", { name: sl.name }), description: t("list.smart.delete_body"), confirmText: t("list.smart.delete_confirm") }))) return;
     try {
       await deleteSmartList(accountId, sl.id);
       setCustomSmartLists(prev => prev.filter(x => x.id !== sl.id));
       if (activeSmartList === sl.name) setActiveSmartList("All");
       setShowAddSmartListModal(false);
       setEditingSmartList(null);
-      toast.success("Smart list deleted");
+      toast.success(t("list.smart.deleted"));
     } catch (e) {
-      toast.error("Failed to delete smart list");
+      toast.error(t("list.smart.delete_failed"));
     }
   };
 
@@ -1205,7 +1224,7 @@ export default function AccountContacts() {
     if (!selected.length) return;
     const wf = workflows.find(w => w.id === selectedWorkflowId);
     if (!wf) {
-      toast.error("Pick a published workflow first.");
+      toast.error(t("list.toasts.pick_workflow"));
       return;
     }
     const scheduleProblem = validateScheduleForm(workflowSchedule, { tz: bulkTimeZone })[0];
@@ -1216,7 +1235,7 @@ export default function AccountContacts() {
     setBulkBusy(true);
     try {
       // A server bulk job: tracked from the start, no 500-contact limit, keeps going if this tab is closed.
-      if (await startBulkJob("add_to_workflow", [...selected], { automationId: wf.id, source: "contacts" }, { verb: `Adding to "${wf.name || "workflow"}":`, schedule: buildSchedulePayload(workflowSchedule, bulkTimeZone) })) {
+      if (await startBulkJob("add_to_workflow", [...selected], { automationId: wf.id, source: "contacts" }, { verb: "adding_to_workflow", values: { name: wf.name || t("list.workflow.fallback_name") }, schedule: buildSchedulePayload(workflowSchedule, bulkTimeZone) })) {
         setShowAutomationModal(false);
         setWorkflowSchedule(defaultScheduleForm());
         setSelected([]);
@@ -1230,7 +1249,7 @@ export default function AccountContacts() {
   const handleSaveCompanies = async () => {
     if (!selected.length) return;
     if (!newCompanyName.trim()) {
-      toast.error("Please enter a company name");
+      toast.error(t("list.toasts.company_required"));
       return;
     }
     if (await startBulkJob("set_field", [...selected], { field: "company", value: newCompanyName.trim() })) {
@@ -1262,7 +1281,7 @@ export default function AccountContacts() {
   const handleSaveOpportunities = async () => {
     if (!selected.length) return;
     if (!oppPipeline || !oppStage) {
-      toast.error("Pick a pipeline and a stage.");
+      toast.error(t("list.toasts.pick_pipeline"));
       return;
     }
     setBulkBusy(true);
@@ -1276,13 +1295,13 @@ export default function AccountContacts() {
       }));
       setShowManageOpportunitiesModal(false);
       setSelected([]);
-      toast.success(`Creating opportunities for ${res?.total ?? selected.length} contacts in ${oppPipeline.name} in the background. Follow it under Bulk Actions.`, {
+      toast.success(t("list.toasts.creating_opps", { count: res?.total ?? selected.length, pipeline: oppPipeline.name }), {
         duration: 6000,
-        action: { label: "Details", onClick: () => setActiveTab("Bulk Actions") }
+        action: { label: t("list.actions.details"), onClick: () => setActiveTab("Bulk Actions") }
       });
     } catch (e) {
       console.error(e);
-      toast.error(/permission/i.test(String(e?.code || "")) || /permission/i.test(String(e?.message || "")) ? "You do not have permission to create opportunities." : e?.message || "Could not create the opportunities.");
+      toast.error(/permission/i.test(String(e?.code || "")) || /permission/i.test(String(e?.message || "")) ? t("list.toasts.opps_denied") : e?.message || t("list.toasts.opps_failed"));
     } finally {
       setBulkBusy(false);
     }
@@ -1292,18 +1311,18 @@ export default function AccountContacts() {
   const handleSendReviews = async () => {
     if (!selected.length) return;
     setBulkBusy(true);
-    toast.loading(`Sending review requests to ${selected.length} contacts…`, { id: "request-reviews" });
+    toast.loading(t("list.reviews.sending", { count: selected.length }), { id: "request-reviews" });
     try {
       const res = (await vpsRequest("POST", "/v1/callables/sendReviewRequest", { body: { accountId, contactIds: selected, channel: reviewChannel } })) || {};
       const sent = res.sent ?? res.queued ?? res.count ?? selected.length;
-      const skipped = res.skipped ? ` (${res.skipped} skipped)` : "";
-      toast.success(`Review request sent to ${sent} contact${sent === 1 ? "" : "s"}${skipped}`, { id: "request-reviews" });
+      const skipped = res.skipped ? t("list.reviews.skipped", { count: res.skipped }) : "";
+      toast.success(t("list.reviews.sent", { count: sent, skipped }), { id: "request-reviews" });
       setShowReviewsModal(false);
       setSelected([]);
       loadData();
     } catch (e) {
       console.error(e);
-      toast.error(e?.message || "Could not send the review requests.", { id: "request-reviews" });
+      toast.error(e?.message || t("list.reviews.failed"), { id: "request-reviews" });
     } finally {
       setBulkBusy(false);
     }
@@ -1317,7 +1336,7 @@ export default function AccountContacts() {
       toast.error(scheduleProblem);
       return;
     }
-    if (await startBulkJob("remove_tags", [...selected], { tags: [tagToRemove] }, { verb: `Removing "${tagToRemove}" from`, schedule: buildSchedulePayload(removeTagSchedule, bulkTimeZone) })) {
+    if (await startBulkJob("remove_tags", [...selected], { tags: [tagToRemove] }, { verb: "removing_tag", values: { tag: tagToRemove }, schedule: buildSchedulePayload(removeTagSchedule, bulkTimeZone) })) {
       setShowRemoveTagsModal(false);
       setTagToRemove("");
       setRemoveTagSchedule(defaultScheduleForm());
@@ -1328,11 +1347,11 @@ export default function AccountContacts() {
   // Merge Contacts: side-by-side dialog (mergeContacts callable)
   const handleMerge = () => {
     if (selected.length < 2) {
-      toast.error("Select at least 2 contacts to merge");
+      toast.error(t("list.toasts.merge_min"));
       return;
     }
     if (selected.length > 11) {
-      toast.error("Merge at most 11 contacts at a time");
+      toast.error(t("list.toasts.merge_max"));
       return;
     }
     const group = [...selectedContacts]
@@ -1342,9 +1361,9 @@ export default function AccountContacts() {
 
   // Send WhatsApp Broadcast (runs as a bulk job on the server; BulkWhatsAppModal picks text or template by provider)
   const onWhatsAppStarted = (res) => {
-    toast.success(`Sending WhatsApp to ${res.eligible ?? selected.length} contact${(res.eligible ?? selected.length) === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`, {
+    toast.success(t("list.toasts.whatsapp_sending", { count: res.eligible ?? selected.length, skipped: res.skipped ? t("list.reviews.skipped", { count: res.skipped }) : "" }), {
       duration: 8000,
-      action: { label: "View", onClick: () => setActiveTab("Bulk Actions") }
+      action: { label: t("list.actions.view"), onClick: () => setActiveTab("Bulk Actions") }
     });
     setShowWhatsAppModal(false);
     setSelected([]);
@@ -1380,9 +1399,9 @@ export default function AccountContacts() {
   // Tags available on selected contacts for removal
   const tagsOnSelected = useMemo(() => {
     const set = new Set();
-    selectedContacts.forEach(c => (c.tags || []).forEach(t => set.add(t)));
+    selectedContacts.forEach(c => (c.tags || []).forEach(tag => set.add(tag)));
     // Not every selected contact is here (Select All in a large sub-account): offer every tag of the sub-account.
-    if (selectedContacts.length < selected.length) (serverTags || []).forEach(t => set.add(t));
+    if (selectedContacts.length < selected.length) (serverTags || []).forEach(tag => set.add(tag));
     return Array.from(set);
   }, [selectedContacts, selected.length, serverTags]);
 
@@ -1390,8 +1409,8 @@ export default function AccountContacts() {
   const filteredColumnsList = useMemo(() => {
     if (!columnSearch.trim()) return CONTACT_COLUMNS;
     const q = columnSearch.toLowerCase();
-    return CONTACT_COLUMNS.filter(c => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q));
-  }, [columnSearch]);
+    return CONTACT_COLUMNS.filter(c => c.label.toLowerCase().includes(q) || colLabel(c).toLowerCase().includes(q) || c.key.toLowerCase().includes(q));
+  }, [columnSearch, t]);
 
   const toggleColumnVisibility = (key) => {
     if (key === "name") return;
@@ -1404,7 +1423,7 @@ export default function AccountContacts() {
   const renderColumnValue = (colKey, contact) => {
     switch (colKey) {
       case "status":
-        return <span className="capitalize px-2 py-0.5 rounded-full text-xs font-medium bg-surface-3 text-ink-2">{contact.status || "Lead"}</span>;
+        return <span className="capitalize px-2 py-0.5 rounded-full text-xs font-medium bg-surface-3 text-ink-2">{contact.status ? t(`list.contact_types.${contact.status}`, { defaultValue: contact.status }) : t("list.contact_types.lead")}</span>;
       case "first_name":
         return contact.first_name || "—";
       case "last_name":
@@ -1436,7 +1455,7 @@ export default function AccountContacts() {
         return contact.opportunity_value ? formatMoney(contact.opportunity_value, accountCurrency) : "—";
       case "dnd":
         // DND lives in dnd_settings (per channel); `dnd` is the legacy copy the inbox wrote (also an object).
-        return contactDndLabel(contact);
+        return dndText(contact);
       case "linkedin_url":
         // Every writer (contact form, drawer, CSV import) stores `linkedin`; `linkedin_url` was never written.
         return contact.linkedin_url || contact.linkedin || "—";
@@ -1451,28 +1470,30 @@ export default function AccountContacts() {
     }
   };
 
+  // Tab keys are the page's state (and links: ?tab=); the labels are translated.
   const CONTACT_TABS = [
-    { key: "Contacts", label: "Contacts", count: large ? accountTotal : contacts.length },
-    { key: "Smart Lists", label: "Smart Lists" },
-    { key: "Duplicates", label: "Duplicates", count: duplicateCount || null },
-    { key: "Bulk Actions", label: "Bulk Actions" },
-    { key: "Custom Fields", label: "Custom Fields" },
-    { key: "Tasks", label: "Tasks" },
-    { key: "Companies", label: "Companies" },
-    ...(canDeleteContacts ? [{ key: "Recycle Bin", label: "Recycle Bin" }] : []),
+    { key: "Contacts", label: t("list.tabs.contacts"), count: large ? accountTotal : contacts.length },
+    { key: "Smart Lists", label: t("list.tabs.smart_lists") },
+    { key: "Duplicates", label: t("list.tabs.duplicates"), count: duplicateCount || null },
+    { key: "Bulk Actions", label: t("list.tabs.bulk_actions") },
+    { key: "Custom Fields", label: t("list.tabs.custom_fields") },
+    { key: "Tasks", label: t("list.tabs.tasks") },
+    { key: "Companies", label: t("list.tabs.companies") },
+    ...(canDeleteContacts ? [{ key: "Recycle Bin", label: t("list.tabs.recycle_bin") }] : []),
   ];
   const currentTabKey = activeTab === "Business" ? "Companies" : activeTab;
   const SORT_OPTIONS = [
-    { label: "Newest First", field: "created_date", dir: "desc" },
-    { label: "Oldest First", field: "created_date", dir: "asc" },
-    { label: "Name A–Z", field: "name", dir: "asc" },
-    { label: "Name Z–A", field: "name", dir: "desc" },
-    { label: "Business A–Z", field: "company", dir: "asc" },
-    { label: "Recent Activity", field: "last_activity_at", dir: "desc" },
-    { label: "Least Recent Activity", field: "last_activity_at", dir: "asc" }
-  ];
-  const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.label
-    || (ALL_52_COLUMNS.find(c => c.key === sortField)?.label ?? "Custom");
+    { id: "newest", field: "created_date", dir: "desc" },
+    { id: "oldest", field: "created_date", dir: "asc" },
+    { id: "name_asc", field: "name", dir: "asc" },
+    { id: "name_desc", field: "name", dir: "desc" },
+    { id: "business_asc", field: "company", dir: "asc" },
+    { id: "recent_activity", field: "last_activity_at", dir: "desc" },
+    { id: "least_recent_activity", field: "last_activity_at", dir: "asc" }
+  ].map((o) => ({ ...o, text: t(`list.sort.${o.id}`) }));
+  const sortColumn = ALL_52_COLUMNS.find(c => c.key === sortField);
+  const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.text
+    || (sortColumn ? colLabel(sortColumn) : t("list.sort.custom"));
   const rangeStart = listTotal === 0 ? 0 : (page - 1) * pageSize + 1;
   const rangeEnd = Math.min(page * pageSize, listTotal);
   const pageAllSelected = paginatedContacts.length > 0 && paginatedContacts.every(c => selectedSet.has(c.id));
@@ -1492,15 +1513,15 @@ export default function AccountContacts() {
       />
 
       <PageHeader
-        title="Contacts"
-        description="Leads, patients and customers, each with their full history."
+        title={t("list.page.title")}
+        description={t("list.page.description")}
         actions={tabBody ? undefined : (
           <>
             <div className="relative" ref={topMenuRef}>
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="More contact actions"
+                aria-label={t("list.menu.more")}
                 aria-haspopup="menu"
                 aria-expanded={showTopMenuDropdown}
                 onClick={() => setShowTopMenuDropdown(!showTopMenuDropdown)}
@@ -1511,35 +1532,35 @@ export default function AccountContacts() {
                 <div role="menu" className={cn(MENU, "right-0 top-10 w-52")}>
                   {canExport ? (
                     <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); handleExportCsv(); }}>
-                      <Upload aria-hidden="true" /> Export All Contacts
+                      <Upload aria-hidden="true" /> {t("list.menu.export_all")}
                     </button>
-                  ) : lockedMenuItem("export-all", Upload, "Export All Contacts", "Export contacts")}
+                  ) : lockedMenuItem("export-all", Upload, t("list.menu.export_all"), t("list.lock.export"))}
                   {canImport ? (
                     <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); fileInputRef.current?.click(); }}>
-                      <Download aria-hidden="true" /> Upload CSV Directly
+                      <Download aria-hidden="true" /> {t("list.menu.upload_csv")}
                     </button>
-                  ) : lockedMenuItem("upload-csv", Download, "Upload CSV Directly", "Import contacts")}
+                  ) : lockedMenuItem("upload-csv", Download, t("list.menu.upload_csv"), t("list.lock.import"))}
                   <div className={MENU_SEP} />
                   <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); setActiveTab("Custom Fields"); }}>
-                    <Settings2 aria-hidden="true" /> Manage Custom Fields
+                    <Settings2 aria-hidden="true" /> {t("list.menu.manage_fields")}
                   </button>
                   <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); loadData(); }}>
-                    <RefreshCw aria-hidden="true" /> Refresh List
+                    <RefreshCw aria-hidden="true" /> {t("list.menu.refresh")}
                   </button>
                 </div>
               )}
             </div>
             {canImport ? (
               <Button variant="outline" onClick={() => setShowImportModal(true)}>
-                <Download aria-hidden="true" /> Import
+                <Download aria-hidden="true" /> {t("common:actions.import")}
               </Button>
             ) : (
-              <LockedButton icon={Download} label="Import contacts" requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>
-                Import
+              <LockedButton icon={Download} label={t("list.lock.import")} requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>
+                {t("common:actions.import")}
               </LockedButton>
             )}
             <Button onClick={() => setShowAddDrawer(true)}>
-              <UserPlus aria-hidden="true" /> Add Contact
+              <UserPlus aria-hidden="true" /> {t("list.actions.add")}
             </Button>
           </>
         )}
@@ -1562,14 +1583,14 @@ export default function AccountContacts() {
             setActiveTab("Contacts");
           }}
           onDeleteList={async (id, name) => {
-            if (!(await confirmAction({ title: `Delete smart list "${name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
+            if (!(await confirmAction({ title: t("list.smart.delete_title", { name }), description: t("list.smart.delete_body"), confirmText: t("list.smart.delete_confirm") }))) return;
             try {
               await deleteSmartList(accountId, id);
               setCustomSmartLists(p => p.filter(l => l.id !== id));
               if (activeSmartList === name) setActiveSmartList("All");
-              toast.success("Smart list deleted");
+              toast.success(t("list.smart.deleted"));
             } catch (err) {
-              toast.error("Failed to delete smart list");
+              toast.error(t("list.smart.delete_failed"));
             }
           }}
           onCreate={() => {
@@ -1604,9 +1625,9 @@ export default function AccountContacts() {
         />
       )}
       {activeTab === "Recycle Bin" && !canDeleteContacts && (
-        <Section flush title="Recycle Bin">
+        <Section flush title={t("list.tabs.recycle_bin")}>
           <div className="border-t border-line">
-            <EmptyState icon={Lock} title="Ask an Admin for Access" body="The Recycle Bin is for people who may delete contacts. Ask an admin of this account for 'Delete contacts' under My Staff." />
+            <EmptyState icon={Lock} title={t("list.recycle.ask_title")} body={t("list.recycle.ask_body")} />
           </div>
         </Section>
       )}
@@ -1634,7 +1655,7 @@ export default function AccountContacts() {
       {activeTab === "Contacts" && (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Saved views */}
-          <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label="Saved views">
+          <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label={t("list.views.label")}>
             {allSmartListTabs.map(tab => {
               const isCustom = !DEFAULT_SMART_LISTS.includes(tab.name);
               const isCurrent = activeSmartList === tab.name;
@@ -1651,11 +1672,11 @@ export default function AccountContacts() {
                         : "border-transparent text-ink-3 hover:bg-surface-2 hover:text-ink-2"
                     )}
                   >
-                    {tab.name === "All" ? "All Contacts" : tab.name}
+                    {isCustom ? tab.name : t(`list.views.${tab.name.toLowerCase()}`)}
                   </button>
                   {isCustom && isCurrent && (
                     <button
-                      aria-label={`Edit smart list ${tab.name}`}
+                      aria-label={t("list.views.edit", { name: tab.name })}
                       type="button"
                       onClick={() => {
                         const sl = customSmartLists.find(s => s.name === tab.name);
@@ -1679,18 +1700,18 @@ export default function AccountContacts() {
               }}
               className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
             >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" /> New List
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" /> {t("list.views.new")}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("Smart Lists")}
               className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
             >
-              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" /> Manage Lists
+              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" /> {t("list.views.manage")}
             </button>
           </div>
 
-          <section className="panel flex min-h-[420px] flex-1 flex-col overflow-hidden" aria-label="Contacts table">
+          <section className="panel flex min-h-[420px] flex-1 flex-col overflow-hidden" aria-label={t("list.table.label")}>
             {/* Toolbar */}
             <Toolbar className="border-b border-line px-3 py-2.5">
               <div className="relative w-full sm:w-64">
@@ -1698,14 +1719,14 @@ export default function AccountContacts() {
                 <input
                   type="search"
                   autoComplete="off"
-                  aria-label="Search contacts"
+                  aria-label={t("list.search.label")}
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  placeholder="Search contacts…"
+                  placeholder={t("list.search.placeholder")}
                   className={cn(FIELD, "h-8 pl-8 pr-8 text-[13px]")}
                 />
                 {search && (
-                  <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                  <button aria-label={t("list.search.clear")} type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
                     <X aria-hidden="true" className="h-3 w-3" />
                   </button>
                 )}
@@ -1719,7 +1740,7 @@ export default function AccountContacts() {
                 className={cn(activeFiltersCount > 0 && "border-primary/40 text-blue-300")}
               >
                 <Filter aria-hidden="true" className="!h-3.5 !w-3.5" />
-                Filters
+                {t("list.toolbar.filters")}
                 {activeFiltersCount > 0 && (
                   <span className="rounded-full bg-primary/20 px-1.5 text-[11px] leading-4 tabular-nums text-blue-300">{activeFiltersCount}</span>
                 )}
@@ -1734,7 +1755,7 @@ export default function AccountContacts() {
                   onClick={() => setShowSortDropdown(!showSortDropdown)}
                 >
                   <ArrowUpDown aria-hidden="true" className="!h-3.5 !w-3.5" />
-                  <span className="text-ink-3">Sort:</span> {activeSortLabel}
+                  <span className="text-ink-3">{t("list.sort.label")}</span> {activeSortLabel}
                 </Button>
                 {showSortDropdown && (
                   <div role="menu" className={cn(MENU, "left-0 top-9 w-52")}>
@@ -1742,7 +1763,7 @@ export default function AccountContacts() {
                       const on = sortField === opt.field && sortDirection === opt.dir;
                       return (
                         <button
-                          key={opt.label}
+                          key={opt.id}
                           role="menuitemradio"
                           aria-checked={on}
                           type="button"
@@ -1753,7 +1774,7 @@ export default function AccountContacts() {
                           }}
                           className={cn(MENU_ITEM, "justify-between", on && "text-ink")}
                         >
-                          {opt.label}
+                          {opt.text}
                           {on && <Check aria-hidden="true" className="!text-blue-400" />}
                         </button>
                       );
@@ -1763,24 +1784,24 @@ export default function AccountContacts() {
               </div>
 
               {unsavedChanges.length > 0 && (
-                <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5" role="status" aria-label="Unsaved changes to this smart list">
-                  <span className="text-[12.5px] font-medium text-amber-300">Unsaved changes</span>
-                  <Button variant="ghost" size="sm" disabled={savingList} onClick={handleSaveListChanges}>{savingList ? "Saving…" : "Save"}</Button>
-                  <Button variant="ghost" size="sm" onClick={handleSaveListAsNew}>Save as new</Button>
+                <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5" role="status" aria-label={t("list.unsaved.label")}>
+                  <span className="text-[12.5px] font-medium text-amber-300">{t("list.unsaved.text")}</span>
+                  <Button variant="ghost" size="sm" disabled={savingList} onClick={handleSaveListChanges}>{savingList ? t("common:status.saving") : t("common:actions.save")}</Button>
+                  <Button variant="ghost" size="sm" onClick={handleSaveListAsNew}>{t("list.unsaved.save_new")}</Button>
                 </div>
               )}
 
               <div className="ml-auto flex items-center gap-2">
                 {large && (largeList.quick || largeList.slow) && (
                   <span className="text-[12.5px] text-ink-3" role="status">
-                    {largeList.quick ? "Quick matches shown, checking every contact…" : `Looking through ${accountTotal.toLocaleString()} contacts…`}
+                    {largeList.quick ? t("list.large.quick") : t("list.large.looking", { total: formatNumber(accountTotal) })}
                   </span>
                 )}
                 {large && largeList.error && largeList.rows.length > 0 && (
-                  <span className="text-[12.5px] text-amber-300" role="status">Some matches may be missing.</span>
+                  <span className="text-[12.5px] text-amber-300" role="status">{t("list.large.missing")}</span>
                 )}
                 <span className="hidden text-[12.5px] tabular-nums text-ink-3 sm:inline">
-                  {large && largeList.total === null ? "Counting…" : <>{listTotal.toLocaleString()} {listTotal === 1 ? "contact" : "contacts"}</>}
+                  {large && largeList.total === null ? t("list.large.counting") : t("list.count", { count: listTotal, formatted: formatNumber(listTotal) })}
                 </span>
                 <div className="relative" ref={columnPickerRef}>
                   <Button
@@ -1791,27 +1812,27 @@ export default function AccountContacts() {
                     onClick={() => setShowColumnPicker(!showColumnPicker)}
                   >
                     <Columns3 aria-hidden="true" className="!h-3.5 !w-3.5" />
-                    Columns
+                    {t("list.columns_picker.button")}
                     <span className="tabular-nums text-ink-3">{visibleColumns.length}/{CONTACT_COLUMNS.length}</span>
                   </Button>
                   {showColumnPicker && (
                     <div className={cn(MENU, "right-0 top-9 w-72 p-0")}>
                       <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
-                        <span className="text-[13px] font-semibold text-ink">Visible Columns</span>
+                        <span className="text-[13px] font-semibold text-ink">{t("list.columns_picker.title")}</span>
                         <button
                           type="button"
                           onClick={() => setVisibleColumns(DEFAULT_VISIBLE_KEYS)}
                           className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-blue-400 hover:bg-surface-3 hover:text-blue-300"
                         >
-                          Reset to Default
+                          {t("list.columns_picker.reset")}
                         </button>
                       </div>
                       <div className="p-2">
                         <input
                           type="search"
                           autoComplete="off"
-                          aria-label="Search columns"
-                          placeholder="Search columns…"
+                          aria-label={t("list.columns_picker.search")}
+                          placeholder={t("list.columns_picker.search_placeholder")}
                           value={columnSearch}
                           onChange={e => setColumnSearch(e.target.value)}
                           className={cn(FIELD, "h-8 text-[13px]")}
@@ -1837,7 +1858,7 @@ export default function AccountContacts() {
                                 onChange={() => toggleColumnVisibility(col.key)}
                                 className={CHECKBOX}
                               />
-                              <span className="truncate">{col.label}</span>
+                              <span className="truncate">{colLabel(col)}</span>
                             </label>
                           );
                         })}
@@ -1850,22 +1871,24 @@ export default function AccountContacts() {
 
             {/* Applied filters as chips (the Filters drawer edits them) */}
             {activeFiltersCount > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2/60 px-3 py-2" role="region" aria-label="Applied filters">
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2/60 px-3 py-2" role="region" aria-label={t("list.chips.label")}>
                 {[
-                  filters.status !== "all" && { key: "status", text: `Contact Type is ${filters.status}`, clear: () => setFilters(f => ({ ...f, status: "all" })) },
-                  filters.source !== "all" && { key: "source", text: `Contact Source is ${filters.source}`, clear: () => setFilters(f => ({ ...f, source: "all" })) },
-                  filters.tag !== "all" && { key: "tag", text: `Tag is ${filters.tag}`, clear: () => setFilters(f => ({ ...f, tag: "all" })) },
-                  filters.hasPhone && { key: "phone", text: "Phone is not empty", clear: () => setFilters(f => ({ ...f, hasPhone: false })) },
-                  filters.hasEmail && { key: "email", text: "Email is not empty", clear: () => setFilters(f => ({ ...f, hasEmail: false })) },
+                  filters.status !== "all" && { key: "status", text: t("list.chips.type", { value: lng === "en" ? filters.status : t(`list.contact_types.${filters.status}`, { defaultValue: filters.status }) }), clear: () => setFilters(f => ({ ...f, status: "all" })) },
+                  filters.source !== "all" && { key: "source", text: t("list.chips.source", { value: filters.source }), clear: () => setFilters(f => ({ ...f, source: "all" })) },
+                  filters.tag !== "all" && { key: "tag", text: t("list.chips.tag", { value: filters.tag }), clear: () => setFilters(f => ({ ...f, tag: "all" })) },
+                  filters.hasPhone && { key: "phone", text: t("list.chips.has_phone"), clear: () => setFilters(f => ({ ...f, hasPhone: false })) },
+                  filters.hasEmail && { key: "email", text: t("list.chips.has_email"), clear: () => setFilters(f => ({ ...f, hasEmail: false })) },
                   ...(advancedConditions?.groups || []).flatMap((g, gi) => (g.conditions || []).filter(c => c?.field).map((c, ci) => ({
                     key: `c-${gi}-${ci}`,
-                    text: `${(advancedConditions.groups.length > 1 && gi > 0 && ci === 0) ? (advancedConditions.match === "all" ? "and " : "or ") : ""}${describeCondition(c, fieldCatalog)}`,
+                    text: (advancedConditions.groups.length > 1 && gi > 0 && ci === 0)
+                      ? t(advancedConditions.match === "all" ? "filters.chip.and" : "filters.chip.or", { text: describeCondition(c, fieldCatalog) })
+                      : describeCondition(c, fieldCatalog),
                     clear: () => setAdvancedConditions(removeCondition(advancedConditions, gi, ci)),
                   }))),
                 ].filter(Boolean).map(chip => (
                   <span key={chip.key} className="inline-flex h-7 max-w-[320px] items-center gap-1 rounded-full border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2">
                     <button type="button" className="truncate hover:text-ink" onClick={() => setShowAdvancedFilters(true)} title={chip.text}>{chip.text}</button>
-                    <button type="button" aria-label={`Remove filter: ${chip.text}`} onClick={chip.clear} className="grid h-5 w-5 place-items-center rounded-full text-ink-4 hover:bg-surface-3 hover:text-ink">
+                    <button type="button" aria-label={t("list.chips.remove", { text: chip.text })} onClick={chip.clear} className="grid h-5 w-5 place-items-center rounded-full text-ink-4 hover:bg-surface-3 hover:text-ink">
                       <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </span>
@@ -1879,7 +1902,7 @@ export default function AccountContacts() {
                       setAdvancedConditions(null);
                     }}
                   >
-                    Clear Filters
+                    {t("list.chips.clear")}
                   </Button>
                   <Button
                     variant="outline"
@@ -1897,7 +1920,7 @@ export default function AccountContacts() {
                       setShowAddSmartListModal(true);
                     }}
                   >
-                    <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
+                    <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.chips.save_list")}
                   </Button>
                 </div>
               </div>
@@ -1913,8 +1936,8 @@ export default function AccountContacts() {
 
             {/* Selection bar */}
             {selected.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label="Bulk actions for selected contacts">
-                <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selected.length.toLocaleString()} selected</span>
+              <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label={t("list.selection.label")}>
+                <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{t("list.selection.count", { total: formatNumber(selected.length) })}</span>
                 {!selectAllAcrossPages && selected.length < listTotal && (
                   <button
                     type="button"
@@ -1922,7 +1945,7 @@ export default function AccountContacts() {
                     disabled={selectingAll}
                     className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-blue-400 hover:bg-surface-4 hover:text-blue-300"
                   >
-                    {selectingAll ? "Selecting…" : `Select All ${listTotal.toLocaleString()}`}
+                    {selectingAll ? t("list.selection.selecting") : t("list.selection.select_all", { total: formatNumber(listTotal) })}
                   </button>
                 )}
                 <button
@@ -1930,20 +1953,20 @@ export default function AccountContacts() {
                   onClick={() => { setSelected([]); setSelectAllAcrossPages(false); }}
                   className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-ink-3 hover:bg-surface-4 hover:text-ink"
                 >
-                  Clear
+                  {t("common:actions.clear")}
                 </button>
                 <span aria-hidden="true" className="mx-1.5 h-4 w-px bg-line-2" />
                 {canBulk ? (
-                  <Button variant="ghost" size="sm" onClick={handleBulkEmail}><Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Send Email</Button>
+                  <Button variant="ghost" size="sm" onClick={handleBulkEmail}><Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.send_email")}</Button>
                 ) : (
-                  <LockedButton variant="ghost" size="sm" icon={Mail} label="Bulk messaging" requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>Send Email</LockedButton>
+                  <LockedButton variant="ghost" size="sm" icon={Mail} label={t("list.lock.bulk")} requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>{t("list.bulk.menu.send_email")}</LockedButton>
                 )}
-                <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> Add Tags</Button>
-                <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> Add to Workflow</Button>
+                <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_tags")}</Button>
+                <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_to_workflow")}</Button>
                 {canExport ? (
-                  <Button variant="ghost" size="sm" onClick={handleExportCsv}><Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export</Button>
+                  <Button variant="ghost" size="sm" onClick={handleExportCsv}><Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("common:actions.export")}</Button>
                 ) : (
-                  <LockedButton variant="ghost" size="sm" icon={Upload} label="Export contacts" requestKey="contacts:export_contacts" accountId={accountId} reason={lockReason}>Export</LockedButton>
+                  <LockedButton variant="ghost" size="sm" icon={Upload} label={t("list.lock.export")} requestKey="contacts:export_contacts" accountId={accountId} reason={lockReason}>{t("common:actions.export")}</LockedButton>
                 )}
                 <div className="relative" ref={moreDropdownRef}>
                   <Button
@@ -1953,31 +1976,31 @@ export default function AccountContacts() {
                     aria-expanded={showMoreDropdown}
                     onClick={() => setShowMoreDropdown(!showMoreDropdown)}
                   >
-                    More <ChevronDown aria-hidden="true" className="!h-3.5 !w-3.5" />
+                    {t("common:actions.more")} <ChevronDown aria-hidden="true" className="!h-3.5 !w-3.5" />
                   </Button>
                   {showMoreDropdown && (
                     <div role="menu" className={cn(MENU, "left-0 top-9 w-56")}>
-                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> Send SMS</button> : lockedMenuItem("bulk-sms", MessageSquare, "Send SMS", "Bulk messaging")}
-                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> Send Email</button> : lockedMenuItem("bulk-email", Mail, "Send Email", "Bulk messaging")}
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); loadSelectedContacts(MAX_RECIPIENTS, "A bulk WhatsApp message").then((rows) => { if (rows) setShowWhatsAppModal(true); }); }}><MessageCircle aria-hidden="true" /> Send WhatsApp</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> Request Reviews</button>
+                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> {t("list.bulk.menu.send_sms")}</button> : lockedMenuItem("bulk-sms", MessageSquare, t("list.bulk.menu.send_sms"), t("list.lock.bulk"))}
+                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> {t("list.bulk.menu.send_email")}</button> : lockedMenuItem("bulk-email", Mail, t("list.bulk.menu.send_email"), t("list.lock.bulk"))}
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); loadSelectedContacts(MAX_RECIPIENTS, "A bulk WhatsApp message").then((rows) => { if (rows) setShowWhatsAppModal(true); }); }}><MessageCircle aria-hidden="true" /> {t("list.bulk.menu.send_whatsapp")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> {t("list.bulk.menu.request_reviews")}</button>
                       <div className={MENU_SEP} />
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}><Building2 aria-hidden="true" /> Set Company</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageOpportunitiesModal(true); }}><Briefcase aria-hidden="true" /> Create Opportunities</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowAutomationModal(true); }}><Workflow aria-hidden="true" /> Add to Workflow</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}><Building2 aria-hidden="true" /> {t("list.bulk.menu.set_company")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageOpportunitiesModal(true); }}><Briefcase aria-hidden="true" /> {t("list.bulk.menu.create_opportunities")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowAutomationModal(true); }}><Workflow aria-hidden="true" /> {t("list.bulk.menu.add_to_workflow")}</button>
                       <div className={MENU_SEP} />
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> Add Tags</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> Remove Tags</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowTagByFieldModal(true); }}><Tag aria-hidden="true" /> Tag by Field Value</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> {t("list.bulk.menu.add_tags")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> {t("list.bulk.menu.remove_tags")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowTagByFieldModal(true); }}><Tag aria-hidden="true" /> {t("list.bulk.menu.tag_by_field")}</button>
                       <div className={MENU_SEP} />
-                      {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button> : lockedMenuItem("bulk-export", Upload, "Export", "Export contacts")}
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); startBulkJob("verify_email", [...selected], null, { verb: "Verifying the email addresses of" }); }}><Check aria-hidden="true" /> Verify Email Addresses</button>
+                      {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> {t("common:actions.export")}</button> : lockedMenuItem("bulk-export", Upload, t("common:actions.export"), t("list.lock.export"))}
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> {t("list.bulk.menu.merge")}</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); startBulkJob("verify_email", [...selected], null, { verb: "verifying" }); }}><Check aria-hidden="true" /> {t("list.bulk.menu.verify_emails")}</button>
                     </div>
                   )}
                 </div>
                 <Button variant="ghost" size="sm" onClick={handleBulkDelete} className="ml-auto text-red-300 hover:bg-red-500/10 hover:text-red-300">
-                  <Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> Delete
+                  <Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("common:actions.delete")}
                 </Button>
               </div>
             )}
@@ -1990,7 +2013,7 @@ export default function AccountContacts() {
                     <th scope="col" className="sticky left-0 z-10 h-9 w-10 border-b border-line bg-surface-1 pl-4 pr-1">
                       <input
                         type="checkbox"
-                        aria-label="Select all contacts on this page"
+                        aria-label={t("list.table.select_page")}
                         checked={pageAllSelected}
                         ref={el => { if (el) el.indeterminate = pageSomeSelected; }}
                         onChange={toggleSelectPage}
@@ -2015,7 +2038,7 @@ export default function AccountContacts() {
                               isSorted && "text-ink"
                             )}
                           >
-                            {colDef.label}
+                            {colLabel(colDef)}
                             {isSorted ? (
                               sortDirection === "asc"
                                 ? <ArrowUp aria-hidden="true" className="h-3 w-3 text-ink-2" />
@@ -2048,38 +2071,38 @@ export default function AccountContacts() {
                         {large && largeList.error ? (
                           <EmptyState
                             icon={Search}
-                            title="The contacts could not be loaded"
+                            title={t("list.empty.error_title")}
                             body={largeList.error}
-                            action={<Button variant="outline" size="sm" onClick={() => setListVersion(v => v + 1)}>Try Again</Button>}
+                            action={<Button variant="outline" size="sm" onClick={() => setListVersion(v => v + 1)}>{t("list.empty.try_again")}</Button>}
                           />
                         ) : search || activeFiltersCount > 0 || activeSmartList !== "All" ? (
                           <EmptyState
                             icon={Search}
-                            title="No contacts match this view"
-                            body="Try a different search term, or clear the filters to see every contact."
+                            title={t("list.empty.no_match_title")}
+                            body={t("list.empty.no_match_body")}
                             action={
                               <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => { setSearch(""); setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false }); setAdvancedConditions(null); setActiveSmartList("All"); }}
                               >
-                                Clear Search and Filters
+                                {t("list.empty.clear_all")}
                               </Button>
                             }
                           />
                         ) : (
                           <EmptyState
                             icon={Users}
-                            title="No contacts yet"
-                            body="Add your first contact by hand, or import a CSV from your old system."
+                            title={t("list.empty.none_title")}
+                            body={t("list.empty.none_body")}
                             action={
                               <>
                                 {canImport ? (
-                                  <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>Import CSV</Button>
+                                  <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>{t("list.empty.import_csv")}</Button>
                                 ) : (
-                                  <LockedButton size="sm" label="Import contacts" requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>Import CSV</LockedButton>
+                                  <LockedButton size="sm" label={t("list.lock.import")} requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>{t("list.empty.import_csv")}</LockedButton>
                                 )}
-                                <Button size="sm" onClick={() => setShowAddDrawer(true)}><Plus aria-hidden="true" /> Add Contact</Button>
+                                <Button size="sm" onClick={() => setShowAddDrawer(true)}><Plus aria-hidden="true" /> {t("list.actions.add")}</Button>
                               </>
                             }
                           />
@@ -2088,7 +2111,7 @@ export default function AccountContacts() {
                     </tr>
                   ) : (
                     paginatedContacts.map(c => {
-                      const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
+                      const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || t("list.table.unnamed");
                       const isSelected = selectedSet.has(c.id);
                       const detailPath = `/account/${accountId}/contacts/${c.id}`;
                       const cell = "h-11 whitespace-nowrap border-b border-line px-3 text-[13px] text-ink-2";
@@ -2106,7 +2129,7 @@ export default function AccountContacts() {
                           <td className="h-11 w-10 border-b border-line pl-4 pr-1" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
-                              aria-label={`Select ${fullName}`}
+                              aria-label={t("list.table.select", { name: fullName })}
                               checked={isSelected}
                               onChange={() => toggleSelect(c.id)}
                               className={CHECKBOX}
@@ -2145,7 +2168,7 @@ export default function AccountContacts() {
                                         requestDialer(c.phone);
                                       }}
                                       className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
-                                      aria-label={`Call ${fullName} at ${c.phone}`}
+                                      aria-label={t("list.table.call", { name: fullName, phone: c.phone })}
                                     >
                                       <Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />
                                       {formatPhoneDisplay(c.phone)}
@@ -2176,7 +2199,7 @@ export default function AccountContacts() {
                             if (colKey === "created_date") {
                               return (
                                 <td key="created_date" className={cn(cell, "tabular-nums text-ink-3")}>
-                                  {formatDateTimeEDT(c.created_date)}
+                                  {formatCreated(c.created_date)}
                                 </td>
                               );
                             }
@@ -2194,9 +2217,9 @@ export default function AccountContacts() {
                                 <td key="tags" className={cell}>
                                   {c.tags && c.tags.length > 0 ? (
                                     <div className="flex items-center gap-1">
-                                      {c.tags.slice(0, 2).map(t => (
-                                        <span key={t} className="inline-flex h-5 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2">
-                                          {t}
+                                      {c.tags.slice(0, 2).map(tag => (
+                                        <span key={tag} className="inline-flex h-5 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2">
+                                          {tag}
                                         </span>
                                       ))}
                                       {c.tags.length > 2 && (
@@ -2230,20 +2253,20 @@ export default function AccountContacts() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
               <p className="tabular-nums">
                 {large && largeList.total === null && paginatedContacts.length > 0
-                  ? <>Showing the first <span className="text-ink-2">{paginatedContacts.length}</span> matches</>
+                  ? <Trans t={t} i18nKey="list.pager.first_matches" values={{ count: paginatedContacts.length }} components={{ b: <span className="text-ink-2" /> }} />
                   : listTotal === 0
-                  ? "No contacts"
-                  : <>Showing <span className="text-ink-2">{rangeStart}–{rangeEnd}</span> of <span className="text-ink-2">{listTotal.toLocaleString()}</span></>}
+                  ? t("list.pager.none")
+                  : <Trans t={t} i18nKey="list.pager.range" values={{ start: rangeStart, end: rangeEnd, total: formatNumber(listTotal) }} components={{ b: <span className="text-ink-2" /> }} />}
               </p>
 
               <div className="flex items-center gap-3">
                 <div className="relative flex items-center gap-2">
-                  <span>Rows per page</span>
+                  <span>{t("list.pager.rows")}</span>
                   <button
                     type="button"
                     aria-haspopup="listbox"
                     aria-expanded={showPageSizeDropdown}
-                    aria-label={`Rows per page: ${pageSize}`}
+                    aria-label={t("list.pager.rows_label", { size: pageSize })}
                     onClick={() => setShowPageSizeDropdown(!showPageSizeDropdown)}
                     className="inline-flex h-7 items-center gap-1 rounded-lg border border-line-2 bg-surface-1 px-2 tabular-nums text-ink-2 transition-colors hover:bg-surface-3"
                   >
@@ -2269,12 +2292,12 @@ export default function AccountContacts() {
                   )}
                 </div>
 
-                <span className="tabular-nums">Page {page.toLocaleString()} of {totalPages.toLocaleString()}</span>
+                <span className="tabular-nums">{t("list.pager.page", { page: formatNumber(page), pages: formatNumber(totalPages) })}</span>
 
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    aria-label="Previous page"
+                    aria-label={t("list.pager.previous")}
                     onClick={() => setPage(p => Math.max(1, p - 1))}
                     disabled={page === 1}
                     className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
@@ -2283,7 +2306,7 @@ export default function AccountContacts() {
                   </button>
                   <button
                     type="button"
-                    aria-label="Next page"
+                    aria-label={t("list.pager.next")}
                     onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                     disabled={page >= totalPages || (large && largeList.loading)}
                     className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
@@ -2309,11 +2332,11 @@ export default function AccountContacts() {
           >
             <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
               <div>
-                <h2 id="add-contact-title" className="text-[15px] font-semibold text-ink">Add Contact</h2>
-                <p className="mt-0.5 text-[12.5px] text-ink-3">Only first name is required. You can fill in the rest later.</p>
+                <h2 id="add-contact-title" className="text-[15px] font-semibold text-ink">{t("list.add.title")}</h2>
+                <p className="mt-0.5 text-[12.5px] text-ink-3">{t("list.add.hint")}</p>
               </div>
               <button
-                aria-label="Close"
+                aria-label={t("common:actions.close")}
                 type="button"
                 onClick={() => setShowAddDrawer(false)}
                 className="-mr-2 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -2324,11 +2347,11 @@ export default function AccountContacts() {
 
             <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
               <fieldset className="space-y-3">
-                <legend className="eyebrow mb-3">Person</legend>
+                <legend className="eyebrow mb-3">{t("list.add.sections.person")}</legend>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="add-first-name" className={LABEL}>
-                      First Name <span className="text-red-400" aria-hidden="true">*</span>
+                      {t("list.add.fields.first_name")} <span className="text-red-400" aria-hidden="true">*</span>
                     </label>
                     <input
                       id="add-first-name"
@@ -2338,7 +2361,7 @@ export default function AccountContacts() {
                       autoFocus
                       aria-invalid={Boolean(addFormErrors.first_name)}
                       aria-describedby={addFormErrors.first_name ? "add-first-name-err" : undefined}
-                      placeholder="Jordan"
+                      placeholder={t("list.add.placeholders.first_name")}
                       value={addForm.first_name}
                       onChange={e => handleAddFormChange("first_name", e.target.value)}
                       className={cn(FIELD, addFormErrors.first_name && "border-red-500/60")}
@@ -2348,12 +2371,12 @@ export default function AccountContacts() {
                     )}
                   </div>
                   <div>
-                    <label htmlFor="add-last-name" className={LABEL}>Last Name</label>
+                    <label htmlFor="add-last-name" className={LABEL}>{t("list.add.fields.last_name")}</label>
                     <input
                       id="add-last-name"
                       name="last_name"
                       autoComplete="family-name"
-                      placeholder="Lee"
+                      placeholder={t("list.add.placeholders.last_name")}
                       value={addForm.last_name}
                       onChange={e => handleAddFormChange("last_name", e.target.value)}
                       className={FIELD}
@@ -2363,21 +2386,21 @@ export default function AccountContacts() {
               </fieldset>
 
               <fieldset className="space-y-3">
-                <legend className="eyebrow mb-3">Reach</legend>
+                <legend className="eyebrow mb-3">{t("list.add.sections.reach")}</legend>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="add-email" className={LABEL}>Email</label>
+                    <label htmlFor="add-email" className={LABEL}>{t("list.add.fields.email")}</label>
                     <div className="flex items-center gap-1.5">
                       {(addForm.additional_emails || []).length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("list.add.default")}
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => setAddForm(p => ({ ...p, additional_emails: [...(p.additional_emails || []), ""] }))}
-                        title="Add additional email"
-                        aria-label="Add additional email"
+                        title={t("list.add.add_email")}
+                        aria-label={t("list.add.add_email")}
                         className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                       >
                         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2393,7 +2416,7 @@ export default function AccountContacts() {
                     spellCheck={false}
                     aria-invalid={Boolean(addFormErrors.email)}
                     aria-describedby={addFormErrors.email ? "add-email-err" : undefined}
-                    placeholder="jordan@company.com"
+                    placeholder={t("list.add.placeholders.email")}
                     value={addForm.email}
                     onChange={e => handleAddFormChange("email", e.target.value)}
                     className={cn(FIELD, addFormErrors.email && "border-red-500/60")}
@@ -2409,7 +2432,7 @@ export default function AccountContacts() {
                         inputMode="email"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder="Additional email"
+                        placeholder={t("list.add.additional_email")}
                         value={item}
                         onChange={e => {
                           const next = [...(addForm.additional_emails || [])];
@@ -2421,12 +2444,12 @@ export default function AccountContacts() {
                       <button
                         type="button"
                         onClick={() => handleSetDefaultAddEmail(idx)}
-                        title="Make default email"
-                        aria-label="Make default email"
+                        title={t("list.add.default_email")}
+                        aria-label={t("list.add.default_email")}
                         className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                       >
                         <Star aria-hidden="true" className="h-3 w-3" />
-                        <span>Default</span>
+                        <span>{t("list.add.default")}</span>
                       </button>
                       <button
                         type="button"
@@ -2434,8 +2457,8 @@ export default function AccountContacts() {
                           const next = (addForm.additional_emails || []).filter((_, i) => i !== idx);
                           setAddForm(p => ({ ...p, additional_emails: next }));
                         }}
-                        title="Remove additional email"
-                        aria-label="Remove additional email"
+                        title={t("list.add.remove_email")}
+                        aria-label={t("list.add.remove_email")}
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
                       >
                         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2445,18 +2468,18 @@ export default function AccountContacts() {
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <span className={LABEL} id="add-phone-label">Phone</span>
+                    <span className={LABEL} id="add-phone-label">{t("list.add.fields.phone")}</span>
                     <div className="flex items-center gap-1.5">
                       {(addForm.additional_phones || []).length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                          <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("list.add.default")}
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => setAddForm(p => ({ ...p, additional_phones: [...(p.additional_phones || []), ""] }))}
-                        title="Add additional phone"
-                        aria-label="Add additional phone"
+                        title={t("list.add.add_phone")}
+                        aria-label={t("list.add.add_phone")}
                         className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                       >
                         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2485,18 +2508,18 @@ export default function AccountContacts() {
                             next[idx] = val;
                             setAddForm(p => ({ ...p, additional_phones: next }));
                           }}
-                          placeholder="Additional phone"
+                          placeholder={t("list.add.additional_phone")}
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => handleSetDefaultAddPhone(idx)}
-                        title="Make default phone"
-                        aria-label="Make default phone"
+                        title={t("list.add.default_phone")}
+                        aria-label={t("list.add.default_phone")}
                         className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                       >
                         <Star aria-hidden="true" className="h-3 w-3" />
-                        <span>Default</span>
+                        <span>{t("list.add.default")}</span>
                       </button>
                       <button
                         type="button"
@@ -2504,8 +2527,8 @@ export default function AccountContacts() {
                           const next = (addForm.additional_phones || []).filter((_, i) => i !== idx);
                           setAddForm(p => ({ ...p, additional_phones: next }));
                         }}
-                        title="Remove additional phone"
-                        aria-label="Remove additional phone"
+                        title={t("list.add.remove_phone")}
+                        aria-label={t("list.add.remove_phone")}
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
                       >
                         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2516,27 +2539,27 @@ export default function AccountContacts() {
               </fieldset>
 
               <fieldset className="space-y-3">
-                <legend className="eyebrow mb-3">Work</legend>
+                <legend className="eyebrow mb-3">{t("list.add.sections.work")}</legend>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="add-company" className={LABEL}>Business Name</label>
+                    <label htmlFor="add-company" className={LABEL}>{t("list.add.fields.company")}</label>
                     <input
                       id="add-company"
                       name="company"
                       autoComplete="organization"
-                      placeholder="Acme Corporation"
+                      placeholder={t("list.add.placeholders.company")}
                       value={addForm.company}
                       onChange={e => handleAddFormChange("company", e.target.value)}
                       className={FIELD}
                     />
                   </div>
                   <div>
-                    <label htmlFor="add-job-title" className={LABEL}>Job Title</label>
+                    <label htmlFor="add-job-title" className={LABEL}>{t("list.add.fields.job_title")}</label>
                     <input
                       id="add-job-title"
                       name="job_title"
                       autoComplete="organization-title"
-                      placeholder="Sales Director"
+                      placeholder={t("list.add.placeholders.job_title")}
                       value={addForm.job_title}
                       onChange={e => handleAddFormChange("job_title", e.target.value)}
                       className={FIELD}
@@ -2546,49 +2569,49 @@ export default function AccountContacts() {
               </fieldset>
 
               <fieldset className="space-y-3">
-                <legend className="eyebrow mb-3">Classification</legend>
+                <legend className="eyebrow mb-3">{t("list.add.sections.classification")}</legend>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="add-status" className={LABEL}>Contact Type</label>
+                    <label htmlFor="add-status" className={LABEL}>{t("list.add.fields.status")}</label>
                     <select
                       id="add-status"
                       value={addForm.status}
                       onChange={e => handleAddFormChange("status", e.target.value)}
                       className={FIELD}
                     >
-                      <option value="lead">Lead</option>
-                      <option value="prospect">Prospect</option>
-                      <option value="customer">Customer</option>
-                      <option value="churned">Churned</option>
-                      <option value="unqualified">Unqualified</option>
+                      <option value="lead">{t("list.contact_types.lead")}</option>
+                      <option value="prospect">{t("list.contact_types.prospect")}</option>
+                      <option value="customer">{t("list.contact_types.customer")}</option>
+                      <option value="churned">{t("list.contact_types.churned")}</option>
+                      <option value="unqualified">{t("list.contact_types.unqualified")}</option>
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="add-source" className={LABEL}>Source</label>
+                    <label htmlFor="add-source" className={LABEL}>{t("list.add.fields.source")}</label>
                     <select
                       id="add-source"
                       value={addForm.source}
                       onChange={e => handleAddFormChange("source", e.target.value)}
                       className={FIELD}
                     >
-                      <option value="website">Website</option>
-                      <option value="referral">Referral</option>
-                      <option value="social_media">Social Media</option>
-                      <option value="cold_outreach">Cold Outreach</option>
-                      <option value="paid_ads">Paid Ads</option>
-                      <option value="event">Event</option>
-                      <option value="other">Other</option>
+                      <option value="website">{t("list.sources.website")}</option>
+                      <option value="referral">{t("list.sources.referral")}</option>
+                      <option value="social_media">{t("list.sources.social_media")}</option>
+                      <option value="cold_outreach">{t("list.sources.cold_outreach")}</option>
+                      <option value="paid_ads">{t("list.sources.paid_ads")}</option>
+                      <option value="event">{t("list.sources.event")}</option>
+                      <option value="other">{t("list.sources.other")}</option>
                     </select>
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="add-tags" className={LABEL}>Tags</label>
+                  <label htmlFor="add-tags" className={LABEL}>{t("list.add.fields.tags")}</label>
                   {(addForm.tags || []).length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
-                      {(addForm.tags || []).map(t => (
-                        <span key={t} className="inline-flex h-6 items-center gap-1 rounded-md border border-line-2 bg-surface-3 pl-2 pr-1 text-[12px] text-ink-2">
-                          {t}
-                          <button aria-label={`Remove tag ${t}`} type="button" onClick={() => removeAddTag(t)} className="grid h-4 w-4 place-items-center rounded text-ink-3 hover:bg-surface-4 hover:text-ink">
+                      {(addForm.tags || []).map(tag => (
+                        <span key={tag} className="inline-flex h-6 items-center gap-1 rounded-md border border-line-2 bg-surface-3 pl-2 pr-1 text-[12px] text-ink-2">
+                          {tag}
+                          <button aria-label={t("list.add.remove_tag", { tag })} type="button" onClick={() => removeAddTag(tag)} className="grid h-4 w-4 place-items-center rounded text-ink-3 hover:bg-surface-4 hover:text-ink">
                             <X aria-hidden="true" className="h-3 w-3" />
                           </button>
                         </span>
@@ -2598,7 +2621,7 @@ export default function AccountContacts() {
                   <TagSuggestInput
                     id="add-tags"
                     aria-describedby="add-tags-hint"
-                    placeholder="new lead, vip…"
+                    placeholder={t("list.add.placeholders.tags")}
                     value={addTagInput}
                     onChange={setAddTagInput}
                     onCommit={commitAddTag}
@@ -2607,13 +2630,13 @@ export default function AccountContacts() {
                     onKeyDown={handleAddTagKey}
                     inputClassName={FIELD}
                   />
-                  <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">Press Enter or comma to add a tag, or pick an existing one.</p>
+                  <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">{t("list.add.tags_hint")}</p>
                 </div>
               </fieldset>
 
               {contactCustomFields.length > 0 && (
                 <fieldset className="space-y-3">
-                  <legend className="eyebrow mb-3">Custom Fields</legend>
+                  <legend className="eyebrow mb-3">{t("list.add.sections.custom_fields")}</legend>
                   {contactCustomFields.map(cf => (
                     <div key={cf.id}>
                       <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}</label>
@@ -2635,14 +2658,14 @@ export default function AccountContacts() {
 
             <div className="flex items-center justify-between gap-2 border-t border-line px-6 py-3">
               <Button type="button" variant="ghost" size="sm" onClick={() => saveNewContact(true)} disabled={savingAdd}>
-                Save and Add Another
+                {t("list.add.save_another")}
               </Button>
               <div className="flex items-center gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setShowAddDrawer(false)}>
-                  Cancel
+                  {t("common:actions.cancel")}
                 </Button>
                 <Button type="button" size="sm" onClick={() => saveNewContact(false)} disabled={savingAdd}>
-                  {savingAdd ? "Saving…" : "Save Contact"}
+                  {savingAdd ? t("common:status.saving") : t("list.add.save")}
                 </Button>
               </div>
             </div>
@@ -2668,28 +2691,28 @@ export default function AccountContacts() {
       {/* ACTION MODALS */}
       {showAutomationModal && (
         <ContactsDialog
-          title="Add to Workflow"
-          description={`Enroll ${selected.length} selected contact${selected.length === 1 ? "" : "s"} in a published workflow. Contacts already in it are skipped.`}
+          title={t("list.workflow.title")}
+          description={t("list.workflow.description", { count: selected.length })}
           onClose={() => { if (!bulkBusy) setShowAutomationModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowAutomationModal(false)} disabled={bulkBusy}>Cancel</Button>
-              <Button size="sm" onClick={handleTriggerAutomation} disabled={bulkBusy || !workflows.length}>{bulkBusy ? "Adding…" : "Enroll Contacts"}</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowAutomationModal(false)} disabled={bulkBusy}>{t("common:actions.cancel")}</Button>
+              <Button size="sm" onClick={handleTriggerAutomation} disabled={bulkBusy || !workflows.length}>{bulkBusy ? t("list.workflow.adding") : t("list.workflow.enroll")}</Button>
             </>
           }
         >
-          <label htmlFor="bulk-workflow" className={LABEL}>Workflow</label>
+          <label htmlFor="bulk-workflow" className={LABEL}>{t("list.workflow.label")}</label>
           {loadingWorkflows ? (
-            <p className="text-[13px] text-ink-3">Loading workflows…</p>
+            <p className="text-[13px] text-ink-3">{t("list.workflow.loading")}</p>
           ) : workflows.length > 0 ? (
             <select id="bulk-workflow" value={selectedWorkflowId} onChange={e => setSelectedWorkflowId(e.target.value)} className={FIELD}>
               {workflows.map(w => (
-                <option key={w.id} value={w.id}>{w.name || "Untitled Workflow"}</option>
+                <option key={w.id} value={w.id}>{w.name || t("list.workflow.untitled")}</option>
               ))}
             </select>
           ) : (
             <p className="text-[13px] text-ink-3">
-              No published workflows yet. <Link to={`/account/${accountId}/automation`} className="text-blue-400 hover:text-blue-300">Create and publish one</Link>, then come back.
+              <Trans t={t} i18nKey="list.workflow.none" components={{ link: <Link to={`/account/${accountId}/automation`} className="text-blue-400 hover:text-blue-300" /> }} />
             </p>
           )}
           {workflows.length > 0 && (
@@ -2702,22 +2725,22 @@ export default function AccountContacts() {
 
       {showManageCompaniesModal && (
         <ContactsDialog
-          title="Set Company"
-          description={`Set the business name on ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          title={t("list.company.title")}
+          description={t("list.company.description", { count: selected.length })}
           onClose={() => setShowManageCompaniesModal(false)}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowManageCompaniesModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleSaveCompanies}>Update Company</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowManageCompaniesModal(false)}>{t("common:actions.cancel")}</Button>
+              <Button size="sm" onClick={handleSaveCompanies}>{t("list.company.update")}</Button>
             </>
           }
         >
-          <label htmlFor="bulk-company" className={LABEL}>Business Name</label>
+          <label htmlFor="bulk-company" className={LABEL}>{t("list.add.fields.company")}</label>
           <input
             id="bulk-company"
             type="text"
             autoComplete="organization"
-            placeholder="Five Star Mechanical"
+            placeholder={t("list.company.placeholder")}
             value={newCompanyName}
             onChange={e => setNewCompanyName(e.target.value)}
             className={FIELD}
@@ -2727,24 +2750,24 @@ export default function AccountContacts() {
 
       {showManageOpportunitiesModal && (
         <ContactsDialog
-          title="Create Opportunities"
-          description={`Open a pipeline deal for each of the ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          title={t("list.opps.title")}
+          description={t("list.opps.description", { count: selected.length })}
           onClose={() => { if (!bulkBusy) setShowManageOpportunitiesModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)} disabled={bulkBusy}>Cancel</Button>
-              <Button size="sm" onClick={handleSaveOpportunities} disabled={bulkBusy || !oppPipeline || !oppStage}>{bulkBusy ? "Creating…" : "Create Deals"}</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)} disabled={bulkBusy}>{t("common:actions.cancel")}</Button>
+              <Button size="sm" onClick={handleSaveOpportunities} disabled={bulkBusy || !oppPipeline || !oppStage}>{bulkBusy ? t("list.opps.creating") : t("list.opps.create")}</Button>
             </>
           }
         >
           {oppPipelines.length === 0 ? (
             <p className="text-[13px] text-ink-3">
-              This sub-account has no pipelines yet. <Link to={`/account/${accountId}/opportunities`} className="text-blue-400 hover:text-blue-300">Open Opportunities</Link> to set one up.
+              <Trans t={t} i18nKey="list.opps.none" components={{ link: <Link to={`/account/${accountId}/opportunities`} className="text-blue-400 hover:text-blue-300" /> }} />
             </p>
           ) : (
             <div className="space-y-3">
               <div>
-                <label htmlFor="bulk-pipeline" className={LABEL}>Pipeline</label>
+                <label htmlFor="bulk-pipeline" className={LABEL}>{t("list.opps.pipeline")}</label>
                 <select
                   id="bulk-pipeline"
                   value={oppPipelineId}
@@ -2759,13 +2782,13 @@ export default function AccountContacts() {
                 </select>
               </div>
               <div>
-                <label htmlFor="bulk-stage" className={LABEL}>Stage</label>
+                <label htmlFor="bulk-stage" className={LABEL}>{t("list.opps.stage")}</label>
                 <select id="bulk-stage" value={oppStage} onChange={e => setOppStage(e.target.value)} className={FIELD}>
                   {oppStages.map(st => <option key={st.name} value={st.name}>{st.name}</option>)}
                 </select>
               </div>
               <div>
-                <label htmlFor="bulk-value" className={LABEL}>Value ({accountCurrency})</label>
+                <label htmlFor="bulk-value" className={LABEL}>{t("list.opps.value", { currency: accountCurrency })}</label>
                 <input
                   id="bulk-value"
                   type="number"
@@ -2784,20 +2807,20 @@ export default function AccountContacts() {
 
       {showReviewsModal && (
         <ContactsDialog
-          title="Request Reviews"
-          description={`Send a review request to ${selected.length} contact${selected.length === 1 ? "" : "s"}. The message and review link come from your Reputation settings.`}
+          title={t("list.reviews.title")}
+          description={t("list.reviews.description", { count: selected.length })}
           onClose={() => { if (!bulkBusy) setShowReviewsModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)} disabled={bulkBusy}>Cancel</Button>
-              <Button size="sm" onClick={handleSendReviews} disabled={bulkBusy}>{bulkBusy ? "Sending…" : "Send Request"}</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)} disabled={bulkBusy}>{t("common:actions.cancel")}</Button>
+              <Button size="sm" onClick={handleSendReviews} disabled={bulkBusy}>{bulkBusy ? t("common:status.sending") : t("list.reviews.send")}</Button>
             </>
           }
         >
           <fieldset>
-            <legend className={LABEL}>Send By</legend>
+            <legend className={LABEL}>{t("list.reviews.send_by")}</legend>
             <div role="radiogroup" className="flex gap-2">
-              {[["sms", "SMS"], ["email", "Email"]].map(([key, label]) => (
+              {["sms", "email"].map((key) => (
                 <label
                   key={key}
                   className={cn(
@@ -2806,7 +2829,7 @@ export default function AccountContacts() {
                   )}
                 >
                   <input type="radio" name="review-channel" value={key} checked={reviewChannel === key} onChange={() => setReviewChannel(key)} className="h-3.5 w-3.5 accent-[#2563eb]" />
-                  {label}
+                  {t(`list.reviews.channels.${key}`)}
                 </label>
               ))}
             </div>
@@ -2816,39 +2839,39 @@ export default function AccountContacts() {
 
       {showRemoveTagsModal && (
         <ContactsDialog
-          title="Remove Tag"
-          description={`Pick a tag to remove from ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          title={t("list.remove_tag.title")}
+          description={t("list.remove_tag.description", { count: selected.length })}
           onClose={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}>Cancel</Button>
-              <Button variant="destructive" size="sm" disabled={!tagToRemove} onClick={handleRemoveTag}>Remove Tag</Button>
+              <Button variant="outline" size="sm" onClick={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}>{t("common:actions.cancel")}</Button>
+              <Button variant="destructive" size="sm" disabled={!tagToRemove} onClick={handleRemoveTag}>{t("list.remove_tag.title")}</Button>
             </>
           }
         >
           {tagsOnSelected.length > 0 ? (
-            <div role="radiogroup" aria-label="Tag to remove" className="max-h-56 space-y-1 overflow-y-auto">
-              {tagsOnSelected.map(t => (
+            <div role="radiogroup" aria-label={t("list.remove_tag.label")} className="max-h-56 space-y-1 overflow-y-auto">
+              {tagsOnSelected.map(tag => (
                 <label
-                  key={t}
+                  key={tag}
                   className={cn(
                     "flex h-9 cursor-pointer items-center justify-between rounded-lg border px-3 text-[13px] transition-colors",
-                    tagToRemove === t ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2"
+                    tagToRemove === tag ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2"
                   )}
                 >
-                  <span>{t}</span>
+                  <span>{tag}</span>
                   <input
                     type="radio"
                     name="remove-tag-radio"
-                    checked={tagToRemove === t}
-                    onChange={() => setTagToRemove(t)}
+                    checked={tagToRemove === tag}
+                    onChange={() => setTagToRemove(tag)}
                     className="h-3.5 w-3.5 accent-[#2563eb]"
                   />
                 </label>
               ))}
             </div>
           ) : (
-            <p className="text-[13px] text-ink-3">None of the selected contacts have tags.</p>
+            <p className="text-[13px] text-ink-3">{t("list.remove_tag.none")}</p>
           )}
           {tagsOnSelected.length > 0 && (
             <div className="mt-4 border-t border-line pt-4">

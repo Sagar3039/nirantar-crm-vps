@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Trans, useTranslation } from "@/i18n/react";
 
 export default function BulkDeleteModal({
   open,
@@ -10,6 +11,7 @@ export default function BulkDeleteModal({
   onConfirm,
   deleting,
 }) {
+  const { t } = useTranslation("contacts");
   const [confirmText, setConfirmText] = useState("");
 
   useEffect(() => {
@@ -30,11 +32,11 @@ export default function BulkDeleteModal({
               <Trash2 aria-hidden="true" className="w-5 h-5" />
             </div>
             <div>
-              <h3 id="bulk-delete-title" className="text-[15px] font-semibold text-ink">Delete Contacts</h3>
-              <p className="text-[12.5px] text-ink-3">Deleted contacts stay in the Recycle Bin for 30 days, so you can restore them.</p>
+              <h3 id="bulk-delete-title" className="text-[15px] font-semibold text-ink">{t("bulk.delete.title")}</h3>
+              <p className="text-[12.5px] text-ink-3">{t("bulk.delete.recycle_note")}</p>
             </div>
           </div>
-          <button aria-label="Close"
+          <button aria-label={t("common:actions.close")}
             type="button"
             onClick={onClose}
             disabled={deleting}
@@ -49,10 +51,10 @@ export default function BulkDeleteModal({
             <AlertTriangle aria-hidden="true" className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">
-                Delete {selectedCount} contact{selectedCount !== 1 ? "s" : ""}?
+                {t("bulk.delete.question", { count: selectedCount })}
               </p>
               <p className="text-[12px] text-red-300/80 mt-0.5">
-                This will remove linked conversations, notes, opportunities, tasks, appointments, and stop active automations.
+                {t("bulk.delete.warning")}
               </p>
             </div>
           </div>
@@ -61,7 +63,7 @@ export default function BulkDeleteModal({
         {requiresTyping && (
           <div className="space-y-1.5 pt-1">
             <label htmlFor="confirm-delete-input" className="text-[12.5px] font-medium text-ink-2">
-              Type <span className="font-mono font-semibold text-red-400">DELETE</span> to confirm
+              <Trans t={t} i18nKey="bulk.delete.type_to_confirm" values={{ word: "DELETE" }} components={{ word: <span className="font-mono font-semibold text-red-400" /> }} />
             </label>
             <Input
               id="confirm-delete-input"
@@ -76,7 +78,7 @@ export default function BulkDeleteModal({
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={deleting}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button
             type="button"
@@ -86,7 +88,7 @@ export default function BulkDeleteModal({
             size="sm"
           >
             {deleting ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
-            {deleting ? "Deleting…" : `Delete ${selectedCount} Contact${selectedCount !== 1 ? "s" : ""}`}
+            {deleting ? t("common:status.deleting") : t("bulk.delete.confirm", { count: selectedCount })}
           </Button>
         </div>
       </div>

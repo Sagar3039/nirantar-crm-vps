@@ -3,6 +3,7 @@ import { Check, Pipette } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TAG_COLOR_PALETTES, DEFAULT_TAG_COLOR } from "@/utils/tagColors";
 import TagBadge from "./TagBadge";
+import { useTranslation } from "@/i18n/react";
 
 export default function TagColorPicker({
   value = DEFAULT_TAG_COLOR,
@@ -12,6 +13,7 @@ export default function TagColorPicker({
   showPreview = true,
   className = "",
 }) {
+  const { t } = useTranslation("common");
   const [customHex, setCustomHex] = useState(value);
 
   const handleSelectColor = (hex) => {
@@ -33,7 +35,7 @@ export default function TagColorPicker({
       {/* Live Preview */}
       {showPreview && (
         <div className="flex items-center justify-between p-2.5 bg-surface-2 border border-line rounded-lg">
-          <span className="text-[11px] font-medium text-ink-3 uppercase tracking-wider">Preview</span>
+          <span className="text-[11px] font-medium text-ink-3 uppercase tracking-wider">{t("tags.preview")}</span>
           <TagBadge
             tag={tagName || "Tag Name"}
             color={value}
@@ -46,7 +48,7 @@ export default function TagColorPicker({
 
       {/* Preset Swatches */}
       <div>
-        <label className="text-[11px] font-semibold text-ink-2 mb-1.5 block">Preset Colors</label>
+        <label className="text-[11px] font-semibold text-ink-2 mb-1.5 block">{t("tags.preset_colors")}</label>
         <div className="grid grid-cols-7 gap-1.5">
           {TAG_COLOR_PALETTES.map((palette) => {
             const isSelected = value?.toLowerCase() === palette.hex.toLowerCase();
@@ -74,7 +76,7 @@ export default function TagColorPicker({
       {/* Custom Color Input */}
       <div className="flex items-center gap-2 pt-1">
         <label
-          title="Pick custom color"
+          title={t("tags.custom_color")}
           className="relative flex items-center justify-center w-8 h-8 rounded-md border border-line-2 cursor-pointer overflow-hidden shadow-xs hover:border-line-2"
           style={{ backgroundColor: value }}
         >

@@ -14,6 +14,7 @@ import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import { startContactsJob } from "@/lib/contactsWrite";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { buildSchedulePayload, defaultScheduleForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Add tags to the selected contacts. Runs as a server bulk job - at once, at a scheduled time or in drip mode (as in
@@ -36,6 +37,7 @@ export default function BulkTagModal({
   timeZone: knownTz = null,
   selection = null,
 }) {
+  const { t } = useTranslation("contacts");
   const tz = useSubAccountTimeZone(open ? accountId : null, knownTz);
   const [schedule, setSchedule] = useState(defaultScheduleForm);
   const [selectedTagsToAdd, setSelectedTagsToAdd] = useState([]);
@@ -107,7 +109,7 @@ export default function BulkTagModal({
     const finalTags = mergeTags(selectedTagsToAdd, canonicalTagText(customTagInput, knownTags).split(", "));
 
     if (finalTags.length === 0) {
-      toast.error("Please select or enter at least one tag.");
+      toast.error(t("bulk.tag.need_tag"));
       return;
     }
 
@@ -127,15 +129,19 @@ export default function BulkTagModal({
       const spec = selection?.spec || null;
       const res = await startContactsJob({ accountId, op: "add_tags", contactIds: ids, spec, params: { tags: finalTags }, schedule: buildSchedulePayload(schedule, tz) });
       if (schedule.mode === "now") onApplied?.(ids, finalTags, (tags) => addTagsCaseInsensitive(finalTags.join(", "), tags || []));
-      const when = res.batches > 1 ? ` in ${res.batches} batches` : res.status === "scheduled" ? " at the scheduled time" : " in the background";
-      toast.success(`Adding ${finalTags.length} tag${finalTags.length === 1 ? "" : "s"} to ${res.total} contact${res.total === 1 ? "" : "s"}${when}.`, { id: "bulk-tag" });
+      const when = res.batches > 1 ? "batches" : res.status === "scheduled" ? "scheduled" : "background";
+      toast.success(t(`bulk.tag.adding_${when}`, {
+        tags: t("bulk.tag.n_tags", { count: finalTags.length }),
+        contacts: t("bulk.n_contacts", { count: res.total }),
+        batches: res.batches,
+      }), { id: "bulk-tag" });
       setSelectedTagsToAdd([]);
       setCustomTagInput("");
       onComplete?.();
       onClose();
     } catch (err) {
       console.error("Bulk tag error:", err);
-      toast.error(err?.message || "Failed to add tags", { id: "bulk-tag" });
+      toast.error(err?.message || t("bulk.tag.failed"), { id: "bulk-tag" });
     } finally {
       setSaving(false);
     }
@@ -155,10 +161,10 @@ export default function BulkTagModal({
     <FormDialog
       open={open}
       onOpenChange={(v) => { if (!v && !saving) onClose(); }}
-      title="Add Tags to Contacts"
-      description={`Applying to ${selectedCount} contact${selectedCount !== 1 ? "s" : ""}. Existing tags on these contacts are kept.`}
+      title={t("bulk.tag.title")}
+      description={t("bulk.tag.description", { count: selectedCount })}
       onSubmit={handleSave}
-      submitText={saving ? "Adding…" : "Add Tags"}
+      submitText={saving ? t("bulk.tag.adding") : t("bulk.tag.submit")}
       submitting={saving}
       submitDisabled={selectedTagsToAdd.length === 0 && !customTagInput.trim()}
     >
@@ -166,11 +172,11 @@ export default function BulkTagModal({
         {/* Selected tags */}
         <div className="space-y-1.5">
           <p id="bulk-tag-selected" className="text-[12.5px] font-medium text-ink-2">
-            Tags to Apply <span className="tabular-nums text-ink-3">({selectedTagsToAdd.length})</span>
+            {t("bulk.tag.to_apply")} <span className="tabular-nums text-ink-3">({selectedTagsToAdd.length})</span>
           </p>
           <div aria-labelledby="bulk-tag-selected" role="group" className="flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface-2 p-2">
             {selectedTagsToAdd.length === 0 ? (
-              <span className="px-1 text-[12.5px] text-ink-4">Select from below or type custom tags…</span>
+              <span className="px-1 text-[12.5px] text-ink-4">{t("bulk.tag.select_hint")}</span>
             ) : (
               selectedTagsToAdd.map((tagName) => (
                 <TagBadge
@@ -188,7 +194,7 @@ export default function BulkTagModal({
 
         {/* Custom tag input */}
         <div className="space-y-1.5">
-          <label htmlFor="bulk-tag-custom" className="block text-[12.5px] font-medium text-ink-2">New or Custom Tag</label>
+          <label htmlFor="bulk-tag-custom" className="block text-[12.5px] font-medium text-ink-2">{t("bulk.tag.new_tag")}</label>
           <div className="flex items-center gap-2">
             <TagSuggestInput
               as={Input}
@@ -202,7 +208,7 @@ export default function BulkTagModal({
               exclude={selectedTagsToAdd}
               commaCommits={false}
               onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-              placeholder="e.g. VIP, Follow-up"
+              placeholder={t("bulk.tag.new_placeholder")}
               aria-describedby="bulk-tag-custom-hint"
             />
             <Button
@@ -213,23 +219,23 @@ export default function BulkTagModal({
               className="shrink-0"
             >
               <Plus aria-hidden="true" />
-              Add Tag
+              {t("bulk.tag.add_tag")}
             </Button>
           </div>
-          <p id="bulk-tag-custom-hint" className="text-[12px] text-ink-3">Start typing to pick an existing tag, or separate several new tags with commas, then press Enter.</p>
+          <p id="bulk-tag-custom-hint" className="text-[12px] text-ink-3">{t("bulk.tag.custom_hint")}</p>
         </div>
 
         {/* Existing tags */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-3">
             <p id="bulk-tag-existing" className="text-[12.5px] font-medium text-ink-2">
-              Pick from Existing Tags <span className="tabular-nums text-ink-3">({availableTags.length})</span>
+              {t("bulk.tag.pick_existing")} <span className="tabular-nums text-ink-3">({availableTags.length})</span>
             </p>
             {availableTags.length > 5 && (
               <SearchInput
                 value={searchTag}
                 onChange={(v) => setSearchTag(v)}
-                placeholder="Filter tags…"
+                placeholder={t("bulk.tag.filter_placeholder")}
                 className="w-44 min-w-0"
                 onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
               />
@@ -240,11 +246,11 @@ export default function BulkTagModal({
             {loadingTags ? (
               <div className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-ink-3">
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-3" />
-                Loading tags…
+                {t("bulk.tag.loading")}
               </div>
             ) : filteredAvailableTags.length === 0 ? (
               <p className="py-4 text-center text-[12.5px] text-ink-3">
-                {searchTag ? "No tags match your filter." : "No existing tags yet. Type above to add new tags."}
+                {searchTag ? t("bulk.tag.no_match") : t("bulk.tag.none_yet")}
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">

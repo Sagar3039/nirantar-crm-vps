@@ -14,17 +14,20 @@ import { formatBytes } from "@/lib/conversationMessaging";
 import { browserTimeZone } from "@/lib/localeDefaults";
 import { buildMessageInfo, formatInfoTime, messageSource, toMs } from "@/lib/messageInfoModel";
 import { loadMessageExtras } from "@/lib/messageInfo";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatNumber } from "@/i18n/format";
 
 const ICONS = { info: Info, copy: Copy, reply: Reply, resend: RotateCw, activity: History, origin: ExternalLink };
 
 /** Copies `text` and says so (the Clipboard API is missing on insecure origins and some embedded browsers). */
-export async function copyToClipboard(text, what = "Text") {
+export async function copyToClipboard(text, what) {
   try {
     await navigator.clipboard.writeText(String(text));
-    toast.success(`${what} copied`);
+    toast.success(tr("conversations:thread.info.copied", { what: what || tr("conversations:thread.info.text") }));
     return true;
   } catch {
-    toast.error("Couldn't copy. Select the text and copy it yourself.");
+    toast.error(tr("conversations:thread.info.copy_failed"));
     return false;
   }
 }
@@ -36,6 +39,7 @@ export async function copyToClipboard(text, what = "Text") {
 export function MessageMenu({ items = [], onSelect, align = "end", busyKey = "" }) {
   // "Reply" puts the cursor in the composer: the menu must not take focus back to its button when it closes.
   const focusMovesOn = useRef(false);
+  const { t } = useTranslation("conversations");
   if (!items.length) return null;
   const first = items.filter((i) => !["activity", "origin"].includes(i.key));
   const links = items.filter((i) => ["activity", "origin"].includes(i.key));
@@ -72,7 +76,7 @@ export function MessageMenu({ items = [], onSelect, align = "end", busyKey = "" 
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Message options"
+          aria-label={t("thread.info.options")}
           data-message-menu
           className={cn(
             "grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-[opacity,background-color,color] hover:bg-surface-3 hover:text-ink",
@@ -119,6 +123,7 @@ export function MessageInfoSheet({ message, contactName = "", accountId = "", on
 }
 
 function InfoBody({ message, contactName, accountId }) {
+  const { t } = useTranslation("conversations");
   const src = useMemo(() => messageSource(message), [message]);
   const needsExtras = Boolean(src.stored && accountId && (src.campaign_recipient_id || src.bulk_recipient_id || src.campaign_id || src.bulk_action_id));
   // Read once per message (the thread re-maps every message on each Activity change; that must not read again).
@@ -148,7 +153,7 @@ function InfoBody({ message, contactName, accountId }) {
           {last && <StatusPill tone={last.tone === "neutral" ? "neutral" : last.tone}>{last.label}</StatusPill>}
           <span className="text-[12px] text-ink-3">{info.channelLabel}</span>
         </div>
-        <SheetTitle className="mt-2 text-[16px] font-semibold leading-6 text-ink">Message Info</SheetTitle>
+        <SheetTitle className="mt-2 text-[16px] font-semibold leading-6 text-ink">{t("thread.info.title")}</SheetTitle>
         <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
           {info.heading}{when ? ` · ${when}` : ""}
         </SheetDescription>
@@ -162,9 +167,9 @@ function InfoBody({ message, contactName, accountId }) {
         )}
 
         <section aria-labelledby="msg-info-status">
-          <h3 id="msg-info-status" className="mb-2 text-[13px] font-semibold text-ink">Status</h3>
+          <h3 id="msg-info-status" className="mb-2 text-[13px] font-semibold text-ink">{t("thread.info.status")}</h3>
           {info.timeline.length === 0 ? (
-            <p className="text-ink-3">No delivery updates were recorded for this message.</p>
+            <p className="text-ink-3">{t("thread.info.no_updates")}</p>
           ) : (
             <ol className="space-y-2.5" data-info-timeline>
               {info.timeline.map((step) => (
@@ -174,30 +179,30 @@ function InfoBody({ message, contactName, accountId }) {
                     <p className="text-ink">
                       <span className="font-medium">{step.label}</span>
                       {!step.untimed && (
-                        <span className="ml-2 tabular-nums text-ink-3">{step.at ? formatInfoTime(step.at, tz) : "Time not recorded"}</span>
+                        <span className="ml-2 tabular-nums text-ink-3">{step.at ? formatInfoTime(step.at, tz) : t("thread.info.no_time")}</span>
                       )}
                     </p>
                     {step.count > 1 && (
-                      <p className="text-ink-3">{step.count.toLocaleString("en-US")} times{step.lastAt ? ` · last ${formatInfoTime(step.lastAt, tz)}` : ""}</p>
+                      <p className="text-ink-3">{step.lastAt ? t("thread.info.times_last", { count: step.count, n: formatNumber(step.count), last: formatInfoTime(step.lastAt, tz) }) : t("thread.info.times", { count: step.count, n: formatNumber(step.count) })}</p>
                     )}
                     {step.until && step.key === "queued" && src.status === "queued" && (
-                      <p className="text-ink-3">Sends at {formatInfoTime(step.until, tz)}</p>
+                      <p className="text-ink-3">{t("thread.info.sends_at", { when: formatInfoTime(step.until, tz) })}</p>
                     )}
                     {step.detail && <p className={cn(step.tone === "red" ? "text-red-300" : "text-ink-3")}>{step.detail.charAt(0).toUpperCase() + step.detail.slice(1)}</p>}
-                    {step.code && <p className="text-ink-3">Error code <span className="font-mono">{step.code}</span></p>}
+                    {step.code && <p className="text-ink-3">{t("thread.info.error_code")} <span className="font-mono">{step.code}</span></p>}
                   </div>
                 </li>
               ))}
             </ol>
           )}
-          {extras.loading && <p className="mt-2 text-ink-4">Loading email activity…</p>}
+          {extras.loading && <p className="mt-2 text-ink-4">{t("thread.info.loading_email")}</p>}
         </section>
 
         <section aria-labelledby="msg-info-details">
-          <h3 id="msg-info-details" className="mb-1 text-[13px] font-semibold text-ink">Details</h3>
+          <h3 id="msg-info-details" className="mb-1 text-[13px] font-semibold text-ink">{t("thread.info.details")}</h3>
           <dl className="divide-y divide-line/60">
-            <Row label="Channel" testId="channel">{info.channelLabel} · {info.directionLabel}</Row>
-            <Row label={info.direction === "inbound" ? "From contact" : "Sent by"} testId="sender">
+            <Row label={t("thread.info.channel")} testId="channel">{info.channelLabel} · {info.directionLabel}</Row>
+            <Row label={info.direction === "inbound" ? t("thread.info.from_contact") : t("thread.info.sent_by")} testId="sender">
               <span>{info.sender.label}</span>
               {info.sender.detail && <span className="block text-ink-3">{info.sender.detail}</span>}
               {info.link && !info.link.resolve && (
@@ -212,14 +217,14 @@ function InfoBody({ message, contactName, accountId }) {
                 {p.hint && <span className="block text-ink-3">{p.hint}</span>}
               </Row>
             ))}
-            {info.provider && <Row label="Provider" testId="provider">{info.provider.label}</Row>}
+            {info.provider && <Row label={t("thread.info.provider")} testId="provider">{info.provider.label}</Row>}
             {info.providerId && (
               <Row label={info.providerId.label} testId="provider_id">
                 <span className="flex items-start gap-1.5">
                   <code className="min-w-0 break-all font-mono text-[11.5px] text-ink-2">{info.providerId.value}</code>
                   <button
                     type="button"
-                    aria-label={`Copy ${info.providerId.label}`}
+                    aria-label={t("thread.info.copy_label", { what: info.providerId.label })}
                     onClick={() => copyToClipboard(info.providerId.value, info.providerId.label)}
                     className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                   >
@@ -238,7 +243,7 @@ function InfoBody({ message, contactName, accountId }) {
 
         {info.attachments.length > 0 && (
           <section aria-labelledby="msg-info-files">
-            <h3 id="msg-info-files" className="mb-2 text-[13px] font-semibold text-ink">Attachments</h3>
+            <h3 id="msg-info-files" className="mb-2 text-[13px] font-semibold text-ink">{t("thread.info.attachments")}</h3>
             <ul className="space-y-1.5">
               {info.attachments.map((a, i) => (
                 <li key={i} className="flex min-w-0 items-center gap-2">
@@ -246,7 +251,7 @@ function InfoBody({ message, contactName, accountId }) {
                   {a.url ? (
                     <a href={a.url} target="_blank" rel="noreferrer" className="truncate text-ink-2 hover:text-ink hover:underline">{a.name}</a>
                   ) : (
-                    <span className="truncate text-ink-3" title="This file was not stored">{a.name}</span>
+                    <span className="truncate text-ink-3" title={t("thread.info.not_stored")}>{a.name}</span>
                   )}
                   {a.size ? <span className="shrink-0 tabular-nums text-ink-4">{formatBytes(a.size)}</span> : null}
                 </li>
@@ -255,7 +260,7 @@ function InfoBody({ message, contactName, accountId }) {
           </section>
         )}
 
-        <p className="text-[11.5px] text-ink-4">Times are in your time zone ({tz}).</p>
+        <p className="text-[11.5px] text-ink-4">{t("thread.info.time_zone_note", { tz })}</p>
       </div>
     </>
   );

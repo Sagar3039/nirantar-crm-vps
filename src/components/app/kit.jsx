@@ -10,6 +10,7 @@ import { Search, X, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from "luci
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Trans, useTranslation } from "@/i18n/react";
 
 /** Page container: same edges and rhythm on every screen. */
 export function Page({ children, className, width = "wide" }) {
@@ -204,9 +205,11 @@ export const fieldClass =
 
 /** Search box: icon, clear button, 32px (sm) or 36px (md). onChange receives the string value. */
 export const SearchInput = forwardRef(function SearchInput(
-  { value, onChange, placeholder = "Search…", className, size = "sm", "aria-label": ariaLabel, ...props },
+  { value, onChange, placeholder: placeholderProp, className, size = "sm", "aria-label": ariaLabel, ...props },
   ref
 ) {
+  const { t } = useTranslation("common");
+  const placeholder = placeholderProp ?? t("search.placeholder");
   const h = size === "md" ? "h-9" : "h-8";
   return (
     <div className={cn("relative min-w-[180px]", className)}>
@@ -226,7 +229,7 @@ export const SearchInput = forwardRef(function SearchInput(
       {value ? (
         <button
           type="button"
-          aria-label="Clear search"
+          aria-label={t("search.clear")}
           onClick={() => onChange?.("", null)}
           className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink"
         >
@@ -294,29 +297,30 @@ export const NativeSelect = forwardRef(function NativeSelect({ className, childr
 
 /** List footer: "Showing x–y of N", rows per page, prev / next. page is 1-based. */
 export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange, pageSizes = [10, 20, 50, 100], className }) {
+  const { t } = useTranslation("common");
   const pages = Math.max(1, Math.ceil((total || 0) / (pageSize || 1)));
   const from = total ? (page - 1) * pageSize + 1 : 0;
   const to = Math.min(total || 0, page * pageSize);
   return (
     <div className={cn("flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3", className)}>
       <p className="tabular-nums">
-        Showing <span className="text-ink-2">{from}–{to}</span> of <span className="text-ink-2">{total || 0}</span>
+        <Trans t={t} i18nKey="pagination.showing" values={{ from, to, total: total || 0 }} components={{ n: <span className="text-ink-2" /> }} />
       </p>
       <div className="flex items-center gap-3">
         {onPageSizeChange ? (
           <label className="flex items-center gap-2">
-            Rows per page
+            {t("pagination.rows_per_page")}
             <NativeSelect size="sm" className="w-[72px]" value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
               {pageSizes.map((n) => <option key={n} value={n}>{n}</option>)}
             </NativeSelect>
           </label>
         ) : null}
-        <span className="tabular-nums">Page {page} of {pages}</span>
+        <span className="tabular-nums">{t("pagination.page_of", { page, pages })}</span>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Previous page" disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>
+          <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t("pagination.previous_page_short")} disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>
             <ChevronLeft aria-hidden="true" />
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Next page" disabled={page >= pages} onClick={() => onPageChange?.(page + 1)}>
+          <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t("pagination.next_page_short")} disabled={page >= pages} onClick={() => onPageChange?.(page + 1)}>
             <ChevronRight aria-hidden="true" />
           </Button>
         </div>

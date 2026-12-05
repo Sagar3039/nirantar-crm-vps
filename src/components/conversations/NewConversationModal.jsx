@@ -4,9 +4,11 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { SearchInput, EmptyState } from "@/components/app/kit";
 import useContactSearch from "@/components/conversations/useContactSearch";
+import { useTranslation } from "@/i18n/react";
 
 /** `contactsComplete` false: `contacts` are only the newest of many - the server finds the others as you type. */
 export default function NewConversationModal({ accountId, contacts = [], contactsComplete = true, onPick, onClose }) {
+  const { t } = useTranslation("conversations");
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
   const { results, searching } = useContactSearch(accountId, q, { enabled: !contactsComplete, max: 50 });
@@ -20,8 +22,8 @@ export default function NewConversationModal({ accountId, contacts = [], contact
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="flex max-h-[88vh] max-w-md flex-col gap-0 p-0">
         <div className="border-b border-line px-5 py-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Start Conversation</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">Pick a contact to open a thread with them.</DialogDescription>
+          <DialogTitle className="text-[15px] font-semibold text-ink">{t("inbox.new_conversation.title")}</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">{t("inbox.new_conversation.description")}</DialogDescription>
         </div>
         <div className="border-b border-line px-5 py-3">
           <SearchInput
@@ -29,19 +31,19 @@ export default function NewConversationModal({ accountId, contacts = [], contact
             size="md"
             value={q}
             onChange={setQ}
-            placeholder="Search name, phone or company…"
-            aria-label="Search contacts"
+            placeholder={t("inbox.new_conversation.search_placeholder")}
+            aria-label={t("inbox.new_conversation.search_label")}
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {list.length === 0 && searching ? (
-            <p role="status" className="py-8 text-center text-[12.5px] text-ink-3">Searching contacts…</p>
+            <p role="status" className="py-8 text-center text-[12.5px] text-ink-3">{t("inbox.new_conversation.searching")}</p>
           ) : list.length === 0 ? (
             <EmptyState
               compact
               icon={Users}
-              title={q.trim() ? "No contacts match your search" : "No contacts yet"}
-              body={q.trim() ? "Try a different name, phone number or company." : "Add a contact first, then start a conversation with them here."}
+              title={q.trim() ? t("inbox.new_conversation.no_match_title") : t("inbox.new_conversation.no_contacts_title")}
+              body={q.trim() ? t("inbox.new_conversation.no_match_body") : t("inbox.new_conversation.no_contacts_body")}
             />
           ) : list.map(c => {
             const bName = c.company || c.business_name;
@@ -55,7 +57,7 @@ export default function NewConversationModal({ accountId, contacts = [], contact
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="truncate text-[13px] font-medium text-ink">
-                      {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Unnamed Contact"}
+                      {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("inbox.unnamed_contact")}
                     </p>
                     {bName && (
                       <span className="inline-flex max-w-[130px] items-center gap-1 truncate text-[12px] text-ink-4">
@@ -65,7 +67,7 @@ export default function NewConversationModal({ accountId, contacts = [], contact
                     )}
                   </div>
                   <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
-                    {c.phone || c.email || "No direct phone"}
+                    {c.phone || c.email || t("inbox.new_conversation.no_phone")}
                   </p>
                 </div>
               </button>
@@ -74,10 +76,10 @@ export default function NewConversationModal({ accountId, contacts = [], contact
         </div>
         <div className="flex items-center gap-2 border-t border-line px-5 py-3">
           <p className="mr-auto text-[12px] text-ink-3 tabular-nums">
-            {!contactsComplete && !term ? "Newest contacts. Type to find any other."
-              : list.length === 50 ? "Showing first 50 matches" : `${list.length} contact${list.length === 1 ? "" : "s"}`}
+            {!contactsComplete && !term ? t("inbox.new_conversation.newest_hint")
+              : list.length === 50 ? t("inbox.new_conversation.first_matches", { count: 50 }) : t("inbox.new_conversation.count", { count: list.length })}
           </p>
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={onClose}>{t("common:actions.cancel")}</Button>
         </div>
       </DialogContent>
     </Dialog>

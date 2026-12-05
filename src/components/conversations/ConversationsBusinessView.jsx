@@ -23,6 +23,8 @@ import {
 import { conversationReadState } from "@/lib/conversationReadModel";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import { contactsOfCompany } from "@/components/conversations/companyContacts";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 /** Businesses drawn at a time, and contacts offered at a time in the pickers. */
 const ROWS_STEP = 100;
@@ -45,6 +47,7 @@ export default function ConversationsBusinessView({
   onContactUpdated,
   onRefresh,
 }) {
+  const { t } = useTranslation("conversations");
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingBusiness, setEditingBusiness] = useState(null);
@@ -204,7 +207,7 @@ export default function ConversationsBusinessView({
         b = { ...known, contacts: [...new Map([...rest, ...known.contacts].map((c) => [c.id, c])).values()] };
       } catch (err) {
         console.warn("Contacts of this business:", err?.code || err?.message);
-        toast.error("Could not load this business's contacts. Check your connection and try again.");
+        toast.error(t("tools.business.contacts_load_failed"));
         return;
       }
     }
@@ -230,7 +233,7 @@ export default function ConversationsBusinessView({
     e?.preventDefault();
     const bName = bForm.name.trim();
     if (!bName) {
-      toast.error("Business Name is required");
+      toast.error(t("tools.business.name_required"));
       return;
     }
 
@@ -287,12 +290,12 @@ export default function ConversationsBusinessView({
         );
       }
 
-      toast.success(editingBusiness ? "Business details updated" : `Business "${bName}" created successfully`);
+      toast.success(editingBusiness ? t("tools.business.updated") : t("tools.business.created", { name: bName }));
       setShowAddModal(false);
       onRefresh?.();
     } catch (err) {
       console.error("Failed to save business:", err);
-      toast.error("Failed to save business details");
+      toast.error(t("tools.business.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -315,10 +318,10 @@ export default function ConversationsBusinessView({
       await updateContact(accountId, contactId, updates);
       const c = contacts.find((item) => item.id === contactId);
       if (c) onContactUpdated?.({ ...c, ...updates });
-      toast.success(`Linked ${c?.first_name || "Contact"} to ${businessName}`);
+      toast.success(t("tools.business.linked", { name: c?.first_name || t("tools.business.contact"), business: businessName }));
       setShowAddContactModal(null);
     } catch (err) {
-      toast.error("Failed to link contact to business");
+      toast.error(t("tools.business.link_failed"));
     }
   };
 
@@ -329,20 +332,20 @@ export default function ConversationsBusinessView({
     <Page>
       <PageHeader
         as="h2"
-        title="Business Accounts"
-        description="Browse companies, the contacts who work there, and their conversation history."
+        title={t("tools.business.title")}
+        description={t("tools.business.description")}
         actions={
           <Button type="button" onClick={handleOpenAddModal}>
-            <Plus aria-hidden="true" /> Add Business
+            <Plus aria-hidden="true" /> {t("tools.business.add")}
           </Button>
         }
       />
 
       <StatGrid>
-        <StatCard label="Total Businesses" value={metrics.totalBiz} icon={Building2} />
-        <StatCard label="Contacts in Businesses" value={metrics.totalContactsLinked} icon={Users} />
-        <StatCard label="Active Conversations" value={metrics.activeBizConversations} icon={MessageSquare} />
-        <StatCard label="Unread Incoming" value={metrics.totalUnread} />
+        <StatCard label={t("tools.business.total_businesses")} value={metrics.totalBiz} icon={Building2} />
+        <StatCard label={t("tools.business.contacts_in_businesses")} value={metrics.totalContactsLinked} icon={Users} />
+        <StatCard label={t("tools.business.active_conversations")} value={metrics.activeBizConversations} icon={MessageSquare} />
+        <StatCard label={t("tools.business.unread_incoming")} value={metrics.totalUnread} />
       </StatGrid>
 
       <Section flush>
@@ -350,11 +353,11 @@ export default function ConversationsBusinessView({
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Search businesses, contacts…"
+            placeholder={t("tools.business.search_placeholder")}
             className="w-72"
           />
           <p className="ml-auto text-[12.5px] text-ink-3 tabular-nums">
-            {businessList.length} {businessList.length === 1 ? "business" : "businesses"}
+            {t("tools.business.count", { count: businessList.length })}
           </p>
         </Toolbar>
 
@@ -362,16 +365,16 @@ export default function ConversationsBusinessView({
           search ? (
             <EmptyState
               icon={Building2}
-              title="No businesses match your search"
-              body={`Nothing matches “${search}”. Try a business name, industry, city or contact name.`}
-              action={<Button type="button" variant="outline" onClick={() => setSearch("")}>Clear Search</Button>}
+              title={t("tools.business.no_match_title")}
+              body={t("tools.business.no_match_body", { search })}
+              action={<Button type="button" variant="outline" onClick={() => setSearch("")}>{t("tools.business.clear_search")}</Button>}
             />
           ) : (
             <EmptyState
               icon={Building2}
-              title="No businesses yet"
-              body="Add a business to group contacts and conversations by company."
-              action={<Button type="button" onClick={handleOpenAddModal}><Plus aria-hidden="true" /> Add Business</Button>}
+              title={t("tools.business.empty_title")}
+              body={t("tools.business.empty_body")}
+              action={<Button type="button" onClick={handleOpenAddModal}><Plus aria-hidden="true" /> {t("tools.business.add")}</Button>}
             />
           )
         ) : (
@@ -379,12 +382,12 @@ export default function ConversationsBusinessView({
             <table className="w-full min-w-[960px] text-[13px]">
               <thead className="border-b border-line">
                 <tr>
-                  <th className={th}>Business</th>
-                  <th className={th}>Contacts</th>
-                  <th className={th}>Website and Phone</th>
-                  <th className={th}>Latest Activity</th>
-                  <th className={`${th} text-right`}>Unread</th>
-                  <th className="h-9 px-4"><span className="sr-only">Actions</span></th>
+                  <th className={th}>{t("tools.business.col_business")}</th>
+                  <th className={th}>{t("tools.business.col_contacts")}</th>
+                  <th className={th}>{t("tools.business.col_website_phone")}</th>
+                  <th className={th}>{t("tools.business.col_latest_activity")}</th>
+                  <th className={`${th} text-right`}>{t("tools.business.col_unread")}</th>
+                  <th className="h-9 px-4"><span className="sr-only">{t("tools.business.col_actions")}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -412,13 +415,13 @@ export default function ConversationsBusinessView({
                       <td className={`${td} max-w-[300px]`}>
                         <div className="flex max-h-28 flex-wrap items-center gap-1 overflow-y-auto">
                           {b.contacts.map((c) => {
-                            const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                            const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("tools.business.contact");
                             return (
                               <button
                                 key={c.id}
                                 type="button"
                                 onClick={() => onSelectContact?.(c)}
-                                title={c.job_title ? `${cName} · ${c.job_title}` : `Open conversation with ${cName}`}
+                                title={c.job_title ? `${cName} · ${c.job_title}` : t("tools.business.open_conversation_with", { name: cName })}
                                 className="inline-flex h-6 max-w-[160px] items-center rounded-full border border-line-2 bg-surface-3 px-2 text-[12px] text-ink-2 transition-colors hover:border-primary/40 hover:text-ink"
                               >
                                 <span className="truncate">{cName}</span>
@@ -428,10 +431,10 @@ export default function ConversationsBusinessView({
                           <button
                             type="button"
                             onClick={() => setShowAddContactModal(b.name)}
-                            aria-label={`Add contact to ${b.name}`}
+                            aria-label={t("tools.business.add_contact_to", { name: b.name })}
                             className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[12px] font-medium text-blue-300 transition-colors hover:text-blue-400"
                           >
-                            <Plus aria-hidden="true" className="h-3 w-3" /> Add
+                            <Plus aria-hidden="true" className="h-3 w-3" /> {t("common:actions.add")}
                           </button>
                         </div>
                       </td>
@@ -472,12 +475,12 @@ export default function ConversationsBusinessView({
                         {b.lastMessage ? (
                           <>
                             <p className="text-[12px] text-ink-3 tabular-nums">
-                              {new Date(b.lastMessage.timestamp).toLocaleDateString([], { month: "short", day: "numeric" })}
+                              {formatDate(b.lastMessage.timestamp, { month: "short", day: "numeric" })}
                             </p>
-                            <p className="line-clamp-1 text-[12.5px] text-ink-2">“{b.lastMessage.text || "Message thread active"}”</p>
+                            <p className="line-clamp-1 text-[12.5px] text-ink-2">“{b.lastMessage.text || t("tools.business.thread_active")}”</p>
                           </>
                         ) : (
-                          <span className="text-[12.5px] text-ink-4">No messages yet</span>
+                          <span className="text-[12.5px] text-ink-4">{t("tools.business.no_messages")}</span>
                         )}
                       </td>
 
@@ -499,7 +502,7 @@ export default function ConversationsBusinessView({
                             size="sm"
                             onClick={() => primaryContact && onSelectContact?.(primaryContact)}
                           >
-                            <MessageSquare aria-hidden="true" /> View Conversations
+                            <MessageSquare aria-hidden="true" /> {t("tools.business.view_conversations")}
                           </Button>
                           {b.phone && (
                             <Button
@@ -507,8 +510,8 @@ export default function ConversationsBusinessView({
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-ink-3 hover:text-ink"
-                              aria-label={`Call ${b.name}`}
-                              title="Call Business"
+                              aria-label={t("tools.business.call_named", { name: b.name })}
+                              title={t("tools.business.call_business")}
                               onClick={() => requestDialer(b.phone, true)}
                             >
                               <Phone aria-hidden="true" className="!size-3.5" />
@@ -519,8 +522,8 @@ export default function ConversationsBusinessView({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-ink-3 hover:text-ink"
-                            aria-label={`Edit ${b.name}`}
-                            title="Edit Business"
+                            aria-label={t("tools.business.edit_named", { name: b.name })}
+                            title={t("tools.business.edit_business")}
                             onClick={() => handleOpenEditModal(b)}
                           >
                             <Pencil aria-hidden="true" className="!size-3.5" />
@@ -534,14 +537,14 @@ export default function ConversationsBusinessView({
             </table>
             {filteredBusinesses.length > shown && (
               <div className="border-t border-line px-4 py-2 text-center">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setShown((n) => n + ROWS_STEP)}>Show more businesses</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setShown((n) => n + ROWS_STEP)}>{t("tools.business.show_more")}</Button>
               </div>
             )}
           </div>
         )}
         {!contactsComplete && (
           <p className="border-t border-line px-5 py-2.5 text-[12.5px] text-ink-3">
-            Businesses of the contacts in your inbox are listed. Search to find any other business.
+            {t("tools.business.partial_note")}
           </p>
         )}
       </Section>
@@ -550,29 +553,29 @@ export default function ConversationsBusinessView({
       <FormDialog
         open={showAddModal}
         onOpenChange={setShowAddModal}
-        title={editingBusiness ? `Edit ${editingBusiness.name}` : "Add Business"}
-        description="Business details are saved on every contact you assign to it."
+        title={editingBusiness ? t("tools.business.edit_named", { name: editingBusiness.name }) : t("tools.business.add")}
+        description={t("tools.business.dialog_description")}
         onSubmit={handleSaveBusiness}
-        submitText={saving ? "Saving…" : "Save Business"}
+        submitText={saving ? t("common:status.saving") : t("tools.business.save")}
         submitting={saving}
         size="lg"
       >
         <div className="space-y-4">
-          <Field label="Business Name" required>
+          <Field label={t("tools.business.field_name")} required>
             <Input
               required
               autoComplete="organization"
               value={bForm.name}
               onChange={setField("name")}
-              placeholder="e.g. Apex Global Solutions"
+              placeholder={t("tools.business.name_placeholder")}
             />
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Industry">
-              <Input value={bForm.industry} onChange={setField("industry")} placeholder="e.g. SaaS, Real Estate, Health" autoComplete="off" />
+            <Field label={t("tools.business.field_industry")}>
+              <Input value={bForm.industry} onChange={setField("industry")} placeholder={t("tools.business.industry_placeholder")} autoComplete="off" />
             </Field>
-            <Field label="Website">
+            <Field label={t("tools.business.field_website")}>
               <Input
                 type="text"
                 inputMode="url"
@@ -586,14 +589,14 @@ export default function ConversationsBusinessView({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Business Phone">
+            <Field label={t("tools.business.field_phone")}>
               <PhoneInput
                 value={bForm.phone}
                 onChange={(e) => setBForm((prev) => ({ ...prev, phone: e.target.value }))}
                 size="sm"
               />
             </Field>
-            <Field label="Business Email">
+            <Field label={t("tools.business.field_email")}>
               <Input
                 type="email"
                 autoComplete="email"
@@ -605,39 +608,39 @@ export default function ConversationsBusinessView({
             </Field>
           </div>
 
-          <Field label="Street Address">
-            <Input value={bForm.address} onChange={setField("address")} placeholder="123 Business St, Suite 400" autoComplete="street-address" />
+          <Field label={t("tools.business.field_address")}>
+            <Input value={bForm.address} onChange={setField("address")} placeholder={t("tools.business.address_placeholder")} autoComplete="street-address" />
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Field label="City">
-              <Input value={bForm.city} onChange={setField("city")} placeholder="San Francisco" autoComplete="address-level2" />
+            <Field label={t("tools.business.field_city")}>
+              <Input value={bForm.city} onChange={setField("city")} placeholder={t("tools.business.city_placeholder")} autoComplete="address-level2" />
             </Field>
-            <Field label="State">
+            <Field label={t("tools.business.field_state")}>
               <Input value={bForm.state} onChange={setField("state")} placeholder="CA" autoComplete="address-level1" />
             </Field>
-            <Field label="Postal Code">
+            <Field label={t("tools.business.field_postal_code")}>
               <Input value={bForm.postal_code} onChange={setField("postal_code")} placeholder="94103" autoComplete="postal-code" />
             </Field>
           </div>
 
           <fieldset>
             <legend className="mb-1.5 flex w-full items-center justify-between text-[12.5px] font-medium text-ink-2">
-              <span>Assign Contacts</span>
-              <span className="text-[12px] font-normal text-ink-3 tabular-nums">{bForm.selectedContactIds.length} selected</span>
+              <span>{t("tools.business.assign_contacts")}</span>
+              <span className="text-[12px] font-normal text-ink-3 tabular-nums">{t("tools.business.selected", { count: bForm.selectedContactIds.length })}</span>
             </legend>
             {showPickSearch && (
-              <SearchInput size="sm" className="mb-1.5" value={pickSearch} onChange={setPickSearch} placeholder="Search contacts…" aria-label="Search contacts to assign" />
+              <SearchInput size="sm" className="mb-1.5" value={pickSearch} onChange={setPickSearch} placeholder={t("tools.business.search_contacts_placeholder")} aria-label={t("tools.business.search_contacts_assign")} />
             )}
             <div className="max-h-44 overflow-y-auto rounded-lg border border-line-2 bg-surface-1">
               {assignable.length === 0 ? (
                 <p className="px-3 py-3 text-[12.5px] text-ink-3">
-                  {contacts.length === 0 && contactsComplete ? "No contacts in this account yet. Add contacts first, then assign them here." : "No contacts match. Search by name, phone or email."}
+                  {contacts.length === 0 && contactsComplete ? t("tools.business.assign_none") : t("tools.business.assign_no_match")}
                 </p>
               ) : (
                 <div className="divide-y divide-line">
                   {assignable.map((c) => {
-                    const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                    const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("tools.business.contact");
                     const isChecked = ticked.has(c.id);
                     return (
                       <label
@@ -661,7 +664,7 @@ export default function ConversationsBusinessView({
                           <span className="truncate text-[13px] text-ink">{cName}</span>
                         </span>
                         <span className="shrink-0 truncate text-[12px] text-ink-3">
-                          {c.company ? c.company : "Unassigned"}
+                          {c.company ? c.company : t("tools.business.unassigned")}
                         </span>
                       </label>
                     );
@@ -677,12 +680,12 @@ export default function ConversationsBusinessView({
       <Dialog open={!!showAddContactModal} onOpenChange={(o) => { if (!o) setShowAddContactModal(null); }}>
         <DialogContent className="flex max-h-[88vh] max-w-md flex-col gap-0 p-0">
           <div className="border-b border-line px-5 py-4 pr-12">
-            <DialogTitle className="text-[15px] font-semibold text-ink">Add Contact to {showAddContactModal}</DialogTitle>
-            <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">Pick an existing contact to link to this business.</DialogDescription>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tools.business.link_title", { name: showAddContactModal })}</DialogTitle>
+            <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">{t("tools.business.link_description")}</DialogDescription>
           </div>
           {showPickSearch && (
             <div className="border-b border-line px-5 py-3">
-              <SearchInput size="sm" value={pickSearch} onChange={setPickSearch} placeholder="Search contacts…" aria-label="Search contacts to link" />
+              <SearchInput size="sm" value={pickSearch} onChange={setPickSearch} placeholder={t("tools.business.search_contacts_placeholder")} aria-label={t("tools.business.search_contacts_link")} />
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -690,12 +693,12 @@ export default function ConversationsBusinessView({
               <EmptyState
                 compact
                 icon={Users}
-                title={pickTerm || !contactsComplete ? "No contacts match" : "No unassigned contacts"}
-                body={pickTerm || !contactsComplete ? "Search by name, phone or email. Only contacts without a business are listed." : "Every contact already belongs to a business. Edit a business to move contacts between them."}
+                title={pickTerm || !contactsComplete ? t("tools.business.link_no_match_title") : t("tools.business.link_none_title")}
+                body={pickTerm || !contactsComplete ? t("tools.business.link_no_match_body") : t("tools.business.link_none_body")}
               />
             ) : (
               linkable.map((c) => {
-                const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
+                const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("tools.business.contact");
                 return (
                   <div
                     key={c.id}
@@ -703,7 +706,7 @@ export default function ConversationsBusinessView({
                   >
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-medium text-ink">{cName}</p>
-                      <p className="truncate text-[12px] text-ink-3 tabular-nums">{c.phone || c.email || "No details"}</p>
+                      <p className="truncate text-[12px] text-ink-3 tabular-nums">{c.phone || c.email || t("tools.business.no_details")}</p>
                     </div>
                     <Button
                       type="button"
@@ -711,7 +714,7 @@ export default function ConversationsBusinessView({
                       size="sm"
                       onClick={() => handleLinkContactToBusiness(c.id, showAddContactModal)}
                     >
-                      <Link2 aria-hidden="true" /> Link Contact
+                      <Link2 aria-hidden="true" /> {t("tools.business.link_contact")}
                     </Button>
                   </div>
                 );
@@ -719,7 +722,7 @@ export default function ConversationsBusinessView({
             )}
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-            <Button type="button" variant="outline" onClick={() => setShowAddContactModal(null)}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => setShowAddContactModal(null)}>{t("common:actions.cancel")}</Button>
           </div>
         </DialogContent>
       </Dialog>

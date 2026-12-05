@@ -25,26 +25,14 @@ import { defaultCurrency, phoneExampleE164 } from "@/lib/localeDefaults";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { addTagsCaseInsensitive } from "@/utils/validation";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
-const SOURCE_OPTIONS = [
-  { value: "website", label: "Website" },
-  { value: "referral", label: "Referral" },
-  { value: "social_media", label: "Social Media" },
-  { value: "cold_outreach", label: "Cold Outreach" },
-  { value: "paid_ads", label: "Paid Ads" },
-  { value: "event", label: "Event" },
-  { value: "other", label: "Other" },
-];
-
-const TYPE_OPTIONS = [
-  { value: "lead", label: "Lead" },
-  { value: "prospect", label: "Prospect" },
-  { value: "customer", label: "Customer" },
-  { value: "churned", label: "Churned" },
-  { value: "unqualified", label: "Unqualified" },
-];
+// Saved values (English, lower-case); the labels are context.source.* / context.type.* in the person's language.
+const SOURCE_OPTIONS = ["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"];
+const TYPE_OPTIONS = ["lead", "prospect", "customer", "churned", "unqualified"];
 
 /* ── helpers ─────────────────────────────────────── */
 
@@ -114,6 +102,7 @@ function InlineField({ label, value, onChange, onBlur, type = "text", placeholde
 }
 
 function InlineSelectField({ label, value, onChange, onBlur, options = [], placeholder, rightElement, required = false }) {
+  const { t } = useTranslation("conversations");
   const fieldId = useId();
   return (
     <div>
@@ -132,7 +121,7 @@ function InlineSelectField({ label, value, onChange, onBlur, options = [], place
         }}
         className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface-2 px-2 text-[13px] text-ink transition-colors hover:border-line-2 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       >
-        <option value="" className="bg-card text-foreground">{placeholder || "-- Select option --"}</option>
+        <option value="" className="bg-card text-foreground">{placeholder || t("context.select_option")}</option>
         {options.map(o => {
           const val = typeof o === "object" ? o.value : o;
           const lbl = typeof o === "object" ? o.label : o;
@@ -171,6 +160,7 @@ export default function ConversationContextPanel({
   chatChannels = [], // "live_chat" | "facebook" | "instagram" the contact can be answered on
   onReplyOn, // (composer channel "Chat" | "Facebook" | "Instagram") => switch the composer to it
 }) {
+  const { t } = useTranslation("conversations");
   const { user } = useAuth();
   const [internalTab, setInternalTab] = useState("Contact");
   const tab = controlledTab !== undefined ? controlledTab : internalTab;
@@ -211,8 +201,8 @@ export default function ConversationContextPanel({
       list.push({
         id: u.uid || "me",
         email: u.email || "",
-        name: u.displayName || u.email?.split("@")[0] || "Myself",
-        full_name: u.displayName || u.email?.split("@")[0] || "Myself",
+        name: u.displayName || u.email?.split("@")[0] || t("context.myself"),
+        full_name: u.displayName || u.email?.split("@")[0] || t("context.myself"),
         role: "Admin"
       });
     }
@@ -230,7 +220,7 @@ export default function ConversationContextPanel({
       });
     });
     return result;
-  }, [teamMembers, internalTeamMembers, currentUser]);
+  }, [teamMembers, internalTeamMembers, currentUser, t]);
 
   // Owner choices keyed by uid; an unresolvable legacy owner stays selectable so it is not lost.
   const ownerOptions = useMemo(() => {
@@ -471,7 +461,7 @@ export default function ConversationContextPanel({
     setForm(p => ({ ...p, email: targetEmail, additional_emails: nextAdditionals }));
     await persistField("email", targetEmail);
     await persistField("additional_emails", nextAdditionals);
-    toast.success("Default email updated");
+    toast.success(t("context.toasts.default_email_updated"));
   };
 
   const handleSetDefaultPhone = async (index) => {
@@ -487,7 +477,7 @@ export default function ConversationContextPanel({
     setForm(p => ({ ...p, phone: targetPhone, additional_phones: nextAdditionals }));
     await persistField("phone", targetPhone);
     await persistField("additional_phones", nextAdditionals);
-    toast.success("Default phone number updated");
+    toast.success(t("context.toasts.default_phone_updated"));
   };
 
   /* ── Link Existing Business ────────────── */
@@ -514,9 +504,9 @@ export default function ConversationContextPanel({
       onContactUpdated?.({ ...contact, ...updates });
       setShowBusinessDialog(false);
       setBusinessSearchQuery("");
-      toast.success(`Linked to business: ${biz.name}`);
+      toast.success(t("context.toasts.linked_business", { name: biz.name }));
     } catch (err) {
-      toast.error("Failed to link business");
+      toast.error(t("context.toasts.link_business_failed"));
     }
   };
 
@@ -527,7 +517,7 @@ export default function ConversationContextPanel({
     if (!contact?.id) return;
     const bName = newBusinessForm.name.trim();
     if (!bName) {
-      toast.error("Please enter a Business Name");
+      toast.error(t("context.toasts.business_name_required"));
       return;
     }
 
@@ -578,9 +568,9 @@ export default function ConversationContextPanel({
         postal_code: "",
         country: "",
       });
-      toast.success(`Created & linked business "${bName}"`);
+      toast.success(t("context.toasts.business_created_linked", { name: bName }));
     } catch (err) {
-      toast.error("Failed to create business");
+      toast.error(t("context.toasts.create_business_failed"));
     }
   };
 
@@ -597,9 +587,9 @@ export default function ConversationContextPanel({
       setForm(prev => ({ ...prev, company: "", business_name: "" }));
       await updateContact(accountId, contact.id, updates);
       onContactUpdated?.({ ...contact, ...updates });
-      toast.success("Business unlinked from contact");
+      toast.success(t("context.toasts.business_unlinked"));
     } catch (err) {
-      toast.error("Failed to unlink business");
+      toast.error(t("context.toasts.unlink_business_failed"));
     }
   };
 
@@ -616,18 +606,18 @@ export default function ConversationContextPanel({
       await updateContact(accountId, contact.id, { tags: nextTags, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, tags: nextTags });
     } catch (err) {
-      toast.error("Failed to add tag");
+      toast.error(t("context.toasts.add_tag_failed"));
     }
   };
 
   const removeTag = async (tag) => {
-    const nextTags = tags.filter(t => t !== tag);
+    const nextTags = tags.filter((x) => x !== tag);
     setTags(nextTags);
     try {
       await updateContact(accountId, contact.id, { tags: nextTags, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, tags: nextTags });
     } catch (err) {
-      toast.error("Failed to remove tag");
+      toast.error(t("context.toasts.remove_tag_failed"));
     }
   };
 
@@ -642,7 +632,7 @@ export default function ConversationContextPanel({
       await updateContact(accountId, contact.id, { dnd_settings: next, dnd: next, updated_at: new Date().toISOString() });
       onContactUpdated?.({ ...contact, dnd_settings: next, dnd: next });
     } catch (err) {
-      toast.error("Failed to update DND settings");
+      toast.error(t("context.toasts.dnd_failed"));
     }
   };
 
@@ -655,7 +645,7 @@ export default function ConversationContextPanel({
       const u = auth.currentUser;
       const noteDoc = {
         type: "note",
-        title: "Internal Note",
+        title: "Internal Note", // i18n-ignore (record data)
         description: newNote.trim(),
         contact_id: contact.id,
         contact_name: `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone || "",
@@ -669,9 +659,9 @@ export default function ConversationContextPanel({
       const saved = await pgAddNote(accountId, contact.id, noteDoc.description);
       setNotes(prev => [saved, ...prev]);
       setNewNote("");
-      toast.success("Note added");
+      toast.success(t("context.toasts.note_added"));
     } catch (err) {
-      toast.error("Failed to add note");
+      toast.error(t("context.toasts.add_note_failed"));
     } finally {
       setNoteSaving(false);
     }
@@ -681,9 +671,9 @@ export default function ConversationContextPanel({
     try {
       await pgDeleteNote(accountId, noteId);
       setNotes(prev => prev.filter(n => n.id !== noteId));
-      toast.success("Note deleted");
+      toast.success(t("context.toasts.note_deleted"));
     } catch (err) {
-      toast.error("Failed to delete note");
+      toast.error(t("context.toasts.delete_note_failed"));
     }
   };
 
@@ -706,9 +696,9 @@ export default function ConversationContextPanel({
       };
       await updateContact(accountId, contact.id, cleaned);
       onContactUpdated?.({ ...contact, ...cleaned });
-      toast.success("Contact and Business details updated");
+      toast.success(t("context.toasts.saved"));
     } catch (err) {
-      toast.error("Failed to save contact");
+      toast.error(t("context.toasts.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -716,41 +706,44 @@ export default function ConversationContextPanel({
 
   if (!visible || !contact) return null;
 
-  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone || "Contact";
+  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone || t("context.contact");
+  // The field search matches the label on screen and its English name.
+  const q = fieldSearch.trim().toLowerCase();
+  const showField = (label, ...english) => !q || [String(label).toLowerCase(), ...english].some((x) => x.includes(q));
   const initials = name.split(/\s+/).map(n => n[0]).join("").slice(0, 2).toUpperCase() || "?";
   const businessInitials = currentCompanyName ? currentCompanyName.slice(0, 2).toUpperCase() : "";
 
   return (
-    <aside aria-label="Contact details" className="h-full w-full border-l border-line bg-canvas flex flex-col overflow-hidden select-none">
+    <aside aria-label={t("context.aria_contact_details")} className="h-full w-full border-l border-line bg-canvas flex flex-col overflow-hidden select-none">
       {/* Header */}
       <div className="flex h-14 items-center justify-between border-b border-line px-4 flex-shrink-0">
-        <h2 className="text-[13px] font-semibold text-ink">Details</h2>
+        <h2 className="text-[13px] font-semibold text-ink">{t("context.details")}</h2>
         <div className="flex items-center gap-0.5 text-ink-3">
           {onOpenContact && (
-            <button aria-label="Open Full Contact Page"
+            <button aria-label={t("context.open_contact_page")}
               type="button"
               onClick={onOpenContact}
               className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink"
-              title="Open Full Contact Page"
+              title={t("context.open_contact_page")}
             >
               <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
           {onDelete && (
-            <button aria-label="Delete Conversation"
+            <button aria-label={t("context.delete_conversation")}
               type="button"
               onClick={onDelete}
               className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-red-500/10 hover:text-red-300"
-              title="Delete Conversation"
+              title={t("context.delete_conversation")}
             >
               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-          <button aria-label="Close Panel"
+          <button aria-label={t("context.close_panel")}
             type="button"
             onClick={onClose}
             className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink"
-            title="Close Panel"
+            title={t("context.close_panel")}
           >
             <X aria-hidden="true" className="w-4 h-4" />
           </button>
@@ -778,7 +771,7 @@ export default function ConversationContextPanel({
         {/* Owner & Followers Grid - Matching Contacts Page */}
         <div className="grid grid-cols-2 gap-2.5 pt-0.5">
           <div>
-            <label htmlFor="ctx-owner" className="mb-1 block text-[12px] font-medium text-ink-3">Owner</label>
+            <label htmlFor="ctx-owner" className="mb-1 block text-[12px] font-medium text-ink-3">{t("context.owner")}</label>
             <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2 transition-colors hover:border-line-2 focus-within:border-primary/60">
               <User aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
               {/* Owner is stored as the member's uid; legacy email / name values resolve to the member. */}
@@ -791,7 +784,7 @@ export default function ConversationContextPanel({
                 }}
                 className="w-full cursor-pointer truncate border-0 bg-transparent text-[13px] text-ink focus-visible:outline-none"
               >
-                <option value="">Unassigned</option>
+                <option value="">{t("context.unassigned")}</option>
                 {ownerOptions.map(o => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -802,7 +795,7 @@ export default function ConversationContextPanel({
           </div>
 
           <div className="relative">
-            <p className="mb-1 text-[12px] font-medium text-ink-3">Followers</p>
+            <p className="mb-1 text-[12px] font-medium text-ink-3">{t("context.followers")}</p>
             <button
               type="button"
               aria-haspopup="true"
@@ -812,7 +805,7 @@ export default function ConversationContextPanel({
             >
               <span className="flex items-center gap-1.5 truncate">
                 <User aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-                <span className="truncate">{form.followers?.length ? `${form.followers.length} assigned` : "None"}</span>
+                <span className="truncate">{form.followers?.length ? t("context.followers_assigned", { count: form.followers.length }) : t("context.none")}</span>
               </span>
               <ChevronDown aria-hidden="true" className="w-3 h-3 text-muted-foreground flex-shrink-0" />
             </button>
@@ -820,9 +813,9 @@ export default function ConversationContextPanel({
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowFollowersMenu(false)} />
                 <div className="absolute top-full right-0 mt-1 z-50 w-52 rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-xl max-h-56 overflow-y-auto">
-                  <p className="eyebrow px-1.5 pb-1 pt-0.5">Followers</p>
+                  <p className="eyebrow px-1.5 pb-1 pt-0.5">{t("context.followers")}</p>
                   {allTeamMembers.length === 0 ? (
-                    <p className="text-[11px] text-muted-foreground p-1">No team members</p>
+                    <p className="text-[11px] text-muted-foreground p-1">{t("context.no_team_members")}</p>
                   ) : (
                     allTeamMembers.map(u => {
                       const uName = u.full_name || u.name || u.email;
@@ -857,8 +850,8 @@ export default function ConversationContextPanel({
         {/* Tags */}
         <div>
           <div className="flex items-center gap-1.5 mb-1">
-            <p className="text-[12px] font-medium text-ink-3">Tags <span className="text-ink-4 tabular-nums">{tags.length}</span></p>
-            <button aria-label="Add tag"
+            <p className="text-[12px] font-medium text-ink-3">{t("context.tags")} <span className="text-ink-4 tabular-nums">{tags.length}</span></p>
+            <button aria-label={t("context.add_tag")}
               type="button"
               onClick={() => setShowTagInput(s => !s)}
               className="ml-auto grid h-6 w-6 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
@@ -867,16 +860,16 @@ export default function ConversationContextPanel({
             </button>
           </div>
           <div className="flex flex-wrap gap-1">
-            {tags.map(t => (
-              <span key={t} className="flex items-center gap-1 rounded-md border border-line bg-surface-2 py-0.5 pl-1.5 pr-1 text-[12px] text-ink-2">
-                <Tag aria-hidden="true" className="h-3 w-3 text-ink-4" />{t}
-                <button aria-label={`Remove tag ${t}`} type="button" onClick={() => removeTag(t)} className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-red-300">
+            {tags.map((tag) => (
+              <span key={tag} className="flex items-center gap-1 rounded-md border border-line bg-surface-2 py-0.5 pl-1.5 pr-1 text-[12px] text-ink-2">
+                <Tag aria-hidden="true" className="h-3 w-3 text-ink-4" />{tag}
+                <button aria-label={t("context.remove_tag", { tag })} type="button" onClick={() => removeTag(tag)} className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-red-300">
                   <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </span>
             ))}
             {tags.length === 0 && !showTagInput && (
-              <span className="text-[12px] text-ink-4">No tags yet</span>
+              <span className="text-[12px] text-ink-4">{t("context.no_tags")}</span>
             )}
           </div>
           {showTagInput && (
@@ -888,8 +881,8 @@ export default function ConversationContextPanel({
               onCommit={addTag}
               suggestions={knownTags}
               exclude={tags}
-              aria-label="New tag"
-              placeholder="Type a tag and press Enter"
+              aria-label={t("context.new_tag")}
+              placeholder={t("context.new_tag_placeholder")}
               inputClassName="h-8 w-full rounded-lg border border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           )}
@@ -899,9 +892,9 @@ export default function ConversationContextPanel({
       {/* Tabs */}
       <div role="tablist" className="flex gap-1 border-b border-line px-2 flex-shrink-0">
         {[
-          { key: "Contact", label: "Contact" },
-          { key: "Business", label: "Business" },
-          { key: "Notes", label: "Notes" },
+          { key: "Contact", label: t("context.tabs.contact") },
+          { key: "Business", label: t("context.tabs.business") },
+          { key: "Notes", label: t("context.tabs.notes") },
           { key: "DND", label: "DND" },
         ].map(({ key, label }) => {
           const isActive = tab === key;
@@ -922,7 +915,7 @@ export default function ConversationContextPanel({
             >
               {label}
               {key === "Business" && currentCompanyName && (
-                <span aria-label="Has business" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                <span aria-label={t("context.has_business")} className="h-1.5 w-1.5 rounded-full bg-blue-400" />
               )}
               {key === "Notes" && notes.length > 0 && (
                 <span className="text-[11px] text-ink-4 tabular-nums">
@@ -946,23 +939,23 @@ export default function ConversationContextPanel({
               <input
                 value={fieldSearch}
                 onChange={e => setFieldSearch(e.target.value)}
-                placeholder="Search fields and folders"
+                placeholder={t("context.search_fields")}
                 className="flex-1 text-xs outline-none bg-transparent text-foreground placeholder:text-muted-foreground"
               />
               <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
             </div>
 
-            <CardSection title="Contact">
-              {(!fieldSearch.trim() || "first name".includes(fieldSearch.toLowerCase())) && (
-                <InlineField label="First name" required value={form.first_name} onChange={v => handleFieldChange("first_name", v)} onBlur={v => persistField("first_name", v)} />
+            <CardSection title={t("context.sections.contact")}>
+              {showField(t("context.fields.first_name"), "first name") && (
+                <InlineField label={t("context.fields.first_name")} required value={form.first_name} onChange={v => handleFieldChange("first_name", v)} onBlur={v => persistField("first_name", v)} />
               )}
-              {(!fieldSearch.trim() || "last name".includes(fieldSearch.toLowerCase())) && (
-                <InlineField label="Last name" value={form.last_name} onChange={v => handleFieldChange("last_name", v)} onBlur={v => persistField("last_name", v)} />
+              {showField(t("context.fields.last_name"), "last name") && (
+                <InlineField label={t("context.fields.last_name")} value={form.last_name} onChange={v => handleFieldChange("last_name", v)} onBlur={v => persistField("last_name", v)} />
               )}
-              {(!fieldSearch.trim() || "email".includes(fieldSearch.toLowerCase())) && (
+              {showField(t("context.fields.email_primary"), "email") && (
                 <div>
                   <InlineField
-                    label="Email (Primary)"
+                    label={t("context.fields.email_primary")}
                     value={form.email}
                     onChange={v => handleFieldChange("email", v)}
                     onBlur={v => persistField("email", v)}
@@ -971,7 +964,7 @@ export default function ConversationContextPanel({
                       <div className="flex items-center gap-1.5">
                         {(form.additional_emails || []).length > 0 && (
                           <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("context.default")}
                           </span>
                         )}
                         <button
@@ -980,8 +973,8 @@ export default function ConversationContextPanel({
                             const next = [...(form.additional_emails || []), ""];
                             handleFieldChange("additional_emails", next);
                           }}
-                          title="Add additional email"
-                          aria-label="Add additional email"
+                          title={t("context.add_email")}
+                          aria-label={t("context.add_email")}
                           className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                         >
                           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1004,18 +997,18 @@ export default function ConversationContextPanel({
                           next[idx] = e.target.value;
                           persistField("additional_emails", next);
                         }}
-                        placeholder="Additional email"
+                        placeholder={t("context.additional_email")}
                         className="h-8 w-full flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                       />
                       <button
                         type="button"
                         onClick={() => handleSetDefaultEmail(idx)}
-                        title="Make default email"
-                        aria-label="Make default email"
+                        title={t("context.make_default_email")}
+                        aria-label={t("context.make_default_email")}
                         className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                       >
                         <Star aria-hidden="true" className="h-3 w-3" />
-                        <span>Default</span>
+                        <span>{t("context.default")}</span>
                       </button>
                       <button
                         type="button"
@@ -1024,8 +1017,8 @@ export default function ConversationContextPanel({
                           handleFieldChange("additional_emails", next);
                           persistField("additional_emails", next);
                         }}
-                        title="Remove additional email"
-                        aria-label="Remove additional email"
+                        title={t("context.remove_email")}
+                        aria-label={t("context.remove_email")}
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
                       >
                         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1034,10 +1027,10 @@ export default function ConversationContextPanel({
                   ))}
                 </div>
               )}
-              {(!fieldSearch.trim() || "phone".includes(fieldSearch.toLowerCase())) && (
+              {showField(t("context.fields.phone"), "phone") && (
                 <div>
                   <InlineField
-                    label="Phone"
+                    label={t("context.fields.phone")}
                     value={form.phone}
                     onChange={v => handleFieldChange("phone", v)}
                     onBlur={v => persistField("phone", v)}
@@ -1046,7 +1039,7 @@ export default function ConversationContextPanel({
                       <div className="flex items-center gap-1.5">
                         {(form.additional_phones || []).length > 0 && (
                           <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                            <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("context.default")}
                           </span>
                         )}
                         <button
@@ -1055,8 +1048,8 @@ export default function ConversationContextPanel({
                             const next = [...(form.additional_phones || []), ""];
                             handleFieldChange("additional_phones", next);
                           }}
-                          title="Add additional phone"
-                          aria-label="Add additional phone"
+                          title={t("context.add_phone")}
+                          aria-label={t("context.add_phone")}
                           className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                         >
                           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1076,19 +1069,19 @@ export default function ConversationContextPanel({
                             handleFieldChange("additional_phones", next);
                             persistField("additional_phones", next);
                           }}
-                          placeholder="Additional phone"
+                          placeholder={t("context.additional_phone")}
                           size="sm"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => handleSetDefaultPhone(idx)}
-                        title="Make default phone"
-                        aria-label="Make default phone"
+                        title={t("context.make_default_phone")}
+                        aria-label={t("context.make_default_phone")}
                         className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                       >
                         <Star aria-hidden="true" className="h-3 w-3" />
-                        <span>Default</span>
+                        <span>{t("context.default")}</span>
                       </button>
                       <button
                         type="button"
@@ -1097,8 +1090,8 @@ export default function ConversationContextPanel({
                           handleFieldChange("additional_phones", next);
                           persistField("additional_phones", next);
                         }}
-                        title="Remove additional phone"
-                        aria-label="Remove additional phone"
+                        title={t("context.remove_phone")}
+                        aria-label={t("context.remove_phone")}
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
                       >
                         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1107,54 +1100,54 @@ export default function ConversationContextPanel({
                   ))}
                 </div>
               )}
-              {(!fieldSearch.trim() || "date of birth".includes(fieldSearch.toLowerCase())) && (
-                <InlineField label="Date of birth" value={form.date_of_birth} onChange={v => handleFieldChange("date_of_birth", v)} onBlur={v => persistField("date_of_birth", v)} type="date" />
+              {showField(t("context.fields.date_of_birth"), "date of birth") && (
+                <InlineField label={t("context.fields.date_of_birth")} value={form.date_of_birth} onChange={v => handleFieldChange("date_of_birth", v)} onBlur={v => persistField("date_of_birth", v)} type="date" />
               )}
-              {(!fieldSearch.trim() || "contact source".includes(fieldSearch.toLowerCase()) || "source".includes(fieldSearch.toLowerCase())) && (
+              {showField(t("context.fields.source"), "contact source", "source") && (
                 <InlineSelectField
-                  label="Contact source"
+                  label={t("context.fields.source")}
                   value={form.source?.toLowerCase()}
                   onChange={v => handleFieldChange("source", v)}
                   onBlur={v => persistField("source", v)}
-                  options={SOURCE_OPTIONS}
-                  placeholder="-- Select Source --"
+                  options={SOURCE_OPTIONS.map((value) => ({ value, label: t(`context.source.${value}`) }))}
+                  placeholder={t("context.select_source")}
                 />
               )}
-              {(!fieldSearch.trim() || "contact type".includes(fieldSearch.toLowerCase()) || "type".includes(fieldSearch.toLowerCase()) || "status".includes(fieldSearch.toLowerCase())) && (
+              {showField(t("context.fields.type"), "contact type", "type", "status") && (
                 <InlineSelectField
-                  label="Contact type"
+                  label={t("context.fields.type")}
                   value={(form.contact_type || form.status)?.toLowerCase()}
                   onChange={v => { handleFieldChange("contact_type", v); handleFieldChange("status", v); }}
                   onBlur={v => { persistField("contact_type", v); persistField("status", v); }}
-                  options={TYPE_OPTIONS}
-                  placeholder="-- Select Type --"
+                  options={TYPE_OPTIONS.map((value) => ({ value, label: t(`context.type.${value}`) }))}
+                  placeholder={t("context.select_type")}
                 />
               )}
-              {(!fieldSearch.trim() || "contact owner".includes(fieldSearch.toLowerCase()) || "owner".includes(fieldSearch.toLowerCase())) && (
+              {showField(t("context.fields.owner"), "contact owner", "owner") && (
                 <InlineSelectField
-                  label="Contact Owner"
+                  label={t("context.fields.owner")}
                   value={assigneeUid(form.assigned_to, allTeamMembers)}
                   onChange={v => handleFieldChange("assigned_to", v)}
                   onBlur={v => persistField("assigned_to", v)}
                   options={ownerOptions}
-                  placeholder="Unassigned"
+                  placeholder={t("context.unassigned")}
                 />
               )}
             </CardSection>
 
             {hasContactChannels(contact, chatChannels) && (
-              <CardSection title="Channels">
+              <CardSection title={t("context.sections.channels")}>
                 <ContactChannels contact={contact} chatChannels={chatChannels} onReplyOn={onReplyOn} />
               </CardSection>
             )}
 
             {opportunities.length > 0 && (
-              <CardSection title="Opportunities" count={opportunities.length} defaultOpen={false}>
+              <CardSection title={t("context.sections.opportunities")} count={opportunities.length} defaultOpen={false}>
                 <div className="space-y-2">
                   {opportunities.map(opp => (
                     <div key={opp.id} className="flex items-center justify-between p-2 rounded-lg border border-border bg-card">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-foreground truncate">{opp.name || opp.title || "Opportunity"}</p>
+                        <p className="text-xs font-semibold text-foreground truncate">{opp.name || opp.title || t("context.opportunity")}</p>
                         <p className="text-[10px] text-muted-foreground">{opp.stage || opp.stage_name || opp.pipeline_stage || "—"}</p>
                       </div>
                       {/* The deal's own currency (was a hard-coded ₹); a 0 value no longer prints a stray "0". */}
@@ -1187,7 +1180,7 @@ export default function ConversationContextPanel({
                       <div className="min-w-0">
                         <h4 className="text-xs font-semibold text-foreground truncate">{currentCompanyName}</h4>
                         <span className="text-[10px] text-emerald-400 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                          <CheckCircle2 aria-hidden="true" className="w-2.5 h-2.5" /> Linked Business
+                          <CheckCircle2 aria-hidden="true" className="w-2.5 h-2.5" /> {t("context.business.linked")}
                         </span>
                       </div>
                     </div>
@@ -1197,15 +1190,15 @@ export default function ConversationContextPanel({
                         type="button"
                         onClick={() => { setShowBusinessDialog(true); setBusinessMode("existing"); }}
                         className="px-2 py-1 bg-card hover:bg-muted text-foreground text-[10px] font-semibold border border-border rounded-lg transition-colors cursor-pointer"
-                        title="Change Linked Business"
+                        title={t("context.business.change_linked")}
                       >
-                        Change
+                        {t("context.business.change")}
                       </button>
-                      <button aria-label="Unlink Business"
+                      <button aria-label={t("context.business.unlink")}
                         type="button"
                         onClick={unlinkBusiness}
                         className="p-1 hover:bg-destructive/10 text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer"
-                        title="Unlink Business"
+                        title={t("context.business.unlink")}
                       >
                         <Unlink aria-hidden="true" className="w-3 h-3" />
                       </button>
@@ -1227,29 +1220,29 @@ export default function ConversationContextPanel({
                 </div>
 
                 {/* Editable Business Details Card */}
-                <CardSection title="Business Information" defaultOpen={true}>
+                <CardSection title={t("context.business.information")} defaultOpen={true}>
                   <InlineField
-                    label="Business / Company Name"
+                    label={t("context.business.fields.company")}
                     value={form.company}
                     onChange={v => handleFieldChange("company", v)}
                     onBlur={v => persistField("company", v)}
                   />
                   <InlineField
-                    label="Job Title / Designation"
+                    label={t("context.business.fields.job_title")}
                     value={form.job_title}
                     onChange={v => handleFieldChange("job_title", v)}
                     onBlur={v => persistField("job_title", v)}
-                    placeholder="e.g. Managing Director, Operations"
+                    placeholder={t("context.business.job_title_placeholder")}
                   />
                   <InlineField
-                    label="Business Website"
+                    label={t("context.business.fields.website")}
                     value={form.website}
                     onChange={v => handleFieldChange("website", v)}
                     onBlur={v => persistField("website", v)}
                     placeholder="https://company.com"
                   />
                   <InlineField
-                    label="Business Phone"
+                    label={t("context.business.fields.phone")}
                     value={form.business_phone}
                     onChange={v => handleFieldChange("business_phone", v)}
                     onBlur={v => persistField("business_phone", v)}
@@ -1262,13 +1255,13 @@ export default function ConversationContextPanel({
                           onClick={() => requestDialer(form.business_phone, true)}
                           className="text-[10px] text-emerald-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                         >
-                          <Phone className="w-2.5 h-2.5" /> Call
+                          <Phone className="w-2.5 h-2.5" /> {t("context.call")}
                         </button>
                       ) : null
                     }
                   />
                   <InlineField
-                    label="Business Email"
+                    label={t("context.business.fields.email")}
                     value={form.business_email}
                     onChange={v => handleFieldChange("business_email", v)}
                     onBlur={v => persistField("business_email", v)}
@@ -1276,28 +1269,28 @@ export default function ConversationContextPanel({
                     type="email"
                   />
                   <InlineField
-                    label="Industry / Category"
+                    label={t("context.business.fields.industry")}
                     value={form.industry}
                     onChange={v => handleFieldChange("industry", v)}
                     onBlur={v => persistField("industry", v)}
-                    placeholder="e.g. SaaS, Consulting, Logistics"
+                    placeholder={t("context.business.industry_placeholder")}
                   />
                   <InlineField
-                    label="Street Address"
+                    label={t("context.business.fields.address")}
                     value={form.address}
                     onChange={v => handleFieldChange("address", v)}
                     onBlur={v => persistField("address", v)}
-                    placeholder="123 Business Way"
+                    placeholder={t("context.business.address_placeholder")}
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <InlineField
-                      label="City"
+                      label={t("context.business.fields.city")}
                       value={form.city}
                       onChange={v => handleFieldChange("city", v)}
                       onBlur={v => persistField("city", v)}
                     />
                     <InlineField
-                      label="State / Province"
+                      label={t("context.business.fields.state")}
                       value={form.state}
                       onChange={v => handleFieldChange("state", v)}
                       onBlur={v => persistField("state", v)}
@@ -1305,13 +1298,13 @@ export default function ConversationContextPanel({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <InlineField
-                      label="Postal Code"
+                      label={t("context.business.fields.postal_code")}
                       value={form.postal_code}
                       onChange={v => handleFieldChange("postal_code", v)}
                       onBlur={v => persistField("postal_code", v)}
                     />
                     <InlineField
-                      label="Country"
+                      label={t("context.business.fields.country")}
                       value={form.country}
                       onChange={v => handleFieldChange("country", v)}
                       onBlur={v => persistField("country", v)}
@@ -1321,18 +1314,18 @@ export default function ConversationContextPanel({
 
                 {/* Colleagues at this Business */}
                 <CardSection
-                  title="Team at this Business"
+                  title={t("context.business.team")}
                   count={colleagues.length}
                   defaultOpen={true}
                 >
                   {colleagues.length === 0 ? (
                     <p className="text-[11px] text-muted-foreground italic py-1">
-                      No other contacts currently linked to {currentCompanyName}.
+                      {t("context.business.no_colleagues", { name: currentCompanyName })}
                     </p>
                   ) : (
                     <div className="space-y-1.5">
                       {colleagues.map((c) => {
-                        const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Colleague";
+                        const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || t("context.business.colleague");
                         const cInitials = cName.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
                         return (
                           <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
@@ -1354,7 +1347,7 @@ export default function ConversationContextPanel({
                               </div>
                             </div>
                             <span className="text-[10px] text-primary font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
-                              Chat →
+                              {t("context.business.chat")}
                             </span>
                           </div>
                         );
@@ -1370,9 +1363,9 @@ export default function ConversationContextPanel({
                   <Building2 aria-hidden="true" className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-semibold text-foreground">No Business Associated</h4>
+                  <h4 className="text-xs font-semibold text-foreground">{t("context.business.none_title")}</h4>
                   <p className="text-[11px] text-muted-foreground mt-1 max-w-xs mx-auto">
-                    Link this contact to an existing company or create a new business profile.
+                    {t("context.business.none_body")}
                   </p>
                 </div>
                 <button
@@ -1381,7 +1374,7 @@ export default function ConversationContextPanel({
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-semibold hover:bg-primary/90 transition-colors cursor-pointer"
                 >
                   <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                  Add Business
+                  {t("context.business.add")}
                 </button>
               </div>
             )}
@@ -1391,9 +1384,9 @@ export default function ConversationContextPanel({
               <div className="rounded-xl border border-border bg-card p-3.5 space-y-3 shadow-md animate-in fade-in-50 duration-150">
                 <div className="flex items-center justify-between border-b border-border pb-2">
                   <span className="text-xs font-semibold text-foreground">
-                    {currentCompanyName ? "Change Business" : "Add Business"}
+                    {currentCompanyName ? t("context.business.change_business") : t("context.business.add")}
                   </span>
-                  <button aria-label="Close"
+                  <button aria-label={t("common:actions.close")}
                     type="button"
                     onClick={() => setShowBusinessDialog(false)}
                     className="p-0.5 hover:bg-muted rounded text-muted-foreground"
@@ -1412,7 +1405,7 @@ export default function ConversationContextPanel({
                       businessMode === "existing" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    Select Existing
+                    {t("context.business.select_existing")}
                   </button>
                   <button
                     type="button"
@@ -1422,7 +1415,7 @@ export default function ConversationContextPanel({
                       businessMode === "new" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    Create New
+                    {t("context.business.create_new")}
                   </button>
                 </div>
 
@@ -1435,7 +1428,7 @@ export default function ConversationContextPanel({
                         autoFocus
                         value={businessSearchQuery}
                         onChange={e => setBusinessSearchQuery(e.target.value)}
-                        placeholder="Search existing companies…"
+                        placeholder={t("context.business.search_companies")}
                         className="w-full pl-7 pr-3 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                       />
                     </div>
@@ -1444,8 +1437,8 @@ export default function ConversationContextPanel({
                       {filteredExistingCompanies.length === 0 ? (
                         <div className="text-center py-4 text-[11px] text-muted-foreground">
                           {existingCompanies.length === 0
-                            ? (contactsComplete ? "No companies found in this account yet." : "Type a company name to find it.")
-                            : "No companies matching your search."}
+                            ? (contactsComplete ? t("context.business.no_companies") : t("context.business.type_to_find"))
+                            : t("context.business.no_companies_match")}
                           <button
                             type="button"
                             onClick={() => {
@@ -1454,7 +1447,7 @@ export default function ConversationContextPanel({
                             }}
                             className="block mx-auto mt-1.5 text-primary font-semibold hover:underline"
                           >
-                            + Create "{businessSearchQuery || "New Business"}"
+                            {t("context.business.create_named", { name: businessSearchQuery || t("context.business.new_business") })}
                           </button>
                         </div>
                       ) : (
@@ -1469,10 +1462,10 @@ export default function ConversationContextPanel({
                                 {b.name}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                {b.count} contact{b.count > 1 ? "s" : ""} {b.industry ? `• ${b.industry}` : ""}
+                                {t("context.business.contact_count", { count: b.count })} {b.industry ? `• ${b.industry}` : ""}
                               </p>
                             </div>
-                            <span className="text-[10px] text-primary font-semibold">Link</span>
+                            <span className="text-[10px] text-primary font-semibold">{t("context.business.link")}</span>
                           </div>
                         ))
                       )}
@@ -1483,29 +1476,29 @@ export default function ConversationContextPanel({
                   <form onSubmit={createAndLinkNewBusiness} className="space-y-2.5">
                     <div>
                       <label className="text-[10px] font-semibold text-foreground block mb-0.5">
-                        Business Name <span className="text-red-500">*</span>
+                        {t("context.business.fields.name")} <span className="text-red-500">*</span>
                       </label>
                       <input
                         required
                         autoFocus
                         value={newBusinessForm.name}
                         onChange={e => setNewBusinessForm(prev => ({ ...prev, name: e.target.value }))}
-                        placeholder="e.g. Apex Dynamics Ltd"
+                        placeholder={t("context.business.name_placeholder")}
                         className="w-full px-2.5 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">Contact Role</label>
+                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">{t("context.business.contact_role")}</label>
                         <input
                           value={newBusinessForm.job_title}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, job_title: e.target.value }))}
-                          placeholder="e.g. Founder / VP"
+                          placeholder={t("context.business.role_placeholder")}
                           className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">Website</label>
+                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">{t("context.business.fields.website_short")}</label>
                         <input
                           value={newBusinessForm.website}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, website: e.target.value }))}
@@ -1516,7 +1509,7 @@ export default function ConversationContextPanel({
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">Business Phone</label>
+                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">{t("context.business.fields.phone")}</label>
                         <PhoneInput
                           value={newBusinessForm.phone}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, phone: e.target.value }))}
@@ -1525,11 +1518,11 @@ export default function ConversationContextPanel({
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">Industry</label>
+                        <label className="text-[10px] font-medium text-muted-foreground block mb-0.5">{t("context.business.fields.industry_short")}</label>
                         <input
                           value={newBusinessForm.industry}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, industry: e.target.value }))}
-                          placeholder="e.g. Tech, Retail"
+                          placeholder={t("context.business.industry_short_placeholder")}
                           className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
@@ -1541,13 +1534,13 @@ export default function ConversationContextPanel({
                         onClick={() => setShowBusinessDialog(false)}
                         className="px-2.5 py-1 text-[11px] font-medium border border-border rounded-md hover:bg-muted text-foreground"
                       >
-                        Cancel
+                        {t("common:actions.cancel")}
                       </button>
                       <button
                         type="submit"
                         className="px-3 py-1 bg-primary text-primary-foreground text-[11px] font-semibold rounded-md hover:bg-primary/90"
                       >
-                        Save & Link
+                        {t("context.business.save_link")}
                       </button>
                     </div>
                   </form>
@@ -1564,7 +1557,7 @@ export default function ConversationContextPanel({
               <textarea
                 value={newNote}
                 onChange={e => setNewNote(e.target.value)}
-                placeholder="Write a private team note…"
+                placeholder={t("context.notes.placeholder")}
                 rows={3}
                 className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-amber-400 bg-amber-500/5 dark:bg-amber-950/20 text-foreground placeholder:text-muted-foreground resize-none"
               />
@@ -1575,14 +1568,14 @@ export default function ConversationContextPanel({
                 className="w-full py-2 rounded-xl bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 disabled:opacity-40 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <StickyNote aria-hidden="true" className="w-3.5 h-3.5" />
-                {noteSaving ? "Saving…" : "Add Note"}
+                {noteSaving ? t("common:status.saving") : t("context.notes.add")}
               </button>
             </div>
 
             {notes.length === 0 ? (
               <div className="text-center py-6">
                 <StickyNote aria-hidden="true" className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No internal notes yet</p>
+                <p className="text-xs text-muted-foreground">{t("context.notes.empty")}</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -1591,9 +1584,9 @@ export default function ConversationContextPanel({
                     <p className="text-xs text-foreground whitespace-pre-wrap">{note.description}</p>
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] text-muted-foreground">
-                        {note.owner_email?.split("@")[0] || "Team"} • {note.created_date ? new Date(note.created_date).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}
+                        {note.owner_email?.split("@")[0] || t("context.notes.team")} • {note.created_date ? formatDateTime(note.created_date, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}
                       </span>
-                      <button aria-label="Delete note" type="button" onClick={() => deleteNote(note.id)} className="p-0.5 text-muted-foreground hover:text-red-500">
+                      <button aria-label={t("context.notes.delete")} type="button" onClick={() => deleteNote(note.id)} className="p-0.5 text-muted-foreground hover:text-red-500">
                         <Trash2 aria-hidden="true" className="w-3 h-3" />
                       </button>
                     </div>
@@ -1610,15 +1603,19 @@ export default function ConversationContextPanel({
             <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
               <input type="checkbox" checked={dnd.all} onChange={e => toggleDnd("all", e.target.checked)} className="rounded text-primary h-3.5 w-3.5" />
               <BellOff aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
-              DND all channels
+              {t("context.dnd.all")}
             </label>
             <div className="pl-6 space-y-2 pt-2 border-t border-border">
               {[
-                { key: "email", label: "Emails", icon: Mail },
-                { key: "sms", label: "Text messages (SMS)", icon: MessageSquare },
-                { key: "calls", label: "Calls & voicemail", icon: Phone },
+                { key: "email", label: t("context.dnd.email"), icon: Mail },
+                { key: "sms", label: t("context.dnd.sms"), icon: MessageSquare },
+                { key: "calls", label: t("context.dnd.calls"), icon: Phone },
                 { key: "whatsapp", label: "WhatsApp", icon: MessageSquare },
-                ...CHAT_DND_TOGGLES.map((t) => ({ ...t, icon: t.key === "live_chat" ? MessagesSquare : t.key === "facebook" ? Facebook : Instagram })),
+                ...CHAT_DND_TOGGLES.map((toggle) => ({
+                  ...toggle,
+                  label: toggle.key === "live_chat" ? t("context.dnd.live_chat") : toggle.key === "instagram" ? t("context.dnd.instagram") : toggle.label,
+                  icon: toggle.key === "live_chat" ? MessagesSquare : toggle.key === "facebook" ? Facebook : Instagram,
+                })),
               ].map(({ key, label, icon: Icon }) => (
                 <label key={key} className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                   <input type="checkbox" checked={dnd[key] || dnd.all} onChange={e => toggleDnd(key, e.target.checked)} className="rounded text-primary h-3 w-3" />
@@ -1634,16 +1631,16 @@ export default function ConversationContextPanel({
       {/* Footer Actions */}
       <div className="relative z-20 flex flex-shrink-0 items-center gap-1.5 border-t border-line px-3 py-2.5">
         {[
-          { label: "Call", icon: Phone, onClick: onCall },
-          { label: "Email", icon: Mail, onClick: onEmail },
-          { label: "SMS", icon: MessageSquare, onClick: onSms },
-        ].map(({ label, icon: Icon, onClick }) => (
+          { key: "call", label: t("context.call"), hint: t("context.call_contact"), icon: Phone, onClick: onCall },
+          { key: "email", label: t("context.email"), hint: t("context.email_contact"), icon: Mail, onClick: onEmail },
+          { key: "sms", label: "SMS", hint: t("context.sms_contact"), icon: MessageSquare, onClick: onSms },
+        ].map(({ key, label, hint, icon: Icon, onClick }) => (
           <button
-            key={label}
+            key={key}
             type="button"
             onClick={onClick}
-            aria-label={`${label} this contact`}
-            title={`${label} this contact`}
+            aria-label={hint}
+            title={hint}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <Icon aria-hidden="true" className="pointer-events-none h-3.5 w-3.5 text-ink-3" /> {label}
@@ -1656,10 +1653,10 @@ export default function ConversationContextPanel({
           className="relative z-10 ml-auto inline-flex h-8 select-none items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-60"
         >
           {saving ? (
-            "Saving…"
+            t("common:status.saving")
           ) : (
             <span className="pointer-events-none inline-flex items-center gap-1.5">
-              <Check aria-hidden="true" className="pointer-events-none h-3.5 w-3.5" /> Save Details
+              <Check aria-hidden="true" className="pointer-events-none h-3.5 w-3.5" /> {t("context.save_details")}
             </span>
           )}
         </button>

@@ -10,6 +10,7 @@ import { canonicalTagText } from "@/lib/tagNames";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
 import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
 import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS, withValue } from "@/lib/contactLocationOptions";
+import { useTranslation } from "@/i18n/react";
 
 
 const TIMEZONES = CONTACT_TIMEZONE_OPTIONS;
@@ -75,13 +76,14 @@ function TextInput({ value, onChange, placeholder, error, type = "text", name, a
 }
 
 function SelectInput({ value, onChange, options, placeholder }) {
+  const { t } = useTranslation("contacts");
   return (
     <select
       value={value || ""}
       onChange={e => onChange(e.target.value)}
       className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
     >
-      <option value="">{placeholder || "Select an option"}</option>
+      <option value="">{placeholder || t("detail.shared.select_option")}</option>
       {options.map(o => {
         const val = typeof o === "object" ? o.value : o;
         const lbl = typeof o === "object" ? o.label : o;
@@ -94,6 +96,7 @@ function SelectInput({ value, onChange, options, placeholder }) {
 export default function ContactDetailDrawer({ contact, onClose, onSave, accountId, customFields = [], subAccount = null }) {
   // A contact with no country / time zone shows its effective one (its state, else the sub-account's: never the
   // viewer's locale). Shown, not saved unless the person picks it (lib/contactLocation.js; imports and the backfill save it).
+  const { t } = useTranslation("contacts");
   const CONTACT_DEFAULTS = effectiveContactLocation(contact, subAccount);
   const [form, setForm] = useState({});
   const [customValues, setCustomValues] = useState({});
@@ -242,7 +245,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
     const { isValid, errors: validationErrors } = validateContactForm(form);
     if (!isValid) {
       setErrors(validationErrors);
-      toast.error("Please correct the form errors before saving");
+      toast.error(t("detail.drawer.fix_errors"));
       return;
     }
 
@@ -291,12 +294,12 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       setTags(finalTags);
       setTagInput("");
       const updated = { ...contact, ...form, custom_fields: { ...initialCustom, ...customValues }, tags: finalTags, dnd_settings: { ...initialDnd, ...dnd } };
-      toast.success("Contact updated successfully");
+      toast.success(t("detail.drawer.updated"));
       if (onSave) onSave(updated);
       if (onClose) onClose();
     } catch (err) {
       console.error("Save contact error:", err);
-      toast.error("Failed to update contact");
+      toast.error(t("detail.drawer.update_failed"));
     } finally {
       setSaving(false);
     }
@@ -323,7 +326,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div role="dialog" aria-modal="true" aria-label="Edit contact" className="w-full max-w-[440px] bg-surface-1 h-full flex flex-col overflow-hidden border-l border-line-2 animate-in slide-in-from-right duration-200">
+      <div role="dialog" aria-modal="true" aria-label={t("detail.drawer.dialog_label")} className="w-full max-w-[440px] bg-surface-1 h-full flex flex-col overflow-hidden border-l border-line-2 animate-in slide-in-from-right duration-200">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1 flex-shrink-0">
@@ -333,9 +336,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             </div>
             <div>
               <h2 className="text-sm font-semibold text-ink">
-                {form.first_name || form.last_name ? `${form.first_name} ${form.last_name}` : "Edit Contact"}
+                {form.first_name || form.last_name ? `${form.first_name} ${form.last_name}` : t("detail.drawer.title_fallback")}
               </h2>
-              <p className="text-xs text-ink-3">{form.company || form.email || "Contact Details"}</p>
+              <p className="text-xs text-ink-3">{form.company || form.email || t("detail.drawer.subtitle_fallback")}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -346,9 +349,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                 onChange={e => setHideEmpty(e.target.checked)}
                 className="rounded text-primary focus:ring-primary h-3.5 w-3.5"
               />
-              Hide empty
+              {t("detail.drawer.hide_empty")}
             </label>
-            <button aria-label="Close" onClick={onClose} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+            <button aria-label={t("common:actions.close")} onClick={onClose} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
               <X aria-hidden="true" className="w-4 h-4" />
             </button>
           </div>
@@ -364,7 +367,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
               activeTab === "Contact" ? "border-primary text-primary" : "border-transparent text-ink-3 hover:text-ink"
             )}
           >
-            Contact
+            {t("detail.drawer.tabs.contact")}
           </button>
           <button
             type="button"
@@ -374,7 +377,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
               activeTab === "Company" ? "border-primary text-primary" : "border-transparent text-ink-3 hover:text-ink"
             )}
           >
-            Company
+            {t("detail.drawer.tabs.company")}
           </button>
         </div>
 
@@ -382,44 +385,44 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         <div className="flex-1 overflow-y-auto">
 
           {/* Contact Details Section */}
-          <Section title="Contact Information" defaultOpen={true}>
+          <Section title={t("detail.drawer.sections.contact_info")} defaultOpen={true}>
             {(!hideEmpty || form.first_name) && (
-              <Field label="First Name" required error={errors.first_name}>
+              <Field label={t("detail.drawer.fields.first_name")} required error={errors.first_name}>
                 <TextInput
                   value={form.first_name}
                   onChange={v => setField("first_name", v)}
-                  placeholder="First Name"
+                  placeholder={t("detail.drawer.fields.first_name")}
                   error={errors.first_name}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.last_name) && (
-              <Field label="Last Name">
+              <Field label={t("detail.drawer.fields.last_name")}>
                 <TextInput
                   value={form.last_name}
                   onChange={v => setField("last_name", v)}
-                  placeholder="Last Name"
+                  placeholder={t("detail.drawer.fields.last_name")}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.email) && (
               <Field
-                label="Email"
+                label={t("detail.drawer.fields.email")}
                 error={errors.email}
                 action={
                   <div className="flex items-center gap-1.5">
                     {(form.additional_emails || []).length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("detail.shared.default")}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={() => setField("additional_emails", [...(form.additional_emails || []), ""])}
-                      title="Add additional email"
-                      aria-label="Add additional email"
+                      title={t("detail.shared.add_additional_email")}
+                      aria-label={t("detail.shared.add_additional_email")}
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink transition-colors"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -444,7 +447,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                       name={`additional_email_${idx}`}
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="Additional email"
+                      placeholder={t("detail.shared.additional_email")}
                       value={item || ""}
                       onChange={v => {
                         const next = [...(form.additional_emails || [])];
@@ -455,12 +458,12 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                     <button
                       type="button"
                       onClick={() => handleSetDefaultEmail(idx)}
-                      title="Make default email"
-                      aria-label="Make default email"
+                      title={t("detail.shared.make_default_email")}
+                      aria-label={t("detail.shared.make_default_email")}
                       className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                     >
                       <Star aria-hidden="true" className="h-3 w-3" />
-                      <span>Default</span>
+                      <span>{t("detail.shared.default")}</span>
                     </button>
                     <button
                       type="button"
@@ -468,8 +471,8 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         const next = (form.additional_emails || []).filter((_, i) => i !== idx);
                         setField("additional_emails", next);
                       }}
-                      title="Remove additional email"
-                      aria-label="Remove additional email"
+                      title={t("detail.shared.remove_additional_email")}
+                      aria-label={t("detail.shared.remove_additional_email")}
                       className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
                     >
                       <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -481,20 +484,20 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
 
             {(!hideEmpty || form.phone) && (
               <Field
-                label="Phone"
+                label={t("detail.drawer.fields.phone")}
                 error={errors.phone}
                 action={
                   <div className="flex items-center gap-1.5">
                     {(form.additional_phones || []).length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("detail.shared.default")}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={() => setField("additional_phones", [...(form.additional_phones || []), ""])}
-                      title="Add additional phone"
-                      aria-label="Add additional phone"
+                      title={t("detail.shared.add_additional_phone")}
+                      aria-label={t("detail.shared.add_additional_phone")}
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink transition-colors"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -528,12 +531,12 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                     <button
                       type="button"
                       onClick={() => handleSetDefaultPhone(idx)}
-                      title="Make default phone"
-                      aria-label="Make default phone"
+                      title={t("detail.shared.make_default_phone")}
+                      aria-label={t("detail.shared.make_default_phone")}
                       className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                     >
                       <Star aria-hidden="true" className="h-3 w-3" />
-                      <span>Default</span>
+                      <span>{t("detail.shared.default")}</span>
                     </button>
                     <button
                       type="button"
@@ -541,8 +544,8 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         const next = (form.additional_phones || []).filter((_, i) => i !== idx);
                         setField("additional_phones", next);
                       }}
-                      title="Remove additional phone"
-                      aria-label="Remove additional phone"
+                      title={t("detail.shared.remove_additional_phone")}
+                      aria-label={t("detail.shared.remove_additional_phone")}
                       className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 hover:bg-surface-3 hover:text-red-400 transition-colors"
                     >
                       <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -553,7 +556,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             )}
 
             {(!hideEmpty || form.date_of_birth) && (
-              <Field label="Date Of Birth">
+              <Field label={t("detail.drawer.fields.date_of_birth")}>
                 <input
                   type="date"
                   value={form.date_of_birth || ""}
@@ -564,36 +567,36 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             )}
 
             {(!hideEmpty || form.source) && (
-              <Field label="Contact Source">
+              <Field label={t("detail.drawer.fields.source")}>
                 <SelectInput
                   value={form.source}
                   onChange={v => setField("source", v)}
-                  placeholder="Select source"
+                  placeholder={t("detail.drawer.fields.source_placeholder")}
                   options={[
-                    { value: "website", label: "Website" },
-                    { value: "referral", label: "Referral" },
-                    { value: "social_media", label: "Social Media" },
-                    { value: "cold_outreach", label: "Cold Outreach" },
-                    { value: "paid_ads", label: "Paid Ads" },
-                    { value: "event", label: "Event" },
-                    { value: "other", label: "Other" }
+                    { value: "website", label: t("detail.drawer.sources.website") },
+                    { value: "referral", label: t("detail.drawer.sources.referral") },
+                    { value: "social_media", label: t("detail.drawer.sources.social_media") },
+                    { value: "cold_outreach", label: t("detail.drawer.sources.cold_outreach") },
+                    { value: "paid_ads", label: t("detail.drawer.sources.paid_ads") },
+                    { value: "event", label: t("detail.drawer.sources.event") },
+                    { value: "other", label: t("detail.drawer.sources.other") }
                   ]}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.status) && (
-              <Field label="Contact Status / Stage">
+              <Field label={t("detail.drawer.fields.status")}>
                 <SelectInput
                   value={form.status}
                   onChange={v => setField("status", v)}
-                  placeholder="Select status"
+                  placeholder={t("detail.drawer.fields.status_placeholder")}
                   options={[
-                    { value: "lead", label: "Lead" },
-                    { value: "prospect", label: "Prospect" },
-                    { value: "customer", label: "Customer" },
-                    { value: "churned", label: "Churned" },
-                    { value: "unqualified", label: "Unqualified" }
+                    { value: "lead", label: t("detail.drawer.statuses.lead") },
+                    { value: "prospect", label: t("detail.drawer.statuses.prospect") },
+                    { value: "customer", label: t("detail.drawer.statuses.customer") },
+                    { value: "churned", label: t("detail.drawer.statuses.churned") },
+                    { value: "unqualified", label: t("detail.drawer.statuses.unqualified") }
                   ]}
                 />
               </Field>
@@ -601,53 +604,53 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
           </Section>
 
           {/* General & Business Info Section */}
-          <Section title="General & Company Info" defaultOpen={true}>
+          <Section title={t("detail.drawer.sections.general")} defaultOpen={true}>
             {(!hideEmpty || form.company) && (
-              <Field label="Business Name">
+              <Field label={t("detail.drawer.fields.company")}>
                 <TextInput
                   value={form.company}
                   onChange={v => setField("company", v)}
-                  placeholder="Company / Business Name"
+                  placeholder={t("detail.drawer.fields.company_placeholder")}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.job_title) && (
-              <Field label="Job Title / Designation">
+              <Field label={t("detail.drawer.fields.job_title")}>
                 <TextInput
                   value={form.job_title}
                   onChange={v => setField("job_title", v)}
-                  placeholder="e.g. VP of Operations"
+                  placeholder={t("detail.drawer.fields.job_title_placeholder")}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.address) && (
-              <Field label="Street Address">
+              <Field label={t("detail.drawer.fields.address")}>
                 <TextInput
                   value={form.address}
                   onChange={v => setField("address", v)}
-                  placeholder="123 Main Street"
+                  placeholder={t("detail.drawer.fields.address_placeholder")}
                 />
               </Field>
             )}
 
             <div className="grid grid-cols-2 gap-2">
               {(!hideEmpty || form.city) && (
-                <Field label="City">
+                <Field label={t("detail.drawer.fields.city")}>
                   <TextInput
                     value={form.city}
                     onChange={v => setField("city", v)}
-                    placeholder="City"
+                    placeholder={t("detail.drawer.fields.city")}
                   />
                 </Field>
               )}
               {(!hideEmpty || form.state) && (
-                <Field label="State / Province">
+                <Field label={t("detail.drawer.fields.state")}>
                   <TextInput
                     value={form.state}
                     onChange={v => setField("state", v)}
-                    placeholder="State"
+                    placeholder={t("detail.drawer.fields.state_placeholder")}
                   />
                 </Field>
               )}
@@ -655,7 +658,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
 
             <div className="grid grid-cols-2 gap-2">
               {(!hideEmpty || form.postal_code) && (
-                <Field label="Postal / Zip Code">
+                <Field label={t("detail.drawer.fields.postal_code")}>
                   <TextInput
                     value={form.postal_code}
                     onChange={v => setField("postal_code", v)}
@@ -664,11 +667,11 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                 </Field>
               )}
               {(!hideEmpty || form.country) && (
-                <Field label="Country">
+                <Field label={t("detail.drawer.fields.country")}>
                   <SelectInput
                     value={form.country}
                     onChange={v => setField("country", v)}
-                    placeholder="Select Country"
+                    placeholder={t("detail.drawer.fields.country_placeholder")}
                     options={withValue(COUNTRIES, form.country)}
                   />
                 </Field>
@@ -676,7 +679,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             </div>
 
             {(!hideEmpty || form.website) && (
-              <Field label="Website">
+              <Field label={t("detail.drawer.fields.website")}>
                 <TextInput
                   value={form.website}
                   onChange={v => setField("website", v)}
@@ -686,18 +689,18 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             )}
 
             {(!hideEmpty || form.timezone) && (
-              <Field label="Time Zone">
+              <Field label={t("detail.drawer.fields.timezone")}>
                 <SelectInput
                   value={form.timezone}
                   onChange={v => setField("timezone", v)}
-                  placeholder="Select Time Zone"
+                  placeholder={t("detail.drawer.fields.timezone_placeholder")}
                   options={withValue(TIMEZONES, form.timezone)}
                 />
               </Field>
             )}
 
             {(!hideEmpty || form.linkedin) && (
-              <Field label="LinkedIn URL">
+              <Field label={t("detail.drawer.fields.linkedin")}>
                 <TextInput
                   value={form.linkedin}
                   onChange={v => setField("linkedin", v)}
@@ -709,7 +712,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
 
           {/* Dynamic Custom Fields (All 6 Types Supported) */}
           {dynamicCustomFields.length > 0 && (
-            <Section title="Additional Info (Custom Fields)" defaultOpen={true}>
+            <Section title={t("detail.drawer.sections.custom")} defaultOpen={true}>
               {dynamicCustomFields.map(cf => {
                 const val = customValues[cf.id] ?? customValues[cf.field_name] ?? "";
                 if (hideEmpty && !val && val !== false && val !== 0) return null;
@@ -722,7 +725,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
                         className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none bg-surface-1"
                         rows={3}
-                        placeholder={`Enter ${cf.field_name}…`}
+                        placeholder={t("detail.shared.enter_field_ellipsis", { field: cf.field_name })}
                       />
                     ) : cf.field_type === "checkbox" ? (
                       <label className="flex items-center gap-2 cursor-pointer py-1">
@@ -740,7 +743,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
                         className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                       >
-                        <option value="">Select an option</option>
+                        <option value="">{t("detail.shared.select_option")}</option>
                         {(cf.options || []).map(opt => (
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
@@ -766,7 +769,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
                         className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
-                        placeholder={`Enter ${cf.field_name}`}
+                        placeholder={t("detail.shared.enter_field", { field: cf.field_name })}
                       />
                     )}
                   </Field>
@@ -776,18 +779,18 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
           )}
 
           {/* Tags Section */}
-          <Section title="Tags" defaultOpen={true}>
+          <Section title={t("detail.drawer.sections.tags")} defaultOpen={true}>
             <div className="flex flex-wrap gap-1.5 mb-2">
-              {tags.map(t => (
+              {tags.map(tag => (
                 <span
-                  key={t}
+                  key={tag}
                   className="flex items-center gap-1 text-xs bg-primary/10 text-primary font-medium px-2.5 py-1 rounded-full border border-primary/20"
                 >
                   <Tag aria-hidden="true" className="w-2.5 h-2.5" />
-                  {t}
-                  <button aria-label={`Remove tag ${t}`}
+                  {tag}
+                  <button aria-label={t("detail.shared.remove_tag", { tag })}
                     type="button"
-                    onClick={() => removeTag(t)}
+                    onClick={() => removeTag(tag)}
                     className="ml-0.5 text-primary/70 hover:text-primary rounded-full hover:bg-primary/20 p-0.5 transition-colors"
                   >
                     <X aria-hidden="true" className="w-3 h-3" />
@@ -795,11 +798,11 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                 </span>
               ))}
               {tags.length === 0 && (
-                <p className="text-xs text-ink-3 italic">No tags added yet</p>
+                <p className="text-xs text-ink-3 italic">{t("detail.drawer.no_tags")}</p>
               )}
             </div>
             <TagSuggestInput
-              aria-label="Add tag"
+              aria-label={t("detail.shared.add_tag")}
               value={tagInput}
               onChange={setTagInput}
               onCommit={commitTag}
@@ -807,13 +810,13 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
               exclude={tags}
               onKeyDown={handleAddTag}
               onPaste={handlePasteTag}
-              placeholder="Add tag and press Enter or comma…"
+              placeholder={t("detail.drawer.tag_placeholder")}
               inputClassName="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
             />
           </Section>
 
           {/* DND (Do Not Disturb) Section */}
-          <Section title="DND (Do Not Disturb)" defaultOpen={false}>
+          <Section title={t("detail.drawer.sections.dnd")} defaultOpen={false}>
             <div className="bg-amber-500/5 border border-amber-500/30 rounded-lg p-3 space-y-2.5">
               <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-xs text-amber-300 select-none">
                 <input
@@ -822,15 +825,15 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   onChange={e => toggleDndMaster(e.target.checked)}
                   className="rounded text-amber-400 focus:ring-amber-500 h-4 w-4"
                 />
-                DND All Channels (Global Opt-Out)
+                {t("detail.drawer.dnd_all")}
               </label>
 
               <div className="pl-6 space-y-2 pt-1 border-t border-amber-500/30">
                 {[
-                  { key: "email", label: "Emails" },
-                  { key: "sms", label: "Text Messages (SMS)" },
-                  { key: "calls", label: "Calls & Voicemail" },
-                  { key: "inbound", label: "Inbound Calls and SMS" },
+                  { key: "email", label: t("detail.drawer.dnd.email") },
+                  { key: "sms", label: t("detail.drawer.dnd.sms") },
+                  { key: "calls", label: t("detail.drawer.dnd.calls") },
+                  { key: "inbound", label: t("detail.drawer.dnd.inbound") },
                   { key: "whatsapp", label: "WhatsApp" }
                 ].map(({ key, label }) => (
                   <label key={key} className="flex items-center gap-2 cursor-pointer text-xs text-ink select-none">
@@ -856,7 +859,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             onClick={onClose}
             className="px-4 py-2 text-xs font-medium text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors"
           >
-            Cancel
+            {t("common:actions.cancel")}
           </button>
           <button
             type="button"
@@ -867,11 +870,11 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             {saving ? (
               <>
                 <div className="w-3.5 h-3.5 border-2 border-line/30 border-t-line rounded-full animate-spin" />
-                Saving…
+                {t("common:status.saving")}
               </>
             ) : (
               <>
-                <Check aria-hidden="true" className="w-3.5 h-3.5" /> Save Changes
+                <Check aria-hidden="true" className="w-3.5 h-3.5" /> {t("common:actions.save_changes")}
               </>
             )}
           </button>

@@ -14,24 +14,53 @@ import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, ENABLED_LANGUAGES, LANGUAGE_KEY, resolveLanguage, matchLanguage, directionOf } from "./languages.js";
 
-export const NAMESPACES = ["common", "nav"];
+/** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
+export const CORE_NAMESPACES = ["common", "nav"];
+/** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
+export const MODULE_NAMESPACES = ["contacts", "conversations"];
+export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
-const english = import.meta.glob("./resources/en/*.json", { eager: true, import: "default" });
-const others = import.meta.glob(["./resources/*/*.json", "!./resources/en/*.json"], { import: "default" });
+/*
+ * Layout (scripts/lib/i18n-resources.mjs reads it the same way for the CI gates):
+ *   resources/<lng>/<ns>.json                 one file per namespace, or
+ *   resources/<lng>/<ns>/<section>.json       a large module split in sections: contacts/list.json is the "list"
+ *                                             branch of the contacts namespace (t("contacts:list.actions.add")).
+ * English is bundled (the first paint and every fallback have text); every other language is fetched per namespace,
+ * the first time a screen of that module is shown in that language.
+ */
+const english = import.meta.glob(["./resources/en/*.json", "./resources/en/*/*.json"], { eager: true, import: "default" });
+const others = import.meta.glob(["./resources/*/*.json", "./resources/*/*/*.json", "!./resources/en/**"], { import: "default" });
 
-const fileOf = (lng, ns) => `./resources/${lng}/${ns}.json`;
-const englishResources = Object.fromEntries(
-  Object.entries(english).map(([file, data]) => [file.split("/").pop().replace(/\.json$/, ""), data]),
-);
+/** "./resources/es/contacts/list.json" -> { lng: "es", ns: "contacts", section: "list" } */
+function partOf(file) {
+  const parts = file.replace(/^\.\/resources\//, "").replace(/\.json$/, "").split("/");
+  return parts.length === 3 ? { lng: parts[0], ns: parts[1], section: parts[2] } : { lng: parts[0], ns: parts[1], section: null };
+}
+const put = (target, section, data) => (section ? { ...(target || {}), [section]: data } : { ...(target || {}), ...data });
+
+const englishResources = {};
+for (const [file, data] of Object.entries(english)) {
+  const { ns, section } = partOf(file);
+  englishResources[ns] = put(englishResources[ns], section, data);
+}
+/** "es/contacts" -> [{ section, load }] */
+const loaders = new Map();
+for (const [file, load] of Object.entries(others)) {
+  const { lng, ns, section } = partOf(file);
+  const id = `${lng}/${ns}`;
+  if (!loaders.has(id)) loaders.set(id, []);
+  loaders.get(id).push({ section, load });
+}
 
 /** Loads one language's namespace on demand; a language or namespace we don't ship yet just falls back to English. */
 const lazyBackend = {
   type: "backend",
   init() {},
   read(lng, ns, done) {
-    const load = others[fileOf(lng, ns)];
-    if (!load) return done(null, {});
-    load().then((data) => done(null, data), (err) => done(err, null));
+    const parts = loaders.get(`${lng}/${ns}`);
+    if (!parts) return done(null, {});
+    Promise.all(parts.map((p) => p.load().then((data) => [p.section, data])))
+      .then((loaded) => done(null, loaded.reduce((acc, [section, data]) => put(acc, section, data), {})), (err) => done(err, null));
   },
 };
 
@@ -61,7 +90,7 @@ i18next
     fallbackLng: DEFAULT_LANGUAGE,
     supportedLngs: ENABLED_LANGUAGES.map((l) => l.code),
     load: "currentOnly",
-    ns: NAMESPACES,
+    ns: CORE_NAMESPACES,
     defaultNS: "common",
     resources: { [DEFAULT_LANGUAGE]: englishResources },
     partialBundledLanguages: true,

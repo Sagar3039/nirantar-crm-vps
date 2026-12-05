@@ -12,9 +12,12 @@ import { CHAT_DND_TOGGLES } from "@/lib/conversationChannels";
 import { normalizeTimeZone } from "@/lib/contactLocation";
 import { withValue } from "@/lib/contactLocationOptions";
 import { ADDITIONAL_IMPORT_LIMIT } from "@/lib/contactAdditional";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 /** Where a shown country / time zone comes from when the contact has none saved (lib/contactLocation.js). */
-const LOCATION_HINT = { state: "From the contact's state", country: "From the contact's country", phone: "From the contact's phone number", sub_account: "Sub-account default" };
+/** Keys under detail.panel.location_hint (contacts namespace). */
+const LOCATION_HINT = ["state", "country", "phone", "sub_account"];
 
 /** Collapsible properties group: a kit-style panel whose header toggles the body. */
 function CardSection({ title, children, defaultOpen = true, count }) {
@@ -59,7 +62,8 @@ const lineInput =
   "h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
 
 const PHONE_TYPES = ["mobile", "home", "work", "other"];
-const VERIFICATION_LABEL = { valid: "Verified", invalid: "Invalid email", risky: "Risky email", unknown: "Could not verify" };
+/** Keys under detail.panel.verification (contacts namespace). */
+const VERIFICATION_LABEL = ["valid", "invalid", "risky", "unknown"];
 
 export default function ContactDetailsPanel({
   contact, form, formErrors, onFieldChange, onFieldCommit, onCustomValuesCommit,
@@ -73,6 +77,7 @@ export default function ContactDetailsPanel({
   onSave, saving,
   onVerifyEmail = null, verifyingEmail = false,
 }) {
+  const { t } = useTranslation("contacts");
   const [search, setSearch] = useState("");
   const [showTagInput, setShowTagInput] = useState(false);
   // Suggestions: the sub-account's tags (tags_meta first, with colours and parents), never read from its contacts.
@@ -187,13 +192,13 @@ export default function ContactDetailsPanel({
   };
   const phoneTypeSelect = (number, label) => (
     <select
-      aria-label={`${label} type`}
+      aria-label={t("detail.panel.phone_type_label", { label })}
       value={phoneLabels[number] || "mobile"}
       disabled={!number}
       onChange={e => setPhoneLabel(number, e.target.value)}
       className={cn(lineInput, "w-[92px] shrink-0 cursor-pointer px-1.5")}
     >
-      {PHONE_TYPES.map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+      {PHONE_TYPES.map(type => <option key={type} value={type}>{t(`detail.panel.phone_types.${type}`)}</option>)}
     </select>
   );
 
@@ -206,8 +211,9 @@ export default function ContactDetailsPanel({
   // the viewer's locale), marked as such. Picking one saves it.
   const countryShown = form.country || location?.country || "";
   const timezoneShown = (form.timezone && (normalizeTimeZone(form.timezone) || form.timezone)) || location?.timezone || "";
-  const countryHint = !form.country && countryShown ? LOCATION_HINT[location?.countrySource] || "" : "";
-  const timezoneHint = !form.timezone && timezoneShown ? LOCATION_HINT[location?.timezoneSource] || "" : "";
+  const hintFor = (source) => (LOCATION_HINT.includes(source) ? t(`detail.panel.location_hint.${source}`) : "");
+  const countryHint = !form.country && countryShown ? hintFor(location?.countrySource) : "";
+  const timezoneHint = !form.timezone && timezoneShown ? hintFor(location?.timezoneSource) : "";
 
   const q = search.trim().toLowerCase();
   const show = (label) => !q || label.toLowerCase().includes(q);
@@ -231,24 +237,24 @@ export default function ContactDetailsPanel({
       (!contact.created_by_id && !contact.created_by_name && !contact.created_by_email)
     );
     if (isImported) {
-      return contact.import_file ? `CSV import (${contact.import_file})` : "CSV import";
+      return contact.import_file ? t("detail.panel.created_by_import_file", { file: contact.import_file }) : t("detail.panel.created_by_import");
     }
-    return contact.created_by_name || contact.created_by_email || "CRM UI";
+    return contact.created_by_name || contact.created_by_email || t("detail.panel.created_by_ui");
   })();
 
   const createdOn = (() => {
     const d = new Date(contact?.created_date || contact?.created_at || "");
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+    return Number.isNaN(d.getTime()) ? "" : formatDate(d, { year: "numeric", month: "short", day: "numeric" });
   })();
 
   return (
-    <aside aria-label="Contact properties" className="flex h-full w-full flex-col overflow-hidden border-l border-line bg-canvas">
+    <aside aria-label={t("detail.panel.aria_label")} className="flex h-full w-full flex-col overflow-hidden border-l border-line bg-canvas">
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
 
         {/* Ownership and tags */}
         <section className="panel space-y-4 p-4">
           <div className="grid grid-cols-2 gap-3">
-            <LabeledField label="Owner">
+            <LabeledField label={t("detail.panel.owner")}>
               <span className="relative block">
                 <User aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
                 {/* Owner is stored as the member's uid; legacy email / name values resolve to the member. */}
@@ -257,7 +263,7 @@ export default function ContactDetailsPanel({
                   onChange={e => { onFieldChange("assigned_to", e.target.value); onFieldCommit("assigned_to", e.target.value); }}
                   className={cn(lineInput, "cursor-pointer pl-8")}
                 >
-                  <option value="">Unassigned</option>
+                  <option value="">{t("detail.panel.unassigned")}</option>
                   {teamMembers.map(u => {
                     const label = u.full_name || u.name || u.email;
                     const val = u.id || u.uid || u.email;
@@ -275,7 +281,7 @@ export default function ContactDetailsPanel({
             </LabeledField>
             <div className="relative">
               <span className="mb-1 block text-[12px] font-medium text-ink-3" id="followers-label">
-                Followers <span className="tabular-nums">({form.followers?.length || 0})</span>
+                {t("detail.panel.followers")} <span className="tabular-nums">({form.followers?.length || 0})</span>
               </span>
               <button
                 type="button"
@@ -285,16 +291,16 @@ export default function ContactDetailsPanel({
                 onClick={() => setShowFollowersMenu(o => !o)}
                 className={cn(lineInput, "flex items-center justify-between gap-1 text-left")}
               >
-                <span className="truncate">{form.followers?.length ? `${form.followers.length} following` : "None"}</span>
+                <span className="truncate">{form.followers?.length ? t("detail.panel.following_count", { count: form.followers.length }) : t("detail.panel.no_followers")}</span>
                 <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
               </button>
               {showFollowersMenu && (
                 <>
                   <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setShowFollowersMenu(false)} />
                   <div className="absolute right-0 top-full z-50 mt-1 max-h-56 w-56 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_var(--shade-45)]">
-                    <p className="eyebrow px-2.5 pb-1 pt-1.5">Followers</p>
+                    <p className="eyebrow px-2.5 pb-1 pt-1.5">{t("detail.panel.followers")}</p>
                     {teamMembers.length === 0 ? (
-                      <p className="px-2.5 py-2 text-[12.5px] text-ink-3">No other team members yet.</p>
+                      <p className="px-2.5 py-2 text-[12.5px] text-ink-3">{t("detail.panel.no_team_members")}</p>
                     ) : (
                       teamMembers.map(u => {
                         const uId = u.id || u.email;
@@ -327,9 +333,9 @@ export default function ContactDetailsPanel({
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <p className="text-[12px] font-medium text-ink-3">Tags <span className="tabular-nums">({tags.length})</span></p>
+              <p className="text-[12px] font-medium text-ink-3">{t("detail.panel.tags")} <span className="tabular-nums">({tags.length})</span></p>
               <button
-                aria-label="Add tag"
+                aria-label={t("detail.shared.add_tag")}
                 aria-expanded={showTagInput}
                 type="button"
                 onClick={() => setShowTagInput(s => !s)}
@@ -339,10 +345,10 @@ export default function ContactDetailsPanel({
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {tags.map(t => (
+              {tags.map(tag => (
                 <TagBadge
-                  key={t}
-                  tag={t}
+                  key={tag}
+                  tag={tag}
                   tagsMeta={tagsMeta}
                   showParent={true}
                   size="sm"
@@ -350,21 +356,21 @@ export default function ContactDetailsPanel({
                 />
               ))}
               {tags.length === 0 && !showTagInput && (
-                <button type="button" onClick={() => setShowTagInput(true)} className="text-[12.5px] text-ink-4 hover:text-ink-2">No tags. Add one</button>
+                <button type="button" onClick={() => setShowTagInput(true)} className="text-[12.5px] text-ink-4 hover:text-ink-2">{t("detail.panel.no_tags_add")}</button>
               )}
             </div>
             {showTagInput && (
               <TagSuggestInput
                 className="mt-2"
                 autoFocus
-                aria-label="New tag"
+                aria-label={t("detail.panel.new_tag")}
                 value={tagInput}
                 onChange={setTagInput}
-                onCommit={(t) => onAddTag(null, t)}
+                onCommit={(tag) => onAddTag(null, tag)}
                 suggestions={knownTags}
                 exclude={tags}
                 onKeyDown={onAddTag}
-                placeholder="Type a tag and press Enter…"
+                placeholder={t("detail.panel.tag_placeholder")}
                 inputClassName={lineInput}
               />
             )}
@@ -375,44 +381,44 @@ export default function ContactDetailsPanel({
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
           <input
             type="search"
-            aria-label="Search fields"
+            aria-label={t("detail.panel.search_fields")}
             autoComplete="off"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search fields…"
+            placeholder={t("detail.panel.search_fields_placeholder")}
             className={cn(lineInput, "pl-8")}
           />
         </div>
 
-        <CardSection title="Contact">
-          {show("First name") && (
-            <LabeledField label="First Name" required error={formErrors.first_name}>
+        <CardSection title={t("detail.panel.sections.contact")}>
+          {show(t("detail.panel.search.first_name")) && (
+            <LabeledField label={t("detail.panel.fields.first_name")} required error={formErrors.first_name}>
               <input autoComplete="given-name" aria-invalid={Boolean(formErrors.first_name)} {...text("first_name", formErrors.first_name && "border-red-500/60")} />
             </LabeledField>
           )}
-          {show("Last name") && (
-            <LabeledField label="Last Name">
+          {show(t("detail.panel.search.last_name")) && (
+            <LabeledField label={t("detail.panel.fields.last_name")}>
               <input autoComplete="family-name" {...text("last_name")} />
             </LabeledField>
           )}
-          {show("Email") && (
+          {show(t("detail.panel.search.email")) && (
             <div className="space-y-2">
               <LabeledField
-                label="Email"
+                label={t("detail.panel.fields.email")}
                 error={formErrors.email}
                 action={
                   <div className="flex items-center gap-1.5">
                     {additionalEmails.length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("detail.shared.default")}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={handleAddAdditionalEmail}
                       disabled={additionalEmails.length >= ADDITIONAL_IMPORT_LIMIT}
-                      title={additionalEmails.length >= ADDITIONAL_IMPORT_LIMIT ? `Up to ${ADDITIONAL_IMPORT_LIMIT} additional emails` : "Add additional email"}
-                      aria-label="Add additional email"
+                      title={additionalEmails.length >= ADDITIONAL_IMPORT_LIMIT ? t("detail.panel.max_additional_emails", { max: ADDITIONAL_IMPORT_LIMIT }) : t("detail.shared.add_additional_email")}
+                      aria-label={t("detail.shared.add_additional_email")}
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -431,14 +437,14 @@ export default function ContactDetailsPanel({
                         : verification.status === "invalid" ? "bg-red-500/10 text-red-300"
                           : "bg-amber-500/10 text-amber-300")}
                   >
-                    {VERIFICATION_LABEL[verification.status] || "Not verified"}
+                    {VERIFICATION_LABEL.includes(verification.status) ? t(`detail.panel.verification.${verification.status}`) : t("detail.panel.verification.not_verified")}
                   </span>
                 ) : (
-                  <span className="text-ink-4">{verificationExcluded ? "Excluded from verification" : "Not verified"}</span>
+                  <span className="text-ink-4">{verificationExcluded ? t("detail.panel.verification.excluded") : t("detail.panel.verification.not_verified")}</span>
                 )}
                 {onVerifyEmail && !verificationExcluded && (form.email || contact?.email) && (
                   <button type="button" onClick={onVerifyEmail} disabled={verifyingEmail} className="rounded px-1 font-medium text-blue-400 hover:text-blue-300 disabled:opacity-60">
-                    {verifyingEmail ? "Verifying…" : verification ? "Verify again" : "Verify email"}
+                    {verifyingEmail ? t("detail.panel.verification.verifying") : verification ? t("detail.panel.verification.verify_again") : t("detail.panel.verification.verify")}
                   </button>
                 )}
                 <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-ink-3">
@@ -448,7 +454,7 @@ export default function ContactDetailsPanel({
                     onChange={e => onFieldCommit("email_verification_excluded", e.target.checked)}
                     className="h-3 w-3 accent-[#2563eb]"
                   />
-                  Exclude from email verification
+                  {t("detail.panel.verification.exclude")}
                 </label>
               </div>
 
@@ -459,8 +465,8 @@ export default function ContactDetailsPanel({
                     inputMode="email"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="Additional email"
-                    aria-label={`Additional email ${idx + 1}`}
+                    placeholder={t("detail.shared.additional_email")}
+                    aria-label={t("detail.panel.additional_email_n", { n: idx + 1 })}
                     data-testid="additional-email"
                     value={item || ""}
                     onChange={e => handleUpdateAdditionalEmail(idx, e.target.value)}
@@ -470,18 +476,18 @@ export default function ContactDetailsPanel({
                   <button
                     type="button"
                     onClick={() => handleSetDefaultEmail(idx)}
-                    title="Make default email"
-                    aria-label="Make default email"
+                    title={t("detail.shared.make_default_email")}
+                    aria-label={t("detail.shared.make_default_email")}
                     className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                   >
                     <Star aria-hidden="true" className="h-3 w-3" />
-                    <span>Default</span>
+                    <span>{t("detail.shared.default")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRemoveAdditionalEmail(idx)}
-                    title="Remove additional email"
-                    aria-label="Remove additional email"
+                    title={t("detail.shared.remove_additional_email")}
+                    aria-label={t("detail.shared.remove_additional_email")}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -490,25 +496,25 @@ export default function ContactDetailsPanel({
               ))}
             </div>
           )}
-          {show("Phone") && (
+          {show(t("detail.panel.search.phone")) && (
             <div className="space-y-2">
               <LabeledField
-                label="Phone"
+                label={t("detail.panel.fields.phone")}
                 asDiv
                 error={formErrors.phone}
                 action={
                   <div className="flex items-center gap-1.5">
                     {additionalPhones.length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
-                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> Default
+                        <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("detail.shared.default")}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={handleAddAdditionalPhone}
                       disabled={additionalPhones.length >= ADDITIONAL_IMPORT_LIMIT}
-                      title={additionalPhones.length >= ADDITIONAL_IMPORT_LIMIT ? `Up to ${ADDITIONAL_IMPORT_LIMIT} additional phones` : "Add additional phone"}
-                      aria-label="Add additional phone"
+                      title={additionalPhones.length >= ADDITIONAL_IMPORT_LIMIT ? t("detail.panel.max_additional_phones", { max: ADDITIONAL_IMPORT_LIMIT }) : t("detail.shared.add_additional_phone")}
+                      aria-label={t("detail.shared.add_additional_phone")}
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -529,7 +535,7 @@ export default function ContactDetailsPanel({
                       defaultCountry={phoneCountry || undefined}
                     />
                   </div>
-                  {phoneTypeSelect(form.phone || contact?.phone || "", "Phone")}
+                  {phoneTypeSelect(form.phone || contact?.phone || "", t("detail.panel.fields.phone"))}
                 </div>
               </LabeledField>
 
@@ -542,27 +548,27 @@ export default function ContactDetailsPanel({
                         const val = e?.target ? e.target.value : e;
                         handleUpdateAdditionalPhone(idx, val);
                       }}
-                      placeholder="Additional phone"
+                      placeholder={t("detail.shared.additional_phone")}
                       error={Boolean(formErrors[`additional_phone_${idx}`])}
                       defaultCountry={phoneCountry || undefined}
                     />
                   </div>
-                  {phoneTypeSelect(item || "", `Additional phone ${idx + 1}`)}
+                  {phoneTypeSelect(item || "", t("detail.panel.additional_phone_n", { n: idx + 1 }))}
                   <button
                     type="button"
                     onClick={() => handleSetDefaultPhone(idx)}
-                    title="Make default phone"
-                    aria-label="Make default phone"
+                    title={t("detail.shared.make_default_phone")}
+                    aria-label={t("detail.shared.make_default_phone")}
                     className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-surface-2 px-2 py-1.5 text-[11px] font-medium text-ink-3 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-300 shrink-0"
                   >
                     <Star aria-hidden="true" className="h-3 w-3" />
-                    <span>Default</span>
+                    <span>{t("detail.shared.default")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRemoveAdditionalPhone(idx)}
-                    title="Remove additional phone"
-                    aria-label="Remove additional phone"
+                    title={t("detail.shared.remove_additional_phone")}
+                    aria-label={t("detail.shared.remove_additional_phone")}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-4 transition-colors hover:bg-surface-3 hover:text-red-400"
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -571,62 +577,62 @@ export default function ContactDetailsPanel({
               ))}
             </div>
           )}
-          {show("Date of birth") && (
-            <LabeledField label="Date of Birth">
+          {show(t("detail.panel.search.date_of_birth")) && (
+            <LabeledField label={t("detail.panel.fields.date_of_birth")}>
               <input type="date" {...picker("date_of_birth")} />
             </LabeledField>
           )}
-          {show("Contact source") && (
-            <LabeledField label="Source">
+          {show(t("detail.panel.search.source")) && (
+            <LabeledField label={t("detail.panel.fields.source")}>
               <select {...picker("source")}>
-                <option value="">Not set</option>
+                <option value="">{t("detail.shared.not_set")}</option>
                 {["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"].map(v => (
-                  <option key={v} value={v}>{v.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</option>
+                  <option key={v} value={v}>{t(`detail.panel.sources.${v}`)}</option>
                 ))}
               </select>
             </LabeledField>
           )}
-          {show("Contact type") && (
-            <LabeledField label="Contact Type">
+          {show(t("detail.panel.search.type")) && (
+            <LabeledField label={t("detail.panel.fields.type")}>
               <select {...picker("status")} value={form.status || "lead"}>
                 {["lead", "prospect", "customer", "churned", "unqualified"].map(v => (
-                  <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
+                  <option key={v} value={v}>{t(`detail.panel.statuses.${v}`)}</option>
                 ))}
               </select>
             </LabeledField>
           )}
         </CardSection>
 
-        <CardSection title="Business and Address">
-          {show("Business name") && (
-            <LabeledField label="Business Name">
+        <CardSection title={t("detail.panel.sections.business")}>
+          {show(t("detail.panel.search.company")) && (
+            <LabeledField label={t("detail.panel.fields.company")}>
               <div className="relative flex items-center">
-                <input autoComplete="organization" {...text("company")} placeholder="Acme Corporation" />
+                <input autoComplete="organization" {...text("company")} placeholder={t("detail.panel.fields.company_placeholder")} />
                 {form.company && (
-                  <span title="Linked to a company" className="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-line-2 bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
-                    <Building2 aria-hidden="true" className="h-3 w-3 text-ink-3" /> Linked
+                  <span title={t("detail.panel.fields.linked_title")} className="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-line-2 bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                    <Building2 aria-hidden="true" className="h-3 w-3 text-ink-3" /> {t("detail.panel.fields.linked")}
                   </span>
                 )}
               </div>
             </LabeledField>
           )}
-          {show("Designation") && (
-            <LabeledField label="Job Title">
-              <input autoComplete="organization-title" {...text("job_title")} placeholder="Managing Director" />
+          {show(t("detail.panel.search.job_title")) && (
+            <LabeledField label={t("detail.panel.fields.job_title")}>
+              <input autoComplete="organization-title" {...text("job_title")} placeholder={t("detail.panel.fields.job_title_placeholder")} />
             </LabeledField>
           )}
-          {show("Website") && (
-            <LabeledField label="Website" asDiv>
+          {show(t("detail.panel.search.website")) && (
+            <LabeledField label={t("detail.panel.fields.website")} asDiv>
               <div className="flex items-center gap-1">
-                <input type="url" inputMode="url" autoComplete="url" aria-label="Website" {...text("website")} placeholder="https://company.com" />
+                <input type="url" inputMode="url" autoComplete="url" aria-label={t("detail.panel.fields.website")} {...text("website")} placeholder="https://company.com" />
                 {form.website && (
                   <a
                     href={form.website.startsWith("http") ? form.website : `https://${form.website}`}
                     target="_blank"
                     rel="noreferrer"
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-                    aria-label="Open website in a new tab"
-                    title="Open website"
+                    aria-label={t("detail.panel.fields.open_website_new_tab")}
+                    title={t("detail.panel.fields.open_website")}
                   >
                     <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                   </a>
@@ -634,45 +640,45 @@ export default function ContactDetailsPanel({
               </div>
             </LabeledField>
           )}
-          {show("Street address") && (
-            <LabeledField label="Street Address">
+          {show(t("detail.panel.search.address")) && (
+            <LabeledField label={t("detail.panel.fields.address")}>
               <input autoComplete="street-address" {...text("address")} />
             </LabeledField>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <LabeledField label="City">
+            <LabeledField label={t("detail.panel.fields.city")}>
               <input autoComplete="address-level2" {...text("city")} />
             </LabeledField>
-            <LabeledField label="State">
+            <LabeledField label={t("detail.panel.fields.state")}>
               <input autoComplete="address-level1" {...text("state")} />
             </LabeledField>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <LabeledField label="Postal Code">
+            <LabeledField label={t("detail.panel.fields.postal_code")}>
               <input autoComplete="postal-code" inputMode="numeric" {...text("postal_code")} />
             </LabeledField>
-            <LabeledField label="Country">
+            <LabeledField label={t("detail.panel.fields.country")}>
               <select {...picker("country")} value={countryShown} data-testid="contact-country" title={countryHint}>
-                <option value="">Not set</option>
+                <option value="">{t("detail.shared.not_set")}</option>
                 {withValue(countries, countryShown).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               {countryHint && <p className="mt-1 text-[11px] text-ink-4" data-testid="contact-country-hint">{countryHint}</p>}
             </LabeledField>
           </div>
-          <LabeledField label="Time Zone">
+          <LabeledField label={t("detail.panel.fields.timezone")}>
             <select {...picker("timezone")} value={timezoneShown} data-testid="contact-timezone" title={timezoneHint}>
-              <option value="">Not set</option>
-              {withValue(timezones, timezoneShown).map(t => <option key={t} value={t}>{t}</option>)}
+              <option value="">{t("detail.shared.not_set")}</option>
+              {withValue(timezones, timezoneShown).map(tz => <option key={tz} value={tz}>{tz}</option>)}
             </select>
             {timezoneHint && <p className="mt-1 text-[11px] text-ink-4" data-testid="contact-timezone-hint">{timezoneHint}</p>}
           </LabeledField>
-          <LabeledField label="LinkedIn URL">
+          <LabeledField label={t("detail.panel.fields.linkedin")}>
             <input type="url" inputMode="url" autoComplete="off" {...text("linkedin")} />
           </LabeledField>
         </CardSection>
 
         {customFields.length > 0 && (
-          <CardSection title="Additional Info" defaultOpen={false} count={customFields.length}>
+          <CardSection title={t("detail.panel.sections.additional")} defaultOpen={false} count={customFields.length}>
             {customFields.map(cf => {
               const val = customValues[cf.id] ?? customValues[cf.field_name] ?? "";
               if (!show(cf.field_name)) return null;
@@ -692,19 +698,19 @@ export default function ContactDetailsPanel({
           </CardSection>
         )}
 
-        <CardSection title="Do Not Disturb" defaultOpen={Boolean(dnd.all)}>
+        <CardSection title={t("detail.panel.sections.dnd")} defaultOpen={Boolean(dnd.all)}>
           <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-ink">
             <input type="checkbox" checked={dnd.all} onChange={e => onToggleDndMaster(e.target.checked)} className="h-3.5 w-3.5 accent-[#2563eb]" />
-            Pause all channels
+            {t("detail.panel.dnd_all")}
           </label>
           <div className="space-y-2 border-t border-line pl-6 pt-3">
             {[
-              { key: "email", label: "Emails" },
-              { key: "sms", label: "Text messages (SMS)" },
-              { key: "calls", label: "Calls and voicemail" },
-              { key: "inbound", label: "Inbound calls and SMS" },
+              { key: "email", label: t("detail.panel.dnd.email") },
+              { key: "sms", label: t("detail.panel.dnd.sms") },
+              { key: "calls", label: t("detail.panel.dnd.calls") },
+              { key: "inbound", label: t("detail.panel.dnd.inbound") },
               { key: "whatsapp", label: "WhatsApp" },
-              ...CHAT_DND_TOGGLES,
+              ...CHAT_DND_TOGGLES.map((x) => ({ ...x, label: t(`detail.panel.dnd.${x.key}`, { defaultValue: x.label }) })),
             ].map(({ key, label }) => (
               <label key={key} className="flex cursor-pointer items-center gap-2.5 text-[13px] text-ink-2">
                 <input type="checkbox" checked={dnd[key] || dnd.all} onChange={e => onToggleDndChannel(key, e.target.checked)} className="h-3.5 w-3.5 accent-[#2563eb]" />
@@ -718,19 +724,19 @@ export default function ContactDetailsPanel({
       {/* Footer */}
       <div className="shrink-0 space-y-2.5 border-t border-line bg-canvas px-4 py-3">
         <Button type="button" onClick={onSave} disabled={saving} className="w-full">
-          {saving ? "Saving…" : <><Check aria-hidden="true" /> Save Changes</>}
+          {saving ? t("common:status.saving") : <><Check aria-hidden="true" /> {t("common:actions.save_changes")}</>}
         </Button>
         <div className="flex items-center justify-between gap-2 text-[12px] text-ink-3">
           <span className="min-w-0 truncate">
-            Created by <span className="text-ink-2">{createdBy}</span>
-            {createdOn && <> · Created on <span className="text-ink-2">{createdOn}</span></>}
+            {t("detail.panel.created_by")} <span className="text-ink-2">{createdBy}</span>
+            {createdOn && <> · {t("detail.panel.created_on")} <span className="text-ink-2">{createdOn}</span></>}
           </span>
           <button
             type="button"
             onClick={onAuditLogs}
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <History aria-hidden="true" className="h-3 w-3" /> Audit logs
+            <History aria-hidden="true" className="h-3 w-3" /> {t("detail.panel.audit_logs")}
           </button>
         </div>
       </div>

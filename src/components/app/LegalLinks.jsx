@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { getPlatformStatusCached } from "@/lib/agencyApi";
 import { legalLinks } from "@/lib/platformSettingsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatList, isEnglish } from "@/i18n/format";
+
+/** The separator before item i of n in the interface language ("A, B y C"), from Intl.ListFormat. */
+function listSeparator(n, i) {
+  const marks = Array.from({ length: n }, (_, k) => `[[${k}]]`);
+  const text = formatList(marks);
+  const start = text.indexOf(marks[i - 1]) + marks[i - 1].length;
+  return text.slice(start, text.indexOf(marks[i]));
+}
 
 /**
  * The platform's terms, privacy and refund policy (Platform Settings > Legal Links), from the public getPlatformStatus
@@ -9,6 +19,8 @@ import { legalLinks } from "@/lib/platformSettingsModel";
  *   <LegalLinks lead="By starting the trial you agree to the" />
  */
 export default function LegalLinks({ lead = "", className }) {
+  const { t, i18n } = useTranslation("common");
+  const english = isEnglish(i18n.resolvedLanguage || i18n.language);
   const [legal, setLegal] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -21,15 +33,15 @@ export default function LegalLinks({ lead = "", className }) {
       {lead && <>{lead} </>}
       {links.map((l, i) => (
         <span key={l.key}>
-          {i > 0 && (i === links.length - 1 ? " and " : ", ")}
+          {i > 0 && (english ? (i === links.length - 1 ? " and " : ", ") : listSeparator(links.length, i))}
           <a
             href={l.href}
             target="_blank"
             rel="noopener noreferrer"
             className="text-ink-2 underline underline-offset-2 hover:text-ink"
           >
-            {l.label === "Terms" ? "Terms of Service" : l.label === "Privacy" ? "Privacy Policy" : "Refund & Cancellation Policy"}
-            <span className="sr-only"> (opens in a new tab)</span>
+            {l.label === "Terms" ? t("legal.terms") : l.label === "Privacy" ? t("legal.privacy") : t("legal.refund")}
+            <span className="sr-only">{t("legal.new_tab")}</span>
           </a>
         </span>
       ))}
