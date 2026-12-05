@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
 import ContactDetailDrawer from "@/components/ContactDetailDrawer";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
@@ -268,7 +269,9 @@ export default function AccountContacts() {
       "first_name", "last_name", "email", "phone", "date_of_birth",
       "contact_source", "contact_type", "business_name", "street_address",
       "city", "country", "state", "postal_code", "website", "time_zone",
-      "designation", "linkedin_url"
+      "designation", "linkedin_url",
+      // Lists of the primary Email / Phone, not custom fields (lib/contactAdditional.js)
+      "additional_emails", "additional_email", "additional_phones", "additional_phone", "other_emails", "other_phones"
     ]);
     return customFields.filter(cf => {
       if (cf.object_type && cf.object_type !== "Contact") return false;
@@ -1392,11 +1395,18 @@ export default function AccountContacts() {
         return contact.job_title || "—";
       case "source":
         return contact.source ? contact.source.replace("_", " ") : "—";
+      // The contact's own country / time zone, else its effective one (its state, else the sub-account's; never the
+      // viewer's locale: lib/contactLocation.js).
+      case "country":
+        return contact.country || effectiveContactLocation(contact, subAccountData).country || "—";
+      case "timezone": {
+        const own = contact.timezone ? normalizeTimeZone(contact.timezone) || contact.timezone : "";
+        return own || effectiveContactLocation(contact, subAccountData).timezone || "—";
+      }
       case "address":
       case "city":
       case "state":
       case "postal_code":
-      case "country":
       case "website":
       case "industry":
       case "pipeline":
@@ -2627,6 +2637,7 @@ export default function AccountContacts() {
           contact={drawerContact}
           accountId={accountId}
           customFields={customFields}
+          subAccount={subAccountData}
           onClose={() => setDrawerContact(null)}
           onSave={async () => {
             setDrawerContact(null);

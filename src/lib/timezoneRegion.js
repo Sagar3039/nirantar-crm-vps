@@ -137,3 +137,31 @@ export function phoneCountryForSubAccount(sub, nameToCode = () => null) {
 export function timezoneForCountry(country) {
   return ZONE_OF_COUNTRY[String(country || "").trim().toUpperCase()] || "";
 }
+
+/** A zone's current IANA name ("US/Eastern" -> "America/New_York", "Asia/Calcutta" -> "Asia/Kolkata"); "" for blank. */
+export function canonicalZone(tz) {
+  return canonical(tz);
+}
+
+/** "US" -> "1", "IN" -> "91"; "" when unknown. */
+export function dialCodeForCountry(country) {
+  return DIAL[String(country || "").trim().toUpperCase()] || "";
+}
+
+/** The ISO country of a dial code ("44" -> "GB"; "1" -> "US"); null when unknown. */
+export function countryForDialCode(dial) {
+  const d = String(dial || "").replace(/\D/g, "");
+  if (!d) return null;
+  if (d === "1") return "US";
+  const hit = Object.entries(DIAL).find(([, x]) => x === d);
+  return hit ? hit[0] : null;
+}
+
+/** The main zone of any country this file knows (the wizard default, else the first zone listed for it), or "". */
+export function mainZoneForCountry(country) {
+  const c = String(country || "").trim().toUpperCase();
+  if (!c) return "";
+  if (ZONE_OF_COUNTRY[c]) return ZONE_OF_COUNTRY[c];
+  const hit = Object.entries(COUNTRY_OF_ZONE).find(([, x]) => x === c);
+  return hit ? hit[0] : "";
+}

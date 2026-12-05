@@ -47,10 +47,26 @@ export async function contactCustomFields(db, accountId) {
       ORDER BY coalesce((data ->> 'position')::numeric, 0), lower(coalesce(name, '')), id LIMIT 500`,
     [accountId],
   );
-  return rows.map((r) => ({ id: r.id, label: String(r.name || r.data?.name || r.data?.label || r.id).slice(0, 120), key: r.data?.field_key || r.data?.key || null }));
+  return rows
+    .map((r) => {
+      const f = { id: r.id, label: String(r.name || r.data?.name || r.data?.label || r.id).slice(0, 120), key: r.data?.field_key || r.data?.key || null };
+      const kind = ADDITIONAL_FIELD_NAMES[f.label.trim().toLowerCase().replace(/[\s_-]+/g, " ")];
+      return kind ? { ...f, additional: kind } : f;
+    });
 }
 
-export const exportHeader = (fields) => [...EXPORT_COLUMNS.map(([, label]) => label), ...fields.map((f) => f.label), "Contact ID"].map(csvCell).join(",");
+/**
+ * "Additional Emails" / "Additional Phones" custom fields are the built-in lists' columns already (EXPORT_COLUMNS): they
+ * get no column of their own (a second column of that name would not re-import); a value still in one (before
+ * ops/contactDataFix.js "additional" moved it) is added to the list's column.
+ */
+const ADDITIONAL_FIELD_NAMES = {
+  "additional emails": "additional_emails", "additional email": "additional_emails", "other emails": "additional_emails", "other email": "additional_emails",
+  "additional phones": "additional_phones", "additional phone": "additional_phones", "other phones": "additional_phones", "other phone": "additional_phones",
+};
+const ownColumns = (fields) => fields.filter((f) => !f.additional);
+
+export const exportHeader = (fields) => [...EXPORT_COLUMNS.map(([, label]) => label), ...ownColumns(fields).map((f) => f.label), "Contact ID"].map(csvCell).join(",");
 
 const dndText = (c) => {
   const d = c.dnd_settings || {};
@@ -61,13 +77,22 @@ const dndText = (c) => {
 
 /** One contact (document shape, src/lib/contactModel.js contactDoc) as a CSV line. */
 export function exportLine(c, fields) {
+  const cf = c.custom_fields || {};
+  const valueOf = (f) => cf[f.id] ?? (f.key ? cf[f.key] : undefined) ?? cf[f.label];
   const std = EXPORT_COLUMNS.map(([key]) => {
     if (key === "dnd") return dndText(c);
     if (key === "address1") return c.address1 ?? c.address ?? "";
+    if (key === "additional_emails" || key === "additional_phones") {
+      const list = Array.isArray(c[key]) ? [...c[key]] : [];
+      for (const f of fields) {
+        if (f.additional !== key) continue;
+        for (const v of String(valueOf(f) ?? "").split(/[,;|\n]+/).map((x) => x.trim()).filter(Boolean)) if (!list.includes(v)) list.push(v);
+      }
+      return list;
+    }
     return c[key];
   });
-  const cf = c.custom_fields || {};
-  const custom = fields.map((f) => cf[f.id] ?? (f.key ? cf[f.key] : undefined) ?? cf[f.label]);
+  const custom = ownColumns(fields).map(valueOf);
   return [...std, ...custom, c.id].map(csvCell).join(",");
 }
 

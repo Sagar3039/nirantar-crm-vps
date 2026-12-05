@@ -10,7 +10,9 @@ import { cleanTags, tagKey } from "../lib/tags.js";
 import { isId } from "../lib/ids.js";
 import * as M from "../lib/importModel.js";
 import { phoneChangePatch } from "../lib/contactMatch.js";
-import { insertContact, updateContact, softDeleteContacts, restoreContacts, purgeContacts, rememberTags } from "../repo/contacts.js";
+import { insertContact, updateContact, softDeleteContacts, restoreContacts, purgeContacts, rememberTags, loadSubAccountLocation } from "../repo/contacts.js";
+import { locationFill } from "../lib/contactLocation.js";
+import { cleanAdditional } from "../lib/contactAdditional.js";
 import { createHash } from "node:crypto";
 import { OPPORTUNITY_JOB_HANDLERS } from "./opportunityHandlers.js";
 import { RESCORE_JOB_HANDLERS } from "../scoring/index.js";
@@ -149,7 +151,22 @@ function withPhoneRule(patch, target, row) {
   const out = { ...patch };
   const change = phoneChangePatch(target, row?.phone);
   delete out.phone;
-  if (change) Object.assign(out, change);
+  if (change) {
+    const incoming = Array.isArray(out.additional_phones) ? out.additional_phones : [];
+    Object.assign(out, change);
+    // The row's own "Additional Phones" stay too (after the old primary), once each, never the new primary.
+    if (incoming.length) out.additional_phones = cleanAdditional({ primary: change.phone, kind: "phone", existing: [...change.additional_phones, ...incoming] }).list;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** An update's patch plus the contact's blank country / time zone filled (lib/contactLocation.js); never an explicit value. */
+function withLocationFill(patch, target, location) {
+  const merged = { ...target, ...(patch || {}) };
+  const fill = locationFill(merged, location);
+  const out = { ...(patch || {}) };
+  if (fill.country) out.country = fill.country;
+  if (fill.timezone) out.timezone = fill.timezone;
   return Object.keys(out).length ? out : null;
 }
 
@@ -161,6 +178,9 @@ async function importContacts(tx, job, rows) {
   const accountId = job.sub_account_id;
   const fileName = job.file_name || "";
   const everyRowNew = p.mode === "create_all" || (p.allow_duplicates && !isUpdateMode(p.mode));
+  // Blank country / time zone cells get the contact's effective values (its state, else the sub-account's) and are saved.
+  const location = await loadSubAccountLocation(tx, accountId);
+  rows = rows.map((r) => M.prepareAdditional(r, location));
   let existing = [];
   if (!everyRowNew) {
     const ids = [...new Set(rows.flatMap((r) => [String(r._contact_id || "").trim(), r._import_id]).filter(isId))];
@@ -212,7 +232,7 @@ async function importContacts(tx, job, rows) {
     delete data.created_at;
     const r = await savepoint(tx, () => insertContact(tx, {
       accountId, agencyId: job.agency_id, actorUid: actorUid(job), source: "import", id: M.createIdFor(job.id, row, i++), createdAt,
-      input: parseContactInput(importBody(data)),
+      input: parseContactInput(importBody(data)), location,
     }));
     if (r.ok) {
       counts.created++;
@@ -225,7 +245,7 @@ async function importContacts(tx, job, rows) {
   for (const step of updates) {
     const row = step.row;
     const target = step.target;
-    const patch = withPhoneRule(M.buildImportUpdate(row, target), target, row);
+    const patch = withLocationFill(withPhoneRule(M.buildImportUpdate(row, target), target, row), target, location);
     const byEmail = step.by === "email";
     if (!patch) {
       counts.updated++;

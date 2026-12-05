@@ -41,7 +41,9 @@ import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
 import { isSignDocument } from "@/components/documents/manage/manageModel";
-import { contactFormDefaults, currencyForAccount } from "@/lib/localeDefaults";
+import { currencyForAccount } from "@/lib/localeDefaults";
+import { effectiveContactLocation } from "@/lib/contactLocation";
+import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS } from "@/lib/contactLocationOptions";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
@@ -83,17 +85,9 @@ const applyPartial = (target, partial) => {
   return next;
 };
 
-const TIMEZONES = [
-  "Asia/Calcutta", "America/New_York", "America/Los_Angeles",
-  "America/Chicago", "Europe/London", "Europe/Paris", "Australia/Sydney"
-];
-
-const COUNTRIES = [
-  "United States", "India", "United Kingdom", "Canada", "Australia", "Germany", "France"
-];
-
-// A contact with no country / time zone shows the viewer's own (India and IST for an Indian team), not the US.
-const CONTACT_DEFAULTS = contactFormDefaults({ timezones: TIMEZONES, countries: COUNTRIES });
+// Country / time zone pickers: every country and IANA zone (the contact's own value is added when it is not in the list).
+const COUNTRIES = CONTACT_COUNTRY_OPTIONS;
+const TIMEZONES = CONTACT_TIMEZONE_OPTIONS;
 
 const DEFAULT_DND = {
   all: false,
@@ -333,9 +327,10 @@ export default function ContactDetail() {
           city: currentContact.city || "",
           state: currentContact.state || "",
           postal_code: currentContact.postal_code || "",
-          country: currentContact.country || CONTACT_DEFAULTS.country,
+          // Blank stays blank here (the panel shows the effective value: lib/contactLocation.js); never the viewer's.
+          country: currentContact.country || "",
           website: currentContact.website || "",
-          timezone: currentContact.timezone || CONTACT_DEFAULTS.timezone,
+          timezone: currentContact.timezone || "",
           job_title: currentContact.job_title || "",
           linkedin: currentContact.linkedin || "",
           assigned_to: currentContact.assigned_to || "",
@@ -2934,6 +2929,7 @@ export default function ContactDetail() {
                 setCustomValues={setCustomValues}
                 countries={COUNTRIES}
                 timezones={TIMEZONES}
+                location={effectiveContactLocation({ ...(contact || {}), ...form }, subAccountData)}
                 teamMembers={teamMembers}
                 onAuditLogs={() => setShowAuditLogs(true)}
                 onVerifyEmail={handleVerifyEmail}

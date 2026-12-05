@@ -26,11 +26,14 @@ export function filterContacts(contacts, spec, fieldCatalog) {
     if (spec.hasEmail && !c.email) return false;
     if (conditions && !matchesSmartList(c, { filters: conditions }, fieldCatalog)) return false;
     if (queryStr) {
-      const corpus = [c.first_name || "", c.last_name || "", c.email || "", c.phone || "", c.company || "", c.job_title || "", (c.tags || []).join(" ")].join(" ").toLowerCase();
+      // Additional emails / phones (lists of the primary) are searched too, like the server (repo/contacts.js).
+      const extraEmails = Array.isArray(c.additional_emails) ? c.additional_emails : [];
+      const phones = [c.phone, ...(Array.isArray(c.additional_phones) ? c.additional_phones : [])];
+      const corpus = [c.first_name || "", c.last_name || "", c.email || "", ...extraEmails, ...phones.map((p) => p || ""), c.company || "", c.job_title || "", (c.tags || []).join(" ")].join(" ").toLowerCase();
       if (!corpus.includes(queryStr)) {
         // "913 555 0100" also finds "(913) 555-0100": compare digits only when nothing but digits was typed.
         const digits = /^[\d\s()+.-]+$/.test(queryStr) ? queryStr.replace(/\D/g, "") : "";
-        if (digits.length < 4 || !String(c.phone || "").replace(/\D/g, "").includes(digits)) return false;
+        if (digits.length < 4 || !phones.some((p) => String(p || "").replace(/\D/g, "").includes(digits))) return false;
       }
     }
     return true;

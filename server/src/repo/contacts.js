@@ -8,6 +8,7 @@ import { newId } from "../lib/ids.js";
 import { tagKey, cleanTags } from "../lib/tags.js";
 import { InputError } from "../lib/contactModel.js";
 import { filtersSql, countConditions } from "../lib/contactFilterSql.js";
+import { locationFill, subAccountLocation } from "../lib/contactLocation.js";
 
 export const MAX_PAGE = 200;
 
@@ -47,15 +48,22 @@ function phoneDigitForms(q) {
 
 export const isPhoneLike = (q) => /^[\d\s()+.-]+$/.test(q) && q.replace(/\D/g, "").length >= 3;
 
-/** SQL conditions for a search text (each word must appear in name / email / company / phone digits). */
+/** The additional emails / phones text (migration 999zd; its partial index needs this exact condition). */
+const ADDITIONAL_TEXT = "(cardinality(c.additional_emails) + cardinality(c.additional_phones) > 0 AND crm_additional_text(c.additional_emails, c.additional_phones) LIKE ";
+const like = (param) => `(c.search_text LIKE ${param} OR ${ADDITIONAL_TEXT}${param}))`;
+
+/**
+ * SQL conditions for a search text (each word must appear in name / email / company / phone digits, or in the
+ * contact's additional emails / phones).
+ */
 function searchConds(q, p) {
   const t = String(q || "").trim().toLowerCase().slice(0, 200);
   if (!t) return [];
   if (isPhoneLike(t)) {
-    const ors = phoneDigitForms(t).map((d) => `c.search_text LIKE ${p.add(`%${likeEscape(d)}%`)}`);
+    const ors = phoneDigitForms(t).map((d) => like(p.add(`%${likeEscape(d)}%`)));
     return ors.length ? [`(${ors.join(" OR ")})`] : [];
   }
-  return t.split(/\s+/).slice(0, 6).map((w) => `c.search_text LIKE ${p.add(`%${likeEscape(w)}%`)}`);
+  return t.split(/\s+/).slice(0, 6).map((w) => like(p.add(`%${likeEscape(w)}%`)));
 }
 
 /**
@@ -224,8 +232,29 @@ export async function rememberTags(db, accountId, tags) {
 
 const ADDRESS_COL = "address";
 
-export async function insertContact(db, { accountId, agencyId, actorUid, source = "web", input, id = null, createdAt = null }) {
-  const { columns, address, extra, merges } = input;
+/** The sub-account's own country / time zone (lib/contactLocation.js subAccountLocation), for filling contact blanks. */
+export async function loadSubAccountLocation(db, accountId) {
+  const { rows } = await db.query("SELECT id, timezone, country, data, settings FROM sub_accounts WHERE id = $1", [accountId]);
+  return subAccountLocation(rows[0] || null);
+}
+
+/**
+ * A new contact's blank country / time zone get the effective values (lib/contactLocation.js: its state / phone, else
+ * the sub-account's), so they are real data and never the viewer's locale. `location`: subAccountLocation, when the
+ * caller already has it (imports: once per chunk).
+ */
+export async function withLocation(db, accountId, address, phone, location = null) {
+  const loc = location || await loadSubAccountLocation(db, accountId);
+  const fill = locationFill({ ...address, phone }, loc);
+  const out = { ...address };
+  if (fill.country) out.country = fill.country;
+  if (fill.timezone) out.timezone = fill.timezone;
+  return out;
+}
+
+export async function insertContact(db, { accountId, agencyId, actorUid, source = "web", input, id = null, createdAt = null, location = null }) {
+  const { columns, extra, merges } = input;
+  const address = await withLocation(db, accountId, input.address || {}, columns.phone, location);
   const cols = { ...columns };
   if (merges.custom_fields) cols.custom_fields = { ...(cols.custom_fields || {}), ...merges.custom_fields };
   if (merges.dnd_settings) cols.dnd_settings = { ...(cols.dnd_settings || {}), ...merges.dnd_settings };

@@ -9,6 +9,12 @@ import useAccountTags from "@/hooks/useAccountTags";
 import { Button } from "@/components/ui/button";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import { CHAT_DND_TOGGLES } from "@/lib/conversationChannels";
+import { normalizeTimeZone } from "@/lib/contactLocation";
+import { withValue } from "@/lib/contactLocationOptions";
+import { ADDITIONAL_IMPORT_LIMIT } from "@/lib/contactAdditional";
+
+/** Where a shown country / time zone comes from when the contact has none saved (lib/contactLocation.js). */
+const LOCATION_HINT = { state: "From the contact's state", country: "From the contact's country", phone: "From the contact's phone number", sub_account: "Sub-account default" };
 
 /** Collapsible properties group: a kit-style panel whose header toggles the body. */
 function CardSection({ title, children, defaultOpen = true, count }) {
@@ -61,7 +67,7 @@ export default function ContactDetailsPanel({
   tagsMeta = [],
   dnd, onToggleDndMaster, onToggleDndChannel,
   customFields, customValues, setCustomValues,
-  countries, timezones,
+  countries, timezones, location = null,
   teamMembers = [], onAuditLogs,
   onSave, saving,
   onVerifyEmail = null, verifyingEmail = false,
@@ -194,6 +200,13 @@ export default function ContactDetailsPanel({
   const verification = contact?.email_verification && String(contact.email_verification.email || "").toLowerCase() === String(form.email || contact?.email || "").trim().toLowerCase()
     ? contact.email_verification : null;
   const verificationExcluded = contact?.email_verification_excluded === true;
+
+  // Country / time zone: the contact's own value, else its effective one (its state, else the sub-account's - never
+  // the viewer's locale), marked as such. Picking one saves it.
+  const countryShown = form.country || location?.country || "";
+  const timezoneShown = (form.timezone && (normalizeTimeZone(form.timezone) || form.timezone)) || location?.timezone || "";
+  const countryHint = !form.country && countryShown ? LOCATION_HINT[location?.countrySource] || "" : "";
+  const timezoneHint = !form.timezone && timezoneShown ? LOCATION_HINT[location?.timezoneSource] || "" : "";
 
   const q = search.trim().toLowerCase();
   const show = (label) => !q || label.toLowerCase().includes(q);
@@ -396,7 +409,8 @@ export default function ContactDetailsPanel({
                     <button
                       type="button"
                       onClick={handleAddAdditionalEmail}
-                      title="Add additional email"
+                      disabled={additionalEmails.length >= ADDITIONAL_IMPORT_LIMIT}
+                      title={additionalEmails.length >= ADDITIONAL_IMPORT_LIMIT ? `Up to ${ADDITIONAL_IMPORT_LIMIT} additional emails` : "Add additional email"}
                       aria-label="Add additional email"
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                     >
@@ -445,6 +459,8 @@ export default function ContactDetailsPanel({
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="Additional email"
+                    aria-label={`Additional email ${idx + 1}`}
+                    data-testid="additional-email"
                     value={item || ""}
                     onChange={e => handleUpdateAdditionalEmail(idx, e.target.value)}
                     onBlur={e => handleCommitAdditionalEmail(idx, e.target.value)}
@@ -489,7 +505,8 @@ export default function ContactDetailsPanel({
                     <button
                       type="button"
                       onClick={handleAddAdditionalPhone}
-                      title="Add additional phone"
+                      disabled={additionalPhones.length >= ADDITIONAL_IMPORT_LIMIT}
+                      title={additionalPhones.length >= ADDITIONAL_IMPORT_LIMIT ? `Up to ${ADDITIONAL_IMPORT_LIMIT} additional phones` : "Add additional phone"}
                       aria-label="Add additional phone"
                       className="grid h-5 w-5 place-items-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                     >
@@ -515,7 +532,7 @@ export default function ContactDetailsPanel({
               </LabeledField>
 
               {additionalPhones.map((item, idx) => (
-                <div key={idx} className="flex items-center gap-1.5">
+                <div key={idx} className="flex items-center gap-1.5" data-testid="additional-phone">
                   <div className="flex-1">
                     <PhoneInput
                       value={item || ""}
@@ -632,17 +649,19 @@ export default function ContactDetailsPanel({
               <input autoComplete="postal-code" inputMode="numeric" {...text("postal_code")} />
             </LabeledField>
             <LabeledField label="Country">
-              <select {...picker("country")}>
+              <select {...picker("country")} value={countryShown} data-testid="contact-country" title={countryHint}>
                 <option value="">Not set</option>
-                {countries.map(c => <option key={c} value={c}>{c}</option>)}
+                {withValue(countries, countryShown).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
+              {countryHint && <p className="mt-1 text-[11px] text-ink-4" data-testid="contact-country-hint">{countryHint}</p>}
             </LabeledField>
           </div>
           <LabeledField label="Time Zone">
-            <select {...picker("timezone")}>
+            <select {...picker("timezone")} value={timezoneShown} data-testid="contact-timezone" title={timezoneHint}>
               <option value="">Not set</option>
-              {timezones.map(t => <option key={t} value={t}>{t}</option>)}
+              {withValue(timezones, timezoneShown).map(t => <option key={t} value={t}>{t}</option>)}
             </select>
+            {timezoneHint && <p className="mt-1 text-[11px] text-ink-4" data-testid="contact-timezone-hint">{timezoneHint}</p>}
           </LabeledField>
           <LabeledField label="LinkedIn URL">
             <input type="url" inputMode="url" autoComplete="off" {...text("linkedin")} />

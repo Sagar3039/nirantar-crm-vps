@@ -331,12 +331,18 @@ describe('default workflow name', () => {
   });
 });
 
-describe("contact form defaults", () => {
-  it("follow the viewer, not the US", () => {
-    const timezones = ["Asia/Calcutta", "America/New_York", "Europe/London"];
-    const countries = ["United States", "India", "United Kingdom"];
-    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "Asia/Kolkata", language: "en-US" }), { country: "India", timezone: "Asia/Calcutta" });
-    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "America/New_York", language: "en-US" }), { country: "United States", timezone: "America/New_York" });
-    assert.deepEqual(L.contactFormDefaults({ timezones, countries, timeZone: "Asia/Tokyo", language: "ja-JP" }), { country: "", timezone: "" });
+describe("contact country / time zone defaults", () => {
+  it("follow the contact's address, else the sub-account - never the viewer", async () => {
+    const { effectiveContactLocation } = await import("../src/lib/contactLocation.js");
+    const us = { id: "S1", timezone: "America/New_York", country: "United States" };
+    assert.deepEqual([effectiveContactLocation({}, us).country, effectiveContactLocation({}, us).timezone], ["United States", "America/New_York"]);
+    assert.equal(effectiveContactLocation({ state: "Texas" }, us).timezone, "America/Chicago");
+    assert.equal(effectiveContactLocation({}, { id: "S2", timezone: "Asia/Kolkata" }).country, "India");
+    assert.equal(typeof L.contactFormDefaults, "undefined", "the viewer-based default is gone");
+    const fs = await import("node:fs");
+    for (const f of ["src/pages/account/ContactDetail.jsx", "src/components/ContactDetailDrawer.jsx", "src/components/contacts/ContactDetailsPanel.jsx"]) {
+      const src = fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+      assert.doesNotMatch(src, /contactFormDefaults|guessCountryCode|browserTimeZone/, `${f} must not use the viewer's locale for contact data`);
+    }
   });
 });

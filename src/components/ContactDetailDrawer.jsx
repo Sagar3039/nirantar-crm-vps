@@ -7,20 +7,13 @@ import { changeContactTags, updateContact } from "@/lib/contactsWrite";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { canonicalTagText } from "@/lib/tagNames";
-import { phoneExampleE164, contactFormDefaults } from "@/lib/localeDefaults";
+import { phoneExampleE164 } from "@/lib/localeDefaults";
+import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
+import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS, withValue } from "@/lib/contactLocationOptions";
 
 
-const TIMEZONES = [
-  "Asia/Calcutta", "America/New_York", "America/Los_Angeles",
-  "America/Chicago", "Europe/London", "Europe/Paris", "Australia/Sydney"
-];
-
-const COUNTRIES = [
-  "United States", "India", "United Kingdom", "Canada", "Australia", "Germany", "France"
-];
-
-// A contact with no country / time zone shows the viewer's own (India and IST for an Indian team), not the US.
-const CONTACT_DEFAULTS = contactFormDefaults({ timezones: TIMEZONES, countries: COUNTRIES });
+const TIMEZONES = CONTACT_TIMEZONE_OPTIONS;
+const COUNTRIES = CONTACT_COUNTRY_OPTIONS;
 
 const DEFAULT_DND = {
   all: false,
@@ -98,7 +91,10 @@ function SelectInput({ value, onChange, options, placeholder }) {
   );
 }
 
-export default function ContactDetailDrawer({ contact, onClose, onSave, accountId, customFields = [] }) {
+export default function ContactDetailDrawer({ contact, onClose, onSave, accountId, customFields = [], subAccount = null }) {
+  // A contact with no country / time zone shows its effective one (its state, else the sub-account's: never the
+  // viewer's locale). Shown, not saved unless the person picks it (lib/contactLocation.js; imports and the backfill save it).
+  const CONTACT_DEFAULTS = effectiveContactLocation(contact, subAccount);
   const [form, setForm] = useState({});
   const [customValues, setCustomValues] = useState({});
   const [dnd, setDnd] = useState(DEFAULT_DND);
@@ -133,7 +129,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         postal_code: contact.postal_code || "",
         country: contact.country || CONTACT_DEFAULTS.country,
         website: contact.website || "",
-        timezone: contact.timezone || CONTACT_DEFAULTS.timezone,
+        timezone: (contact.timezone && (normalizeTimeZone(contact.timezone) || contact.timezone)) || CONTACT_DEFAULTS.timezone,
         job_title: contact.job_title || "",
         linkedin: contact.linkedin || "",
         assigned_to: contact.assigned_to || ""
@@ -673,7 +669,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                     value={form.country}
                     onChange={v => setField("country", v)}
                     placeholder="Select Country"
-                    options={COUNTRIES}
+                    options={withValue(COUNTRIES, form.country)}
                   />
                 </Field>
               )}
@@ -695,7 +691,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   value={form.timezone}
                   onChange={v => setField("timezone", v)}
                   placeholder="Select Time Zone"
-                  options={TIMEZONES}
+                  options={withValue(TIMEZONES, form.timezone)}
                 />
               </Field>
             )}

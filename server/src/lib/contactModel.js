@@ -4,6 +4,7 @@
  * Pure: no database.
  */
 import { cleanTags } from "./tags.js";
+import { normalizeTimeZone } from "./contactLocation.js";
 
 const MAX_TEXT = 500;
 const MAX_JSON_BYTES = 64 * 1024;
@@ -103,6 +104,8 @@ export function parseContactInput(body) {
       columns[col] = parse(value, key);
     } else if (ADDRESS_KEYS.includes(key)) {
       address[key] = text(value, key);
+      // New data keeps a time zone by its IANA name ("GMT-5 US/Eastern (EST)" -> "America/New_York").
+      if (key === "timezone" && address[key]) address[key] = normalizeTimeZone(address[key]) || address[key];
     } else if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) {
       extra[key] = value === undefined ? null : value;
     } else {

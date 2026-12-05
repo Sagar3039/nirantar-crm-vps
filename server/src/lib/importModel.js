@@ -5,6 +5,34 @@
  * email_key and phone_tail (see migrations/001). Pure, no database. test/importModel.test.js checks the copy.
  */
 import { createHash } from "node:crypto";
+import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
+import { effectiveContactLocation } from "./contactLocation.js";
+
+/** The built-in lists of the primary Email / Phone ("Additional Emails" / "Additional Phones" columns). */
+export const ADDITIONAL_FIELDS = { additional_emails: { kind: "email", primary: "email" }, additional_phones: { kind: "phone", primary: "phone" } };
+
+/**
+ * A row's "Additional Emails" / "Additional Phones" (a cell or a list) as clean lists (lib/contactAdditional.js):
+ * split on , ; | and new lines, trimmed, phones in international form with the contact's effective country, once
+ * each, without the primary, at most 10 (GoHighLevel). A blank primary takes the first additional value.
+ * `location`: the sub-account's (contactLocation.subAccountLocation). Returns a new row.
+ */
+export function prepareAdditional(row, location = null) {
+  if (!row || typeof row !== "object") return row;
+  const out = { ...row };
+  for (const [field, { kind, primary }] of Object.entries(ADDITIONAL_FIELDS)) {
+    if (isBlank(out[field])) {
+      delete out[field];
+      continue;
+    }
+    const countryCode = kind === "phone" ? effectiveContactLocation(out, location || {}).countryCode : null;
+    const r = cleanAdditional({ primary: out[primary], values: out[field], kind, countryCode, max: ADDITIONAL_IMPORT_LIMIT });
+    if (r.primary && isBlank(out[primary])) out[primary] = r.primary;
+    if (r.list.length) out[field] = r.list;
+    else delete out[field];
+  }
+  return out;
+}
 
 /** Lower-cased trimmed email, or "" when absent. */
 export const importEmailKey = (v) => String(v || "").trim().toLowerCase();
@@ -58,7 +86,8 @@ export function importRowFields(row) {
   return out;
 }
 
-export const IMPORT_NEVER_CLEARED = new Set(["first_name", "email", "phone", "full_name", ...IMPORT_PROTECTED_FIELDS]);
+// Additional emails / phones are merged on import (GoHighLevel), never cleared by a blank cell.
+export const IMPORT_NEVER_CLEARED = new Set(["first_name", "email", "phone", "full_name", "additional_emails", "additional_phones", ...IMPORT_PROTECTED_FIELDS]);
 
 /** Can `key` be one segment of a Firestore field path ("custom_fields.<key>")? */
 export const fieldPathSafe = (key) => typeof key === "string" && key.length > 0 && !/[.~*/[\]]/.test(key) && !/^__.*__$/.test(key);
@@ -73,6 +102,14 @@ export function buildImportUpdate(row, existing = {}) {
     if (IMPORT_PROTECTED_FIELDS.has(k) || isBlank(v)) continue;
     if (k.startsWith("custom_fields.")) {
       custom[k.slice(14)] = v;
+      continue;
+    }
+    if (ADDITIONAL_FIELDS[k]) {
+      // Merged with what the contact has (GoHighLevel: "combined with the ones already associated with the contact").
+      const { kind, primary } = ADDITIONAL_FIELDS[k];
+      const have = Array.isArray(existing[k]) ? existing[k] : [];
+      const merged = cleanAdditional({ primary: isBlank(row[primary]) ? existing[primary] : row[primary], values: v, kind, existing: have }).list;
+      if (JSON.stringify(have) !== JSON.stringify(merged)) patch[k] = merged;
       continue;
     }
     if (JSON.stringify(existing[k]) !== JSON.stringify(v)) patch[k] = v;

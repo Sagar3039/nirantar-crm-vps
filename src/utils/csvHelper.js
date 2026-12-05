@@ -448,6 +448,9 @@ export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
     { key: "last_name", label: "Last Name" },
     { key: "email", label: "Email" },
     { key: "phone", label: "Phone" },
+    // Lists of the primary Email / Phone, one cell each (re-imported by the "Additional Emails / Phones" columns)
+    { key: "additional_emails", label: "Additional Emails", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
+    { key: "additional_phones", label: "Additional Phones", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
     { key: "company", label: "Business Name" },
     { key: "job_title", label: "Job Title" },
     { key: "status", label: "Status" },

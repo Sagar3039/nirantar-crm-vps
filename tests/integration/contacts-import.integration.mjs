@@ -490,6 +490,27 @@ serverJobs.resume();
 check('running: a cancelled import stops early and says so', stopped?.cancelled === true && stopped.imported < 20000 && store.get(`BulkAction/${stopped.bulkActionId}`)?.status === 'cancelled', JSON.stringify(stopped));
 await unmount();
 
+// "Additional Emails" / "Additional Phones" columns map to the built-in lists of the primary Email / Phone (GoHighLevel's
+// standard fields), never to the sub-account's old TEXT custom fields of the same name.
+cf('addEmailsCf', 'Additional Emails', 'text', 'Contact');
+cf('addPhonesCf', 'Additional Phones', 'text', 'Contact');
+await mount(h(MemoryRouter, null, h(ImportWizard, { variant: 'page', accountId: 'acc1', onClose: () => {}, onComplete: () => {} })));
+await click(btn('Continue'));
+const dPicker = (col) => [...document.querySelectorAll('button[aria-haspopup="listbox"]')].find((b) => (b.getAttribute('aria-label') || '').startsWith(`Field for column ${col}: `));
+const dLabel = (col) => dPicker(col)?.textContent.replace(/\s+/g, ' ').trim();
+await chooseFile(['First Name,Email,Phone,Additional Emails,additional  phones,Other Emails', 'Ana,ana@x.com,+14075550100,"a2@x.com; a3@x.com",+14075550111|+14075550122,a4@x.com'].join('\n'), 'extras.csv');
+await click(btn('Continue'));
+await settle(10);
+check('additional: "Additional Emails" auto-maps to the standard list', dLabel('Additional Emails') === 'Additional Emails', dLabel('Additional Emails'));
+check('additional: "additional  phones" (any case / spacing) auto-maps to the standard list', dLabel('additional  phones') === 'Additional Phones', dLabel('additional  phones'));
+check('additional: never to the old custom fields of the same name', !/Custom|Single line/.test(`${dLabel('Additional Emails')} ${dLabel('additional  phones')}`), `${dLabel('Additional Emails')} | ${dLabel('additional  phones')}`);
+await click(dPicker('Other Emails'));
+const pickerOptions = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent.replace(/\s+/g, ' ').trim());
+check('additional: the picker lists them once, as standard fields', pickerOptions.filter((t) => t.startsWith('Additional Emails')).length === 1 && pickerOptions.filter((t) => t.startsWith('Additional Phones')).length === 1, JSON.stringify(pickerOptions.filter((t) => t.startsWith('Additional'))));
+await unmount();
+store.delete('CustomField/addEmailsCf');
+store.delete('CustomField/addPhonesCf');
+
 check('no React errors', errors.length === 0, errors.join(' | '));
 
 await server.close();

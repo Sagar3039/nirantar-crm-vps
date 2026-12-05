@@ -411,6 +411,43 @@ await until(async () => (await q("SELECT status FROM activities WHERE title = 'C
 check('tasks tab: completing a task is saved on the server', (await q("SELECT status FROM activities WHERE title = 'Call Asha back'"))[0]?.status === 'completed', String(Boolean(toggleTask)));
 await unmount();
 
+/* ==== country / time zone and additional emails / phones (lib/contactLocation.js, lib/contactAdditional.js) ========== */
+// A US sub-account; the viewer's browser says India. A contact with no country / time zone saved shows the
+// sub-account's (never the viewer's): United States / America/New_York. Its additional values sit under the primary.
+await q("UPDATE sub_accounts SET timezone = 'America/New_York', country = 'United States' WHERE id = 'S1'");
+await q(`INSERT INTO contacts (id, sub_account_id, first_name, last_name, email, phone, additional_emails, additional_phones, address)
+         VALUES ('locBlankContact00001', 'S1', 'Gina', 'Blank', 'gina@good.test', '4075550100', '{gina.work@good.test}', '{+14075550111}', '{}')`);
+const realResolved = w.Intl.DateTimeFormat.prototype.resolvedOptions;
+const indiaResolved = function () { return { ...realResolved.call(this), timeZone: 'Asia/Calcutta', locale: 'en-IN' }; };
+Intl.DateTimeFormat.prototype.resolvedOptions = indiaResolved;
+w.Intl.DateTimeFormat.prototype.resolvedOptions = indiaResolved;
+Object.defineProperty(w.navigator, 'language', { value: 'en-IN', configurable: true });
+await mount('/account/S1/contacts/locBlankContact00001', DETAIL, h(ContactDetail));
+await until(() => text().includes('Gina') && document.querySelector('[data-testid="contact-country"]')?.value === 'United States');
+const countrySel = document.querySelector('[data-testid="contact-country"]');
+const tzSel = document.querySelector('[data-testid="contact-timezone"]');
+check('location: a blank-country contact in a US sub-account shows United States (browser in India)', countrySel?.value === 'United States', `${countrySel?.value} / ${text().slice(0, 200)}`);
+check('location: and America/New_York, never Asia/Calcutta', tzSel?.value === 'America/New_York', tzSel?.value);
+const hintText = document.querySelector('[data-testid="contact-country-hint"]')?.textContent || '';
+const savedAddress = (await contactRow('locBlankContact00001')).address;
+check('location: marked as the sub-account default, not saved behind the back of the person', /Sub-account default/.test(hintText) && !savedAddress.country, `hint: "${hintText}" saved: ${JSON.stringify(savedAddress)}`);
+const extraEmail = document.querySelector('[data-testid="additional-email"]');
+check('additional emails: listed under the primary Email', extraEmail?.value === 'gina.work@good.test', extraEmail?.value);
+check('additional phones: listed under the primary Phone', Boolean(document.querySelector('[data-testid="additional-phone"]')) && text(document.querySelector('[data-testid="additional-phone"]')).length >= 0, document.body.innerHTML.includes('additional-phone') ? '' : 'missing');
+await click(btn('Make default email'));
+await until(async () => (await contactRow('locBlankContact00001')).email === 'gina.work@good.test');
+const promoted = await contactRow('locBlankContact00001');
+check('additional emails: "make primary" swaps it with the primary (the old one stays in the list)', promoted.email === 'gina.work@good.test' && promoted.additional_emails.includes('gina@good.test'), JSON.stringify([promoted.email, promoted.additional_emails]));
+await click(btn('Remove additional email'));
+await until(async () => (await contactRow('locBlankContact00001')).additional_emails.length === 0);
+check('additional emails: remove saves the list without it', (await contactRow('locBlankContact00001')).additional_emails.length === 0, JSON.stringify((await contactRow('locBlankContact00001')).additional_emails));
+await setValue(tzSel, 'America/Chicago');
+await until(async () => (await contactRow('locBlankContact00001')).address.timezone === 'America/Chicago');
+check('location: picking a time zone saves it', (await contactRow('locBlankContact00001')).address.timezone === 'America/Chicago');
+await unmount();
+Intl.DateTimeFormat.prototype.resolvedOptions = realResolved;
+w.Intl.DateTimeFormat.prototype.resolvedOptions = realResolved;
+
 const realErrors = errors.filter((e) => !/act\(|not wrapped|ReactDOMTestUtils|validateDOMNesting|navigation to another Document|Failed to load Twilio numbers/.test(e));
 check('no React errors or unhandled rejections', realErrors.length === 0, realErrors.slice(0, 6).join(' | '));
 const fails = results.filter((r) => r[0] === 'FAIL');

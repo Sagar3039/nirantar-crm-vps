@@ -20,11 +20,14 @@ import {
 } from "./customFieldValues.js";
 import { eachInSlices } from "./importRun.js";
 import { mergeTags } from "./tagNames.js";
+import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
 
 const N = normalizeFieldName;
 
 /**
  * kind: text (default) | tags | status | date | datetime | match (Contact ID: finds the contact to update, never written)
+ *   | emails / phones (Additional Emails / Additional Phones: lists under the primary Email / Phone, several values in
+ *   one cell split on , ; | or new lines - GoHighLevel's columns; the server normalises phones and merges on update)
  * names: what a header may be called to match exactly (besides the label and key); aliases: synonyms (pass 3).
  */
 export const STANDARD_CONTACT_IMPORT_FIELDS = [
@@ -34,6 +37,8 @@ export const STANDARD_CONTACT_IMPORT_FIELDS = [
   { key: "full_name", label: "Full Name", names: ["name"], aliases: ["fullname", "contact name", "contact full name", "customer name", "lead name"] },
   { key: "email", label: "Email", names: [], aliases: ["email address", "e mail", "e mail address", "mail", "contact email", "email id"] },
   { key: "phone", label: "Phone", names: [], aliases: ["phone number", "mobile", "mobile number", "mobile phone", "telephone", "tel", "cell", "cell phone", "contact phone", "contact number", "whatsapp", "whatsapp number"] },
+  { key: "additional_emails", label: "Additional Emails", kind: "emails", names: ["additional email", "additional email addresses", "additional email address", "other emails", "other email", "secondary emails", "secondary email"], aliases: ["alternate email", "alternate emails", "alternative email", "email 2"] },
+  { key: "additional_phones", label: "Additional Phones", kind: "phones", names: ["additional phone", "additional phone numbers", "additional phone number", "other phones", "other phone", "secondary phones", "secondary phone"], aliases: ["alternate phone", "alternate phones", "alternative phone", "phone 2"] },
   { key: "company", label: "Business Name", names: ["company"], aliases: ["company name", "organization", "organisation", "business", "firm"] },
   { key: "job_title", label: "Job Title", names: [], aliases: ["title", "designation", "role", "position", "occupation"] },
   { key: "status", label: "Contact Type", kind: "status", names: ["status"], aliases: ["type", "lead status", "lifecycle stage", "contact status"] },
@@ -52,7 +57,7 @@ export const STANDARD_CONTACT_IMPORT_FIELDS = [
   { key: "created_date", label: "Created Date", kind: "datetime", names: ["date created"], aliases: ["created", "created at", "created on", "date added"] },
 ];
 
-const STANDARD_TYPE_LABEL = { match: "ID", tags: "Tags", status: "Dropdown", date: "Date", datetime: "Date" };
+const STANDARD_TYPE_LABEL = { match: "ID", tags: "Tags", status: "Dropdown", date: "Date", datetime: "Date", emails: "Email list", phones: "Phone list" };
 const STANDARD_GROUP = "Standard fields";
 const CUSTOM_GROUP = "Custom fields";
 
@@ -179,7 +184,7 @@ function parseCreated(raw, order) {
 }
 
 /** Fields a blank cell may clear on update ("Don't update empty values" off). Identity and import provenance never. */
-const NEVER_CLEARED = new Set(["id", "first_name", "email", "phone", "full_name", "tags", "status", "source", "created_date"]);
+const NEVER_CLEARED = new Set(["id", "first_name", "email", "phone", "full_name", "tags", "status", "source", "created_date", "additional_emails", "additional_phones"]);
 
 /**
  * CSV data rows + column mapping -> { records, invalid }.
@@ -250,6 +255,9 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
         case "match": contact._contact_id = cell; break;
         // Several tag columns: "Lead" in one and "lead" in another is one tag (the first spelling stays).
         case "tags": contact.tags = mergeTags(contact.tags, splitList(cell)); break;
+        // Additional Emails / Phones: lists of the primary (several columns add up); finished after the row (below).
+        case "emails":
+        case "phones": contact[key] = [...(contact[key] || []), cell]; break;
         case "status": {
           const s = parseContactStatus(cell);
           if (s.error) warnings.push(s.error);
@@ -280,6 +288,16 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
       contact.last_name = parts.slice(1).join(" ");
     }
     if (Object.keys(custom).length) contact.custom_fields = custom;
+    for (const [field, kind, primary] of [["additional_emails", "email", "email"], ["additional_phones", "phone", "phone"]]) {
+      if (!contact[field]) continue;
+      const r = cleanAdditional({ primary: contact[primary], values: contact[field], kind, max: ADDITIONAL_IMPORT_LIMIT });
+      // GoHighLevel: a row without a primary takes its first additional value as the primary.
+      if (r.primary && !contact[primary]) contact[primary] = r.primary;
+      if (r.list.length) contact[field] = r.list;
+      else delete contact[field];
+      if (r.dropped) warnings.push(`${r.dropped} ${kind === "email" ? "additional email(s) are not valid addresses" : "additional phone(s) are not phone numbers"} and were left out`);
+      if (r.over) warnings.push(`Only the first ${ADDITIONAL_IMPORT_LIMIT} additional ${kind === "email" ? "emails" : "phones"} are kept`);
+    }
 
     if (!hasValue) {
       if ((cells || []).some((c) => String(c ?? "").trim())) invalid.push({ row: line, label: "", reason: "None of the mapped columns has a value in this row" });

@@ -117,6 +117,9 @@ const STANDARD_FIELDS = Object.freeze({
     std("Contact ID", ["id", "contact_id"]),
     std("First Name", ["first_name"]), std("Last Name", ["last_name"]), std("Full Name", ["full_name", "name"]),
     std("Email", ["email"]), std("Phone", ["phone"]),
+    // Lists of the primary Email / Phone (contact.additional_emails / additional_phones), not custom fields
+    std("Additional Emails", ["additional_emails"], ["Additional Email", "Additional Email Addresses", "Additional Email Address", "Other Emails", "Other Email", "Secondary Emails", "Secondary Email"]),
+    std("Additional Phones", ["additional_phones"], ["Additional Phone", "Additional Phone Numbers", "Additional Phone Number", "Other Phones", "Other Phone", "Secondary Phones", "Secondary Phone"]),
     std("Business Name", ["company", "company_name"]), std("Job Title", ["job_title"]),
     std("Contact Type", ["status"]), std("Contact Source", ["source"]), std("Tags", ["tags"]),
     std("Street Address", ["address"]), std("City", ["city"]), std("State", ["state"]),
