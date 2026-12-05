@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Tr } from "@/i18n/react"
 
 const CarouselContext = React.createContext(null)
 
@@ -163,7 +164,7 @@ const CarouselPrevious = React.forwardRef(({ className, variant = "outline", siz
       onClick={scrollPrev}
       {...props}>
       <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only"><Tr k="pagination.previous_slide" /></span>
     </Button>)
   );
 })
@@ -184,7 +185,7 @@ const CarouselNext = React.forwardRef(({ className, variant = "outline", size = 
       onClick={scrollNext}
       {...props}>
       <ArrowRight aria-hidden="true" className="h-4 w-4" />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only"><Tr k="pagination.next_slide" /></span>
     </Button>)
   );
 })

@@ -5,6 +5,8 @@ import { ChevronDown, Search } from "lucide-react";
 import { guessCountryCode, phoneExample } from "@/lib/localeDefaults";
 import { accountPhoneCountry } from "@/lib/accountPhoneCountry";
 import { normalizePhoneWithDefault } from "@/lib/phoneDefault";
+import { useTranslation } from "@/i18n/react";
+import { formatRegion, isEnglish } from "@/i18n/format";
 
 // New numbers start in the viewer's country (India for Indian agencies, not the US); a pasted "+..." number still
 // picks its own country.
@@ -86,6 +88,9 @@ export default function PhoneInput({
   size = "md",
   autoFocus = false,
 }) {
+  const { t, i18n } = useTranslation("common");
+  const english = isEnglish(i18n.resolvedLanguage || i18n.language);
+  const countryName = (c) => (english ? c.name : formatRegion(c.code) || c.name); // the English list keeps its wording
   const defaultCountry = defaultCountryProp || accountPhoneCountry() || DEFAULT_COUNTRY;
   // Parse initial country and national number from value
   const parseValue = (val, country = defaultCountry) => {
@@ -236,20 +241,20 @@ export default function PhoneInput({
           value={selectedCountry}
           onChange={handleCountryChange}
           disabled={disabled}
-          aria-label="Country Code"
+          aria-label={t("phone.country_code")}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-ink bg-surface-1"
         >
-          <optgroup label="Popular Countries">
+          <optgroup label={t("phone.popular_countries")}>
             {SORTED_COUNTRIES.popular.map((c) => (
               <option key={c.code} value={c.code}>
-                {getCountryFlag(c.code)} {c.name} (+{c.dialCode})
+                {getCountryFlag(c.code)} {countryName(c)} (+{c.dialCode})
               </option>
             ))}
           </optgroup>
-          <optgroup label="All Countries">
+          <optgroup label={t("phone.all_countries")}>
             {SORTED_COUNTRIES.others.map((c) => (
               <option key={c.code} value={c.code}>
-                {getCountryFlag(c.code)} {c.name} (+{c.dialCode})
+                {getCountryFlag(c.code)} {countryName(c)} (+{c.dialCode})
               </option>
             ))}
           </optgroup>

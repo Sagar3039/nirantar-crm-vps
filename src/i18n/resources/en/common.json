@@ -81,6 +81,50 @@
     "more_pages": "More pages",
     "previous_slide": "Previous slide",
     "next_slide": "Next slide",
-    "more": "More"
+    "more": "More",
+    "showing": "Showing <n>{{from}}–{{to}}</n> of <n>{{total}}</n>",
+    "rows_per_page": "Rows per page",
+    "page_of": "Page {{page}} of {{pages}}",
+    "previous_page_short": "Previous page",
+    "next_page_short": "Next page"
+  },
+  "confirm": {
+    "title": "Are you sure?",
+    "irreversible": "This action can't be undone.",
+    "type_to_confirm": "Type <w>{{word}}</w> to confirm"
+  },
+  "search": {
+    "clear": "Clear search",
+    "placeholder": "Search…"
+  },
+  "cutover": {
+    "title": "This sub-account is moving to new servers",
+    "body": "Changes are paused for a few minutes so nothing is lost. This page opens again on its own when the move is finished."
+  },
+  "tags": {
+    "remove": "Remove tag {{name}}",
+    "preview": "Preview",
+    "preset_colors": "Preset Colors",
+    "custom_color": "Pick custom color",
+    "existing": "Existing tags",
+    "in_parent": "in {{parent}}",
+    "press_enter": "Press Enter to create “{{name}}”"
+  },
+  "date_picker": {
+    "label": "Choose date and time",
+    "time": "Time",
+    "hour": "Hour",
+    "minute": "Minute",
+    "period": "AM or PM",
+    "too_early": "Pick a time after {{when}}.",
+    "too_late": "Pick a time before {{when}}.",
+    "today": "Today",
+    "set": "Set",
+    "placeholder": "Select date & time"
+  },
+  "phone": {
+    "country_code": "Country Code",
+    "popular_countries": "Popular Countries",
+    "all_countries": "All Countries"
   }
 }

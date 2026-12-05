@@ -12,5 +12,15 @@
  * Dates, numbers and relative times: src/i18n/format.js (the person's language; the time zone is passed separately).
  */
 import "./index.js";
+import { useTranslation as useTranslationHook } from "react-i18next";
 
 export { useTranslation, Trans, Translation } from "react-i18next";
+
+/**
+ * A translated word where a hook is awkward (shadcn primitives written as arrow functions):
+ *   <span className="sr-only"><Tr k="actions.close" /></span>     ns defaults to "common"; other props are {{values}}.
+ */
+export function Tr({ k, ns = "common", ...values }) {
+  const { t } = useTranslationHook(ns);
+  return t(k, values);
+}

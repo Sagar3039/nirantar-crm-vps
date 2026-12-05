@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button";
+import { Tr, useTranslation } from "@/i18n/react";
 
 const Pagination = ({
   className,
@@ -48,31 +49,37 @@ PaginationLink.displayName = "PaginationLink"
 const PaginationPrevious = ({
   className,
   ...props
-}) => (
-  <PaginationLink
-    aria-label="Go to previous page"
-    size="default"
-    className={cn("gap-1 pl-2.5", className)}
-    {...props}>
-    <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-    <span>Previous</span>
-  </PaginationLink>
-)
+}) => {
+  const { t } = useTranslation("common");
+  return (
+    <PaginationLink
+      aria-label={t("pagination.previous_page")}
+      size="default"
+      className={cn("gap-1 pl-2.5", className)}
+      {...props}>
+      <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+      <span>{t("actions.previous")}</span>
+    </PaginationLink>
+  );
+}
 PaginationPrevious.displayName = "PaginationPrevious"
 
 const PaginationNext = ({
   className,
   ...props
-}) => (
-  <PaginationLink
-    aria-label="Go to next page"
-    size="default"
-    className={cn("gap-1 pr-2.5", className)}
-    {...props}>
-    <span>Next</span>
-    <ChevronRight aria-hidden="true" className="h-4 w-4" />
-  </PaginationLink>
-)
+}) => {
+  const { t } = useTranslation("common");
+  return (
+    <PaginationLink
+      aria-label={t("pagination.next_page")}
+      size="default"
+      className={cn("gap-1 pr-2.5", className)}
+      {...props}>
+      <span>{t("actions.next")}</span>
+      <ChevronRight aria-hidden="true" className="h-4 w-4" />
+    </PaginationLink>
+  );
+}
 PaginationNext.displayName = "PaginationNext"
 
 const PaginationEllipsis = ({
@@ -84,7 +91,7 @@ const PaginationEllipsis = ({
     className={cn("flex h-9 w-9 items-center justify-center", className)}
     {...props}>
     <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-    <span className="sr-only">More pages</span>
+    <span className="sr-only"><Tr k="pagination.more_pages" /></span>
   </span>
 )
 PaginationEllipsis.displayName = "PaginationEllipsis"

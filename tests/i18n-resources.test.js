@@ -18,7 +18,7 @@ import {
 } from '../src/i18n/languages.js';
 import i18next from 'i18next';
 import { loadLanguage, compareWithEnglish } from '../scripts/lib/i18n-resources.mjs';
-import { formatDate, formatDateTime, formatNumber, formatCurrency, formatRelative, formatPercent, formatList, formatTime } from '../src/i18n/format.js';
+import { formatDate, formatDateTime, formatNumber, formatCurrency, formatRelative, formatPercent, formatList, formatTime, formatRegion, isEnglish } from '../src/i18n/format.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RES = path.join(root, 'src/i18n/resources');
@@ -153,6 +153,14 @@ describe('locale-aware formatting', () => {
     assert.equal(formatCurrency(1234.5, 'USD', { locale: 'en' }), '$1,234.50');
     assert.match(formatCurrency(1234.5, 'EUR', { locale: 'es' }), /^1234,50\s€$/);
     assert.throws(() => formatCurrency(10), TypeError);
+  });
+
+  test('country names follow the language; unknown codes give ""', () => {
+    assert.equal(formatRegion('ES', { locale: 'es' }), 'España');
+    assert.equal(formatRegion('es', { locale: 'en' }), 'Spain');
+    assert.equal(formatRegion('ZZZ', { locale: 'es' }), '');
+    assert.equal(formatRegion(null), '');
+    assert.ok(isEnglish('en-GB') && !isEnglish('es'));
   });
 
   test('relative time and lists', () => {

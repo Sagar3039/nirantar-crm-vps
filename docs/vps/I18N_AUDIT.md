@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 825 | 387 | 56 | 15963 | 3105 | 16.3% |
+| 825 | 402 | 71 | 15909 | 3158 | 16.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 3206 | 3206 | 100% | 34 | 0 | 0 |
+| es | 3238 | 3238 | 100% | 34 | 0 | 0 |
 
 ## Modules
 
@@ -66,8 +66,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
-| ui-primitives | 51 | 42 | 28 | 0 | 0% |
-| app | 6 | 1 | 24 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
 | account:AccountMobileApp | 1 | 0 | 19 | 0 | 0% |
@@ -76,7 +74,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountDocuments | 1 | 0 | 13 | 0 | 0% |
 | customFields | 1 | 0 | 13 | 0 | 0% |
 | help | 1 | 0 | 9 | 0 | 0% |
-| common | 3 | 0 | 8 | 0 | 0% |
+| app | 6 | 4 | 6 | 16 | 72.7% |
 | hooks | 10 | 9 | 5 | 0 | 0% |
 | import | 2 | 1 | 3 | 0 | 0% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
@@ -87,9 +85,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
+| common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 41 | 41 | 0 | 2069 | 100% |
 | conversations | 27 | 27 | 0 | 1025 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| ui-primitives | 51 | 51 | 0 | 29 | 100% |
 
 ## Files with hard-coded strings
 
@@ -808,34 +808,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>ui-primitives: 28 in 9 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/ui/date-time-picker.jsx | 11 | 0 | baseline |
-| src/components/ui/pagination.jsx | 5 | 0 | baseline |
-| src/components/ui/phone-input.jsx | 3 | 0 | baseline |
-| src/components/ui/sidebar.jsx | 3 | 0 | baseline |
-| src/components/ui/carousel.jsx | 2 | 0 | baseline |
-| src/components/ui/breadcrumb.jsx | 1 | 0 | baseline |
-| src/components/ui/dialog.jsx | 1 | 0 | baseline |
-| src/components/ui/sheet.jsx | 1 | 0 | baseline |
-| src/components/ui/toast.jsx | 1 | 0 | baseline |
-
-</details>
-
-<details><summary>app: 24 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/app/confirm.jsx | 8 | 0 | baseline |
-| src/components/app/kit.jsx | 8 | 0 | baseline |
-| src/components/app/LegalLinks.jsx | 4 | 0 | baseline |
-| src/App.jsx | 2 | 0 | baseline |
-| src/components/app/CutoverFreezeNotice.jsx | 2 | 0 | baseline |
-
-</details>
-
 <details><summary>account:AccountPhoneSystem: 20 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -900,13 +872,12 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>common: 8 in 3 files</summary>
+<details><summary>app: 6 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/components/common/TagColorPicker.jsx | 3 | 0 | baseline |
-| src/components/common/TagSuggestInput.jsx | 3 | 0 | baseline |
-| src/components/common/TagBadge.jsx | 2 | 0 | baseline |
+| src/components/app/LegalLinks.jsx | 4 | 0 | baseline |
+| src/App.jsx | 2 | 0 | baseline |
 
 </details>
 

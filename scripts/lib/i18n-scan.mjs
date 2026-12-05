@@ -157,8 +157,14 @@ export function scanSource(code, file = "file.jsx") {
       if (a0?.type === "StringLiteral") usedKeys.push({ key: a0.value, line: a0.loc?.start?.line || 0 });
       return false;
     }
-    if (node.type === "JSXElement" && node.openingElement.name.type === "JSXIdentifier" && node.openingElement.name.name === "Trans") {
+    if (node.type === "JSXElement" && node.openingElement.name.type === "JSXIdentifier" && ["Trans", "Tr"].includes(node.openingElement.name.name)) {
       translated++;
+      // <Tr k="actions.close" ns="common" />: the key is checked like a t() call
+      if (node.openingElement.name.name === "Tr") {
+        const prop = (n) => node.openingElement.attributes.find((a) => a.type === "JSXAttribute" && a.name.name === n)?.value;
+        const k = prop("k"); const ns = prop("ns");
+        if (k?.type === "StringLiteral") usedKeys.push({ key: `${ns?.type === "StringLiteral" ? ns.value : "common"}:${k.value}`, line: k.loc?.start?.line || 0 });
+      }
       return false;
     }
     // Never user text: class names, styles, keys, test ids, imports.

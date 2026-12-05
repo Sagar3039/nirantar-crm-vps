@@ -81,6 +81,50 @@
     "more_pages": "Más páginas",
     "previous_slide": "Diapositiva anterior",
     "next_slide": "Diapositiva siguiente",
-    "more": "Más"
+    "more": "Más",
+    "showing": "Mostrando <n>{{from}}–{{to}}</n> de <n>{{total}}</n>",
+    "rows_per_page": "Filas por página",
+    "page_of": "Página {{page}} de {{pages}}",
+    "previous_page_short": "Página anterior",
+    "next_page_short": "Página siguiente"
+  },
+  "confirm": {
+    "title": "¿Estás seguro?",
+    "irreversible": "Esta acción no se puede deshacer.",
+    "type_to_confirm": "Escribe <w>{{word}}</w> para confirmar"
+  },
+  "search": {
+    "clear": "Borrar búsqueda",
+    "placeholder": "Buscar…"
+  },
+  "cutover": {
+    "title": "Esta subcuenta se está trasladando a nuevos servidores",
+    "body": "Los cambios se pausan unos minutos para que no se pierda nada. Esta página se abrirá de nuevo sola cuando termine el traslado."
+  },
+  "tags": {
+    "remove": "Quitar la etiqueta {{name}}",
+    "preview": "Vista previa",
+    "preset_colors": "Colores predefinidos",
+    "custom_color": "Elegir un color personalizado",
+    "existing": "Etiquetas existentes",
+    "in_parent": "en {{parent}}",
+    "press_enter": "Pulsa Intro para crear “{{name}}”"
+  },
+  "date_picker": {
+    "label": "Elegir fecha y hora",
+    "time": "Hora",
+    "hour": "Hora",
+    "minute": "Minuto",
+    "period": "a. m. o p. m.",
+    "too_early": "Elige una hora posterior a {{when}}.",
+    "too_late": "Elige una hora anterior a {{when}}.",
+    "today": "Hoy",
+    "set": "Aplicar",
+    "placeholder": "Seleccionar fecha y hora"
+  },
+  "phone": {
+    "country_code": "Código de país",
+    "popular_countries": "Países frecuentes",
+    "all_countries": "Todos los países"
   }
 }

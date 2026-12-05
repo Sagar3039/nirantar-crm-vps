@@ -2,6 +2,7 @@ import React from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getTagColorStyle, findTagMeta } from "@/utils/tagColors";
+import { useTranslation } from "@/i18n/react";
 
 export default function TagBadge({
   tag,
@@ -16,6 +17,7 @@ export default function TagBadge({
   className = "",
   style: explicitStyle = {},
 }) {
+  const { t } = useTranslation("common");
   const isObj = typeof tag === "object" && tag !== null;
   const tagName = isObj ? tag.name : tag;
   if (!tagName) return null;
@@ -70,14 +72,14 @@ export default function TagBadge({
       </span>
 
       {onRemove && (
-        <button aria-label={`Remove tag ${tagName}`}
+        <button aria-label={t("tags.remove", { name: tagName })}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onRemove(tagName);
           }}
           className="ml-0.5 -mr-1 p-0.5 rounded-full hover:bg-black/10 transition-colors opacity-70 hover:opacity-100"
-          title={`Remove tag ${tagName}`}
+          title={t("tags.remove", { name: tagName })}
         >
           <X aria-hidden="true" className={size === "xs" ? "w-2.5 h-2.5" : "w-3 h-3"} />
         </button>
