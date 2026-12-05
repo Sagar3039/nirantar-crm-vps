@@ -44,7 +44,7 @@ export const STANDARD_CONTACT_IMPORT_FIELDS = [
   { key: "status", label: "Contact Type", kind: "status", names: ["status"], aliases: ["type", "lead status", "lifecycle stage", "contact status"] },
   { key: "source", label: "Contact Source", names: ["source"], aliases: ["lead source", "origin"] },
   // GoHighLevel exports and imports one "Tags" column: "VIP, Lead" (several tags in one cell, different per row).
-  { key: "tags", label: "Tags", kind: "tags", names: ["tag", "contact tags", "contact tag", "tag list", "tags list"], aliases: ["labels", "label", "categories", "category"] },
+  { key: "tags", label: "Tags", kind: "tags", names: [], aliases: ["tag", "contact tags", "contact tag", "tag list", "tags list", "labels", "label"] },
   { key: "address", label: "Street Address", names: ["address"], aliases: ["street", "address line 1", "address 1", "address1"] },
   { key: "city", label: "City", names: [], aliases: ["town", "locality"] },
   { key: "state", label: "State", names: [], aliases: ["province", "region", "territory", "state region"] },
