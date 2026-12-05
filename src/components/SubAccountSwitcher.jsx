@@ -28,17 +28,6 @@ export default function SubAccountSwitcher({ collapsed }) {
     ...(Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : []),
     ...Object.keys(user?.subaccount_access || {}).filter((id) => user.subaccount_access[id]?.status !== "suspended"),
   ]));
-  /** The person's role in a sub-account, as a short label for the list. */
-  const roleIn = (acc) => {
-    if (isPlatformAdmin) return null;
-    if (user?.uid && acc.owner_uid === user.uid) return "Owner";
-    const scoped = user?.subaccount_access?.[acc.id]?.role;
-    if (scoped === "sub_account_admin" || scoped === "subaccount_admin" || scoped === "sub_account_owner") return "Admin";
-    if (scoped === "viewer") return "Viewer";
-    if (scoped === "staff") return "Staff";
-    if (isAgencyOwner && userAgencyId && acc.agency_id === userAgencyId) return "Agency";
-    return scoped ? "Staff" : null;
-  };
 
   useEffect(() => {
     let isMounted = true;
@@ -209,7 +198,6 @@ export default function SubAccountSwitcher({ collapsed }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
                   <span className="block truncate text-[11.5px] text-ink-3">
-                    {roleIn(acc) ? <span className="mr-1 rounded bg-surface-4 px-1 py-px text-[10.5px] font-medium text-ink-2">{roleIn(acc)}</span> : null}
                     {locationLabel(acc)}
                   </span>
                 </span>

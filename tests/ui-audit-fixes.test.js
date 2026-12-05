@@ -346,3 +346,12 @@ describe("contact country / time zone defaults", () => {
     }
   });
 });
+
+describe("sub-account switcher matches GHL", () => {
+  it("shows name and location only - no Owner / Agency / Staff role badges (owner, 2026-12-05)", async () => {
+    const fs = await import("node:fs");
+    const src = fs.readFileSync(new URL("../src/components/SubAccountSwitcher.jsx", import.meta.url), "utf8");
+    assert.ok(!/roleIn\s*\(/.test(src), "no per-account role label");
+    assert.ok(!/return "(Owner|Agency|Admin|Staff|Viewer)"/.test(src), "no role words rendered in the list");
+  });
+});
