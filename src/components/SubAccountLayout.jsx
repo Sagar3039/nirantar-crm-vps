@@ -8,6 +8,8 @@ import AccountLockScreen from "@/components/billing/AccountLockScreen";
 import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import SubAccountStatusBanner from "@/components/billing/SubAccountStatusBanner";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
+import PlatformMessagesHost from "@/components/platformMessages/PlatformMessagesHost";
+import MenuHighlightDot from "@/components/platformMessages/MenuHighlightDot";
 import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE, MODULE_LABEL } from "@/lib/planAccess";
 import AccessWall from "@/components/access/AccessWall";
 import { pageRoleLock, settingsRoleLock, isShownLock } from "@/components/access/SubAccountLocks";
@@ -438,6 +440,7 @@ export default function SubAccountLayout() {
           {locked && iconOnly && lockBadge}
         </span>
         {!iconOnly && <span className="flex-1 truncate">{item.label}</span>}
+        {!locked && <MenuHighlightDot path={fullPath} iconOnly={iconOnly} />}
         {locked && !iconOnly && (
           <>
             {lockMark}
@@ -850,6 +853,7 @@ export default function SubAccountLayout() {
         {/* Page Content */}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <MaintenanceBanner platform={platform} />
+          <PlatformMessagesHost />
           <AnnouncementBanner announcements={announcements} dismissed={dismissed} onDismiss={dismiss} />
           <SubAccountStatusBanner accountId={accountId} />
           <VerifyContactBanner />
