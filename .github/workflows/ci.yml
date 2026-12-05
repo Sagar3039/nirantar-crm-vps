@@ -64,6 +64,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm --prefix server ci --no-audit --no-fund
           npm --prefix functions ci --no-audit --no-fund
+      - name: "Headless Chromium (the AI-assist layout and phone page suites measure real layout)"
+        run: npx playwright install --with-deps --only-shell chromium
       - name: "Lint (unused imports, hooks rules)"
         run: npm run lint
       - name: "Unit and model tests"
