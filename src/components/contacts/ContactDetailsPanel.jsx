@@ -68,6 +68,7 @@ export default function ContactDetailsPanel({
   dnd, onToggleDndMaster, onToggleDndChannel,
   customFields, customValues, setCustomValues,
   countries, timezones, location = null,
+  phoneCountry = null,
   teamMembers = [], onAuditLogs,
   onSave, saving,
   onVerifyEmail = null, verifyingEmail = false,
@@ -525,6 +526,7 @@ export default function ContactDetailsPanel({
                         onFieldCommit("phone", val);
                       }}
                       error={Boolean(formErrors.phone)}
+                      defaultCountry={phoneCountry || undefined}
                     />
                   </div>
                   {phoneTypeSelect(form.phone || contact?.phone || "", "Phone")}
@@ -542,6 +544,7 @@ export default function ContactDetailsPanel({
                       }}
                       placeholder="Additional phone"
                       error={Boolean(formErrors[`additional_phone_${idx}`])}
+                      defaultCountry={phoneCountry || undefined}
                     />
                   </div>
                   {phoneTypeSelect(item || "", `Additional phone ${idx + 1}`)}

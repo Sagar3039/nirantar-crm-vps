@@ -11,6 +11,11 @@
  *                additional_phones): split, normalised, merged with what the contact has, once each, never the
  *                primary. The custom field values are then emptied (anything that is not an email / phone number stays
  *                in the custom field, so nothing is lost). The custom field DEFINITIONS are not touched.
+ *   phones       phone and additional_phones written WITHOUT a "+" become E.164 with the SUB-ACCOUNT's calling code
+ *                (lib/phoneDefault.js: "13174134633" in a US sub-account -> "+13174134633", "(317) 413-4633" ->
+ *                "+13174134633", "09876543210" in an Indian one -> "+919876543210", "0044..." -> "+44..."). Values
+ *                with a "+" are never changed; values that can't be read are left as they are and listed. phone_tail
+ *                (a generated column: the last 10 digits) stays the same for every rewritten value.
  *   delete-additional-fields
  *                deletes those custom field definitions, only after the owner confirms, and only a definition that no
  *                contact has a value in any more (run `additional --apply` first).
@@ -22,14 +27,16 @@
  *   node src/ops/contactDataFix.js location                         dry run, every sub-account
  *   node src/ops/contactDataFix.js location --apply                 write
  *   node src/ops/contactDataFix.js additional [--apply]
+ *   node src/ops/contactDataFix.js phones [--apply]
  *   node src/ops/contactDataFix.js delete-additional-fields [--apply]
  *   options: --account <id> (repeat for more), --chunk <n> (default 5000), --json (machine-readable report)
  */
 import pg from "pg";
 import { pathToFileURL } from "node:url";
-import { effectiveContactLocation, locationFill, subAccountLocation, countryCode, normalizeTimeZone, stateLocation, countryName } from "../lib/contactLocation.js";
+import { locationFill, subAccountLocation, countryCode, normalizeTimeZone, stateLocation, countryName } from "../lib/contactLocation.js";
 import { regionForTimezone } from "../lib/timezoneRegion.js";
 import { cleanAdditional } from "../lib/contactAdditional.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "../lib/phoneDefault.js";
 
 export const CHUNK = 5000;
 const LOCK_KEY = 727_312;
@@ -214,9 +221,10 @@ export async function additionalChunk(db, accountId, defs, location, { cursor = 
       touched = true;
       const raw = cf[d.id];
       if (blank(Array.isArray(raw) ? raw.join("") : raw)) { nextCf[d.id] = null; continue; }
-      const countryCode = d.kind === "phone" ? effectiveContactLocation({ ...(r.address || {}), phone: r.phone }, location).countryCode : null;
+      // Phones without "+" take the SUB-ACCOUNT's calling code (lib/phoneDefault.js), never the contact's own country.
+      const dialCode = d.kind === "phone" ? location.dialCode || "1" : null;
       const have = d.kind === "email" ? emails : phones;
-      const res = cleanAdditional({ primary: d.kind === "email" ? r.email : r.phone, values: raw, kind: d.kind, countryCode, existing: have, promote: false });
+      const res = cleanAdditional({ primary: d.kind === "email" ? r.email : r.phone, values: raw, kind: d.kind, dialCode, existing: have, promote: false });
       if (d.kind === "email") { out.emailsAdded += res.list.length - have.length; emails = res.list; } else { out.phonesAdded += res.list.length - have.length; phones = res.list; }
       if (res.list.length > 10) out.over10++;
       // Anything that is not an email / a number (or past the 50 a contact keeps) stays in the custom field.
@@ -279,9 +287,102 @@ export async function deleteAdditionalFields(pool, accountId, { apply = false } 
   return out;
 }
 
+/* ---- phones without "+" ---------------------------------------------------------------------------------------- */
+
+const MAX_EXAMPLES = 25;
+const needsCode = (v) => typeof v === "string" && v.trim() !== "" && !v.trim().startsWith("+");
+
+/** Which rule rewrote `raw` (report only): had_code | national | trunk_0 | international_00 | international. */
+export function phoneRule(raw, out, dial) {
+  const s = String(raw ?? "").trim();
+  const digits = s.replace(/\D/g, "");
+  if (hasOwnCountryCode(s)) return "international_00";
+  if (out === `+${digits}`) return digits.startsWith(dial) ? "had_code" : "international";
+  if (digits.startsWith("0")) return out === `+${digits.slice(1)}` ? "had_code" : "trunk_0";
+  return "national";
+}
+
+/**
+ * One chunk of one sub-account after `cursor`: contacts whose phone or an additional phone has no "+". -> { lastId,
+ * scanned, changed, phones, additional, rules: { rule: n }, unparseable: n, examples: Map(value -> n) }
+ */
+export async function phonesChunk(db, accountId, dial, { cursor = "", limit = CHUNK, apply = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT id, phone, additional_phones FROM contacts
+      WHERE sub_account_id = $1 AND id > $2
+        AND ((btrim(coalesce(phone, '')) <> '' AND left(btrim(phone), 1) <> '+')
+          OR (cardinality(additional_phones) > 0 AND EXISTS (SELECT 1 FROM unnest(additional_phones) a WHERE btrim(a) <> '' AND left(btrim(a), 1) <> '+')))
+      ORDER BY id LIMIT $3`,
+    [accountId, cursor, limit],
+  );
+  const out = { lastId: rows.length ? rows[rows.length - 1].id : null, scanned: rows.length, changed: 0, phones: 0, additional: 0, rules: {}, unparseable: 0, examples: new Map() };
+  const upd = { ids: [], oldPhones: [], phones: [], oldAdditional: [], additional: [] };
+  const fix = (v) => {
+    if (!needsCode(v)) return v;
+    const e = normalizePhoneWithDefault(v, dial);
+    if (!e) {
+      out.unparseable++;
+      if (out.examples.has(v) || out.examples.size < MAX_EXAMPLES) out.examples.set(v, (out.examples.get(v) || 0) + 1);
+      return v;
+    }
+    bump(out.rules, phoneRule(v, e, dial));
+    return e;
+  };
+  for (const r of rows) {
+    const phone = fix(r.phone);
+    const list = Array.isArray(r.additional_phones) ? r.additional_phones : [];
+    const nextList = list.map(fix);
+    const phoneChanged = phone !== r.phone;
+    const listChanged = nextList.some((v, i) => v !== list[i]);
+    if (!phoneChanged && !listChanged) continue;
+    if (phoneChanged) out.phones++;
+    out.additional += nextList.filter((v, i) => v !== list[i]).length;
+    upd.ids.push(r.id);
+    upd.oldPhones.push(r.phone ?? null);
+    upd.phones.push(phone ?? null);
+    upd.oldAdditional.push(JSON.stringify(list));
+    upd.additional.push(JSON.stringify(nextList));
+  }
+  if (apply && upd.ids.length) {
+    // Only rows still as they were read are written (a save made meanwhile wins); updated_at is left alone.
+    const r = await db.query(
+      `UPDATE contacts c SET phone = v.phone,
+              additional_phones = ARRAY(SELECT jsonb_array_elements_text(v.additional::jsonb)),
+              version = c.version + 1
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS v(id, old_phone, phone, old_additional, additional)
+        WHERE c.sub_account_id = $1 AND c.id = v.id
+          AND c.phone IS NOT DISTINCT FROM v.old_phone
+          AND coalesce(c.additional_phones, '{}') = ARRAY(SELECT jsonb_array_elements_text(v.old_additional::jsonb))`,
+      [accountId, upd.ids, upd.oldPhones, upd.phones, upd.oldAdditional, upd.additional],
+    );
+    out.changed = r.rowCount;
+  } else out.changed = upd.ids.length;
+  return out;
+}
+
+export async function phonesAccount(pool, accountId, { apply = false, chunk = CHUNK, log = () => {} } = {}) {
+  const sub = await subAccountRow(pool, accountId);
+  const location = subAccountLocation(sub);
+  const dial = location.dialCode || "1";
+  const total = { accountId, name: sub.name || null, dialCode: dial, country: location.countryCode, scanned: 0, changed: 0, phones: 0, additional: 0, rules: {}, unparseable: 0, examples: [] };
+  const examples = new Map();
+  let cursor = "";
+  for (;;) {
+    const step = await inTx(pool, apply, (db) => phonesChunk(db, accountId, dial, { cursor, limit: chunk, apply }));
+    for (const k of ["scanned", "changed", "phones", "additional", "unparseable"]) total[k] += step[k];
+    for (const [k, v] of Object.entries(step.rules)) bump(total.rules, k, v);
+    for (const [v, n] of step.examples) if (examples.has(v) || examples.size < MAX_EXAMPLES) examples.set(v, (examples.get(v) || 0) + n);
+    if (step.scanned) log(`[phones] ${accountId}: ${total.scanned} checked, ${total.changed} ${apply ? "rewritten" : "to rewrite"}`);
+    if (step.scanned < chunk || !step.lastId) break;
+    cursor = step.lastId;
+  }
+  total.examples = [...examples].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
+  return total;
+}
+
 /* ---- runner ----------------------------------------------------------------------------------------------------- */
 
-export const COMMANDS = ["location", "additional", "delete-additional-fields"];
+export const COMMANDS = ["location", "additional", "phones", "delete-additional-fields"];
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -311,6 +412,7 @@ export async function runContactDataFix(pool, { command, accounts = null, apply 
       for (const id of list) {
         if (command === "location") out.push(await locationAccount(pool, id, { apply, chunk, log }));
         else if (command === "additional") out.push(await additionalAccount(pool, id, { apply, chunk, log }));
+        else if (command === "phones") out.push(await phonesAccount(pool, id, { apply, chunk, log }));
         else out.push(await deleteAdditionalFields(pool, id, { apply }));
       }
       return { skipped: false, command, apply, accounts: out };
@@ -335,6 +437,10 @@ export function reportLines(r) {
       if (!a.fields.length) { lines.push(`${head}: no Additional Emails / Phones custom fields`); continue; }
       lines.push(`${head}: fields ${a.fields.map((f) => `${f.name} (${f.id})`).join(", ")}`);
       lines.push(`  ${a.scanned} contact(s) with a value, ${a.changed} ${r.apply ? "moved" : "would move"}; +${a.emailsAdded} email(s), +${a.phonesAdded} phone(s) in the lists; ${a.kept} value(s) not an email / number stay in the field; ${a.over10} contact(s) end with more than 10`);
+    } else if (r.command === "phones") {
+      lines.push(`${head}: default +${a.dialCode} (${a.country || "?"}); ${a.scanned} contact(s) with a number without "+", ${a.changed} ${r.apply ? "rewritten" : "would be rewritten"} (${a.phones} phone(s), ${a.additional} additional phone(s))`);
+      lines.push(`  rules: ${JSON.stringify(a.rules)}   can't be read (left as they are): ${a.unparseable}`);
+      for (const e of a.examples) lines.push(`  unreadable: ${JSON.stringify(e.value)} x ${e.count}`);
     } else {
       lines.push(`${head}: ${r.apply ? "deleted" : "would delete"} ${a.deleted.map((f) => `${f.name} (${f.id})`).join(", ") || "none"}${a.kept.length ? `; kept (still has values - run "additional --apply" first): ${a.kept.map((f) => `${f.name} (${f.values})`).join(", ")}` : ""}`);
     }

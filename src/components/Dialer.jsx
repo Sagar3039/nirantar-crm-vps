@@ -7,6 +7,7 @@ import { HoldAudioManager } from "@/utils/holdAudio";
 import { renderTemplate } from "@/lib/templateRender";
 import { listScoped } from "@/lib/tenantScope";
 import { afterCallPatch, newCallActivity, phoneLookupCandidates } from "@/lib/callLog";
+import { accountDialCode } from "@/lib/accountPhoneCountry";
 import { digitsOf, matchNumber, sameNumber, storedConversationNumber } from "@/lib/conversationNumber";
 import { loadAccountContacts } from "@/lib/contactsData";
 // A person's own notes: /v1/me/quick-notes (src/lib/firestoreCrud.js, server/src/records/quickNotes.js).
@@ -16,7 +17,7 @@ import { _addDoc } from "@/lib/firestoreCrud";
 
 /** One contact in the sub-account whose phone matches the dialed number (bounded query, not a full scan). */
 const findContactByPhone = async (accountId, phone) => {
-  const candidates = phoneLookupCandidates(phone);
+  const candidates = phoneLookupCandidates(phone, accountDialCode() || "1"); // the sub-account's calling code, never the viewer's
   if (!accountId || candidates.length === 0) return null;
   try {
     // the contacts search (phone digits), then an exact match on one of the stored number forms

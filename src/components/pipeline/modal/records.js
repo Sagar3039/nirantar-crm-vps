@@ -8,14 +8,13 @@ import { vpsList, vpsAdd, vpsUpdate, vpsDelete } from "@/lib/vpsRecords";
 import { pgContactsPage, pgSearchContacts } from "@/lib/contactsApi";
 import { createContact } from "@/lib/contactsWrite";
 import { combineDeals } from "@/lib/crmModel";
-import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
+import { accountDialCode } from "@/lib/accountPhoneCountry";
 import { searchContacts } from "@/lib/contactsData";
 import { splitName, isOpportunityCustomField, phoneLookupVariants } from "./opportunityForm";
 
-/** Dial codes tried for a phone typed without one: the viewer's country, India (home market), then +1 as before. */
+/** Dial codes tried for a phone typed without one: the open SUB-ACCOUNT's first (never the viewer's locale), then +1 / +91. */
 function dialCodes() {
-  const viewer = /^\+(\d{1,4})/.exec(phoneExampleE164(guessCountryCode()))?.[1];
-  return [...new Set([viewer, "91", "1"].filter(Boolean))];
+  return [...new Set([accountDialCode(), "1", "91"].filter(Boolean))];
 }
 
 /** Records of `coll` matching every `field == value` pair, from the VPS (filters must name the sub_account_id). */

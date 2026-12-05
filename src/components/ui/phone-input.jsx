@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { ChevronDown, Search } from "lucide-react";
 import { guessCountryCode, phoneExample } from "@/lib/localeDefaults";
 import { accountPhoneCountry } from "@/lib/accountPhoneCountry";
+import { normalizePhoneWithDefault } from "@/lib/phoneDefault";
 
 // New numbers start in the viewer's country (India for Indian agencies, not the US); a pasted "+..." number still
 // picks its own country.
@@ -58,8 +59,10 @@ const SORTED_COUNTRIES = (() => {
  * Props:
  * - value: string (e.g. "+91 9876543210", "+1 (555) 000-0000", or "9876543210")
  * - onChange: (e: { target: { value: string, name: string } }, rawValue: string) => void
- * - defaultCountry: string (e.g. "US" or "IN"; default: the open sub-account's country (its time zone,
- *   src/lib/accountPhoneCountry.js), else the viewer's country, see localeDefaults.guessCountryCode)
+ * - defaultCountry: string (e.g. "US" or "IN"; default: the open sub-account's country (src/lib/accountPhoneCountry.js),
+ *   else the viewer's country, see localeDefaults.guessCountryCode). A stored number WITHOUT "+" is read with this
+ *   country's code (lib/phoneDefault.js: "13174134633" in a US sub-account shows the US flag and 3174134633, never
+ *   "+1 13174134633"); a number with "+" shows its own flag. The user can still pick another country.
  * - placeholder: string (default: an example number for the selected country, e.g. "98765 43210" for India)
  * - disabled: boolean
  * - required: boolean
@@ -85,11 +88,18 @@ export default function PhoneInput({
 }) {
   const defaultCountry = defaultCountryProp || accountPhoneCountry() || DEFAULT_COUNTRY;
   // Parse initial country and national number from value
-  const parseValue = (val) => {
+  const parseValue = (val, country = defaultCountry) => {
     if (!val || typeof val !== "string") {
-      return { countryCode: defaultCountry, nationalNumber: "" };
+      return { countryCode: country, nationalNumber: "" };
     }
-    const trimmed = val.trim();
+    let trimmed = val.trim();
+    if (!trimmed.startsWith("+")) {
+      // No "+": read with the default country's code (trunk 0 dropped, "1..." / "91..." prefixes recognised).
+      const dial = SORTED_COUNTRIES.all.find((c) => c.code === country)?.dialCode || "";
+      const e164 = normalizePhoneWithDefault(trimmed, dial);
+      if (e164 && dial && e164.startsWith(`+${dial}`)) return { countryCode: country, nationalNumber: e164.slice(1 + dial.length) };
+      if (e164) trimmed = e164;
+    }
     if (trimmed.startsWith("+")) {
       const digitsOnly = trimmed.slice(1).replace(/\D/g, "");
       // Try matching 3-digit, 2-digit, 1-digit dial codes
@@ -104,7 +114,7 @@ export default function PhoneInput({
         }
       }
     }
-    return { countryCode: defaultCountry, nationalNumber: trimmed.replace(/\D/g, "") };
+    return { countryCode: country, nationalNumber: trimmed.replace(/\D/g, "") };
   };
 
   const initial = useMemo(() => parseValue(value), []);
@@ -116,6 +126,15 @@ export default function PhoneInput({
   useEffect(() => {
     if (picked.current || !defaultCountryProp || defaultCountryProp === selectedCountry) return;
     if (!SORTED_COUNTRIES.all.some((c) => c.code === defaultCountryProp)) return;
+    const stored = typeof value === "string" ? value.trim() : "";
+    if (stored && !stored.startsWith("+")) {
+      // A stored number without "+" (e.g. the sub-account loaded after the page): read again with the new default,
+      // shown only - nothing is saved until the person edits it.
+      const parsed = parseValue(stored, defaultCountryProp);
+      setSelectedCountry(parsed.countryCode);
+      setNationalNumber(parsed.nationalNumber);
+      return;
+    }
     setSelectedCountry(defaultCountryProp);
     if (nationalNumber) emitChange(defaultCountryProp, nationalNumber);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -133,11 +152,13 @@ export default function PhoneInput({
       if (parsed.nationalNumber !== nationalNumber) {
         setNationalNumber(parsed.nationalNumber);
       }
-    } else {
-      const clean = strVal.replace(/\D/g, "");
-      if (clean !== nationalNumber) {
-        setNationalNumber(clean);
-      }
+    } else if (strVal) {
+      // Read with the country shown now (the sub-account's by default, or the one the user picked).
+      const parsed = parseValue(strVal, selectedCountry);
+      if (parsed.countryCode !== selectedCountry) setSelectedCountry(parsed.countryCode);
+      if (parsed.nationalNumber !== nationalNumber) setNationalNumber(parsed.nationalNumber);
+    } else if (nationalNumber) {
+      setNationalNumber("");
     }
   }, [value]);
 

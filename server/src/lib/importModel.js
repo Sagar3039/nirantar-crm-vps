@@ -6,14 +6,14 @@
  */
 import { createHash } from "node:crypto";
 import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
-import { effectiveContactLocation } from "./contactLocation.js";
+import { subAccountDialCode } from "./phoneDefault.js";
 
 /** The built-in lists of the primary Email / Phone ("Additional Emails" / "Additional Phones" columns). */
 export const ADDITIONAL_FIELDS = { additional_emails: { kind: "email", primary: "email" }, additional_phones: { kind: "phone", primary: "phone" } };
 
 /**
  * A row's "Additional Emails" / "Additional Phones" (a cell or a list) as clean lists (lib/contactAdditional.js):
- * split on , ; | and new lines, trimmed, phones in international form with the contact's effective country, once
+ * split on , ; | and new lines, trimmed, phones in international form with the sub-account's calling code, once
  * each, without the primary, at most 10 (GoHighLevel). A blank primary takes the first additional value.
  * `location`: the sub-account's (contactLocation.subAccountLocation). Returns a new row.
  */
@@ -25,8 +25,9 @@ export function prepareAdditional(row, location = null) {
       delete out[field];
       continue;
     }
-    const countryCode = kind === "phone" ? effectiveContactLocation(out, location || {}).countryCode : null;
-    const r = cleanAdditional({ primary: out[primary], values: out[field], kind, countryCode, max: ADDITIONAL_IMPORT_LIMIT });
+    // Phones without "+" take the SUB-ACCOUNT's calling code (lib/phoneDefault.js), never the contact's own country.
+    const dialCode = kind === "phone" ? location?.dialCode || subAccountDialCode(location, "1") : null;
+    const r = cleanAdditional({ primary: out[primary], values: out[field], kind, dialCode, max: ADDITIONAL_IMPORT_LIMIT });
     if (r.primary && isBlank(out[primary])) out[primary] = r.primary;
     if (r.list.length) out[field] = r.list;
     else delete out[field];

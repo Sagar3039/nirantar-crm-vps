@@ -9,6 +9,7 @@
 import { randomUUID, timingSafeEqual as tse } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { parseContactInput } from "../lib/contactModel.js";
+import { normalizePhoneWithDefault, subAccountDialCode } from "../lib/phoneDefault.js";
 import { insertContact, updateContact } from "../repo/contacts.js";
 import { engine } from "./engine.js";
 import { automationDoc } from "./model.js";
@@ -63,18 +64,12 @@ export function contactFromPayload(body) {
 }
 
 /**
- * International format (+<country><number>), like guard.normalizePhoneNumber with the sub-account's default country
- * code (sub_accounts.settings.default_country_code, else WEBHOOK_DEFAULT_COUNTRY_CODE, else 91). "" when not a number.
+ * International format (+<country><number>) by the shared rule (lib/phoneDefault.js): a number without "+" takes the
+ * SUB-ACCOUNT's calling code (its phone country setting / country / time zone, else WEBHOOK_DEFAULT_COUNTRY_CODE,
+ * else 1). "" when not a number.
  */
 export function normalizePhone(raw, countryCode = "91") {
-  const s = String(raw || "").trim();
-  const digits = s.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) return "";
-  if (s.startsWith("+")) return `+${digits}`;
-  if (s.startsWith("00")) return `+${digits.slice(2)}`;
-  const local = digits.replace(/^0+/, "");
-  if (local.length <= 10) return `+${countryCode}${local}`;
-  return `+${local}`;
+  return normalizePhoneWithDefault(raw, countryCode);
 }
 
 async function secretMatches(db, automation, secret) {
@@ -106,8 +101,8 @@ export async function handleInboundWebhook(pool, { automationId, secret, body: r
   if (!fields.email && !fields.phone && !mapped.matchValue) {
     return { status: 400, body: { error: "Send at least an email or phone (or the mapped external id) so the contact can be found or created." } };
   }
-  const { rows: subRows } = await pool.query("SELECT agency_id, settings FROM sub_accounts WHERE id = $1", [subId]);
-  const countryCode = String(subRows[0]?.settings?.default_country_code || env.WEBHOOK_DEFAULT_COUNTRY_CODE || "91").replace(/\D/g, "") || "91";
+  const { rows: subRows } = await pool.query("SELECT id, agency_id, timezone, country, data, settings FROM sub_accounts WHERE id = $1", [subId]);
+  const countryCode = subAccountDialCode(subRows[0], "") || String(env.WEBHOOK_DEFAULT_COUNTRY_CODE || "").replace(/\D/g, "") || "1";
   if (fields.phone) {
     const normalized = normalizePhone(fields.phone, countryCode);
     if (!normalized && !fields.email && !mapped.matchValue) return { status: 400, body: { error: `"${fields.phone}" is not a valid phone number.` } };

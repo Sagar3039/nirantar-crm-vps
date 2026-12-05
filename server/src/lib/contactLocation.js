@@ -18,12 +18,13 @@
  *   locationFill(contact, subAccount) -> { country?, timezone? }   the values to SAVE for a contact's blanks (never an
  *        explicit value); used by import, Add Contact, forms / lead ads, the API and the backfill job
  *   normalizeTimeZone(value) -> IANA name or ""      countryCode(value) -> ISO code or null      countryName(code)
- *   subAccountLocation(sub) -> { country, countryCode, timezone }
+ *   subAccountLocation(sub) -> { country, countryCode, timezone, dialCode }   dialCode: the calling code a phone
+ *        written without "+" is read with (its phone country code setting, else its country's; lib/phoneDefault.js)
  *
  * Pure (no DOM, no database): src/lib/contactLocation.js and server/src/lib/contactLocation.js are the same file
  * (server/test/contact-location.test.js keeps them equal).
  */
-import { canonicalZone, regionForTimezone, mainZoneForCountry, countryForDialCode } from "./timezoneRegion.js";
+import { canonicalZone, regionForTimezone, mainZoneForCountry, countryForDialCode, dialCodeForCountry } from "./timezoneRegion.js";
 
 /* ---- countries ------------------------------------------------------------------------------------------------- */
 
@@ -227,17 +228,17 @@ export function phoneCountry(phone, { prefer = null } = {}) {
 
 const text = (v) => (typeof v === "string" ? v.trim() : v === null || v === undefined ? "" : String(v).trim());
 
-/** The sub-account's own location: { country (name), countryCode, timezone } (blank parts are ""/null). */
+/** The sub-account's own location: { country (name), countryCode, timezone, dialCode } (blank parts are ""/null). */
 export function subAccountLocation(sub) {
   const s = sub || {};
-  const data = s.data && typeof s.data === "object" ? s.data : {};
+  const data = s.data && typeof s.data === "object" ? s.data : s.doc && typeof s.doc === "object" ? s.doc : {};
   const timezone = normalizeTimeZone(s.timezone || s.time_zone || data.timezone || "");
-  const fromDial = (() => {
-    const dial = String(s.phone_country_code || data.phone_country_code || s.settings?.default_country_code || "").replace(/\D/g, "");
-    return dial ? countryForDialCode(dial) : null;
-  })();
-  const code = countryCode(s.country || data.country) || fromDial || regionForTimezone(timezone)?.country || null;
-  return { country: code ? countryName(code) || code : "", countryCode: code, timezone };
+  const dialField = [s.phone_country_code, data.phone_country_code, s.country_code, data.country_code, s.settings?.default_country_code, data.settings?.default_country_code]
+    .map((v) => String(v ?? "").trim()).find((v) => /^\+?\d{1,4}$/.test(v)) || "";
+  const dial = dialField.replace(/\D/g, "");
+  const fromDial = dial ? countryForDialCode(dial) : null;
+  const code = countryCode(s.country || data.country) || countryCode(s.country_code || data.country_code) || fromDial || regionForTimezone(timezone)?.country || null;
+  return { country: code ? countryName(code) || code : "", countryCode: code, timezone, dialCode: dial || (code ? dialCodeForCountry(code) : "") || "" };
 }
 
 /**

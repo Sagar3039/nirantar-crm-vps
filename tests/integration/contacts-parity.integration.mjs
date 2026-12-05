@@ -416,7 +416,7 @@ await unmount();
 // sub-account's (never the viewer's): United States / America/New_York. Its additional values sit under the primary.
 await q("UPDATE sub_accounts SET timezone = 'America/New_York', country = 'United States' WHERE id = 'S1'");
 await q(`INSERT INTO contacts (id, sub_account_id, first_name, last_name, email, phone, additional_emails, additional_phones, address)
-         VALUES ('locBlankContact00001', 'S1', 'Gina', 'Blank', 'gina@good.test', '4075550100', '{gina.work@good.test}', '{+14075550111}', '{}')`);
+         VALUES ('locBlankContact00001', 'S1', 'Gina', 'Blank', 'gina@good.test', '4075550100', '{gina.work@good.test}', '{+14075550111,+447700900123}', '{}')`);
 const realResolved = w.Intl.DateTimeFormat.prototype.resolvedOptions;
 const indiaResolved = function () { return { ...realResolved.call(this), timeZone: 'Asia/Calcutta', locale: 'en-IN' }; };
 Intl.DateTimeFormat.prototype.resolvedOptions = indiaResolved;
@@ -431,6 +431,16 @@ check('location: and America/New_York, never Asia/Calcutta', tzSel?.value === 'A
 const hintText = document.querySelector('[data-testid="contact-country-hint"]')?.textContent || '';
 const savedAddress = (await contactRow('locBlankContact00001')).address;
 check('location: marked as the sub-account default, not saved behind the back of the person', /Sub-account default/.test(hintText) && !savedAddress.country, `hint: "${hintText}" saved: ${JSON.stringify(savedAddress)}`);
+// Phone stored WITHOUT "+" ('4075550100'): the flag defaults to the SUB-ACCOUNT's country (US), not the viewer's
+// India, the number reads 4075550100 (never "+91 4075550100"), and nothing is saved just by opening the page.
+await until(() => document.querySelector('select[aria-label="Country Code"]')?.value === 'US');
+const phoneFlag = document.querySelector('select[aria-label="Country Code"]');
+const phoneBox = document.querySelector('input[type="tel"]');
+check('phone: a number without "+" shows the sub-account flag (US) while the browser is in India', phoneFlag?.value === 'US' && /\+1/.test(text(phoneFlag?.parentElement)), `${phoneFlag?.value} ${text(phoneFlag?.parentElement).slice(0, 40)}`);
+check('phone: and its national number, readable', phoneBox?.value === '4075550100', phoneBox?.value);
+check('phone: opening the page saves nothing', (await contactRow('locBlankContact00001')).phone === '4075550100', (await contactRow('locBlankContact00001')).phone);
+const addFlags = [...document.querySelectorAll('[data-testid="additional-phone"] select[aria-label="Country Code"]')].map((x) => x.value);
+check('phone: a number with "+" shows its own flag (+44 -> GB)', addFlags.includes('GB'), JSON.stringify(addFlags));
 const extraEmail = document.querySelector('[data-testid="additional-email"]');
 check('additional emails: listed under the primary Email', extraEmail?.value === 'gina.work@good.test', extraEmail?.value);
 check('additional phones: listed under the primary Phone', Boolean(document.querySelector('[data-testid="additional-phone"]')) && text(document.querySelector('[data-testid="additional-phone"]')).length >= 0, document.body.innerHTML.includes('additional-phone') ? '' : 'missing');

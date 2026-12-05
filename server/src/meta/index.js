@@ -38,6 +38,7 @@ import { writeAudit } from "../admin/audit.js";
 import { filesConfig, writeBuffer, safeObjectName, stableUrl, normalizeContentType } from "../files/store.js";
 import * as convRepo from "../conversations/repo.js";
 import * as M from "../conversations/model.js";
+import { normalizePhoneWithDefault } from "../lib/phoneDefault.js";
 import { registerWhatsAppRouter, SendError } from "../conversations/send.js";
 import { createGraph, ingestLeadgen, leadAdsConfig } from "../leadAds/process.js";
 import { liveChatService } from "../liveChat/index.js";
@@ -184,8 +185,11 @@ export function configureMeta(pool, config = {}, env = process.env) {
     billing: billingImpl(pool),
     twilioCred: async (accountId) => {
       const c = await convRepo.getCredFor(pool, box, accountId).catch(() => null);
-      return c ? { whatsapp_number: c.whatsapp_number || null, default_country_code: c.default_country_code || "91" } : null;
+      return c ? { whatsapp_number: c.whatsapp_number || null, default_country_code: c.default_country_code || "1" } : null;
     },
+    // A number without "+" is read with the SUB-ACCOUNT's calling code (lib/phoneDefault.js), with or without Twilio.
+    defaultDialCode: async (accountId) => (await convRepo.subAccountDialCodeOf(pool, accountId).catch(() => "")) || "",
+    normalizePhone: normalizePhoneWithDefault,
     saveFile: saveFileImpl(pool, config, env),
     optKeyword: optKeywords(pool),
     processLeadgen: leadgenImpl(pool, config, env),

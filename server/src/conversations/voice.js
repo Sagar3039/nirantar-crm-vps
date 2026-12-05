@@ -119,7 +119,7 @@ export async function callControl(cx, ctx, data = {}) {
         if (!target) throw new InputError("target is required for transfer.");
         if (!/^[+0-9()\-.\s]{7,20}$/.test(target)) throw new InputError(`"${target}" doesn't look like a valid transfer destination.`);
         let clean = target.replace(/[^0-9+*#]/g, "");
-        if (!clean.startsWith("+")) clean = clean.length === 10 ? `+1${clean}` : `+${clean}`;
+        if (!clean.startsWith("+")) clean = M.formatE164(clean, cred.default_country_code || "1");
         const current = await client.fetchCall(callSid).catch(() => null);
         let targetSid = callSid;
         if (current?.parent_call_sid) targetSid = current.parent_call_sid;

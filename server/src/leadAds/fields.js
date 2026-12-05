@@ -2,7 +2,18 @@
  * Facebook / Instagram lead ads, pure parts: an ES-module port of functions/src/leadAds/fields.js (question key ->
  * contact field mapping, test-lead detection, tags). Keep in step with that file.
  */
-import { normalizePhoneNumber } from "../lib/formModel.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "../lib/phoneDefault.js";
+
+/**
+ * A lead's phone: a "+" number in E.164; one without its country code is kept as typed (7-15 digits) and the contact
+ * save gives it the SUB-ACCOUNT's calling code (repo/intake.js, lib/phoneDefault.js), never a blanket +91.
+ */
+function leadPhone(v) {
+  const s = String(v ?? "").trim();
+  if (hasOwnCountryCode(s)) return normalizePhoneWithDefault(s, "");
+  const n = s.replace(/\D/g, "").length;
+  return n >= 7 && n <= 15 && /^[\d\s().-]+$/.test(s) ? s : "";
+}
 
 const STANDARD_TARGETS = ["first_name", "last_name", "full_name", "email", "phone", "company", "job_title", "address", "city", "state", "postal_code", "country", "date_of_birth", "website"];
 const BY_TYPE = { FULL_NAME: "full_name", FIRST_NAME: "first_name", LAST_NAME: "last_name", EMAIL: "email", WORK_EMAIL: "email", PHONE: "phone", WORK_PHONE_NUMBER: "phone", CITY: "city", STATE: "state", PROVINCE: "state", COUNTRY: "country", ZIP: "postal_code", POST_CODE: "postal_code", STREET_ADDRESS: "address", DOB: "date_of_birth", COMPANY_NAME: "company", JOB_TITLE: "job_title" };
@@ -119,7 +130,7 @@ export function leadContactPatch(rows, { mapping = {}, questions = [], customFie
         if (!email) { const e = str(first, 320).toLowerCase(); email = EMAIL_RE.test(e) ? e : ""; if (email) emailRaw = str(first, 320); }
         break;
       case "phone":
-        if (!phone) { phone = normalizePhoneNumber(first) || ""; if (phone) phoneRaw = str(first, 40); }
+        if (!phone) { phone = leadPhone(first) || ""; if (phone) phoneRaw = str(first, 40); }
         break;
       case "full_name":
         if (!fullName) fullName = str(first, 200);

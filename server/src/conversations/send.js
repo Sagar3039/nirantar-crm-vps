@@ -91,7 +91,8 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     throw new SendError(412, "failed-precondition", "Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings.");
   }
   const isWhatsApp = rawTo.startsWith("whatsapp:");
-  const cc = cred.default_country_code || "91";
+  // The sub-account's calling code for a number written without "+" (repo.getCredFor; lib/phoneDefault.js).
+  const cc = cred.default_country_code || "1";
   const formattedTo = M.formatE164(rawTo, cc);
   let formattedFrom;
   let fromSource = "default";

@@ -13,7 +13,7 @@
  * Pickers: show loadAccountContacts().contacts first and call searchContacts as the person types when !complete.
  * Firebase-zero (docs/vps/FIREBASE_ZERO.md): every sub-account is on the VPS; all of these read the contacts API.
  */
-import { guessCountryCode, phoneExampleE164 } from "@/lib/localeDefaults";
+import { accountDialCode } from "@/lib/accountPhoneCountry";
 import { pgCountContacts, pgSearchContacts, pgContactsByIds, pgRequest } from "@/lib/contactsApi";
 
 /** Up to this many contacts a screen may still load the whole list (and filter / sort it itself). */
@@ -97,10 +97,12 @@ export async function getContactsByIds(accountId, ids) {
 
 /* ---- search ---------------------------------------------------------------------------------------------------- */
 
-/** Dial codes tried for a phone typed without one: the viewer's country, India (home market), then +1. */
+/**
+ * Dial codes tried for a phone typed without one: the open SUB-ACCOUNT's first (lib/phoneDefault.js; never the
+ * viewer's browser locale), then +1 and India (numbers saved before the rule).
+ */
 export function dialCodes() {
-  const viewer = /^\+(\d{1,4})/.exec(phoneExampleE164(guessCountryCode()))?.[1];
-  return [...new Set([viewer, "91", "1"].filter(Boolean))];
+  return [...new Set([accountDialCode(), "1", "91"].filter(Boolean))];
 }
 
 /** Contacts whose name, email, phone or company starts with `term`, best matches first. Never reads the whole list. */

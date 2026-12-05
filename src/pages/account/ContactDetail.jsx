@@ -43,6 +43,7 @@ import ContactContracts from "@/components/documents/manage/ContactContracts";
 import { isSignDocument } from "@/components/documents/manage/manageModel";
 import { currencyForAccount } from "@/lib/localeDefaults";
 import { effectiveContactLocation } from "@/lib/contactLocation";
+import { subAccountPhoneCountry } from "@/lib/phoneDefault";
 import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS } from "@/lib/contactLocationOptions";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
@@ -2930,6 +2931,7 @@ export default function ContactDetail() {
                 countries={COUNTRIES}
                 timezones={TIMEZONES}
                 location={effectiveContactLocation({ ...(contact || {}), ...form }, subAccountData)}
+                phoneCountry={subAccountPhoneCountry(subAccountData)}
                 teamMembers={teamMembers}
                 onAuditLogs={() => setShowAuditLogs(true)}
                 onVerifyEmail={handleVerifyEmail}

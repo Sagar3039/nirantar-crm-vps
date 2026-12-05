@@ -6,9 +6,11 @@
  *
  *   splitAdditional(value, kind)                       one cell (or a list) -> trimmed values; separators , ; | and
  *                                                      new lines (and / for phones)
- *   normalizeAdditionalPhone(value, countryCode)       "(407) 555-0100" + "US" -> "+14075550100"; numbers written
- *                                                      with a country code keep it; "" when not a number
- *   cleanAdditional({ primary, values, kind, countryCode, existing, max })
+ *   normalizeAdditionalPhone(value, dialCode)          "(407) 555-0100" + "1" -> "+14075550100" (also takes a country,
+ *                                                      "US"); numbers written with a country code keep it; "" when
+ *                                                      not a number (lib/phoneDefault.js). The default is the
+ *                                                      SUB-ACCOUNT's calling code, never the contact's own country.
+ *   cleanAdditional({ primary, values, kind, dialCode, existing, max })
  *                                                      -> { primary, list }: merged with `existing`, normalised,
  *                                                      once each, without the primary; a blank primary takes the first
  *
@@ -16,6 +18,7 @@
  * (server/test/contact-location.test.js keeps them equal).
  */
 import { dialCodeForCountry } from "./timezoneRegion.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "./phoneDefault.js";
 
 export const ADDITIONAL_IMPORT_LIMIT = 10;
 /** The most a contact keeps (contactModel.js textList). */
@@ -38,18 +41,19 @@ export function splitAdditional(value, kind = "email") {
 
 const digitsOf = (v) => String(v ?? "").replace(/\D/g, "");
 
-/** A phone in international form (+<country><number>) using the contact's country for a number written without one. */
-export function normalizeAdditionalPhone(value, countryCode = null) {
+/**
+ * A phone in international form (+<country><number>): a number written without a country code takes `dial` (the
+ * sub-account's calling code, "1"; an ISO country, "US", is read as its code). Without one,
+ * or when it can't be read, it is kept as written.
+ */
+export function normalizeAdditionalPhone(value, dial = null) {
   const raw = String(value ?? "").trim().replace(/^'/, "");
-  let digits = digitsOf(raw);
+  const digits = digitsOf(raw);
   if (digits.length < 7 || digits.length > 15) return "";
-  if (raw.startsWith("+")) return `+${digits}`;
-  if (raw.startsWith("00")) return `+${digits.slice(2)}`;
-  const dial = dialCodeForCountry(countryCode);
-  if (!dial) return raw;
-  if (digits.length > 10 && digits.startsWith(dial)) return `+${digits}`;
-  if (digits.startsWith("0")) digits = digits.replace(/^0+/, "");
-  return `+${dial}${digits}`;
+  const code = /^\+?\d{1,4}$/.test(String(dial ?? "").trim()) ? digitsOf(dial) : dialCodeForCountry(dial);
+  if (!code && !hasOwnCountryCode(raw)) return raw;
+  // A value that can't be read with the default (a 7-digit local number) is kept as written, never lost.
+  return normalizePhoneWithDefault(raw, code) || raw;
 }
 
 /** The value two entries are compared by: lower-cased email, last 10 digits of a phone. */
@@ -68,12 +72,12 @@ const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
  * Emails that are not addresses and phones that are not numbers are left out (`rejected`, `dropped` = how many);
  * values past `max` are in `extra` (`over` = how many). `promote: false` never fills a blank primary.
  */
-export function cleanAdditional({ primary = "", values = [], kind = "email", countryCode = null, existing = [], max = ADDITIONAL_STORE_LIMIT, promote = true } = {}) {
+export function cleanAdditional({ primary = "", values = [], kind = "email", dialCode = null, countryCode = null, existing = [], max = ADDITIONAL_STORE_LIMIT, promote = true } = {}) {
   const incoming = splitAdditional(values, kind);
   const rejected = [];
   const norm = (v) => {
     if (kind === "phone") {
-      const p = normalizeAdditionalPhone(v, countryCode);
+      const p = normalizeAdditionalPhone(v, dialCode || countryCode);
       if (!p) rejected.push(v);
       return p;
     }
