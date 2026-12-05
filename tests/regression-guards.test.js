@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import * as N from '../src/lib/customFieldNames.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -48,4 +50,15 @@ describe('Conversations details panel header: name, then company; no phone / ema
       assert.match(src, /const headerSub = contactHeaderSubline\(/, f);
     }
   });
+});
+
+describe('Additional Emails / Additional Phones are built-in lists, never custom fields (e22aba6)', () => {
+  const server = createRequire(import.meta.url)('../server/src/admin/vendor/customFieldNames.cjs');
+  for (const [label, lib] of [['browser', N], ['server (VPS custom schema)', server]]) {
+    it(`${label}: a new contact custom field with those names (or their other spellings) is refused`, () => {
+      for (const name of ['Additional Emails', 'additional phones', 'Additional Email', 'Other Phones', 'Secondary Emails']) {
+        assert.equal(lib.findFieldDuplicate({ fields: [], name, object: 'Contact' })?.code, 'standard', name);
+      }
+    });
+  }
 });

@@ -33,6 +33,22 @@ jobs:
     name: "Web app (lint, unit, pages, build)"
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # the *-vps page suites drive the real API (server/) on a real PostgreSQL (tests/integration/vps-harness.mjs)
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,9 +58,11 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             functions/package-lock.json
-      - name: "Install (functions/ too - parity tests still import the legacy functions/src code; nothing deploys it)"
+            server/package-lock.json
+      - name: "Install (server/ for the VPS page suites; functions/ because parity tests import the legacy code - nothing deploys it)"
         run: |
           npm ci --no-audit --no-fund
+          npm --prefix server ci --no-audit --no-fund
           npm --prefix functions ci --no-audit --no-fund
       - name: "Lint (unused imports, hooks rules)"
         run: npm run lint
