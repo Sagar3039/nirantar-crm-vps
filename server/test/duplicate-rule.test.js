@@ -143,7 +143,7 @@ describe("contact import job", () => {
     assert.deepEqual([j.stats.created, j.stats.unchanged_by_phone], [1, 1]);
     const made = (await db.pool.query("SELECT * FROM contacts WHERE email_key = 'file1@x.test'")).rows;
     assert.equal(made.length, 1);
-    assert.deepEqual([made[0].first_name, made[0].phone, made[0].additional_phones], ["Same email", "9111100009", ["9111100001"]]);
+    assert.deepEqual([made[0].first_name, made[0].phone, made[0].additional_phones], ["Same email", "+919111100009", ["+919111100001"]], "written without +: the (Indian) sub-account's code");
     assert.equal(await count("email_key = 'file2@x.test'"), 0);
 
     await insert("imp_c", { email: "mode@x.test", phone: "9222200001" });
@@ -152,7 +152,7 @@ describe("contact import job", () => {
     assert.equal((await row("imp_c")).phone, "9222200001");
     const u = await run("update", [{ email: "mode@x.test", phone: "9222200009", _row: 2 }, { email: "x.mode@x.test", phone: "9222200001", _row: 3 }, { email: "none@x.test", _row: 4 }]);
     assert.deepEqual([u.stats.updated_by_email, u.stats.unchanged_by_phone, u.stats.no_match], [1, 1, 1]);
-    assert.deepEqual([(await row("imp_c")).phone, (await row("imp_c")).additional_phones], ["9222200009", ["9222200001"]]);
+    assert.deepEqual([(await row("imp_c")).phone, (await row("imp_c")).additional_phones], ["+919222200009", ["+919222200001"]]);
   });
 });
 
