@@ -6,12 +6,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, Section } from "@/components/app/kit";
 import { isCode } from "@/lib/suggestionsApi";
 import { LIMITS, messageError, topicLabel } from "@/lib/supportModel";
-import { getRequest, olderMessages, replyToRequest, solveRequest } from "@/lib/supportApi";
+import { getRequest, olderMessages, rateRequest, replyToRequest, solveRequest } from "@/lib/supportApi";
+import CaseRating from "./desk/CaseRating";
 import MessageList, { withOlder } from "./MessageList";
 import { FormError, RequestStatus, SkeletonRows, When } from "./parts";
 import { ScreenshotPicker, useScreenshots } from "./Screenshots";
 
-function ReplyForm({ request, onSent }) {
+function ReplyForm({ request, onSent, reopenUntil = null }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [failure, setFailure] = useState("");
@@ -38,7 +39,7 @@ function ReplyForm({ request, onSent }) {
   };
   return (
     <form onSubmit={submit} noValidate className="space-y-3 border-t border-line px-5 py-4" aria-label="Reply">
-      <Field label="Your reply" error={error} hint={request.status === "solved" ? "Replying reopens this request." : undefined}>
+      <Field label="Your reply" error={error} hint={request.status === "solved" ? `Replying reopens this request${reopenUntil ? ` (until ${new Date(reopenUntil).toLocaleDateString()})` : ""}.` : undefined}>
         <Textarea rows={4} maxLength={LIMITS.messageMax} value={text} onChange={(e) => { setText(e.target.value); setError(""); setFailure(""); }} />
       </Field>
       <ScreenshotPicker state={pictures} disabled={sending} />
@@ -128,6 +129,13 @@ export default function RequestThread({ requestId, onBack }) {
   if (!data) return <div className="flex flex-col gap-4">{back}<Section flush><SkeletonRows label="Loading request…" /></Section></div>;
 
   const { request, messages } = data;
+  const kase = data.case || null; // the support desk's case (number, stage, reopen window, rating)
+  const rate = async (score, comment) => {
+    const res = await rateRequest(request.id, score, comment);
+    setData((d) => (d ? { ...d, case: res.case } : d));
+    toast.success("Thanks for your rating.");
+  };
+  const closedForGood = kase && request.status === "solved" && kase.can_reopen === false;
   return (
     <div className="flex flex-col gap-4">
       {back}
@@ -137,7 +145,7 @@ export default function RequestThread({ requestId, onBack }) {
             <h2 ref={heading} tabIndex={-1} className="break-words text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink outline-none">{request.subject}</h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
               <RequestStatus status={request.status} />
-              <p className="text-[12px] text-ink-3">{topicLabel(request.topic)} · Request {request.ref} · sent <When at={request.created_at} /></p>
+              <p className="text-[12px] text-ink-3">{topicLabel(request.topic)} · Request {request.ref}{kase ? ` · Case #${kase.number} · ${kase.status_label}` : ""} · sent <When at={request.created_at} /></p>
             </div>
           </div>
           {request.status !== "solved" && (
@@ -145,7 +153,14 @@ export default function RequestThread({ requestId, onBack }) {
           )}
         </div>
         <MessageList requestId={request.id} messages={messages} loadingMore={loadingMore} onMore={more} />
-        <ReplyForm request={request} onSent={sent} />
+        {kase && (kase.can_rate || kase.csat_score) && (
+          <div className="border-t border-line px-5 py-4"><CaseRating onRate={rate} done={kase.csat_score} /></div>
+        )}
+        {closedForGood ? (
+          <p className="border-t border-line px-5 py-4 text-[13px] text-ink-3" role="status">
+            {kase.merged ? "This request was merged into another one. Reply there, or send a new request." : "This request is closed. Send a new request if you need more help."}
+          </p>
+        ) : <ReplyForm request={request} onSent={sent} reopenUntil={kase?.reopen_until || null} />}
       </Section>
     </div>
   );

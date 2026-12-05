@@ -5,7 +5,7 @@
  *
  * Kept dependency-free on purpose: main.jsx imports it before anything else.
  */
-export const VISITOR_PREFIXES = ['/pay/', '/book/', '/booking/', '/appointment/', '/f/', '/s/', '/portal/', '/sign/', '/social-connect/'];
+export const VISITOR_PREFIXES = ['/pay/', '/book/', '/booking/', '/appointment/', '/f/', '/s/', '/portal/', '/sign/', '/social-connect/', '/help-desk/'];
 
 export function isVisitorPath(pathname = '') {
   return VISITOR_PREFIXES.some((p) => pathname.startsWith(p));

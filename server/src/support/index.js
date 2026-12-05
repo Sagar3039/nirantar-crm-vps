@@ -34,6 +34,8 @@ import { filesConfig, writeBuffer, readBuffer, removeObject, signPath, imageSize
 import { writeAudit } from "../admin/audit.js";
 import { createMarketingContext } from "../email/register.js";
 import { supportMailer, notificationSender } from "./mail.js";
+import { afterSupportAction, beforeSupportAction, deskCallables, getDesk } from "./deskApi.js";
+import { DeskError } from "./desk/model.js";
 
 const require = createRequire(import.meta.url);
 const { createStore } = require("../apps/docStore.cjs");
@@ -221,7 +223,7 @@ export function signShots(value, cfg, depth = 0) {
 }
 
 /** The e-mail service of the support callables: config.supportEmail (tests), else the VPS send path (null without SES). */
-function emailOf(pool, config, env) {
+export function emailOf(pool, config, env) {
   if (config.supportEmail !== undefined) return config.supportEmail;
   try {
     return createMarketingContext({ pool, config, env }).email;
@@ -234,6 +236,10 @@ function emailOf(pool, config, env) {
 
 const SUPPORT_PER_MINUTE = { config: 30, list: 60, get: 90, messages: 60, file: 120, create: 4, reply: 10, solve: 20 };
 const SUPPORT_PER_DAY = { create: 5, reply: 60, screenshots: 12 };
+// The desk actions (deskApi.js): reads share one bucket, writes another; CSAT and entitlement have their own.
+const deskBucket = (a) => (a === "csat" || a === "entitlement" ? a : /^desk_(counts|queue|case|reports|settings|entitlements|agents|macros)$/.test(a) ? "desk_read" : a.startsWith("desk_") ? "desk_write" : undefined);
+const DESK_BUCKET = new Proxy({}, { get: (_, a) => (typeof a === "string" ? deskBucket(a) : undefined) });
+Object.assign(SUPPORT_PER_MINUTE, { desk_read: 180, desk_write: 90, csat: 10, entitlement: 30 });
 const IDEAS_PER_MINUTE = {
   list: 90, similar: 60, popular_tags: 30, get: 90, comments: 60,
   create: 3, update: 10, delete: 10, vote: 60, unvote: 60, follow: 30, unfollow: 30, comment: 6, delete_comment: 20,
@@ -247,7 +253,12 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
   const cfg = config.files || filesConfig(env, config);
   const audit = (entry) => writeAudit(pool, entry).catch(() => null);
   const mailer = supportMailer({ email: emailOf(pool, config, env), env });
-  const support = createSupportService({ db: store, notifier, files: supportFiles(cfg), mailer, audit });
+  // The support desk acknowledges a new case itself, quoting the SLA (desk/events.js): the vendored copy to the
+  // requester ("We got your request") is left out; the copy to the support address stays.
+  const vendorMailer = mailer ? (m) => (m?.title === "We got your request" ? Promise.resolve() : mailer(m)) : null;
+  const support = createSupportService({ db: store, notifier, files: supportFiles(cfg), mailer: vendorMailer, audit });
+  const desk = getDesk(pool, { config, env });
+  const DESK = deskCallables({ desk, support });
   const board = createIdeasService({ db: store, notifier, files: ideaFiles(cfg) });
   const team = createIdeasTeam({ db: store, board, audit });
   const day = (bucket, key, limit, opts) => dailyLimit(pool, bucket, key, limit, opts);
@@ -337,7 +348,9 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
     const data = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     const action = String(data.action || "list");
     const isAdmin = isPlatformAdmin(profile);
-    const [USER, TEAM, PM, BUCKET] = kind === "support" ? [SUPPORT_USER, SUPPORT_TEAM, SUPPORT_PER_MINUTE, {}] : [IDEAS_USER, IDEAS_TEAM, IDEAS_PER_MINUTE, IDEAS_BUCKET];
+    const [USER, TEAM, PM, BUCKET] = kind === "support"
+      ? [{ ...SUPPORT_USER, ...DESK.USER }, { ...SUPPORT_TEAM, ...DESK.TEAM }, SUPPORT_PER_MINUTE, DESK_BUCKET]
+      : [IDEAS_USER, IDEAS_TEAM, IDEAS_PER_MINUTE, IDEAS_BUCKET];
     const fn = Object.hasOwn(USER, action) ? USER[action] : Object.hasOwn(TEAM, action) ? TEAM[action] : null;
     if (!fn) throw new CallError("invalid-argument", `Unknown ${kind} action "${action.slice(0, 40)}".`);
     if (Object.hasOwn(TEAM, action) && !isAdmin) throw new CallError("permission-denied", kind === "support" ? "Only platform admins can open the support inbox." : "Only platform admins can manage suggestions.");
@@ -345,9 +358,13 @@ export function createSupportCallables({ pool, config = {}, env = process.env })
     if (limit) await perMinute(pool, `${kind}_${BUCKET[action] || action}`, uid, limit);
     const caller = { uid, token: token || {}, profile };
     try {
+      if (kind === "support") await beforeSupportAction(desk, action, { uid, profile, data, isAdmin });
       const out = await fn({ viewer: { uid, isAdmin }, caller, profile, data, userAgent });
-      return kind === "ideas" ? signShots(out, cfg) : out;
+      if (kind === "ideas") return signShots(out, cfg);
+      const extra = await afterSupportAction(desk, action, { uid, profile, data, out });
+      return extra ? { ...out, ...extra } : out;
     } catch (err) {
+      if (err instanceof DeskError) throw new CallError(err.code, err.message, err.details);
       if (err instanceof M.SupportError || err instanceof IdeaError || err?.name === "IdeaError" || err?.name === "SupportError") throw new CallError(err.code, err.message, err.details);
       throw err;
     }
@@ -424,5 +441,7 @@ export async function eraseLoginFromSupport(pool, uid, { files = null, env = pro
   const ideas = await eraseUserFromIdeas(store, uid, { removeFile });
   const support = await eraseUserFromSupport(store, uid, { removeFile });
   const mails = await pool.query("DELETE FROM app_notification_emails WHERE doc->>'user_id' = $1", [uid]);
-  return { ideas, support, notification_emails: mails.rowCount };
+  // Their cases go with their requests (timeline, SLA clocks and e-mail ids by ON DELETE CASCADE).
+  const cases = await pool.query("DELETE FROM support_cases WHERE requester_uid = $1", [uid]);
+  return { ideas, support, notification_emails: mails.rowCount, cases: cases.rowCount };
 }

@@ -58,7 +58,7 @@ describe('browser and server agree', () => {
   it('every route of the app keeps its page name in a stripped path (a new page must be added to both lists)', () => {
     const app = read('src/App.jsx');
     const words = new Set([...app.matchAll(/<Route path="([^"]+)"/g)].flatMap((m) => m[1].split('/')).filter((w) => /^[a-z][a-z-]*$/.test(w)));
-    const outside = new Set(['login', 'signup', 'join', 'invite', 'pay', 'sign', 'social-connect', 'book', 'booking', 'appointment', 'f', 's', 'portal', 'v', 'location']); // visitor pages
+    const outside = new Set(['login', 'signup', 'join', 'invite', 'pay', 'sign', 'social-connect', 'book', 'booking', 'appointment', 'f', 's', 'portal', 'v', 'location', 'help-desk', 'contact', 'feedback']); // visitor pages
     const missing = [...words].filter((w) => !outside.has(w) && !B.routeWords().includes(w));
     assert.deepEqual(missing, []);
   });
