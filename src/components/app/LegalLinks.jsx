@@ -7,7 +7,7 @@ import { formatList, isEnglish } from "@/i18n/format";
 
 /** The separator before item i of n in the interface language ("A, B y C"), from Intl.ListFormat. */
 function listSeparator(n, i) {
-  const marks = Array.from({ length: n }, (_, k) => `${k}`);
+  const marks = Array.from({ length: n }, (_, k) => `[[${k}]]`);
   const text = formatList(marks);
   const start = text.indexOf(marks[i - 1]) + marks[i - 1].length;
   return text.slice(start, text.indexOf(marks[i]));
