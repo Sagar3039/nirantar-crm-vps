@@ -233,10 +233,18 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     if (!p) return null;
     return { first_response: describeMinutes(p.calendar, p.first_response), resolution: describeMinutes(p.calendar, p.resolution), hours: describeCalendar(p.calendar) };
   }
+  /** The platform's support address (Platform Settings > Customer support): Reply-To when there is no case inbox. */
+  async function supportAddress() {
+    try {
+      return LM.cleanContact((await getPlatformSetting(pool, "platform_config"))?.support_contact)?.email || null;
+    } catch {
+      return null;
+    }
+  }
   async function tell(type, c, extra = {}) {
     const s = await settings();
     const payload = {
-      case: present(c), reply_to: replyTo(c), reopen_days: s.reopen_days,
+      case: present(c), reply_to: replyTo(c) || (await supportAddress()), reopen_days: s.reopen_days,
       ...(type === "ticket.created" ? { sla: await slaQuote(s, c) } : {}),
       ...(type === "ticket.resolved" ? { csat_path: csatPath(c) } : {}),
       ...extra,
@@ -274,7 +282,8 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     const s = await settings();
     const ent = tier ? { tier } : profile && guard.isPlatformAdmin(profile) ? { tier: "platinum" } : await entitlementForAgency(d.agency_id, s);
     const sev = M.SEVERITIES.includes(severity) ? severity : M.severityFromPriority(d.priority) || M.severityForTopic(d.topic);
-    const mod = M.cleanModule(module) || M.moduleFromPath(d.page_path);
+    const fromPage = M.moduleFromPath(d.page_path);
+    const mod = M.cleanModule(module) || (fromPage === "other" && d.topic === "billing" ? "billing" : fromPage);
     const lang = /^[a-z]{2}$/.test(language || "") ? language : /^[a-z]{2}/.test(String(profile?.language || "")) ? String(profile.language).slice(0, 2) : "en";
     const at = Date.parse(d.created_at) || now();
     const c = await tx(async (db) => {

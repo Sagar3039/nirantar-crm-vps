@@ -50,7 +50,7 @@ export function directDelivery({ mailer }) {
         : [["Priority", c.severity], ["Response time", "Your plan has no response-time commitment"]];
       await mailer({
         ...base, subject: subjectOf(c, `We got your request: ${c.subject}`), title: "We got your request",
-        intro: `Your case ${caseRef(c)} is with the ${BRAND.supportTeam} team. Reply to this e-mail to add to it.`,
+        intro: `Your case ${caseRef(c)} is with our team. We answer on the Customer Support page of ${BRAND.name}, in the bell and by e-mail.`,
         blocks: [{ type: "rows", rows: [...rows, ...slaRows] }], button: { label: "Open Case", path: openPath(c) },
       });
       return "ack";
