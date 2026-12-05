@@ -27,6 +27,7 @@ import { ensureAccount, logEvent } from "../billing/accounts.js";
 import { core } from "../billing/core.js";
 import { cleanTags, tagKey } from "../lib/tags.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { emitPlatformEvent } from "../platformEvents/emit.js";
 import { hit } from "../lib/rateLimit.js";
 import { putOnVps } from "./subAccountBackend.js";
 import { expandPatch, applyExpanded, changedKeys, PatchError } from "./settingsPatch.js";
@@ -311,6 +312,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
         await syncSubAccountLocks(db, accountId);
         await ev(db, "sub_account.paused", { workflows_drafted: drafted });
         await audit(db, "subaccount.paused", `Paused sub-account "${subName(s)}"`, { workflows_drafted: drafted });
+        await emitPlatformEvent(db, "account.disabled", { scope: "sub_account", target: { name: subName(s), id: accountId }, scope_label: "sub-account", reason: String(data.reason || "").slice(0, 300) }, { agencyId, subAccountId: accountId });
         return { ok: true, workflows_drafted: drafted };
       }));
       case "resume": return done(await tx(c, async (db) => {
@@ -320,6 +322,7 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
         await syncSubAccountLocks(db, accountId);
         await ev(db, "sub_account.resumed");
         await audit(db, "subaccount.resumed", `Resumed sub-account "${subName(s)}"`);
+        await emitPlatformEvent(db, "account.enabled", { scope: "sub_account", target: { name: subName(s), id: accountId }, scope_label: "sub-account" }, { agencyId, subAccountId: accountId });
         return { ok: true };
       }));
       case "delete": return done(await scheduleDeletion(c, accountId, { scope: "agency", graceHours: core.SUB_ACCOUNT_UNDO_HOURS, req }));
@@ -434,6 +437,9 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       const reason = typeof data.reason === "string" ? data.reason.trim().slice(0, 300) : null;
       billing = await setPlatformSuspension(pool, agencyId, patch.status === "suspended", { by: c.uid, reason }, now());
       await syncAgencyLocks(pool, agencyId);
+      const ag = await tenancy.getAgencyDoc(pool, agencyId);
+      await emitPlatformEvent(pool, patch.status === "suspended" ? "account.disabled" : "account.enabled",
+        { scope: "agency", target: { name: ag?.name || "your agency", id: agencyId }, scope_label: "agency", reason: reason || "" }, { agencyId });
     }
     await writeAudit(pool, {
       agencyId, actor: c, action: patch.status ? `agency.${patch.status === "suspended" ? "suspended" : "reactivated"}` : "agency.updated", targetType: "agency", targetId: agencyId,

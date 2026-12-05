@@ -28,6 +28,7 @@ import LanguageMenu from "@/components/i18n/LanguageMenu";
 import { useNavTheme } from "@/lib/theme";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
+import PlatformMessagesHost from "@/components/platformMessages/PlatformMessagesHost";
 import { useNoIndex } from "@/hooks/usePageHead";
 
 const platformNavItems = [
@@ -343,6 +344,7 @@ export default function PlatformLayout() {
         </header>
 
         <PlatformStatusBanner isPlatformAdmin />
+        <PlatformMessagesHost />
         <VerifyContactBanner />
         <main className="flex-1 overflow-y-auto bg-canvas">
           <PageErrorBoundary resetKey={location.pathname}>

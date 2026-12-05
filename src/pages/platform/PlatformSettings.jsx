@@ -15,6 +15,9 @@ import AgencyDefaultsSection from "@/components/platform/settings/AgencyDefaults
 import SmsSection from "@/components/platform/settings/SmsSection";
 import PaymentsSection from "@/components/platform/settings/PaymentsSection";
 import ChangeHistorySection from "@/components/platform/settings/ChangeHistorySection";
+import SystemWorkflowsSection from "@/components/platform/settings/SystemWorkflowsSection";
+import BroadcastsSection from "@/components/platform/settings/BroadcastsSection";
+import DeliveryLogSection from "@/components/platform/settings/DeliveryLogSection";
 import PlatformEmailSettings from "@/components/platform/PlatformEmailSettings";
 import MetaConnectAppSettings from "@/components/settings/integrations/MetaConnectAppSettings";
 import WhatsAppPlatformSettings from "@/components/settings/integrations/WhatsAppPlatformSettings";
@@ -87,6 +90,9 @@ export default function PlatformSettings() {
       case "email": return <PlatformEmailSettings />;
       case "sms": return <SmsSection config={config} />;
       case "whatsapp": return <WhatsAppPlatformSettings />;
+      case "system-workflows": return <SystemWorkflowsSection />;
+      case "broadcasts": return <BroadcastsSection />;
+      case "delivery-log": return <DeliveryLogSection />;
       case "meta": return <MetaConnectAppSettings />;
       case "lead-ads": return <LeadAdsAppSettings />;
       case "social": return <SocialAppsSettings />;

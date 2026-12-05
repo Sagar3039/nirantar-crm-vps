@@ -32,6 +32,8 @@ import LanguageMenu from "@/components/i18n/LanguageMenu";
 import { useNavTheme } from "@/lib/theme";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
+import PlatformMessagesHost from "@/components/platformMessages/PlatformMessagesHost";
+import MenuHighlightDot from "@/components/platformMessages/MenuHighlightDot";
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
 import { labEnabled } from "@/components/settings/agency/labs";
@@ -180,6 +182,7 @@ export default function Layout() {
         {iconOnly && locked && (
           <Lock aria-hidden="true" className="absolute bottom-1 right-1 h-2.5 w-2.5 text-ink-4" />
         )}
+        {!locked && <MenuHighlightDot path={item.path} iconOnly={iconOnly} />}
         {!iconOnly && (
           <>
             <span className="flex-1 truncate">{item.label}</span>
@@ -469,6 +472,7 @@ export default function Layout() {
 
         {/* Main Content Viewport */}
         <PlatformStatusBanner isPlatformAdmin={Boolean(user?.isPlatformAdmin)} />
+        <PlatformMessagesHost />
         <BillingBanner />
         <VerifyContactBanner />
         <div className="relative flex min-h-0 flex-1 flex-col">

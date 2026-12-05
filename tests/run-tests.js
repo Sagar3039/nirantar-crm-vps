@@ -73,6 +73,8 @@ const waveFiles = [
   'tenancy-writes.test.js',
   'agency-scope.test.js',
   'support-backend.test.js',
+  // Platform events (server/src/platformEvents): catalogue, System workflow rules, broadcasts, preferences, shell choices.
+  'platform-events-rules.test.js',
   'conversations-backend.test.js',
   'phone-system.test.js',
   'opportunities-backend.test.js',

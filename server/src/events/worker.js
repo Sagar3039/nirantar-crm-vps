@@ -13,7 +13,9 @@
  */
 const matches = (patterns, topic) => patterns.some((p) => p === "*" || p === topic || (p.endsWith(".*") && topic.startsWith(p.slice(0, -1))));
 
-export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts = 10, log = () => {} }) {
+export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts = 10, log = () => {}, table = "outbox", deliveries = "outbox_deliveries", channel = "crm_outbox" }) {
+  // table / deliveries / channel: the same claim-and-deliver loop for another event table (platform_events, src/platformEvents).
+  for (const name of [table, deliveries, channel]) if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error(`createWorker: bad name ${name}`);
   let stopped = false;
   let timer = null;
   let listener = null;
@@ -25,13 +27,13 @@ export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts
     try {
       await client.query("BEGIN");
       const { rows: events } = await client.query(
-        `SELECT * FROM outbox WHERE id IN (
-           SELECT id FROM outbox WHERE processed_at IS NULL AND available_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
+        `SELECT * FROM ${table} WHERE id IN (
+           SELECT id FROM ${table} WHERE processed_at IS NULL AND available_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
          ORDER BY id`,
         [batchSize],
       );
       for (const ev of events) {
-        const { rows: deliv } = await client.query("SELECT handler FROM outbox_deliveries WHERE event_id = $1", [ev.id]);
+        const { rows: deliv } = await client.query(`SELECT handler FROM ${deliveries} WHERE event_id = $1`, [ev.id]);
         const delivered = new Set(deliv.map((d) => d.handler));
         let failure = null;
         for (const h of handlers) {
@@ -39,7 +41,7 @@ export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts
           await client.query("SAVEPOINT handler");
           try {
             await h.handle(ev, client);
-            await client.query("INSERT INTO outbox_deliveries (event_id, handler) VALUES ($1, $2) ON CONFLICT DO NOTHING", [ev.id, h.name]);
+            await client.query(`INSERT INTO ${deliveries} (event_id, handler) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [ev.id, h.name]);
             await client.query("RELEASE SAVEPOINT handler");
           } catch (err) {
             await client.query("ROLLBACK TO SAVEPOINT handler");
@@ -48,13 +50,13 @@ export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts
           }
         }
         if (!failure) {
-          await client.query("UPDATE outbox SET processed_at = now(), last_error = NULL WHERE id = $1", [ev.id]);
+          await client.query(`UPDATE ${table} SET processed_at = now(), last_error = NULL WHERE id = $1`, [ev.id]);
         } else {
           const attempts = ev.attempts + 1;
           const dead = attempts >= maxAttempts;
           const delay = Math.min(2 ** attempts, 900);
           await client.query(
-            `UPDATE outbox SET attempts = $2, last_error = $3, available_at = now() + make_interval(secs => $4),
+            `UPDATE ${table} SET attempts = $2, last_error = $3, available_at = now() + make_interval(secs => $4),
                     processed_at = CASE WHEN $5 THEN now() ELSE NULL END WHERE id = $1`,
             [ev.id, attempts, failure, delay, dead],
           );
@@ -97,7 +99,7 @@ export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts
           listener = await connect();
           listener.on("notification", () => drain());
           listener.on("error", (err) => log(`worker LISTEN lost: ${err.message}`));
-          await listener.query("LISTEN crm_outbox");
+          await listener.query(`LISTEN ${channel}`);
         } catch (err) {
           log(`worker LISTEN failed, polling only: ${err.message}`);
         }

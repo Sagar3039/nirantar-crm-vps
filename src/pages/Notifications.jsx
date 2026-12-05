@@ -10,6 +10,7 @@ import { Page, PageHeader, PageTabs, Section, EmptyState } from "@/components/ap
 import { confirmAction } from "@/components/app/confirm";
 import NotificationRow from "@/components/notifications/NotificationRow";
 import NotificationPreferences from "@/components/notifications/NotificationPreferences";
+import PlatformMessagePreferences from "@/components/notifications/PlatformMessagePreferences";
 import { useNotificationFeed, useNow, useUnreadIds } from "@/components/notifications/useNotifications";
 import {
   deleteNotifications, isIndexMissing, markAllNotificationsRead, setNotificationsRead,
@@ -337,7 +338,10 @@ export default function Notifications() {
           </Section>
         </div>
 
-        <NotificationPreferences className="lg:sticky lg:top-6" />
+        <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+          <NotificationPreferences />
+          <PlatformMessagePreferences />
+        </div>
       </div>
     </Page>
   );

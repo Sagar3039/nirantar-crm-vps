@@ -47,6 +47,7 @@ import * as filesStore from "./files/store.js";
 import { sitesConfig } from "./sites/config.js";
 import { sessionGuardFor } from "./auth/sessions.js";
 import { registerAdminApi, registerAdminPublic, adminProfileLinker } from "./admin/register.js";
+import { registerPlatformEventsApi, registerPlatformEventsPublic } from "./platformEvents/routes.js";
 import { registerAppsApi, registerAppsPublic } from "./apps/register.js";
 import { genReqId, installHttpSecurity, logSerializers } from "./lib/httpSecurity.js";
 import { createBackendConfig } from "./ops/status.js";
@@ -279,6 +280,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   marketingPublicRoutes(app, { pool, identity, guard, HttpError, cx: marketingCx });
   registerBillingPublic(app, { pool, config, HttpError }); // public pay page + Razorpay webhook (src/billing/register.js)
   registerAdminPublic(app, { pool, config, HttpError, identity }); // invite preview + platform status (src/admin/register.js)
+  registerPlatformEventsPublic(app, { pool, config }); // maintenance notices, platform unsubscribe, open pixel (src/platformEvents)
   registerAppsPublic(app, { pool, config }); // documents signing page, ... (src/apps/register.js, docs/vps/APPS.md)
   registerMessagingPublic(app, { pool, cx: conversationsCx, config }); // recording audio links, MSG91 reports, trigger links
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
@@ -336,6 +338,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     sitesRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.dnsResolver ? { resolver: config.dnsResolver } : {}) });
     membershipsRoutes(api, { pool, guard, HttpError, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) });
     registerAdminApi(api, { pool, HttpError, identity, config, backendConfig }); // tenancy writes, audit log, bell, reports (src/admin)
+    registerPlatformEventsApi(api, { pool, HttpError, config }); // system workflows, broadcasts, delivery log, pop-ups / highlights (src/platformEvents)
     supportRoutes(api, { pool, HttpError, config }); // customer support + suggestions board callables (src/support)
     registerAppsApi(api, { pool, guard, HttpError, config }); // documents & contracts, ... (src/apps/register.js)
     conversationStatsRoutes(api, { pool, guard }); // Conversations analytics totals + message info extras (src/records/conversationStats.js)

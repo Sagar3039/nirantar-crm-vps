@@ -10,6 +10,7 @@ import { ensureAccount, getAccount, saveAccount, patchAccount, logEvent, priceBo
 import { createInvoice, payInvoice, listInvoices, invoiceIdFor, invoiceView, LOCK_CLEAR } from "./invoices.js";
 import { payerFor, usagePolicy } from "./metering.js";
 import { syncBillingLock } from "./locks.js";
+import { emitPlatformEvent } from "../platformEvents/emit.js";
 
 const ACTOR = { type: "system", id: "billing" };
 
@@ -127,6 +128,8 @@ export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, 
       trial_started_at: new Date(now).toISOString(), ...(snap ? { price_snapshot: snap, price_minor: snap.amount_minor, plan_version: snap.plan_version } : {}),
     }, now);
     await logEvent(tx, "customer.subscription.created", saved, { plan: plan.id, interval, trial: true });
+    await emitPlatformEvent(tx, "trial.started", { scope: "agency", plan: { name: plan.name || plan.id }, trial: { days_left: days, end_date: new Date(now + days * core.DAY).toISOString().slice(0, 10) } },
+      { agencyId: acc.owner_id || acc.agency_id || null, dedupeKey: `trial.started:${key}:${now}` });
     return saved;
   });
   await syncBillingLock(pool, key, now);
