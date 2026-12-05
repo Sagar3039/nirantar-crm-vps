@@ -16,7 +16,7 @@
     "fix:contact-additional": "node src/ops/contactDataFix.js additional",
     "fix:delete-additional-fields": "node src/ops/contactDataFix.js delete-additional-fields",
     "vapid:keys": "node src/push/vapidKeys.js",
-    "test": "node --test --test-concurrency=1 --test-timeout=180000 test/"
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 \"test/*.test.js\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

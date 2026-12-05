@@ -109,6 +109,12 @@ const HEALTH = {
   trial: { trial_days: 14, founding_enabled: true, founding_left: 6 },
   payments: { provider: 'razorpay', key_mode: 'test', key_set: true },
   ai: { anthropic: true },
+  // the daily production watchdog (server/src/ops/watchdog.js)
+  watchdog: { checked_at: new Date(Date.now() - 3600e3).toISOString(), ok: false, failing: 1, checks: [
+    { id: 'blank_location', title: 'New contacts without a country or time zone', ok: true, count: 0, accounts: [] },
+    { id: 'sms_plus91_non_india', title: 'Texts sent to +91 numbers from a sub-account outside India', ok: false, count: 3, accounts: [{ name: 'Guerrilla Franchising', count: 3 }] },
+    { id: 'phones_without_plus', title: 'New contacts with a phone stored without a country code (+)', ok: true, count: 0, disabled: 'enabled once phone-default ships', accounts: [] },
+  ] },
 };
 const CATALOG = { currency: 'INR', trial_days: 14, provider: { name: 'razorpay', mode: 'test', configured: true, keyId: 'rzp_test_abc123' }, plans: [{ id: 'starter', name: 'Starter', limits: { sub_accounts: 3, users: 10, contacts: -1, media_storage_gb: -1 } }, { id: 'unlimited', name: 'Unlimited', limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 } }] };
 let policy = { trial: { trial_days: 14 }, founding: { enabled: true, seats: 10, claimed: 4, left: 6, days: 365 }, limits: { min_days: 1, max_days: 60, max_seats: 100000, default_days: 14, founding_days: 365 } };
@@ -145,6 +151,7 @@ const attention = document.querySelector('ul[aria-label="Needs attention"]');
 const firstProblem = text(attention?.querySelector('li'));
 check('overview: what needs attention, worst first', Boolean(attention) && /^Problem: Payment webhooks: 1 failed/.test(firstProblem) && text(attention).includes('Email: Test mode'), firstProblem);
 check('overview: recent changes name who changed what', text().includes('Recent changes') && text().includes('Asha Admin') && text().includes('changed the platform settings') && text().includes('Maintenance mode'));
+check('overview: the data watchdog lists failing checks with their sub-accounts', text().includes('Data watchdog') && text().includes('Texts sent to +91 numbers from a sub-account outside India: 3') && text().includes('Guerrilla Franchising 3') && !text().includes('phone stored without a country code'), text().slice(0, 200));
 check('overview: no secret or key in the page', !document.documentElement.outerHTML.includes('old-plain-token'));
 await click(btn('Fix', attention?.querySelector('li')), 'Fix');
 check('overview: Fix opens the section (deep link)', where === '/platform/settings?section=payments' && pills()[0] === 'Payments (Razorpay)', where);

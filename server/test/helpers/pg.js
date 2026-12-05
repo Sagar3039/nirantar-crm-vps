@@ -73,6 +73,14 @@ export async function startPg({ utf8 = true } = {}) {
       await pool.end();
       const a = new pg.Client({ connectionString: adminUrl });
       await a.connect();
+      // Connections a suite's background work still holds usually close within moments; dropping WITH (FORCE) at once
+      // kills them, and a client without an error listener then throws "terminating connection due to administrator
+      // command" into the finished test (seen on CI). Wait up to 5 s for them, then force.
+      for (let i = 0; i < 25; i++) {
+        const { rows: [o] } = await a.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1", [name]);
+        if (!o.n) break;
+        await new Promise((r) => setTimeout(r, 200));
+      }
       await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await a.end();
       await stopServer();

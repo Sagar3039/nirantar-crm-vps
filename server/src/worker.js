@@ -36,6 +36,8 @@ import { startSupportMailWorker } from "./support/index.js";
 import { pruneExports } from "./jobs/contactParityHandlers.js";
 import { startLastActivityBackfill } from "./ops/lastActivityBackfill.js";
 import { startPushWorker } from "./push/index.js";
+import { startWatchdog } from "./ops/watchdog.js";
+import { createSesTransport } from "./email/transport.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -82,6 +84,10 @@ const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sit
 // (resumable, 5,000 contacts per chunk; LAST_ACTIVITY_BACKFILL=off skips it; src/ops/lastActivityBackfill.js).
 startLastActivityBackfill(pool, { log: (m) => console.warn(m) });
 
+// Production watchdog: daily invariant checks on the last 48 h of rows, one summary e-mail a day to ALERT_EMAIL when a
+// check fails (src/ops/watchdog.js, docs/vps/RELEASE_GATE.md). WATCHDOG=off disables it.
+const watchdog = startWatchdog(pool, { transport: createSesTransport({ ...process.env, SES_CONFIGURATION_SET: "" }), log: (m) => console.warn(m) });
+
 // Heartbeat (worker_heartbeats): deploy/vps/health.sh alerts when it is older than 2 minutes; GET /v1/admin/status shows it.
 const stopHeartbeat = startHeartbeat(pool, process.env.WORKER_NAME || "worker", { log: (m) => console.warn(`[worker] ${m}`) });
 
@@ -94,6 +100,7 @@ tidy();
 const shutdown = async () => {
   clearInterval(tidyTimer);
   domainSweep.stop();
+  watchdog.stop();
   stopHeartbeat();
   await workflows.stop();
   await email.stop();

@@ -7,8 +7,9 @@
  */
 import { BRAND } from "../lib/brand.js";
 import { createSesTransport } from "../email/transport.js";
+import { alertRecipient } from "./alertRecipient.js";
 
-const to = String(process.env.ALERT_EMAIL || "sagar.nirjaninternational@gmail.com").trim();
+const to = alertRecipient(process.env);
 const subject = String(process.argv[2] || `${BRAND.name} VPS alert`).slice(0, 200);
 let body = "";
 for await (const chunk of process.stdin) body += chunk;

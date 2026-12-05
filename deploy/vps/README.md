@@ -135,7 +135,13 @@ deploy/vps/release.sh --tag <tag>     # promote an image / web build already on 
 deploy/vps/release.sh --no-web | --no-api | --no-push
 deploy/vps/release.sh --rollback [--staging]
 deploy/vps/release.sh --status
+deploy/vps/release.sh --force-untested   # EMERGENCY ONLY: ship although CI did not pass (logged, see below)
 ```
+
+**Release gate** ([docs/vps/RELEASE_GATE.md](../../docs/vps/RELEASE_GATE.md)): a release (and `--tag`) is refused
+unless the GitHub "CI" workflow concluded `success` for exactly the commit being shipped (`deploy/vps/ci-gate.sh`).
+Push, wait for CI to go green, then release. `--force-untested` ships anyway with a loud warning and an
+`UNTESTED-release` line in `/var/lib/nirantar/releases.log`. `--rollback` / `--status` are never gated.
 
 What happens (`rollout.sh` on the VPS, as root):
 

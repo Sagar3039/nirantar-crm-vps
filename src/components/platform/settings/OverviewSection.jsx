@@ -104,7 +104,46 @@ export default function OverviewSection({ onOpen }) {
         })}
       </ul>
 
+      {health?.watchdog && <WatchdogSection watchdog={health.watchdog} />}
+
       <ChangeHistorySection compact onOpenAll={() => onOpen("history")} />
     </div>
+  );
+}
+
+/**
+ * The daily production watchdog (server/src/ops/watchdog.js): data checks on the last 48 hours of rows. Failing checks
+ * with the sub-accounts involved; log-only checks are shown in grey and never count as a problem.
+ */
+function WatchdogSection({ watchdog }) {
+  const checks = Array.isArray(watchdog.checks) ? watchdog.checks : [];
+  const failing = checks.filter((c) => !c.ok && !c.disabled);
+  return (
+    <Section
+      title="Data watchdog"
+      description="Daily checks on the last 48 hours of data (new contacts, texts, media, jobs). A failing check e-mails the platform alert address once a day."
+      actions={watchdog.checked_at ? <span className="text-[12px] text-ink-4">Checked {relativeTime(watchdog.checked_at)}</span> : null}
+      flush
+    >
+      <div className="border-t border-line">
+        {failing.length ? (
+          <ul aria-label="Data watchdog findings" className="divide-y divide-line">
+            {failing.map((c) => (
+              <li key={c.id} className="flex items-start gap-3 px-5 py-3">
+                <AlertTriangle aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", c.logOnly ? "text-ink-4" : "text-amber-400")} />
+                <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-2">
+                  {c.title}: {c.error ? "the check could not run" : c.count}
+                  {c.accounts?.length ? <span className="text-ink-3"> ({c.accounts.map((a) => `${a.name} ${a.count}`).join(", ")})</span> : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="flex items-center gap-2 px-5 py-3 text-[13px] text-ink-2">
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-emerald-400" /> Every data check passed.
+          </p>
+        )}
+      </div>
+    </Section>
   );
 }

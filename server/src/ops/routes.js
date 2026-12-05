@@ -3,9 +3,12 @@
  *   GET /v1/public/backend-config   (no sign-in) which sub-accounts the web app serves from PostgreSQL, which are frozen
  *                                   for a cutover; read by src/lib/backendEnv.js at start-up and every minute
  *   GET /v1/admin/status            (platform admins) queues, lag, worker heartbeat, recent server errors, pool, DB
+ *   GET /v1/admin/watchdog          (platform admins) the newest production watchdog run (src/ops/watchdog.js) and the
+ *                                   ok / failing count of the last 14 runs
  */
 import { checkActiveUser, isPlatformAdmin } from "../auth/permissions.js";
 import { problems, queueStatus } from "./status.js";
+import { latestWatchdog } from "./watchdog.js";
 
 const STARTED = Date.now();
 
@@ -18,11 +21,20 @@ export function opsPublicRoutes(app, { backendConfig }) {
 }
 
 export function opsAdminRoutes(api, { pool, identity, HttpError, hub, backendConfig, errorLog }) {
-  api.get("/admin/status", async (req) => {
+  const platformAdmin = async (req) => {
     const { profile } = await identity.loadAccess(req.uid, "-");
     const active = checkActiveUser(req.token, profile);
     if (!active.ok) throw new HttpError(active.status, active.code, active.message);
     if (!isPlatformAdmin(profile)) throw new HttpError(403, "permission-denied", "Only platform admins can see the status page.");
+  };
+  api.get("/admin/watchdog", async (req) => {
+    await platformAdmin(req);
+    const { rows } = await pool.query(
+      "SELECT id, started_at, ok, failing, emailed_at FROM watchdog_runs WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 14");
+    return { latest: await latestWatchdog(pool), recent: rows.map((r) => ({ id: Number(r.id), startedAt: r.started_at, ok: r.ok, failing: r.failing, emailedAt: r.emailed_at })) };
+  });
+  api.get("/admin/status", async (req) => {
+    await platformAdmin(req);
     const queues = await queueStatus(pool);
     const mem = process.memoryUsage();
     return {

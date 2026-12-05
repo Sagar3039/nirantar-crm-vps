@@ -7,6 +7,11 @@ name: Deploy to VPS
 #   or push a tag:  git tag release-<anything> && git push origin release-<anything>
 #                   (releases the tagged commit to production)
 #
+# Release gate: nothing ships unless the "CI" workflow (.github/workflows/ci.yml) concluded "success" for exactly the
+# commit being released (the "CI passed for this commit" step below, and release.sh checks it again). A commit whose CI
+# is still running is waited for (up to 30 minutes). There is no override here on purpose: an emergency untested
+# release is only possible from the PC (release.sh --force-untested), and it is written to the VPS release log.
+#
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   VPS_SSH_KEY      private key of a deploy key in /home/deploy/.ssh/authorized_keys on the VPS
 #   VPS_KNOWN_HOSTS  optional: the VPS host key line(s); if unset the key is learned on first connect
@@ -21,6 +26,10 @@ on:
         default: status
   push:
     tags: ["release-*"]
+
+permissions:
+  contents: read
+  actions: read     # the release gate reads the CI workflow's runs
 
 concurrency:
   group: deploy-vps
@@ -37,6 +46,18 @@ jobs:
 
       - name: Make the deploy scripts executable
         run: chmod +x deploy/vps/*.sh   # committed from Windows without the +x bit
+
+      - name: CI passed for this commit
+        if: github.event_name == 'push' || inputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_GATE_REPO: ${{ github.repository }}
+          CI_GATE_WAIT: "1800"
+        run: |
+          deploy/vps/ci-gate.sh "$GITHUB_SHA" || {
+            echo "::error::GitHub CI has not passed for $GITHUB_SHA - not releasing. Fix CI first (docs/vps/RELEASE_GATE.md)."
+            exit 1
+          }
 
       - name: SSH key
         env:
@@ -63,6 +84,9 @@ jobs:
 
       - name: Release to production
         if: github.event_name == 'push' || inputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}   # release.sh runs the same CI gate
+          CI_GATE_REPO: ${{ github.repository }}
         run: SSH_KEY=~/.ssh/deploy_key deploy/vps/release.sh
 
       - name: Roll back to the previous release

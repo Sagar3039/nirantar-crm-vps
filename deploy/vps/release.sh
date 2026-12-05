@@ -7,8 +7,15 @@
 #                                          what staging runs: `rollout.sh status` shows the tag)
 #   options: --no-web  --no-api  --no-docs  --no-push (skip copying deploy/vps)  --host user@host
 #            (help site only: --no-api --no-web)
+#            --force-untested  ship even though GitHub CI did not pass for the commit (loud warning, written to
+#                              the VPS release log /var/lib/nirantar/releases.log)
 #   deploy/vps/release.sh --rollback [--staging]    previous tag back
 #   deploy/vps/release.sh --status
+#
+# RELEASE GATE (docs/vps/RELEASE_GATE.md): a release (or --tag promote) is refused unless the GitHub "CI" workflow
+# concluded "success" for exactly the commit being shipped (HEAD; for --tag the commit in the tag's -<sha8> suffix),
+# checked by deploy/vps/ci-gate.sh. So: commit, push, wait for CI to go green, then release. CI_GATE_WAIT=<seconds>
+# waits for a CI run that is still going. --rollback and --status are never gated (they ship nothing new).
 #
 # Ships the COMMITTED tree (git archive HEAD), never uncommitted files, and never anything from
 # Firebase: the server image and the web app are built ON the VPS (no GitHub keys there).
@@ -18,7 +25,7 @@
 set -euo pipefail
 HOST=deploy@189.72.185.30
 KEY=${SSH_KEY:-$HOME/.ssh/nirantar_vps_ed25519}
-ENV=prod; TAG=""; DO_WEB=1; DO_API=1; DO_DOCS=1; DO_PUSH=1; MODE=release
+ENV=prod; TAG=""; DO_WEB=1; DO_API=1; DO_DOCS=1; DO_PUSH=1; MODE=release; FORCE_UNTESTED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --staging) ENV=staging ;;
@@ -30,7 +37,8 @@ while [ $# -gt 0 ]; do
     --host) HOST=$2; shift ;;
     --rollback) MODE=rollback ;;
     --status) MODE=status ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --force-untested) FORCE_UNTESTED=1 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -52,12 +60,41 @@ esac
 if [ -n "$(git status --porcelain -- server src public functions index.html vite.config.js vite-plugin-*.js package.json package-lock.json deploy/vps docs-site)" ]; then
   say "WARNING: uncommitted changes are NOT released (only HEAD $(git rev-parse --short HEAD) is)"
 fi
+# The commit this release ships: HEAD, or for --tag the commit named in the tag (<date>-<time>-<sha8>).
+if [ -n "$TAG" ]; then
+  SHA=$(git rev-parse -q --verify "${TAG##*-}^{commit}" 2>/dev/null || true)
+else
+  SHA=$(git rev-parse HEAD)
+fi
+UNTESTED_NOTE=""
+if [ -n "$SHA" ] && bash "$ROOT/deploy/vps/ci-gate.sh" "$SHA"; then
+  say "gate: GitHub CI passed for ${SHA:0:12}"
+else
+  why="GitHub CI did not pass for ${SHA:-the commit of tag $TAG (not found in this clone)}"
+  if [ "$FORCE_UNTESTED" = 1 ]; then
+    for _ in 1 2 3; do echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >&2; done
+    echo "!!  --force-untested: SHIPPING UNTESTED CODE TO $ENV. $why." >&2
+    echo "!!  This is recorded in the VPS release log. Fixes it skipped can come back." >&2
+    for _ in 1 2 3; do echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >&2; done
+    UNTESTED_NOTE="UNTESTED-release force-untested env=$ENV sha=${SHA:-unknown} by=$(git config user.name 2>/dev/null || whoami) ci=not-passed"
+    UNTESTED_NOTE=$(printf '%s' "$UNTESTED_NOTE" | tr -c 'A-Za-z0-9=._:@ -' '_')   # it goes through the remote shell
+  else
+    say "REFUSED: $why. Push the commit, wait for CI (.github/workflows/ci.yml) to go green, then release again."
+    say "         (emergency only: --force-untested, which is written to the release log)"
+    exit 1
+  fi
+fi
 TAG=${TAG:-$(date -u +%Y%m%d-%H%M)-$(git rev-parse --short=8 HEAD)}
 say "tag $TAG -> $ENV ($HOST)"
 
 if [ $DO_PUSH = 1 ]; then
   say "infra: copying deploy/vps and running install.sh"
   "$ROOT/deploy/vps/push.sh" "$HOST" >/dev/null
+fi
+
+if [ -n "$UNTESTED_NOTE" ]; then
+  # one line in /var/lib/nirantar/releases.log (rollout.sh note); a VPS without the note command still gets the warning
+  remote "$R note tag=$TAG $UNTESTED_NOTE" || say "WARNING: could not write the untested-release note to the VPS release log"
 fi
 
 if [ $DO_API = 1 ] && ! remote "$R has-image $TAG"; then
