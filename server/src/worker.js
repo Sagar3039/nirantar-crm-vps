@@ -38,6 +38,7 @@ import { startLastActivityBackfill } from "./ops/lastActivityBackfill.js";
 import { startPushWorker } from "./push/index.js";
 import { startWatchdog } from "./ops/watchdog.js";
 import { createSesTransport } from "./email/transport.js";
+import { startPlatformEventsWorker } from "./platformEvents/worker.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -76,6 +77,8 @@ const admin = startAdminWorker(pool, { log: (m) => console.warn(m), config: load
 const billing = startBillingWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // billing / payments sweeps + notices (+ the account deletion sweep)
 const supportMail = startSupportMailWorker(pool, { config: loadConfig(), log: (m) => console.warn(m) }); // support / suggestion notification e-mails
 const push = startPushWorker(pool, { log: (m) => console.warn(m) }); // new bell entries -> the owner's browsers (Web Push / VAPID, src/push)
+// Platform events: System workflows (events -> email / bell / pop-up / highlight), broadcasts, invitation + trial sweeps (src/platformEvents).
+const platformEvents = await startPlatformEventsWorker(pool, { config: loadConfig(), connect, log: (m) => console.warn(m) });
 
 // Sites: custom domains re-verified every 15 minutes (pending until their DNS points here; verified ones once a day).
 const domainSweep = startDomainSweep(pool, { resolver: dnsPromises, targets: sitesConfig().domainTargets, log: (m) => console.warn(`[sites] ${m}`) });
@@ -112,6 +115,7 @@ const shutdown = async () => {
   billing.stop();
   supportMail.stop();
   push.stop();
+  await platformEvents.stop();
   messaging.stop();
   admin.stop();
   appsWorker.stop();

@@ -35,6 +35,7 @@ import { newId } from "../lib/ids.js";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { emitPlatformEvent } from "../platformEvents/emit.js";
 import { revokeNow } from "../auth/sessions.js";
 import { expandPatch, applyExpanded, PatchError } from "./settingsPatch.js";
 import {
@@ -45,6 +46,9 @@ import {
 } from "./people.js";
 
 const require = createRequire(import.meta.url);
+
+/** Platform events (src/platformEvents): who was invited, as the catalogue's invitee merge fields. */
+const invitee = (email, name) => ({ name: name || "", email: email || "", label: name || email || "" });
 const platformRules = require("./vendor/platform.cjs");
 const systemEmails = require("./vendor/systemEmails.cjs");
 
@@ -197,6 +201,9 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     await db.query("DELETE FROM users WHERE id = $1", [oldId]);
     // Sub-accounts this placeholder owns now name the real uid.
     await db.query("UPDATE sub_accounts SET owner_uid = $2 WHERE owner_uid = $1", [oldId, uid]);
+    const firstSub = assignedOf(data)[0] || null;
+    await emitPlatformEvent(db, "account.invitation_accepted", { scope: firstSub ? "sub_account" : "agency", invitee: invitee(data.email, data.display_name || data.full_name), role: data.role,
+      role_label: STAFF_ROLE_LABELS[data.role] || data.role, via: "email" }, { agencyId: data.agency_id, subAccountId: firstSub, userId: uid, dedupeKey: `account.invitation_accepted:${oldId}` });
     return data;
   }
 
@@ -464,6 +471,12 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         summary: `Updated ${target.email || target.display_name || uid}: ${changes.join(", ") || "no changes"}`,
         metadata: { status: patch.status, role: patch.role, previous_role: target.role, previous_status: target.status }, request: requestInfo(req),
       });
+      if (status !== undefined && status !== target.status && (status === "suspended" || target.status === "suspended")) {
+        const agencyName = target.agency_id ? (await tenancy.getAgencyDoc(db, target.agency_id))?.name : null;
+        await emitPlatformEvent(db, status === "suspended" ? "account.disabled" : "account.enabled",
+          { scope: "user", target: { name: agencyName || BRAND.name, id: uid }, scope_label: "account", person: invitee(target.email, target.display_name || target.full_name) },
+          { agencyId: target.agency_id || null, userId: uid });
+      }
       return { success: true, uid, ...patch, _before: target.status || null };
     });
     const before = result._before;
@@ -554,6 +567,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         permissions: perms, onboarding_completed: true, placeholder: true, pending_signup: true, created_at: t, updated_at: t, invite_sent_at: null,
       });
       await writeAudit(db, { agencyId: agencyId || "platform", actor: c, action: "team.invite", targetType: "user", targetId: id, summary: `Invited ${maskEmail(email)} as ${role}`, metadata: { role }, request: requestInfo(req) });
+      await emitPlatformEvent(db, "account.invited", { scope: "agency", invitee: invitee(email, fullName), role, role_label: STAFF_ROLE_LABELS[role] || role, via: "email", invite: { link: link("/login") }, invited_by: c.uid },
+        { agencyId, userId: id });
       return { uid: id, isNew: true };
     });
     let emailSent = false;
@@ -641,6 +656,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     });
     await writeAudit(db, { agencyId: inv.agency_id, subAccountId: accId, actor: c, action: "team.invite_link_created", targetType: "invite", targetId: inv.id,
       summary: `Invited ${maskEmail(email)} (already in another agency) as ${role}`, metadata: { role, existing_login: true } });
+    await emitPlatformEvent(db, "account.invited", { scope: "sub_account", invitee: invitee(email, target?.display_name || target?.full_name), role, role_label: STAFF_ROLE_LABELS[role] || role, via: "invitation_link",
+      invite: { id: inv.id, link: link(`/join/${inv.token}`) }, invited_by: c.uid }, { agencyId: inv.agency_id, subAccountId: accId, userId: target?.id || null });
     return { inv, target };
   }
 
@@ -712,6 +729,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       await saveStaffSchedule(db, accId, id, data.profile?.availability, agencyId);
       await writeAudit(db, { agencyId, subAccountId: accId, actor: c, action: "team.invite", targetType: "user", targetId: id,
         summary: `Invited ${email} as ${role}`, metadata: { role, pending_signup: true }, request: requestInfo(req) });
+      await emitPlatformEvent(db, "account.invited", { scope: "sub_account", invitee: invitee(email, fullName), role, role_label: STAFF_ROLE_LABELS[role] || role, via: "email", invite: { link: link("/login") }, invited_by: c.uid },
+        { agencyId, subAccountId: accId, userId: id });
       return { kind: "new", target: { ...doc, id } };
     });
 
@@ -821,6 +840,11 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         summary: `Updated ${target.email || target.display_name || uid}${role !== undefined ? ` (role ${prevRole || "none"} -> ${role})` : ""}${status !== undefined ? ` (status ${status})` : ""}${permChanges.length ? ` (permissions: ${permChanges.join("; ").slice(0, 300)})` : ""}`,
         metadata: { role, previous_role: prevRole, status, permission_changes: permChanges }, request: requestInfo(req),
       });
+      if (status !== undefined && status !== (cur.status || "active")) {
+        await emitPlatformEvent(db, status === "suspended" ? "account.disabled" : "account.enabled",
+          { scope: "user", target: { name: c.subAccount?.name || "the sub-account", id: accId }, scope_label: "sub-account", person: invitee(target.email, target.display_name || target.full_name) },
+          { agencyId: c.subAccount?.agency_id || target.agency_id || null, subAccountId: accId, userId: uid });
+      }
       return { success: true, uid, ...patch, subaccount_access: next.subaccount_access, ...(status !== undefined ? { assigned_subaccounts: next.assigned_subaccounts } : {}) };
     });
     return done(out);
@@ -996,6 +1020,10 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       const x = await insertInvite(db, { sub: c.subAccount, role, permissions: normalizeStaffPermissions(data.permissions || {}), createdBy: c, maxUses, restrictEmail: restrict, expiresAt, label });
       await writeAudit(db, { agencyId: x.agency_id, subAccountId: accId, actor: c, action: "team.invite_link_created", targetType: "invite", targetId: x.id,
         summary: `Created a ${role} invite link (${x.max_uses || "unlimited"} use${x.max_uses === 1 ? "" : "s"})`, metadata: { role, max_uses: x.max_uses, expires_at: expiresAt, email_restricted: Boolean(restrict) } });
+      if (restrict) {
+        await emitPlatformEvent(db, "account.invited", { scope: "sub_account", invitee: invitee(restrict, ""), role, role_label: STAFF_ROLE_LABELS[role] || role, via: "invitation_link",
+          invite: { id: x.id, link: link(`/join/${x.token}`), expires_on: expiresAt ? expiresAt.slice(0, 10) : "" }, invited_by: c.uid }, { agencyId: x.agency_id, subAccountId: accId });
+      }
       return x;
     });
     return { success: true, inviteId: inv.id, token: inv.token, inviteDoc: inv };
@@ -1076,6 +1104,9 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         [inv.id, used, JSON.stringify(usedBy), inv.max_uses > 0 && used >= inv.max_uses ? "exhausted" : "active"]);
       await writeAudit(db, { agencyId: inviteAgency, subAccountId: accId, actor: { uid, profile: next, email: tok.email }, action: "team.invite_accepted", targetType: "invite", targetId: inv.id,
         summary: `${tok.email || uid} joined as ${inv.role} via invite link`, metadata: { role: inv.role } });
+      await emitPlatformEvent(db, "account.invitation_accepted", { scope: "sub_account", invitee: invitee(next.email || tok.email, next.display_name || next.full_name), role: inv.role,
+        role_label: STAFF_ROLE_LABELS[inv.role] || inv.role, via: "invitation_link", invite: { id: inv.id }, invited_by: inv.created_by_uid || null },
+        { agencyId: inviteAgency, subAccountId: accId, userId: uid, dedupeKey: `account.invitation_accepted:${inv.id}:${uid}` });
       return { subAccountId: accId, subAccountName: inv.sub_account_name, role: inv.role };
     });
     return done({ success: true, ...result });

@@ -23,6 +23,7 @@ import { core } from "../billing/core.js";
 import { agencyAccess } from "../billing/service.js";
 import { ensureAccount, patchAccount, agencyKey, subKey, logEvent } from "../billing/accounts.js";
 import { writeAudit, requestInfo } from "./audit.js";
+import { emitPlatformEvent } from "../platformEvents/emit.js";
 import { fail, activeCaller, requireAgencyOwner, isPlatformAdmin, actorOf, mutateSubAccount, EMAIL_RE, lowerTrim } from "./people.js";
 
 const hashKey = (...parts) => createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 32);
@@ -145,6 +146,10 @@ export function createSaas({ pool, accounts, now = () => Date.now() }) {
         `INSERT INTO saas_signups (id, agency_id, doc) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET doc = EXCLUDED.doc, updated_at = now()`,
         [signupId, agencyId, { agency_id: agencyId, request_id: rid, sub_account_id: accountId, existing: Boolean(subAccountId), plan_id: plan.id, interval, status: "completed", subscription_id: subscriptionId, created_by: caller.uid, completed_at: iso(t) }]);
       await logEvent(db, "customer.subscription.created", acc, { saas_plan: plan.id, interval, trial });
+      if (trial) {
+        await emitPlatformEvent(db, "trial.started", { scope: "sub_account", plan: { name: plan.name }, trial: { days_left: Number(plan.trial_days), end_date: new Date(t + plan.trial_days * core.DAY).toISOString().slice(0, 10) } },
+          { agencyId, subAccountId: accountId, dedupeKey: `trial.started:${subscriptionId}` });
+      }
       await writeAudit(db, { agencyId, subAccountId: accountId, actor: caller, action: "saas.client_created", targetType: "sub_account", targetId: accountId,
         summary: `Put ${subAccountId ? "a sub-account" : `new client "${client.name}"`} on the SaaS plan "${plan.name}"`, metadata: { plan_id: plan.id, interval, trial }, request: requestInfo(req) });
     });
