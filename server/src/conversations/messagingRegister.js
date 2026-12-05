@@ -10,6 +10,7 @@ import { smsPublicRoutes, smsSettingsRoutes } from "../sms/index.js";
 import { bulkJobHandlers, bulkRoutes } from "./bulk.js";
 import { triggerLinkPublicRoutes, triggerLinkRoutes } from "./triggerLinks.js";
 import { inboundHealthRoutes, startInboundHealth } from "./inboundHealth.js";
+import { startStatusRecheck } from "./statusRecheck.js";
 import { inboundMediaRoutes, startInboundMediaSweep } from "./inboundMedia.js";
 import { createSesIdentityClient, emailIdentityRoutes, startIdentityPoller } from "../email/identities.js";
 
@@ -40,11 +41,15 @@ export function registerMessagingApi(api, { pool, HttpError, guard, cx, email = 
 /** Job handlers for the runner (send_sms / send_whatsapp). */
 export const messagingJobHandlers = (cx, opts = {}) => bulkJobHandlers(cx, opts);
 
-/** Worker timers: MSG91 queue (5 min), recordings sweep (daily), inbound recovery + media copies (hourly), domain checks (15 min). */
+/**
+ * Worker timers: MSG91 queue (5 min), recordings sweep (daily), inbound recovery + media copies (hourly), domain checks
+ * (15 min), stuck "sent" texts asked again of Twilio (every 2 h + nightly, statusRecheck.js).
+ */
 export function startMessagingWorker(cx, { config = {}, env = process.env, email = null, log = () => {} } = {}) {
   const drain = setInterval(() => cx.smsProvider?.drainQueue().catch((e) => log(`[sms] queue: ${e.message}`)), 5 * 60 * 1000);
   const recordings = startRecordingsWorker(cx, { log });
   const health = startInboundHealth(cx, { log });
+  const recheck = startStatusRecheck(cx, { env, log });
   const media = startInboundMediaSweep(cx, { log });
   const domains = startIdentityPoller(cx.pool, { identityClient: identityClientOf(config, env), senders: email?.senders || null, log });
   return {
@@ -52,6 +57,7 @@ export function startMessagingWorker(cx, { config = {}, env = process.env, email
       clearInterval(drain);
       recordings.stop();
       health.stop();
+      recheck.stop();
       media.stop();
       domains.stop();
     },
