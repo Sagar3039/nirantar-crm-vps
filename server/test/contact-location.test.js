@@ -33,10 +33,16 @@ describe("shared copies", () => {
 describe("effective country / time zone", () => {
   test("the owner's contact: Orlando, Florida in a New York sub-account -> United States / America/New_York", () => {
     const e = effectiveContactLocation({ city: "Orlando", state: "Florida" }, US_SUB);
-    assert.deepEqual(e, { country: "United States", countryCode: "US", timezone: "America/New_York", countrySource: "state", timezoneSource: "state" });
+    assert.deepEqual(e, { country: "United States", countryCode: "US", timezone: "America/New_York", countrySource: "state", timezoneSource: "sub_account" });
+  });
+  test("owner 2026-12-05: time zone is the sub-account's whatever the state; an own value (imported column / picked) wins", () => {
+    assert.equal(effectiveContactLocation({ state: "Texas" }, US_SUB).timezone, "America/New_York");
+    assert.equal(effectiveContactLocation({ state: "California", country: "United States" }, US_SUB).timezone, "America/New_York");
+    assert.equal(effectiveContactLocation({ country: "India" }, US_SUB).timezone, "America/New_York");
+    assert.equal(effectiveContactLocation({ state: "Texas", timezone: "America/Chicago" }, US_SUB).timezone, "America/Chicago");
   });
   test("state names and abbreviations give that state's main zone", () => {
-    const tz = (state) => effectiveContactLocation({ state }, US_SUB).timezone;
+    const tz = (state) => effectiveContactLocation({ state }, null).timezone; // inference only when the sub-account has no zone
     assert.equal(tz("Texas"), "America/Chicago");
     assert.equal(tz("texas "), "America/Chicago");
     assert.equal(tz("TX"), "America/Chicago");
@@ -46,7 +52,7 @@ describe("effective country / time zone", () => {
     assert.equal(tz("Hawaii"), "Pacific/Honolulu");
     assert.equal(tz("Ontario"), "America/Toronto");
     assert.equal(effectiveContactLocation({ state: "Ontario" }, US_SUB).country, "Canada");
-    assert.equal(effectiveContactLocation({ state: "Queensland" }, US_SUB).timezone, "Australia/Brisbane");
+    assert.equal(effectiveContactLocation({ state: "Queensland" }, null).timezone, "Australia/Brisbane");
     assert.equal(stateLocation("WA", { prefer: "AU" }).zone, "Australia/Perth", "WA in an Australian sub-account");
     assert.equal(stateLocation("WA", {}).zone, "America/Los_Angeles");
   });
@@ -70,9 +76,10 @@ describe("effective country / time zone", () => {
     assert.equal(normalizeTimeZone("nonsense"), "");
   });
   test("a single-zone country and a phone with a country code", () => {
-    assert.equal(effectiveContactLocation({ country: "United Kingdom" }, US_SUB).timezone, "Europe/London");
+    assert.equal(effectiveContactLocation({ country: "United Kingdom" }, null).timezone, "Europe/London", "country zone only without a sub-account zone");
+    assert.equal(effectiveContactLocation({ country: "United Kingdom" }, US_SUB).timezone, "America/New_York", "sub-account zone wins");
     const p = effectiveContactLocation({ phone: "+44 20 7946 0958" }, US_SUB);
-    assert.deepEqual([p.country, p.timezone, p.countrySource], ["United Kingdom", "Europe/London", "phone"]);
+    assert.deepEqual([p.country, p.timezone, p.countrySource], ["United Kingdom", "America/New_York", "phone"]);
     assert.equal(effectiveContactLocation({ phone: "+1 407 555 0100" }, US_SUB).countrySource, "phone");
     assert.equal(countryCode("USA"), "US");
   });
@@ -159,7 +166,7 @@ describe("against PostgreSQL", () => {
     assert.equal(a.country, "United States");
     assert.equal(a.timezone, "America/New_York");
     const b = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Tx", email: "tx@loc.test", state: "Texas" }, 201)).contact;
-    assert.equal(b.timezone, "America/Chicago");
+    assert.equal(b.timezone, "America/New_York", "sub-account zone, not Texas's");
     const c = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "In", email: "in@loc.test", country: "India", timezone: "Asia/Calcutta" }, 201)).contact;
     assert.deepEqual([c.country, c.timezone], ["India", "Asia/Kolkata"]);
   });
@@ -188,7 +195,7 @@ describe("against PostgreSQL", () => {
     const old = await byEmail("old@loc.test");
     assert.deepEqual(old.additional_emails, ["keep@loc.test", "new@loc.test"]);
     assert.equal(old.address.country, "Canada", "an explicit country is never overwritten");
-    assert.equal(old.address.timezone, "America/Toronto", "the blank time zone follows the contact's own country");
+    assert.equal(old.address.timezone, "America/New_York", "the blank time zone is the sub-account's, not the contact's country");
   });
 
   test("search finds a contact by an additional email or phone", async () => {
@@ -210,14 +217,14 @@ describe("against PostgreSQL", () => {
     const a = dry.accounts[0];
     assert.equal(a.changed, 3);
     assert.deepEqual(a.country, { state: 2, sub_account: 1 });
-    assert.deepEqual(a.timezone, { state: 1, sub_account: 1 });
+    assert.deepEqual(a.timezone, { sub_account: 2 });
     assert.ok(a.suspicious.some((s) => s.country === "Bahrain" && /time zone is in United States/.test(s.reason)), JSON.stringify(a.suspicious));
     assert.ok(reportLines(dry)[0].includes("dry run"));
     assert.deepEqual((await db.pool.query("SELECT address FROM contacts WHERE id = 'bf1'")).rows[0].address, { city: "Dallas", state: "texas" }, "dry run wrote nothing");
     const done = await runContactDataFix(db.pool, { command: "location", accounts: ["S1"], apply: true });
     assert.equal(done.accounts[0].changed, 3);
     const rows = Object.fromEntries((await db.pool.query("SELECT id, address FROM contacts WHERE id LIKE 'bf%'")).rows.map((r) => [r.id, r.address]));
-    assert.deepEqual([rows.bf1.country, rows.bf1.timezone], ["United States", "America/Chicago"]);
+    assert.deepEqual([rows.bf1.country, rows.bf1.timezone], ["United States", "America/New_York"]);
     assert.deepEqual([rows.bf2.country, rows.bf2.timezone], ["United States", "America/New_York"]);
     assert.deepEqual(rows.bf3, { country: "Bahrain", timezone: "GMT-5 US/Eastern (EST)" }, "explicit values untouched");
     assert.deepEqual([rows.bf4.country, rows.bf4.timezone], ["United States", "GMT-5 US/Eastern (EST)"]);

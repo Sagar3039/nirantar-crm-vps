@@ -336,7 +336,7 @@ describe("contact country / time zone defaults", () => {
     const { effectiveContactLocation } = await import("../src/lib/contactLocation.js");
     const us = { id: "S1", timezone: "America/New_York", country: "United States" };
     assert.deepEqual([effectiveContactLocation({}, us).country, effectiveContactLocation({}, us).timezone], ["United States", "America/New_York"]);
-    assert.equal(effectiveContactLocation({ state: "Texas" }, us).timezone, "America/Chicago");
+    assert.equal(effectiveContactLocation({ state: "Texas" }, us).timezone, "America/New_York", "time zone = sub-account zone (owner 2026-12-05)");
     assert.equal(effectiveContactLocation({}, { id: "S2", timezone: "Asia/Kolkata" }).country, "India");
     assert.equal(typeof L.contactFormDefaults, "undefined", "the viewer-based default is gone");
     const fs = await import("node:fs");
@@ -344,5 +344,14 @@ describe("contact country / time zone defaults", () => {
       const src = fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
       assert.doesNotMatch(src, /contactFormDefaults|guessCountryCode|browserTimeZone/, `${f} must not use the viewer's locale for contact data`);
     }
+  });
+});
+
+describe("sub-account switcher matches GHL", () => {
+  it("shows name and location only - no Owner / Agency / Staff role badges (owner, 2026-12-05)", async () => {
+    const fs = await import("node:fs");
+    const src = fs.readFileSync(new URL("../src/components/SubAccountSwitcher.jsx", import.meta.url), "utf8");
+    assert.ok(!/roleIn\s*\(/.test(src), "no per-account role label");
+    assert.ok(!/return "(Owner|Agency|Admin|Staff|Viewer)"/.test(src), "no role words rendered in the list");
   });
 });
