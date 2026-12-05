@@ -116,6 +116,10 @@ const PUBLIC = {
   "POST /membersPublic/:accountId/claim": "Firebase email-link token checked inside",
   "GET /v1/portal/:accountId/session": "member portal: Firebase token of the member checked inside",
   "POST /v1/portal/:accountId/lessons/:lessonId/complete": "member portal: Firebase token of the member checked inside",
+  "GET /v1/platform-notices": "live maintenance notices only (title, message, window); no personal data",
+  "GET /v1/pm/open": "email open pixel: HMAC-signed message id checked inside, always a 1x1 GIF",
+  "GET /v1/unsubscribe/platform": "HMAC-signed unsubscribe token checked inside",
+  "POST /v1/unsubscribe/platform": "HMAC-signed unsubscribe token checked inside (one-click List-Unsubscribe)",
 };
 
 /** Signed in, scoped to the caller (their own profile / agency / mailboxes); a stranger may get 2xx for THEIR data. */
@@ -164,6 +168,12 @@ const SELF = {
   "POST /v1/me/quick-notes": "own Quick Notes",
   "PATCH /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
   "DELETE /v1/me/quick-notes/:id": "own Quick Notes (owner_uid = caller)",
+  "GET /v1/me/platform-messages": "own platform pop-ups / highlights (user_id = caller)",
+  "POST /v1/me/platform-messages/:id/seen": "own platform message (user_id = caller)",
+  "POST /v1/me/platform-messages/:id/dismiss": "own platform message (user_id = caller)",
+  "POST /v1/me/platform-messages/:id/click": "own platform message (user_id = caller)",
+  "GET /v1/me/notification-preferences": "own platform message preferences",
+  "PUT /v1/me/notification-preferences": "own platform message preferences",
 };
 
 const PARAMS = { accountId: "S1", agencyId: "A1", key: "A1", id: "x1", "*": "accounts/S1/private/x.txt" };
