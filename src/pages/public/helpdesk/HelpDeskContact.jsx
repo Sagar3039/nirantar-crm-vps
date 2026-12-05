@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BRAND } from "@/lib/brand";
-import { HELP_CENTER_URL } from "@/lib/helpCenter";
+import { HELP_CENTER_PATH } from "@/lib/helpCenterModel";
 import { MODULES, MODULE_LABELS, SEVERITIES, SEVERITY_LABELS } from "@/lib/supportDeskModel";
 import { sendWebForm } from "@/lib/supportPublicApi";
 
@@ -70,7 +70,7 @@ export default function HelpDeskContact() {
                 We could not find a plan with support cases for this e-mail. Use the e-mail of your {BRAND.name} login, ask your agency about its plan, or find answers in our help articles.
               </p>
               <div className="mt-5 flex justify-center gap-2">
-                <Button asChild variant="outline"><a href={HELP_CENTER_URL} target="_blank" rel="noopener noreferrer">Browse Help Articles</a></Button>
+                <Button asChild variant="outline"><a href={HELP_CENTER_PATH}>Browse Help Articles</a></Button>
                 <Button onClick={() => setState({ sending: false, error: "", done: null })}>Try Another E-mail</Button>
               </div>
             </div>

@@ -8,7 +8,8 @@
 export const VISITOR_PREFIXES = ['/pay/', '/book/', '/booking/', '/appointment/', '/f/', '/s/', '/portal/', '/sign/', '/social-connect/', '/help-desk/'];
 
 export function isVisitorPath(pathname = '') {
-  return VISITOR_PREFIXES.some((p) => pathname.startsWith(p));
+  // /help-desk itself is the public help center's home (its pages are under /help-desk/).
+  return VISITOR_PREFIXES.some((p) => pathname.startsWith(p)) || pathname === '/help-desk';
 }
 
 /**

@@ -68,3 +68,41 @@ export const desk = {
   saveAgent: (agent) => supportApi("desk_agent_save", { agent }),
   presence: (presence) => supportApi("desk_presence", { presence }),
 };
+
+/* ---- help center + assistant, signed in (server/src/support/kbApi.js, docs/vps/HELP_CENTER.md) ---- */
+
+const acct = (accountId) => (accountId ? { accountId } : {});
+/** What the person may read follows their plan; accountId: the sub-account they are in (its agency's plan). */
+export const kb = {
+  home: (accountId) => supportApi("kb_home", acct(accountId)),
+  search: (q, accountId) => supportApi("kb_search", { q, ...acct(accountId) }),
+  article: (articleId, { accountId, session } = {}) => supportApi("kb_article", { articleId, ...acct(accountId), ...(session ? { session } : {}) }),
+  vote: (articleId, helpful, accountId) => supportApi("kb_vote", { articleId, helpful, ...acct(accountId) }),
+  /** Deflection: suggestions while the subject is typed (session: one visit of the form). */
+  suggest: (q, session, accountId) => supportApi("kb_suggest", { q, session, ...acct(accountId) }),
+  deflect: (session, { articleId, solved } = {}) => supportApi("kb_deflect", { session, ...(articleId ? { articleId } : {}), ...(solved ? { solved: true } : {}) }),
+  ask: (sessionId, question, accountId) => supportApi("bot_ask", { ...(sessionId ? { sessionId } : {}), question, ...acct(accountId) }),
+  feedback: (sessionId, helpful) => supportApi("bot_feedback", { sessionId, helpful }),
+  /** "Talk to a person": a case with the conversation (Gold / Platinum; Free gets the upgrade answer). */
+  handoff: (sessionId, message, accountId) => supportApi("bot_handoff", { sessionId, ...(message ? { message } : {}), ...acct(accountId) }),
+};
+
+/** The Knowledge Base tab of the support desk (platform admins; the server checks). */
+export const kbDesk = {
+  list: (payload = {}) => supportApi("desk_kb_list", payload),
+  get: (articleId) => supportApi("desk_kb_get", { articleId }),
+  taxonomy: () => supportApi("desk_kb_taxonomy"),
+  save: (article) => supportApi("desk_kb_save", { article }),
+  publish: (articleId) => supportApi("desk_kb_publish", { articleId }),
+  setStatus: (articleId, to, successorId) => supportApi("desk_kb_status", { articleId, to, ...(successorId ? { successorId } : {}) }),
+  reviewed: (articleId) => supportApi("desk_kb_reviewed", { articleId }),
+  restore: (articleId, version) => supportApi("desk_kb_restore", { articleId, version }),
+  remove: (articleId) => supportApi("desk_kb_delete", { articleId }),
+  saveCategory: (category) => supportApi("desk_kb_category_save", { category }),
+  deleteCategory: (categoryId) => supportApi("desk_kb_category_delete", { categoryId }),
+  saveSection: (section) => supportApi("desk_kb_section_save", { section }),
+  deleteSection: (sectionId) => supportApi("desk_kb_section_delete", { sectionId }),
+  reports: (from, to) => supportApi("desk_kb_reports", { from, to }),
+  fromCase: (caseId) => supportApi("desk_kb_from_case", { caseId }),
+  importDocs: (publish = false) => supportApi("desk_kb_import", { publish }),
+};

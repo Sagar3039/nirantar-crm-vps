@@ -271,7 +271,7 @@ export function createKb({ pool, now = () => Date.now(), log = () => {} }) {
     const counts = (await pool.query(`SELECT status, count(*)::int AS n FROM kb_articles GROUP BY status`)).rows;
     const staleCount = (await pool.query("SELECT count(*)::int AS n FROM kb_articles WHERE status = 'published' AND stale_after <= $1", [iso(now())])).rows[0].n;
     return {
-      items: rows.slice(0, PAGE).map((r) => { const { body_html: _b, ...rest } = view(r); return rest; }), // eslint-disable-line no-unused-vars
+      items: rows.slice(0, PAGE).map((r) => { const { body_html: _b, ...rest } = view(r); return rest; }),
       nextCursor: rows.length > PAGE ? off + PAGE : null,
       counts: { ...Object.fromEntries(K.STATUSES.map((s) => [s, counts.find((c) => c.status === s)?.n || 0])), stale: staleCount },
     };

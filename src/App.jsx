@@ -54,6 +54,7 @@ const SignDocument = lazyWithRetry(() => import('./pages/public/SignDocument'));
 const SocialConnectInvite = lazyWithRetry(() => import('./pages/public/SocialConnectInvite'));
 const HelpDeskContact = lazyWithRetry(() => import('./pages/public/helpdesk/HelpDeskContact'));
 const HelpDeskFeedback = lazyWithRetry(() => import('./pages/public/helpdesk/HelpDeskFeedback'));
+const HelpCenter = lazyWithRetry(() => import('./pages/public/helpdesk/HelpCenter'));
 const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm'));
 const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
 const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
@@ -211,6 +212,10 @@ const AuthenticatedApp = () => {
       <Route path="/social-connect/:token" element={<SocialConnectInvite />} />
       <Route path="/help-desk/contact" element={<HelpDeskContact />} />
       <Route path="/help-desk/feedback/:token" element={<HelpDeskFeedback />} />
+      <Route path="/help-desk" element={<HelpCenter view="home" />} />
+      <Route path="/help-desk/search" element={<HelpCenter view="search" />} />
+      <Route path="/help-desk/categories/:slug" element={<HelpCenter view="category" />} />
+      <Route path="/help-desk/articles/:slug" element={<HelpCenter view="article" />} />
       <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/book/:slug" element={<PublicBooking />} />
       <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />

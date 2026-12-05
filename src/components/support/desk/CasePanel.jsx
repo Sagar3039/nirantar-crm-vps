@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowUpCircle, GitMerge, Loader2, Lock, Send, Siren } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, BookPlus, GitMerge, Loader2, Lock, Send, Siren } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { EmptyState, Field, NativeSelect, StatusPill } from "@/components/app/kit";
-import { desk, team } from "@/lib/supportApi";
+import { desk, kbDesk, team } from "@/lib/supportApi";
 import {
   CHANNEL_LABELS, MODULES, MODULE_LABELS, SEVERITIES, SEVERITY_LABELS, STATE_LABELS, TIER_LABELS, eventText, severityTone, slaCountdown, stateMeta,
 } from "@/lib/supportDeskModel";
@@ -50,6 +51,7 @@ const THEN = [["waiting_on_customer", "Waiting on Customer"], ["in_progress", "I
  * notes, escalation with the handoff summary, merge, war room, the thread, the timeline and the customer's context.
  */
 export default function CasePanel({ caseId, people = [], macros = [], onClose, onSaved }) {
+  const [, setParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
@@ -280,6 +282,25 @@ export default function CasePanel({ caseId, people = [], macros = [], onClose, o
                 <Field label="Merge into case"><Input value={mergeInto} placeholder="#1042" onChange={(e) => setMergeInto(e.target.value)} className="w-32" /></Field>
                 <Button type="submit" size="sm" variant="outline" disabled={!mergeInto.trim() || Boolean(busy)}><GitMerge aria-hidden="true" /> Merge</Button>
               </form>
+              {["resolved", "closed"].includes(c.status) && (
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(busy)}
+                    onClick={async () => {
+                      try {
+                        const r = await kbDesk.fromCase(c.id);
+                        toast.success("Draft article created in the Knowledge Base.");
+                        setParams({ article: r.article.id });
+                      } catch (err) {
+                        toast.error(err.message);
+                      }
+                    }}
+                  ><BookPlus aria-hidden="true" /> Create Article</Button>
+                  <span className="text-[12px] text-ink-3">A draft help article from this case's subject and resolution.</span>
+                </div>
+              )}
             </Block>
 
             <Block title="Conversation">

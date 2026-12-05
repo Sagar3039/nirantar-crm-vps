@@ -116,6 +116,8 @@ describe('seo: sitemap.xml and robots.txt', () => {
 
   it('robots.txt points at the sitemap and blocks no public page', () => {
     assert.ok(robots.includes(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`));
+    assert.ok(robots.includes(`Sitemap: ${SITE_ORIGIN}/help-desk/sitemap.xml`), 'the help center sitemap (Caddy -> the API)');
+    assert.match(robots, /^Allow: \/api\/v1\/public\/help\/$/m, 'crawlers may read the help center articles while rendering');
     const disallow = [...robots.matchAll(/^Disallow:\s*(\S+)/gm)].map((m) => m[1]);
     for (const p of [...SITEMAP_PATHS, '/s/acct/site', '/book/acct/intro', '/assets/x.js', '/taste/assets/system.css', '/widget/chat.js']) {
       for (const rule of disallow) {
@@ -241,9 +243,17 @@ describe('seo: firebase.json hosting', () => {
   it('noindexes the signed-in app and private links', () => {
     const app = read('src/App.jsx');
     const routes = [...app.matchAll(/<Route path="(\/[^"]*)"/g)].map((m) => m[1].replace(/:[^/]+/g, 'x'));
-    const publicRoutes = (p) => p === '/login' || p === '/signup' || p.startsWith('/book') || p.startsWith('/s/');
+    // The help center (/help-desk, its categories and articles) is public; its search results, the contact form and the
+    // survey links stay out of search results.
+    const helpCenter = (p) => p === '/help-desk' || p.startsWith('/help-desk/categories/') || p.startsWith('/help-desk/articles/');
+    const publicRoutes = (p) => p === '/login' || p === '/signup' || p.startsWith('/book') || p.startsWith('/s/') || helpCenter(p);
     for (const r of routes.filter((p) => !publicRoutes(p))) assert.ok(noindexed(r), `${r} should send X-Robots-Tag: noindex`);
     for (const r of ['/account/a1/dashboard', '/platform/settings', '/taste/assets/ui/index.html', '/widget/frame.html']) assert.ok(noindexed(r), r);
+    for (const r of ['/help-desk/contact', '/help-desk/feedback/c1.abc-DEF_1', '/help-desk/search']) assert.ok(noindexed(r), r);
+  });
+
+  it('the help center home, categories and articles are indexable', () => {
+    for (const p of ['/help-desk', '/help-desk/categories/contacts', '/help-desk/articles/import-contacts-from-a-csv-file']) assert.equal(noindexed(p), false, p);
   });
 
   it('never noindexes a public page', () => {
