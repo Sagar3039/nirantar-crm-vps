@@ -108,7 +108,7 @@ export async function gatherHealth({ pool, env = process.env, transport = null, 
       if (!w) return null;
       return {
         checked_at: iso(w.finishedAt), ok: w.ok, failing: w.failing, emailed_at: iso(w.emailedAt),
-        checks: (w.results || []).map((r) => ({ id: r.id, title: r.title, ok: r.ok, count: r.count, disabled: r.disabled || null, error: r.error || null, accounts: (r.accounts || []).map((a) => ({ name: a.name, count: a.count })) })),
+        checks: (w.results || []).map((r) => ({ id: r.id, title: r.title, ok: r.ok, count: r.count, disabled: r.disabled || null, error: r.error || null, logOnly: r.logOnly === true, accounts: (r.accounts || []).map((a) => ({ name: a.name, count: a.count })) })),
       };
     }),
   ]);

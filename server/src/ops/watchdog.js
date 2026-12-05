@@ -4,6 +4,9 @@
  * an index and a time window (or a small partial index); none scans a sub-account's contacts (FranNest: 166k rows).
  *
  *   blank_location          contacts created in the window with a blank address country or time zone   (contacts_list)
+ *   timezone_not_sub_account  LOG ONLY: contacts created in the window, not by a file import, whose time zone is not
+ *                           the sub-account's (rule of 2026-12-05; a zone picked by hand is allowed, so it never fails
+ *                           the run or sends mail - it shows in the results for a look)                (contacts_list)
  *   country_state_conflict  contacts changed in the window whose country contradicts their state
  *                           ("India" with "Florida", "United States" with a Canadian province)          (contacts_updated)
  *   sms_plus91_non_india    texts sent in the window to +91 numbers from a sub-account outside India     (activities_type)
@@ -24,7 +27,7 @@
  * use, src/ops/alertRecipient.js) through the SES transport. Results are kept in watchdog_runs (newest 90 days).
  */
 import { BRAND } from "../lib/brand.js";
-import { countryCode, stateLocation, subAccountLocation } from "../lib/contactLocation.js";
+import { countryCode, normalizeTimeZone, stateLocation, subAccountLocation } from "../lib/contactLocation.js";
 import { additionalFieldDefs } from "./contactDataFix.js";
 import { alertRecipient } from "./alertRecipient.js";
 
@@ -52,6 +55,22 @@ export const CHECKS = [
           WHERE btrim(coalesce(address->>'country', '')) = '' OR btrim(coalesce(address->>'timezone', '')) = ''`,
         [sub.id, since]);
       return rows.map((r) => r.id);
+    },
+  },
+  {
+    id: "timezone_not_sub_account",
+    title: "New contacts (not imported) whose time zone is not the sub-account's",
+    logOnly: true,
+    async perAccount(pool, sub, { since }) {
+      const zone = subAccountLocation(sub).timezone;
+      if (!zone) return [];
+      const { rows } = await pool.query(
+        `SELECT id, address->>'timezone' AS tz FROM contacts
+          WHERE sub_account_id = $1 AND deleted_at IS NULL AND created_at > $2
+            AND created_source IS DISTINCT FROM 'import' AND btrim(coalesce(address->>'timezone', '')) <> ''
+          ORDER BY created_at DESC LIMIT ${ROW_CAP}`,
+        [sub.id, since]);
+      return rows.filter((r) => (normalizeTimeZone(r.tz) || r.tz) !== zone).map((r) => r.id);
     },
   },
   {
@@ -170,6 +189,9 @@ export const CHECKS = [
   },
 ];
 
+/** A check that makes the run fail (and the day's e-mail go out): not ok, not disabled, not log-only. */
+export const failingCheck = (r) => !r.ok && !r.disabled && !r.logOnly;
+
 const rate = (f, n) => (n ? Math.round((f / n) * 1000) / 1000 : 0);
 
 /** At least 20 texts in 24 h, at least 20% failed, at least double the 7-day rate and 10 points above it. */
@@ -232,6 +254,7 @@ export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_H
     }
     r.count = r.accounts.reduce((n, a) => n + a.count, 0);
     r.ok = !r.error && r.accounts.length === 0;
+    if (c.logOnly) r.logOnly = true;
     out.push(r);
   }
   return out;
@@ -239,7 +262,7 @@ export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_H
 
 /** The summary e-mail (plain text). */
 export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date() } = {}) {
-  const bad = results.filter((r) => !r.ok && !r.disabled);
+  const bad = results.filter(failingCheck);
   const lines = [`${BRAND.name} production watchdog, ${at.toISOString()} (rows of the last ${windowHours} h)`, ""];
   lines.push(bad.length ? `${bad.length} check(s) found something:` : "All checks passed.", "");
   for (const r of bad) {
@@ -249,6 +272,11 @@ export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date
       lines.push(`    ${a.name} (${a.id}): ${a.count}${extra}${a.samples.length ? `  e.g. ${a.samples.join(", ")}` : ""}`);
     }
   }
+  const look = results.filter((r) => r.logOnly && !r.ok && r.count);
+  if (look.length) {
+    lines.push("", "For a look (log only, never fails the run):");
+    for (const r of look) lines.push(`* ${r.title} [${r.id}]: ${r.accounts.map((a) => `${a.name} ${a.count}`).join(", ")}`);
+  }
   lines.push("", "Details: Platform Settings > Overview, or GET /api/v1/admin/watchdog. Checks: server/src/ops/watchdog.js.");
   return lines.join("\n");
 }
@@ -257,12 +285,13 @@ export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date
 export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, transport = null, log = () => {} } = {}) {
   const { rows: [run] } = await pool.query("INSERT INTO watchdog_runs (started_at, window_hours) VALUES ($1, $2) RETURNING id", [new Date(now), windowHours]);
   const results = await runChecks(pool, { now, windowHours, env, log });
-  const failing = results.filter((r) => !r.ok && !r.disabled).length;
+  const failing = results.filter(failingCheck).length;
   await pool.query("UPDATE watchdog_runs SET finished_at = now(), ok = $2, failing = $3, results = $4 WHERE id = $1",
     [run.id, failing === 0, failing, JSON.stringify(results)]);
   let emailed = false;
+  for (const r of results) if (r.logOnly && !r.ok) log(`[watchdog] (log only) ${r.id}: ${r.count} ${JSON.stringify(r.accounts.map((a) => [a.id, a.count]))}`);
   if (failing) {
-    log(`[watchdog] ${failing} check(s) failing: ${results.filter((r) => !r.ok && !r.disabled).map((r) => `${r.id}=${r.count}`).join(", ")}`);
+    log(`[watchdog] ${failing} check(s) failing: ${results.filter(failingCheck).map((r) => `${r.id}=${r.count}`).join(", ")}`);
     const day = new Date(now).toISOString().slice(0, 10);
     const { rows: [sent] } = await pool.query(
       "SELECT 1 FROM watchdog_runs WHERE emailed_at IS NOT NULL AND (emailed_at AT TIME ZONE 'UTC')::date = $1::date LIMIT 1", [day]);
