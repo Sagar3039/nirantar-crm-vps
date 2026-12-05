@@ -25,6 +25,7 @@ import { activeCaller, isPlatformAdmin, requireAgencyOwner, CallableError } from
 import { hit } from "../lib/rateLimit.js";
 import { platformEmailView } from "../email/platformEmail.js";
 import { STATUS_OF as STATUS } from "../billing/core.js";
+import { latestWatchdog } from "./watchdog.js";
 
 const require = createRequire(import.meta.url);
 const H = require("./vendor/health.cjs");
@@ -61,7 +62,7 @@ export async function gatherHealth({ pool, env = process.env, transport = null, 
       return { error: "Couldn't be checked just now." };
     }
   };
-  const [config, email, sms, webhooks, reconciliation, apps, gst, trial, ai] = await Promise.all([
+  const [config, email, sms, webhooks, reconciliation, apps, gst, trial, ai, watchdog] = await Promise.all([
     safe(async () => {
       const d = (await doc("platform_settings", "platform_config")) || {};
       return { maintenance: d.maintenanceMode === true, signups_open: d.allowSelfRegistration !== false };
@@ -101,12 +102,22 @@ export async function gatherHealth({ pool, env = process.env, transport = null, 
       const s = await secret("ai");
       return { anthropic: Boolean(str(env.ANTHROPIC_API_KEY) || s?.anthropic_api_key_sealed || s?.anthropic_api_key) };
     }),
+    // the daily production watchdog (src/ops/watchdog.js): newest run, failing checks only (no contact data)
+    safe(async () => {
+      const w = await latestWatchdog(pool);
+      if (!w) return null;
+      return {
+        checked_at: iso(w.finishedAt), ok: w.ok, failing: w.failing, emailed_at: iso(w.emailedAt),
+        checks: (w.results || []).map((r) => ({ id: r.id, title: r.title, ok: r.ok, count: r.count, disabled: r.disabled || null, error: r.error || null, accounts: (r.accounts || []).map((a) => ({ name: a.name, count: a.count })) })),
+      };
+    }),
   ]);
   return {
     checked_at: new Date(now).toISOString(),
     config, email, sms, webhooks, reconciliation, apps, gst, trial,
     payments: H.paymentFacts(env),
     ai: ai?.error ? { anthropic: Boolean(str(env.ANTHROPIC_API_KEY)) } : ai,
+    watchdog,
   };
 }
 

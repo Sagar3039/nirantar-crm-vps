@@ -1,0 +1,312 @@
+/**
+ * Production watchdog: cheap daily invariant checks on what was written in the last WINDOW_HOURS (48), per sub-account,
+ * for bugs that tests cannot catch (bad data from a new import path, a send path that skips the rule). Each check uses
+ * an index and a time window (or a small partial index); none scans a sub-account's contacts (FranNest: 166k rows).
+ *
+ *   blank_location          contacts created in the window with a blank address country or time zone   (contacts_list)
+ *   country_state_conflict  contacts changed in the window whose country contradicts their state
+ *                           ("India" with "Florida", "United States" with a Canadian province)          (contacts_updated)
+ *   sms_plus91_non_india    texts sent in the window to +91 numbers from a sub-account outside India     (activities_type)
+ *   sms_failure_spike       failed / undelivered share of the last 24 h vs the 7 days before            (activities_type)
+ *   media_without_attachments  MMS (sent "mms" rows, received "MMS Received ..." rows) with no attachments (activities_type)
+ *   additional_custom_fields  values written in the window into custom fields named Additional Emails / Phones
+ *                           (they are built-in lists since 2026-12-05)                                  (contacts_updated)
+ *   jobs_stuck              jobs in_progress with no progress for 1 h, or started over 6 h ago          (jobs_runnable)
+ *   outbox_backlog          due outbox events older than 15 minutes, or more than 10,000 due            (outbox_pending)
+ *   phones_without_plus     contacts created in the window with a phone not starting with "+"
+ *                           OFF until phone-default ships (WATCHDOG_PHONE_PLUS=on)                       (contacts_list)
+ *
+ *   runWatchdog(pool, { now, windowHours, env, transport, log }) -> { id, ok, failing, results, emailed }
+ *   startWatchdog(pool, { transport, log, everyMs, firstAfterMs })  -> { stop }   (worker.js: daily)
+ *   latestWatchdog(pool)  -> the newest run (GET /v1/admin/watchdog, platformHealth "watchdog")
+ *
+ * When any check fails, ONE summary e-mail per UTC day goes to ALERT_EMAIL (the address deploy/vps/health.sh alerts
+ * use, src/ops/alertRecipient.js) through the SES transport. Results are kept in watchdog_runs (newest 90 days).
+ */
+import { BRAND } from "../lib/brand.js";
+import { countryCode, stateLocation, subAccountLocation } from "../lib/contactLocation.js";
+import { additionalFieldDefs } from "./contactDataFix.js";
+import { alertRecipient } from "./alertRecipient.js";
+
+export const WINDOW_HOURS = 48;
+const SAMPLE = 5;
+const ROW_CAP = 5000; // per sub-account and check: the window is small; this only bounds a pathological day
+const SMS_TYPES = ["sms", "mms"];
+const FAILED = ["failed", "undelivered"];
+
+const on = (v) => /^(1|on|true|yes)$/i.test(String(v || "").trim());
+const hoursAgo = (now, h) => new Date(now - h * 3600_000);
+
+/** One per-account finding: { id, name, count, samples }. */
+const finding = (sub, ids, extra = {}) => ({ id: sub.id, name: sub.name || sub.id, count: ids.length, samples: ids.slice(0, SAMPLE), ...extra });
+
+export const CHECKS = [
+  {
+    id: "blank_location",
+    title: "New contacts without a country or time zone",
+    async perAccount(pool, sub, { since }) {
+      const { rows } = await pool.query(
+        `SELECT id FROM (SELECT id, address FROM contacts
+                          WHERE sub_account_id = $1 AND deleted_at IS NULL AND created_at > $2
+                          ORDER BY created_at DESC LIMIT ${ROW_CAP}) c
+          WHERE btrim(coalesce(address->>'country', '')) = '' OR btrim(coalesce(address->>'timezone', '')) = ''`,
+        [sub.id, since]);
+      return rows.map((r) => r.id);
+    },
+  },
+  {
+    id: "country_state_conflict",
+    title: "Contacts whose country contradicts their state",
+    async perAccount(pool, sub, { since }) {
+      const { rows } = await pool.query(
+        `SELECT id, address->>'state' AS state, address->>'country' AS country FROM contacts
+          WHERE sub_account_id = $1 AND deleted_at IS NULL AND updated_at > $2
+            AND btrim(coalesce(address->>'state', '')) <> '' AND btrim(coalesce(address->>'country', '')) <> ''
+          ORDER BY updated_at DESC LIMIT ${ROW_CAP}`,
+        [sub.id, since]);
+      return rows.filter((r) => stateCountryConflict(r.state, r.country)).map((r) => r.id);
+    },
+  },
+  {
+    id: "sms_plus91_non_india",
+    title: "Texts sent to +91 numbers from a sub-account outside India",
+    async perAccount(pool, sub, { since }) {
+      const cc = subAccountLocation(sub).countryCode;
+      if (!cc || cc === "IN") return [];
+      const { rows } = await pool.query(
+        `SELECT id FROM activities
+          WHERE sub_account_id = $1 AND type = ANY($2) AND created_at > $3 AND direction = 'outbound'
+            AND regexp_replace(coalesce(to_number, ''), '^whatsapp:', '') LIKE '+91%'
+          ORDER BY created_at DESC LIMIT ${ROW_CAP}`,
+        [sub.id, SMS_TYPES, since]);
+      return rows.map((r) => r.id);
+    },
+  },
+  {
+    id: "sms_failure_spike",
+    title: "SMS failure rate spiked (last 24 h vs the 7 days before)",
+    async perAccount(pool, sub, { now }) {
+      const day = hoursAgo(now, 24);
+      const { rows: [r] } = await pool.query(
+        `SELECT count(*) FILTER (WHERE created_at > $3)::int AS n_now,
+                count(*) FILTER (WHERE created_at > $3 AND status = ANY($5))::int AS f_now,
+                count(*) FILTER (WHERE created_at <= $3)::int AS n_base,
+                count(*) FILTER (WHERE created_at <= $3 AND status = ANY($5))::int AS f_base
+           FROM activities
+          WHERE sub_account_id = $1 AND type = ANY($2) AND created_at > $4 AND direction = 'outbound'`,
+        [sub.id, SMS_TYPES, day, hoursAgo(now, 24 * 8), FAILED]);
+      return failureSpike(r) ? [r] : [];
+    },
+    summarize: (sub, [r]) => ({ id: sub.id, name: sub.name || sub.id, count: r.f_now, samples: [], rate24h: rate(r.f_now, r.n_now), sent24h: r.n_now, rate7d: rate(r.f_base, r.n_base) }),
+  },
+  {
+    id: "media_without_attachments",
+    title: "Picture / video messages saved without their attachments",
+    async perAccount(pool, sub, { since }) {
+      const { rows } = await pool.query(
+        `SELECT id FROM activities
+          WHERE sub_account_id = $1 AND type = ANY($2) AND created_at > $3
+            AND (type = 'mms' OR title LIKE 'MMS %')
+            AND (jsonb_typeof(data->'attachments') IS DISTINCT FROM 'array' OR jsonb_array_length(data->'attachments') = 0)
+          ORDER BY created_at DESC LIMIT ${ROW_CAP}`,
+        [sub.id, SMS_TYPES, since]);
+      return rows.map((r) => r.id);
+    },
+  },
+  {
+    id: "additional_custom_fields",
+    title: "Values still written into custom fields named Additional Emails / Additional Phones",
+    async perAccount(pool, sub, { since }) {
+      const defs = await additionalFieldDefs(pool, sub.id);
+      if (!defs.length) return [];
+      const keys = defs.map((d) => d.id);
+      const { rows } = await pool.query(
+        `SELECT id FROM (SELECT id, custom_fields FROM contacts
+                          WHERE sub_account_id = $1 AND deleted_at IS NULL AND updated_at > $2
+                          ORDER BY updated_at DESC LIMIT ${ROW_CAP}) c
+          WHERE EXISTS (SELECT 1 FROM unnest($3::text[]) k
+                         WHERE btrim(coalesce(c.custom_fields->>k, '')) NOT IN ('', '[]', 'null'))`,
+        [sub.id, since, keys]);
+      return rows.map((r) => r.id);
+    },
+  },
+  {
+    id: "jobs_stuck",
+    title: "Background jobs stuck running",
+    async global(pool, { now }) {
+      const { rows } = await pool.query(
+        `SELECT id, sub_account_id, type FROM jobs
+          WHERE status = 'in_progress' AND run_after <= now()
+            AND (updated_at < $1 OR coalesce(started_at, created_at) < $2)
+          ORDER BY created_at LIMIT 200`,
+        [hoursAgo(now, 1), hoursAgo(now, 6)]);
+      return rows.map((r) => ({ sub_account_id: r.sub_account_id, id: `${r.type}:${r.id}` }));
+    },
+  },
+  {
+    id: "outbox_backlog",
+    title: "Event outbox backlog (workflows, audit, live updates waiting)",
+    async global(pool) {
+      const { rows: [r] } = await pool.query(
+        `SELECT count(*)::int AS due, coalesce(extract(epoch FROM now() - min(created_at)), 0)::float AS oldest_s
+           FROM outbox WHERE processed_at IS NULL AND available_at <= now()`);
+      return r.due > 10_000 || r.oldest_s > 900 ? [{ sub_account_id: null, id: `${r.due} due, oldest ${Math.round(r.oldest_s / 60)} min` }] : [];
+    },
+  },
+  {
+    id: "phones_without_plus",
+    title: "New contacts with a phone stored without a country code (+)",
+    flag: "WATCHDOG_PHONE_PLUS",
+    disabledReason: "enabled once phone-default ships (WATCHDOG_PHONE_PLUS=on)",
+    async perAccount(pool, sub, { since }) {
+      const { rows } = await pool.query(
+        `SELECT id FROM (SELECT id, phone FROM contacts
+                          WHERE sub_account_id = $1 AND deleted_at IS NULL AND created_at > $2
+                          ORDER BY created_at DESC LIMIT ${ROW_CAP}) c
+          WHERE btrim(coalesce(phone, '')) <> '' AND btrim(phone) NOT LIKE '+%'`,
+        [sub.id, since]);
+      return rows.map((r) => r.id);
+    },
+  },
+];
+
+const rate = (f, n) => (n ? Math.round((f / n) * 1000) / 1000 : 0);
+
+/** At least 20 texts in 24 h, at least 20% failed, at least double the 7-day rate and 10 points above it. */
+export function failureSpike({ n_now: nNow, f_now: fNow, n_base: nBase, f_base: fBase }) {
+  if (nNow < 20) return false;
+  const now = fNow / nNow;
+  const base = nBase ? fBase / nBase : 0;
+  return now >= 0.2 && now >= base * 2 && now - base >= 0.1;
+}
+
+const US_NAMES = new Set(["us", "usa", "united states", "united states of america"]);
+
+/**
+ * True when the state is a state of another country than the one written: "Florida" with "India", "Ontario" with
+ * "United States". Unknown countries / states are never a conflict (only what the location rule itself knows).
+ */
+export function stateCountryConflict(state, country) {
+  const cc = countryCode(country) || (US_NAMES.has(String(country || "").trim().toLowerCase()) ? "US" : null);
+  if (!cc || !String(state || "").trim()) return false;
+  if (stateLocation(state, { country: cc })) return false; // a state of that country
+  return Boolean(stateLocation(state, { country: "US" }) || stateLocation(state, { country: "CA" }) || stateLocation(state, { country: "AU" }));
+}
+
+async function subAccounts(pool) {
+  const { rows } = await pool.query("SELECT id, name, timezone, country, data FROM sub_accounts ORDER BY id");
+  return rows;
+}
+
+/** Runs every check -> [{ id, title, ok, count, accounts: [{ id, name, count, samples }], disabled?, error? }]. */
+export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, log = () => {} } = {}) {
+  const since = hoursAgo(now, windowHours);
+  const subs = await subAccounts(pool);
+  const byId = new Map(subs.map((s) => [s.id, s]));
+  const out = [];
+  for (const c of CHECKS) {
+    const r = { id: c.id, title: c.title, ok: true, count: 0, accounts: [] };
+    if (c.flag && !on(env[c.flag])) {
+      out.push({ ...r, disabled: c.disabledReason || `off (${c.flag}=on enables it)` });
+      continue;
+    }
+    try {
+      if (c.global) {
+        const items = await c.global(pool, { now, since });
+        const groups = new Map();
+        for (const it of items) {
+          const key = it.sub_account_id || "";
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(it.id);
+        }
+        for (const [key, ids] of groups) r.accounts.push(finding(byId.get(key) || { id: key || "platform", name: key ? key : "Platform" }, ids));
+      } else {
+        for (const sub of subs) {
+          const items = await c.perAccount(pool, sub, { now, since });
+          if (items.length) r.accounts.push(c.summarize ? c.summarize(sub, items) : finding(sub, items));
+        }
+      }
+    } catch (err) {
+      log(`[watchdog] ${c.id} failed: ${err.message}`);
+      r.error = String(err.message || err).slice(0, 300);
+    }
+    r.count = r.accounts.reduce((n, a) => n + a.count, 0);
+    r.ok = !r.error && r.accounts.length === 0;
+    out.push(r);
+  }
+  return out;
+}
+
+/** The summary e-mail (plain text). */
+export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date() } = {}) {
+  const bad = results.filter((r) => !r.ok && !r.disabled);
+  const lines = [`${BRAND.name} production watchdog, ${at.toISOString()} (rows of the last ${windowHours} h)`, ""];
+  lines.push(bad.length ? `${bad.length} check(s) found something:` : "All checks passed.", "");
+  for (const r of bad) {
+    lines.push(`* ${r.title} [${r.id}]${r.error ? ` - the check itself failed: ${r.error}` : `: ${r.count}`}`);
+    for (const a of r.accounts) {
+      const extra = a.rate24h !== undefined ? ` (24 h: ${Math.round(a.rate24h * 100)}% of ${a.sent24h}; 7 days: ${Math.round(a.rate7d * 100)}%)` : "";
+      lines.push(`    ${a.name} (${a.id}): ${a.count}${extra}${a.samples.length ? `  e.g. ${a.samples.join(", ")}` : ""}`);
+    }
+  }
+  lines.push("", "Details: Platform Settings > Overview, or GET /api/v1/admin/watchdog. Checks: server/src/ops/watchdog.js.");
+  return lines.join("\n");
+}
+
+/** Runs the checks, stores the run, sends the day's one summary e-mail when something failed. */
+export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, transport = null, log = () => {} } = {}) {
+  const { rows: [run] } = await pool.query("INSERT INTO watchdog_runs (started_at, window_hours) VALUES ($1, $2) RETURNING id", [new Date(now), windowHours]);
+  const results = await runChecks(pool, { now, windowHours, env, log });
+  const failing = results.filter((r) => !r.ok && !r.disabled).length;
+  await pool.query("UPDATE watchdog_runs SET finished_at = now(), ok = $2, failing = $3, results = $4 WHERE id = $1",
+    [run.id, failing === 0, failing, JSON.stringify(results)]);
+  let emailed = false;
+  if (failing) {
+    log(`[watchdog] ${failing} check(s) failing: ${results.filter((r) => !r.ok && !r.disabled).map((r) => `${r.id}=${r.count}`).join(", ")}`);
+    const day = new Date(now).toISOString().slice(0, 10);
+    const { rows: [sent] } = await pool.query(
+      "SELECT 1 FROM watchdog_runs WHERE emailed_at IS NOT NULL AND (emailed_at AT TIME ZONE 'UTC')::date = $1::date LIMIT 1", [day]);
+    const to = alertRecipient(env);
+    if (!sent && transport && to) {
+      try {
+        await transport.send({
+          to, subject: `${BRAND.name} watchdog: ${failing} check(s) need a look`.slice(0, 200),
+          text: summaryText(results, { windowHours, at: new Date(now) }), fromName: `${BRAND.name} VPS monitor`, tags: { category: "ops_alert" },
+        });
+        emailed = true;
+        await pool.query("UPDATE watchdog_runs SET emailed_at = $2 WHERE id = $1", [run.id, new Date(now)]);
+      } catch (err) {
+        log(`[watchdog] summary e-mail not sent: ${err.message}`);
+        await pool.query("UPDATE watchdog_runs SET email_error = $2 WHERE id = $1", [run.id, String(err.message || err).slice(0, 300)]);
+      }
+    } else if (!transport) {
+      await pool.query("UPDATE watchdog_runs SET email_error = 'SES is not configured' WHERE id = $1", [run.id]);
+    }
+  }
+  await pool.query("DELETE FROM watchdog_runs WHERE started_at < $1", [hoursAgo(now, 24 * 90)]);
+  return { id: Number(run.id), ok: failing === 0, failing, results, emailed };
+}
+
+/** The newest finished run (null before the first). */
+export async function latestWatchdog(pool) {
+  const { rows: [r] } = await pool.query(
+    "SELECT id, started_at, finished_at, window_hours, ok, failing, results, emailed_at, email_error FROM watchdog_runs WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 1");
+  if (!r) return null;
+  return { id: Number(r.id), startedAt: r.started_at, finishedAt: r.finished_at, windowHours: r.window_hours, ok: r.ok, failing: r.failing, results: r.results, emailedAt: r.emailed_at, emailError: r.email_error };
+}
+
+/** Daily in the worker (first run 15 minutes after start); WATCHDOG=off disables it. */
+export function startWatchdog(pool, { transport = null, env = process.env, log = (m) => console.warn(m), everyMs = 24 * 3600_000, firstAfterMs = 15 * 60_000 } = {}) {
+  if (/^(0|off|false|no)$/i.test(String(env.WATCHDOG || "").trim())) return { stop: () => {} };
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await runWatchdog(pool, { transport, env, log }); } catch (err) { log(`[watchdog] run failed: ${err.message}`); } finally { running = false; }
+  };
+  const first = setTimeout(tick, firstAfterMs);
+  const timer = setInterval(tick, everyMs);
+  first.unref?.();
+  timer.unref?.();
+  return { stop: () => { clearTimeout(first); clearInterval(timer); } };
+}

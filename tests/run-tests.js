@@ -31,6 +31,20 @@ const waveFiles = [
   'i18n-resources.test.js',
   'ai-assist.test.js',
   'firebase-zero-guard.test.js',
+  // Regression guards (docs/vps/RELEASE_GATE.md): every fixed bug keeps a test that fails if the fix is reverted, and
+  // every tests/*.test.js file is either run here or listed as retired with a reason (runner-coverage.test.js).
+  'regression-guards.test.js',
+  'runner-coverage.test.js',
+  // Suites that existed but were never run by `npm test` (found by runner-coverage.test.js, all green):
+  'contact-location-additional.test.js', // Additional Emails / Phones lists, contact country / time zone rule
+  'contacts-write.test.js',
+  'csv-validation.test.js',
+  'messaging-api-model.test.js',
+  'fdd-waiting.test.js',
+  'adversarial-m2.test.js',
+  'empirical-m2-challenger1.test.js',
+  'empirical-m4-challenger2.test.js',
+  'marketing-stress-challenger.test.js',
   'callable-routes.test.js',
   'account-emails.test.js',
   'contact-verification-parity.test.js',
