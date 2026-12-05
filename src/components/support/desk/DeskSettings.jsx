@@ -36,7 +36,7 @@ function Plans() {
     }
   };
   return (
-    <Section title="Support plans" description={`Per agency; its sub-accounts and people inherit it. Agencies without a plan get ${state ? TIER_LABELS[state.default_tier] : "the default"} (General). Past due: support continues for the grace period, then Free.`} flush>
+    <Section title="Support plans" description={`Per agency; its sub-accounts and people inherit it. Agencies without a plan get ${state ? TIER_LABELS[state.default_tier] : "the default"}. Past due: support continues for the grace period, then Free.`} flush>
       <div className="border-b border-line px-5 py-3"><SearchInput value={search} onChange={setSearch} placeholder="Search agencies…" className="w-full sm:w-72" /></div>
       {!state ? <SkeletonRows /> : (
         <table className="w-full border-collapse text-left text-[13px]" aria-label="Support plans">
