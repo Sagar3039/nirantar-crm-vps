@@ -34,6 +34,7 @@ import { envCredentials, signingKey } from "../workflows/ses.js";
 import { parseTopicArn, verifySnsSignature, snsDeps as defaultSnsDeps } from "./events.js";
 import * as S from "../files/store.js";
 import { findMatchingContact } from "../repo/contactMatch.js";
+import { matchSupportRecipient, supportInbox } from "../support/desk/inbox.js";
 
 const require = createRequire(import.meta.url);
 const H = require("../liveChat/vendor/helpers.cjs");
@@ -61,7 +62,16 @@ export function inboundConfig(env = process.env, { files = null } = {}) {
     webhookKey: String(env.INBOUND_EMAIL_WEBHOOK_KEY || ""),
     credentials: envCredentials(env),
     files,
+    // Email-to-case: mail to the support inbox (SUPPORT_INBOX_ADDRESS, default support@<inbound domain>) becomes a case
+    // of the support desk (src/support/desk/email.js), not a conversation.
+    support: supportInbox(env, { domain: cleanDomain(env.SES_INBOUND_DOMAIN || env.INBOUND_EMAIL_DOMAIN) }),
   };
+}
+
+/** The support desk takes this e-mail (loaded on first use). -> { outcome } */
+async function toSupportDesk(pool, cfg, email) {
+  const { receiveDeskEmail } = await import("../support/deskApi.js");
+  return receiveDeskEmail(pool, cfg.support, email);
 }
 
 export const inboundActivityId = (accountId, messageId) => H.stableId("email_in", `${accountId}:${messageId}`);
@@ -320,14 +330,18 @@ export async function receiveSes(pool, cfg, msg, deps) {
   if (verdict(msg.receipt, "virusVerdict") === "FAIL") return { status: 200, outcome: "virus" };
   if (verdict(msg.receipt, "spamVerdict") === "FAIL") return { status: 200, outcome: "spam" };
   const sender = H.extractAddresses(msg.mail?.commonHeaders?.from)[0] || H.extractAddresses(msg.mail?.source)[0] || "";
-  const { routes, reason } = await findInboundRoutes(pool, cfg, recipients, sender);
-  if (!routes.length) return { status: 200, outcome: reason };
+  const forSupport = Boolean(matchSupportRecipient(cfg.support, recipients));
+  const { routes, reason } = forSupport ? { routes: [], reason: "support" } : await findInboundRoutes(pool, cfg, recipients, sender);
+  if (!routes.length && !forSupport) return { status: 200, outcome: reason };
   const state = await claim(pool, sesId);
   if (state === "done") return { status: 200, outcome: "duplicate" };
   if (state === "busy") return { status: 503, outcome: "busy" };
   try {
     const raw = await rawMessage(msg, cfg, deps);
-    const result = raw ? await recordInboundEmail(pool, cfg, sesEmail(raw, { msg, sesId, recipients }), { routes }) : { outcome: "no_content" };
+    const parsed = raw ? sesEmail(raw, { msg, sesId, recipients }) : null;
+    const result = !parsed ? { outcome: "no_content" }
+      : forSupport ? await toSupportDesk(pool, cfg, parsed)
+        : await recordInboundEmail(pool, cfg, parsed, { routes });
     if (result.outcome === "slow_down") {
       await pool.query("DELETE FROM email_inbound_seen WHERE id = $1", [seenId(sesId)]);
       return { status: 429, outcome: "slow_down" };
@@ -419,7 +433,12 @@ export function inboundEmailRoutes(app, { pool, cfg, deps = {}, log = () => {} }
       if (Buffer.isBuffer(req.body) && /multipart\/form-data/i.test(ctype)) ({ fields, files } = H.parseMultipart(req.body, ctype));
       else if (req.body && typeof req.body === "object") fields = req.body;
       try {
-        const { outcome } = await recordInboundEmail(pool, cfg, sendgridEmail(fields, files));
+        const parsed = sendgridEmail(fields, files);
+        if (matchSupportRecipient(cfg.support, parsed.recipients)) {
+          const r = await toSupportDesk(pool, cfg, parsed);
+          return reply.code(200).send(r.outcome || "ok");
+        }
+        const { outcome } = await recordInboundEmail(pool, cfg, parsed);
         if (outcome === "slow_down") return reply.code(429).send("slow down");
         return reply.code(200).send(REPLY[outcome] || "ok");
       } catch (err) {

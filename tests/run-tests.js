@@ -94,6 +94,8 @@ const waveFiles = [
   'notification-emails.test.js',
   'suggestions-model.test.js',
   'support-model.test.js',
+  // Support desk (docs/vps/SUPPORT_DESK.md): case states, business-hours SLA clock + pauses, routing, entitlement, inbox.
+  'support-desk-model.test.js',
   'conversation-state.test.js',
   'conversation-number.test.js',
   'conversation-inbox-window.test.js',
