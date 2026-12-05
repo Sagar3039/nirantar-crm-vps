@@ -245,11 +245,11 @@
   },
   "views": {
     "label": "Vistas guardadas",
-    "All": "Todos los contactos",
-    "Leads": "Prospectos",
-    "Customers": "Clientes",
-    "Prospects": "Posibles clientes",
-    "Churned": "Perdidos",
+    "all": "Todos los contactos",
+    "leads": "Prospectos",
+    "customers": "Clientes",
+    "prospects": "Posibles clientes",
+    "churned": "Perdidos",
     "edit": "Editar la lista inteligente {{name}}",
     "new": "Nueva lista",
     "manage": "Gestionar listas"
@@ -496,11 +496,11 @@
     "custom_fields": "Administrar campos personalizados",
     "bulk_history": "Historial de acciones masivas",
     "tabs": {
-      "All": "Todos",
-      "Leads": "Prospectos",
-      "Customers": "Clientes",
-      "Prospects": "Posibles clientes",
-      "Churned": "Perdidos"
+      "all": "Todos",
+      "leads": "Prospectos",
+      "customers": "Clientes",
+      "prospects": "Posibles clientes",
+      "churned": "Perdidos"
     },
     "add_smart_list": "Agregar lista inteligente",
     "sort": {

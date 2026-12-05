@@ -195,7 +195,7 @@ export default function ChatThread({
   onBack, // phone layout: back to the conversation list
 }) {
   const { t } = useTranslation("conversations");
-  const channelText = (id) => t(`thread.composer.channels.${id}`);
+  const channelText = (id) => t(`thread.composer.channels.${String(id).toLowerCase()}`);
   const navigate = useNavigate();
   const messagesContainerRef = useRef(null);
   const shownRef = useRef({ contactId: null, newestId: null, oldestId: null, height: 0 });
@@ -1084,7 +1084,7 @@ export default function ChatThread({
                   {isNoteChannel ? (
                     <span className="text-ink-2">{currentUser?.displayName || currentUser?.name || t("thread.composer.you")}</span>
                   ) : isChatChannel ? (
-                    <span className="text-ink-2">{CHAT_FROM.has(channel) ? t(`thread.composer.chat_from.${channel}`) : null}</span>
+                    <span className="text-ink-2">{CHAT_FROM.has(channel) ? t(`thread.composer.chat_from.${channel.toLowerCase()}`) : null}</span>
                   ) : channel === "WhatsApp" && waMeta ? (
                     <span className="text-ink-2 tabular-nums">{waStatus?.connection?.display_phone_number || "WhatsApp Business" /* i18n-ignore: product name */} <span className="text-ink-4">{t("thread.composer.wa_platform")}</span></span>
                   ) : (channel === "SMS" || channel === "WhatsApp") && phoneNumbers && phoneNumbers.length > 0 ? (

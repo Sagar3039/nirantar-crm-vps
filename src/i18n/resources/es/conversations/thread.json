@@ -147,13 +147,13 @@
   "yesterday": "Ayer",
   "composer": {
     "channels": {
-      "SMS": "SMS",
-      "WhatsApp": "WhatsApp",
-      "Email": "Correo",
-      "Chat": "Chat",
-      "Facebook": "Facebook",
-      "Instagram": "Instagram",
-      "Note": "Nota interna"
+      "sms": "SMS",
+      "whatsapp": "WhatsApp",
+      "email": "Correo",
+      "chat": "Chat",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "note": "Nota interna"
     },
     "website_visitor": "{{name}} (visitante del sitio web)",
     "missing_phone": "Agrega un número de teléfono a este contacto para enviar un mensaje de texto.",
@@ -172,9 +172,9 @@
     "from": "De",
     "you": "Tú",
     "chat_from": {
-      "Chat": "Tu chat del sitio web",
-      "Facebook": "Tu página de Facebook",
-      "Instagram": "Tu cuenta de Instagram"
+      "chat": "Tu chat del sitio web",
+      "facebook": "Tu página de Facebook",
+      "instagram": "Tu cuenta de Instagram"
     },
     "wa_platform": "Plataforma de WhatsApp Business",
     "from_number": "Enviar desde el número",

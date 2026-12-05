@@ -135,10 +135,10 @@
     "instagram": "Instagram"
   },
   "tabs": {
-    "Unread": "Unread",
-    "All": "All",
-    "Recent": "Recent",
-    "Starred": "Starred"
+    "unread": "Unread",
+    "all": "All",
+    "recent": "Recent",
+    "starred": "Starred"
   },
   "list": {
     "title": "Inbox",

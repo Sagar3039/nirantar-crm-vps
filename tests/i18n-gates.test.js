@@ -95,11 +95,12 @@ describe('code and dictionaries agree', () => {
     const has = (ns, key) => keys[ns]?.has(key) || keys[ns]?.has(pluralParts(key).base);
     const bad = [];
     for (const f of scan.files) {
-      const nsList = f.namespaces.length ? f.namespaces : [];
-      if (!nsList.length) continue; // t() from elsewhere (a prop, i18next.t with ns: in the key) - checked when it has ns:
+      const nsList = f.namespaces;
       for (const { key, line } of f.usedKeys) {
         if (/[{}]|^\s*$/.test(key)) continue;
         const m = key.match(/^([\w-]+):(.+)$/);
+        // "ns:key" is checked everywhere; a bare key only where the file names its namespace (useTranslation("ns"))
+        if (!m && !nsList.length) continue;
         const ok = m ? has(m[1], m[2]) : nsList.some((ns) => has(ns, key));
         if (!ok) bad.push(`${f.file}:${line} ${key} (${nsList.join(', ')})`);
       }

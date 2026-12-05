@@ -1672,7 +1672,7 @@ export default function AccountContacts() {
                         : "border-transparent text-ink-3 hover:bg-surface-2 hover:text-ink-2"
                     )}
                   >
-                    {isCustom ? tab.name : t(`list.views.${tab.name}`)}
+                    {isCustom ? tab.name : t(`list.views.${tab.name.toLowerCase()}`)}
                   </button>
                   {isCustom && isCurrent && (
                     <button

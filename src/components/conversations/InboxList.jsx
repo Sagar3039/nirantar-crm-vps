@@ -301,11 +301,11 @@ export default function InboxList({
               label:
                 id === "Unread" && unreadCount > 0 ? (
                   <span className="inline-flex items-center gap-1">
-                    {t(`inbox.tabs.${id}`)}
+                    {t(`inbox.tabs.${id.toLowerCase()}`)}
                     <span className="text-blue-300 tabular-nums">{unreadCount}</span>
                   </span>
                 ) : (
-                  t(`inbox.tabs.${id}`)
+                  t(`inbox.tabs.${id.toLowerCase()}`)
                 )
             }))}
           />

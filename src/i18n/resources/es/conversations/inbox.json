@@ -143,10 +143,10 @@
     "instagram": "Instagram"
   },
   "tabs": {
-    "Unread": "No leídos",
-    "All": "Todos",
-    "Recent": "Recientes",
-    "Starred": "Destacados"
+    "unread": "No leídos",
+    "all": "Todos",
+    "recent": "Recientes",
+    "starred": "Destacados"
   },
   "list": {
     "title": "Bandeja de entrada",

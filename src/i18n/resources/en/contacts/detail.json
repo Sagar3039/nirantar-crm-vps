@@ -531,15 +531,15 @@
       "unqualified": "unqualified"
     },
     "tabs": {
-      "Activity": "Activity",
-      "Conversation": "Conversation",
-      "Tasks": "Tasks",
-      "Notes": "Notes",
-      "Appointments": "Appointments",
-      "Workflows": "Workflows",
-      "Documents": "Documents",
-      "Payments": "Payments",
-      "Associations": "Associations"
+      "activity": "Activity",
+      "conversation": "Conversation",
+      "tasks": "Tasks",
+      "notes": "Notes",
+      "appointments": "Appointments",
+      "workflows": "Workflows",
+      "documents": "Documents",
+      "payments": "Payments",
+      "associations": "Associations"
     },
     "activity": {
       "timeline": "Activity Timeline",

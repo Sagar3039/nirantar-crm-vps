@@ -72,7 +72,8 @@
   "errors": {
     "generic": "Algo salió mal. Inténtalo de nuevo.",
     "network": "No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
-    "no_permission": "No tienes permiso para hacer esto."
+    "no_permission": "No tienes permiso para hacer esto.",
+    "load_account": "No se pudo cargar tu cuenta"
   },
   "pagination": {
     "label": "paginación",
@@ -126,5 +127,11 @@
     "country_code": "Código de país",
     "popular_countries": "Países frecuentes",
     "all_countries": "Todos los países"
+  },
+  "legal": {
+    "terms": "Términos del servicio",
+    "privacy": "Política de privacidad",
+    "refund": "Política de reembolso y cancelación",
+    "new_tab": " (se abre en una pestaña nueva)"
   }
 }

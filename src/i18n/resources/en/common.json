@@ -72,7 +72,8 @@
   "errors": {
     "generic": "Something went wrong. Please try again.",
     "network": "Couldn't reach the server. Check your connection and try again.",
-    "no_permission": "You don't have permission to do this."
+    "no_permission": "You don't have permission to do this.",
+    "load_account": "We couldn't load your account"
   },
   "pagination": {
     "label": "pagination",
@@ -126,5 +127,11 @@
     "country_code": "Country Code",
     "popular_countries": "Popular Countries",
     "all_countries": "All Countries"
+  },
+  "legal": {
+    "terms": "Terms of Service",
+    "privacy": "Privacy Policy",
+    "refund": "Refund & Cancellation Policy",
+    "new_tab": " (opens in a new tab)"
   }
 }

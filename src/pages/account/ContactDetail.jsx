@@ -1652,15 +1652,15 @@ export default function ContactDetail() {
   const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length
     + directTasks.filter(task => !(task.status === "completed" || task.completed === true)).length;
   const VIEW_TABS = [
-    { key: "Activity", label: t("detail.page.tabs.Activity") },
-    { key: "Conversation", label: t("detail.page.tabs.Conversation") },
-    { key: "Tasks", label: t("detail.page.tabs.Tasks"), count: openTaskCount || null },
-    { key: "Notes", label: t("detail.page.tabs.Notes"), count: userNotes.length || null },
-    { key: "Appointments", label: t("detail.page.tabs.Appointments"), count: appointments.length || null },
-    { key: "Workflows", label: t("detail.page.tabs.Workflows"), count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
-    { key: "Documents", label: t("detail.page.tabs.Documents") },
-    { key: "Payments", label: t("detail.page.tabs.Payments") },
-    { key: "Associations", label: t("detail.page.tabs.Associations") },
+    { key: "Activity", label: t("detail.page.tabs.activity") },
+    { key: "Conversation", label: t("detail.page.tabs.conversation") },
+    { key: "Tasks", label: t("detail.page.tabs.tasks"), count: openTaskCount || null },
+    { key: "Notes", label: t("detail.page.tabs.notes"), count: userNotes.length || null },
+    { key: "Appointments", label: t("detail.page.tabs.appointments"), count: appointments.length || null },
+    { key: "Workflows", label: t("detail.page.tabs.workflows"), count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
+    { key: "Documents", label: t("detail.page.tabs.documents") },
+    { key: "Payments", label: t("detail.page.tabs.payments") },
+    { key: "Associations", label: t("detail.page.tabs.associations") },
   ];
   const currentView = mainView === "Conversation" ? "Conversation" : rightPanel;
   const openPanel = (key) => {
@@ -1810,7 +1810,7 @@ export default function ContactDetail() {
           <div className="h-full overflow-y-auto">
           <div className="mx-auto w-full max-w-[820px] px-5 py-6 lg:px-8">
           <div className="mb-4 flex min-h-8 items-center justify-between gap-3">
-            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? t("detail.page.activity.timeline") : t(`detail.page.tabs.${rightPanel}`, { defaultValue: rightPanel })}</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? t("detail.page.activity.timeline") : t(`detail.page.tabs.${String(rightPanel).toLowerCase()}`, { defaultValue: rightPanel })}</h2>
             {rightPanel === "Tasks" && (
               <Segmented
                 items={[{ key: "open", label: t("detail.page.tasks.filter_open") }, { key: "completed", label: t("detail.page.tasks.filter_completed") }, { key: "all", label: t("detail.page.tasks.filter_all") }]}

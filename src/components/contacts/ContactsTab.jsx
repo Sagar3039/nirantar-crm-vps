@@ -552,7 +552,7 @@ export default function ContactsTab() {
             )}
           >
             <LayoutGrid aria-hidden="true" className={cn("w-3.5 h-3.5", activeSmartList === tab ? "text-blue-400" : "text-ink-3")} />
-            {BUILT_IN_TABS.includes(tab) ? t(`list.agency.tabs.${tab}`) : tab}
+            {BUILT_IN_TABS.includes(tab) ? t(`list.agency.tabs.${tab.toLowerCase()}`) : tab}
           </button>
         ))}
         <button

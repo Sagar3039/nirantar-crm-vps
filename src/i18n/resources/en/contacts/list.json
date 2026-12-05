@@ -235,11 +235,11 @@
   },
   "views": {
     "label": "Saved views",
-    "All": "All Contacts",
-    "Leads": "Leads",
-    "Customers": "Customers",
-    "Prospects": "Prospects",
-    "Churned": "Churned",
+    "all": "All Contacts",
+    "leads": "Leads",
+    "customers": "Customers",
+    "prospects": "Prospects",
+    "churned": "Churned",
     "edit": "Edit smart list {{name}}",
     "new": "New List",
     "manage": "Manage Lists"
@@ -479,11 +479,11 @@
     "custom_fields": "Manage custom fields",
     "bulk_history": "Bulk action history",
     "tabs": {
-      "All": "All",
-      "Leads": "Leads",
-      "Customers": "Customers",
-      "Prospects": "Prospects",
-      "Churned": "Churned"
+      "all": "All",
+      "leads": "Leads",
+      "customers": "Customers",
+      "prospects": "Prospects",
+      "churned": "Churned"
     },
     "add_smart_list": "Add smart list",
     "sort": {

@@ -532,15 +532,15 @@
       "unqualified": "no calificado"
     },
     "tabs": {
-      "Activity": "Actividad",
-      "Conversation": "Conversación",
-      "Tasks": "Tareas",
-      "Notes": "Notas",
-      "Appointments": "Citas",
-      "Workflows": "Flujos de trabajo",
-      "Documents": "Documentos",
-      "Payments": "Pagos",
-      "Associations": "Asociaciones"
+      "activity": "Actividad",
+      "conversation": "Conversación",
+      "tasks": "Tareas",
+      "notes": "Notas",
+      "appointments": "Citas",
+      "workflows": "Flujos de trabajo",
+      "documents": "Documentos",
+      "payments": "Pagos",
+      "associations": "Asociaciones"
     },
     "activity": {
       "timeline": "Cronología de actividad",
