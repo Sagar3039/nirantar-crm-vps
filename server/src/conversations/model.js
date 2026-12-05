@@ -12,6 +12,7 @@
  *   activity rows       Firestore Activity document <-> activities row
  */
 import { InputError } from "../lib/contactModel.js";
+import { normalizePhoneWithDefault } from "../lib/phoneDefault.js";
 
 export const INBOX_MESSAGE_TYPES = ["sms", "whatsapp", "email", "call", "note", "live_chat", "facebook", "instagram"];
 
@@ -24,16 +25,17 @@ export function isLikelyPhone(raw) {
   return /^\+?[0-9()\-.\s]{7,20}$/.test(String(raw || "").replace("whatsapp:", "").trim());
 }
 
-/** "+91..." form; "whatsapp:" kept. Same rule as the Firebase version (default country 91). */
-export function formatE164(phone, defaultCountryCode = "91") {
+/**
+ * "+<code><number>" form; "whatsapp:" kept. A number without "+" is read with `defaultCountryCode` (the SUB-ACCOUNT's
+ * calling code, lib/phoneDefault.js); one with "+" keeps its own. A value that can't be read is returned as digits
+ * (the provider then refuses it) instead of being given a wrong country.
+ */
+export function formatE164(phone, defaultCountryCode = "1") {
   if (!phone) return phone;
-  const isWhatsApp = String(phone).startsWith("whatsapp:");
-  let digits = String(isWhatsApp ? phone.replace("whatsapp:", "") : phone).trim().replace(/[^\d+]/g, "");
-  if (!digits.startsWith("+")) {
-    const code = String(defaultCountryCode || "91").replace(/\D/g, "");
-    digits = code && digits.length > 10 && digits.startsWith(code) ? `+${digits}` : `+${code}${digits}`;
-  }
-  return isWhatsApp ? `whatsapp:${digits}` : digits;
+  const isWhatsApp = /^whatsapp:/i.test(String(phone));
+  const raw = String(phone).replace(/^whatsapp:/i, "").trim();
+  const out = normalizePhoneWithDefault(raw, defaultCountryCode) || raw.replace(/[^\d+]/g, "");
+  return isWhatsApp ? `whatsapp:${out}` : out;
 }
 
 /* ---- sender numbers (lib/senderNumbers.js, conversations/conversationNumber.js) -------------------------------- */

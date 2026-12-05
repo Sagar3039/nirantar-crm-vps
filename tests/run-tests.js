@@ -60,6 +60,7 @@ const waveFiles = [
   'firebase-zero-guard.test.js',
   'sub-account-create.test.js',
   'timezone-region.test.js',
+  'phone-default.test.js',
   'apps-backend.test.js',
   'apps-lists.test.js',
   'live-updates.test.js',

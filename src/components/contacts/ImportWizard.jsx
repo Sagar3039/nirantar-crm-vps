@@ -15,6 +15,7 @@ import {
 import {
   contactImportFields, autoMapContactColumns, buildContactImportRecordsAsync, mappedCustomFields, ambiguousDateColumns, shortDateSample
 } from "@/lib/contactImportModel";
+import { accountDialCode } from "@/lib/accountPhoneCountry";
 import { scopedList } from "@/lib/accountDocs";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import { loadAccountContacts } from "@/lib/contactsData";
@@ -1203,6 +1204,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
     skipEmpty,
     dateOrder,
     accountId,
+    dialCode: accountDialCode(), // phones without "+" take the sub-account's calling code (else the server gives it)
     fileName: file?.name || "contacts-import.csv",
   }, progress), [csvRows, columnMappings, fields, skipEmpty, dateOrder, accountId, file]);
 

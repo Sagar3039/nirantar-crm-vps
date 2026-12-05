@@ -15,8 +15,9 @@
  *        New contact: status "lead", the given source / created_source.
  */
 import { contactDoc, parseContactInput } from "../lib/contactModel.js";
-import { mergeTags, normalizePhoneNumber } from "../lib/formModel.js";
-import { insertContact, updateContact } from "./contacts.js";
+import { mergeTags } from "../lib/formModel.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "../lib/phoneDefault.js";
+import { insertContact, updateContact, subAccountDialCodeFor } from "./contacts.js";
 import { applyEmailMatchPhone, findMatchingContact } from "./contactMatch.js";
 
 /** How findIntakeContact found a row: "id" | "email" | "phone" (a symbol: never part of the row's data). */
@@ -153,7 +154,11 @@ export async function findIntakeContact(db, accountId, { email, phone, contactId
  */
 export async function saveIntakeContact(db, { accountId, agencyId = null, actorUid = null, source = "form", existing = undefined, email = "", phone = "", fields = {}, custom = {}, tags = [], attribution = null, createDefaults = {}, firstNameFallback = "" }) {
   const cur = existing === undefined ? await findIntakeContact(db, accountId, { email, phone }) : existing;
-  const normPhone = phone ? normalizePhoneNumber(String(phone)) || String(phone) : "";
+  // A number without "+" takes the SUB-ACCOUNT's calling code (lib/phoneDefault.js), never a blanket +91.
+  const rawPhone = phone ? String(phone).trim() : "";
+  const normPhone = rawPhone
+    ? normalizePhoneWithDefault(rawPhone, hasOwnCountryCode(rawPhone) ? "" : await subAccountDialCodeFor(db, accountId)) || rawPhone
+    : "";
   if (cur && matchedBy(cur) === "phone") {
     // No email match, same phone: the existing contact stays as it is (duplicate rule, lib/contactMatch.js).
     return { row: cur, created: false, matchedBy: "phone" };

@@ -410,7 +410,9 @@ describe("numbers", () => {
     await ok("POST", `${S1}/numbers/default`, { phoneNumber: N_MAIN });
     await ok("POST", `${S1}/country`, { countryCode: "1" });
     st = await ok("GET", `${S1}/status`);
-    assert.equal(st.default_country_code, "1");
+    assert.equal(st.saved_country_code, "1");
+    // Numbers without "+" follow the sub-account's location (owner, 2026-12), here India: not the saved code.
+    assert.equal(st.default_country_code, "91");
     await fail("POST", `${S1}/numbers/default`, { phoneNumber: N_MAIN }, "staff", 403);
   });
 

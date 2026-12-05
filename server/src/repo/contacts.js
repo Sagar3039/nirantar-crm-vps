@@ -9,6 +9,7 @@ import { tagKey, cleanTags } from "../lib/tags.js";
 import { InputError } from "../lib/contactModel.js";
 import { filtersSql, countConditions } from "../lib/contactFilterSql.js";
 import { locationFill, subAccountLocation } from "../lib/contactLocation.js";
+import { normalizePhoneWithDefault } from "../lib/phoneDefault.js";
 
 export const MAX_PAGE = 200;
 
@@ -252,9 +253,37 @@ export async function withLocation(db, accountId, address, phone, location = nul
   return out;
 }
 
+/** The calling code a phone written without "+" is read with in this sub-account (lib/phoneDefault.js). */
+export async function subAccountDialCodeFor(db, accountId) {
+  return (await loadSubAccountLocation(db, accountId)).dialCode || "1";
+}
+
+const needsDefault = (v) => typeof v === "string" && v.trim() !== "" && !v.trim().startsWith("+");
+
+/** Do these columns hold a phone written without "+" (phone / additional_phones)? */
+export const hasPhoneWithoutCode = (columns = {}) => needsDefault(columns.phone) || (Array.isArray(columns.additional_phones) && columns.additional_phones.some(needsDefault));
+
+/**
+ * phone / additional_phones written without "+" -> E.164 with the sub-account's calling code `dial` (owner: "if a
+ * contact doesn't have the + in the front then it will use the sub account location"). "+..." values are never
+ * changed; a value that can't be read stays as written.
+ */
+export function withPhoneDefault(columns, dial) {
+  if (!hasPhoneWithoutCode(columns)) return columns;
+  const fix = (v) => (needsDefault(v) ? normalizePhoneWithDefault(v, dial) || v : v);
+  const out = { ...columns };
+  if (needsDefault(out.phone)) out.phone = fix(out.phone);
+  if (Array.isArray(out.additional_phones)) out.additional_phones = out.additional_phones.map(fix);
+  return out;
+}
+
 export async function insertContact(db, { accountId, agencyId, actorUid, source = "web", input, id = null, createdAt = null, location = null }) {
-  const { columns, extra, merges } = input;
-  const address = await withLocation(db, accountId, input.address || {}, columns.phone, location);
+  const { extra, merges } = input;
+  const loc = location || await loadSubAccountLocation(db, accountId);
+  const address = await withLocation(db, accountId, input.address || {}, input.columns.phone, loc);
+  const columns = hasPhoneWithoutCode(input.columns)
+    ? withPhoneDefault(input.columns, loc.dialCode || (location ? await subAccountDialCodeFor(db, accountId) : "1"))
+    : input.columns;
   const cols = { ...columns };
   if (merges.custom_fields) cols.custom_fields = { ...(cols.custom_fields || {}), ...merges.custom_fields };
   if (merges.dnd_settings) cols.dnd_settings = { ...(cols.dnd_settings || {}), ...merges.dnd_settings };
@@ -277,7 +306,8 @@ export async function insertContact(db, { accountId, agencyId, actorUid, source 
 
 /** Patch: only the given fields change; maps merge. `expectedVersion` -> null when someone else saved first. */
 export async function updateContact(db, { accountId, id, actorUid, source = "web", input, expectedVersion = null }) {
-  const { columns, address, extra, merges } = input;
+  const { address, extra, merges } = input;
+  const columns = hasPhoneWithoutCode(input.columns) ? withPhoneDefault(input.columns, await subAccountDialCodeFor(db, accountId)) : input.columns;
   const p = params();
   const sets = [];
   for (const [k, v] of Object.entries(columns)) sets.push(`${k} = ${p.add(v)}`);

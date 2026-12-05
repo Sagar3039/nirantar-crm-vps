@@ -231,7 +231,8 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           log(`[voice-outbound] call activity not saved for ${callSid}: ${err.message}`);
         }
       }
-      const cleanTo = to.startsWith("+") ? `+${to.replace(/\D/g, "")}` : to.replace(/\D/g, "");
+      // A number without "+" is dialled with the sub-account's calling code (lib/phoneDefault.js), never Twilio's guess.
+      const cleanTo = to.startsWith("+") ? `+${to.replace(/\D/g, "")}` : M.formatE164(to, own?.default_country_code || "1");
       const dial = {
         callerId, answerOnBridge: true, action: cx.webhookUrl("/webhooks/outbound-call-status", { accountId }),
         ...(gate.time_limit_s ? { timeLimit: gate.time_limit_s } : {}),

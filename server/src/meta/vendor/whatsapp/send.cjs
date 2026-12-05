@@ -72,6 +72,12 @@ async function mapSendError(err, { accountId, name = "This contact" } = {}) {
 }
 
 async function defaultCountry(accountId) {
+  // VPS: the sub-account's own calling code (lib/phoneDefault.js), also without Twilio credentials.
+  try {
+    const rtImpl = require("../../../apps/fb/runtime.cjs").rt.impl;
+    const dial = rtImpl.defaultDialCode ? await rtImpl.defaultDialCode(accountId) : "";
+    if (dial) return dial;
+  } catch { /* fall back below */ }
   try {
     const cred = await require("../../../apps/fb/credentialsStore.cjs") /* VPS: was ../../lib/credentialsStore */.getTwilioCredDoc(accountId);
     return cred?.default_country_code || "91";
@@ -84,7 +90,10 @@ async function defaultCountry(accountId) {
 async function recipientDigits(accountId, phone) {
   const raw = String(phone || "").replace(/^whatsapp:/i, "").trim();
   const needsCountry = raw && !raw.startsWith("+") && !raw.startsWith("00");
-  const digits = model.toWaDigits(raw, needsCountry ? await defaultCountry(accountId) : "91");
+  const dial = needsCountry ? await defaultCountry(accountId) : "91";
+  // VPS: the shared rule (lib/phoneDefault.js) when the runtime provides it.
+  const rtImpl = require("../../../apps/fb/runtime.cjs").rt.impl;
+  const digits = rtImpl.normalizePhone ? (rtImpl.normalizePhone(raw, dial).slice(1) || null) : model.toWaDigits(raw, dial);
   if (!digits) throw httpsError("invalid-argument", `"${raw || "(empty)"}" doesn't look like a WhatsApp number. Include the country code, e.g. +91...`);
   return digits;
 }

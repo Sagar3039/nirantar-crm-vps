@@ -21,6 +21,7 @@ import {
 import { eachInSlices } from "./importRun.js";
 import { mergeTags } from "./tagNames.js";
 import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "./phoneDefault.js";
 
 const N = normalizeFieldName;
 
@@ -194,7 +195,8 @@ const NEVER_CLEARED = new Set(["id", "first_name", "email", "phone", "full_name"
  *   invalid: [{ row, label, reason }] rows whose mapped columns are all empty.
  * opts: { rows, mapping (array or { colIndex: key }), fields (contactImportFields), skipEmpty ({ colIndex: false } =
  *   blank cells clear the field on update), dateOrder ("auto" | "dmy" | "mdy": how short dates are read in a date
- *   column whose values don't settle it - "auto" is day first), accountId, fileName, now }
+ *   column whose values don't settle it - "auto" is day first), accountId, dialCode (the SUB-ACCOUNT's calling code:
+ *   phones written without "+" become E.164 with it, lib/phoneDefault.js; the server does the same), fileName, now }
  */
 export function buildContactImportRecords(opts = {}) {
   const builder = recordBuilder(opts);
@@ -209,7 +211,7 @@ export async function buildContactImportRecordsAsync(opts = {}, { onProgress = n
   return finished ? builder.result : null;
 }
 
-function recordBuilder({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, fileName = "", now = new Date().toISOString() } = {}) {
+function recordBuilder({ rows = [], mapping = [], fields = contactImportFields(), skipEmpty = {}, dateOrder = "auto", accountId = null, dialCode = null, fileName = "", now = new Date().toISOString() } = {}) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const cols = (Array.isArray(mapping) ? mapping.map((k, i) => [i, k]) : Object.entries(mapping).map(([i, k]) => [Number(i), k]))
     .filter(([, k]) => k && byKey.has(k));
@@ -288,9 +290,14 @@ function recordBuilder({ rows = [], mapping = [], fields = contactImportFields()
       contact.last_name = parts.slice(1).join(" ");
     }
     if (Object.keys(custom).length) contact.custom_fields = custom;
+    // A phone without "+" is read with the sub-account's calling code ("13174134633" -> "+13174134633"); one that
+    // can't be read stays as written.
+    if (dialCode && typeof contact.phone === "string" && contact.phone.trim() && !hasOwnCountryCode(contact.phone)) {
+      contact.phone = normalizePhoneWithDefault(contact.phone, dialCode) || contact.phone;
+    }
     for (const [field, kind, primary] of [["additional_emails", "email", "email"], ["additional_phones", "phone", "phone"]]) {
       if (!contact[field]) continue;
-      const r = cleanAdditional({ primary: contact[primary], values: contact[field], kind, max: ADDITIONAL_IMPORT_LIMIT });
+      const r = cleanAdditional({ primary: contact[primary], values: contact[field], kind, dialCode: kind === "phone" ? dialCode : null, max: ADDITIONAL_IMPORT_LIMIT });
       // GoHighLevel: a row without a primary takes its first additional value as the primary.
       if (r.primary && !contact[primary]) contact[primary] = r.primary;
       if (r.list.length) contact[field] = r.list;

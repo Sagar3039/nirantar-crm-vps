@@ -288,7 +288,8 @@ describe("Meta lead ads", () => {
   test("pure mapping: defaults by key, custom fields, tags, test leads", () => {
     const rows = parseFieldData([{ name: "full_name", values: ["Meera  Shah"] }, { name: "email", values: ["MEERA@x.test"] }, { name: "phone_number", values: ["09876500000"] }, { name: "budget", values: ["10k"] }, { name: "interest", values: ["Solar", "Wind"] }]);
     const p = leadContactPatch(rows, { mapping: { budget: "custom:cfB", interest: "tag" }, customFieldIds: new Set(["cfB"]) });
-    assert.deepEqual([p.fields.first_name, p.fields.last_name, p.email, p.phone, p.custom.cfB, p.tags], ["Meera", "Shah", "meera@x.test", "+9109876500000", "10k", ["Solar", "Wind"]]);
+    assert.deepEqual([p.fields.first_name, p.fields.last_name, p.email, p.phone, p.custom.cfB, p.tags], ["Meera", "Shah", "meera@x.test", "09876500000", "10k", ["Solar", "Wind"]]);
+    // (Kept as typed here; saving the contact gives it the sub-account's code - repo/intake.js, lib/phoneDefault.js.)
     const t = leadContactPatch(parseFieldData([{ name: "full_name", values: ["<test lead: dummy data for full_name>"] }]));
     assert.deepEqual([t.isTest, t.fields.first_name], [true, "Test"]);
     assert.equal(parseLeadgenPayload({ entry: [{ changes: [{ field: "feed", value: {} }] }] }).length, 0);

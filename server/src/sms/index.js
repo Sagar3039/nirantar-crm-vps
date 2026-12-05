@@ -21,6 +21,7 @@ import { withTx } from "../db/tx.js";
 import { newId } from "../lib/ids.js";
 import { writeAudit } from "../admin/audit.js";
 import * as M from "../conversations/model.js";
+import { subAccountDialCodeOf } from "../conversations/repo.js";
 import { recordBulkDelivery } from "../conversations/bulkStats.js";
 import { smsUnits } from "../billing/hooks.js";
 
@@ -158,7 +159,10 @@ export function createSmsProvider({ pool, box, fetchImpl = (...a) => globalThis.
     const config = route.config || {};
     if (mediaCount > 0) throw bad("This sub-account sends SMS through MSG91, which carries text only. Remove the picture or file, or send it by WhatsApp or email.");
     if (!config.msg91_auth_key) throw refuse("Not sent: MSG91 is chosen for SMS in this sub-account, but its auth key is missing. Add it in Settings → SMS Provider.", "msg91_not_configured");
-    const formattedTo = M.formatE164(String(to || ""), config.default_country_code || "91");
+    // A number without "+" takes the SUB-ACCOUNT's calling code (lib/phoneDefault.js); the MSG91 setting only when the
+    // sub-account has no location at all.
+    const dial = (await subAccountDialCodeOf(pool, accountId).catch(() => "")) || config.default_country_code || "91";
+    const formattedTo = M.formatE164(String(to || ""), dial);
     if (!formattedTo || formattedTo.replace(/\D/g, "").length < 8) throw bad(`"${to}" doesn't look like a valid phone number.`);
     const plan = await planDltSend(pool, accountId, body);
     // locks only (paused / locked account); the agency's own MSG91 account pays, the wallet is never charged

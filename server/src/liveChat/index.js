@@ -26,7 +26,7 @@ import { isId, newId } from "../lib/ids.js";
 import { checkLocks } from "../auth/permissions.js";
 import { createMarketingContext } from "../email/register.js";
 import { mergeContacts } from "../repo/merge.js";
-import { formatE164 } from "../conversations/model.js";
+import { normalizePhoneWithDefault, hasOwnCountryCode } from "../lib/phoneDefault.js";
 import { insertActivity } from "../conversations/repo.js";
 import { runExpressHandler } from "../documents/index.js";
 
@@ -82,7 +82,9 @@ export function liveChatService(pool, config = {}, env = process.env) {
     },
     inboundEmailDomain: async () => "", // inbound email replies are not on the VPS yet: replies carry no reply-to route
     mergeContacts: ({ accountId, primaryId, duplicateIds }) => withTx(pool, { type: "system", source: "live_chat" }, (tx) => mergeContacts(tx, { accountId, primaryId, duplicateIds, actorUid: "system:live_chat" })),
-    normalizePhone: (p) => formatE164(p) || "",
+    // Only a number with its own "+" is rewritten here; one without is stored as typed and the contact write gives it
+    // the SUB-ACCOUNT's calling code (repo/contacts.js withPhoneDefault, lib/phoneDefault.js).
+    normalizePhone: (p) => (hasOwnCountryCode(p) ? normalizePhoneWithDefault(p, "") : ""),
     now: config.clock || (() => Date.now()),
     env: { ...env, ...(config.chatEnv || {}), APP_ORIGIN: env.APP_ORIGIN || config.publicBaseUrl || "" },
     ...(config.liveChatDeps || {}),

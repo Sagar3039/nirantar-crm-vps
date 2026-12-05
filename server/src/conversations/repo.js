@@ -9,7 +9,7 @@ import { decodeCursor, encodeCursor } from "../lib/cursor.js";
 import { InputError } from "../lib/contactModel.js";
 import { tagKey } from "../lib/tags.js";
 import { newId } from "../lib/ids.js";
-import { regionForTimezone } from "../lib/timezoneRegion.js";
+import { subAccountDialCode } from "../lib/phoneDefault.js";
 import { activityDoc, activityRowFromDoc, digitsOf, INBOX_MESSAGE_TYPES, nextRecordingStatus, tailOf } from "./model.js";
 import { findMatchingContact } from "../repo/contactMatch.js";
 
@@ -115,30 +115,37 @@ export async function getCredExact(db, box, key) {
 }
 
 /**
+ * The calling code a number without one belongs to, for this sub-account (lib/phoneDefault.js subAccountDialCode): its
+ * own phone country setting, else the country of its country / time zone (America/New_York -> "1", Asia/Kolkata ->
+ * "91"), else "1". Never a blanket "91": US sub-accounts with 10-digit contact numbers were sent to +91... and Twilio
+ * refused them as landlines.
+ */
+export function countryCodeForAccount(sub = {}) {
+  return subAccountDialCode(sub, "1");
+}
+
+/** The sub-account's calling code ("" when it has no location at all). */
+export async function subAccountDialCodeOf(db, accountId) {
+  const { rows } = await db.query("SELECT id, timezone, country, data, settings FROM sub_accounts WHERE id = $1", [accountId]);
+  return rows[0] ? subAccountDialCode(rows[0], "") : "";
+}
+
+/**
+ * The credentials with `default_country_code` = the SUB-ACCOUNT's calling code (owner, 2026-12: a number without "+"
+ * uses the sub-account location), so SMS / MMS, calls and WhatsApp never read it with a shared or agency default; the
+ * stored setting counts only when the sub-account has no location at all.
+ */
+export async function getCredFor(db, box, accountId, agencyId = undefined) {
+  const cred = await getCredForRaw(db, box, accountId, agencyId);
+  if (!cred || isDefaultKey(accountId)) return cred;
+  const dial = await subAccountDialCodeOf(db, accountId);
+  return { ...cred, default_country_code: dial || cred.default_country_code || "1", stored_default_country_code: cred.default_country_code || null };
+}
+
+/**
  * credentialsStore.getTwilioCredDoc: the sub-account's own credentials, else its agency's default, else the legacy
  * platform default when no other agency owns it. -> credentials with `sub_account_id` = the key it was found under.
  */
-/**
- * The calling code a number without one belongs to, for this sub-account: its own phone country setting, else the
- * country of its time zone (America/New_York -> "1", Asia/Kolkata -> "91"), else "1". Never a blanket "91": US
- * sub-accounts with 10-digit contact numbers were sent to +91... and Twilio refused them as landlines.
- */
-export function countryCodeForAccount(sub = {}) {
-  const explicit = String(sub.phone_country_code || sub.country_code || "").replace(/\D/g, "");
-  if (explicit) return explicit;
-  const region = regionForTimezone(sub.timezone || "");
-  return region?.dialCode || "1";
-}
-
-export async function getCredFor(db, box, accountId, agencyId = undefined) {
-  const cred = await getCredForRaw(db, box, accountId, agencyId);
-  if (!cred || cred.default_country_code || isDefaultKey(accountId)) return cred;
-  const { rows } = await db.query("SELECT * FROM sub_accounts WHERE id = $1", [accountId]);
-  const sub = rows[0] || {};
-  const doc = sub.doc && typeof sub.doc === "object" ? sub.doc : {};
-  return { ...cred, default_country_code: countryCodeForAccount({ timezone: sub.timezone, phone_country_code: sub.phone_country_code || doc.phone_country_code, country_code: doc.country_code }) };
-}
-
 async function getCredForRaw(db, box, accountId, agencyId = undefined) {
   if (isDefaultKey(accountId)) return getCredExact(db, box, accountId);
   const own = await getCredExact(db, box, accountId);
