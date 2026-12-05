@@ -436,7 +436,7 @@ check('location: marked as the sub-account default, not saved behind the back of
 await until(() => document.querySelector('select[aria-label="Country Code"]')?.value === 'US');
 const phoneFlag = document.querySelector('select[aria-label="Country Code"]');
 const phoneBox = document.querySelector('input[type="tel"]');
-check('phone: a number without "+" shows the sub-account flag (US) while the browser is in India', phoneFlag?.value === 'US' && /\+1/.test(text(phoneFlag?.parentElement)), `${phoneFlag?.value} ${text(phoneFlag?.parentElement).slice(0, 40)}`);
+check('phone: a number without "+" shows the sub-account flag (US) while the browser is in India', phoneFlag?.value === 'US' && text(phoneFlag?.parentElement).startsWith('🇺🇸+1'), `${phoneFlag?.value} ${text(phoneFlag?.parentElement).slice(0, 40)}`);
 check('phone: and its national number, readable', phoneBox?.value === '4075550100', phoneBox?.value);
 check('phone: opening the page saves nothing', (await contactRow('locBlankContact00001')).phone === '4075550100', (await contactRow('locBlankContact00001')).phone);
 const addFlags = [...document.querySelectorAll('[data-testid="additional-phone"] select[aria-label="Country Code"]')].map((x) => x.value);
