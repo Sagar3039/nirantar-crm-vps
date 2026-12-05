@@ -155,6 +155,7 @@ const waveFiles = [
   'account-stats.test.js',
   // Large contact imports: batched saves, duplicate check by the file's keys, re-running an interrupted import, CSV reader.
   'contact-import-large.test.js',
+  'tags-from-data.test.js',
   // Contact imports run on the server: its copy of the import rules decides as the browser's did.
   'contact-import-server-parity.test.js',
   // Light / dark mode: which pages follow it, tokens of both themes, the toggle in every top bar, no dark-only colors.

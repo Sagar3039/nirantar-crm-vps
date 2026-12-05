@@ -70,6 +70,7 @@ import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
 import { contactParityRoutes } from "./records/contactParity.js";
 import { contactCustomFields, exportHeader } from "./jobs/contactParityHandlers.js";
+import { TAG_FIELDS, MAX_DISTINCT_TAGS, cleanTagFieldParams, previewTagsFromField, tagFieldTitle } from "./jobs/tagFieldHandlers.js";
 import { automationDoc } from "./workflows/model.js";
 import { scoringRoutes } from "./scoring/index.js";
 import { leadAdsApiRoutes } from "./leadAds/api.js";
@@ -790,24 +791,71 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       if (schedule.mode === "scheduled" && !Number.isNaN(Date.parse(schedule.start_at))) return new Date(schedule.start_at).toISOString();
       throw new InputError("Sending in batches (drip) is not available for this sub-account yet. Run it now or at one time.");
     };
+    /**
+     * The contacts a bulk action works on: `ids`, `filters` (the GET names + conditions, list_id, tz) or `spec` (the
+     * list spec of POST /contacts/query: "Select all" on a filtered list or smart list - every match, worked out on
+     * the server, so 166,000 contacts never travel as ids).
+     */
+    const selectionFilters = async (ctx, b) => {
+      if (b.ids) return { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
+      if (b.spec && typeof b.spec === "object") {
+        const s = specFilters(b.spec);
+        if (s.none) return { ids: [] };
+        return resolveFilters(pool, ctx.accountId, s.filters, { listId: s.listId, tz: s.tz });
+      }
+      return resolvedBodyFilters(ctx, b.filters);
+    };
+    const selectionWhere = async (ctx, b) => {
+      const { sql, p } = contacts.whereFor(ctx.accountId, await selectionFilters(ctx, b), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
+      return { where: sql, values: p.values };
+    };
     const selectionItems = async (ctx, b) => {
       if (b.ids) return { ids: idList(b.ids, "ids", MAX_JOB_IDS) };
-      const { sql, p } = contacts.whereFor(ctx.accountId, await resolvedBodyFilters(ctx, b.filters), undefined, { onlyAssignedUid: ctx.onlyAssignedUid });
-      return { sql: `SELECT c.id FROM contacts c WHERE ${sql}`, values: p.values };
+      const { where, values } = await selectionWhere(ctx, b);
+      return { sql: `SELECT c.id FROM contacts c WHERE ${where}`, values };
     };
     const created = (reply, job) => reply.code(201).send({ actionId: job.id, total: job.total, title: job.title, status: job.status, job: jobs.jobDoc(job) });
+
+    /** "Tag by field value": the field's name (a custom field's own name). */
+    const tagFieldLabel = async (ctx, tp) => {
+      if (!tp.customId) return TAG_FIELDS[tp.field].label;
+      const f = (await contactCustomFields(pool, ctx.accountId)).find((x) => x.id === tp.customId);
+      if (!f) throw new HttpError(404, "not-found", "That custom field no longer exists.");
+      return f.label;
+    };
+
+    /**
+     * "Tag by field value" dry run: body { field, prefix, split, ids | filters | spec } -> { total (contacts in the
+     * selection), with_value, distinct, too_many, tags: [{ name, count, existing }] (most first, at most 200) }.
+     * Nothing is written.
+     */
+    api.post("/accounts/:accountId/contacts/tag-from-field/preview", { bodyLimit: JOB_BODY_LIMIT }, async (req) => {
+      const b = req.body || {};
+      const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "edit", boxes: [["contacts", "bulk_actions", "run bulk actions"]] });
+      if (!b.ids && !b.filters && !b.spec) throw new InputError("Give ids, filters or spec.");
+      const tp = cleanTagFieldParams(b);
+      const label = await tagFieldLabel(ctx, tp);
+      const sel = await selectionWhere(ctx, b);
+      const [preview, total] = await Promise.all([
+        previewTagsFromField(pool, ctx.accountId, sel, tp),
+        pool.query(`SELECT count(*)::int AS n FROM contacts c WHERE ${sel.where}`, sel.values).then((r) => r.rows[0].n),
+      ]);
+      return { label, total, with_value: preview.with_value, distinct: preview.distinct, too_many: preview.too_many, tags: preview.tags.slice(0, 200) };
+    });
 
     /** Contacts > bulk actions (bulkJobs "start"): op delete | add_tags | remove_tags | set_field, ids or filters. */
     api.post("/accounts/:accountId/jobs/contacts", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
       const b = req.body || {};
       const OPS = {
         delete: ["contacts_delete", "delete"], add_tags: ["contacts_add_tags", "edit"], remove_tags: ["contacts_remove_tags", "edit"], set_field: ["contacts_update_field", "edit"],
+        // "Tag by field value": each contact gets its own State / City / custom field value as a tag (src/jobs/tagFieldHandlers.js)
+        tag_from_field: ["contacts_tag_from_field", "edit"],
         // HighLevel parity (src/jobs/contactParityHandlers.js): Export, Trigger automation, Remove from workflow, Verify emails
         export: ["contacts_export", "view"], add_to_workflow: ["contacts_add_to_workflow", "edit"], remove_from_workflow: ["contacts_remove_from_workflow", "edit"], verify_email: ["contacts_verify_email", "edit"],
       };
       const def = OPS[b.op];
       if (!def) throw new InputError(`op must be one of: ${Object.keys(OPS).join(", ")}.`);
-      if (!b.ids && !b.filters) throw new InputError("Give ids or filters.");
+      if (!b.ids && !b.filters && !b.spec) throw new InputError("Give ids, filters or spec.");
       const boxes = b.op === "export" ? [["contacts", "export_contacts", "export contacts"]]
         : b.op === "add_to_workflow" || b.op === "remove_from_workflow" ? [["contacts", "bulk_actions", "run bulk actions"], ["automation", "edit_workflows", "add contacts to workflows"]]
           : [["contacts", "bulk_actions", "run bulk actions"]];
@@ -844,6 +892,13 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
         if (tags.length > 50) throw new InputError("At most 50 tags at a time.");
         params = { tags };
         title = `${b.op === "add_tags" ? "Add" : "Remove"} tags: ${tags.join(", ").slice(0, 120)} (${who})`;
+      } else if (b.op === "tag_from_field") {
+        const tp = cleanTagFieldParams(b.params || {});
+        const label = await tagFieldLabel(ctx, tp);
+        const preview = await previewTagsFromField(pool, ctx.accountId, await selectionWhere(ctx, b), tp);
+        if (preview.too_many) throw new InputError(`${label} has more than ${MAX_DISTINCT_TAGS.toLocaleString("en-US")} different values: too many to make tags from.`);
+        params = { field: tp.field, prefix: tp.prefix, split: tp.split, label, names: preview.names };
+        title = `${tagFieldTitle(label, tp.prefix, preview.tags)} (${who})`;
       } else {
         const f = SET_FIELDS[b.params?.field];
         if (!f) throw new InputError(`field must be one of: ${Object.keys(SET_FIELDS).join(", ")}.`);

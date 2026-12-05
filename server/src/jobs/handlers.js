@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { OPPORTUNITY_JOB_HANDLERS } from "./opportunityHandlers.js";
 import { RESCORE_JOB_HANDLERS } from "../scoring/index.js";
 import { CONTACT_PARITY_JOB_HANDLERS } from "./contactParityHandlers.js";
+import { tagFromFieldChunk } from "./tagFieldHandlers.js";
 
 const MISSING = "Contact no longer exists (deleted, or not in this sub-account)";
 const NOT_IN_BIN = "No longer in the Recycle Bin";
@@ -395,6 +396,7 @@ export const JOB_HANDLERS = {
   contacts_add_tags: { run: contactOp(addTags) },
   contacts_remove_tags: { run: contactOp((tx, job, ids) => removeTags(tx, job, ids)) },
   contacts_update_field: { run: contactOp(setField) },
+  contacts_tag_from_field: { run: contactOp(tagFromFieldChunk) }, // "Tag by field value" (./tagFieldHandlers.js)
   contacts_restore: { run: contactOp((tx, job, ids) => restoreContacts(tx, job.sub_account_id, ids).then((d) => d.length), { counter: "restored", deleted: true, reason: NOT_IN_BIN }) },
   contacts_purge: { run: contactOp((tx, job, ids) => purgeContacts(tx, job.sub_account_id, ids).then((d) => d.length), { counter: "deleted", deleted: true, reason: NOT_IN_BIN }) },
   contacts_bin_empty: { run: contactOp((tx, job, ids) => purgeContacts(tx, job.sub_account_id, ids).then((d) => d.length), { counter: "deleted", deleted: true, reason: NOT_IN_BIN }) },
