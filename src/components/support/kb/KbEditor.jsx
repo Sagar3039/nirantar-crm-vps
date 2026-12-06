@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef } from "react";
-import ReactQuill from "react-quill";
-import "react-quill/dist/quill.snow.css";
+import ReactQuill from "react-quill-new";
+import "react-quill-new/dist/quill.snow.css";
+import { editorValue, plainSpaces } from "@/components/documents/editor/quillHtml";
 import { sanitizeHtml } from "@/components/documents/render/renderModel";
 import "./kbProse.css";
 
 /**
- * The article body editor: the app's rich-text editor (react-quill, as the documents editor's text block) with the
+ * The article body editor: the app's rich-text editor (react-quill-new, as the documents editor's text block) with the
  * formats a help article needs: headings, bold / italic / underline, lists, quotes, code, links. Stored html goes
  * through the documents editor's allowlist sanitizer before Quill loads it (Quill parses with innerHTML) and again on
  * the server when it is saved.
@@ -15,11 +16,10 @@ const FORMATS = ["header", "bold", "italic", "underline", "list", "blockquote", 
 export default function KbEditor({ value, onChange, label = "Article text" }) {
   const own = useRef(null); // html this editor produced while typing (not re-sanitized, so the cursor stays put)
   const toolbarId = `kb-tb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const html = useMemo(() => (value === own.current ? value : sanitizeHtml(value || "")), [value]);
+  const html = useMemo(() => (value === own.current?.clean ? value : sanitizeHtml(value || "")), [value]);
   const quillRef = useRef(null);
   const modules = useMemo(() => ({
     toolbar: { container: `#${toolbarId}` },
-    clipboard: { matchVisual: false },
     history: { delay: 800, maxStack: 200, userOnly: true },
     keyboard: { bindings: { tab: false } },
   }), [toolbarId]);
@@ -60,11 +60,11 @@ export default function KbEditor({ value, onChange, label = "Article text" }) {
         <ReactQuill
           ref={quillRef}
           theme="snow"
-          value={html}
+          value={editorValue(value, own.current, html)}
           modules={modules}
           formats={FORMATS}
           placeholder="Write the article: what it is for, then the steps."
-          onChange={(next, _delta, source) => { if (source === "user") { own.current = next; onChange(next); } }}
+          onChange={(next, _delta, source) => { if (source === "user") { const clean = plainSpaces(next); own.current = { raw: next, clean }; onChange(clean); } }}
         />
       </div>
     </div>

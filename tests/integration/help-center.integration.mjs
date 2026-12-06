@@ -41,7 +41,7 @@ const server = await createServer({
     ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
     ...(await import('./vps-test-aliases.mjs')).vpsAliases(),
     { find: /^sonner$/, replacement: SONNER },
-    { find: /^react-quill$/, replacement: here('./react-quill-mock.jsx') },
+    { find: /^react-quill-new$/, replacement: here('./react-quill-mock.jsx') },
     { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
   ] },
 });
