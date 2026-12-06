@@ -158,7 +158,9 @@
 			header /manifest.webmanifest Content-Type "application/manifest+json"
 			# The signed-in app (staff screens) may not be framed by other sites (clickjacking). Visitor pages that customers
 			# embed (forms /f/, booking, pay, appointment links, widgets, sites) stay frameable, as on Firebase Hosting.
-			@staff path /account/* /platform/* /sub-accounts/* /contacts/* /custom/* /v2/* /dashboard* /launchpad* /pipelines* /campaigns* /automations* /reports* /team* /snapshots* /reselling* /add-ons* /affiliate* /templates* /settings* /notifications* /app /app.html /invite/* /join/*
+			# The sign-in pages are staff screens too: framed by another site they could be used to trick a click on
+			# "Sign in with Google" / "Accept" (tests/caddy-framing.test.js).
+			@staff path /account/* /platform/* /sub-accounts/* /contacts/* /custom/* /v2/* /dashboard* /launchpad* /pipelines* /campaigns* /automations* /reports* /team* /snapshots* /reselling* /add-ons* /affiliate* /templates* /settings* /notifications* /app /app.html /invite/* /join/* /login* /signup* /no-access* /ideas* /suggestions* /support* /social-connect/*
 			header @staff {
 				X-Frame-Options "SAMEORIGIN"
 				Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
