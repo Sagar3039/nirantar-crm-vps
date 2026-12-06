@@ -1006,7 +1006,9 @@ export default function PipelineBoard({
         </Section>
       );
     }
-    if (sorted.length === 0) {
+    // Board view with only the default status filter hiding deals (e.g. no open deals left):
+    // show the stage columns, empty, as GoHighLevel does, so deals can still be added per stage.
+    if (sorted.length === 0 && !(statusOnly && boardView !== "list")) {
       return (
         <Section>
           <EmptyState
