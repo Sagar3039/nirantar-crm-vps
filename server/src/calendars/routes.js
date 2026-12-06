@@ -30,7 +30,7 @@ import { createHash } from "node:crypto";
 import { withTx } from "../db/tx.js";
 import { InputError } from "../lib/contactModel.js";
 import { isId } from "../lib/ids.js";
-import { clientIp } from "../lib/rateLimit.js";
+import { HOUR, clientIp, failures, hit } from "../lib/rateLimit.js";
 import { CALENDAR_COLUMNS, GROUP_COLUMNS, calendarDoc, groupDoc, scheduleDoc, preferencesDoc, staffAppointmentDoc, appointmentDoc, parseAppointmentInput, parseDocInput, iso } from "./model.js";
 import * as repo from "./repo.js";
 import * as booking from "./booking.js";
@@ -328,10 +328,29 @@ export function calendarRoutes(api, { calendars, guard, HttpError }) {
 
 /* ---- public ----------------------------------------------------------------------------------------------------- */
 
+/** An address that sent this many invalid appointment links in an hour is refused on every link until the hour ends. */
+export const BAD_APPOINTMENT_LINKS_PER_HOUR = 20;
+
 export function calendarPublicRoutes(app, { calendars }) {
   const { cc, sync } = calendars;
   const acc = (v) => (v === "_" ? null : v);
   const noStore = (reply) => reply.header("cache-control", "no-store");
+  /** Appointment-link routes: lockout after repeated invalid links from one address (links are signed; this stops scans). */
+  const withLink = (fn) => async (req, reply) => {
+    noStore(reply);
+    const ip = ipKey(req);
+    if ((await failures(cc.pool, "appt_link_bad", ip, { windowMs: HOUR })) >= BAD_APPOINTMENT_LINKS_PER_HOUR) {
+      throw new booking.CalendarError(429, "resource-exhausted", "Too many invalid appointment links from here. Try again in an hour.");
+    }
+    try {
+      return await fn(req, ip);
+    } catch (err) {
+      if (err instanceof booking.CalendarError && err.statusCode === 404) {
+        await hit(cc.pool, "appt_link_bad", ip, BAD_APPOINTMENT_LINKS_PER_HOUR, { windowMs: HOUR });
+      }
+      throw err;
+    }
+  };
 
   app.get("/v1/public/booking/:accountId/:slug", async (req, reply) => {
     noStore(reply);
@@ -345,22 +364,13 @@ export function calendarPublicRoutes(app, { calendars }) {
     noStore(reply);
     return booking.publicBook(cc, { accountId: acc(req.params.accountId), slug: req.params.slug, data: req.body || {}, ip: ipKey(req), origin: req.headers.origin });
   });
-  app.get("/v1/public/appointments/:token", async (req, reply) => {
-    noStore(reply);
-    return booking.byToken(cc, { token: req.params.token, ip: ipKey(req) });
-  });
-  app.get("/v1/public/appointments/:token/slots", async (req, reply) => {
-    noStore(reply);
-    return booking.rescheduleSlots(cc, { token: req.params.token, from: req.query?.from, to: req.query?.to, ip: ipKey(req) });
-  });
-  app.post("/v1/public/appointments/:token/reschedule", async (req, reply) => {
-    noStore(reply);
-    return booking.reschedule(cc, { token: req.params.token, start: req.body?.start, ip: ipKey(req), origin: req.headers.origin });
-  });
-  app.post("/v1/public/appointments/:token/cancel", async (req, reply) => {
-    noStore(reply);
-    return booking.cancel(cc, { token: req.params.token, reason: req.body?.reason, ip: ipKey(req) });
-  });
+  app.get("/v1/public/appointments/:token", withLink((req, ip) => booking.byToken(cc, { token: req.params.token, ip })));
+  app.get("/v1/public/appointments/:token/slots", withLink((req, ip) =>
+    booking.rescheduleSlots(cc, { token: req.params.token, from: req.query?.from, to: req.query?.to, ip })));
+  app.post("/v1/public/appointments/:token/reschedule", withLink((req, ip) =>
+    booking.reschedule(cc, { token: req.params.token, start: req.body?.start, ip, origin: req.headers.origin })));
+  app.post("/v1/public/appointments/:token/cancel", withLink((req, ip) =>
+    booking.cancel(cc, { token: req.params.token, reason: req.body?.reason, ip })));
   app.get("/v1/calendar-oauth/callback", async (req, reply) => {
     const { status, html } = await sync.oauthCallback(req.query || {});
     return reply.code(status).header("cache-control", "no-store").type("text/html; charset=utf-8").send(html);

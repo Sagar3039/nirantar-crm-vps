@@ -318,13 +318,9 @@ export function createExtras({ pool, mail = null, appUrl = "", files = null, acc
 
   /** Per-person daily cap on new requests (RateLimits access_request_<uid>_<day> on Firebase). */
   async function consumeDailyQuota(db, uid) {
-    const day = new Date(Math.floor(now() / DAY_MS) * DAY_MS);
-    const { rows } = await db.query(
-      `INSERT INTO rate_limits (bucket, key, window_start, count) VALUES ('access_request', $1, $2, 1)
-       ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = rate_limits.count + 1 RETURNING count`,
-      [String(uid).slice(0, 200), day],
-    );
-    if (rows[0].count > DAILY_LIMIT) throw fail("resource-exhausted", "You've sent a lot of access requests today. Please try again tomorrow.");
+    // A day window (lib/rateLimit.js keeps it two days; a plain bucket was pruned 10 minutes after midnight UTC).
+    const r = await hit(db, "access_request", uid, DAILY_LIMIT, { now: now(), windowMs: DAY_MS });
+    if (!r.ok) throw fail("resource-exhausted", "You've sent a lot of access requests today. Please try again tomorrow.");
   }
   const notificationPrefix = (docId, count) => `access_request_${docId}_${count}`;
 

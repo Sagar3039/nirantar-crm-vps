@@ -15,11 +15,12 @@
 import { withTx } from "../db/tx.js";
 import { newId } from "../lib/ids.js";
 import * as F from "../lib/formModel.js";
-import { clientIp, hit, ipHash } from "../lib/rateLimit.js";
+import { DAY, clientIp, hit, ipHash } from "../lib/rateLimit.js";
 import { contactName, ownCustomFieldIds, saveIntakeContact } from "../repo/intake.js";
 import { recordSiteEvent } from "../sites/repo.js";
 
-export const FORM_LIMITS = { bodyBytes: 64 * 1024, perIpPerMinute: 6, perFormPerMinute: 120 };
+// perIpPerDay: 6 a minute alone still let one address send ~8,600 a day into a sub-account's contacts.
+export const FORM_LIMITS = { bodyBytes: 64 * 1024, perIpPerMinute: 6, perIpPerDay: 200, perFormPerMinute: 120 };
 
 function parseBody(raw) {
   let body = raw;
@@ -63,6 +64,9 @@ export function publicFormRoutes(app, { pool, limits = FORM_LIMITS, log = () => 
     if (!F.isFormId(accountId) || !F.isFormId(formId)) return reply.code(400).send({ error: "accountId and formId are required." });
     const ipH = ipHash(clientIp(req));
     if (!(await hit(pool, "form_ip", ipH, limits.perIpPerMinute)).ok) return reply.code(429).send({ error: "Too many submissions from your network. Wait a minute and try again." });
+    if (!(await hit(pool, "form_ip", ipH, limits.perIpPerDay ?? FORM_LIMITS.perIpPerDay, { windowMs: DAY })).ok) {
+      return reply.code(429).send({ error: "Too many submissions from your network today. Try again tomorrow." });
+    }
     try {
       const form = await loadForm(pool, accountId, formId);
       if (!form) return reply.code(404).send({ error: "This form does not exist." });
