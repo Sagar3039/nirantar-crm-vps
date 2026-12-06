@@ -416,6 +416,23 @@ describe("numbers", () => {
     await fail("POST", `${S1}/numbers/default`, { phoneNumber: N_MAIN }, "staff", 403);
   });
 
+  test("page loads reuse the numbers answer for a minute; a change or ?fresh=1 asks Twilio again", async () => {
+    // The dialer loads GET .../numbers on every page; each live answer is several Twilio round trips (1.5-5.5 s on production).
+    const twilioReads = () => tw.calls.filter((c) => c.url.includes("/IncomingPhoneNumbers.json") && c.method === "GET").length;
+    const first = await ok("GET", `${S1}/numbers`, undefined, "staff");
+    const n1 = twilioReads();
+    const again = await ok("GET", `${S1}/numbers`, undefined, "staff");
+    assert.equal(twilioReads(), n1, "second page load within the minute: no Twilio call");
+    assert.deepEqual(again.assigned, first.assigned);
+    await ok("GET", `${S1}/numbers?fresh=1`, undefined, "staff");
+    assert.equal(twilioReads(), n1 + 1, "?fresh=1 asks Twilio");
+    await ok("POST", `${S1}/numbers/default`, { phoneNumber: N_DEMO });
+    const changed = await ok("GET", `${S1}/numbers`, undefined, "staff");
+    assert.equal(twilioReads(), n1 + 2, "a saved change is visible at once");
+    assert.equal(changed.defaultNumber, N_DEMO);
+    await ok("POST", `${S1}/numbers/default`, { phoneNumber: N_MAIN });
+  });
+
   test("a number not in the Twilio account is refused; staff cannot assign", async () => {
     await fail("POST", `${S1}/numbers/assign`, { phoneNumber: "+15559998888" }, "agencyOwner", 400);
     await fail("POST", `${S1}/numbers/assign`, { phoneNumber: N_SPARE }, "staff", 403);

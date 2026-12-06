@@ -31,6 +31,7 @@ import { vpsNumberWebhooks } from "./webhookConfig.js";
 import { callSettings, parseCallSettingsPatch } from "./routingModel.js";
 import { callTakers } from "./callRouting.js";
 import * as P from "./provisioning.js";
+import { createNumbersCache, credVersion } from "./numbersCache.js";
 
 const VIEW = { module: "conversations", action: "view" };
 const ADMIN = { module: "conversations", action: "edit", admin: true };
@@ -57,6 +58,8 @@ const tw = (HttpError, err, what) => new HttpError(err?.status === 401 ? 412 : 5
 
 export function phoneRoutes(api, { pool, HttpError, guard, cx }) {
   const actorOf = (ctx) => ctx.uid;
+  // GET .../phone/numbers is loaded by the dialer on every page: a 60 s cache spares the Twilio round trips (numbersCache.js).
+  const numbersCache = createNumbersCache({ ttlMs: Number(process.env.PHONE_NUMBERS_CACHE_MS ?? 60_000) });
   const own = (ctx) => repo.getCredExact(pool, cx.box, ctx.accountId);
   const needOwn = async (ctx) => {
     const c = await own(ctx);
@@ -219,8 +222,10 @@ export function phoneRoutes(api, { pool, HttpError, guard, cx }) {
     limit(ctx, "numbers", 30);
     const cred = await repo.getCredFor(pool, cx.box, ctx.accountId, ctx.subAccount?.agency_id ?? undefined);
     if (!cred?.account_sid) throw new HttpError(412, "failed-precondition", "Twilio is not configured for this account.");
+    // ?fresh=1 (a "refresh" button) skips the cache; any change to the credentials row is a miss anyway (credVersion).
+    if (["1", "true"].includes(String(req.query?.fresh || ""))) numbersCache.clear(ctx.accountId);
     try {
-      return await P.liveNumbers(cx, { accountId: ctx.accountId, cred: cred.sub_account_id === ctx.accountId ? cred : { ...cred, assigned_numbers: [], default_number: null }, actor: actorOf(ctx) });
+      return await numbersCache.get(ctx.accountId, credVersion(cred), () => P.liveNumbers(cx, { accountId: ctx.accountId, cred: cred.sub_account_id === ctx.accountId ? cred : { ...cred, assigned_numbers: [], default_number: null }, actor: actorOf(ctx) }));
     } catch (err) { throw tw(HttpError, err, "Could not load numbers from Twilio"); }
   });
 
@@ -239,6 +244,7 @@ export function phoneRoutes(api, { pool, HttpError, guard, cx }) {
   };
 
   async function saveNumbers(db, accountId, patch) {
+    numbersCache.clear(accountId);
     const sets = [];
     const p = [accountId];
     for (const [k, v] of Object.entries(patch)) { p.push(v); sets.push(`${k} = $${p.length}`); }
@@ -411,6 +417,7 @@ export function phoneRoutes(api, { pool, HttpError, guard, cx }) {
     const ctx = await guard(req, req.params.accountId, ADMIN);
     limit(ctx, "repair", 10);
     const cred = await needOwn(ctx);
+    numbersCache.clear(ctx.accountId);
     const set = await P.vpsAccounts(pool);
     const blocked = await P.writeBlock(cx, ctx.accountId, set);
     if (blocked) throw new HttpError(412, "failed-precondition", blocked);
