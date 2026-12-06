@@ -145,7 +145,12 @@ dist
 .agents/
 
 # Local tooling and browser-test state
-.claude/
+.claude/*
+!.claude/agents/
+!.claude/rules/
+!.claude/skills/
+!.claude/settings.json
+!.claude/launch.json
 .taste-skill/
 .playwright/
 .playwright-cli/
