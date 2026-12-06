@@ -24,6 +24,7 @@ CONF=$CONF_DIR/walg.env
 B2_ENV=/etc/nirantar/walg-b2.env
 DEPLOY=/opt/nirantar/deploy
 STATE=/var/lib/nirantar/pitr.last
+GAP=/srv/nirantar/pg/data/pitr_gap   # written by postgres/wal/archive-wal.sh when it gave segments up (disk guard)
 KEEP_FULL=${KEEP_FULL:-2}            # full backups (with their deltas) kept: 2 weekly chains = 8-14 days of PITR
 PG_UID=999                           # "postgres" in the postgres:17 image
 log() { printf '[pitr] %s\n' "$*"; }
@@ -86,12 +87,18 @@ do_backup() {
   exec 9>/run/nirantar-pitr.lock
   flock -n 9 || { log "another base backup is running"; exit 0; }
   local full=${1:-}
+  # a gap in the WAL archive (archive-wal.sh gave segments up to save the disk): only a new FULL backup is usable
+  [ -s "$GAP" ] && { full=--full; log "WAL archive has a gap ($(tail -1 "$GAP")): full backup"; }
   if [ -z "$full" ]; then
     if [ "$(date +%u)" = 7 ] || ! WALG backup-list 2>/dev/null | grep -q base_; then full=--full; fi
   fi
   local t0; t0=$(date +%s)
+  local mark; mark=$(mktemp); touch "$mark"
   log "base backup ${full:-(delta)}"
-  WALG backup-push /var/lib/postgresql/data $full || die "backup-push failed"
+  WALG backup-push /var/lib/postgresql/data $full || { rm -f "$mark"; die "backup-push failed"; }
+  # the gap is closed by this full backup, unless a segment was given up while it ran (then the next run tries again)
+  if [ "$full" = --full ] && [ -e "$GAP" ] && [ ! "$GAP" -nt "$mark" ]; then rm -f "$GAP"; log "WAL archive gap closed"; fi
+  rm -f "$mark"
   WALG delete retain FULL "$KEEP_FULL" --confirm || log "warning: retention failed"
   local newest; newest=$(WALG backup-list 2>/dev/null | awk '/base_/{n=$1} END{print n}')
   mkdir -p "$(dirname "$STATE")"

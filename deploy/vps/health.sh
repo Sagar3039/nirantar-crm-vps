@@ -86,6 +86,10 @@ if [ -s /etc/nirantar/walg/walg.env ] && PG pg_isready -q -U postgres 2>/dev/nul
   if [ "${arch_failing:-0}" = 1 ]; then res CRIT pitr "WAL archiving failing (failed_count=$arch_failed, last OK ${arch_age}s ago)"
   elif [ "${arch_age:--1}" -lt 0 ] || [ "$arch_age" -gt 1200 ]; then res CRIT pitr "no WAL archived for ${arch_age}s"
   else res OK pitr "WAL archived ${arch_age}s ago"; fi
+  # backlog waiting in pg_wal (B2 slow / down); archive-wal.sh gives segments up past 10 GB to protect the disk
+  ready=$(find /srv/nirantar/pg/data/pg_wal/archive_status -maxdepth 1 -name '*.ready' 2>/dev/null | wc -l)
+  [ "$ready" -gt 64 ] && res WARN pitr "$ready WAL segments ($((ready * 16)) MB) waiting to be archived"
+  [ -s /srv/nirantar/pg/data/pitr_gap ] && res CRIT pitr "WAL archive has a gap since $(head -c 20 /srv/nirantar/pg/data/pitr_gap): PITR only from the next full backup (pitr/walg.sh backup --full)"
   if [ -f /var/lib/nirantar/pitr.last ]; then
     read -r pst pts _ < /var/lib/nirantar/pitr.last
     page=$(( ( $(date +%s) - $(date -d "$pts" +%s) ) / 3600 ))

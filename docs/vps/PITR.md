@@ -67,17 +67,49 @@ moment of the last 8-14 days.
 
 ## Team lead: release and switch on
 
-1. Merge, then `bash deploy/vps/push.sh`. This **recreates the postgres container once** (new mounts, `archive_mode`):
-   about 20-40 s of API errors while it restarts. Do it at a quiet time (before 08:00 IST). Archiving is a no-op until
-   step 3, so nothing else changes.
-2. Check: `sudo docker compose -p nirantar exec -T postgres psql -U postgres -Atc "SHOW archive_mode; SHOW archive_timeout"`
-   gives `on` and `5min`.
-3. After the owner's step 5: `sudo /opt/nirantar/deploy/pitr/walg.sh install` (binary, settings, first full backup,
-   ~5-10 min).
-4. `sudo /opt/nirantar/deploy/pitr/walg.sh status`: a `base_...` backup, `archived=` growing, `failed=0`.
-5. Drill: `sudo /opt/nirantar/deploy/pitr/walg.sh restore-test` prints `PASS ... last transaction <N>s before the test`
-   (N should be under 300 plus the replay time).
-6. Ask the owner for step 7 (encryption key in the password manager).
+See "Release runbook (07:30 IST)" below.
+
+## Disk guard (B2 unreachable)
+
+`archive_command` never lets pg_wal fill the disk:
+* each `wal-push` is cut off after 120 s (`WALG_PUSH_TIMEOUT`);
+* a failed push is retried by PostgreSQL while fewer than **10 GB** of segments wait (`WALG_BACKLOG_CAP_MB=10240`;
+  640 segments, about 3 days at the measured 3.5 GB/day; 170 GB are free);
+* past 10 GB a segment that still fails is **given up**: exit 0, PostgreSQL recycles it, a line goes into
+  `/srv/nirantar/pg/data/pitr_gap`. The database keeps running; PITR has a hole until the next **full** base backup,
+  which `walg.sh backup` then forces and which clears `pitr_gap` (only if no segment was given up while it ran).
+* health.sh: WARN at more than 64 segments (1 GB) waiting, CRIT while `pitr_gap` exists, CRIT when the archiver fails
+  or nothing was archived for 20 min.
+Tests: `server/test/pitr-scripts.test.js` (cap, timeout, gap handling).
+
+## Release runbook (07:30 IST)
+
+Who: the team lead, from the PC (Git Bash) and an SSH window. Needs: branch `health/pitr` merged into main with green
+CI, and the owner's `/etc/nirantar/walg-b2.env` in place (check: `sudo test -s /etc/nirantar/walg-b2.env && echo ok`).
+Expected impact: **20-40 s of API errors at step 4** (PostgreSQL restarts once). Total about 45 minutes.
+
+| Time | Step | Command | Expect |
+|---|---|---|---|
+| 07:30 | 1. Health before | `sudo /opt/nirantar/deploy/health.sh` | every line OK (a WARN for staging is fine) |
+| 07:31 | 2. Copies to fall back on | `sudo cp -a /opt/nirantar/deploy /opt/nirantar/deploy.before-pitr` then `sudo systemctl start nirantar-backup && sudo cat /var/lib/nirantar/backup.last` | `OK <now> ... offsite=gdrive-crypt:` (3-7 min) |
+| 07:40 | 3. Room | `df -h / && sudo du -sh /srv/nirantar/pg/data/pg_wal` | over 100 GB free; pg_wal about 3 GB |
+| 07:41 | 4. Ship | on the PC: `git checkout main && git pull && bash deploy/vps/push.sh` | ends with `docker compose ps`, postgres `healthy` within 60 s |
+| 07:43 | 5. Check PostgreSQL | `sudo docker compose -p nirantar exec -T postgres psql -U postgres -Atc "SHOW archive_mode; SHOW archive_timeout; SHOW archive_command"` | `on`, `5min`, `/etc/postgresql/wal/archive-wal.sh %p` |
+| 07:44 | 6. Check the app | `curl -s https://crm.inasuitcase.com/api/healthz` and `sudo /opt/nirantar/deploy/health.sh` | `{"ok":true}`; all OK; queues lag 0 |
+| 07:45 | 7. Switch on | `sudo /opt/nirantar/deploy/pitr/walg.sh install` | `installed wal-g v3.0.10`, `wrote /etc/nirantar/walg/walg.env`, then `base backup --full` ... `done: base_...` (5-10 min) |
+| 07:55 | 8. Archiving runs | `sudo /opt/nirantar/deploy/pitr/walg.sh status` twice, 5 min apart | `failed=0`, `archived=` higher the second time, a `base_` backup listed |
+| 08:01 | 9. Drill | `sudo /opt/nirantar/deploy/pitr/walg.sh restore-test` | `PASS: restored in <N>s, last transaction <M>s before the test` (M under ~300 plus replay time) |
+| 08:15 | 10. Close | `sudo /opt/nirantar/deploy/health.sh`; ask the owner to save the key (`sudo grep LIBSODIUM /etc/nirantar/walg/walg.env` into the password manager); `sudo rm -rf /opt/nirantar/deploy.before-pitr` after a day | `OK pitr WAL archived ...s ago`, `OK pitr base backup 0h ago` |
+
+**Stop and roll back** if PostgreSQL is not healthy 2 minutes after step 4, or step 5/6 fails:
+```
+sudo rsync -a --delete /opt/nirantar/deploy.before-pitr/ /opt/nirantar/deploy/
+cd /opt/nirantar/deploy && sudo docker compose up -d --no-deps postgres
+sudo docker compose -p nirantar logs --tail 50 postgres
+```
+(the old compose file and postgresql.conf; data is untouched: archiving only reads WAL). If only wal-g misbehaves after
+step 7 (archiver failing, CPU): `sudo mv /etc/nirantar/walg/walg.env /etc/nirantar/walg/walg.env.off` turns archiving
+back into a no-op at once, no restart; put it back to resume (then `walg.sh backup --full`).
 
 ## Recover to a point in time
 
