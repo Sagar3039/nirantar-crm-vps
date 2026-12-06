@@ -90,7 +90,8 @@ describe("staging-db.sh", { skip }, () => {
     const roles = at(/^ROLES own=1$/);
     const restart = at(/^- compose .* up -d --no-deps --force-recreate staging-api staging-worker/);
     for (const [n, i] of Object.entries({ stop, up, dump, restore, roles, restart })) assert.ok(i >= 0, `${n} missing:\n${r.calls}`);
-    assert.ok(stop < up && up < dump && dump < restore && restore < roles && roles < restart, r.calls);
+    // dump and restore run at the same time (a pipe), so only both of them sit between "up" and "roles"
+    assert.ok(stop < up && up < Math.min(dump, restore) && Math.max(dump, restore) < roles && roles < restart, r.calls);
     assert.ok(r.calls.includes("CREATE DATABASE nirantar_staging OWNER nirantar_staging TEMPLATE template0"));
     // the staging compose file always carries the ownpg profile, or staging-postgres would be unknown to compose
     assert.ok(lines.filter((l) => l.includes("staging/docker-compose.yml")).every((l) => l.includes("--profile ownpg")));
