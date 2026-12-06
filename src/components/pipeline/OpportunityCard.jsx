@@ -362,7 +362,7 @@ export default function OpportunityCard({
       list.push({ label: "New Lead", color: "bg-blue-500/15 text-blue-300 border-blue-500/30" });
     }
     if (!hasOwner && status === "open") {
-      list.push({ label: "Unassigned", color: "bg-purple-500/15 text-purple-300 border-purple-500/30" });
+      list.push({ label: "Unassigned", color: "bg-surface-3 text-ink-2 border-line-2" });
     }
     if (stale) {
       list.push({ label: "Stale", color: "bg-red-500/15 text-red-300 border-red-500/30" });

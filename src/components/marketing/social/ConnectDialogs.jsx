@@ -195,7 +195,7 @@ export function BlueskyDialog({ api, open, onOpenChange, onConnected }) {
           <Input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="yourbusiness.bsky.social" autoComplete="username" spellCheck={false} />
         </Field>
         <Field label="App password" hint="Bluesky → Settings → Privacy and security → App passwords → Add App Password. It looks like abcd-efgh-ijkl-mnop." required error={error || undefined}>
-          <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="xxxx-xxxx-xxxx-xxxx" type="password" autoComplete="off" spellCheck={false} />
+          <Input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="xxxx-xxxx-xxxx-xxxx" type="password" autoComplete="new-password" spellCheck={false} />
         </Field>
         <p className="flex items-start gap-2 text-[12px] text-ink-3">
           <KeyRound aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />

@@ -137,6 +137,13 @@ Filtered-to-nothing and truly empty are different states: the first offers to cl
   `focus-visible:ring-*`, or its wrapper adds `focus-within:ring-*` (`tests/focus-visible.test.js` checks selects).
 - Icon-only buttons carry `aria-label`; decorative icons `aria-hidden="true"`; every input has a visible `<label>` or an
   `aria-label` (the placeholder is not a label).
+- Secret fields (API tokens, auth keys, webhook passwords) are `type="password" autoComplete="new-password"`. Chrome
+  ignores `autocomplete="off"` there and fills in the user's own saved login.
+
+## Section headers and segmented controls
+
+- `Section` headers wrap: on phones the actions (button, pill, switch) drop under the title instead of squeezing it.
+- `Segmented` labels never wrap inside a pill; the control scrolls sideways when it does not fit.
 
 ## Responsive
 

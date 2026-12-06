@@ -521,9 +521,9 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
             {/* CARD 1: General Information */}
             <div className="panel p-5 space-y-5">
               {/* Header with Location ID */}
-              <div className="flex items-center justify-between pb-3 border-b border-line">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <h2 className="text-[14px] font-semibold text-ink">General Information</h2>
-                <div className="flex items-center gap-1.5 text-xs text-ink-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-ink-2">
                   <span>Location ID</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -533,7 +533,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                       Unique identifier for this sub-account location
                     </TooltipContent>
                   </Tooltip>
-                  <code className="text-ink-2 bg-surface-3 font-mono text-[11.5px] px-1.5 py-0.5 rounded-md border border-line">
+                  <code className="break-all text-ink-2 bg-surface-3 font-mono text-[11.5px] px-1.5 py-0.5 rounded-md border border-line">
                     {accountId || "—"}
                   </code>
                   <button

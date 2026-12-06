@@ -94,6 +94,19 @@ describe('Accessible names (found by the 2026-12-06 page audit)', () => {
     }
   });
 
+  it('secret fields (API tokens, auth keys) never take the saved login: no type="password" input uses autoComplete="off"', () => {
+    // Chrome ignores autocomplete="off" on password inputs and filled the owner's own e-mail and password into the
+    // agency Twilio "Account SID" / "Auth token" fields (2026-12-06); "new-password" stops it.
+    const found = [];
+    for (const file of walk(path.join(ROOT, 'src'))) {
+      const src = fs.readFileSync(file, 'utf8');
+      for (const m of src.matchAll(/<(?:Input|TextInput|input)\b(?:=>|[^>])*>/g)) {
+        if (/type="password"/.test(m[0]) && /autoComplete="off"/.test(m[0])) found.push(`${path.relative(ROOT, file)}:${src.slice(0, m.index).split('\n').length}`);
+      }
+    }
+    assert.deepEqual(found, []);
+  });
+
   it('Conversations contact panel: phone field tied to its label, field search named', () => {
     const src = read('src/components/conversations/ConversationContextPanel.jsx');
     assert.match(src, /<PhoneInput\s+id=\{fieldId\}/);

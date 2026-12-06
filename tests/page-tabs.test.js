@@ -46,3 +46,24 @@ describe('Table scroll boxes', () => {
     assert.match(css, /:where\(\.overflow-x-auto, \.overflow-auto\):has\(> table\) \{ position: relative; \}/);
   });
 });
+
+describe('One accent colour', () => {
+  it('opportunity card badges use status colours or neutral, never violet/purple ("Unassigned" was purple)', () => {
+    const src = read('src/components/pipeline/OpportunityCard.jsx');
+    assert.doesNotMatch(src, /\b(?:bg|text|border)-(?:purple|violet|indigo|fuchsia|pink)-\d/);
+  });
+});
+
+describe('Kit pieces on phones', () => {
+  const kit = read('src/components/app/kit.jsx');
+  it('Section header wraps its actions under the title instead of squeezing the title to one word per line', () => {
+    const sec = kit.slice(kit.indexOf('export function Section'), kit.indexOf('export function StatCard'));
+    assert.match(sec, /className="flex flex-wrap items-start justify-between[^"]*"/);
+    assert.match(sec, /<div className="min-w-0 flex-1 basis-48">/);
+  });
+  it('Segmented labels never break inside a pill ("7 days" stayed as "7 / days" at 375px)', () => {
+    const seg = kit.slice(kit.indexOf('export function Segmented'), kit.indexOf('export function Section'));
+    assert.match(seg, /whitespace-nowrap/);
+    assert.match(seg, /max-w-full[^"]*overflow-x-auto/);
+  });
+});
