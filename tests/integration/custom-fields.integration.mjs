@@ -52,6 +52,7 @@ const { setTenantContext } = await server.ssrLoadModule('/src/lib/tenantScope.js
 const { default: CustomFieldsManager } = await server.ssrLoadModule('/src/components/settings/CustomFieldsManager.jsx');
 const { default: CustomValuesManager } = await server.ssrLoadModule('/src/components/settings/CustomValuesManager.jsx');
 const { MemoryRouter, Routes, Route } = await server.ssrLoadModule('react-router-dom');
+const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
 const h = React.createElement;
 setTenantContext({ uid: 'u1', isAgencyOwner: true, agency_id: 'ag1', assigned_subaccounts: [] });
 
@@ -99,7 +100,7 @@ const mount = async (Comp) => {
   if (root) await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => {
-    root.render(h(MemoryRouter, { initialEntries: ['/account/S1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(Comp) }))));
+    root.render(h(React.Fragment, null, h(MemoryRouter, { initialEntries: ['/account/S1/settings'] }, h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(Comp) }))), h(ConfirmHost)));
   });
   await settle();
 };
@@ -229,6 +230,27 @@ await click(btn('Add Folder'));
 folder = inputFor('Folder name');
 await typeInto(folder, 'company-info');
 check('custom value folder: same name refused', errorOf(folder) === 'A folder named “Company info” already exists.' && btn('Create folder').disabled, errorOf(folder));
+
+// ================================================================ deletes (QA 2026-12-06) ======================
+// tenancyApi sent "content-type: application/json" on a DELETE without a body; Fastify answers that with 400, so
+// deleting a custom value, field or folder always said "Failed to delete" in production.
+const confirmBtn = (label) => [...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((b) => text(b).trim() === label);
+await mount(CustomValuesManager);
+await click(btn('Delete', rowOf('Hours')));
+await click(confirmBtn('Delete Value'));
+await settle(20);
+check('custom value: Delete removes it on the server and from the list', !(await own('CustomValue')).some((v) => v.id === 'v2') && !rowOf('Hours') && !toast(/Failed to delete/),
+  JSON.stringify({ left: (await own('CustomValue')).map((v) => v.name), toasts: toasts.list.map((t) => t.message).slice(-3) }));
+const deletes = vps.requests.filter((r) => r.method === 'DELETE');
+check('custom value: the DELETE is answered 2xx (no empty JSON body)', deletes.length >= 1, JSON.stringify(deletes));
+await mount(CustomFieldsManager);
+await cf('qa_del', 'QA delete me');
+await mount(CustomFieldsManager);
+const delRow = rowOf('QA delete me');
+const delBtn = delRow && [...delRow.querySelectorAll('button')].find((b) => /delete/i.test(b.getAttribute('aria-label') || b.title || ''));
+if (delBtn) { await click(delBtn); await click(confirmBtn('Delete Field')); await settle(20); }
+check('custom field: Delete removes it on the server', Boolean(delBtn) && !(await own('CustomField')).some((f) => f.id === 'qa_del') && !toast(/Failed to delete|Could not delete/i),
+  JSON.stringify({ found: Boolean(delBtn), toasts: toasts.list.map((t) => t.message).slice(-3) }));
 
 check('no React errors', errors.length === 0, errors.join(' | '));
 

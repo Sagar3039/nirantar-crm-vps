@@ -29,7 +29,11 @@ export async function startVpsServer({ uid = 'agencyOwner' } = {}) {
     requests.push({ method, path: u.pathname, search: u.search, body });
     // The live stream is not faked: the page reloads lists itself after its own writes.
     if (u.pathname === '/v1/stream-tickets') return new Response('{"error":{"message":"no stream in tests"}}', { status: 503, headers: { 'content-type': 'application/json' } });
-    const r = await app.inject({ method, url: u.pathname + u.search, headers: { authorization: `Bearer tok:${uid}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { payload: body } : {}) });
+    // The content-type the page really sent (QA 2026-12-06): a DELETE with "content-type: application/json" and no
+    // body is refused by Fastify with 400 in production; rebuilding the header from the body hid that here.
+    const sent = init.headers instanceof Headers ? init.headers.get('content-type') : Object.entries(init.headers || {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    const contentType = sent || (body !== undefined ? 'application/json' : null);
+    const r = await app.inject({ method, url: u.pathname + u.search, headers: { authorization: `Bearer tok:${uid}`, ...(contentType ? { 'content-type': contentType } : {}) }, ...(body !== undefined ? { payload: body } : {}) });
     return new Response(r.body, { status: r.statusCode, headers: { 'content-type': r.headers['content-type'] || 'application/json' } });
   };
   return {
