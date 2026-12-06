@@ -91,21 +91,25 @@ export function createSignIn({ pool, mail = null, authAdmin = null, authRest = n
     return code;
   }
   /** -> data | null (wrong / expired); throws when locked. One use. */
+  // The row is locked (FOR UPDATE) for the whole check: without it, guesses sent in parallel all read the same `tries`
+  // and the MAX_TRIES lock never closes (a 6-digit code brute-forced in bursts), and one right code could be used twice.
   async function redeemCode(key, code) {
-    const { rows } = await pool.query("SELECT code_hash, data, tries, locked_until, expires_at FROM verification_codes WHERE key = $1", [key]);
-    const r = rows[0];
-    if (!r) return null;
-    if (r.locked_until && new Date(r.locked_until).getTime() > now()) throw fail("resource-exhausted", `Too many wrong codes. Please try again in ${Math.ceil((new Date(r.locked_until).getTime() - now()) / 60000)} minute(s).`);
-    if (new Date(r.expires_at).getTime() < now()) return null;
-    const a = Buffer.from(r.code_hash, "hex");
-    const b = Buffer.from(salted(key, String(code)), "hex");
-    if (a.length === b.length && timingSafeEqual(a, b)) {
-      await pool.query("DELETE FROM verification_codes WHERE key = $1", [key]);
-      return r.data || {};
-    }
-    const tries = r.tries + 1;
-    await pool.query("UPDATE verification_codes SET tries = $2, locked_until = $3 WHERE key = $1", [key, tries, tries >= MAX_TRIES ? new Date(now() + LOCK_MS) : null]);
-    return null;
+    return withTx(pool, null, async (db) => {
+      const { rows } = await db.query("SELECT code_hash, data, tries, locked_until, expires_at FROM verification_codes WHERE key = $1 FOR UPDATE", [key]);
+      const r = rows[0];
+      if (!r) return null;
+      if (r.locked_until && new Date(r.locked_until).getTime() > now()) throw fail("resource-exhausted", `Too many wrong codes. Please try again in ${Math.ceil((new Date(r.locked_until).getTime() - now()) / 60000)} minute(s).`);
+      if (new Date(r.expires_at).getTime() < now()) return null;
+      const a = Buffer.from(r.code_hash, "hex");
+      const b = Buffer.from(salted(key, String(code)), "hex");
+      if (a.length === b.length && timingSafeEqual(a, b)) {
+        await db.query("DELETE FROM verification_codes WHERE key = $1", [key]);
+        return r.data || {};
+      }
+      const tries = r.tries + 1;
+      await db.query("UPDATE verification_codes SET tries = $2, locked_until = $3 WHERE key = $1", [key, tries, tries >= MAX_TRIES ? new Date(now() + LOCK_MS) : null]);
+      return null;
+    });
   }
 
   /* ---- texted codes ---------------------------------------------------------------------------------------- */
