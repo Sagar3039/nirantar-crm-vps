@@ -27,6 +27,22 @@ export function dialogKeyAction(key, shiftKey, active, first, last) {
   return null;
 }
 
+// The last element focused outside any dialog. A dialog with an autoFocus field has already taken focus when the
+// effect below runs (React focuses it while committing), so document.activeElement is then inside the dialog and the
+// control that opened it would be lost: focus fell to <body> on close (QA round 3, Add Contact on production).
+let lastOutside = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    if (!e.target?.closest?.('[role="dialog"]')) lastOutside = e.target;
+  }, true);
+}
+
+/** The control to give focus back to: the focused element, or the last one outside a dialog when focus is inside. */
+export function openerFor(root, active = typeof document !== "undefined" ? document.activeElement : null, outside = lastOutside) {
+  if (active && root?.contains?.(active)) return outside || null;
+  return active || outside || null;
+}
+
 export function useDialogKeys(onClose, { active = true } = {}) {
   const ref = useRef(null);
   const closeRef = useRef(onClose);
@@ -36,7 +52,7 @@ export function useDialogKeys(onClose, { active = true } = {}) {
     if (!active) return undefined;
     const root = ref.current;
     if (!root) return undefined;
-    const opener = document.activeElement;
+    const opener = openerFor(root);
     if (!root.contains(document.activeElement)) {
       const [first] = focusableIn(root);
       if (first) first.focus({ preventScroll: true });
