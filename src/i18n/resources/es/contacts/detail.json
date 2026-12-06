@@ -595,5 +595,35 @@
       "no_show": "no se presentó",
       "showed": "asistió"
     }
+  },
+  "consent": {
+    "title": "Historial de consentimiento",
+    "loading": "Cargando el historial de consentimiento…",
+    "load_failed": "No se pudo cargar el historial de consentimiento.",
+    "empty": "Aún no hay altas ni bajas.",
+    "events": "Altas y bajas",
+    "opted_out": "Se dio de baja",
+    "opted_in": "Se dio de alta",
+    "channel_sms": "SMS",
+    "channel_whatsapp": "WhatsApp",
+    "via_number": "Número de la empresa: {{number}}",
+    "status": {
+      "not_opted_out_sms": "No se ha dado de baja de SMS",
+      "not_opted_out_whatsapp": "No se ha dado de baja de WhatsApp",
+      "opted_out_sms": "Dado de baja de SMS",
+      "opted_out_whatsapp": "Dado de baja de WhatsApp",
+      "opted_out_since_sms": "Dado de baja de SMS desde el {{date}} ({{source}})",
+      "opted_out_since_whatsapp": "Dado de baja de WhatsApp desde el {{date}} ({{source}})"
+    },
+    "source": {
+      "replied_stop": "Respondió STOP",
+      "replied_start": "Respondió START",
+      "replied_word_stop": "Respondió con una palabra de baja",
+      "replied_word_start": "Respondió con una palabra de alta",
+      "twilio_advanced_stop": "Baja a través de Twilio Advanced Opt-Out",
+      "twilio_advanced_start": "Alta a través de Twilio Advanced Opt-Out",
+      "twilio_21610": "El operador informó la baja (Twilio 21610)",
+      "other": "Origen: {{source}}"
+    }
   }
 }

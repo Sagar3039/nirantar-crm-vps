@@ -12,6 +12,7 @@ import { CHAT_DND_TOGGLES } from "@/lib/conversationChannels";
 import { normalizeTimeZone } from "@/lib/contactLocation";
 import { withValue } from "@/lib/contactLocationOptions";
 import { ADDITIONAL_IMPORT_LIMIT } from "@/lib/contactAdditional";
+import ContactConsentHistory from "@/components/contacts/ContactConsentHistory";
 import { useTranslation } from "@/i18n/react";
 import { formatDate } from "@/i18n/format";
 
@@ -719,6 +720,16 @@ export default function ContactDetailsPanel({
             ))}
           </div>
         </CardSection>
+
+        {contact?.id && contact?.sub_account_id && (
+          <CardSection title={t("detail.consent.title")}>
+            <ContactConsentHistory
+              accountId={contact.sub_account_id}
+              contactId={contact.id}
+              refreshKey={JSON.stringify([contact.dnd_settings?.sms ?? null, contact.dnd_settings?.whatsapp ?? null])}
+            />
+          </CardSection>
+        )}
       </div>
 
       {/* Footer */}

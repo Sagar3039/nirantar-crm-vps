@@ -193,6 +193,24 @@ Tests: `server/test/sms-opt-out.test.js`.
   → Opt-out management. If "Enable advanced opt-out" is still a button, it is off and Twilio's default English replies
   are used. Either way Twilio sends the confirmation, so the CRM does not.
 
+### Consent history on the contact (plan task 1.9)
+
+- `GET /v1/accounts/:a/contacts/:id/consent-history` (contacts view; `server/src/records/contactConsent.js`), read
+  only. `items`: the contact's `messaging_opt_events` rows of both channels, newest first, at most 100 (`channel`,
+  `keyword` stop | start, `source`, `sender` = the business number, a body excerpt, `message_sid`, `created_at`). A row
+  is the contact's when it names the contact or its number's last 10 digits are the contact's phone or one of its
+  additional phones, always inside the guard-checked sub-account (another sub-account's rows for the same number are
+  never returned). `current.sms` / `current.whatsapp`: `{ opted_out, since, source, numbers: [...] }`, decided like
+  `smsOptOutOf` (the latest row per number; a stop means opted out; `opted_out` when any of the contact's numbers is).
+- The contact page's details panel shows it as **Consent history** under Do Not Disturb
+  (`src/components/contacts/ContactConsentHistory.jsx`, words in `src/lib/consentHistory.js`): the current line per
+  channel ("Opted out of SMS since <date> (Replied STOP)"), then each event with date and time, channel, Opted out /
+  Opted in, the source in plain words (Replied STOP / START, an opt-out word of the sub-account, Twilio Advanced
+  Opt-Out, "Carrier reported unsubscribed (Twilio 21610)") and the business number. Empty: "No opt-in or opt-out
+  events yet."
+- The DND toggles never write a history row: a later non-stop row would unblock a number Twilio still blocks.
+- Tests: `server/test/contact-consent-history.test.js`, `tests/consent-history.test.js`.
+
 ## 6. Gaps vs the Firebase version (not ported yet)
 
 - Billing hooks: wallet prepay / usage records / refunds of failed messages, call `timeLimit` (whoPays). Platform-paid
