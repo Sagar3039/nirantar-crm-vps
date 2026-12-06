@@ -248,7 +248,8 @@ async function handleMessage({ cfg, conn, value, m, deadline, now = Date.now() }
           return sub;
         };
         optKeyword = await kw.resolveOptKeyword(parsed.keywordText, loadSub);
-        if (optKeyword) optReply = await kw.handleOptKeyword({ accountId, contactId: contact.id, contactName: name, body: parsed.keywordText, isWhatsApp: true, keyword: optKeyword });
+        if (optKeyword) optReply = await kw.handleOptKeyword({ accountId, contactId: contact.id, contactName: name, body: parsed.keywordText, isWhatsApp: true, keyword: optKeyword,
+          waId, sender: String(value?.metadata?.display_phone_number || conn.display_phone_number || "") /* VPS: the number that wrote + our number, for the opt event */ });
       } catch (err) {
         console.error("[whatsappWebhook] STOP/START handling failed:", err?.message || err);
       }

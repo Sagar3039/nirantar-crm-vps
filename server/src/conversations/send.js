@@ -25,7 +25,7 @@ import { smsCategory, smsUnits, twilioAccountOf } from "../billing/hooks.js";
 import { loadAccountMergeData, render } from "../lib/mergeData.js";
 import { resolveAssignedUser } from "../workflows/context.js";
 import { writeAudit } from "../admin/audit.js";
-import { assertSmsNotOptedOut, recordSmsUnsubscribed } from "./optOut.js";
+import { assertSmsNotOptedOut, assertWhatsappNotOptedOut, recordSmsUnsubscribed } from "./optOut.js";
 
 /** An InputError subclass so the API's error handler answers { error: { code, message } } with this status / code. */
 export class SendError extends InputError {
@@ -64,7 +64,9 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
   // A number that replied STOP (or Twilio refused with 21610) gets no SMS from any path until it replies START:
   // refused here, before any provider is called (src/conversations/optOut.js).
+  // The same for WhatsApp: a STOP on WhatsApp blocks every WhatsApp send (Twilio or Meta) until START, whatever DND says.
   if (!rawTo.startsWith("whatsapp:")) await assertSmsNotOptedOut(cx.pool, accountId, rawTo);
+  else await assertWhatsappNotOptedOut(cx.pool, accountId, rawTo);
   if (rawTo.startsWith("whatsapp:") && whatsappRouter) {
     // Meta WhatsApp meters itself (src/meta billingImpl: lock / wallet check, usage, refunds on failed statuses).
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
@@ -192,6 +194,7 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
   const isWhatsAppRequest = String(data.to || "").startsWith("whatsapp:");
   const dndChannel = isWhatsAppRequest ? "whatsapp" : "sms";
   if (!isWhatsAppRequest) await assertSmsNotOptedOut(cx.pool, accountId, data.to || contact?.phone || "");
+  else await assertWhatsappNotOptedOut(cx.pool, accountId, data.to || contact?.phone || "");
   if (contact && M.isChannelDnd(contact, dndChannel)) throw new SendError(412, "failed-precondition", M.dndRefusalMessage(contact, dndChannel));
 
   const profile = sender?.profile || {};

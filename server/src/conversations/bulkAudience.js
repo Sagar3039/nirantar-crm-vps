@@ -14,8 +14,8 @@
  *   skippedSample(db, jobId, labels, limit) -> the first skipped rows as job problems (Bulk Actions drawer)
  *
  * Skip reasons (same names as bulk.js classifyPhone / email/sending.js classify, which run again for each recipient
- * at send time): contact_not_found, no_phone / invalid_phone, opted_out_sms (the number replied STOP:
- * messaging_opt_events, SMS only; named before DND, which a STOP also turns on), dnd_<channel> (DND all or that
+ * at send time): contact_not_found, no_phone / invalid_phone, opted_out_sms / opted_out_whatsapp (the number replied
+ * STOP on that channel: messaging_opt_events of the job's channel; named before DND, which a STOP also turns on), dnd_<channel> (DND all or that
  * channel, or the legacy bare dnd = true), duplicate_address
  * (same last 10 digits / same email as an earlier contact in the list); email: no_valid_email,
  * unsubscribed_or_dnd_email, suppressed (email_suppressions).
@@ -102,20 +102,21 @@ function classifiedSql(accountId, selection, channel, { onlyAssignedUid = null }
         END AS reason
         FROM k),`;
   } else {
-    // the latest SMS opt event per number of this sub-account, read ONCE and hash-joined (not one lookup per contact)
-    const sms = channel === "sms";
+    // the latest opt event of THIS channel (sms / whatsapp) per number of this sub-account, read ONCE and hash-joined
+    // (not one lookup per contact); an SMS STOP never skips a WhatsApp recipient and the other way round
+    const optChannel = channel === "sms" || channel === "whatsapp" ? channel : null;
     sql = `src AS (${src.sql}),
       k AS (SELECT s.*, regexp_replace(coalesce(s.phone, ''), '[^0-9]', '', 'g') AS digits FROM src s),
-      opt AS (${sms
+      opt AS (${optChannel
         ? `SELECT DISTINCT ON (right(o.phone_digits, 10)) right(o.phone_digits, 10) AS tail, o.keyword FROM messaging_opt_events o
-             WHERE o.sub_account_id = ${acc} AND o.channel = 'sms' ORDER BY right(o.phone_digits, 10), o.created_at DESC, o.id DESC`
+             WHERE o.sub_account_id = ${acc} AND o.channel = '${optChannel}' ORDER BY right(o.phone_digits, 10), o.created_at DESC, o.id DESC`
         : "SELECT NULL::text AS tail, NULL::text AS keyword WHERE false"}),
       r1 AS (
         SELECT k.*, right(k.digits, 10) AS addr, CASE
           WHEN k.cid IS NULL THEN 'contact_not_found'
           WHEN btrim(coalesce(k.phone, '')) = '' THEN 'no_phone'
           WHEN length(k.digits) < 7 OR length(k.digits) > 15 THEN 'invalid_phone'
-          WHEN opt.keyword = 'stop' THEN 'opted_out_sms'
+          WHEN opt.keyword = 'stop' THEN 'opted_out_${optChannel}'
           WHEN ${dndSql(channel)} THEN 'dnd_${channel}'
         END AS reason
         FROM k LEFT JOIN opt ON opt.tail = right(k.digits, 10) AND length(k.digits) >= 7),`;

@@ -188,7 +188,15 @@ Tests: `server/test/sms-opt-out.test.js`.
 - **Twilio error 21610** ("Attempt to send to unsubscribed recipient") on any send counts as an opt-out signal. This
   covers the REST answer (the send is refused with the message above) and the status callback `ErrorCode` (the usual,
   asynchronous case). The number is recorded once (`source twilio_21610`) and never retried.
-- WhatsApp is unchanged: no carrier handles STOP there, so the CRM still confirms STOP / START.
+- **WhatsApp opt-out works the same way, on its own channel.** No carrier handles STOP there, so the CRM still
+  confirms STOP / START itself (Twilio WhatsApp webhook and Meta Cloud API webhook alike). Each writes a
+  `messaging_opt_events` row with channel `whatsapp`, `source keyword` and `sender` (our WhatsApp number). The latest
+  such row per number decides (`optOut.js` `whatsappOptOutOf` / `assertWhatsappNotOptedOut`). A STOP blocks every
+  WhatsApp send of the sub-account (composer, scheduled, workflow "Send WhatsApp" and "Send WhatsApp template", AI,
+  template sends on Meta) with 412 "This contact replied STOP on WhatsApp. WhatsApp messages are blocked until they
+  reply START." (`details { opted_out: true, channel: 'whatsapp' }`), even when WhatsApp DND is turned off by hand.
+  Bulk WhatsApp skips the number as `opted_out_whatsapp`. START / UNSTOP clears it. An SMS STOP never blocks WhatsApp
+  and a WhatsApp STOP never blocks SMS; other sub-accounts are not affected.
 - **To check in Twilio** whether Advanced Opt-Out is on: Console → Messaging → Services → (the service, e.g. MG46...)
   → Opt-out management. If "Enable advanced opt-out" is still a button, it is off and Twilio's default English replies
   are used. Either way Twilio sends the confirmation, so the CRM does not.

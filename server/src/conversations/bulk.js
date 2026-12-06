@@ -59,6 +59,7 @@ export const NO_WHATSAPP = "No WhatsApp sender for this sub-account — connect 
 export const SKIP_LABELS = Object.freeze({
   no_phone: "No phone number", invalid_phone: "Invalid phone number", dnd_sms: "Do Not Disturb (SMS)", dnd_whatsapp: "Do Not Disturb (WhatsApp)", opted_out_sms: "Replied STOP (SMS opt-out)",
   duplicate_address: "Same phone number as another contact in the list", contact_not_found: "Contact no longer exists",
+  opted_out_whatsapp: "Replied STOP on WhatsApp (WhatsApp opt-out)",
 });
 
 const contactName = (c) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "" : "");

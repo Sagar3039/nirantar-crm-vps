@@ -3,6 +3,7 @@
  *
  *   smsOptOutOf(db, accountId, phone)            -> the latest SMS opt event row when it is a "stop", else null
  *   assertSmsNotOptedOut(db, accountId, phone)   throws SendError 412 SMS_OPTED_OUT_MESSAGE (details.opted_out)
+ *   whatsappOptOutOf / assertWhatsappNotOptedOut  the same for WhatsApp (channel 'whatsapp' rows, WHATSAPP_OPTED_OUT_MESSAGE)
  *   recordSmsOptEvent(db, { accountId, agencyId, contact, phone, keyword, source, sender, body, messageSid, note })
  *       contacts.dnd_settings.sms on / off + sms_opted_out_at / sms_opted_in_at / sms_opt_source, a
  *       messaging_opt_events row, and an internal conversation note (never an outbound message).
@@ -13,6 +14,11 @@
  * contact's DND toggle on purpose: Twilio keeps the number blocked until the person texts START, so turning DND off by
  * hand must not let a send through to fail with 21610. A START / UNSTOP / YES row (or Twilio's OptOutType START)
  * clears it.
+ *
+ * WhatsApp works the same way on channel 'whatsapp' rows (written by the Twilio WhatsApp webhook and the Meta Cloud API
+ * webhook, src/meta): whatsappOptOutOf / assertWhatsappNotOptedOut (412, details { opted_out, channel: 'whatsapp' }).
+ * The channels are independent: an SMS STOP never blocks WhatsApp and a WhatsApp STOP never blocks SMS. START /
+ * UNSTOP on WhatsApp clears it; turning WhatsApp DND off by hand does not.
  *
  * Scope: the whole sub-account (every number it sends from), matched on the phone number's last 10 digits. Twilio
  * blocks per sender (the number, or the Messaging Service when the number is in one) - our sub-accounts send from one
@@ -26,21 +32,30 @@ import { SendError } from "./send.js";
 
 const tail10 = (phone) => M.tailOf(phone);
 
-export async function smsOptOutOf(db, accountId, phone) {
-  const t = tail10(phone);
+/** The latest opt event row of `channel` ('sms' | 'whatsapp') for this number in the sub-account when it is a "stop", else null. */
+export async function optOutOf(db, accountId, phone, channel = "sms") {
+  const t = tail10(String(phone || "").replace(/^whatsapp:/i, ""));
   if (!accountId || t.length < 7) return null;
   const { rows } = await db.query(
     `SELECT keyword, source, sender, created_at FROM messaging_opt_events
-      WHERE sub_account_id = $1 AND channel = 'sms' AND right(phone_digits, 10) = $2
+      WHERE sub_account_id = $1 AND channel = $3 AND right(phone_digits, 10) = $2
       ORDER BY created_at DESC, id DESC LIMIT 1`,
-    [accountId, t],
+    [accountId, t, channel],
   );
   return rows[0]?.keyword === "stop" ? rows[0] : null;
 }
 
+export const smsOptOutOf = (db, accountId, phone) => optOutOf(db, accountId, phone, "sms");
+export const whatsappOptOutOf = (db, accountId, phone) => optOutOf(db, accountId, phone, "whatsapp");
+
 export async function assertSmsNotOptedOut(db, accountId, phone) {
   const row = await smsOptOutOf(db, accountId, phone);
   if (row) throw new SendError(412, "failed-precondition", M.SMS_OPTED_OUT_MESSAGE, { code: 21610, opted_out: true, opted_out_at: row.created_at });
+}
+
+export async function assertWhatsappNotOptedOut(db, accountId, phone) {
+  const row = await whatsappOptOutOf(db, accountId, phone);
+  if (row) throw new SendError(412, "failed-precondition", M.WHATSAPP_OPTED_OUT_MESSAGE, { opted_out: true, channel: "whatsapp", opted_out_at: row.created_at });
 }
 
 const contactName = (c, fallback) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || fallback : fallback);
