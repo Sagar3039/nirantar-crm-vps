@@ -13,7 +13,7 @@ import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastAc
 import { canonicalTagText } from "@/lib/tagNames";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
-import { useDialogKeys } from "@/hooks/useDialogKeys";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 // Labels: contacts:smartLists.sort_fields.<value> / smartLists.columns.<key>.
 const SORT_FIELD_OPTIONS = ["name", "created_date", "last_activity_at", "opportunity_value", "lead_score"];
@@ -42,7 +42,6 @@ export default function AddSmartListPanel({
   onExport
 }) {
   const { t } = useTranslation("contacts");
-  const dialogRef = useDialogKeys(onClose);
   const isEditing = Boolean(initialData?.id);
 
   // Form State
@@ -168,19 +167,16 @@ export default function AddSmartListPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex animate-in fade-in duration-200">
-      {/* Backdrop */}
-      <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
-
-      {/* Slide-over Drawer Panel */}
-      <div role="dialog" ref={dialogRef} aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[560px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
+    <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
+      {/* Slide-over Drawer Panel; own close button in the header, so the built-in corner X (first child) is hidden */}
+      <SheetContent side="right" aria-describedby={undefined} className="w-full max-w-[560px] sm:max-w-[560px] gap-0 bg-surface-1 p-0 h-full flex flex-col border-l border-line-2 [&>button:first-child]:hidden">
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
           <div className="flex items-center gap-2">
-            <h2 id="smart-list-panel-title" className="text-[15px] font-semibold text-ink">
+            <SheetTitle className="text-[15px] font-semibold text-ink">
               {isEditing ? t("smartLists.panel.edit") : t("smartLists.panel.new")}
-            </h2>
+            </SheetTitle>
           </div>
           <button aria-label={t("common:actions.close")}
             type="button"
@@ -462,7 +458,7 @@ export default function AddSmartListPanel({
             {isEditing ? t("common:actions.save_changes") : t("smartLists.actions.create")}
           </button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
