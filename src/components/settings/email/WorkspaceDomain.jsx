@@ -53,14 +53,14 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
       const next = domainState(await createEmailIdentity(accountId, name), name);
       onDomain(next);
       setChanging(false);
-      return { ok: true, text: next.verified ? `${name} is verified. You can send from it.` : "Add these records where your domain is managed, then check again." };
+      return { ok: true, text: next.verified ? next.sending_note || `${name} is verified. You can send from it.` : "Add these records where your domain is managed, then check again." };
     });
   };
 
   const check = () => run("check", async () => {
     const next = domainState(await getEmailIdentityStatus(accountId, domain.name), domain.name);
     onDomain({ ...next, records: next.records.length ? next.records : domain.records });
-    return next.verified ? { ok: true, text: `${next.name} is verified. You can send from it.` } : { ok: false, text: domainPending(next) };
+    return next.verified ? { ok: !next.sending_note, text: next.sending_note || `${next.name} is verified. You can send from it.` } : { ok: false, text: domainPending(next) };
   });
 
   return (
@@ -91,6 +91,7 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
               </Button>
             </span>
           </div>
+          {domain.sending_note && <p role="status" className="text-[12.5px] font-medium text-amber-500">{domain.sending_note}</p>}
           {domain.verified && domain.records.length > 0 ? (
             <details className="text-[12.5px] text-ink-3">
               <summary className="cursor-pointer text-ink-2">Show the DNS records</summary>

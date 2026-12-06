@@ -35,7 +35,7 @@ export function registerMessagingApi(api, { pool, HttpError, guard, cx, email = 
   inboundHealthRoutes(api, { HttpError, guard, cx });
   // media still on Twilio / Meta (copy failed or older messages): copied when the conversation is opened
   inboundMediaRoutes(api, { guard, HttpError, cx, whatsapp: config.metaRefetchMedia || refetchWhatsApp, log: (m) => api.log?.warn?.(m) });
-  emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient: identityClientOf(config, env), resolver: config.dnsTxtResolver, senders: email?.senders || null });
+  emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient: identityClientOf(config, env), resolver: config.dnsTxtResolver, senders: email?.senders || null, env });
 }
 
 /** Job handlers for the runner (send_sms / send_whatsapp). */

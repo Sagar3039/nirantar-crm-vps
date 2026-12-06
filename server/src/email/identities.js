@@ -14,8 +14,19 @@
  *
  * AWS: the identity calls (ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:DeleteEmailIdentity) use their OWN
  * credentials, SES_IDENTITY_ACCESS_KEY_ID / SES_IDENTITY_SECRET_ACCESS_KEY (or SES_IDENTITY_ROLE_ARN with
- * AWS_WEB_IDENTITY_TOKEN_FILE), never the send-only key. Without them the endpoints answer "not set up"
- * (docs/vps/MESSAGING_GAPS.md has the IAM policy the owner adds). Sending keeps the send-only key.
+ * AWS_WEB_IDENTITY_TOKEN_FILE), else the platform's keyless role (AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE, the
+ * role platform email uses), never the send-only key. With none of them the endpoints answer "not set up".
+ * The role may only have ses:GetEmailIdentity: then a domain already verified in the platform's SES account can be
+ * claimed and checked, and a new one answers "needs ses:CreateEmailIdentity" (docs/vps/MESSAGING_GAPS.md "Email domain verification").
+ *
+ * Ownership: verified = SES VerifiedForSendingStatus AND (the TXT token, OR ownership_waived: a platform admin claimed
+ * a domain that is already verified in the platform's own SES account, OR the row was verified before - a verified
+ * domain stays verified while SES says so, so "Check Again" never drops one an admin set up by hand).
+ *
+ * Sending: the platform sends as a send-only IAM user whose policy lists the From domains it may use. The server
+ * mirrors that list in SES_SENDER_ALLOWED_DOMAINS (comma-separated; unset = not checked). A verified domain missing
+ * from it is not used as From (mail goes from the platform sender instead of failing), the page says "Ask the
+ * platform admin to allow sending from <domain>", and the platform admins get one notification per domain.
  */
 import { BRAND } from "../lib/brand.js";
 import { randomBytes } from "node:crypto";
@@ -57,13 +68,32 @@ export function dnsRecords(domain, dkimTokens = [], token = null) {
   ];
 }
 
-/** SES v2 identity calls with the identity-only credentials. null when they are not configured. */
-export function createSesIdentityClient(env = process.env, { fetchImpl = fetch, credentials } = {}) {
-  const creds = credentials !== undefined ? credentials : envCredentials({
+/** The identity credentials: the identity key / role, else the platform's keyless role (never the send-only keys). */
+export function identityCredentials(env = process.env, { fetchImpl = fetch } = {}) {
+  const own = envCredentials({
     AWS_ACCESS_KEY_ID: env.SES_IDENTITY_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY: env.SES_IDENTITY_SECRET_ACCESS_KEY,
     AWS_ROLE_ARN: env.SES_IDENTITY_ROLE_ARN, AWS_WEB_IDENTITY_TOKEN_FILE: env.SES_IDENTITY_ROLE_ARN ? env.AWS_WEB_IDENTITY_TOKEN_FILE : undefined,
   }, { fetchImpl });
-  if (!creds) return null;
+  if (own) return { creds: own, source: "identity" };
+  const role = envCredentials({ AWS_ROLE_ARN: env.AWS_ROLE_ARN, AWS_WEB_IDENTITY_TOKEN_FILE: env.AWS_WEB_IDENTITY_TOKEN_FILE }, { fetchImpl });
+  return role ? { creds: role, source: "platform_role" } : null;
+}
+
+/** "a.com, B.com" -> Set(["a.com", "b.com"]), or null when unset (not checked). */
+export function allowedSendingDomains(env = process.env) {
+  const raw = String(env.SES_SENDER_ALLOWED_DOMAINS || "").trim();
+  if (!raw) return null;
+  return new Set(raw.split(",").map((d) => d.trim().toLowerCase()).filter(Boolean));
+}
+
+export const CREATE_PERMISSION_MESSAGE = "This domain isn't in the platform's Amazon SES account yet, and adding new domains isn't switched on: "
+  + "the platform admin has to allow ses:CreateEmailIdentity for the server. Domains already verified in the platform's SES account work now.";
+
+/** SES v2 identity calls with the identity credentials (identityCredentials). null when there are none. */
+export function createSesIdentityClient(env = process.env, { fetchImpl = fetch, credentials } = {}) {
+  const found = credentials !== undefined ? (credentials ? { creds: credentials, source: "identity" } : null) : identityCredentials(env, { fetchImpl });
+  if (!found) return null;
+  const creds = found.creds;
   const region = env.SES_REGION || "ap-southeast-2";
   const host = `https://email.${region}.amazonaws.com`;
   async function call(method, path, body = "") {
@@ -85,8 +115,10 @@ export function createSesIdentityClient(env = process.env, { fetchImpl = fetch, 
   };
   return {
     region,
+    source: found.source,
     async createIdentity(domain) {
       const r = await call("POST", "/v2/email/identities", JSON.stringify({ EmailIdentity: domain }));
+      if (r.status === 403) throw new IdentityError("failed-precondition", CREATE_PERMISSION_MESSAGE);
       if (!r.ok && !(r.status === 400 && /AlreadyExists/i.test(String(r.json?.__type || r.json?.code || r.json?.message || ""))) && r.status !== 409) throw fail(r, "create the domain");
       return this.getIdentity(domain);
     },
@@ -121,7 +153,7 @@ const AGENCY_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const agencyKey = (agencyId) => (agencyId ? `agency_default:${agencyId}` : null);
 
 /** The sending side: what From / name / Reply-To a sub-account's email gets (emailSender.resolveSender, platform). */
-export function createSenderResolver(pool, { ttlMs = 30000, now = () => Date.now() } = {}) {
+export function createSenderResolver(pool, { ttlMs = 30000, now = () => Date.now(), env = process.env } = {}) {
   const cache = new Map();
   async function load(accountId) {
     const hitc = cache.get(accountId);
@@ -139,7 +171,8 @@ export function createSenderResolver(pool, { ttlMs = 30000, now = () => Date.now
       ownName: own?.sender_name || agency?.sender_name || null, // what a send without its own name uses
       replyTo: own?.reply_to || agency?.reply_to || null,
       subEmail: sub?.email || null,
-      verified: new Set(domains.map((d) => d.domain)),
+      // a domain the send-only IAM user may not send from is not used as From (SES would refuse every email)
+      verified: new Set(domains.map((d) => d.domain).filter((d) => !allowedSendingDomains(env) || allowedSendingDomains(env).has(d))),
     };
     cache.set(accountId, { value, until: now() + ttlMs });
     if (cache.size > 5000) cache.delete(cache.keys().next().value);
@@ -150,7 +183,8 @@ export function createSenderResolver(pool, { ttlMs = 30000, now = () => Date.now
 
 /* ---- the callables -------------------------------------------------------------------------------------------- */
 
-export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient, resolver = resolveTxt, senders, ownProviders = undefined }) {
+export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identityClient, resolver = resolveTxt, senders, ownProviders = undefined, env = process.env, notifyAdmins = notifyPlatformAdmins }) {
+  const allowList = () => allowedSendingDomains(env);
   const own_ = ownProviders !== undefined ? ownProviders : email?.ownProviders || null;
   const fromDefault = () => email?.defaultFrom || "";
   const platformDomain = () => String(fromDefault()).split("@")[1] || "";
@@ -204,7 +238,8 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
     const ses = await identityClient.getIdentity(row.domain).catch((err) => ({ error: err.message }));
     const owned = await ownershipOk(row.domain, row.token, resolver);
     const sesVerified = Boolean(ses && !ses.error && ses.verified);
-    const verified = sesVerified && owned;
+    // a verified row (an admin's, or one verified before) stays verified while SES says so: no TXT needed again
+    const verified = sesVerified && (owned || row.ownership_waived === true || row.verified === true);
     const { rows } = await pool.query(
       `UPDATE email_domains SET ses_verified = $2, ownership_ok = $3, verified = $4, dkim_status = coalesce($5, dkim_status), dkim_tokens = CASE WHEN cardinality($6::text[]) > 0 THEN $6 ELSE dkim_tokens END,
               verified_at = CASE WHEN $4 AND NOT verified THEN now() ELSE verified_at END, checked_at = now(), last_error = $7, updated_at = now()
@@ -212,12 +247,27 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
       [row.domain, sesVerified, owned, verified, ses?.dkim_status || null, ses?.dkim_tokens || [], ses?.error || (ses ? null : "Not created in Amazon SES yet.")],
     );
     senders?.clear();
+    if (rows[0]) await alertIfNotAllowed(rows[0]);
     return rows[0];
   }
+  /** null = fine (or not checked); else what the page says about sending from this verified domain. */
+  const sendingNote = (row) => {
+    const list = allowList();
+    if (!row?.verified || !list || list.has(row.domain)) return null;
+    return `Ask the platform admin to allow sending from ${row.domain}. Until then your emails go out from the platform's sender.`;
+  };
+  async function alertIfNotAllowed(row) {
+    if (!sendingNote(row) || row.sending_alert_at) return;
+    const { rows } = await pool.query("UPDATE email_domains SET sending_alert_at = now() WHERE domain = $1 AND sending_alert_at IS NULL RETURNING domain", [row.domain]);
+    if (!rows.length) return; // another check told them already
+    await notifyAdmins(pool, row).catch(() => null);
+  }
+  const ownershipDone = (row) => row.ownership_ok || row.ownership_waived === true || (row.verified && row.ses_verified);
   const view = (row) => ({
     identity: row.domain, name: row.domain, verified: row.verified, verifiedForSendingStatus: row.ses_verified, dkim_status: row.dkim_status || null,
-    ownership: { verified: row.ownership_ok, name: `_nirantar.${row.domain}`, value: `nirantar-verify=${row.token}` },
-    records: dnsRecords(row.domain, row.dkim_tokens || [], row.token), checked_at: iso(row.checked_at), error: row.last_error || null,
+    ownership: { verified: Boolean(ownershipDone(row)), name: `_nirantar.${row.domain}`, value: `nirantar-verify=${row.token}`, waived: !row.ownership_ok && Boolean(ownershipDone(row)) },
+    records: dnsRecords(row.domain, row.dkim_tokens || [], ownershipDone(row) && !row.ownership_ok ? null : row.token), checked_at: iso(row.checked_at), error: row.last_error || null,
+    sending: { allowed: !sendingNote(row), note: sendingNote(row) },
   });
 
   api.post("/callables/createEmailIdentity", wrap(async (req, d) => {
@@ -228,17 +278,22 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
     const domain = domainOf(d.domainOrEmail);
     if (domain === platformDomain()) throw bad("That is the platform's own sending domain. Use your business domain.");
     if (!(await hit(pool, "email_domain", ctx.accountId, 6)).ok) throw new IdentityError("resource-exhausted", "Too many attempts. Try again in a minute.");
+    // already in the platform's SES account (and verified there)? Then no CreateEmailIdentity is needed, and a
+    // platform admin's claim needs no TXT: SES only verifies a domain when its DKIM records are in that domain's DNS.
+    const existing = await identityClient.getIdentity(domain);
+    const waive = Boolean(existing?.verified && isPlatformAdmin(ctx.profile));
     const row = await withTx(pool, ctx.actor, async (db) => {
       const cur = (await db.query("SELECT * FROM email_domains WHERE domain = $1 FOR UPDATE", [domain])).rows[0];
       if (cur && cur.owner_key !== ctx.accountId && cur.verified) throw new IdentityError("already-exists", "This domain is already verified by another workspace.");
-      const token = cur && cur.owner_key === ctx.accountId ? cur.token : randomBytes(16).toString("hex");
+      const token = cur && cur.owner_key === ctx.accountId && cur.token ? cur.token : randomBytes(16).toString("hex");
       const { rows } = await db.query(
-        `INSERT INTO email_domains (domain, owner_key, sub_account_id, agency_id, token, claimed_by) VALUES ($1, $2, $2, $3, $4, $5)
+        `INSERT INTO email_domains (domain, owner_key, sub_account_id, agency_id, token, claimed_by, ownership_waived) VALUES ($1, $2, $2, $3, $4, $5, $6)
          ON CONFLICT (domain) DO UPDATE SET owner_key = EXCLUDED.owner_key, sub_account_id = EXCLUDED.sub_account_id, agency_id = EXCLUDED.agency_id, token = EXCLUDED.token,
            claimed_by = EXCLUDED.claimed_by, claimed_at = CASE WHEN email_domains.owner_key = EXCLUDED.owner_key THEN email_domains.claimed_at ELSE now() END,
-           verified = CASE WHEN email_domains.owner_key = EXCLUDED.owner_key THEN email_domains.verified ELSE false END, updated_at = now()
+           verified = CASE WHEN email_domains.owner_key = EXCLUDED.owner_key THEN email_domains.verified ELSE false END,
+           ownership_waived = CASE WHEN email_domains.owner_key = EXCLUDED.owner_key THEN email_domains.ownership_waived OR $6 ELSE $6 END, updated_at = now()
          RETURNING *`,
-        [domain, ctx.accountId, ctx.subAccount?.agency_id || null, token, ctx.uid],
+        [domain, ctx.accountId, ctx.subAccount?.agency_id || null, token, ctx.uid, waive],
       );
       await db.query(
         `INSERT INTO email_sender_settings (sub_account_id, agency_id, domain, updated_by) VALUES ($1, $2, $3, $4)
@@ -248,7 +303,7 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
       await writeAudit(db, { agencyId: ctx.subAccount?.agency_id, subAccountId: ctx.accountId, actor: { uid: ctx.uid, profile: ctx.profile, token: ctx.token }, action: "settings.email_domain_added", targetType: "email_domain", targetId: domain, summary: `Started verifying ${domain} for email`, metadata: { domain } });
       return rows[0];
     });
-    const ses = await identityClient.createIdentity(domain);
+    const ses = existing || await identityClient.createIdentity(domain);
     if (ses?.dkim_tokens?.length) await pool.query("UPDATE email_domains SET dkim_tokens = $2, dkim_status = $3 WHERE domain = $1", [domain, ses.dkim_tokens, ses.dkim_status]);
     return view(await check({ ...row, dkim_tokens: ses?.dkim_tokens || row.dkim_tokens }));
   }));
@@ -295,7 +350,7 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
       effective_from: ownFrom ? wanted : fromDefault(), effective_name: eff?.senderName || DEFAULT_SENDER_NAME,
       effective_reply_to: ownFrom ? eff?.replyTo || "" : eff?.replyTo || wanted || eff?.subEmail || "",
       problem: email ? null : "Email isn't set up yet. The platform admin has to connect AWS in Platform Settings > Email.",
-      domain: d ? { name: d.domain, verified: d.verified, dkim_status: d.dkim_status, records: d.verified ? [] : dnsRecords(d.domain, d.dkim_tokens || [], d.token) } : { name: s?.domain || null, verified: false, dkim_status: null, records: [] },
+      domain: d ? { name: d.domain, verified: d.verified, dkim_status: d.dkim_status, records: d.verified ? [] : dnsRecords(d.domain, d.dkim_tokens || [], d.token), sending: { allowed: !sendingNote(d), note: sendingNote(d) } } : { name: s?.domain || null, verified: false, dkim_status: null, records: [] },
       domain_verification_available: Boolean(identityClient),
       ...keys,
     };
@@ -407,7 +462,7 @@ export function startIdentityPoller(pool, { identityClient, resolver = resolveTx
     for (const row of rows) {
       const ses = await identityClient.getIdentity(row.domain).catch((err) => ({ error: err.message }));
       const owned = await ownershipOk(row.domain, row.token, resolver);
-      const ok = Boolean(ses && !ses.error && ses.verified && owned);
+      const ok = Boolean(ses && !ses.error && ses.verified && (owned || row.ownership_waived === true));
       if (ok) verified += 1;
       await pool.query(
         `UPDATE email_domains SET ses_verified = $2, ownership_ok = $3, verified = $4, dkim_status = coalesce($5, dkim_status), checked_at = now(),
@@ -465,4 +520,21 @@ export async function upsertEmailDomainDoc(db, domain, d) {
     // verified starts false: the VPS re-checks SES and DNS itself before a domain is used as a From
     [domain, d.owner_key, d.sub_account_id || null, d.agency_id || null, d.token, d.dkim_status || null, d.claimed_by || null, d.claimed_at || null, d.checked_at || null],
   );
+}
+
+/** Tells every active platform admin (in-app notification) that a verified domain is not on the sending list yet. */
+export async function notifyPlatformAdmins(pool, row) {
+  const { writeNotification } = await import("../admin/extras.js");
+  const { getUserDoc } = await import("../repo/tenancy.js");
+  const { rows } = await pool.query("SELECT id FROM users WHERE status = 'active' AND role IN ('platform_admin', 'platformAdmin') LIMIT 50");
+  for (const { id } of rows) {
+    const user = await getUserDoc(pool, id).catch(() => null);
+    if (!user) continue;
+    await writeNotification(pool, { ...user, uid: id }, {
+      type: "email_domain_sending", sub_account_id: String(row.owner_key || "").startsWith("agency_default") ? null : row.owner_key, agency_id: row.agency_id || null,
+      title: `Allow sending from ${row.domain}`,
+      body: `A workspace verified ${row.domain}. Add it to the From domains of IAM user nirantar-vps-ses-sender and to SES_SENDER_ALLOWED_DOMAINS, then restart the API.`,
+      link: "/platform/settings", extra: { domain: row.domain },
+    }, `email_domain_sending_${row.domain}_${id}`);
+  }
 }

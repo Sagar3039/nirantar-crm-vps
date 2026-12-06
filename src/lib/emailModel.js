@@ -90,6 +90,8 @@ export function domainState(answer, fallbackName = "") {
     verified: Boolean(answer.verified ?? answer.verifiedForSendingStatus),
     dkim_status: oneLine(answer.dkim_status || answer.dkimAttributes?.Status).toUpperCase(),
     records: rows.length ? rows : dnsRows(tokens.map((t) => ({ type: "CNAME", name: `${t}._domainkey.${name}`, value: `${t}.dkim.amazonses.com` }))),
+    // VPS: a verified domain the platform's sender may not send from yet ("Ask the platform admin to allow ...")
+    ...(answer.sending?.note ? { sending_note: oneLine(answer.sending.note) } : {}),
   };
 }
 
