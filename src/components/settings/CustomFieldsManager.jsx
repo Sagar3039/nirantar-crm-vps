@@ -805,9 +805,10 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
           )}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-ink-3">{viewMode === "fields" ? "Fields" : "Folders"} per page</span>
+              <label htmlFor="custom-fields-page-size" className="text-ink-3">{viewMode === "fields" ? "Fields" : "Folders"} per page</label>
               <div className="relative">
                 <select
+                  id="custom-fields-page-size"
                   value={pageSize}
                   onChange={e => setPageSize(Number(e.target.value))}
                   className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"

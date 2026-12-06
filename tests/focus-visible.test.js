@@ -68,3 +68,35 @@ describe('Visible keyboard focus', () => {
     assert.deepEqual(found, []);
   });
 });
+
+describe('Accessible names (found by the 2026-12-06 page audit)', () => {
+  const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+  it('PhoneInput names its number field when no <label htmlFor> points at it', () => {
+    const src = read('src/components/ui/phone-input.jsx');
+    assert.match(src, /type="tel"/);
+    assert.match(src, /aria-label=\{ariaLabel \|\| \(id \? undefined : t\("phone\.number"\)\)\}/);
+    for (const lang of ['en', 'es']) {
+      const common = JSON.parse(read(`src/i18n/resources/${lang}/common.json`));
+      assert.ok(common.phone?.number, `${lang} common.phone.number missing`);
+    }
+  });
+
+  it('"Rows per page" selects in Custom Fields, Custom Values and Tags are labelled', () => {
+    for (const [file, id] of [
+      ['src/components/settings/CustomFieldsManager.jsx', 'custom-fields-page-size'],
+      ['src/components/settings/CustomValuesManager.jsx', 'custom-values-page-size'],
+      ['src/components/settings/TagsManager.jsx', 'tags-page-size'],
+    ]) {
+      const src = read(file);
+      assert.ok(src.includes(`<label htmlFor="${id}"`), `${file}: label for ${id}`);
+      assert.ok(src.includes(`id="${id}"`), `${file}: select id ${id}`);
+    }
+  });
+
+  it('Conversations contact panel: phone field tied to its label, field search named', () => {
+    const src = read('src/components/conversations/ConversationContextPanel.jsx');
+    assert.match(src, /<PhoneInput\s+id=\{fieldId\}/);
+    assert.match(src, /aria-label=\{t\("context\.search_fields"\)\}/);
+  });
+});

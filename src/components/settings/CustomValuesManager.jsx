@@ -464,9 +464,10 @@ export default function CustomValuesManager() {
           </span>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-ink-3">Rows per page</span>
+              <label htmlFor="custom-values-page-size" className="text-ink-3">Rows per page</label>
               <div className="relative">
                 <select
+                  id="custom-values-page-size"
                   value={pageSize}
                   onChange={e => setPageSize(Number(e.target.value))}
                   className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
