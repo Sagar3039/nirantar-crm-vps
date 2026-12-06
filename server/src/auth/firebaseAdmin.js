@@ -57,21 +57,26 @@ export function authAdminCredentials(env = process.env) {
   return null;
 }
 
-export function createAuthAdmin({ env = process.env, load = () => import("firebase-admin"), log = (m) => console.warn(m) } = {}) {
+/** firebase-admin's modular entry points (the namespaced admin.credential / admin.auth / admin.apps are gone in 14). */
+export const loadFirebaseAdmin = async () => {
+  const [app, auth] = await Promise.all([import("firebase-admin/app"), import("firebase-admin/auth")]);
+  return { app, auth };
+};
+
+export function createAuthAdmin({ env = process.env, load = loadFirebaseAdmin, log = (m) => console.warn(m) } = {}) {
   const creds = authAdminCredentials(env);
   let authPromise = null;
   async function auth() {
     if (!creds) throw new AuthAdminError("unavailable", "Firebase Authentication admin is not set up on this server (FIREBASE_SERVICE_ACCOUNT_JSON).");
     if (!authPromise) {
       authPromise = (async () => {
-        const mod = await load();
-        const admin = mod.default || mod;
+        const { app: appMod, auth: authMod } = await load();
         let json = creds.credentialJson || null;
         if (!json && creds.keyFile) json = JSON.parse(readFileSync(creds.keyFile, "utf8"));
         const projectId = String(env.FIREBASE_PROJECT_ID || json?.project_id || "nirantarcrm");
         const name = "nirantar-vps-auth";
-        const app = admin.apps?.find?.((a) => a?.name === name) || admin.initializeApp({ credential: admin.credential.cert(json), projectId }, name);
-        return admin.auth(app);
+        const app = appMod.getApps().find((a) => a?.name === name) || appMod.initializeApp({ credential: appMod.cert(json), projectId }, name);
+        return authMod.getAuth(app);
       })().catch((err) => { authPromise = null; throw err; });
     }
     return authPromise;
