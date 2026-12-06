@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
-import { pay } from "@/lib/billingApi";
+import { payHub } from "@/lib/billingApi";
 import { patchDoc, removeDoc, saveOffer } from "./membershipsApi";
 import {
   DEFAULT_WELCOME_BODY, DEFAULT_WELCOME_SUBJECT, WELCOME_BODY_MAX, WELCOME_SUBJECT_MAX, WELCOME_TAGS,
@@ -56,7 +56,7 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
   const loadLinks = () => {
     setLinksState("loading");
     setLinksError("");
-    pay(accountId, "list", { type: "link" })
+    payHub(accountId, "list", { type: "link" })
       .then((r) => { setLinks(r?.items || []); setLinksState("ready"); })
       .catch((e) => { setLinksError(e.message || "Could not load payment links."); setLinksState("error"); });
   };

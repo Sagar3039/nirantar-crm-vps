@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Link2, FileText } from "lucide-react";
 import { toast } from "sonner";
-import { pay, payHub } from "@/lib/billingApi";
+import { payHub } from "@/lib/billingApi";
 import { fmtMoney } from "@/components/billing/shared";
 import { currencySymbol, toMinor } from "@/lib/money";
 import { defaultCurrency } from "@/lib/localeDefaults";
@@ -36,7 +36,7 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
     if (!open || !accountId) return;
     setMode("existing"); setName(""); setAmount(""); setError(""); setLoadError("");
     setLoading(true);
-    Promise.all([pay(accountId, "list", { type: "link" }), pay(accountId, "list", { type: "invoice" }), payHub(accountId, "status").catch(() => null)])
+    Promise.all([payHub(accountId, "list", { type: "link" }), payHub(accountId, "list", { type: "invoice" }), payHub(accountId, "status").catch(() => null)])
       .then(([l, i, st]) => {
         const activeLinks = (l?.items || []).filter((x) => x.is_active !== false && x.public_token);
         setLinks(activeLinks);
@@ -65,7 +65,7 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
     if (!(cents > 0)) return setError(t("context.payment.amount_required"));
     setSaving(true);
     try {
-      const link = await pay(accountId, "save", { type: "link", item: { name: name.trim(), items: [{ name: name.trim(), qty: 1, unit_cents: cents }] } });
+      const link = await payHub(accountId, "save", { type: "link", item: { name: name.trim(), items: [{ name: name.trim(), qty: 1, unit_cents: cents }] } });
       insert("link", link);
     } catch (err) {
       setError(err.message || t("context.payment.create_failed"));

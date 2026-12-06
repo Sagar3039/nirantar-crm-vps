@@ -49,6 +49,7 @@ const waveFiles = [
   'empirical-m4-challenger2.test.js',
   'marketing-stress-challenger.test.js',
   'callable-routes.test.js',
+  'payments-callables.test.js',
   'account-emails.test.js',
   'contact-verification-parity.test.js',
   'audit-fixes.test.js',

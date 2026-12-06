@@ -83,8 +83,7 @@ export const createSubAccountApi = async (payload) => {
   notifyChanged();
   return res;
 };
-export const pay = (accountId, action, data = {}) => invoke("payments", { accountId, action, ...data });
-export const publicPay = (action, data) => invoke("publicPayments", { action, ...data });
+// The Firebase-era `payments` / `publicPayments` callables are gone: the VPS serves `paymentsHub` / `paymentsPublic`.
 
 /* ---- Sub-account Payments (wave "payments" functions; see functions/src/wave/payments.js) ---- */
 /** Signed-in Payments page: status, CRUD (product/invoice/estimate/link/coupon/...), actions, settings, Stripe connect, PDFs. */
