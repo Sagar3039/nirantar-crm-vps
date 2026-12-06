@@ -50,7 +50,7 @@ export function PageHeader({ title, description, actions, eyebrow, children, cla
  */
 export function PageTabs({ items, value, onChange, className, size = "md" }) {
   return (
-    <nav role="tablist" className={cn("flex items-center gap-1 overflow-x-auto border-b border-line -mb-px", className)}>
+    <nav role="tablist" className={cn("no-scrollbar flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line -mb-px", className)}>
       {items.map((t) => {
         const active = t.key === value;
         const cls = cn(

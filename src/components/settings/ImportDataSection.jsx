@@ -16,6 +16,7 @@ import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import { cn } from "@/lib/utils";
 import { PageHeader, Section, StatusPill } from "@/components/app/kit";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 const SAMPLE_CSV_CONTENT = `first_name,last_name,email,phone,company,job_title,status,tags,address,city,state,postal_code,country
 John,Doe,john.doe@example.com,+15551234567,Acme Inc,CEO,lead,"vip, q4-lead",123 Main St,Austin,TX,78701,USA
@@ -70,6 +71,7 @@ export default function ImportDataSection({ accountId }) {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedLog, setSelectedLog] = useState(null);
+  const logDialogRef = useDialogKeys(() => setSelectedLog(null), { active: !!selectedLog });
 
   // Import history: the sub-account's import jobs on the VPS (polled)
   useEffect(() => {
@@ -474,7 +476,7 @@ export default function ImportDataSection({ accountId }) {
       {/* Log Details Modal */}
       {selectedLog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="import-log-title" className="bg-surface-1 rounded-xl w-full max-w-lg border border-line-2 flex flex-col animate-in zoom-in-95 duration-150 p-5 space-y-4">
+          <div role="dialog" ref={logDialogRef} aria-modal="true" aria-labelledby="import-log-title" className="bg-surface-1 rounded-xl w-full max-w-lg border border-line-2 flex flex-col animate-in zoom-in-95 duration-150 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
                 <FileText aria-hidden="true" className="w-4 h-4 text-ink-3" />

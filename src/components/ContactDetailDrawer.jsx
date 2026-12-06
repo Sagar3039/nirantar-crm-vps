@@ -11,6 +11,7 @@ import { phoneExampleE164 } from "@/lib/localeDefaults";
 import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
 import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS, withValue } from "@/lib/contactLocationOptions";
 import { useTranslation } from "@/i18n/react";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 
 const TIMEZONES = CONTACT_TIMEZONE_OPTIONS;
@@ -97,6 +98,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
   // A contact with no country / time zone shows its effective one (its state, else the sub-account's: never the
   // viewer's locale). Shown, not saved unless the person picks it (lib/contactLocation.js; imports and the backfill save it).
   const { t } = useTranslation("contacts");
+  const dialogRef = useDialogKeys(onClose, { active: !!contact });
   const CONTACT_DEFAULTS = effectiveContactLocation(contact, subAccount);
   const [form, setForm] = useState({});
   const [customValues, setCustomValues] = useState({});
@@ -326,7 +328,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
       <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div role="dialog" aria-modal="true" aria-label={t("detail.drawer.dialog_label")} className="w-full max-w-[440px] bg-surface-1 h-full flex flex-col overflow-hidden border-l border-line-2 animate-in slide-in-from-right duration-200">
+      <div role="dialog" ref={dialogRef} aria-modal="true" aria-label={t("detail.drawer.dialog_label")} className="w-full max-w-[440px] bg-surface-1 h-full flex flex-col overflow-hidden border-l border-line-2 animate-in slide-in-from-right duration-200">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1 flex-shrink-0">

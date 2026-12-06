@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { pgContactAuditLogs } from "@/lib/contactsApi";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 const show = (v) => {
   if (v === null || v === undefined || v === "") return "—";
@@ -25,6 +26,7 @@ const when = (iso) => {
 
 export default function ContactAuditLogDialog({ accountId, contactId, contactName: nameProp, onClose }) {
   const { t } = useTranslation("contacts");
+  const dialogRef = useDialogKeys(onClose);
   const contactName = nameProp ?? t("detail.audit.default_name");
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -50,7 +52,7 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div
-        role="dialog"
+        role="dialog" ref={dialogRef}
         aria-modal="true"
         aria-label={t("detail.audit.dialog_label", { name: contactName })}
         className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-45)]"

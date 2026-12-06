@@ -684,7 +684,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       {/* 1. Saved views + primary actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label={tr("tasks.views.label")}>
+        <div className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto" role="group" aria-label={tr("tasks.views.label")}>
           {BUILT_IN_VIEWS.map(v => (
             <button
               key={v.key}

@@ -87,6 +87,7 @@ import { getContactsByIds } from "@/lib/contactsData";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -177,6 +178,7 @@ export default function AccountCalendars() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const detailDialogRef = useDialogKeys(() => setIsDetailOpen(false), { active: isDetailOpen && !!selectedEvent });
   const [isEditMode, setIsEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [apptModalTab, setApptModalTab] = useState("appointment"); // "appointment" | "blocked"
@@ -1925,7 +1927,7 @@ export default function AccountCalendars() {
 
         {/* ================= APPOINTMENT DETAILS ================= */}
         {isDetailOpen && selectedEvent && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="appt-detail-title">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" ref={detailDialogRef} aria-modal="true" aria-labelledby="appt-detail-title">
             <div className="w-full max-w-md rounded-xl border border-line-2 bg-surface-1 animate-in zoom-in-95 duration-150">
               <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
                 <div className="min-w-0">
