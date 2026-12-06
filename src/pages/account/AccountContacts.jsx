@@ -79,6 +79,7 @@ import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
 import { useDialogKeys } from "@/hooks/useDialogKeys";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 // Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): contacts through
 // contactsApi (keyset pages, jobs), smart lists / workflows / pipelines / custom fields through vpsRecords with the
@@ -121,15 +122,18 @@ const CHECKBOX = "h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563
 /** Centered dialog shell used by the bulk-action modals on this screen. */
 function ContactsDialog({ title, description, children, footer, onClose, width = "max-w-md" }) {
   const { t } = useTranslation("contacts");
-  const dialogRef = useDialogKeys(onClose);
+  // own close button in the header, so the built-in corner X (last child) is hidden
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/60" />
-      <div role="dialog" ref={dialogRef} aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-50)] animate-in fade-in zoom-in-95 duration-150", width)}>
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent
+        aria-label={title}
+        {...(description ? {} : { "aria-describedby": undefined })}
+        className={cn("block w-[calc(100%-2rem)] gap-0 rounded-xl sm:rounded-xl border-line-2 bg-surface-1 p-0 shadow-[0_24px_64px_var(--shade-50)] [&>button:last-child]:hidden", width)}
+      >
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-            {description && <p className="mt-1 text-[13px] text-ink-3">{description}</p>}
+            <DialogTitle className="text-[15px] font-semibold leading-normal tracking-normal text-ink">{title}</DialogTitle>
+            {description && <DialogDescription className="mt-1 text-[13px] text-ink-3">{description}</DialogDescription>}
           </div>
           <button type="button" aria-label={t("common:actions.close")} onClick={onClose} className="-mr-1.5 -mt-1 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
             <X aria-hidden="true" className="h-4 w-4" />
@@ -137,8 +141,8 @@ function ContactsDialog({ title, description, children, footer, onClose, width =
         </div>
         <div className="px-5 py-4">{children}</div>
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
