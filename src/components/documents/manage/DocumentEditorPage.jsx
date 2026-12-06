@@ -85,6 +85,8 @@ function DocumentEditorPage() {
   const queue = useRef(Promise.resolve(true));
   const saveRef = useRef(null);
   const target = useRef({ coll, id }); // fixed for this instance (see DocumentEditorRoute)
+  const remoteRef = useRef(remote);
+  remoteRef.current = remote;
 
   const setSaveState = useCallback((s) => { saveStateRef.current = s; setSaveStateRaw(s); }, []);
   const setValue = useCallback((v) => { valueRef.current = v; setValueState(v); }, []);
@@ -119,7 +121,10 @@ function DocumentEditorPage() {
     try {
       const save = plain({ name: String(v.name || "").trim() || "Untitled", kind: v.kind || "contract", blocks: v.blocks || [], roles: v.roles || [], updated_at: now });
       // documentsData routes the write (Firestore, or the VPS with VITE_DOCUMENTS_BACKEND=postgres).
-      await (c === "Document" ? updateDocument(docId, save, remote?.sub_account_id) : updateTemplate(docId, save, remote?.sub_account_id));
+      // The sub-account of the page (the route), never the first-render `remote` (null until loaded, so every save
+      // failed with "No sub-account is selected" and retried forever).
+      const acc = remoteRef.current?.sub_account_id || accountId;
+      await (c === "Document" ? updateDocument(docId, save, acc) : updateTemplate(docId, save, acc));
       ownStamp.current = now;
       savedSeq.current = seq;
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
@@ -130,9 +135,16 @@ function DocumentEditorPage() {
         toast.error(editableRef.current ? "You don't have permission to change this, so your edits can't be saved." : "This document was already sent, so it can't be changed.", { id: "doc-save" });
         return false;
       }
-      if (err?.code === "not-found") {
+      if (err?.code === "not-found" || err?.status === 404) {
         setSaveState("error");
         toast.error("This was deleted, so your changes can't be saved.", { id: "doc-save" });
+        return false;
+      }
+      if (err?.code === "invalid-argument") {
+        // A request that can never succeed: report it once instead of retrying every few seconds.
+        console.error("Autosave failed:", err);
+        setSaveState("error");
+        toast.error("Your changes can't be saved here. Reload the page and try again.", { id: "doc-save" });
         return false;
       }
       console.error("Autosave failed:", err);
@@ -142,7 +154,7 @@ function DocumentEditorPage() {
       timer.current = setTimeout(() => saveRef.current?.(), RETRY_MS);
       return false;
     }
-  }, [setSaveState, pending]);
+  }, [setSaveState, pending, accountId]);
 
   const save = useCallback(() => {
     const next = queue.current.then(runSave, runSave);
