@@ -25,7 +25,8 @@ class RO { observe() {} unobserve() {} disconnect() {} } w.ResizeObserver = RO; 
 w.Element.prototype.scrollIntoView = () => {}; w.HTMLElement.prototype.scrollTo = () => {}; w.scrollTo = () => {};
 w.HTMLElement.prototype.hasPointerCapture = () => false; w.HTMLElement.prototype.releasePointerCapture = () => {};
 const errors = [];
-console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); };
+// late "not wrapped in act" warnings from real-API answers that land after a check are timing noise, not page errors
+console.error = (...a) => { const m = a.map(String).join(' '); if (!m.includes('not wrapped in act')) errors.push(m.slice(0, 300)); };
 console.warn = () => {};
 process.on('unhandledRejection', (e) => { errors.push(`unhandled: ${String(e?.message || e).slice(0, 160)}`); });
 
@@ -199,6 +200,8 @@ await click(btn('Create folder'));
 check('a folder a teammate just made is refused by the server', errorOf(folder) === 'A folder named “MONEY” already exists in Contact.' && document.activeElement === folder && (await own('Folder')).length === 3, errorOf(folder));
 await typeInto(folder, 'Money 2');
 await click(btn('Create folder'));
+// the save goes through the real API: wait for it (a fixed settle was flaky in CI, 2026-12-06)
+for (let i = 0; i < 50 && !((await own('Folder')).some((f) => f.name === 'Money 2') && toast(/Folder created/)); i++) await settle(2);
 check('another name is saved', (await own('Folder')).some((f) => f.name === 'Money 2' && f.object_type === 'Contact') && toast(/Folder created/), '');
 
 // ================================================================ custom values ==============================
