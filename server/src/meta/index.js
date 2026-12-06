@@ -38,6 +38,7 @@ import { writeAudit } from "../admin/audit.js";
 import { filesConfig, writeBuffer, safeObjectName, stableUrl, normalizeContentType } from "../files/store.js";
 import * as convRepo from "../conversations/repo.js";
 import * as M from "../conversations/model.js";
+import { whatsappOptOutOf } from "../conversations/optOut.js";
 import { normalizePhoneWithDefault } from "../lib/phoneDefault.js";
 import { registerWhatsAppRouter, SendError } from "../conversations/send.js";
 import { createGraph, ingestLeadgen, leadAdsConfig } from "../leadAds/process.js";
@@ -85,7 +86,7 @@ function optKeywords(pool) {
       const sub = await loadSub();
       return M.parseOptKeyword(text, { stopWords: M.customOptOutWords(sub?.compliance?.a2p?.opt_out_keywords) });
     },
-    async handle({ accountId, contactId, contactName, body, keyword }) {
+    async handle({ accountId, contactId, contactName, body, keyword, waId = "", sender = "" }) {
       const sub = await getSubAccountDoc(pool, accountId);
       const channel = "whatsapp";
       const label = "WhatsApp";
@@ -101,9 +102,12 @@ function optKeywords(pool) {
                   updated_by = 'system', updated_by_source = 'webhook' WHERE sub_account_id = $1 AND id = $2`,
           [accountId, contactId, JSON.stringify(next), stamp, nowIso],
         );
+        // the number that wrote (wa_id; the contact's phone when unknown), source / sender as on SMS rows: the latest
+        // row per number is the WhatsApp opt-out state every WhatsApp send checks (conversations/optOut.js)
+        const senderDigits = M.digitsOf(sender);
         await db.query(
-          "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-          [accountId, contactId, M.digitsOf(rows[0].phone || ""), channel, keyword, String(body).slice(0, 200), null],
+          "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid, source, sender) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          [accountId, contactId, M.digitsOf(waId) || M.digitsOf(rows[0].phone || ""), channel, keyword, String(body).slice(0, 200), null, "keyword", senderDigits ? `+${senderDigits}`.slice(0, 64) : null],
         );
         await convRepo.insertActivity(db, {
           id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contactId, type: "note", direction: "internal", status: "completed",
@@ -192,6 +196,8 @@ export function configureMeta(pool, config = {}, env = process.env) {
     normalizePhone: normalizePhoneWithDefault,
     saveFile: saveFileImpl(pool, config, env),
     optKeyword: optKeywords(pool),
+    // WhatsApp STOP (latest opt event per number) -> the refusal message, else null: template sends check it
+    whatsappOptOut: async (accountId, phone) => ((await whatsappOptOutOf(pool, accountId, phone)) ? M.WHATSAPP_OPTED_OUT_MESSAGE : null),
     processLeadgen: leadgenImpl(pool, config, env),
     liveChatSend: (args) => liveChatService(pool, config, env).send(args),
     ...(config.metaImpl || {}),

@@ -48,6 +48,7 @@ export const SKIP_LABELS = {
   duplicate_address: "Duplicate address",
   contact_not_found: "Contact no longer exists",
   opted_out_sms: "Replied STOP (SMS opt-out)",
+  opted_out_whatsapp: "Replied STOP on WhatsApp (WhatsApp opt-out)",
   suppressed: "On the suppression list",
   landline: "Landline (can't receive texts)",
   invalid_number: "Not a working mobile number (carrier lookup)",

@@ -390,6 +390,32 @@ test("WhatsApp STOP turns on WhatsApp Do Not Disturb before the message is saved
   assert.equal(refused.statusCode, 412, refused.body);
 });
 
+test("WhatsApp STOP on Meta blocks template sends (inbox + workflow) even with DND turned off by hand; START clears it", async () => {
+  const WA_OPTED_OUT = "This contact replied STOP on WhatsApp. WhatsApp messages are blocked until they reply START.";
+  const ev = await one("SELECT * FROM messaging_opt_events WHERE contact_id = 'known' AND channel = 'whatsapp' ORDER BY id DESC LIMIT 1");
+  assert.equal(ev.keyword, "stop");
+  assert.equal(ev.source, "keyword");
+  assert.equal(ev.sender, "+15550001111", "our WhatsApp number");
+  assert.equal(ev.phone_digits, "919876543210", "the number that wrote");
+  await db.pool.query("UPDATE contacts SET dnd_settings = dnd_settings || '{\"whatsapp\": false}'::jsonb WHERE id = 'known'");
+  const n = callsTo(/5550001\/messages/).length;
+  const refused = await call("whatsapp", "staff", { op: "send_template", accountId: "S1", contactId: "known", templateId: "T1", values: { "body.1": "x" } });
+  assert.equal(refused.statusCode, 412, refused.body);
+  assert.match(refused.body, /replied STOP on WhatsApp/);
+  const contact = (await db.pool.query("SELECT * FROM contacts WHERE id = 'known'")).rows[0];
+  const step = whatsappTemplateAction(db.pool, config, {});
+  const x = { cfg: { template_id: "T1", template_name: "order_update", values: { "body.1": "x" } }, run: { automation: { id: "W3", name: "Orders", sub_account_id: "S1" }, contact: { ...contact, id: "known" }, runId: "R3", subAccount: { name: "Shop" } } };
+  await assert.rejects(step.send(x, await step.prepare(x)), (e) => e.isStepFailure && !e.retryable && e.message === WA_OPTED_OUT);
+  assert.equal(callsTo(/5550001\/messages/).length, n, "nothing went to Meta");
+
+  await db.pool.query("UPDATE app_whatsapp_threads SET doc = doc || jsonb_build_object('last_inbound_ms', $1::bigint) WHERE id = 'S1_919876543210'", [Date.now()]);
+  await hook("/hooks/whatsapp", waInbound("wamid.START1", "START"));
+  const back = await one("SELECT keyword, source, sender FROM messaging_opt_events WHERE contact_id = 'known' AND channel = 'whatsapp' ORDER BY id DESC LIMIT 1");
+  assert.deepEqual(back, { keyword: "start", source: "keyword", sender: "+15550001111" });
+  const ok = await call("whatsapp", "staff", { op: "send_template", accountId: "S1", contactId: "known", templateId: "T1", values: { "body.1": "x" } });
+  assert.equal(ok.statusCode, 200, ok.body);
+});
+
 test("disconnect: back to Twilio, templates removed; Page disconnect removes the lead_ads_pages row", async () => {
   const r = await call("whatsapp", "subAdmin", { op: "disconnect", accountId: "S1" });
   assert.equal(r.statusCode, 200, r.body);

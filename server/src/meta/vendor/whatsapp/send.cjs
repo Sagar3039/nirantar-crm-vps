@@ -230,6 +230,10 @@ async function sendTemplateMessage({ accountId, contact, templateId, params = {}
   }
   if (!contact.phone) throw httpsError("failed-precondition", `${nameOf(contact)} has no phone number.`);
   const waId = await recipientDigits(accountId, contact.phone);
+  // VPS: a number that replied STOP on WhatsApp gets no template until START, whatever DND says (conversations/optOut.js).
+  const optImpl = require("../../../apps/fb/runtime.cjs").rt.impl;
+  const optedOut = optImpl.whatsappOptOut ? await optImpl.whatsappOptOut(accountId, waId) : null;
+  if (optedOut) throw new HttpsError("failed-precondition", optedOut, { opted_out: true, channel: "whatsapp" });
 
   if (!skipRateLimit) await rateLimit(accountId);
   await billing().checkCanSend(accountId, { service: "whatsapp", account: "customer", originKey: `wa:${crypto.randomUUID()}` });

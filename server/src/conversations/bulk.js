@@ -64,12 +64,21 @@ export const SKIP_LABELS = Object.freeze({
   no_phone: "No phone number", invalid_phone: "Invalid phone number", dnd_sms: "Do Not Disturb (SMS)", dnd_whatsapp: "Do Not Disturb (WhatsApp)", opted_out_sms: "Replied STOP (SMS opt-out)",
   duplicate_address: "Same phone number as another contact in the list", contact_not_found: "Contact no longer exists",
   landline: "Landline (can't receive texts)", invalid_number: "Not a working mobile number (carrier lookup)",
+  opted_out_whatsapp: "Replied STOP on WhatsApp (WhatsApp opt-out)",
 });
 
 const contactName = (c) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "" : "");
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
 
 /** bulkMessaging.classify for one channel. -> { ok, phone, tail } | { ok: false, reason } */
+/** A send refused because the number replied STOP -> the recipient row's skip reason: a WhatsApp STOP (details.channel
+ *  'whatsapp', optOut.js assertWhatsappNotOptedOut) is opted_out_whatsapp with no Twilio code; SMS is opted_out_sms / 21610. */
+export function optedOutSkip(err) {
+  return err?.details?.channel === "whatsapp"
+    ? { error: "opted_out_whatsapp", delivery_error_code: null }
+    : { error: "opted_out_sms", delivery_error_code: "21610" };
+}
+
 export function classifyPhone(contact, channel, seen = null) {
   if (!contact) return { ok: false, reason: "contact_not_found" };
   const phone = String(contact.phone || "").trim();
@@ -275,7 +284,7 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
         }
         if (err?.details?.opted_out) {
           // replied STOP (or Twilio answered 21610): skipped like a DND contact, never retried
-          await markRow(row.id, { status: "skipped", error: "opted_out_sms", delivery_error_code: "21610" });
+          await markRow(row.id, { status: "skipped", ...optedOutSkip(err) });
           await batchBump(job, row, "skipped");
           counts.skipped += 1; counts.processed += 1;
           consumed += 1;

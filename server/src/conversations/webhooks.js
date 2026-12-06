@@ -519,9 +519,11 @@ async function saveInboundRow(cx, cred, { from, to, body = "", messageSid = null
         );
         // a recovered STOP / START is applied, but no confirmation goes out hours later (confirm: false)
         replyText = recovered ? null : M.optConfirmationText(keyword, sub?.name || "");
+        // source / sender as on SMS rows (sender = the business WhatsApp number written to); the latest row per number
+        // is the WhatsApp opt-out state every WhatsApp send checks (optOut.js assertWhatsappNotOptedOut)
         await db.query(
-          "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-          [accountId, contact.id, M.digitsOf(displayFrom), channel, keyword, String(body).slice(0, 200), messageSid],
+          "INSERT INTO messaging_opt_events (sub_account_id, contact_id, phone_digits, channel, keyword, body, message_sid, source, sender) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          [accountId, contact.id, M.digitsOf(displayFrom), channel, keyword, String(body).slice(0, 200), messageSid, "keyword", to ? String(to).replace(/^whatsapp:/i, "").slice(0, 64) : null],
         );
         await repo.insertActivity(db, {
           id: newId(), sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: contact.id, type: "note", direction: "internal", status: "completed",

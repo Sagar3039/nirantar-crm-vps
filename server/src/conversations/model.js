@@ -137,6 +137,8 @@ export const CARRIER_HELP_WORDS = new Set(["HELP", "INFO"]);
 const START_WORDS = new Set(["START", "UNSTOP"]); // YES re-subscribes only someone who is opted out (classifyOptKeyword)
 /** The refusal for any SMS to a number that replied STOP (all send paths: composer, bulk, workflows, AI, scheduled). */
 export const SMS_OPTED_OUT_MESSAGE = "This contact replied STOP and can't receive SMS from this number until they reply START.";
+/** The refusal for any WhatsApp message to a number that replied STOP on WhatsApp (src/conversations/optOut.js). */
+export const WHATSAPP_OPTED_OUT_MESSAGE = "This contact replied STOP on WhatsApp. WhatsApp messages are blocked until they reply START.";
 export function optKeywordToken(body) {
   let w = String(body || "").trim().replace(/[.!?,;:'"\s]+$/g, "").replace(/^[.!?,;:'"\s]+/g, "").toUpperCase();
   const joined = /^(OPT|STOP)[\s_-]*(OUT|ALL)$/.exec(w);
