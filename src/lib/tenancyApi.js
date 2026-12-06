@@ -10,7 +10,9 @@ const env = import.meta.env || {};
 export const tenancyBackendIsPostgres = () => tenancyOnPostgres(env);
 
 async function request(method, path, body, { authRequired = true } = {}) {
-  const headers = { "content-type": "application/json" };
+  // Only with a body: Fastify answers a DELETE that says "application/json" but sends nothing with 400
+  // (custom value / field / folder deletes all failed that way).
+  const headers = body !== undefined ? { "content-type": "application/json" } : {};
   const user = auth.currentUser;
   if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
   else if (authRequired) throw apiError(401, { error: { message: "You must be signed in." } });
