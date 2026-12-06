@@ -97,3 +97,10 @@ export async function streamAiText(accountId, body, { onText = () => {}, signal 
   }
   return final || { status: "ok", text };
 }
+
+/* ---- Workflows: Build with AI / Change with AI (server/src/workflows/aiDraft.js) ------------------------------- */
+
+/** -> { workflow: { name, triggers, trigger_types, steps }, issues } (a draft for review: nothing is saved). */
+export function draftWorkflowWithAi(accountId, { prompt, current = null }) {
+  return request("POST", `/v1/accounts/${encodeURIComponent(accountId)}/workflows/ai-draft`, { prompt, ...(current ? { current } : {}) });
+}

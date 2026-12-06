@@ -190,3 +190,22 @@ Example: a team member who makes 50 quick actions, 20 suggestion sets and 5 anal
 - No AI on the agency-level pages (agency dashboard, snapshots): AI assist is per sub-account (plan + billing).
 - The vendored Conversation AI code keeps its own model constant (Firebase parity); switch both together.
 - A live smoke test on staging was not run from this branch (no SSH from the agent's session); run step 6 above.
+
+## Workflows: Build with AI / Change with AI
+
+`POST /v1/accounts/:accountId/workflows/ai-draft { prompt, current? }` (automation edit permission), in
+`server/src/workflows/aiDraft.js`. It uses the same gate as AI assist (key, sub-account switch, plan, per-user and
+per-account limits, plus `AI_WORKFLOW_PER_USER_PER_MIN`, default 6), the same wallet metering (3 units), the usage row
+and an audit entry (`ai_assist.workflow_draft` / `ai_assist.workflow_change`, no prompt text).
+
+- The model gets the trigger / step catalog and the NAMES of this sub-account's tags, pipelines and stages, calendars,
+  forms, team members, contact custom fields, email templates and workflows. No ids, emails, contacts or messages.
+- The description is capped at 2000 characters and sent between markers as data.
+- The answer (structured JSON, names only) is checked against the catalog: unknown steps are dropped and reported
+  ("Couldn't add: …"), names are mapped to records of this sub-account only, and anything not found stays empty and is
+  reported. Ids never come from the model. The engine compiles the result.
+- Change with AI sends the current draft in the same name form. Steps the AI can't represent go as `keep` refs and come
+  back unchanged; settings the AI doesn't see (attachments, sender, ...) are kept on steps it edits.
+- The endpoint saves nothing. The browser creates the workflow as a draft (list) or applies it to the working draft
+  with one undo step (builder). Publishing is always the builder's Publish switch.
+- Tests: `server/test/workflow-ai-draft.test.js`, `tests/integration/workflow-ai-builder.integration.mjs`.

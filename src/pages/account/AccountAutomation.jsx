@@ -35,6 +35,8 @@ import { buildImportDocs, describeUnresolved, exportBundle, exportFileName } fro
 import { createWorkflowDocs, downloadJson, failedRunsByWorkflow, newAutomationId, useRecentRuns, useTeam } from "@/components/automation/list/workflowData";
 import { NumCell, RowMenu, SortTh, TableSkeleton, thClass } from "@/components/automation/list/ListUi";
 import RecipePicker from "@/components/automation/list/RecipePicker";
+import AiWorkflowButton from "@/components/automation/AiWorkflowButton";
+import { workflowFromDraft } from "@/components/automation/aiWorkflowModel";
 import { DeleteFolderDialog, FolderNameDialog, FolderPickerDialog } from "@/components/automation/list/FolderDialogs";
 import { BulkResultDialog, CopyToAccountsDialog, ImportDialog } from "@/components/automation/list/TransferDialogs";
 import WorkflowStats from "@/components/automation/list/WorkflowStats";
@@ -230,6 +232,13 @@ export default function AccountAutomation() {
     setRecipesOpen(false);
     navigate(`/account/${accountId}/automation/${newId}`);
   });
+
+  // Build with AI: the reviewed AI draft becomes a new DRAFT workflow (never published here), then the builder opens.
+  const createFromAi = async (draft, prompt) => {
+    const tz = lookups.timezone || undefined;
+    const newId = await createWorkflowDoc(accountId, workflowFromDraft(draft, { accountId, uid, folderId, timezone: tz, prompt }));
+    navigate(`/account/${accountId}/automation/${newId}`);
+  };
 
   // ---- per-workflow operations (used by the row menus and the bulk bar) ----------
   const publishOne = async (w) => {
@@ -448,6 +457,7 @@ export default function AccountAutomation() {
                 <FolderPlus aria-hidden="true" /> New Folder
               </Button>
             )}
+            {canCreate && <AiWorkflowButton accountId={accountId} lookups={lookups} onUse={createFromAi} disabled={busy} />}
             {canCreate && (
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
