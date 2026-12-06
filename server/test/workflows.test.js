@@ -211,6 +211,15 @@ describe("workflow API", () => {
     assert.equal((await call("POST", `/v1/accounts/S1/workflows/${wf.id}/owner`, "agencyOwner", { newOwnerUid: "viewer" })).statusCode, 400);
     await unpublish(wf);
   });
+  test("list names the creator when they are not on the sub-account team (platform / agency admin), not 'Former team member'", async () => {
+    await upsertUserDoc(db.pool, "platform", { status: "active", role: "platform_admin", display_name: "Pat Platform", email: "pat@example.test" });
+    const made = await ok("POST", "/v1/accounts/S1/workflows", { workflow: { name: "Made by platform", triggers: [], steps: [] } }, "platform", 201);
+    const list = await ok("GET", "/v1/accounts/S1/workflows", undefined, "viewer");
+    const row = list.workflows.find((w) => w.id === made.workflow.id);
+    assert.equal(row.owner_uid, "platform");
+    assert.equal(row.owner_name, "Pat Platform");
+    assert.equal((await automationRow(made.workflow)).doc.owner_name, undefined, "the name is added to the answer, not stored");
+  });
 });
 
 /* ---- triggers from the outbox ----------------------------------------------------------------------------------- */

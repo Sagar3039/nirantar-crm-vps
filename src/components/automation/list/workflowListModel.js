@@ -65,7 +65,9 @@ export function ownerName(w, team = []) {
   const uid = w?.owner_uid;
   if (!uid) return "";
   const m = team.find((p) => p.id === uid || p.uid === uid);
-  return m ? m.label || m.name || m.email || "Team member" : "Former team member";
+  if (m) return m.label || m.name || m.email || "Team member";
+  // Not on this sub-account's team (an agency or platform admin): the server names the owner on the workflow.
+  return w.owner_name || "Former team member";
 }
 
 // ---- search & sort -------------------------------------------------------------

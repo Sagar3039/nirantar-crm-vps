@@ -315,6 +315,9 @@ describe('list helpers', () => {
     assert.equal(L.workflowCounts(ws[1]).failed, 4);
     assert.equal(L.ownerName({ owner_uid: 'u1' }, [{ id: 'u1', name: 'Ann' }]), 'Ann');
     assert.equal(L.ownerName({ owner_uid: 'zz' }, []), 'Former team member');
+    // QA bug B7: an agency / platform admin is not on the team; the server sends their name on the workflow.
+    assert.equal(L.ownerName({ owner_uid: 'admin1', owner_name: 'Pat Platform' }, [{ id: 'u1', name: 'Ann' }]), 'Pat Platform');
+    assert.equal(L.ownerName({ owner_uid: 'u1', owner_name: 'Stale' }, [{ id: 'u1', name: 'Ann' }]), 'Ann');
     assert.equal(L.triggerSummary({}), 'No trigger yet');
   });
   it('summarises bulk results', () => {
