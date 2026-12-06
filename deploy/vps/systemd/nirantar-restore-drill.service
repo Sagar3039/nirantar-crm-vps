@@ -1,0 +1,12 @@
+[Unit]
+Description=Inasuitcase CRM monthly restore drill (restore.sh test + PITR restore-test, result e-mail)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nirantar/deploy/restore-drill.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=4h
