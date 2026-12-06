@@ -12,7 +12,9 @@
  *   4. A/B tests whose wait is over: the winner by unique opens, the held-back rows go out with its subject
  *   5. up to batchSize due rows are claimed (pending -> sending, COMMITTED before anything is sent: at most once),
  *      then sent one by one through the email service (suppression list, pacing, 24-hour quota). Throttled / quota:
- *      back to pending, later. A parent's own bounce rate >= 4 % after 50 sends: it is paused.
+ *      back to pending, later. A parent's own bounce rate >= 4 % after 50 sends: it is paused. A sub-account whose
+ *      bulk email over the last 7 days is over the complaint / bounce limits (senderHealth.js): its rows go back to
+ *      pending untouched and its campaigns / bulk jobs are paused, so one bad list cannot get the SES account paused.
  *   6. parents with nothing left to send are finished (campaign completed / failed, bulk job completed / with errors)
  *   7. staff notification emails (staff_notifications.email_status = 'pending', written by the workflow handler)
  *   8. form / survey staff notification emails (form_submissions.notification = 'pending', written by POST /submitForm;
@@ -28,6 +30,7 @@ import { AudienceError, ab, buildCampaignAudience, compose, loadAttachments, loa
 import { contactsByIds } from "./render.js";
 import { emailKey, isValidEmail } from "./service.js";
 import { sendFormNotifications } from "../events/formNotify.js";
+import { createHealthCache } from "./senderHealth.js";
 
 const SYSTEM = { type: "system", id: "email", name: "Email dispatcher", source: "email" };
 const INTERRUPTED = "Interrupted (server restart) - not retried to avoid a duplicate message.";
@@ -37,12 +40,13 @@ const MAX_ATTEMPTS = 8;
 
 const isDnd = (c) => Boolean(c?.dnd || c?.dnd_settings?.all || c?.dnd_settings?.email);
 
-export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", appUrl = process.env.PUBLIC_BASE_URL || "", env = process.env, owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, log = () => {} }) {
+export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", appUrl = process.env.PUBLIC_BASE_URL || "", env = process.env, owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, healthTtlMs = 5 * 60 * 1000, log = () => {} }) {
   let stopped = false;
   let timer = null;
   let running = null;
   let listener = null;
   const tx = (fn) => withTx(pool, SYSTEM, fn);
+  const health = createHealthCache(pool, { env, ttlMs: healthTtlMs });
 
   /* 1. due campaigns / bulk jobs */
   async function startDue() {
@@ -167,11 +171,19 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
     const contacts = new Map();
     for (const [acc, ids] of byAccount) for (const [id, c] of await contactsByIds(pool, acc, [...ids])) contacts.set(`${acc}:${id}`, c);
     let throttled = false;
+    const unhealthy = new Map(); // parent key -> { parent, verdict }
     for (const row of rows) {
       const parent = parents.get(`${row.parent_collection}:${row.campaign_id}`);
       const contact = contacts.get(`${row.sub_account_id}:${row.contact_id}`) || null;
       if (!parent) { await done(row, { status: "failed", error: "The campaign no longer exists." }, null); continue; }
       if (throttled) { await done(row, { status: "pending", send_after: new Date(Date.now() + 60000).toISOString() }, null); continue; }
+      const verdict = await health.check(row.sub_account_id);
+      if (!verdict.ok) {
+        // not sent, not counted: back in line as it was; the parent is paused below
+        await done(row, { status: "pending", attempts: Math.max(0, (row.attempts || 1) - 1), send_after: new Date(Date.now() + 60000).toISOString() }, null);
+        unhealthy.set(`${row.parent_collection}:${row.campaign_id}`, { parent, verdict });
+        continue;
+      }
       const problem = !contact ? "contact_deleted" : isDnd(contact) ? "unsubscribed_or_dnd_email" : !isValidEmail(emailKey(contact.email)) ? "no_valid_email" : null;
       if (problem) { await done(row, { status: "skipped", error: problem }, { skipped_count: 1 }); continue; }
       const cacheKey = parent.id;
@@ -197,6 +209,10 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
         }
         await done(row, { status: "failed", interrupted: Boolean(err.uncertain || err.interrupted), error: String(err.message || "Send failed").slice(0, 300), sent_at: new Date().toISOString() }, { failed_count: 1 });
       }
+    }
+    for (const { parent, verdict } of unhealthy.values()) {
+      await pause(parent, parent.kind === "Campaign" ? `account_${verdict.reason}` : "deliverability", verdict.message);
+      log(`email: sub-account ${parent.accountId} bulk email paused (${verdict.reason}: ${verdict.complained} complaints, ${verdict.hardBounced} hard bounces of ${verdict.sent} sent)`);
     }
     return [...parents.values()].filter(Boolean);
   }

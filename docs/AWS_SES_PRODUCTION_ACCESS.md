@@ -1,8 +1,21 @@
-# AWS SES: getting out of the sandbox
+# AWS SES: production access
 
-State on 2026-11-26 (account in `ap-southeast-2`, read with the AWS CLI): sending enabled and healthy, **sandbox**, 200 emails per 24 hours, 1 per second, only to verified addresses. The production access request was **denied** once.
+**Status 2026-12-06: production access is approved** (confirmed by the owner). The account is out of the sandbox and can mail any address. The history below is kept for reference.
 
-Until AWS grants production access, Nirantar CRM can send through AWS only to addresses that are verified in SES. No setting in the CRM can change that. Sign-in emails (password reset, verification) fall back to Firebase's own mailer; other emails to addresses that are not verified are refused by AWS.
+Earlier state (2026-11-26, account in `ap-southeast-2`): sandbox, 200 emails per 24 hours, 1 per second, only to verified addresses; the first production access request was denied.
+
+## Staying in good standing
+
+AWS reviews an account whose complaint rate passes 0.1 % or bounce rate passes 5 %, and can pause sending for everyone on the platform. The CRM protects the account in two layers (email dispatcher, `server/src/email/dispatcher.js`):
+
+- **Per campaign / bulk job:** paused when its own hard bounce rate reaches 4 % after 50 sends.
+- **Per sub-account (`server/src/email/senderHealth.js`):** all of a sub-account's campaign and bulk email over the last 7 days. More than 0.1 % spam complaints (at least 2), or 4 % or more hard bounces, once it has sent at least 200: its running campaigns and bulk jobs are paused with the reason shown, and nothing more goes out until the numbers drop or the platform exempts it. One-to-one, workflow and notification email are not affected.
+
+Settings in `/etc/nirantar/api.env` (all optional): `EMAIL_HEALTH_WINDOW_DAYS` (7), `EMAIL_HEALTH_MIN_SENT` (200), `EMAIL_HEALTH_MAX_BOUNCE_RATE` (0.04), `EMAIL_HEALTH_MAX_COMPLAINT_RATE` (0.001), `EMAIL_HEALTH_MIN_COMPLAINTS` (2), `EMAIL_HEALTH_EXEMPT_ACCOUNTS` (comma separated sub-account ids, after a review).
+
+Also recommended: a custom MAIL FROM domain (e.g. `mail.frannest.com`) so SPF aligns for DMARC, and a DMARC record with a `rua=` report address before moving from `p=none` to `p=quarantine`.
+
+## Reapplying (only if access is ever withdrawn)
 
 ## What to do
 
