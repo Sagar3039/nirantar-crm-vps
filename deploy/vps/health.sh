@@ -2,8 +2,8 @@
 # Lightweight health check (run by nirantar-health.timer every 5 min). Run as root.
 # Prints one line per check, appends a summary to /var/log/nirantar/health.log,
 # exits 1 on any CRIT (so `systemctl --failed` / journal show it).
-# Optional push monitor: set PUSH_URL in /etc/nirantar/health.env (e.g. an Uptime Kuma
-# "Push" monitor or healthchecks.io URL); it is called only when everything is OK.
+# Optional push monitor: set PUSH_URL in /etc/nirantar/health.env (a healthchecks.io check or an Uptime Kuma "Push"
+# monitor, docs/vps/MONITORING.md). Pinged every run: OK / WARN = up, CRIT = down (lib/push.sh).
 # Alerts: on CRIT an e-mail goes to ALERT_EMAIL through SES (server/src/ops/alert.js in a throw-away container of the
 # API image, so it works while api / worker are down). Rate limited: the same set of problems is mailed at most once
 # per ALERT_REPEAT_MIN (1440 = once a day); a new problem mails at once; one "recovered" mail when everything is OK again.
@@ -155,5 +155,7 @@ Status page: GET https://$SITE/api/v1/admin/status (platform admin token)."
     send_alert "[Nirantar VPS] recovered" "$(hostname) $(date -Is): all checks OK again (was: ${last_set})." && echo "$now OK" > "$STATE"
   fi
 fi
-if [ $worst -eq 0 ] && [ -n "$PUSH_URL" ]; then curl -fsS -m 10 "$PUSH_URL" >/dev/null 2>&1 || true; fi
+# shellcheck source=lib/push.sh
+. "$(dirname "$(readlink -f "$0")")/lib/push.sh"
+push_monitor "$PUSH_URL" "$worst" "${summary[*]:-}"
 [ $worst -lt 2 ]

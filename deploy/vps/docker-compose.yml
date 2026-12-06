@@ -111,6 +111,8 @@ services:
       # Brand domains (Caddyfile "brand" block); the default is a harmless local-only address.
       BRAND_SITE_ADDRESSES: ${BRAND_SITE_ADDRESSES:-http://brand.localhost}
       BRAND_APEX: ${BRAND_APEX:-brand.localhost}
+      # Error tracking UI (deploy/vps/glitchtip/setup.sh sets it); default = a harmless local-only address.
+      GLITCHTIP_SITE_ADDRESS: ${GLITCHTIP_SITE_ADDRESS:-http://glitchtip.localhost}
     networks: [web]
 
 networks:
