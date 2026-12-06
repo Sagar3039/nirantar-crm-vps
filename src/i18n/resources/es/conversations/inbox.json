@@ -161,6 +161,7 @@
     "clear_search": "Borrar búsqueda",
     "channel_filter": "Filtrar por canal",
     "sort_label": "Ordenar conversaciones",
+    "view_options": "Canal y orden",
     "sort": {
       "latest": "Más recientes",
       "oldest": "Más antiguas",

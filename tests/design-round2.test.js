@@ -41,3 +41,21 @@ describe('Settings sidebar', () => {
     assert.doesNotMatch(line, /badge:/);
   });
 });
+
+describe('Conversations list on phones', () => {
+  const src = read('src/components/conversations/InboxList.jsx');
+  it('channel and sort sit behind one button below 640px, so the search box keeps its width', () => {
+    assert.match(src, /data-list-options-toggle=""[\s\S]{0,600}sm:hidden/, 'toggle button only on phones');
+    assert.match(src, /aria-expanded=\{listOptionsOpen\}/);
+    assert.match(src, /className=\{cn\("basis-full items-center gap-2 sm:flex sm:basis-auto", listOptionsOpen \? "flex" : "hidden"\)\}/);
+    const box = src.slice(src.indexOf('id="inbox-list-options"'));
+    assert.ok(box.indexOf('aria-label={t("inbox.list.channel_filter")}') > 0, 'channel select inside the options box');
+    assert.ok(box.indexOf('aria-label={t("inbox.list.sort_label")}') > 0, 'sort select inside the options box');
+  });
+  it('the button label is translated', () => {
+    for (const lang of ['en', 'es']) {
+      const j = JSON.parse(read(`src/i18n/resources/${lang}/conversations/inbox.json`));
+      assert.ok((j.inbox?.list ?? j.list)?.view_options, `${lang} inbox.list.view_options`);
+    }
+  });
+});

@@ -152,6 +152,7 @@
     "clear_search": "Clear search",
     "channel_filter": "Filter by channel",
     "sort_label": "Sort conversations",
+    "view_options": "Channel & sort",
     "sort": {
       "latest": "Latest",
       "oldest": "Oldest",
