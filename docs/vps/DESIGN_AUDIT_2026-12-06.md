@@ -30,9 +30,9 @@ visible defect or keyboard/screen-reader blocker on one screen; **low** = polish
 | G4 | A table's scroll box is not a containing block: an `sr-only` header span escaped it and made the page 800px wide at 375px. | Platform > Users, Platform > Sub-Accounts | high (mobile) | **Fixed** globally with one CSS rule |
 | G5 | Filter selects with `outline-none` and no focus style. | Agency Sub-Accounts, Platform Sub-Accounts, Platform Users | medium | **Fixed**; test scans every `<select>` |
 | G6 | Phone number inputs unnamed when no label points at them. | Business Profile, Conversations contact panel | medium | **Fixed** |
-| G7 | Hand-rolled "Rows per page" pagers, selects unlabeled. | Custom Fields, Custom Values, Tags | medium | Labels **fixed**; move to `<Pagination>` not done |
-| G8 | Dashboard and Calendars in a narrow centred column; GHL uses full width. | Dashboard, Calendars | low | Not fixed (layout decision) |
-| G9 | Destructive buttons are a red tint, GHL confirms with solid red. | all confirm dialogs | low | Not fixed (documented rule) |
+| G7 | Hand-rolled "Rows per page" pagers, selects unlabeled. | Custom Fields, Custom Values, Tags | medium | **Fixed** (round 2): all three use the kit `<Pagination>` |
+| G8 | Dashboard and Calendars in a narrow centred column; GHL uses full width. | Dashboard, Calendars | low | **Fixed** (round 2): `<Page width="full">` on sub-account and agency Dashboard and Calendars |
+| G9 | Destructive buttons are a red tint, GHL confirms with solid red. | all confirm dialogs | low | **Fixed** (round 2): `destructive` variant is white on red-600; confirmAction and FormDialog use it |
 | G10 | **Kit `Section` header at 375 px**: the actions (button, status pill, switch) kept their width and squeezed the title and description to one or two words per line. | Reporting, Phone System, Export & Delete Data (Recycle Bin), Domains, Agency System Emails, Platform Settings (Overview, WhatsApp, Sign-ups, Legal, Support, Email, SMS, Social, Media, Payments, GST, History…) | medium | **Fixed** in the kit: header wraps, title keeps at least 12rem |
 | G11 | **Kit `Segmented` at 375 px**: labels broke inside a pill ("7 / days", "Foundational / Setup"). | Dashboard, Agency Launchpad, Agency Dashboard | low | **Fixed** in the kit: nowrap, scrolls sideways |
 | G12 | **Secret fields take the saved login.** Chrome ignores `autocomplete="off"` on password inputs and filled the owner's own e-mail and password into the agency Twilio "Account SID" and "Auth token" boxes; pressing Save would have sent them as Twilio credentials. Same pattern on 6 more secret fields. | Agency Settings > Phone Integration (2 forms), SMS Provider auth key, Calendar integrations, Social connect, workflow webhook auth (2) | high | **Fixed**: `autoComplete="new-password"`; test fails for any password input with `autocomplete="off"` |
@@ -188,11 +188,24 @@ Before/after screenshots are kept outside git (some show real people's e-mail ad
 - **Owner / infra**: SES role lacks `ses:GetAccount` (row 83); sender name "Nirantar CRM.ws" in sub-account Email
   Services data (row 26).
 
-## Next (not done in this round)
+## Round 2 (branch `design/round2`)
 
-1. Move the three hand-rolled "Rows per page" pagers to the kit `<Pagination>`.
-2. One width for Dashboard and Calendars (GHL: full width) through `<Page width>`.
-3. Conversations at 375 px: channel/sort filters behind one "Filters" button so search keeps its width.
-4. Calendars month grid at 375 px: switch to week or list view by default on phones.
-5. Replace the 11 hand-built dialogs with `<Dialog>`/`<Sheet>` over time (the hook is the stop-gap).
-6. Truncation polish: Memberships course titles, pipeline names, "Email Synchroni…", App Marketplace buttons.
+| # | Item | Status | Checked by eye (D / L / M) |
+| --- | --- | --- | --- |
+| 1 | Custom Fields, Custom Values, Tags pagers become the kit `<Pagination>`; the kit pager keeps "Rows per page" and "Page X of Y" on one line at 375 px (found while checking) | done | D / L / M (component rendered locally) |
+| 2 | Sub-account Dashboard, Calendars and agency Dashboard use `<Page width="full">` | done | D (class applied on the live page) |
+| 3 | Conversations below 640 px: channel and sort behind one "Channel & sort" button (the existing filter icon is already called "Filters"), search keeps its width | done | D / L / M (InboxList rendered locally) |
+| 4 | Business Profile: Business Email and Business Phone each a full row | done | D / L (class applied on the live page); M was already one column |
+| 5 | Destructive buttons solid red (white on red-600, 4.8:1) in the kit, confirmAction and FormDialog; DESIGN_SYSTEM.md updated | done | D / L / M (rendered locally) |
+| 6 | Hand-built dialogs to Radix `<Dialog>`/`<Sheet>`: 8 of 11 converted (contact audit log, import job details, Ad Manager results, Affiliate how-to, Conversations assign staff, appointment details, Contacts bulk dialogs, smart-list panel). Left on `useDialogKeys`: contact detail drawer (large, nested popovers), email snippet modal (editor must exist before the open effect fills it), add-contact drawer (its tag box closes on Escape; Radix would close the drawer) | done (8/11) | not opened in a browser yet; tests and build only |
+| 7 | "Email Synchronization" sidebar label no longer cut (the "OAuth" pill removed) | done | D / L (live page) |
+
+The branch is not live, so the scripted numbers in `design-audit-2026-12-06.json` are still the before state; its
+`round2` block lists the touched pages and how each was checked. Re-run the page script after release.
+
+## Next (not done)
+
+1. After release: open the 8 converted dialogs once each in dark, light and 375 px; re-run the page script.
+2. Calendars month grid at 375 px: week or list view by default on phones.
+3. The last 3 hand-built dialogs (see round 2, item 6).
+4. Truncation polish: Memberships course titles, pipeline names, App Marketplace buttons.
