@@ -838,7 +838,7 @@ export default function AccountCalendars() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <Page>
+      <Page width="full">
         <PageHeader
           title="Calendars"
           description="See your schedule, manage appointments and share booking pages."

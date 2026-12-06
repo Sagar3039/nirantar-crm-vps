@@ -171,7 +171,7 @@ const settingsNavSections = [
     label: "BUSINESS SERVICES",
     items: [
       { id: "calendars", label: "Calendars", icon: Calendar },
-      { id: "email-sync", label: "Email Synchronization", icon: Mail, badge: "OAuth" },
+      { id: "email-sync", label: "Email Synchronization", icon: Mail },
       { id: "email-services", label: "Email Services", icon: Mail },
       { id: "phone", label: "Phone System", icon: Phone },
       { id: "sms-provider", label: "SMS Provider", icon: MessageSquare },

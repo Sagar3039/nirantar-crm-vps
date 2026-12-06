@@ -445,7 +445,7 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <Page>
+      <Page width="full">
         <PageHeader title="Dashboard" description="Loading your agency numbers…" />
         <StatGrid>
           {[0, 1, 2, 3].map((i) => (
@@ -498,7 +498,7 @@ export default function Dashboard() {
   const rowCls = "flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2";
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         title="Dashboard"
         description="Pipeline, revenue and recent activity across your sub-accounts."

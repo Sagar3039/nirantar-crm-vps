@@ -644,7 +644,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                 </div>
 
                 {/* Business Email & Business Phone */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label htmlFor="bd-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                       Business Email
