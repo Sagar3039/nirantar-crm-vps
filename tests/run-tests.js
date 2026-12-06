@@ -200,6 +200,8 @@ const waveFiles = [
   'platform-suspend-confirm.test.js',
   // Help site (docs-site/): every page builds, no broken links or anchors, sitemap / robots / SEO tags, search index.
   'docs-site.test.js',
+  // Consent history on the contact (SMS / WhatsApp STOP / START): source words, Opted out / in, current-state line.
+  'consent-history.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

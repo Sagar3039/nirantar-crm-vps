@@ -594,5 +594,35 @@
       "no_show": "no_show",
       "showed": "showed"
     }
+  },
+  "consent": {
+    "title": "Consent history",
+    "loading": "Loading consent history…",
+    "load_failed": "Could not load the consent history.",
+    "empty": "No opt-in or opt-out events yet.",
+    "events": "Opt-in and opt-out events",
+    "opted_out": "Opted out",
+    "opted_in": "Opted in",
+    "channel_sms": "SMS",
+    "channel_whatsapp": "WhatsApp",
+    "via_number": "Business number: {{number}}",
+    "status": {
+      "not_opted_out_sms": "Not opted out of SMS",
+      "not_opted_out_whatsapp": "Not opted out of WhatsApp",
+      "opted_out_sms": "Opted out of SMS",
+      "opted_out_whatsapp": "Opted out of WhatsApp",
+      "opted_out_since_sms": "Opted out of SMS since {{date}} ({{source}})",
+      "opted_out_since_whatsapp": "Opted out of WhatsApp since {{date}} ({{source}})"
+    },
+    "source": {
+      "replied_stop": "Replied STOP",
+      "replied_start": "Replied START",
+      "replied_word_stop": "Replied with an opt-out word",
+      "replied_word_start": "Replied with an opt-in word",
+      "twilio_advanced_stop": "Opted out through Twilio Advanced Opt-Out",
+      "twilio_advanced_start": "Opted in through Twilio Advanced Opt-Out",
+      "twilio_21610": "Carrier reported unsubscribed (Twilio 21610)",
+      "other": "Source: {{source}}"
+    }
   }
 }

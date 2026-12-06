@@ -225,6 +225,10 @@ export const pgVerifyContactEmail = (accountId, contactId) => request("POST", `$
 export const pgContactAuditLogs = (accountId, contactId, { cursor = null, limit = 25 } = {}) =>
   request("GET", `${acc(accountId)}/contacts/${enc(contactId)}/audit-logs`, { query: { cursor, limit } });
 
+/** The contact's SMS / WhatsApp opt-out and opt-in events, newest first, and the current state per channel. -> { items, current } */
+export const pgContactConsentHistory = (accountId, contactId) =>
+  request("GET", `${acc(accountId)}/contacts/${enc(contactId)}/consent-history`);
+
 /** The list's filters (page spec) as the `filters` body of a server job (contactsApiModel.jobFilters). */
 export const jobFiltersFor = (spec = {}) => jobFilters(spec, { importListKey });
 
