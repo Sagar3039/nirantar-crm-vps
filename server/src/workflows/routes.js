@@ -48,6 +48,9 @@ const ENROLL_SOURCES = new Set(["contacts", "pipeline", "import", "conversations
 
 const callerName = (ctx) => ctx.profile?.display_name || `${ctx.profile?.first_name || ""} ${ctx.profile?.last_name || ""}`.trim() || ctx.profile?.email || ctx.token?.email || "a team member";
 
+/** A person's name as the workflow pages show it. */
+const ownerLabel = (profile) => profile.display_name || `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || profile.full_name || profile.email || "Team member";
+
 export function workflowRoutes(api, { pool, guard, HttpError, services: given = null, publicApiUrl = process.env.PUBLIC_API_URL || "" }) {
   const services = given || workflowServices();
   const runner = createRunner({ pool, services, log: (m) => api.log?.warn?.(`[workflows] ${m}`) });
@@ -72,7 +75,17 @@ export function workflowRoutes(api, { pool, guard, HttpError, services: given = 
 
   api.get("/accounts/:accountId/workflows", async (req) => {
     const ctx = await guard(req, req.params.accountId, VIEW);
-    return { workflows: await repo.listAutomations(pool, ctx.accountId, { deleted: req.query?.deleted === "1" }) };
+    const workflows = await repo.listAutomations(pool, ctx.accountId, { deleted: req.query?.deleted === "1" });
+    // "Created By": the list page names owners from the sub-account team. An agency or platform admin who made the
+    // workflow is not on that team, so the page said "Former team member". Name every owner here (one read per person).
+    const missing = [...new Set(workflows.filter((w) => w.owner_uid && !w.owner_name).map((w) => w.owner_uid))].filter(isId).slice(0, 50);
+    const names = new Map();
+    for (const uid of missing) {
+      const p = await loadUser(pool, uid);
+      if (p) names.set(uid, ownerLabel(p));
+    }
+    for (const w of workflows) if (!w.owner_name && names.has(w.owner_uid)) w.owner_name = names.get(w.owner_uid);
+    return { workflows };
   });
 
   api.post("/accounts/:accountId/workflows", async (req, reply) => {
@@ -203,7 +216,7 @@ export function workflowRoutes(api, { pool, guard, HttpError, services: given = 
     const sub = await loadSubAccount(pool, ctx.accountId);
     const role = profile?.subaccount_access?.[ctx.accountId]?.role || profile?.role;
     if (!profile || role === "viewer" || !userCanAccessSubAccount(profile, sub)) fail(400, "failed-precondition", "Choose an active member of this sub-account's team (viewers can't own workflows).");
-    const name = profile.display_name || `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || profile.full_name || profile.email || "Team member";
+    const name = ownerLabel(profile);
     const row = await withTx(pool, ctx.actor, async (tx) => {
       const cur = await lockedRow(tx, ctx, req.params.id);
       if (cur.owner_uid === uid) return cur;
