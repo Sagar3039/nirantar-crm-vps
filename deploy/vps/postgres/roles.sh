@@ -19,53 +19,75 @@
 # the API sees every migration as applied. The runtime role has CREATE on api_shim only (nothing in
 # public). Remove it once the API has a "don't migrate" switch:
 #   DROP SCHEMA api_shim CASCADE; ALTER ROLE nirantar_api IN DATABASE nirantar RESET search_path;
+#
+# Staging in its own container (docs/vps/STAGING.md): when /etc/nirantar/staging-own-pg exists, everything for
+# nirantar_staging (its roles, the database, grants) goes to staging-postgres (staging/docker-compose.yml) instead of
+# production's postgres, and production's cluster is not given a nirantar_staging database again.
 set -euo pipefail
-cd /opt/nirantar/deploy
+# ROLES_DEPLOY_DIR / ROLES_ETC: tests only (server/test/staging-db.test.js)
+DEPLOY=${ROLES_DEPLOY_DIR:-/opt/nirantar/deploy}
+ETC=${ROLES_ETC:-/etc/nirantar}
+cd "$DEPLOY"
 umask 077
 
 val() { sed -n "s/^$2=//p" "$1" | tail -1; }
-APP_PW=$(val /etc/nirantar/postgres.env APP_DB_PASSWORD)
-API_PW=$(val /etc/nirantar/db-roles.env API_DB_PASSWORD)
-STG_OWNER_PW=$(val /etc/nirantar/db-roles.env STAGING_OWNER_DB_PASSWORD)
-STG_API_PW=$(val /etc/nirantar/db-roles.env STAGING_API_DB_PASSWORD)
+APP_PW=$(val "$ETC/postgres.env" APP_DB_PASSWORD)
+API_PW=$(val "$ETC/db-roles.env" API_DB_PASSWORD)
+STG_OWNER_PW=$(val "$ETC/db-roles.env" STAGING_OWNER_DB_PASSWORD)
+STG_API_PW=$(val "$ETC/db-roles.env" STAGING_API_DB_PASSWORD)
 for v in APP_PW API_PW STG_OWNER_PW STG_API_PW; do
   [ -n "${!v}" ] || { echo "roles.sh: missing password ($v); run init-secrets.sh" >&2; exit 1; }
 done
 
 # SQL goes in on stdin (never on a command line, so passwords do not show in `ps`).
-PSQL() { docker compose exec -T -e PGOPTIONS='-c client_min_messages=warning' postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+PG_ENV=(-e PGOPTIONS='-c client_min_messages=warning')
+PSQL() { docker compose exec -T "${PG_ENV[@]}" postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+if [ -e "$ETC/staging-own-pg" ] || [ "${ROLES_STAGING_OWN:-}" = 1 ]; then  # the env var: staging-db.sh move, before the switch
+  STG_OWN=1
+  PSQL_STG() { docker compose -f "$DEPLOY/staging/docker-compose.yml" --profile ownpg exec -T "${PG_ENV[@]}" staging-postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+else
+  STG_OWN=0
+  PSQL_STG() { PSQL "$@"; }
+fi
 
-# Cluster level: roles + staging database + who may connect where.
+# Cluster level: roles + who may connect where. Production's two roles:
 PSQL -d postgres <<EOSQL
 \set app_pw '$APP_PW'
 \set api_pw '$API_PW'
-\set stg_owner_pw '$STG_OWNER_PW'
-\set stg_api_pw '$STG_API_PW'
-SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['nirantar','nirantar_api','nirantar_staging','nirantar_staging_api']) r
+SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['nirantar','nirantar_api']) r
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
 ALTER ROLE nirantar             LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
 ALTER ROLE nirantar_api         LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_pw' CONNECTION LIMIT 60;
-ALTER ROLE nirantar_staging     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'stg_owner_pw';
-ALTER ROLE nirantar_staging_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'stg_api_pw' CONNECTION LIMIT 20;
 ALTER ROLE nirantar_api         SET statement_timeout = '60s';
-ALTER ROLE nirantar_staging     SET statement_timeout = '60s';
-ALTER ROLE nirantar_staging_api SET statement_timeout = '60s';
 -- Database safety (docs/vps/DB_SAFETY.md): a session of the runtime roles left idle inside a transaction is ended after
 -- 2 minutes (its locks go with it). The API / worker / scripts also send their own values at connect
 -- (server/src/db/poolOptions.js: API 30 s / 60 s, worker 60 s / 5 min); these role defaults cover everything else.
 ALTER ROLE nirantar_api         SET idle_in_transaction_session_timeout = '2min';
+REVOKE CONNECT, TEMPORARY ON DATABASE nirantar FROM PUBLIC;
+GRANT CONNECT ON DATABASE nirantar TO nirantar, nirantar_api;
+EOSQL
+
+# Staging's two roles and its database: in production's cluster, or in staging-postgres once moved.
+PSQL_STG -d postgres <<EOSQL
+\set stg_owner_pw '$STG_OWNER_PW'
+\set stg_api_pw '$STG_API_PW'
+SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['nirantar_staging','nirantar_staging_api']) r
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
+ALTER ROLE nirantar_staging     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'stg_owner_pw';
+ALTER ROLE nirantar_staging_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'stg_api_pw' CONNECTION LIMIT 20;
+ALTER ROLE nirantar_staging     SET statement_timeout = '60s';
+ALTER ROLE nirantar_staging_api SET statement_timeout = '60s';
 ALTER ROLE nirantar_staging_api SET idle_in_transaction_session_timeout = '2min';
 SELECT 'CREATE DATABASE nirantar_staging OWNER nirantar_staging TEMPLATE template1'
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'nirantar_staging') \gexec
-REVOKE CONNECT, TEMPORARY ON DATABASE nirantar FROM PUBLIC;
 REVOKE CONNECT, TEMPORARY ON DATABASE nirantar_staging FROM PUBLIC;
-GRANT CONNECT ON DATABASE nirantar TO nirantar, nirantar_api;
 GRANT CONNECT ON DATABASE nirantar_staging TO nirantar_staging, nirantar_staging_api;
 EOSQL
 
 # Database level: schema ownership, DML grants (existing + future objects), the shim.
-grants() { # db owner runtime
-  PSQL -d "$1" <<EOSQL
+grants() { # psql-function db owner runtime
+  local run=$1; shift
+  "$run" -d "$1" <<EOSQL
 ALTER SCHEMA public OWNER TO $2;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO $3;
@@ -88,8 +110,10 @@ GRANT SELECT ON api_shim.schema_migrations TO $3;
 ALTER ROLE $3 IN DATABASE $1 SET search_path = api_shim, public;
 EOSQL
 }
-grants nirantar nirantar nirantar_api
-grants nirantar_staging nirantar_staging nirantar_staging_api
+grants PSQL nirantar nirantar nirantar_api
+grants PSQL_STG nirantar_staging nirantar_staging nirantar_staging_api
 # Superuser-only database settings the migrations (owner role) cannot make: LIKE may run before the RLS policy.
-for db in nirantar nirantar_staging; do PSQL -d "$db" < /opt/nirantar/deploy/postgres/rls-leakproof.sql; done
-echo "[roles] roles, nirantar_staging and grants ok"
+PSQL -d nirantar < "$DEPLOY/postgres/rls-leakproof.sql"
+PSQL_STG -d nirantar_staging < "$DEPLOY/postgres/rls-leakproof.sql"
+[ "$STG_OWN" = 1 ] && where="staging-postgres" || where="production's postgres"
+echo "[roles] roles, nirantar_staging ($where) and grants ok"

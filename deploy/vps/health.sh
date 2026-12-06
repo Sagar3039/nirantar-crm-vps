@@ -29,6 +29,10 @@ res() { # level name detail
   return 0
 }
 PG() { docker compose -f "$COMPOSE_DIR/docker-compose.yml" exec -T postgres "$@"; }
+SPG() { docker compose -f "$COMPOSE_DIR/staging/docker-compose.yml" --profile ownpg exec -T staging-postgres "$@"; }
+STG_OWN=0; [ -e /etc/nirantar/staging-own-pg ] && STG_OWN=1
+STG_PAUSED_FILE=/var/lib/nirantar/staging.paused
+STG_PAUSED=0; [ -e "$STG_PAUSED_FILE" ] && STG_PAUSED=1
 
 # disk
 p=$(df --output=pcent /srv | tail -1 | tr -dc 0-9)
@@ -59,9 +63,9 @@ else
 fi
 
 # queues + worker heartbeat (server/src/ops/status.js LIMITS): production CRIT, staging WARN
-queue_check() { # db level label
-  local db=$1 bad=$2 label=$3 q
-  q=$(PG psql -U postgres -d "$db" -AtF' ' -c "
+queue_check() { # db level label [runner: PG or SPG]
+  local db=$1 bad=$2 label=$3 run=${4:-PG} q
+  q=$($run psql -U postgres -d "$db" -AtF' ' -c "
     SELECT coalesce((SELECT extract(epoch FROM now() - min(created_at))::int FROM outbox WHERE processed_at IS NULL), 0),
            coalesce((SELECT extract(epoch FROM now() - min(run_after))::int FROM jobs WHERE status IN ('queued','scheduled') AND run_after <= now()), 0),
            coalesce((SELECT extract(epoch FROM now() - min(resume_at))::int FROM automation_runs WHERE status = 'waiting' AND resume_at <= now()), 0),
@@ -73,11 +77,17 @@ queue_check() { # db level label
 }
 if PG pg_isready -q -U postgres 2>/dev/null; then
   queue_check nirantar CRIT queues
-  queue_check nirantar_staging WARN queues-stg
+  if [ "$STG_PAUSED" = 1 ]; then res OK queues-stg "staging paused"
+  elif [ "$STG_OWN" = 1 ]; then queue_check nirantar_staging WARN queues-stg SPG
+  else queue_check nirantar_staging WARN queues-stg; fi
 fi
 
 # containers (running + not unhealthy)
-for s in postgres api worker caddy staging/staging-api staging/staging-worker; do
+# staging (docs/vps/STAGING.md): its own staging-postgres once moved; nothing checked while paused (staging-db.sh pause)
+svcs=(postgres api worker caddy)
+if [ "$STG_PAUSED" = 1 ]; then res OK staging "paused since $(cat "$STG_PAUSED_FILE") (staging-db.sh resume)"
+else svcs+=(staging/staging-api staging/staging-worker); [ "$STG_OWN" = 1 ] && svcs+=(staging/staging-postgres); fi
+for s in "${svcs[@]}"; do
   f=$COMPOSE_DIR/docker-compose.yml; svc=$s; bad=CRIT
   case "$s" in staging/*) f=$COMPOSE_DIR/staging/docker-compose.yml; svc=${s#staging/}; bad=WARN ;; esac
   st=$(docker compose -f "$f" ps --format '{{.State}} {{.Health}}' "$svc" 2>/dev/null | head -1)
@@ -93,8 +103,10 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443
 [ "$code" = 200 ] && res OK caddy "https /healthz 200" || res CRIT caddy "https /healthz -> $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/api/healthz")
 [ "$code" = 200 ] && res OK api "/api/healthz 200" || res CRIT api "/api/healthz -> $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/staging/api/healthz")
-[ "$code" = 200 ] && res OK staging "/staging/api/healthz 200" || res WARN staging "/staging/api/healthz -> $code"
+if [ "$STG_PAUSED" != 1 ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/staging/api/healthz")
+  [ "$code" = 200 ] && res OK staging "/staging/api/healthz 200" || res WARN staging "/staging/api/healthz -> $code"
+fi
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/")
 [ "$code" = 200 ] && res OK web "/ 200" || res CRIT web "/ -> $code"
 
