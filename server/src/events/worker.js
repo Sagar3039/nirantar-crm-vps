@@ -13,6 +13,15 @@
  */
 const matches = (patterns, topic) => patterns.some((p) => p === "*" || p === topic || (p.endsWith(".*") && topic.startsWith(p.slice(0, -1))));
 
+/**
+ * The batch claim. Oldest first by id; the partial index <table>_claim (id) WHERE processed_at IS NULL (migration
+ * 999zzp_perf_outbox_claim.sql) lets it read only the undelivered rows: without it a backlog made PostgreSQL walk the
+ * primary key past every delivered event (180k on production) on each poll.
+ */
+export const claimSql = (table) => `SELECT * FROM ${table} WHERE id IN (
+           SELECT id FROM ${table} WHERE processed_at IS NULL AND available_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
+         ORDER BY id`;
+
 export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts = 10, log = () => {}, table = "outbox", deliveries = "outbox_deliveries", channel = "crm_outbox" }) {
   // table / deliveries / channel: the same claim-and-deliver loop for another event table (platform_events, src/platformEvents).
   for (const name of [table, deliveries, channel]) if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error(`createWorker: bad name ${name}`);
@@ -26,12 +35,7 @@ export function createWorker({ pool, handlers = [], batchSize = 100, maxAttempts
     let done = 0;
     try {
       await client.query("BEGIN");
-      const { rows: events } = await client.query(
-        `SELECT * FROM ${table} WHERE id IN (
-           SELECT id FROM ${table} WHERE processed_at IS NULL AND available_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-         ORDER BY id`,
-        [batchSize],
-      );
+      const { rows: events } = await client.query(claimSql(table), [batchSize]);
       for (const ev of events) {
         const { rows: deliv } = await client.query(`SELECT handler FROM ${deliveries} WHERE event_id = $1`, [ev.id]);
         const delivered = new Set(deliv.map((d) => d.handler));
