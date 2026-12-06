@@ -68,6 +68,7 @@ import { createPushService, pushRoutes } from "./push/index.js";
 import { platformHealthRoutes } from "./ops/platformHealth.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
 import { clientHealthRoutes } from "./ops/clientHealth.js";
+import { errorTracker } from "./ops/errorTracking.js";
 import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
@@ -195,6 +196,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: "bad-request", message: err.message } });
     req.log.error(err);
     req.serverError = err.message;
+    // GlitchTip (src/ops/errorTracking.js; a no-op without SENTRY_DSN). The route pattern, never the query string.
+    (config.errorTracker || errorTracker()).captureException(err, { request: { method: req.method, url: req.routeOptions?.url || req.url }, tags: { route: req.routeOptions?.url } });
     return reply.code(500).send({ error: { code: "internal", message: "Something went wrong on the server." } });
   });
 
@@ -287,7 +290,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   countdownTimerPublicRoutes(app, { pool, log: (m) => app.log.warn(m) }); // countdown timer embed (src/records/countdownTimer.js)
   supportPublicRoutes(app, { pool, config }); // support desk: public web form + satisfaction survey (src/support/deskApi.js)
   kbPublicRoutes(app, { pool, config }); // help center: articles, search, votes, the assistant, sitemap (src/support/kbApi.js)
-  clientHealthRoutes(app, { pool, log: (m) => app.log.warn(m) }); // /status page check + browser error reports (src/ops/clientHealth.js)
+  clientHealthRoutes(app, { pool, log: (m) => app.log.warn(m), tracker: config.errorTracker || errorTracker() }); // /status page check + browser error reports (src/ops/clientHealth.js)
 
   /* ---- authenticated API ---------------------------------------------------------------------------------------- */
 

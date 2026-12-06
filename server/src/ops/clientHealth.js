@@ -6,14 +6,15 @@
  *                                   200 when the database answered, 503 when not.
  *   POST /v1/public/client-errors   uncaught browser errors (src/lib/errorReporting.js): the JSON comes as text/plain (no
  *                                   CORS preflight, sendBeacon-like keepalive fetch). Written as ONE structured warning
- *                                   log line; nothing is stored, nothing comes back. 30 a minute per IP, 32 kB.
+ *                                   log line; nothing is stored, nothing comes back. 30 a minute per IP, 32 kB. Also relayed
+ *                                   to GlitchTip when SENTRY_DSN is set (src/ops/errorTracking.js; the sign-in token is not).
  */
 import { hit, clientIp, ipHash } from "../lib/rateLimit.js";
 
 const MAX_BYTES = 32 * 1024;
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
 
-export function clientHealthRoutes(app, { pool, log = () => {} }) {
+export function clientHealthRoutes(app, { pool, log = () => {}, tracker = null }) {
   app.get("/v1/public/system-health", async (req, reply) => {
     const t = Date.now();
     let ok = false;
@@ -38,6 +39,8 @@ export function clientHealthRoutes(app, { pool, log = () => {} }) {
       message: clip(r.message, 500), name: clip(r.name, 80), stack: clip(r.stack, 4000), url: clip(r.url, 300), build: clip(r.build, 60),
       component: clip(r.componentStack, 1000), signed_in: Boolean(r.idToken),
     }));
+    tracker?.captureClientError({ name: clip(r.name, 80), message: clip(r.message, 500), stack: clip(r.stack, 4000), url: clip(r.url, 300),
+      build: clip(r.build, 60), componentStack: clip(r.componentStack, 1000), idToken: Boolean(r.idToken) });
     return reply.code(204).send();
   });
 }

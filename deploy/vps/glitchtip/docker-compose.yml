@@ -1,0 +1,52 @@
+# GlitchTip (self-hosted, Sentry-compatible error tracking) -- compose project "nirantar-glitchtip".
+# Separate from the main stack so it can be started, stopped or removed without touching api / worker / postgres:
+#   cd /opt/nirantar/deploy/glitchtip && docker compose up -d        (after setup.sh, docs/vps/MONITORING.md)
+#
+# Sized for the KVM 4 (4 vCPU / 16 GB, ~10 GB free today):
+#   - ONE container in all-in-one mode (web + task worker), 1 Granian worker, 4 task slots, 768 MB cap.
+#   - No Valkey / Redis (VALKEY_URL empty: queue, cache and sessions in PostgreSQL).
+#   - Its database "glitchtip" lives in the existing PostgreSQL 17 (no second Postgres), 5 connections at most.
+#   - Events kept 30 days.
+# Reached by: api / worker at http://glitchtip-web:8000 on the "backend" network (SENTRY_DSN, no internet hop);
+# people at https://$GLITCHTIP_SITE_ADDRESS through Caddy (the "web" network).
+name: nirantar-glitchtip
+
+services:
+  glitchtip-web:
+    image: glitchtip/glitchtip:6
+    restart: unless-stopped
+    env_file: /etc/nirantar/glitchtip.env    # SECRET_KEY, DATABASE_URL, GLITCHTIP_DOMAIN, EMAIL_URL (setup.sh)
+    environment:
+      SERVER_ROLE: all_in_one
+      VALKEY_URL: ""
+      PORT: "8000"
+      GRANIAN_WORKERS: "1"
+      VTASKS_CONCURRENCY: "4"
+      DATABASE_POOL_MAX_SIZE: "5"
+      GLITCHTIP_RETENTION_DAYS: "30"
+      ENABLE_USER_REGISTRATION: "false"
+      ENABLE_ORGANIZATION_CREATION: "false"
+      DEFAULT_FROM_EMAIL: "no-reply@frannest.com"
+      LOG_LEVEL: WARNING
+      TZ: Asia/Kolkata
+    expose: ["8000"]
+    mem_limit: 768m
+    cpus: 1.0
+    networks: [backend, web]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/_health/',timeout=4)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  backend:
+    name: nirantar_backend
+    external: true
+  web:
+    name: nirantar_web
+    external: true

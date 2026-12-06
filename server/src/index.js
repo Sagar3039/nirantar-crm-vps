@@ -7,8 +7,10 @@ import { createHub } from "./events/hub.js";
 import { createFirebaseIdentity } from "./auth/firebase.js";
 import { buildApp } from "./app.js";
 import { withStagingTestAuth } from "./auth/stagingTestAuth.js";
+import { errorTracker, installCrashHandler } from "./ops/errorTracking.js";
 
 const config = loadConfig();
+installCrashHandler(errorTracker(), { label: "api" }); // GlitchTip when SENTRY_DSN is set (src/ops/errorTracking.js)
 for (const key of ["databaseUrl", "firebaseProjectId", "streamSecret"]) {
   if (!config[key]) {
     console.error(`Missing setting: ${key} (see server/.env.example)`);

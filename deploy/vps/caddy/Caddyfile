@@ -212,6 +212,21 @@
 	import app_site
 }
 
+# Error tracking (GlitchTip, deploy/vps/glitchtip/, docs/vps/MONITORING.md). GLITCHTIP_SITE_ADDRESS in
+# /opt/nirantar/deploy/.env (e.g. errors.inasuitcase.com, set by glitchtip/setup.sh); the default is a local-only name.
+{$GLITCHTIP_SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy glitchtip-web:8000
+}
+
 # Brand domains (DNS A records -> this server). BRAND_SITE_ADDRESSES in /opt/nirantar/deploy/.env, e.g.
 # "inasuitcase.com, www.inasuitcase.com, crm.inasuitcase.com, support.inasuitcase.com, docs.inasuitcase.com, status.inasuitcase.com"
 # www -> apex; crm.* opens the app (sign-in); support.* / status.* open those pages; docs.* serves the help site

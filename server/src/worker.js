@@ -41,6 +41,11 @@ import { startPushWorker } from "./push/index.js";
 import { startWatchdog } from "./ops/watchdog.js";
 import { createSesTransport } from "./email/transport.js";
 import { startPlatformEventsWorker } from "./platformEvents/worker.js";
+import { errorTracker, installCrashHandler } from "./ops/errorTracking.js";
+
+// GlitchTip when SENTRY_DSN is set (src/ops/errorTracking.js): crashes, and failed job chunks below.
+const tracker = errorTracker();
+installCrashHandler(tracker, { label: "worker" });
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -60,7 +65,7 @@ const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyH
 await worker.start({ connect });
 // Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => console.warn(`[jobs] ${m}`) }); // fair scheduling: src/jobs/runner.js
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => { console.warn(`[jobs] ${m}`); if (/ failed/.test(m)) tracker.captureMessage(`[jobs] ${m}`, "error", { tags: { process: "worker" } }); } }); // fair scheduling: src/jobs/runner.js
 await jobs.start({ connect });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
 // Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.
