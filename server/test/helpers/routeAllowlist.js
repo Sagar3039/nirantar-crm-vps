@@ -112,6 +112,7 @@ export const PUBLIC = {
   "GET /sites-host/*": "published pages on verified custom domains",
   "GET /membersPublic/:accountId/info": "portal branding only",
   "POST /membersPublic/:accountId/claim": "Firebase email-link token checked inside",
+  "POST /membersPublic/:accountId/sign-in-link": "emails a sign-in link to an active member's own address only; same answer for everyone; rate-limited per address and IP",
   "GET /v1/portal/:accountId/session": "member portal: Firebase token of the member checked inside",
   "POST /v1/portal/:accountId/lessons/:lessonId/complete": "member portal: Firebase token of the member checked inside",
   "GET /v1/platform-notices": "live maintenance notices only (title, message, window); no personal data",
