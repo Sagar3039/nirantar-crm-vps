@@ -288,6 +288,33 @@ describe("sub-accounts, agencies and platform settings", () => {
 });
 
 describe("audit log", () => {
+  test("contact Activity timeline shows 'Contact created' and tag changes from the audit log (QA bug B8)", async () => {
+    await drain();
+    const c = (await api("POST", "/v1/accounts/S1/contacts", as("subAdmin"), { first_name: "Timeline", last_name: "Person" })).json.contact;
+    await api("PATCH", `/v1/accounts/S1/contacts/${c.id}`, as("subAdmin"), { tags: ["VIP", "Lead"] });
+    await drain();
+    await api("PATCH", `/v1/accounts/S1/contacts/${c.id}`, as("subAdmin"), { tags: ["Lead"] });
+    await drain();
+    await api("POST", `/v1/accounts/S1/contacts/${c.id}/notes`, as("subAdmin"), { body: "A note" });
+    const r = await api("GET", `/v1/accounts/S1/contacts/${c.id}/activities`, as("subAdmin"));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const titles = r.json.activities.map((a) => a.title || a.body);
+    assert.ok(titles.includes("Contact created"), titles.join(" | "));
+    assert.ok(titles.includes("Tag added: VIP, Lead"), titles.join(" | "));
+    assert.ok(titles.includes("Tag removed: VIP"), titles.join(" | "));
+    assert.ok(r.json.activities.some((a) => a.type === "note"), "notes still listed");
+    const created = r.json.activities.find((a) => a.title === "Contact created");
+    assert.equal(created.type, "contact");
+    assert.match(created.id, /^audit_/);
+    const times = r.json.activities.map((a) => a.created_date);
+    assert.deepEqual([...times].sort().reverse(), times, "newest first");
+    // ?limit= still caps the answer
+    const one = await api("GET", `/v1/accounts/S1/contacts/${c.id}/activities?limit=1`, as("subAdmin"));
+    assert.equal(one.json.activities.length, 1);
+    // another sub-account's audit rows never show
+    assert.equal((await api("GET", `/v1/accounts/S2/contacts/${c.id}/activities`, as("otherOwner"))).status, 404);
+  });
+
   test("contact writes become Firebase-style entries (tag added + updated), listed with filters and a cursor", async () => {
     await drain();
     const c = (await api("POST", "/v1/accounts/S1/contacts", as("subAdmin"), { first_name: "Audit", last_name: "Me" })).json.contact;
