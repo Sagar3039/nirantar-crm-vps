@@ -161,6 +161,11 @@ Rollout plan:
    `deploy/vps/postgres/rls-leakproof.sql` (`ALTER FUNCTION pg_catalog.textlike(text, text) LEAKPROOF`; only the LIKE
    pattern can make it raise an error, never a row), run as superuser by `roles.sh` on both databases after every
    migration. With it: 2.6 ms and 4.8 ms, isolation unchanged (`server/test/rls-leakproof.test.js`).
+   Scripted: `deploy/vps/rls-trial.sh` (root, on the VPS, in /opt/nirantar/deploy; needs a staging release that
+   contains `server/src/db/rlsTrial.js`). `--dry-run` prints every command; the real run checks staging-migrate is on
+   nirantar_staging, the runtime role has no BYPASSRLS and textlike is LEAKPROOF, times the contact search, enables RLS,
+   checks isolation both ways as the runtime role (rolled-back UPDATE probe included), times the search again, checks
+   staging health and switches RLS off on every exit (`--keep-on` keeps it on after a clean run, for the page suites).
 3. Production: `RLS_SESSION=on` first (only sets a variable), then `rls.js enable` at a quiet hour; watch
    `/v1/admin/status` errors and `longestQueryS`. Off again with `rls.js disable` (instant, no data change).
 4. Phase 2: every worker / webhook / job path that works across sub-accounts sets `app.rls_system = 'on'` or the
