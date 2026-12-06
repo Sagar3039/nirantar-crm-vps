@@ -23,6 +23,8 @@ import { resolveTxt } from "node:dns/promises";
 import { withTx } from "../db/tx.js";
 import { hit } from "../lib/rateLimit.js";
 import { writeAudit } from "../admin/audit.js";
+import { activeCaller } from "../admin/people.js";
+import { isAgencyOwner, isPlatformAdmin } from "../auth/permissions.js";
 import { envCredentials, signRequest } from "../workflows/ses.js";
 import { emailKey, isValidEmail } from "./service.js";
 import { OwnProviderError, SES_DEFAULT_REGION, checkSendGridKey, checkSesKeys, cleanSesFields } from "./ownProviders.js";
@@ -114,6 +116,8 @@ export async function ownershipOk(domain, token, resolver = resolveTxt) {
 }
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
+const AGENCY_PREFIX = "agency_default";
+const AGENCY_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const agencyKey = (agencyId) => (agencyId ? `agency_default:${agencyId}` : null);
 
 /** The sending side: what From / name / Reply-To a sub-account's email gets (emailSender.resolveSender, platform). */
@@ -160,9 +164,40 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
   };
   const ctxFor = async (req, d, admin) => {
     const id = String(d.subAccountId || d.accountId || "");
-    if (id.startsWith("agency_default")) throw new HttpError(400, "invalid-argument", "Open a sub-account to change its email settings.");
+    if (id.startsWith(AGENCY_PREFIX)) return agencyCtx(req, id, d);
     return guard(req, id, { module: "conversations", action: admin ? "edit" : "view", admin });
   };
+
+  /**
+   * Agency-level email settings (Agency Settings > Email Services, Agency Launchpad): the `agency_default:<agencyId>`
+   * row that sub-accounts without their own settings fall back to (createSenderResolver / ownProviders). Like the
+   * agency Twilio record (src/phone/agencyRoutes.js keyFor): an agency owner always works on their own agency's row
+   * ("agency_default" or "agency_default:<own agency>"); a platform admin on the agency named (agencyId in the payload
+   * or the key), else their own agency. Anyone else: 403. -> a ctx shaped like guard()'s, accountId = the row key.
+   */
+  async function agencyCtx(req, raw, d) {
+    let c;
+    try { c = await activeCaller(pool, req); } catch (err) {
+      if (err?.code && !err.statusCode) throw new HttpError(err.code === "unauthenticated" ? 401 : 403, err.code, err.message);
+      throw err;
+    }
+    const platform = isPlatformAdmin(c.profile);
+    if (!platform && !isAgencyOwner(c.profile)) throw new HttpError(403, "permission-denied", "Agency email settings require the agency owner or a platform admin.");
+    const named = raw.startsWith(`${AGENCY_PREFIX}:`) ? raw.slice(AGENCY_PREFIX.length + 1) : (typeof d.agencyId === "string" ? d.agencyId : "");
+    if (named && !AGENCY_ID.test(named)) throw new HttpError(400, "invalid-argument", "agencyId is not valid.");
+    const own = c.profile?.agency_id || null;
+    if (raw !== AGENCY_PREFIX && !named) throw new HttpError(400, "invalid-argument", "accountId is required.");
+    if (!platform && named && named !== own) throw new HttpError(403, "permission-denied", "You do not have access to this agency.");
+    const agencyId = (platform ? named || own : own) || null;
+    if (!agencyId) throw new HttpError(400, "invalid-argument", "Choose an agency first.");
+    const key = `${AGENCY_PREFIX}:${agencyId}`;
+    return {
+      uid: c.uid, token: c.token, profile: c.profile, accountId: key, agencyLevel: true, subAccount: { id: key, agency_id: agencyId },
+      actor: { type: "user", id: c.uid, name: c.profile?.full_name || c.profile?.name || c.token?.email || null, source: "web" },
+    };
+  }
+  // an agency row changes every sub-account that falls back to it: forget them all
+  const clearFor = (ctx) => { senders?.clear(ctx.agencyLevel ? undefined : ctx.accountId); own_?.clear(ctx.agencyLevel ? undefined : ctx.accountId); };
 
   async function check(row) {
     if (!identityClient) return row;
@@ -316,8 +351,7 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
       const meta = { ...next, mode: k.mode, provider: k.provider, keys_changed: sealing };
       await writeAudit(db, { agencyId: ctx.subAccount?.agency_id, subAccountId: ctx.accountId, actor: { uid: ctx.uid, profile: ctx.profile, token: ctx.token }, action: "settings.email_settings_updated", targetType: "sub_account", targetId: ctx.accountId, summary: "Changed email sender settings", metadata: meta });
     });
-    senders?.clear(ctx.accountId);
-    own_?.clear(ctx.accountId);
+    clearFor(ctx);
     return { success: true, ...(await status(ctx)) };
   }));
 
