@@ -37,6 +37,22 @@ export function hostGuard(extraHosts = "") {
   ].join("\n    ");
 }
 
+/**
+ * The head scripts as one file, /boot.js (security round 2026-12-06): the staff app's Content-Security-Policy allows
+ * no inline script, so the host guard and the theme boot (both above, kept as <script> tags for their tests) are
+ * served from this file and loaded with a plain blocking <script src> at the same place, so they still run before the
+ * first paint. The <style> of the host guard stays inline (style-src allows it).
+ */
+export const BOOT_SCRIPT_PATH = "/boot.js";
+const scriptBody = (tag) => tag.match(/<script>([\s\S]*?)<\/script>/)[1];
+export function bootScript(extraHosts = "") {
+  return `${scriptBody(hostGuard(extraHosts))};\n${scriptBody(themeBootScript())};\n`;
+}
+export function bootHead(extraHosts = "") {
+  const style = hostGuard(extraHosts).match(/<style>[\s\S]*?<\/style>/)[0];
+  return [`<script src="${BOOT_SCRIPT_PATH}"></script>`, style].join("\n    ");
+}
+
 /** "/" -> "index.html", "/pricing" -> "pricing.html", "/product/inbox" -> "product/inbox.html" (served with cleanUrls). */
 export function htmlFileFor(route) {
   return route === "/" ? "index.html" : `${route.replace(/^\/+/, "")}.html`;
@@ -149,10 +165,17 @@ export default function seoPlugin({ appHosts = "" } = {}) {
       // VITE_APP_ORIGIN from the shell or the .env files (config.env has both); an invalid value fails the build.
       origin = appOrigin(config.env);
     },
+    // dev server: /boot.js from memory (the build writes it to dist/ in writeBundle)
+    configureServer(server) {
+      server.middlewares.use(BOOT_SCRIPT_PATH, (req, res) => {
+        res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        res.end(bootScript(appHosts));
+      });
+    },
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
-        const extra = [hostGuard(appHosts), themeBootScript(), ...fontPreloads(ctx.bundle)];
+        const extra = [bootHead(appHosts), ...fontPreloads(ctx.bundle)];
         return html.replace(/(<meta name="viewport"[^>]*>)/i, `$1\n    ${extra.join("\n    ")}`);
       },
     },
@@ -164,6 +187,7 @@ export default function seoPlugin({ appHosts = "" } = {}) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, html);
       };
+      write(BOOT_SCRIPT_PATH.slice(1), bootScript(appHosts));
       write("app.html", shell);
       for (const [route, meta] of Object.entries(MARKETING_META)) {
         const pageHtml = fs.readFileSync(path.join(LANDING_DIR, meta.file), "utf8");

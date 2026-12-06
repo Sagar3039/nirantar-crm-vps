@@ -88,7 +88,9 @@ describe('Theme: which pages follow it', () => {
     assert.equal(run('/login', 'light'), null);
     assert.equal(run('/book/a1/x', 'light'), null);
     assert.equal(run('/dashboard', 'throw'), null);
-    assert.match(read('vite-plugin-seo.js'), /hostGuard\(appHosts\), themeBootScript\(\)/);
+    // served as /boot.js (no inline script: the staff CSP forbids it), host guard first, then the theme boot
+    assert.match(read('vite-plugin-seo.js'), /\$\{scriptBody\(hostGuard\(extraHosts\)\)\};\\n\$\{scriptBody\(themeBootScript\(\)\)\}/);
+    assert.match(read('vite-plugin-seo.js'), /const extra = \[bootHead\(appHosts\)/);
   });
 });
 

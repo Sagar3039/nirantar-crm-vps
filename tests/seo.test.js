@@ -16,7 +16,7 @@ import { MARKETING_PATHS } from '../src/lib/publicPaths.js';
 import { SITE_ORIGIN, headTags, headHtml, jsonLdText, absoluteUrl, canonicalPath } from '../src/lib/seo.js';
 import { MARKETING_META, AUTH_META, SITEMAP_PATHS, marketingHead, authHead, faqPairs } from '../src/pages/landing/meta.js';
 import { LANDING_PRICES } from '../src/lib/landingPlanPrices.js';
-import { renderMarketingPage, renderAuthPage, render404Page, htmlFileFor, hostGuard } from '../vite-plugin-seo.js';
+import { renderMarketingPage, renderAuthPage, render404Page, htmlFileFor, hostGuard, bootHead, bootScript, BOOT_SCRIPT_PATH } from '../vite-plugin-seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
@@ -175,6 +175,22 @@ describe('seo: prerendered HTML (vite-plugin-seo.js)', () => {
     };
     for (const h of ['nirantarcrm.web.app', 'nirantarcrm.firebaseapp.com', 'localhost', 'app.example.com']) assert.equal(run(h), false, h);
     for (const h of ['www.acme.com', 'acme.com']) assert.equal(run(h), true, h);
+  });
+
+  it('the head scripts are served from /boot.js, never inline (the staff CSP has no unsafe-inline)', () => {
+    const head = bootHead('app.example.com');
+    assert.equal(BOOT_SCRIPT_PATH, '/boot.js');
+    assert.ok(head.includes('<script src="/boot.js"></script>'));
+    assert.equal((head.match(/<script/g) || []).length, 1, 'only the external script tag');
+    assert.match(head, /<style>html\[data-site-host\]/);
+    // the file holds both scripts and runs: host guard (marks a customer host), theme boot (never throws)
+    const attrs = {};
+    vm.runInNewContext(bootScript('app.example.com'), {
+      location: { hostname: 'www.acme.com', pathname: '/account/a1/contacts' },
+      localStorage: { getItem: () => 'light' },
+      document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } },
+    });
+    assert.ok('data-site-host' in attrs);
   });
 
   it('the static 404 page is noindex and links back into the site', () => {

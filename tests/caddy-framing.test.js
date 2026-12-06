@@ -21,9 +21,10 @@ const matches = (p) => patterns.some((pat) => new RegExp(`^${pat.replace(/[.+?^$
 
 test('the Caddyfile has an @staff path matcher with a frame guard', () => {
   assert.ok(staffLine, '@staff path matcher not found');
-  const block = caddy.slice(caddy.indexOf('header @staff {'));
-  assert.match(block.slice(0, 400), /X-Frame-Options "SAMEORIGIN"/);
-  assert.match(block.slice(0, 400), /frame-ancestors 'self'/);
+  const start = caddy.indexOf('header @staff {');
+  const block = caddy.slice(start, caddy.indexOf('@framed', start));
+  assert.match(block, /X-Frame-Options "SAMEORIGIN"/);
+  assert.match(block, /frame-ancestors 'self'/);
 });
 
 test('sign-in and staff pages may not be framed by other sites', () => {
@@ -37,4 +38,16 @@ test('visitor pages that customers embed stay frameable', () => {
   for (const p of ['/f/form1', '/book/cal', '/booking/x', '/pay/inv1', '/appointment/a1', '/sign/doc1', '/widget/chat.js', '/s/site']) {
     assert.ok(!matches(p), `${p} is embeddable and must not be in @staff`);
   }
+});
+
+test('staff pages enforce a script policy with no inline script (security round 2)', () => {
+  const block = caddy.slice(caddy.indexOf('header @staff {'), caddy.indexOf('@framed', caddy.indexOf('header @staff {')));
+  assert.doesNotMatch(block, /Content-Security-Policy-Report-Only/, 'the staff CSP must be enforced, not report-only');
+  const csp = /Content-Security-Policy "([^"]+)"/.exec(block)?.[1] || '';
+  const directive = (name) => (csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) || '').split(/\s+/).slice(1);
+  assert.ok(directive('script-src').includes("'self'"));
+  for (const bad of ["'unsafe-inline'", "'unsafe-eval'", '*', 'https:', 'data:']) assert.ok(!directive('script-src').includes(bad), `script-src allows ${bad}`);
+  assert.ok(directive('connect-src').includes('https://crm.inasuitcase.com'), 'the brand host must be reachable from the server host');
+  for (const d of ["frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'"]) assert.ok(csp.includes(d), `missing ${d}`);
+  assert.match(csp, /report-uri \/api\/v1\/public\/csp-report/);
 });
