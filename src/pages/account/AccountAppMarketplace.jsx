@@ -6,7 +6,7 @@ import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
 import { listMailboxConnections } from "@/lib/mailboxService";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
-import { pay } from "@/lib/billingApi";
+import { payHub } from "@/lib/billingApi";
 import { Page, PageHeader, Section, EmptyState, StatusPill, Toolbar, SearchInput } from "@/components/app/kit";
 
 /**
@@ -40,7 +40,7 @@ export default function AccountAppMarketplace() {
       settle(getEmailStatus(accountId)),
       settle(listMailboxConnections()),
       settle(listCalendarConnections(accountId)),
-      settle(pay(accountId, "status")),
+      settle(payHub(accountId, "status")),
     ]).then(([twilio, email, mailbox, calendar, payments]) => {
       if (!alive) return;
       setStatus({ twilio, email, mailbox, calendar, payments });
@@ -109,9 +109,10 @@ export default function AccountAppMarketplace() {
       status: calendarStatus(calendar, "calendly"), to: `${base}/calendars`, action: "Calendars",
     },
     {
-      id: "stripe", name: "Stripe", category: "Payments", mark: "S",
-      desc: "Take card payments on invoices and payment links.",
-      status: !payments ? UNKNOWN : payments.stripe_connect?.connected ? ok() : off(),
+      // Online payments go through Razorpay on the VPS (Stripe is not used); manual payments need no app.
+      id: "razorpay", name: "Razorpay", category: "Payments", mark: "Rz",
+      desc: "Take online payments on invoices and payment links.",
+      status: !payments ? UNKNOWN : payments.connection?.connected && payments.connection?.mode === "razorpay" ? ok() : off(),
       to: `${base}/payments`, action: "Payments",
     },
   ];
