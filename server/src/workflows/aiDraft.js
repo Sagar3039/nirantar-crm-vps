@@ -73,19 +73,16 @@ export const AI_ACTIONS = Object.freeze({
 
 /* ---- the model's answer (structured output) ------------------------------------------------------------------- */
 
+// Every property is required: Anthropic's structured output refuses schemas with more than 24 optional parameters
+// (the first version had 81 and every live call failed with 400). A step's settings travel as a list of
+// { name, value } text pairs (fieldsToObject turns them back into the flat step buildDraft reads).
 const str = { type: "string" };
-const STEP_PARAMS = {
-  type: str, ref: str, tag: str, body: str, subject: str, template: str, title: str, description: str, user: str,
-  users: { type: "array", items: str }, due_amount: { type: "number" }, due_unit: str, pipeline: str, stage: str, value: str,
-  status: str, field: str, field_value: str, channel: str, enabled: { type: "boolean" }, workflow: str,
-  amount: { type: "number" }, unit: str,
-};
-const LEAF_STEP = { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { type: "string", enum: ["action", "wait", "keep"] }, ...STEP_PARAMS } };
+const FIELDS = { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: str, value: str } } };
+const LEAF_STEP = { type: "object", additionalProperties: false, required: ["kind", "type", "fields"], properties: { kind: { type: "string", enum: ["action", "wait", "keep"] }, type: str, fields: FIELDS } };
 const STEP = {
-  type: "object", additionalProperties: false, required: ["kind"],
+  type: "object", additionalProperties: false, required: ["kind", "type", "fields", "then_steps", "else_steps"],
   properties: {
-    kind: { type: "string", enum: ["action", "wait", "if_else", "keep"] }, ...STEP_PARAMS,
-    condition_tag: str, condition_has: { type: "boolean" },
+    kind: { type: "string", enum: ["action", "wait", "if_else", "keep"] }, type: str, fields: FIELDS,
     then_steps: { type: "array", items: LEAF_STEP }, else_steps: { type: "array", items: LEAF_STEP },
   },
 };
@@ -93,11 +90,47 @@ export const DRAFT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["name", "trigger", "steps", "notes"],
   properties: {
     name: str,
-    trigger: { type: "object", additionalProperties: false, required: ["type"], properties: { type: str, tag: str, form: str, pipeline: str, stage: str, status: str, calendar: str, channel: str, keywords: str } },
+    trigger: { type: "object", additionalProperties: false, required: ["type", "fields"], properties: { type: str, fields: FIELDS } },
     steps: { type: "array", items: STEP },
     notes: { type: "array", items: str },
   },
 };
+
+const NUMBER_FIELDS = new Set(["amount", "due_amount"]);
+const BOOLEAN_FIELDS = new Set(["enabled", "condition_has"]);
+const LIST_FIELDS = new Set(["users"]);
+function fieldsToObject(fields) {
+  const out = {};
+  for (const f of Array.isArray(fields) ? fields : []) {
+    const name = String(f?.name ?? "").trim();
+    if (!name || name === "kind" || name === "type" || name === "then_steps" || name === "else_steps") continue;
+    const v = String(f?.value ?? "").trim();
+    if (NUMBER_FIELDS.has(name)) out[name] = Number(v);
+    else if (BOOLEAN_FIELDS.has(name)) out[name] = /^(true|yes|on|1)$/i.test(v);
+    else if (LIST_FIELDS.has(name)) out[name] = v ? v.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    else out[name] = v;
+  }
+  return out;
+}
+function objectToFields(obj, skip = []) {
+  return Object.entries(obj || {}).filter(([k, v]) => !skip.includes(k) && v !== undefined && v !== null && v !== "")
+    .map(([name, v]) => ({ name, value: Array.isArray(v) ? v.join(", ") : String(v) }));
+}
+const flatStep = (s) => (!Array.isArray(s?.fields) ? s : { kind: s?.kind,...(s?.type ? { type: s.type } : {}), ...fieldsToObject(s?.fields),
+  ...(s?.kind === "if_else" ? { then_steps: (s.then_steps || []).map(flatStep), else_steps: (s.else_steps || []).map(flatStep) } : {}) });
+/** The model's answer (fields lists) -> the flat shape buildDraft reads. */
+export function fromModelAnswer(raw) {
+  if (!raw || typeof raw !== "object") return raw;
+  const trigger = Array.isArray(raw.trigger?.fields) ? { type: raw.trigger.type, ...fieldsToObject(raw.trigger.fields) } : raw.trigger;
+  return { ...raw, trigger, steps: (raw.steps || []).map(flatStep) };
+}
+const nestedStep = (s) => ({ kind: s.kind, type: s.type || "", fields: objectToFields(s, ["kind", "type", "then_steps", "else_steps"]),
+  ...(s.then_steps || s.else_steps ? { then_steps: (s.then_steps || []).map(nestedStep), else_steps: (s.else_steps || []).map(nestedStep) } : {}) });
+/** The flat model form of a draft (toModelForm) -> the fields-list shape the model is asked to answer in. */
+export function toAnswerShape(flat) {
+  if (!flat) return flat;
+  return { name: flat.name, notes: flat.notes || [], trigger: { type: flat.trigger?.type || "", fields: objectToFields(flat.trigger, ["type"]) }, steps: (flat.steps || []).map(nestedStep) };
+}
 
 /* ---- prompt --------------------------------------------------------------------------------------------------- */
 
@@ -107,7 +140,7 @@ const describe = (defs) => Object.entries(defs).map(([type, d]) => {
 }).join("\n");
 
 export const SYSTEM = [
-  `You turn a business owner's plain-language description into a draft automation workflow for ${BRAND}, a CRM.`,
+  `You turn a business owner's plain-language description into a draft automation workflow for ${BRAND.name}, a CRM.`,
   "A workflow has ONE trigger and an ordered list of steps that run for one contact.",
   "",
   "Triggers you may use (trigger.type):",
@@ -119,6 +152,8 @@ export const SYSTEM = [
   `- kind "wait": amount (number) and unit (${WAIT_UNITS.join(" | ")}).`,
   "- kind \"if_else\": condition_tag (tag name) and condition_has (true = the contact has the tag); then_steps run when it holds, else_steps otherwise. Branch steps are actions or waits only.",
   "- kind \"keep\" with ref: an existing step you were shown as kind \"keep\"; copy it unchanged where it belongs.",
+  "",
+  "Answer format: the trigger and every step carry their settings in `fields`, a list of { name, value } pairs using the field names above (for example { \"name\": \"tag\", \"value\": \"VIP\" }). Values are text: write numbers as digits, true/false as \"true\" or \"false\", and several team members as names separated by commas. A step's `type` is the action type for kind \"action\" and empty otherwise; then_steps and else_steps are empty lists except for kind \"if_else\"; a \"keep\" step has a field ref.",
   "",
   "Rules:",
   "- Use only the trigger and step types listed. If the user asks for something not listed, do not invent a type: leave it out and add a short note saying what you left out.",
@@ -467,13 +502,13 @@ export function workflowAiDraftRoutes(api, { pool, guard, HttpError, config = {}
       const { apiKey } = await aiGate(pool, ctx, config, env);
       const look = await loadLookups(pool, ctx);
       const model = aiModel(env);
-      const params = buildDraftRequest({ prompt, current: current ? toModelForm(current, look) : null, look, model });
+      const params = buildDraftRequest({ prompt, current: current ? toAnswerShape(toModelForm(current, look)) : null, look, model });
       let built = null;
       const shape = (text) => {
         let raw;
         try { raw = JSON.parse(text); } catch { return null; }
         if (!raw || typeof raw !== "object") return null;
-        try { built = buildDraft(raw, look, { current }); } catch { return null; }
+        try { built = buildDraft(fromModelAnswer(raw), look, { current }); } catch { return null; }
         return built;
       };
       const p = { ctx, action: current ? "workflow_change" : "workflow_draft", def: DEF, surface: "workflows", params, apiKey, model, shape, target: { type: "workflow", id: current && /^[A-Za-z0-9_-]{1,128}$/.test(String(current.id || "")) ? current.id : null } };

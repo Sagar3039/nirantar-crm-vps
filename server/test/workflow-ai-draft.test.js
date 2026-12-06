@@ -12,7 +12,7 @@ import { startPg } from "./helpers/pg.js";
 import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
-import { buildDraft, toModelForm, AI_ACTIONS, AI_TRIGGERS, DRAFT_SCHEMA, MAX_PROMPT_CHARS } from "../src/workflows/aiDraft.js";
+import { buildDraft, toModelForm, fromModelAnswer, toAnswerShape, SYSTEM, AI_ACTIONS, AI_TRIGGERS, DRAFT_SCHEMA, MAX_PROMPT_CHARS } from "../src/workflows/aiDraft.js";
 
 process.env.ANTHROPIC_API_KEY = "test-key-not-real";
 
@@ -92,6 +92,53 @@ test("catalog: every AI trigger / step is one the engine and builder know; schem
   for (const t of Object.keys(AI_TRIGGERS)) assert.ok(Object.values(engine.TRIGGER_TYPES).includes(t), `unknown trigger ${t}`);
   assert.equal(DRAFT_SCHEMA.additionalProperties, false);
   assert.equal(DRAFT_SCHEMA.properties.steps.items.additionalProperties, false);
+});
+
+test("schema: within Anthropic's structured-output limits (every property required, so 0 optional parameters)", () => {
+  // Live 2026-12-07: the first schema had 81 optional parameters and every call failed with 400
+  // "Schemas contains too many optional parameters (81) ... (limit: 24)". The fake model in these tests never saw it.
+  let optional = 0;
+  const walk = (s) => {
+    if (!s || typeof s !== "object") return;
+    if (s.type === "object" && s.properties) {
+      const req = new Set(s.required || []);
+      for (const [k, v] of Object.entries(s.properties)) { if (!req.has(k)) optional += 1; walk(v); }
+    }
+    if (s.items) walk(s.items);
+  };
+  walk(DRAFT_SCHEMA);
+  assert.ok(optional <= 24, `${optional} optional parameters (Anthropic allows 24)`);
+  assert.equal(optional, 0);
+});
+
+test("system prompt names the product (not [object Object])", () => {
+  assert.match(SYSTEM, /automation workflow for Inasuitcase, a CRM/);
+  assert.doesNotMatch(SYSTEM, /\[object Object\]/);
+});
+
+test("fromModelAnswer: fields lists become the flat draft (numbers, booleans, team lists); flat answers pass through", () => {
+  const raw = {
+    name: "Welcome", notes: [],
+    trigger: { type: "tag_added", fields: [{ name: "tag", value: "lead" }] },
+    steps: [
+      { kind: "wait", type: "", fields: [{ name: "amount", value: "5" }, { name: "unit", value: "minutes" }], then_steps: [], else_steps: [] },
+      { kind: "action", type: "internal_notification", fields: [{ name: "users", value: "contact owner, Asha" }, { name: "subject", value: "New lead" }], then_steps: [], else_steps: [] },
+      { kind: "if_else", type: "", fields: [{ name: "condition_tag", value: "vip" }, { name: "condition_has", value: "true" }],
+        then_steps: [{ kind: "action", type: "add_tag", fields: [{ name: "tag", value: "hot" }] }], else_steps: [] },
+    ],
+  };
+  const flat = fromModelAnswer(raw);
+  assert.deepEqual(flat.trigger, { type: "tag_added", tag: "lead" });
+  assert.deepEqual(flat.steps[0], { kind: "wait", amount: 5, unit: "minutes" });
+  assert.deepEqual(flat.steps[1].users, ["contact owner", "Asha"]);
+  assert.equal(flat.steps[2].condition_has, true);
+  assert.deepEqual(flat.steps[2].then_steps, [{ kind: "action", type: "add_tag", tag: "hot" }]);
+  const already = { name: "x", trigger: { type: "contact_created" }, steps: [{ kind: "action", type: "add_tag", tag: "a" }] };
+  assert.deepEqual(fromModelAnswer(already).steps, already.steps);
+  // the current draft goes to the model in the same fields shape it must answer in
+  const shaped = toAnswerShape({ name: "x", trigger: { type: "tag_added", tag: "lead" }, steps: [{ kind: "wait", amount: 5, unit: "minutes" }] });
+  assert.deepEqual(shaped.trigger, { type: "tag_added", fields: [{ name: "tag", value: "lead" }] });
+  assert.deepEqual(fromModelAnswer(shaped).steps[0], { kind: "wait", amount: 5, unit: "minutes" });
 });
 
 test("buildDraft: names map to ids, unknown types dropped, missing names flagged, never published", () => {
