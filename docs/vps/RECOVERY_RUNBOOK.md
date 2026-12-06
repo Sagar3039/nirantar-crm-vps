@@ -56,7 +56,10 @@ S3-compatible storage (Backblaze B2 / S3), not Google Drive.
 ## 5. Checks
 
 - Monthly, automatic: `restore-drill.sh` (`nirantar-restore-drill.timer`, first Sunday 04:15 IST) runs
-  `restore.sh test` (scratch DB + files, compares with live, cleans up) and, once PITR is on, `pitr/walg.sh restore-test`;
+  `restore.sh test` (scratch DB + files, compares with live, cleans up), then the **off-site copy**: the newest set on
+  `RCLONE_REMOTE` (gdrive-crypt:) must be the newest local set, is downloaded and decrypted into
+  `/srv/nirantar/.drill-offsite-*`, goes through the same `restore.sh test <dir>` (checksums, scratch DB, files) and is
+  deleted (about 370 MB and 3-5 minutes today). Then, once PITR is on, `pitr/walg.sh restore-test`;
   result in `/var/lib/nirantar/restore-drill.last`, one e-mail to ALERT_EMAIL either way, health.sh WARN when it failed
   or is older than 40 days. By hand: `sudo /opt/nirantar/deploy/restore-drill.sh`.
 - Daily: the watchdog's `disk_forecast` (Platform Settings > Overview) shows disk use, growth per day and the days until

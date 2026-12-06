@@ -1,5 +1,5 @@
 [Unit]
-Description=Inasuitcase CRM monthly restore drill (restore.sh test + PITR restore-test, result e-mail)
+Description=Inasuitcase CRM monthly restore drill (local + off-site restore.sh test, PITR restore-test, result e-mail)
 After=docker.service
 Requires=docker.service
 
