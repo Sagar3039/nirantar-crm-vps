@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ACCOUNT = 'acc1';
 export const UID = 'u1';
 
-export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [] } = {}) {
+export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [], config: extraConfig = {}, realAuth = false } = {}) {
   const API = 'http://api.test';
   process.env.VITE_CRM_API_URL = API;
   process.env.VITE_PG_ACCOUNTS = ACCOUNT;
@@ -69,7 +69,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     sms: { idempotent: true, async send(m) { sent.sms.push(m); return { id: `s${sent.sms.length}`, status: 'sent' }; } },
   };
   const calendars = calendarsConfig({ APPOINTMENT_LINK_SECRET: 'test-link-secret-0123456789', APP_ORIGIN: 'http://localhost', CALENDAR_REMINDERS_ACCOUNTS: '*', CREDENTIALS_KEY: 'ab'.repeat(32), PUBLIC_API_URL: API });
-  const app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config: { logger: false, streamSecret: 'page-test', corsOrigins: [], calendarServices, calendars } });
+  const app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config: { logger: false, streamSecret: 'page-test', corsOrigins: [], calendarServices, calendars, ...extraConfig } }); // extraConfig: fake Twilio / e-mail transport etc. per test
   await app.ready();
   // server jobs (bulk actions, imports, stage moves): drained when the test says so, as the worker would
   const runner = createJobRunner({ pool: db.pool, chunkSize: 50, leaseMs: 30000 });
@@ -114,10 +114,12 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     optimizeDeps: { noDiscovery: true, include: [] },
     define: { 'import.meta.env.VITE_CRM_API_URL': JSON.stringify(API), 'import.meta.env.VITE_PG_ACCOUNTS': JSON.stringify(ACCOUNT) },
     resolve: { alias: [
+      // realAuth: the real AuthContext over a fake firebase/auth that really signs in (firebase-auth-fake.js)
+      ...(realAuth ? [{ find: /^firebase\/auth$/, replacement: here('./firebase-auth-fake.js') }] : []),
       ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),
       { find: /^sonner$/, replacement: SONNER },
       { find: /^canvas-confetti$/, replacement: 'data:text/javascript,export default () => {}' },
-      { find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') },
+      ...(realAuth ? [] : [{ find: /^@\/lib\/AuthContext$/, replacement: here('./auth-context-mock.jsx') }]),
     ] },
   });
   const React = (await import('react')).default;
@@ -171,5 +173,5 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     await db.stop();
     process.exit(bad || errors.length ? 1 : 0);
   };
-  return { w, React, h: React.createElement, act, server, mock, signInAs, toasts, db, app, api, sent, requests, stream, jobs, openMenu, menuItem, check, settle, text, click, btn, typeInto, waitFor, mount, unmount, finish, errors, ACCOUNT, UID };
+  return { imp, w, React, h: React.createElement, act, server, mock, signInAs, toasts, db, app, api, sent, requests, stream, jobs, openMenu, menuItem, check, settle, text, click, btn, typeInto, waitFor, mount, unmount, finish, errors, ACCOUNT, UID };
 }
