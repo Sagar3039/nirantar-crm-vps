@@ -9,7 +9,7 @@ import { startPg } from "./helpers/pg.js";
 import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
-import { filtersSql, conditionSql, optionPath, cleanTimeZone, OPERATORS, FIELDS, customFieldFilterType } from "../src/lib/contactFilterSql.js";
+import { filtersSql, conditionSql, optionPath, cleanTimeZone, OPERATORS, FIELDS, customFieldFilterType, customTokens } from "../src/lib/contactFilterSql.js";
 import { whereFor, listContacts, loadFilterContext } from "../src/repo/contacts.js";
 
 /* ---- the SQL builder alone ------------------------------------------------------------------------------------ */
@@ -94,6 +94,20 @@ describe("SQL builder", () => {
     assert.equal(customFieldFilterType({ field_type: "signature" }), "presence");
     assert.equal(customFieldFilterType({ field_type: "textbox_list" }), "text");
     assert.equal(customFieldFilterType({ field_type: "phone" }), "text");
+  });
+
+  test("text custom fields: 'is' / 'is any of' narrow with the token index, the comparison still decides", () => {
+    const ctx = { customFields: { f1: { field_type: "text", alt: "Old name" } } };
+    const is = one("custom.f1", "is", "  Pune ", ctx);
+    assert.match(is.sql, /^\(crm_cf_tokens\(c\.custom_fields\) && \$\d+::text\[\] AND coalesce\(lower\(btrim/);
+    assert.ok(is.values.some((v) => Array.isArray(v) && v.includes("f1\u001fpune") && v.includes("Old name\u001fpune")), JSON.stringify(is.values));
+    const any = one("custom.f1", "is_any_of", ["A", "b"], ctx);
+    assert.ok(any.values.some((v) => Array.isArray(v) && v.length === 4), "2 keys x 2 values");
+    for (const op of ["is_not", "is_none_of", "contains", "is_empty"]) assert.ok(!one("custom.f1", op, "x", ctx).sql.includes("crm_cf_tokens"), op);
+    assert.ok(!one("first_name", "is", "ann").sql.includes("crm_cf_tokens"), "standard fields unchanged");
+    // 64 code points, like PostgreSQL's left(): an emoji counts as one.
+    const long = "\u{1F600}".repeat(70);
+    assert.equal(customTokens(["k"], [long])[0], `k\u001f${"\u{1F600}".repeat(64)}`);
   });
 
   test("time zones are checked", () => {
@@ -354,6 +368,65 @@ describe("filters on PostgreSQL", () => {
     const items = (await db.pool.query("SELECT data FROM job_items WHERE job_id = $1 ORDER BY seq", [job.actionId])).rows.map((x) => JSON.stringify(x.data));
     assert.equal(items.length, 2);
     assert.ok(items.some((x) => x.includes("k1")) && items.some((x) => x.includes("k4")));
+  });
+});
+
+describe("text custom-field token index (contacts_cf_tokens)", () => {
+  // Own sub-account S9, so the other suites' counts do not change.
+  const rows = [
+    ["t1", { city: "Pune" }], ["t2", { city: "  pune  " }], ["t3", { city: "PUNE" }], ["t4", { city: "Pune East" }],
+    ["t5", { "City (old)": "Pune" }], ["t6", { city: "", "City (old)": "Pune" }], ["t7", { city: null }],
+    ["t8", { city: ["Pune", "Mumbai"] }], ["t9", { city: 411001 }], ["t10", { city: `${"x".repeat(70)}tail` }],
+    ["t11", { city: `${"x".repeat(70)}other` }], ["t12", { city: "ünïcödé " }], ["t13", {}],
+  ];
+  before(async () => {
+    for (const [id, cf] of rows) await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name, custom_fields) VALUES ($1, 'S9', $1, $2)", [id, cf]);
+    await db.pool.query("INSERT INTO custom_field_defs (id, sub_account_id, object_type, name, field_type, data) VALUES ('city', 'S9', 'Contact', 'City (old)', 'text', $1)", [{ field_name: "City (old)", field_type: "text" }]);
+  });
+  async function both(operator, value) {
+    const ctx = await loadFilterContext(db.pool, "S9");
+    const filters = { conditions: { match: "all", groups: [{ match: "all", conditions: [{ field: "custom.city", operator, value }] }] }, filterCtx: ctx };
+    const { sql, p } = whereFor("S9", filters);
+    assert.match(sql, /crm_cf_tokens/);
+    const plain = sql.replace(/\(crm_cf_tokens\(c\.custom_fields\) && (\$\d+)::text\[\] AND /g, "($1::text[] IS NOT NULL AND ");
+    const ids = async (q) => (await db.pool.query(`SELECT c.id FROM contacts c WHERE ${q} ORDER BY c.id`, p.values)).rows.map((r) => r.id);
+    const [fast, slow] = [await ids(sql), await ids(plain)];
+    assert.deepEqual(fast, slow, `${operator} ${JSON.stringify(value)}: same rows with and without the token pre-filter`);
+    return fast;
+  }
+  test("same answer as the plain comparison: case, spaces, old field name, lists, numbers, long and accented values", async () => {
+    assert.deepEqual(await both("is", "pune"), ["t1", "t2", "t3", "t5"]); // t6: an empty value under the id wins over the old name
+    assert.deepEqual(await both("is", "Pune, Mumbai"), ["t8"]);
+    assert.deepEqual(await both("is", "411001"), ["t9"]);
+    assert.deepEqual(await both("is", `${"x".repeat(70)}tail`), ["t10"]); // same first 64 characters as t11
+    assert.deepEqual(await both("is", "ünïcödé"), ["t12"]);
+    assert.deepEqual(await both("is_any_of", ["Pune East", "411001"]), ["t4", "t9"]);
+    assert.deepEqual(await both("is", "nowhere"), []);
+  });
+  test("the planner reads contacts_cf_tokens for a rare value and knows a common one is common (contacts_cf_tokens_stx)", async () => {
+    const ctx = await loadFilterContext(db.pool, "S9");
+    const where = (value) => whereFor("S9", { conditions: { match: "all", groups: [{ match: "all", conditions: [{ field: "custom.city", operator: "is", value }] }] }, filterCtx: ctx });
+    const c = await db.pool.connect();
+    try {
+      // 6000 more rows, half of them in one city; rolled back afterwards.
+      await c.query("BEGIN");
+      await c.query(`INSERT INTO contacts (id, sub_account_id, first_name, custom_fields)
+                     SELECT 'f' || g, 'S9', 'F', jsonb_build_object('city', CASE WHEN g % 2 = 0 THEN 'Delhi' ELSE 'Town ' || g END) FROM generate_series(1, 6000) g`);
+      await c.query("ANALYZE contacts");
+      const plan = async ({ sql, p }) => (await c.query(`EXPLAIN SELECT c.id FROM contacts c WHERE ${sql}`, p.values)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+      assert.match(await plan(where("Pune")), /Bitmap Index Scan on contacts_cf_tokens/);
+      // Without the expression statistics every token was guessed at 0.5% of the table (about 30 rows here).
+      const common = await plan(where("Delhi"));
+      const est = Math.max(...[...common.matchAll(/rows=(\d+)/g)].map((m) => Number(m[1])));
+      assert.ok(est > 1000, `estimate for a value in half the rows: ${est}\n${common}`);
+      // Page 1 of a common value walks the list order and stops at 51 rows; it must not read every match and sort.
+      const { sql, p } = where("Delhi");
+      const page = (await c.query(`EXPLAIN SELECT c.id FROM contacts c WHERE ${sql} ORDER BY c.created_at DESC, c.id DESC LIMIT 51`, p.values)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+      assert.doesNotMatch(page, /contacts_cf_tokens/, page);
+    } finally {
+      await c.query("ROLLBACK");
+      c.release();
+    }
   });
 });
 
