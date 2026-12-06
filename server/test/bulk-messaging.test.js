@@ -160,7 +160,8 @@ const jobOf = (id) => db.pool.query("SELECT * FROM jobs WHERE id = $1", [id]).th
 const rowsOf = (id) => db.pool.query("SELECT * FROM campaign_recipients WHERE campaign_id = $1 ORDER BY id", [id]).then((r) => r.rows);
 const form = (p) => new URLSearchParams(p).toString();
 const hook = (path, params) => app.inject({ method: "POST", url: path, payload: form(params), headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilioSignature(TOKEN, `${BASE}${path}`, params) } });
-const bulk = (account, body, code = 201) => ok("POST", `/v1/accounts/${account}/messaging/bulk`, { consent: true, action_name: "Test action", channel: "sms", ...body }, "agencyOwner", code);
+// opt_out_footer "off": these tests check the bodies as written (the footer has its own tests: sms-hygiene.test.js)
+const bulk = (account, body, code = 201) => ok("POST", `/v1/accounts/${account}/messaging/bulk`, { consent: true, action_name: "Test action", channel: "sms", opt_out_footer: "off", ...body }, "agencyOwner", code);
 const control = (account, id, op, code = 200, kind = "messaging") => ok("POST", `/v1/accounts/${account}/${kind}/bulk/${id}/control`, { op }, "agencyOwner", code);
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -327,7 +328,7 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
   test("test SMS: one text to the person's phone with merge fields for a chosen contact; nothing recorded", async () => {
     const before = sends().length;
     const t = await ok("POST", "/v1/accounts/SB/messaging/bulk/test", { channel: "sms", to: "+15559990000", message: "Hi {{contact.first_name}} {{custom_values.promo}}", contactId: people.asha.id });
-    assert.equal(t.message, "Hi Asha SAVE20");
+    assert.equal(t.message, "Hi Asha SAVE20\n\nReply STOP to opt out.", "the test shows the opt-out footer a first-time recipient gets");
     assert.equal(sends().length, before + 1);
     assert.equal(sends().at(-1).body.To, "+15559990000");
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM activities WHERE to_number = '+15559990000'")).rows[0].n, 0);

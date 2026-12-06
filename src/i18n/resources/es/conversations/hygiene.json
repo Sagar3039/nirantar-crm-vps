@@ -1,0 +1,19 @@
+{
+  "title": "Limpieza de la lista de SMS",
+  "description": "Evita enviar SMS masivos a números que no pueden recibirlos y a personas que nunca los reciben. Los operadores juzgan tu remitente por los SMS no entregados y las bajas.",
+  "loading": "Cargando…",
+  "load_failed": "No se pudo cargar la configuración de limpieza de SMS.",
+  "stop_rate": "Tasa de bajas, últimos 30 días: {{rate}} ({{stops}} respuestas STOP para {{delivered}} SMS entregados). Los SMS masivos avisan por encima de {{limit}}.",
+  "stop_rate_high": "Tasa de bajas alta, últimos 30 días: {{rate}} ({{stops}} respuestas STOP para {{delivered}} SMS entregados), por encima de {{limit}}. Envía a contactos que aceptaron hace poco y mantén la línea de baja.",
+  "stop_rate_not_enough": "Tasa de bajas, últimos 30 días: aún no hay suficientes SMS entregados ({{stops}} respuestas STOP para {{delivered}} SMS entregados).",
+  "lookup_label": "Comprobar el tipo de línea antes de los SMS masivos (Twilio Lookup, de pago por número)",
+  "lookup_hint": "Los fijos y los números que no son móviles reales se omiten y cuentan como omitidos. Cada número se consulta una vez (se guarda 6 meses). Los fijos que Twilio indica en tus propios envíos se omiten gratis, también con esto desactivado. {{used}} consultas este mes.",
+  "lookup_cap": "Máximo de consultas al mes",
+  "auto_dnd_label": "Desactivar SMS automáticamente para números que fallan una y otra vez",
+  "auto_dnd_hint": "Cuando los SMS a un número fallan como inaccesible o desconocido (Twilio 30003, 30005, 30006) esta cantidad de veces seguidas, el contacto pasa a No molestar para SMS y recibe una nota. \"Volver a activar SMS\" en el contacto lo deshace.",
+  "auto_dnd_threshold": "SMS fallidos seguidos",
+  "save": "Guardar",
+  "saved": "Limpieza de la lista de SMS guardada.",
+  "save_failed": "No se pudo guardar la configuración de limpieza de SMS.",
+  "admins_only": "Solo los administradores de la cuenta pueden cambiar esto."
+}

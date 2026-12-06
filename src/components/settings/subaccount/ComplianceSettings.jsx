@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
 import DltRegistry from "./DltRegistry";
+import SmsHygieneSettings from "./SmsHygieneSettings";
 
 const REQUEST_KEY = "settings:compliance";
 const ADMIN_ONLY_HELP = "Only account admins can change this.";
@@ -281,7 +282,12 @@ export default function ComplianceSettings({ accountId, canEdit }) {
   return (
     <div className="space-y-6">
       <Segmented aria-label="Where you send SMS" items={REGIONS} value={region} onChange={setRegion} />
-      {region === "india" ? <DltRegistry accountId={accountId} canEdit={canEdit} /> : <A2pComplianceForm accountId={accountId} canEdit={canEdit} />}
+      {region === "india" ? <DltRegistry accountId={accountId} canEdit={canEdit} /> : (
+        <>
+          <A2pComplianceForm accountId={accountId} canEdit={canEdit} />
+          <SmsHygieneSettings accountId={accountId} canEdit={canEdit} />
+        </>
+      )}
     </div>
   );
 }

@@ -727,6 +727,7 @@ export default function ContactDetailsPanel({
               accountId={contact.sub_account_id}
               contactId={contact.id}
               refreshKey={JSON.stringify([contact.dnd_settings?.sms ?? null, contact.dnd_settings?.whatsapp ?? null])}
+              onSmsBackOn={() => onToggleDndChannel?.("sms", false)}
             />
           </CardSection>
         )}

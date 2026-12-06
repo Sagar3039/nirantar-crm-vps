@@ -623,6 +623,13 @@
       "twilio_advanced_start": "Opted in through Twilio Advanced Opt-Out",
       "twilio_21610": "Carrier reported unsubscribed (Twilio 21610)",
       "other": "Source: {{source}}"
+    },
+    "auto_dnd": {
+      "title": "SMS turned off automatically",
+      "body": "{{count}} texts in a row could not be delivered to this number (last error: Twilio {{code}}), so SMS Do Not Disturb was turned on {{date}}.",
+      "undo": "Turn SMS back on",
+      "undone": "SMS is turned back on for this contact.",
+      "undo_failed": "Could not turn SMS back on."
     }
   }
 }

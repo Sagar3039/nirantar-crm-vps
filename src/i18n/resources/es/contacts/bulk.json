@@ -124,7 +124,14 @@
     "counter": "{{characters}} · {{segments}} ({{encoding}}, {{perSegment}} por segmento)",
     "total_segments": " · unos {{n}} segmentos en total",
     "test_label": "Enviar un SMS de prueba",
-    "send": "Enviar SMS"
+    "send": "Enviar SMS",
+    "footer_label": "Línea de baja",
+    "footer_first": "Añadir al primer mensaje que recibe cada contacto (recomendado)",
+    "footer_always": "Añadir a todos los mensajes",
+    "footer_off": "No añadir",
+    "footer_hint": "Añade \"{{text}}\" al final. Los operadores la esperan en el primer mensaje; si el texto ya dice STOP no se añade nada.",
+    "stop_rate_title": "Tasa de bajas alta: {{rate}} de los SMS entregados recibieron una respuesta STOP en los últimos 30 días (aviso por encima de {{limit}}).",
+    "stop_rate_body": "{{stops}} respuestas STOP para {{delivered}} SMS entregados. Los operadores filtran o suspenden a los remitentes con muchas bajas: envía a contactos que aceptaron hace poco, nombra tu empresa y mantén la línea de baja."
   },
   "email": {
     "sender_problem": "{{detail}} Consulta Configuración → Servicios de correo, o conecta Gmail u Outlook en Configuración → Sincronización de correo.",

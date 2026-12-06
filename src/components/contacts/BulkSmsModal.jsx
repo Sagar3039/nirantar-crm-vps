@@ -9,7 +9,7 @@ import { sendBulkTestSms, startBulkMessage, uploadBulkAttachment } from "@/lib/b
 import { useBulkPreview } from "@/components/bulk/useBulkPreview";
 import { useSubAccountTimeZone } from "@/lib/bulkActions";
 import {
-  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_SERVER_RECIPIENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, recipientSummary, smsSegments, startedMessage,
+  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, OPT_OUT_FOOTER_TEXT, MAX_SERVER_RECIPIENTS, MAX_SMS_LENGTH, buildBulkMessagePayload, previewText, recipientSummary, smsSegments, startedMessage,
   summarizeRecipients, toCustomValues, validateBulkMessage,
 } from "@/lib/bulkMessagingModel";
 import { defaultScheduleForm } from "@/lib/bulkScheduleModel";
@@ -38,6 +38,8 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  *   selection: { contactIds, spec, total } (default: the selected contacts) - "Select all N" sends the list's filter and the server
  *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
+const pct = (v) => `${(Math.round((Number(v) || 0) * 1000) / 10).toLocaleString()}%`;
+
 export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection: given = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const { t } = useTranslation("contacts");
   const { accountId: urlAccountId } = useParams();
@@ -64,6 +66,8 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const [tried, setTried] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
+  // "Reply STOP to opt out." (server smsHygiene.js): first text to a contact by default, like GHL; MSG91 / DLT texts never
+  const [optOutFooter, setOptOutFooter] = useState("first");
   const textareaRef = useRef(null);
   const fileRef = useRef(null);
 
@@ -72,6 +76,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), spec: null, total: selectedContacts.length }, [given, selectedContacts]);
   const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "sms", selection });
   const summary = recipientSummary(local, serverView, selection);
+  const stopRate = serverView?.stop_rate || null;
   const selectedCount = selection.total;
   const seg = useMemo(() => smsSegments(message), [message]);
   // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
@@ -153,7 +158,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
     if (!testTo.trim()) return toast.error(t("bulk.sms.test_to_needed"));
     setTesting(true);
     try {
-      const res = await sendBulkTestSms({ accountId, to: testTo.trim(), message, from_number: !sms.isMsg91 ? senderNumber : "", contactId: sample.id || null, attachments: attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) });
+      const res = await sendBulkTestSms({ accountId, to: testTo.trim(), message, opt_out_footer: optOutFooter, from_number: !sms.isMsg91 ? senderNumber : "", contactId: sample.id || null, attachments: attachments.map((a) => (a.media_id ? { media_id: a.media_id } : { path: a.path, url: a.url, name: a.name, content_type: a.content_type, size: a.size })) });
       toast.success(t("bulk.sms.test_sent", { to: res.to }));
     } catch (err) {
       toast.error(err?.message || t("bulk.sms.test_failed"));
@@ -170,6 +175,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
       const res = await startBulkMessage(buildBulkMessagePayload({
         accountId, channel: "sms", actionName, message, consent, schedule, tz, templateId, attachments,
         fromNumber: !sms.isMsg91 ? senderNumber : "", senderHeader: sms.isMsg91 ? senderHeader : "",
+        optOutFooter: sms.isMsg91 ? "" : optOutFooter,
         contactIds: selection.contactIds, spec: selection.spec || null,
       }));
       toast.success(startedMessage(res, "SMS"), { duration: 8000, ...(onViewActions ? { action: { label: t("bulk.message.view"), onClick: onViewActions } } : {}) });
@@ -250,6 +256,25 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
             </p>
             <DltAssist accountId={accountId} text={message} onUseTemplate={(v) => { setTemplateId(""); setMessage(v); }} />
           </div>
+
+          {!sms.isMsg91 && (
+            <div className="space-y-1.5">
+              <label htmlFor="bulk-sms-footer" className={LABEL}>{t("bulk.sms.footer_label")}</label>
+              <NativeSelect id="bulk-sms-footer" value={optOutFooter} onChange={(e) => setOptOutFooter(e.target.value)} disabled={sending}>
+                <option value="first">{t("bulk.sms.footer_first")}</option>
+                <option value="always">{t("bulk.sms.footer_always")}</option>
+                <option value="off">{t("bulk.sms.footer_off")}</option>
+              </NativeSelect>
+              <p className="text-[11.5px] text-ink-3">{t("bulk.sms.footer_hint", { text: serverView?.opt_out_footer_text || OPT_OUT_FOOTER_TEXT })}</p>
+            </div>
+          )}
+
+          {stopRate?.high && (
+            <div role="alert" data-testid="bulk-sms-stop-rate" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-ink-2">
+              <p className="font-medium text-ink">{t("bulk.sms.stop_rate_title", { rate: pct(stopRate.rate), limit: pct(stopRate.warn_at) })}</p>
+              <p className="mt-0.5">{t("bulk.sms.stop_rate_body", { stops: formatNumber(stopRate.stops), delivered: formatNumber(stopRate.delivered) })}</p>
+            </div>
+          )}
 
           {!sms.isMsg91 && (
             <div>

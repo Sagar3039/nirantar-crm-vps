@@ -21,6 +21,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { recordBulkDelivery } from "./bulkStats.js";
 import { recordSmsUnsubscribed } from "./optOut.js";
+import { noteDelivery } from "./smsHygiene.js";
 
 export const RECHECK = Object.freeze({
   afterMs: 2 * 3600 * 1000,
@@ -137,6 +138,7 @@ async function applyStatus(cx, r, msg, now = new Date()) {
     if (errorCode && msg?.error_message) data.error_message = String(msg.error_message).slice(0, 300);
     await repo.patchActivity(db, act.sub_account_id, act.id, { columns, data: { ...data, ...check, status_source: "recheck" } });
     await recordBulkDelivery(db, act, status, errorCode);
+    await noteDelivery(db, act, status, errorCode);
     if (M.isUnsubscribedError(errorCode) && act.type !== "whatsapp" && act.to_number) {
       await recordSmsUnsubscribed(db, { accountId: act.sub_account_id, phone: act.to_number, sender: act.from_number || null, messageSid: act.provider_sid });
     }
