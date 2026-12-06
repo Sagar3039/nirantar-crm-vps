@@ -1,6 +1,7 @@
-# Nirantar CRM -- STAGING API, compose project "nirantar-staging".
-# On the VPS at /opt/nirantar/deploy/staging. Uses the production Postgres container
-# (database nirantar_staging, its own roles) and the production Caddy, through the production
+# Inasuitcase CRM -- STAGING API, compose project "nirantar-staging".
+# On the VPS at /opt/nirantar/deploy/staging. Database nirantar_staging (its own roles) lives either in the
+# production Postgres container (the original set-up) or, after `staging-db.sh move` + `switch`, in its own
+# capped container staging-postgres below (docs/vps/STAGING.md). Uses the production Caddy through the production
 # project's networks, so the production stack must be up first.
 #   https://<site>/staging/api/*  ->  staging-api:8081 (prefix stripped)
 # Service names are prefixed "staging-" because both projects share the "web" network and a
@@ -16,7 +17,7 @@ x-app: &app
     TZ: Asia/Kolkata
     # "staging", not "production": the staging-only test sign-in (STAGING_TEST_AUTH_SECRET) is refused on production.
     NODE_ENV: staging
-  networks: [backend]
+  networks: [backend, stagingdb]
   stop_grace_period: 15s
   # Logs: JSON lines (pino) to the systemd journal, so they outlive the container (every release makes a new one) and
   # are kept 31 days / at most 6 GB (install.sh: /etc/systemd/journald.conf.d/50-inasuitcase.conf). Read them with
@@ -26,6 +27,41 @@ x-app: &app
     driver: journald
 
 services:
+  # Staging's own PostgreSQL (docs/vps/STAGING.md). Profile "ownpg": a plain `docker compose up` never starts it;
+  # staging-db.sh does. Hard caps so staging cannot take production's memory, page cache or CPU (cgroup v2 counts
+  # the page cache of what it reads against mem_limit). Not on the "backend" network and no host port: only the
+  # staging containers reach it.
+  staging-postgres:
+    image: postgres:17
+    profiles: ["ownpg"]
+    restart: unless-stopped
+    env_file: /etc/nirantar/postgres.env   # POSTGRES_PASSWORD (superuser, same as production's; root-only file)
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      TZ: Asia/Kolkata
+      PGDATA: /var/lib/postgresql/data
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    volumes:
+      - /srv/nirantar/pg-staging/data:/var/lib/postgresql/data
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    shm_size: 256m
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1.5
+    pids_limit: 200
+    networks: [stagingdb]
+    logging:
+      driver: journald
+      options: { tag: staging-postgres }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 60s
+
   staging-migrate:
     <<: *app
     logging:
@@ -47,7 +83,7 @@ services:
     volumes:
       - /srv/nirantar/files/staging:/srv/files      # files served at /staging/api/v1/files/* (DECISIONS.md #7)
     expose: ["8081"]
-    networks: [backend, web]
+    networks: [backend, web, stagingdb]
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -71,6 +107,9 @@ services:
       disable: true
 
 networks:
+  # staging api / worker / migrate <-> staging-postgres only; internal (no route out)
+  stagingdb:
+    internal: true
   backend:
     external: true
     name: nirantar_backend

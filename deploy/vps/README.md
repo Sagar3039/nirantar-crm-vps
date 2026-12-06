@@ -104,7 +104,8 @@ re-run it with `docker compose exec postgres bash /docker-entrypoint-initdb.d/10
 |---|---|
 | `harden.sh` | idempotent host hardening: `user`, `system`, `sshd` steps |
 | `docker-compose.yml` | production: postgres, api, worker, migrate (one-shot), caddy |
-| `staging/docker-compose.yml` | staging project `nirantar-staging`: staging-api, staging-worker, staging-migrate |
+| `staging/docker-compose.yml` | staging project `nirantar-staging`: staging-api, staging-worker, staging-migrate; staging-postgres (profile `ownpg`, capped) once moved |
+| `staging/staging-db.sh` | staging database in its own container (`move` / `back` / `drop-old`), staging on demand (`pause` / `resume`); docs/vps/STAGING.md |
 | `postgres/postgresql.conf`, `postgres/initdb/10-nirantar.sh` | DB tuning; role/db/extensions on first start |
 | `postgres/roles.sh` | roles, staging DB, grants, `api_shim` (idempotent) |
 | `caddy/Caddyfile` | HTTPS site: `/api/*`, `/staging/api/*`, `/healthz`, the web app |
