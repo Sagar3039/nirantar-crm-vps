@@ -50,6 +50,9 @@ describe('addresses, domains, DNS', () => {
     assert.equal(raw.records.length, 3);
     assert.deepEqual(raw.records[0], { type: 'CNAME', name: 't1._domainkey.acme.test', value: 't1.dkim.amazonses.com' });
     assert.equal(M.domainState({ verified: true }, 'acme.test').name, 'acme.test');
+    // VPS: a verified domain the platform's sending user does not list yet carries the server's note; otherwise no key
+    assert.equal(M.domainState({ verified: true, sending: { allowed: false, note: 'Ask the platform admin to allow sending from acme.test.' } }, 'acme.test').sending_note, 'Ask the platform admin to allow sending from acme.test.');
+    assert.equal('sending_note' in M.domainState({ verified: true, sending: { allowed: true, note: null } }, 'acme.test'), false);
     assert.equal(M.domainState(null), null);
     assert.equal(M.domainState({}), null);
   });

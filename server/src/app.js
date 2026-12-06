@@ -1197,7 +1197,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
   registerIntake(app, { pool, config, leadAdsGraph });
   app.register(async (s) => sitesPublicRoutes(s, { pool, ...(config.sites ? { config: config.sites } : {}), ...(config.siteShell ? { shell: config.siteShell } : {}), log: (m) => app.log.warn(m) }));
-  app.register(async (s) => membershipsPublicRoutes(s, { pool, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}) }));
+  app.register(async (s) => membershipsPublicRoutes(s, { pool, ...(config.sites ? { config: config.sites } : {}), ...(config.membershipEmail !== undefined ? { email: config.membershipEmail } : {}), ...(config.authAdmin !== undefined ? { authAdmin: config.authAdmin } : {}) }));
 
   return app;
 }

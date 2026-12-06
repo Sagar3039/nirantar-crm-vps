@@ -6,8 +6,9 @@
  * Differences from Firebase, by design (DECISIONS.md #9, no Firebase credential on the VPS):
  *   - no Auth users are created and no `member_of` claim is set: a member is a row; the portal admits a signed-in
  *     Firebase user whose VERIFIED e-mail is an active member of the sub-account (activeMemberFor), and binds the uid;
- *   - welcome / login e-mails carry the portal URL, never a minted sign-in link (the portal asks Firebase Auth to
- *     e-mail one: sendSignInLinkToEmail), so the "may mint a link" checks have nothing to protect any more;
+ *   - welcome / login e-mails carry the portal URL, never a minted sign-in link. The portal's own "email me a link"
+ *     (POST /membersPublic/:a/sign-in-link, routes.js) mints one for an active member only, sent to that member's
+ *     own address by our sender;
  *   - e-mails are sent after commit by the outbox handler (handlers.js), not inside the grant.
  */
 import { InputError } from "../lib/contactModel.js";

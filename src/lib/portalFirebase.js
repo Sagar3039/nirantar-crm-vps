@@ -35,11 +35,11 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  */
 /**
  * Every portal call goes to the VPS API (server/src/memberships/routes.js) with the member's ID token (Firebase-zero:
- * no Cloud Functions). "authEmail" (member_link) answers "unavailable" there, so the
- * portal falls back to Firebase Auth e-mailing its own sign-in link (the VPS cannot mint one: DECISIONS.md #9).
+ * no Cloud Functions). "authEmail" (member_link) goes to POST /membersPublic/:a/sign-in-link: the VPS mints the
+ * Firebase sign-in link with the Admin SDK and emails it with our own sender. Only when the server cannot be reached
+ * (or cannot mint links) does the portal fall back to Firebase Auth emailing its own link.
  */
 async function vpsCall(name, data) {
-  if (name === "authEmail") throw Object.assign(new Error("unavailable"), { code: "unavailable" });
   const r = portalCallRequest(name, data);
   if (!r) throw Object.assign(new Error(`${name} is not available on the VPS.`), { code: "unimplemented" });
   const headers = r.body !== undefined ? { "content-type": "application/json" } : {};

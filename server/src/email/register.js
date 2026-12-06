@@ -47,7 +47,7 @@ export function createMarketingContext({ pool, config = {}, env = process.env })
   const inbound = { ...inboundConfig(env, { files }), ...(config.inbound || {}), files };
   // Media Storage outside sources (stock, link import, Drive, Canva, AI images, "used in"); config.mediaLibrary: test fakes
   const media = mediaLibraryFor(pool, files, { env, ...(config.mediaLibrary || {}) });
-  return { files, media, mediaCheckModule: config.mediaLibrary?.checkModule || null, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox, mailboxFetch, mailboxMail, inbound, inboundDeps: config.inboundDeps || {}, emailEnv: config.emailEnv || {} };
+  return { files, media, mediaCheckModule: config.mediaLibrary?.checkModule || null, email, transport, env, ownProviders, apiUrl: files.publicApiUrl, ses: config.ses || sesEventsConfig(env), snsDeps: config.snsDeps || snsDeps, mailbox, mailboxFetch, mailboxMail, inbound, inboundDeps: config.inboundDeps || {}, emailEnv: config.emailEnv || {}, sesIdentityClient: config.sesIdentityClient };
 }
 
 /** Email templates for workflow email steps (services.templates). Other kinds (SMS) are not on this module. */
@@ -90,7 +90,7 @@ export function marketingApiRoutes(api, { pool, guard, HttpError, cx }) {
     }
   };
   mailboxRoutes(api, { pool, HttpError, cfg: cx.mailbox, activeUser, fetchImpl: cx.mailboxFetch });
-  platformEmailRoutes(api, { pool, HttpError, transport: cx.transport || null, env: cx.env || process.env }); // Platform Settings > Email
+  platformEmailRoutes(api, { pool, HttpError, transport: cx.transport || null, env: cx.env || process.env, identityClient: cx.sesIdentityClient }); // Platform Settings > Email
 }
 
 export async function startEmailWorker({ pool, connect, config = {}, log = () => {} }) {

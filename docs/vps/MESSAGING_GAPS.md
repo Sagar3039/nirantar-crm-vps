@@ -109,6 +109,53 @@ from the platform sender as before. Two more checks on the existing send key / a
 - the SES account is still in the sandbox (production access denied): mail only reaches verified recipients until AWS
   grants production access.
 
+### Email domain verification (2026-12-06): the platform role, already-verified domains, the sending list
+
+Code: `server/src/email/identities.js`, tests `server/test/email-domain-identity.test.js`.
+
+- **Credentials.** With no `SES_IDENTITY_*` settings, the identity calls use the platform's keyless role
+  (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`, the role platform email uses), never the send-only user's keys.
+  No new key is needed.
+- **Domains already verified in our SES account** (for example sanatanjana.com and inasuitcase.com) need only
+  `ses:GetEmailIdentity`. "Get DNS Records" skips CreateEmailIdentity. "Check Again" keeps a verified row verified while
+  SES says so, without the `_nirantar` TXT: SES verifies a domain only when its DKIM records are in that domain's DNS.
+  A platform admin can claim such a domain for a workspace without the TXT (`ownership_waived`). Anyone else still adds
+  the TXT, so one workspace cannot take a domain set up for another.
+- **A new domain** needs `ses:CreateEmailIdentity`. Until the role has it, the page says adding new domains "isn't
+  switched on". Owner action: add this inline policy to role **nirantar-ses-sender** (account 762399037917):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InasuitcaseWorkspaceDomainIdentities",
+      "Effect": "Allow",
+      "Action": ["ses:CreateEmailIdentity", "ses:GetEmailIdentity", "ses:DeleteEmailIdentity"],
+      "Resource": "arn:aws:ses:ap-southeast-2:762399037917:identity/*"
+    }
+  ]
+}
+```
+
+- **Sending list.** The VPS sends as IAM user `nirantar-vps-ses-sender`, and its policy lists the From domains it may
+  use. Mirror that list on the server: `SES_SENDER_ALLOWED_DOMAINS=frannest.com,sanatanjana.com,inasuitcase.com` in
+  `/etc/nirantar/api.env` and the worker's env. When it is unset, the server does not check.
+  A verified domain missing from the list is not used as From: mail goes from the platform sender instead of failing.
+  The page says "Ask the platform admin to allow sending from <domain>", and every platform admin gets one in-app
+  notification per domain ("Allow sending from <domain>").
+  To allow a domain, add it to the IAM user's policy and to `SES_SENDER_ALLOWED_DOMAINS`, then restart the API.
+- **Proposal (not done).** Send with the role instead of the IAM user. The role's `ses:SendEmail` /
+  `ses:SendRawEmail` on `identity/*` in this account would cover every verified domain at once, so neither the
+  per-domain policy edit nor the allow list would be needed. It also removes the last long-lived AWS key from the
+  server. Steps:
+  1. Give the role send rights.
+  2. Remove `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from api.env. The role is used whenever no keys are set
+     (`envCredentials`).
+  3. Restart the API.
+  4. Send a test from Platform Settings > Email.
+  5. Delete the user's key.
+
 ## 6. Hourly inbound recovery (`server/src/conversations/inboundHealth.js`, `986_sms_inbound_health.sql`)
 
 Worker, hourly, one at a time: per Twilio account in `twilio_credentials`, the numbers as Twilio lists them; for each
