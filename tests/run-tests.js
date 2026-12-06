@@ -27,6 +27,8 @@ const landingLinksFile = path.join(__dirname, 'landing-links.test.js');
 const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 // Build-wave suites (crm, conversations, sites, growth)
 const waveFiles = [
+  // Stored snippet HTML never reaches the page unsanitized (security audit 2026-12-06).
+  'snippet-html-safety.test.js',
   // Interface languages (src/i18n): registry, resolution, key/placeholder parity, server codes, formatters.
   'i18n-resources.test.js',
   // i18n CI gates: dictionaries parse, key / plural / placeholder parity, keys used exist, no new hard-coded strings in

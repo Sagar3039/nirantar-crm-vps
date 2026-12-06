@@ -40,7 +40,9 @@ services:
     # so NEVER change this to "5432:5432". Containers reach it on the "backend" network.
     ports:
       - "127.0.0.1:5432:5432"
-    networks: [backend]
+    # staging_db: the staging stack reaches this container (database nirantar_staging, its own roles) without joining
+    # "backend", so a staging container cannot reach the production api / worker directly.
+    networks: [backend, staging_db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d nirantar"]
       interval: 10s
@@ -111,11 +113,16 @@ services:
       # Brand domains (Caddyfile "brand" block); the default is a harmless local-only address.
       BRAND_SITE_ADDRESSES: ${BRAND_SITE_ADDRESSES:-http://brand.localhost}
       BRAND_APEX: ${BRAND_APEX:-brand.localhost}
-    networks: [web]
+    # staging_web: Caddy -> staging-api only. Staging is not on "web", so it cannot reach api:8080 behind Caddy's back.
+    networks: [web, staging_web]
 
 networks:
   backend:
   web:
+  # Shared with the staging project (deploy/vps/staging/docker-compose.yml) as external networks
+  # nirantar_staging_db / nirantar_staging_web. Staging never joins backend / web.
+  staging_db:
+  staging_web:
 
 volumes:
   caddy_data:

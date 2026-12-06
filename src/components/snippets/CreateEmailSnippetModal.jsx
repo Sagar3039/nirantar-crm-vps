@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
 import { promptText } from "@/components/app/confirm";
+import { htmlToText } from "@/lib/htmlText";
+import { sanitizeHtml } from "@/components/documents/render/renderModel";
 
 /** Snippets are also used in conversations, where appointment fields fill in. */
 const SNIPPET_MERGE_GROUPS = ["appointment"];
@@ -83,16 +85,15 @@ export default function CreateEmailSnippetModal({
   useEffect(() => {
     if (editorRef.current && !showHtmlSource) {
       if (editorRef.current.innerHTML !== bodyHtml) {
-        editorRef.current.innerHTML = bodyHtml || "";
+        // Saved bodies are untrusted (other team members, shared snapshots): allowlist-sanitized before they reach the page.
+        editorRef.current.innerHTML = sanitizeHtml(bodyHtml || "");
       }
     }
   }, [open, showHtmlSource]);
 
   // Clean text statistics
   const { characters, words } = useMemo(() => {
-    const tempDiv = document.createElement("div");
-    tempDiv.innerHTML = bodyHtml || "";
-    const text = tempDiv.textContent || tempDiv.innerText || "";
+    const text = htmlToText(bodyHtml);
     const chars = text.length;
     const w = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
     return { characters: chars, words: w };

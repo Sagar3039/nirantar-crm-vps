@@ -1,3 +1,5 @@
+import { sanitizeHtml } from "@/components/documents/render/renderModel";
+
 
 export default function DevicePhoneMockup({
   type = "text", // "text" | "email"
@@ -120,7 +122,7 @@ export default function DevicePhoneMockup({
               {body.trim() ? (
                 <div
                   className="prose prose-xs max-w-none text-ink [&_p]:my-1 break-words"
-                  dangerouslySetInnerHTML={{ __html: body }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(body) }}
                 />
               ) : (
                 <span className="text-ink-3 italic">Your email body will appear here…</span>

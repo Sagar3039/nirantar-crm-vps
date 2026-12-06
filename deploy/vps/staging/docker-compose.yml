@@ -1,10 +1,10 @@
 # Nirantar CRM -- STAGING API, compose project "nirantar-staging".
 # On the VPS at /opt/nirantar/deploy/staging. Uses the production Postgres container
-# (database nirantar_staging, its own roles) and the production Caddy, through the production
-# project's networks, so the production stack must be up first.
+# (database nirantar_staging, its own roles) and the production Caddy, through two networks the production
+# project creates for staging only (staging_db, staging_web), so the production stack must be up first.
+# Staging is NOT on the production "backend" / "web" networks: it cannot reach api:8080 or the worker directly.
 #   https://<site>/staging/api/*  ->  staging-api:8081 (prefix stripped)
-# Service names are prefixed "staging-" because both projects share the "web" network and a
-# second service called "api" there would get production traffic (Docker DNS round robin).
+# Service names stay prefixed "staging-" so Caddy's upstream names can never collide with production's.
 # STAGING_API_TAG lives in /opt/nirantar/deploy/staging/.env (set by rollout.sh).
 name: nirantar-staging
 
@@ -16,7 +16,7 @@ x-app: &app
     TZ: Asia/Kolkata
     # "staging", not "production": the staging-only test sign-in (STAGING_TEST_AUTH_SECRET) is refused on production.
     NODE_ENV: staging
-  networks: [backend]
+  networks: [staging_db]
   stop_grace_period: 15s
   # Logs: JSON lines (pino); rotation by the Docker daemon (/etc/docker/daemon.json: json-file, 3 x 10 MB).
 
@@ -36,7 +36,7 @@ services:
     volumes:
       - /srv/nirantar/files/staging:/srv/files      # files served at /staging/api/v1/files/* (DECISIONS.md #7)
     expose: ["8081"]
-    networks: [backend, web]
+    networks: [staging_db, staging_web]
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -57,9 +57,9 @@ services:
       disable: true
 
 networks:
-  backend:
+  staging_db:
     external: true
-    name: nirantar_backend
-  web:
+    name: nirantar_staging_db
+  staging_web:
     external: true
-    name: nirantar_web
+    name: nirantar_staging_web

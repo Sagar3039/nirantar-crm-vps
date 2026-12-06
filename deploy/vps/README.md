@@ -190,8 +190,16 @@ host sends `X-Robots-Tag: noindex` (it is a technical address, not the public si
 ### Staging
 
 - Compose project `nirantar-staging`, files in `/opt/nirantar/deploy/staging`, services `staging-api`
-  (port 8081 on the `web` network), `staging-worker`, `staging-migrate` (named so they never share the
-  `api` DNS name with production on the shared network).
+  (port 8081), `staging-worker`, `staging-migrate`.
+- Networks: staging is only on `nirantar_staging_db` (with the Postgres container) and `nirantar_staging_web`
+  (with Caddy), both created by the production project. It is never on production's `backend` / `web`, so a
+  staging container cannot reach `api:8080`, the worker or anything else of production except the Postgres port
+  (where its roles only open `nirantar_staging`).
+- **One-time switch (2026-12 security fix)**: after pushing this compose change, on the VPS as root:
+  `cd /opt/nirantar/deploy && docker compose up -d --no-deps postgres caddy` (creates the two networks; Postgres
+  restarts for a few seconds, so pick a quiet moment), then
+  `cd staging && docker compose up -d --force-recreate staging-api staging-worker`. Check
+  `/staging/api/healthz` and `/api/healthz`.
 - Database `nirantar_staging` on the production Postgres container, roles `nirantar_staging` (owner) /
   `nirantar_staging_api` (runtime), its own `STREAM_SECRET`; `CORS_ORIGINS` also allows
   `http://localhost:5173` so a local `npm run dev` can use `VITE_CRM_API_URL=https://<site>/staging/api`.
