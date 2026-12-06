@@ -114,7 +114,7 @@ await settle(10);
 const firstFields = (await (await own('CustomField'))).length;
 const firstFolders = (await (await own('Folder'))).length;
 check('first visit: the 43 default fields and 5 folders, once', firstFields === 43 && firstFolders === 5, `${firstFields} fields, ${firstFolders} folders`);
-check('the list shows them', text().includes('1 - 20 of 43'), text().slice(0, 400));
+check('the list shows them (kit pager: "Showing 1–20 of 43", "Page 1 of 3")', /Showing 1–20 of 43/.test(text()) && text().includes('Page 1 of 3'), text().slice(0, 400));
 check('workflow folders are not listed as field folders', !text().includes('Welcome flows') && text().includes('Folders 5'), text().slice(0, 300));
 
 // ================================================================ custom fields ==============================
