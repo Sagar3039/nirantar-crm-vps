@@ -49,3 +49,17 @@ test('values refused after sign-in are the ones that leave the app', () => {
     assert.notEqual(new URL(bad, 'https://app.example/login').origin, 'https://app.example', `${JSON.stringify(bad)} would stay in the app`);
   }
 });
+
+test('page tests and prerender can load the router server-side through vite.config.js', async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({
+    root, logLevel: 'error', appType: 'custom',
+    server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const mod = await server.ssrLoadModule('/tests/fixtures/router-named-imports.js');
+    for (const [name, value] of Object.entries(mod.exportsSeen)) assert.ok(value, `${name} missing from react-router-dom`);
+  } finally {
+    await server.close();
+  }
+});
