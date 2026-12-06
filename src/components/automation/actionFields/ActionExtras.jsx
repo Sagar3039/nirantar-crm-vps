@@ -263,12 +263,12 @@ function WebhookFields({ config, setConfig, lookups }) {
         </NativeSelect>
       </Field>
       {auth.type === "bearer" && (
-        <Field label="Token"><TextInput type="password" autoComplete="off" spellCheck={false} value={auth.token || ""} onChange={(e) => setConfig({ auth: { ...auth, token: e.target.value } })} /></Field>
+        <Field label="Token"><TextInput type="password" autoComplete="new-password" spellCheck={false} value={auth.token || ""} onChange={(e) => setConfig({ auth: { ...auth, token: e.target.value } })} /></Field>
       )}
       {auth.type === "basic" && (
         <div className="flex gap-2">
           <Field label="User name" className="flex-1"><TextInput autoComplete="off" value={auth.username || ""} onChange={(e) => setConfig({ auth: { ...auth, username: e.target.value } })} /></Field>
-          <Field label="Password" className="flex-1"><TextInput type="password" autoComplete="off" value={auth.password || ""} onChange={(e) => setConfig({ auth: { ...auth, password: e.target.value } })} /></Field>
+          <Field label="Password" className="flex-1"><TextInput type="password" autoComplete="new-password" value={auth.password || ""} onChange={(e) => setConfig({ auth: { ...auth, password: e.target.value } })} /></Field>
         </div>
       )}
       {auth.type && auth.type !== "none" && <Note tone="warn">Anyone who can open this workflow can see these credentials. Use a key made only for this webhook.</Note>}

@@ -86,7 +86,7 @@ export function PageTabs({ items, value, onChange, className, size = "md" }) {
 /** Segmented control for small view switches (range pickers, list/board). */
 export function Segmented({ items, value, onChange, className, "aria-label": ariaLabel }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cn("inline-flex h-8 items-center gap-0.5 rounded-lg border border-line bg-surface-1 p-0.5", className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn("no-scrollbar inline-flex h-8 max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-surface-1 p-0.5", className)}>
       {items.map((it) => {
         const key = typeof it === "string" ? it : it.key;
         const label = typeof it === "string" ? it : it.label;
@@ -99,7 +99,7 @@ export function Segmented({ items, value, onChange, className, "aria-label": ari
             aria-checked={active}
             onClick={() => onChange?.(key)}
             className={cn(
-              "h-full rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
+              "h-full shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
               active ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink"
             )}
           >
@@ -116,12 +116,12 @@ export function Section({ title, description, actions, children, className, body
   return (
     <section className={cn("panel", className)}>
       {(title || actions) && (
-        <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+          <div className="min-w-0 flex-1 basis-48">
             {title && <h2 className="text-[14px] font-semibold text-ink">{title}</h2>}
             {description && <p className="mt-0.5 text-[12.5px] text-ink-3">{description}</p>}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
       <div className={cn(flush ? "" : "px-5 pb-5", !title && !actions && !flush && "pt-5", bodyClassName)}>{children}</div>

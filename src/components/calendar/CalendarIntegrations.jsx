@@ -310,7 +310,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                   >
                     <input
                       type="password"
-                      autoComplete="off"
+                      autoComplete="new-password"
                       value={keyInput[p.id] || ""}
                       onChange={(e) => setKeyInput((k) => ({ ...k, [p.id]: e.target.value }))}
                       placeholder={p.keyLabel}

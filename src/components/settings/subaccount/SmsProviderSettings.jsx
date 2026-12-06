@@ -177,7 +177,7 @@ export default function SmsProviderSettings({ accountId, canEdit }) {
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_120px]">
             <Field label="Auth key" hint={m.configured ? `Saved key ${m.key_masked}. Leave empty to keep it.` : "MSG91 → your name (top right) → Authkey. It is stored on the server and never shown again."}>
-              <Input type="password" value={authKey} onChange={(e) => setAuthKey(e.target.value)} autoComplete="off" spellCheck={false} placeholder={m.configured ? "••••••••••" : "Paste the auth key"} disabled={dis} />
+              <Input type="password" value={authKey} onChange={(e) => setAuthKey(e.target.value)} autoComplete="new-password" spellCheck={false} placeholder={m.configured ? "••••••••••" : "Paste the auth key"} disabled={dis} />
             </Field>
             <Field label="Country code" hint="For numbers saved without one.">
               <Input value={country} onChange={(e) => setCountry(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" disabled={dis} />

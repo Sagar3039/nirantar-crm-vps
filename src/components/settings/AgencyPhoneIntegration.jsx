@@ -598,7 +598,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
               <Input
                 id={fid("token")}
                 type="password"
-                autoComplete="off"
+                autoComplete="new-password"
                 value={form.auth_token}
                 onChange={(e) => setForm((f) => ({ ...f, auth_token: e.target.value }))}
                 placeholder={status?.connected ? "Saved" : "••••••••••••••••••••••••••••••••"}
@@ -685,7 +685,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
                 <Input
                   id={fid("secret")}
                   type="password"
-                  autoComplete="off"
+                  autoComplete="new-password"
                   value={form.api_secret}
                   onChange={(e) => setForm((f) => ({ ...f, api_secret: e.target.value }))}
                   placeholder={status?.voice_configured ? "Saved" : "••••••••••••"}
