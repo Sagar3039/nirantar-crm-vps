@@ -136,7 +136,7 @@ export async function loadFilterContext(db, accountId, { tz = "UTC", now = new D
 export const needsFilterContext = (filters = {}) => countConditions(filters.conditions) > 0 || countConditions(filters.listConditions) > 0 || countConditions(filters.list?.conditions) > 0;
 
 /** One page. -> { rows, nextCursor, total? } */
-export async function listContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", limit = 50, cursor = null, withTotal = false, onlyAssignedUid = null } = {}) {
+export async function listContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", limit = 50, cursor = null, withTotal = false, onlyAssignedUid = null, counter = countContacts } = {}) {
   const s = SORTS[sort];
   if (!s) throw new InputError(`Contacts cannot be sorted by ${sort}.`);
   const dir = direction === "asc" ? "asc" : "desc";
@@ -152,7 +152,7 @@ export async function listContacts(db, accountId, { filters = {}, sort = "create
   const last = page[page.length - 1];
   const sv = (v) => (v instanceof Date ? v.toISOString() : v);
   const out = { rows: page, nextCursor: rows.length > size && last ? encodeCursor(sort, dir, sv(last.sort_value), last.id) : null };
-  if (withTotal) out.total = await countContacts(db, accountId, filters, { onlyAssignedUid });
+  if (withTotal) out.total = await counter(db, accountId, filters, { onlyAssignedUid }); // counter: the API's 30 s cache (contactCountCache.js)
   return out;
 }
 

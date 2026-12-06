@@ -12,6 +12,7 @@ import { withTx, RLS_ACCOUNT } from "./db/tx.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc, companyDoc } from "./lib/contactModel.js";
 import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
+import { createContactCountCache } from "./repo/contactCountCache.js";
 import { createOrMatchContact } from "./repo/contactMatch.js";
 import { MATCH_MESSAGES, groupDuplicates } from "./lib/contactMatch.js";
 import * as companies from "./repo/companies.js";
@@ -170,6 +171,8 @@ export function readTicket(secret, ticket, now = Date.now()) {
 }
 
 export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
+  // Exact contact totals: 30 s per (sub-account, filters), a miss after any write in the sub-account (src/repo/contactCountCache.js).
+  const contactCounts = createContactCountCache({ ttlMs: config.contactCountCacheMs ?? Number(process.env.CONTACT_COUNT_CACHE_MS ?? 30_000) });
   // JSON logs (pino) with the request id of Caddy's X-Request-Id on every line; secrets in URLs redacted (lib/httpSecurity.js).
   const app = Fastify({
     logger: config.logger ?? { level: config.logLevel || "info", redact: ["req.headers.authorization", "req.headers.cookie"], serializers: logSerializers },
@@ -390,7 +393,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
         direction: q.direction || "desc",
         limit: q.limit,
         cursor: q.cursor || null,
-        withTotal: flag(q.total),
+        withTotal: flag(q.total), counter: contactCounts.count,
         onlyAssignedUid: ctx.onlyAssignedUid,
       });
       return { contacts: r.rows.map(contactDoc), nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
@@ -400,7 +403,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const q = req.query || {};
       const f = await resolveFilters(pool, ctx.accountId, filtersFromQuery(q), { listId: q.list_id || null, tz: q.tz });
-      return { total: await contacts.countContacts(pool, ctx.accountId, f, { onlyAssignedUid: ctx.onlyAssignedUid }) };
+      return { total: await contactCounts.count(pool, ctx.accountId, f, { onlyAssignedUid: ctx.onlyAssignedUid }) };
     });
 
     /**
@@ -413,7 +416,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const raw = b.filters && typeof b.filters === "object" ? b.filters : {};
       const filters = await resolveFilters(pool, ctx.accountId, filtersFromQuery(raw), { listId: raw.list_id || null, tz: raw.tz });
       const r = await contacts.listContacts(pool, ctx.accountId, {
-        filters, sort: b.sort || "created_date", direction: b.direction || "desc", limit: b.limit, cursor: b.cursor || null, withTotal: b.total === true, onlyAssignedUid: ctx.onlyAssignedUid,
+        filters, sort: b.sort || "created_date", direction: b.direction || "desc", limit: b.limit, cursor: b.cursor || null, withTotal: b.total === true, counter: contactCounts.count, onlyAssignedUid: ctx.onlyAssignedUid,
       });
       return { contacts: r.rows.map(contactDoc), nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
     });
@@ -445,9 +448,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
         if (s.none) return null;
         return { ...s, filters: await resolveFilters(pool, ctx.accountId, s.filters, { listId: s.listId, tz: s.tz ?? d.tz }) };
       };
-      const count = async (r) => (r ? contacts.countContacts(pool, ctx.accountId, r.filters, { onlyAssignedUid: only }) : 0);
+      const count = async (r) => (r ? contactCounts.count(pool, ctx.accountId, r.filters, { onlyAssignedUid: only }) : 0);
       const read = (r, opts) => (r ? contacts.queryContacts(pool, ctx.accountId, { filters: r.filters, sort: r.sort, direction: r.direction, onlyAssignedUid: only, ...opts }) : []);
-      if (d.action === "warm") return { ready: true, total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }) };
+      if (d.action === "warm") return { ready: true, total: await contactCounts.count(pool, ctx.accountId, {}, { onlyAssignedUid: only }) };
       if ((d.action === "rows" || d.action === "full") && Array.isArray(d.ids)) {
         const ids = idList(d.ids, "ids", d.action === "full" ? 1000 : 10000);
         const rows = await contacts.queryContacts(pool, ctx.accountId, { filters: { ids }, limit: ids.length, onlyAssignedUid: only });
@@ -489,7 +492,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
           }
           const specs = [];
           for (const s of (Array.isArray(d.specs) ? d.specs : []).slice(0, 20)) specs.push(await count(await resolved(s)));
-          return { total: await contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), lists, specs };
+          return { total: await contactCounts.count(pool, ctx.accountId, {}, { onlyAssignedUid: only }), lists, specs };
         }
         case "duplicates": {
           // The duplicate rule (lib/contactMatch.js groupDuplicates): oldest first, each contact joins the group of the
@@ -519,7 +522,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
           };
         }
         case "facets": {
-          const [total, f] = await Promise.all([contacts.countContacts(pool, ctx.accountId, {}, { onlyAssignedUid: only }), contacts.contactFacets(pool, ctx.accountId, { onlyAssignedUid: only })]);
+          const [total, f] = await Promise.all([contactCounts.count(pool, ctx.accountId, {}, { onlyAssignedUid: only }), contacts.contactFacets(pool, ctx.accountId, { onlyAssignedUid: only })]);
           return { total, ...f };
         }
         default:
@@ -621,7 +624,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     api.get("/accounts/:accountId/recycle-bin/contacts", async (req) => {
       const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "delete" });
       const q = req.query || {};
-      const r = await contacts.listContacts(pool, ctx.accountId, { filters: { ...filtersFromQuery(q), deleted: true }, sort: "deleted_at", direction: "desc", limit: q.limit, cursor: q.cursor || null, withTotal: flag(q.total) });
+      const r = await contacts.listContacts(pool, ctx.accountId, { filters: { ...filtersFromQuery(q), deleted: true }, sort: "deleted_at", direction: "desc", limit: q.limit, cursor: q.cursor || null, withTotal: flag(q.total), counter: contactCounts.count });
       return { contacts: r.rows.map(contactDoc), nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
     });
 
