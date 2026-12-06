@@ -5,7 +5,7 @@ import {
   ListTree, List, Download, ShieldAlert
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PageHeader, PageTabs, Segmented, StatCard, StatGrid } from "@/components/app/kit";
+import { PageHeader, PageTabs, Pagination, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { readSubAccount, writeSubAccount } from "@/lib/tenancyWrites";
 import { loadAccountContacts } from "@/lib/contactsData";
@@ -610,7 +610,6 @@ export default function TagsManager({ accountId }) {
     return viewMode === "hierarchy" ? hierarchicalRows : filteredTags;
   }, [activeTab, viewMode, filteredCategories, hierarchicalRows, filteredTags]);
 
-  const totalPages = Math.max(1, Math.ceil(currentItems.length / pageSize));
   const paginatedItems = currentItems.slice((page - 1) * pageSize, page * pageSize);
 
   useEffect(() => {
@@ -1856,81 +1855,14 @@ export default function TagsManager({ accountId }) {
         </div>
 
         {/* Card Footer: Pagination */}
-        <div className="flex flex-col sm:flex-row items-center justify-end gap-5 px-5 py-3 border-t border-line bg-surface-1">
-          <div className="flex items-center gap-2 text-xs text-ink-2">
-            <label htmlFor="tags-page-size">Rows per page</label>
-            <div className="relative inline-block">
-              <select
-                id="tags-page-size"
-                value={pageSize}
-                onChange={e => setPageSize(Number(e.target.value))}
-                className="appearance-none border border-line rounded pl-2.5 pr-6 py-1 text-xs text-ink-2 bg-surface-1 font-normal outline-none focus:border-blue-500 cursor-pointer"
-              >
-                {PAGE_SIZE_OPTIONS.map(size => (
-                  <option key={size} value={size}>{size}</option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          <div className="text-xs text-ink-2 font-normal">
-            {currentItems.length === 0
-              ? "0 - 0 of 0"
-              : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, currentItems.length)} of ${currentItems.length}`}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={page === 1}
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              className="px-2.5 py-1 text-xs border border-line rounded text-ink-2 disabled:text-ink-3 disabled:cursor-not-allowed hover:not-disabled:bg-surface-2 transition-colors bg-surface-1"
-            >
-              Previous
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => {
-              if (
-                p === 1 ||
-                p === totalPages ||
-                (p >= page - 1 && p <= page + 1)
-              ) {
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPage(p)}
-                    className={cn(
-                      "px-2.5 py-1 text-xs rounded border transition-colors",
-                      page === p
-                        ? "border-line-2 font-semibold text-ink bg-surface-1 shadow-2xs"
-                        : "border-transparent text-ink-2 hover:bg-surface-2"
-                    )}
-                  >
-                    {p}
-                  </button>
-                );
-              }
-              if (p === 2 && page > 3) {
-                return <span key="dots-1" className="text-xs text-ink-3 px-1">...</span>;
-              }
-              if (p === totalPages - 1 && page < totalPages - 2) {
-                return <span key="dots-2" className="text-xs text-ink-3 px-1">...</span>;
-              }
-              return null;
-            })}
-
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              className="px-2.5 py-1 text-xs border border-line rounded text-ink-2 disabled:text-ink-3 disabled:cursor-not-allowed hover:not-disabled:bg-surface-2 transition-colors bg-surface-1"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={currentItems.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizes={PAGE_SIZE_OPTIONS}
+        />
       </div>
 
       {/* CREATE TAG MODAL (with Color Picker & Parent Nesting) */}
