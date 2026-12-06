@@ -50,8 +50,9 @@ Take `sudo systemctl start nirantar-backup` first if the DB still answers.
    `files.tar.gz` as in `deploy/vps/README.md` (Restore).
 5. `bash deploy/vps/release.sh` from the PC, point DNS at the new IP, check `/healthz`, `/api/healthz`.
 
-Data loss is up to 24 h (nightly backups). Point-in-time recovery (WAL archiving) is not set up yet: it needs
-S3-compatible storage (Backblaze B2 / S3), not Google Drive.
+Data loss is up to 24 h with the nightly dumps alone. With point-in-time recovery switched on (WAL archiving to
+Backblaze B2, docs/vps/PITR.md) it is about 5 minutes, and any moment of the last 8-14 days can be restored
+(`deploy/vps/pitr/walg.sh restore-to`).
 
 ## 5. Checks
 

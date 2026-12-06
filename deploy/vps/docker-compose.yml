@@ -35,6 +35,12 @@ services:
       - /srv/nirantar/pg/data:/var/lib/postgresql/data
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+      # Point-in-time recovery (docs/vps/PITR.md): archive / restore scripts, the wal-g binary (pitr/walg.sh install),
+      # its settings (B2 key, encryption key: /etc/nirantar/walg/walg.env, uid 999 = postgres in the container, 400).
+      # Directory mounts, so an updated script or binary is seen without recreating the container.
+      - ./postgres/wal:/etc/postgresql/wal:ro
+      - /opt/nirantar/walg:/opt/walg:ro
+      - /etc/nirantar/walg:/etc/walg:ro
     shm_size: 1g
     # Loopback only (host psql / SSH tunnel). Docker-published ports bypass ufw,
     # so NEVER change this to "5432:5432". Containers reach it on the "backend" network.

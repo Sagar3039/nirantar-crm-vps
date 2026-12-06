@@ -8,7 +8,10 @@ set -euo pipefail
 cd /opt/nirantar/deploy
 find . -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.conf' -o -name 'Caddyfile' -o -name '*.service' -o -name '*.timer' \) -exec sed -i 's/\r$//' {} +
 chown -R root:root .
-chmod 700 ./*.sh postgres/roles.sh; chmod 755 postgres/initdb/*.sh
+chmod 700 ./*.sh postgres/roles.sh pitr/*.sh; chmod 755 postgres/initdb/*.sh postgres/wal/*.sh
+# PITR (docs/vps/PITR.md): mount points for the wal-g binary and its settings (empty until pitr/walg.sh install)
+install -d -m 755 /opt/nirantar/walg
+install -d -m 700 -o 999 -g 999 /etc/nirantar/walg
 
 ./init-secrets.sh >/dev/null
 install -d -m 700 /srv/nirantar /srv/nirantar/backups
@@ -38,6 +41,8 @@ systemctl daemon-reload
 # monthly restore drill with a result e-mail (restore-drill.sh)
 systemctl enable --now nirantar-restore-drill.timer >/dev/null
 systemctl enable --now nirantar-backup.timer nirantar-health.timer >/dev/null
+# base backups for PITR: the timer runs daily, walg.sh backup exits quietly while PITR is not configured
+systemctl enable --now nirantar-pitr-backup.timer >/dev/null
 
 cat > /etc/logrotate.d/nirantar <<'EOF'
 /var/log/nirantar/*.log {

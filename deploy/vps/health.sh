@@ -76,6 +76,27 @@ if PG pg_isready -q -U postgres 2>/dev/null; then
   queue_check nirantar_staging WARN queues-stg
 fi
 
+# WAL archiving / point-in-time recovery (docs/vps/PITR.md), only once configured (/etc/nirantar/walg/walg.env):
+# archive_timeout is 5 min and the worker writes a heartbeat every 30 s, so a segment older than 20 min, or a failure
+# newer than the last success, means writes are piling up on this server only. Base backup: daily, CRIT after 50 h.
+if [ -s /etc/nirantar/walg/walg.env ] && PG pg_isready -q -U postgres 2>/dev/null; then
+  a=$(PG psql -U postgres -AtF' ' -c "SELECT coalesce(extract(epoch FROM now() - last_archived_time)::int, -1), failed_count,
+        (last_failed_time IS NOT NULL AND last_failed_time > coalesce(last_archived_time, 'epoch'))::int FROM pg_stat_archiver" 2>/dev/null)
+  read -r arch_age arch_failed arch_failing <<<"${a:--1 0 0}"
+  if [ "${arch_failing:-0}" = 1 ]; then res CRIT pitr "WAL archiving failing (failed_count=$arch_failed, last OK ${arch_age}s ago)"
+  elif [ "${arch_age:--1}" -lt 0 ] || [ "$arch_age" -gt 1200 ]; then res CRIT pitr "no WAL archived for ${arch_age}s"
+  else res OK pitr "WAL archived ${arch_age}s ago"; fi
+  if [ -f /var/lib/nirantar/pitr.last ]; then
+    read -r pst pts _ < /var/lib/nirantar/pitr.last
+    page=$(( ( $(date +%s) - $(date -d "$pts" +%s) ) / 3600 ))
+    if [ "$pst" != OK ]; then res CRIT pitr "base backup $pst at $pts"
+    elif [ $page -gt 50 ]; then res CRIT pitr "last base backup ${page}h ago"
+    else res OK pitr "base backup ${page}h ago"; fi
+  else
+    res WARN pitr "no base backup yet"
+  fi
+fi
+
 # containers (running + not unhealthy)
 for s in postgres api worker caddy staging/staging-api staging/staging-worker; do
   f=$COMPOSE_DIR/docker-compose.yml; svc=$s; bad=CRIT

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily PITR base backup at 03:30 IST (after the 02:30 logical backup)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Kolkata
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

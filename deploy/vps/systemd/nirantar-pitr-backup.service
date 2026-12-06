@@ -1,0 +1,12 @@
+[Unit]
+Description=Inasuitcase CRM PostgreSQL base backup for point-in-time recovery (wal-g, docs/vps/PITR.md)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nirantar/deploy/pitr/walg.sh backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=4h
