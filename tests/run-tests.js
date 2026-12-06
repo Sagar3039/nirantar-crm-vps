@@ -135,6 +135,8 @@ const waveFiles = [
   'security-hardening.test.js',
   // Security floors for packages npm audit flagged (critical / high); fails if a vulnerable version comes back.
   'dependency-floor.test.js',
+  // Sign-in and staff pages carry X-Frame-Options / frame-ancestors in the Caddyfile; embeddable visitor pages do not.
+  'caddy-framing.test.js',
   'subaccount-admin-scope.test.js',
   'team-permissions.test.js',
   'error-reporting.test.js',
