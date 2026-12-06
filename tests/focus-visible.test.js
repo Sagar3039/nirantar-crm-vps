@@ -82,16 +82,20 @@ describe('Accessible names (found by the 2026-12-06 page audit)', () => {
     }
   });
 
-  it('"Rows per page" selects in Custom Fields, Custom Values and Tags are labelled', () => {
-    for (const [file, id] of [
-      ['src/components/settings/CustomFieldsManager.jsx', 'custom-fields-page-size'],
-      ['src/components/settings/CustomValuesManager.jsx', 'custom-values-page-size'],
-      ['src/components/settings/TagsManager.jsx', 'tags-page-size'],
+  it('Custom Fields, Custom Values and Tags use the kit <Pagination> (labelled "Rows per page"), not a hand-rolled pager', () => {
+    for (const file of [
+      'src/components/settings/CustomFieldsManager.jsx',
+      'src/components/settings/CustomValuesManager.jsx',
+      'src/components/settings/TagsManager.jsx',
     ]) {
       const src = read(file);
-      assert.ok(src.includes(`<label htmlFor="${id}"`), `${file}: label for ${id}`);
-      assert.ok(src.includes(`id="${id}"`), `${file}: select id ${id}`);
+      assert.match(src, /import \{[^}]*\bPagination\b[^}]*\} from "@\/components\/app\/kit"/, `${file}: imports kit Pagination`);
+      assert.match(src, /<Pagination\b[^>]*onPageSizeChange=\{setPageSize\}/, `${file}: renders <Pagination> with a page-size picker`);
+      assert.doesNotMatch(src, /setPage\(p => Math\.(max|min)\(/, `${file}: hand-rolled Previous/Next buttons are back`);
     }
+    const kit = read('src/components/app/kit.jsx');
+    assert.match(kit, /<label className="flex items-center gap-2 whitespace-nowrap">\s*\{t\("pagination\.rows_per_page"\)\}/, 'rows-per-page label stays on one line on phones');
+    assert.match(kit, /<span className="whitespace-nowrap tabular-nums">\{t\("pagination\.page_of"/, '"Page X of Y" stays on one line on phones');
   });
 
   it('secret fields (API tokens, auth keys) never take the saved login: no type="password" input uses autoComplete="off"', () => {

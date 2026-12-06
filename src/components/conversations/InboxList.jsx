@@ -23,6 +23,7 @@ import {
   ChevronDown,
   Loader2,
   ListFilter,
+  SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { unreadBadge } from "@/lib/conversationReadModel";
@@ -154,6 +155,9 @@ export default function InboxList({
   const isBulkActive = checked.length > 0;
 
   const [rowLimit, setRowLimit] = useState(ROWS_STEP);
+  // Phones: channel and sort sit behind one button so the search box keeps its width.
+  const [listOptionsOpen, setListOptionsOpen] = useState(false);
+  const listOptionsActive = (channelFilter !== "all" ? 1 : 0) + (sortBy !== "latest" ? 1 : 0);
   useEffect(() => { setRowLimit(ROWS_STEP); }, [tab, search, channelFilter, sortBy, filterCount]);
   const filtered = filterCount > 0;
   const visible = useMemo(() => items.slice(0, rowLimit), [items, rowLimit]);
@@ -213,7 +217,7 @@ export default function InboxList({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
               <input
@@ -235,14 +239,36 @@ export default function InboxList({
                 </button>
               )}
             </div>
+            {(setChannelFilter || setSortBy) && (
+              <button
+                type="button"
+                onClick={() => setListOptionsOpen((o) => !o)}
+                aria-expanded={listOptionsOpen}
+                aria-controls="inbox-list-options"
+                data-list-options-toggle=""
+                className={cn(
+                  "relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border bg-surface-2 px-2.5 text-[12px] transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:hidden",
+                  listOptionsActive ? "border-primary/50 text-ink" : "border-line-2 text-ink-2"
+                )}
+              >
+                <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                {t("inbox.list.view_options")}
+                {listOptionsActive > 0 && <span className="text-blue-300 tabular-nums">{listOptionsActive}</span>}
+              </button>
+            )}
+            <div
+              id="inbox-list-options"
+              data-list-options=""
+              className={cn("basis-full items-center gap-2 sm:flex sm:basis-auto", listOptionsOpen ? "flex" : "hidden")}
+            >
             {setChannelFilter && (
-              <div className="relative shrink-0">
+              <div className="relative min-w-0 flex-1 sm:flex-none sm:shrink-0">
                 <select
                   aria-label={t("inbox.list.channel_filter")}
                   value={channelFilter}
                   onChange={(e) => setChannelFilter(e.target.value)}
                   className={cn(
-                    "h-8 max-w-[110px] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2 pr-6 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                    "h-8 w-full sm:w-auto sm:max-w-[110px] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2 pr-6 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                     channelFilter !== "all" ? "border-primary/50 text-ink" : "border-line-2 text-ink-2"
                   )}
                 >
@@ -254,12 +280,12 @@ export default function InboxList({
               </div>
             )}
             {setSortBy && (
-              <div className="relative shrink-0">
+              <div className="relative min-w-0 flex-1 sm:flex-none sm:shrink-0">
                 <select
                   aria-label={t("inbox.list.sort_label")}
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="h-8 max-w-[95px] cursor-pointer appearance-none rounded-lg border border-line-2 bg-surface-2 pl-2 pr-6 text-[12px] text-ink-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                  className="h-8 w-full sm:w-auto sm:max-w-[95px] cursor-pointer appearance-none rounded-lg border border-line-2 bg-surface-2 pl-2 pr-6 text-[12px] text-ink-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                 >
                   <option value="latest">{t("inbox.list.sort.latest")}</option>
                   <option value="oldest">{t("inbox.list.sort.oldest")}</option>
@@ -268,6 +294,7 @@ export default function InboxList({
                 <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
               </div>
             )}
+            </div>
           </div>
 
           {filtered && (

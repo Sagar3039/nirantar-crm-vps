@@ -23,7 +23,7 @@ import { getContactsByIds } from "@/lib/contactsData";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
-import { useDialogKeys } from "@/hooks/useDialogKeys";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 /** Up to this many referred contacts are read; above that only the ones with a won opportunity. */
 const REFERRED_MAX = 2000;
@@ -186,7 +186,6 @@ export default function AffiliateManagerView({ accountId }) {
   };
 
   const [showHow, setShowHow] = useState(false);
-  const howDialogRef = useDialogKeys(() => setShowHow(false), { active: showHow });
 
   // Real KPI Aggregates
   const totalAffiliates = affiliates.length;
@@ -436,10 +435,10 @@ export default function AffiliateManagerView({ accountId }) {
           </div>
         </div>
       )}
-      {showHow && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" ref={howDialogRef} aria-modal="true">
-          <div className="bg-surface-1 w-full max-w-lg rounded-xl p-5 border border-line space-y-3 text-sm">
-            <h3 className="text-[15px] font-semibold text-ink">How referrals are tracked</h3>
+      {/* no corner X here (Close button at the bottom), so the built-in one (last child) is hidden */}
+      <Dialog open={showHow} onOpenChange={setShowHow}>
+          <DialogContent aria-describedby={undefined} className="block w-[calc(100%-2rem)] max-w-lg rounded-xl sm:rounded-xl p-5 border-line space-y-3 text-sm [&>button:last-child]:hidden">
+            <DialogTitle className="text-[15px] font-semibold leading-normal tracking-normal text-ink">How referrals are tracked</DialogTitle>
             <p className="text-ink-3">A lead is credited to an affiliate when it is created through an <strong>Inbound webhook</strong> (Automation → trigger “Inbound webhook”) and the posted data includes the affiliate's code as <code>ref</code>, <code>affiliate_code</code> or <code>referral_code</code>:</p>
             <pre className="bg-surface-3 rounded-lg p-3 text-xs overflow-x-auto">{`{"first_name":"Asha","email":"asha@example.com","ref":"PRIYA10"}`}</pre>
             <ul className="list-disc pl-5 text-ink-3 space-y-1">
@@ -448,9 +447,8 @@ export default function AffiliateManagerView({ accountId }) {
               <li>Paying commissions out is done outside the CRM.</li>
             </ul>
             <div className="text-right"><Button size="sm" variant="outline" className="rounded-xl" onClick={() => setShowHow(false)}>Close</Button></div>
-          </div>
-        </div>
-      )}
+          </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -7,8 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
-import { PageHeader, PageTabs, Segmented } from "@/components/app/kit";
+import { PageHeader, PageTabs, Pagination, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -240,7 +239,6 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     });
   }, [filteredFields, sortField, sortDir]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedFields.length / pageSize));
   const paginatedFields = sortedFields.slice((page - 1) * pageSize, page * pageSize);
 
   // Folders filtered
@@ -254,7 +252,6 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     });
   }, [folders, objectTab, search]);
 
-  const folderTotalPages = Math.max(1, Math.ceil(filteredFolders.length / pageSize));
   const paginatedFolders = filteredFolders.slice((page - 1) * pageSize, page * pageSize);
 
   // Reset page on filter change
@@ -793,62 +790,15 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         </div>
 
         {/* Footer pagination */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-line text-xs gap-2 flex-shrink-0">
-          {viewMode === "fields" ? (
-            <span className="text-ink-3 font-medium">
-              {sortedFields.length === 0 ? "0 fields" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, sortedFields.length)} of ${sortedFields.length}`}
-            </span>
-          ) : (
-            <span className="text-ink-3 font-medium">
-              {filteredFolders.length === 0 ? "0 folders" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, filteredFolders.length)} of ${filteredFolders.length}`}
-            </span>
-          )}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="custom-fields-page-size" className="text-ink-3">{viewMode === "fields" ? "Fields" : "Folders"} per page</label>
-              <div className="relative">
-                <select
-                  id="custom-fields-page-size"
-                  value={pageSize}
-                  onChange={e => setPageSize(Number(e.target.value))}
-                  className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {PAGE_SIZE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium"
-            >
-              Previous
-            </button>
-            {Array.from({ length: Math.min(viewMode === "fields" ? totalPages : folderTotalPages, 5) }, (_, i) => i + 1).map(p => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPage(p)}
-                className={cn(
-                  "w-7 h-7 rounded text-xs font-medium border",
-                  p === page ? "bg-primary text-white border-primary" : "border-line hover:bg-surface-3"
-                )}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPage(p => Math.min(viewMode === "fields" ? totalPages : folderTotalPages, p + 1))}
-              disabled={page === (viewMode === "fields" ? totalPages : folderTotalPages)}
-              className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <Pagination
+          className="flex-shrink-0"
+          page={page}
+          pageSize={pageSize}
+          total={viewMode === "fields" ? sortedFields.length : filteredFolders.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizes={PAGE_SIZE_OPTIONS}
+        />
       </div>
 
       {/* Field Modal */}

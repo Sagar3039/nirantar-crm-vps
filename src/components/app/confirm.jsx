@@ -158,7 +158,7 @@ export function ConfirmHost() {
               ref={confirmRef}
               type="submit"
               disabled={Boolean(locked)}
-              className={danger ? "bg-red-600 text-white hover:bg-red-500" : undefined}
+              variant={danger ? "destructive" : "default"}
             >
               {o.confirmText || (isPrompt ? t("actions.save") : danger ? t("actions.delete") : t("actions.confirm"))}
             </Button>

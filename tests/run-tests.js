@@ -193,8 +193,11 @@ const waveFiles = [
   // Light / dark mode: which pages follow it, tokens of both themes, the toggle in every top bar, no dark-only colors.
   'theme.test.js',
   'dialog-keys.test.js',
+  'dialogs-radix.test.js',
+  'return-focus.test.js',
   'focus-visible.test.js',
   'page-tabs.test.js',
+  'design-round2.test.js',
   // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
   'email-model.test.js',
   // New-client journey: email sign-up needs no phone (src/lib/phoneVerification.js).

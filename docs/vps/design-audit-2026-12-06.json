@@ -2400,5 +2400,112 @@
    "contrastFailuresLight": 0,
    "contrastLightByColour": {}
   }
- ]
+ ],
+ "round2": {
+  "date": "2026-12-06",
+  "branch": "design/round2",
+  "note": "Changes made after the scripted run above. The branch is not live yet, so these pages were checked by eye with the changed classes applied in the browser on the live page (class-only changes) or with the real components rendered locally (structural changes). Re-run the script after release.",
+  "pages": [
+   {
+    "path": "/account/<testing>/settings-account?tab=custom-fields",
+    "change": "kit Pagination replaces the hand-rolled pager (G7)",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "component rendered locally"
+   },
+   {
+    "path": "/account/<testing>/settings-account?tab=custom-values",
+    "change": "kit Pagination (G7)",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "component rendered locally"
+   },
+   {
+    "path": "/account/<testing>/settings-account?tab=tags",
+    "change": "kit Pagination (G7)",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "component rendered locally"
+   },
+   {
+    "path": "/account/<testing>/dashboard",
+    "change": "Page width full (G8)",
+    "checkedByEye": {
+     "dark": true,
+     "light": false,
+     "w375": false
+    },
+    "method": "class applied on live page; width class has no effect below 1360px"
+   },
+   {
+    "path": "/account/<testing>/calendars",
+    "change": "Page width full (G8); appointment details now a Radix Dialog",
+    "checkedByEye": {
+     "dark": false,
+     "light": true,
+     "w375": false
+    },
+    "method": "class applied on live page; dialog not opened"
+   },
+   {
+    "path": "/dashboard",
+    "change": "Page width full (G8)",
+    "checkedByEye": {
+     "dark": false,
+     "light": false,
+     "w375": false
+    },
+    "method": "same class change as the sub-account Dashboard"
+   },
+   {
+    "path": "/account/<testing>/conversations",
+    "change": "Channel & sort behind one button below 640px; assign-staff modal now a Radix Dialog",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "InboxList rendered locally; assign dialog not opened"
+   },
+   {
+    "path": "/account/<testing>/settings-account?tab=business-profile",
+    "change": "Business Email and Phone each a full row",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "class applied on live page; 375 was already one column"
+   },
+   {
+    "path": "/account/<testing>/settings-account?tab=email-sync",
+    "change": "sidebar label no longer truncated (OAuth pill removed)",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "pill removed on live page"
+   },
+   {
+    "path": "(every confirm dialog)",
+    "change": "destructive buttons solid red (G9)",
+    "checkedByEye": {
+     "dark": true,
+     "light": true,
+     "w375": true
+    },
+    "method": "confirmAction, FormDialog danger and Button variants rendered locally"
+   }
+  ]
+ }
 }

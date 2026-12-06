@@ -395,7 +395,7 @@ export default function AccountDashboard() {
 
   if (loading) {
     return (
-      <Page>
+      <Page width="full">
         <PageHeader title="Dashboard" description="Loading…" />
         <StatGrid className="xl:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
@@ -415,7 +415,7 @@ export default function AccountDashboard() {
     .join(" · ");
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         eyebrow={account?.name || "Sub-account"}
         title="Dashboard"

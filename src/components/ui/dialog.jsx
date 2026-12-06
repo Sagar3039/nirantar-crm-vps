@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { keepOpenForExternalOverlay } from "@/lib/externalOverlays"
+import { returnFocusHandlers } from "@/lib/returnFocus"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
@@ -27,7 +28,11 @@ const DialogOverlay = React.forwardRef(({ className, ...props }, ref) => (
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
-const DialogContent = React.forwardRef(({ className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, ...props }, ref) => (
+const DialogContent = React.forwardRef(({ className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  // focus goes back to the button that opened it (Radix only does that for its own Trigger): src/lib/returnFocus.js
+  const openerRef = React.useRef(null);
+  const focusHandlers = returnFocusHandlers(openerRef, { onOpenAutoFocus, onCloseAutoFocus });
+  return (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -37,6 +42,7 @@ const DialogContent = React.forwardRef(({ className, children, onPointerDownOuts
         className
       )}
       {...props}
+      {...focusHandlers}
       onPointerDownOutside={keepOpenForExternalOverlay(onPointerDownOutside)}
       onInteractOutside={keepOpenForExternalOverlay(onInteractOutside)}
       onFocusOutside={keepOpenForExternalOverlay(onFocusOutside)}>
@@ -48,7 +54,8 @@ const DialogContent = React.forwardRef(({ className, children, onPointerDownOuts
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+  );
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

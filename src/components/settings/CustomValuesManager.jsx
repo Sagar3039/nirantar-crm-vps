@@ -5,8 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
-import { PageHeader, PageTabs } from "@/components/app/kit";
+import { PageHeader, PageTabs, Pagination } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { saveCustomValue, isDuplicateError, isGoneError, listValueRecords, deleteValueRecord } from "@/lib/customSchema";
@@ -15,7 +14,7 @@ import { userErrorMessage } from "@/lib/errorMessage";
 import UniqueNameField from "@/components/settings/UniqueNameField";
 import useRefusedName from "@/components/settings/useRefusedName";
 import {
-  Plus, Search, Copy, Trash2, ChevronDown,
+  Plus, Search, Copy, Trash2,
   X, Check, Edit2, Folder as FolderIcon, Tag, Key, Type,
   FolderPlus
 } from "lucide-react";
@@ -134,7 +133,6 @@ export default function CustomValuesManager() {
     return folderList.filter(f => !search.trim() || f.name.toLowerCase().includes(search.toLowerCase()));
   }, [folderList, search]);
 
-  const totalPages = Math.max(1, Math.ceil((viewMode === "values" ? filteredValues : filteredFolders).length / pageSize));
   const paginated = (viewMode === "values" ? filteredValues : filteredFolders).slice((page - 1) * pageSize, page * pageSize);
 
   useEffect(() => { setPage(1); setSelected([]); }, [viewMode, search, pageSize]);
@@ -458,30 +456,15 @@ export default function CustomValuesManager() {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-line text-xs gap-2 flex-shrink-0">
-          <span className="text-ink-3 font-medium">
-            {paginated.length === 0 ? "0" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, viewMode === "values" ? filteredValues.length : filteredFolders.length)}`} of {viewMode === "values" ? filteredValues.length : filteredFolders.length}
-          </span>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="custom-values-page-size" className="text-ink-3">Rows per page</label>
-              <div className="relative">
-                <select
-                  id="custom-values-page-size"
-                  value={pageSize}
-                  onChange={e => setPageSize(Number(e.target.value))}
-                  className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {PAGE_SIZE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            </div>
-            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium">Previous</button>
-            <span className={cn("w-7 h-7 flex items-center justify-center rounded text-xs font-medium border", "bg-primary text-white border-primary")}>{page}</span>
-            <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium">Next</button>
-          </div>
-        </div>
+        <Pagination
+          className="flex-shrink-0"
+          page={page}
+          pageSize={pageSize}
+          total={viewMode === "values" ? filteredValues.length : filteredFolders.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizes={PAGE_SIZE_OPTIONS}
+        />
       </div>
 
       {/* Value Modal */}

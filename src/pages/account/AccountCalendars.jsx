@@ -87,7 +87,6 @@ import { getContactsByIds } from "@/lib/contactsData";
 import { totalLabel } from "@/lib/accountStatsModel";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { calList, calAdd, calUpdate, calDelete, calGetPreferences, calSetPreferences, calWatchAppointments } from "@/lib/calendarsApi";
-import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 const contactHasText = (c, text) => {
   const q = text.toLowerCase();
@@ -178,7 +177,6 @@ export default function AccountCalendars() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const detailDialogRef = useDialogKeys(() => setIsDetailOpen(false), { active: isDetailOpen && !!selectedEvent });
   const [isEditMode, setIsEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [apptModalTab, setApptModalTab] = useState("appointment"); // "appointment" | "blocked"
@@ -783,6 +781,8 @@ export default function AccountCalendars() {
     setIsDetailOpen(true);
   };
   const keyActivate = (e) => {
+    // only the cell itself: Enter on an appointment chip inside it opens that appointment, not "New Appointment"
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       e.currentTarget.click();
@@ -838,7 +838,7 @@ export default function AccountCalendars() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <Page>
+      <Page width="full">
         <PageHeader
           title="Calendars"
           description="See your schedule, manage appointments and share booking pages."
@@ -1926,16 +1926,17 @@ export default function AccountCalendars() {
         </Dialog>
 
         {/* ================= APPOINTMENT DETAILS ================= */}
-        {isDetailOpen && selectedEvent && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" ref={detailDialogRef} aria-modal="true" aria-labelledby="appt-detail-title">
-            <div className="w-full max-w-md rounded-xl border border-line-2 bg-surface-1 animate-in zoom-in-95 duration-150">
+        {/* own Close button in the header, so the built-in corner X (last child) is hidden */}
+        <Dialog open={isDetailOpen && !!selectedEvent} onOpenChange={(o) => { if (!o) setIsDetailOpen(false); }}>
+          {selectedEvent && (
+            <DialogContent aria-describedby={undefined} className="block w-[calc(100%-2rem)] max-w-md gap-0 rounded-xl sm:rounded-xl border-line-2 bg-surface-1 p-0 shadow-none [&>button:last-child]:hidden">
               <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
                 <div className="min-w-0">
                   <p className="text-[12px] text-ink-3">
                     {EVENT_TYPES.find((t) => t.id === selectedEvent.type)?.label || selectedEvent.type || "Appointment"}
                     {SOURCE_LABELS[selectedEvent.source] ? ` · via ${SOURCE_LABELS[selectedEvent.source]}` : ""}
                   </p>
-                  <h3 id="appt-detail-title" className="mt-0.5 truncate text-[15px] font-semibold text-ink">{selectedEvent.title}</h3>
+                  <DialogTitle className="mt-0.5 truncate text-[15px] font-semibold leading-normal tracking-normal text-ink">{selectedEvent.title}</DialogTitle>
                 </div>
                 <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Close" onClick={() => setIsDetailOpen(false)}>
                   <X aria-hidden="true" />
@@ -2066,9 +2067,9 @@ export default function AccountCalendars() {
                   Done
                 </Button>
               </div>
-            </div>
-          </div>
-        )}
+            </DialogContent>
+          )}
+        </Dialog>
       </Page>
     </TooltipProvider>
   );

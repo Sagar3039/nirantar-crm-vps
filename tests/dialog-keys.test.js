@@ -88,7 +88,8 @@ describe('Dialog keyboard', () => {
       const rel = path.relative(ROOT, file).split(path.sep).join('/');
       if (rel.startsWith('src/components/ui/') || EXEMPT.has(rel)) continue;
       const src = fs.readFileSync(file, 'utf8');
-      if (!/role="dialog"/.test(src)) continue;
+      // a JSX attribute, not a [role="dialog"] selector string (e.g. a shortcut handler that ignores keys inside dialogs)
+      if (!/(^|\s)role="dialog"/m.test(src)) continue;
       if (!/useDialogKeys\(|["']Escape["']/.test(src)) missing.push(rel);
     }
     assert.deepEqual(missing, [], `use useDialogKeys (src/hooks/useDialogKeys.js) or <Dialog> in: ${missing.join(', ')}`);
