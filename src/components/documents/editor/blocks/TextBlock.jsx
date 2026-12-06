@@ -1,15 +1,16 @@
 /**
- * Rich text block (react-quill): bold, italic, underline, numbered / bulleted lists, links, alignment, plus a merge-tag
+ * Rich text block (react-quill-new, Quill 2): bold, italic, underline, numbered / bulleted lists, links, alignment, plus a merge-tag
  * picker that inserts {{contact.first_name}} etc. at the cursor. The formatting toolbar sits in the dark settings bar
  * under the block while it is selected.
  *
- * Stored html is plain Quill 1 html: <p>, <strong>, <em>, <u>, <a href>, <ol>/<ul><li>, and alignment as an inline
+ * Stored html is plain semantic html: <p>, <strong>, <em>, <u>, <a href>, <ol>/<ul><li>, and alignment as an inline
  * style (style="text-align: center"), so the renderer, PDF export and emails need no Quill CSS.
  */
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useId, useMemo, useRef } from "react";
-import ReactQuill from "react-quill";
-import "react-quill/dist/quill.snow.css";
+import ReactQuill from "react-quill-new";
+import "react-quill-new/dist/quill.snow.css";
+import { editorValue, plainSpaces } from "../quillHtml";
 import "../documentEditor.css";
 import { cn } from "@/lib/utils";
 import { applyToRichText, richTextToPlain } from "@/lib/aiAssistModel";
@@ -32,19 +33,18 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
   // value without saving a change, so the editor is not reset on every render.
   const normalized = useRef({ from: null, to: null });
   // Html this editor produced itself while the user typed. Anything else (stored drafts, templates, another tab's
-  // save) is written by a browser and goes through the allowlist sanitizer before Quill parses it: Quill 1 loads html
+  // save) is written by a browser and goes through the allowlist sanitizer before Quill parses it: Quill loads html
   // with innerHTML, so an <img onerror> in a stored block would run in the colleague's session.
   const ownHtml = useRef(null);
   const toolbarId = `doc-tb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const rawHtml = block.html || "";
-  const html = useMemo(() => (rawHtml === ownHtml.current ? rawHtml : sanitizeHtml(rawHtml)), [rawHtml]);
-  const shown = normalized.current.from === html ? normalized.current.to : html;
+  const html = useMemo(() => (rawHtml === ownHtml.current?.clean ? rawHtml : sanitizeHtml(rawHtml)), [rawHtml]);
+  const shown = editorValue(rawHtml, ownHtml.current, normalized.current.from === html ? normalized.current.to : html);
 
   const modules = useMemo(() => (readOnly
     ? { toolbar: false }
     : {
         toolbar: { container: `#${toolbarId}` },
-        clipboard: { matchVisual: false },
         history: { delay: 800, maxStack: 200, userOnly: true },
         // Tab moves focus on to the next control instead of typing a tab character (keyboard users can leave the editor).
         keyboard: { bindings: { tab: false, indent: false, outdent: false, "remove tab": false } },
@@ -88,7 +88,11 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
           formats={FORMATS}
           placeholder={readOnly ? "" : "Write something, or insert a merge tag like {{contact.first_name}}"}
           onChange={(next, _delta, source) => {
-            if (source === "user") { ownHtml.current = next; onChange({ html: next }, { typing: true }); }
+            if (source === "user") {
+              const clean = plainSpaces(next);
+              ownHtml.current = { raw: next, clean };
+              onChange({ html: clean }, { typing: true });
+            }
             else normalized.current = { from: html, to: next };
           }}
           onChangeSelection={(range) => { if (range) rangeRef.current = range; }}

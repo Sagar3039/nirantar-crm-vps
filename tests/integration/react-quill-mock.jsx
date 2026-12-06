@@ -1,5 +1,5 @@
 /**
- * react-quill for jsdom page tests: a textarea that reports what is typed as HTML paragraphs, like Quill's user edits
+ * react-quill-new for jsdom page tests: a textarea that reports what is typed as HTML paragraphs, like Quill's user edits
  * (onChange(html, delta, "user")). Quill itself needs a real browser selection API.
  */
 import { forwardRef, useImperativeHandle, useRef } from 'react';
