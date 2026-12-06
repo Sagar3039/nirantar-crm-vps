@@ -136,6 +136,7 @@ echo "$(date -Is) $lvl ${summary[*]:-}" >> "$LOG"
 
 # ---- e-mail alert on CRIT (rate limited) ------------------------------------------------------------------------
 STATE=/var/lib/nirantar/alert.state      # "<epoch> <crit-set>" of the last mail
+ALERT_PREFIX="[Inasuitcase VPS]"         # the user-facing brand (src/lib/brand.js), never the old project name
 send_alert() { # subject body
   local tag
   tag=$(sed -n 's/^API_TAG=//p' "$COMPOSE_DIR/.env" 2>/dev/null | tail -1)
@@ -158,10 +159,10 @@ Checks this run:
 $(printf '%s\n' "${summary[@]:-}")
 
 Status page: GET https://$SITE/api/v1/admin/status (platform admin token)."
-      send_alert "[Nirantar VPS] CRIT: ${crit}" "$body" && echo "$now $crit" > "$STATE"
+      send_alert "${ALERT_PREFIX} CRIT: ${crit//CRIT:/}" "$body" && echo "$now $crit" > "$STATE"
     fi
   elif [ -n "${last_set:-}" ] && [ "${last_set}" != "-" ] && [ "${last_set}" != "OK" ]; then
-    send_alert "[Nirantar VPS] recovered" "$(hostname) $(date -Is): all checks OK again (was: ${last_set})." && echo "$now OK" > "$STATE"
+    send_alert "${ALERT_PREFIX} recovered" "$(hostname) $(date -Is): all checks OK again (was: ${last_set})." && echo "$now OK" > "$STATE"
   fi
 fi
 # shellcheck source=lib/push.sh

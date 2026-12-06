@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nirantar CRM VPS hardening. Idempotent: safe to re-run.
+# Inasuitcase CRM VPS hardening. Idempotent: safe to re-run.
 #
 # Usage (as root on the VPS):
 #   harden.sh user     # create 'deploy' sudo user with root's authorized_keys
