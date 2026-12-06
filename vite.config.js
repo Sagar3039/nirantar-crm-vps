@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, defaultServerConditions } from 'vite'
 import path from 'path'
 import { execSync } from 'child_process'
 import seoPlugin from './vite-plugin-seo.js'
@@ -36,7 +36,7 @@ export default defineConfig(({ command, mode }) => {
     },
     // react-router-dom 7 gives Node its ES module only under the "module-sync" condition (its CommonJS file re-exports
     // react-router, so named imports fail): server-side loads (page tests, prerender) must ask for it.
-    ssr: { resolve: { externalConditions: ['module-sync'] } },
+    ssr: { resolve: { externalConditions: ['module-sync'], conditions: ['module-sync', ...defaultServerConditions] } },
     // The /api/resend and /api/twilio dev-server proxies that used to live
     // here are gone. They only ever forwarded to Resend/Twilio in local
     // `vite dev` - they did nothing in a production build - and existed

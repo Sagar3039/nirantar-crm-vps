@@ -59,6 +59,8 @@ test('page tests and prerender can load the router server-side through vite.conf
   try {
     const mod = await server.ssrLoadModule('/tests/fixtures/router-named-imports.js');
     for (const [name, value] of Object.entries(mod.exportsSeen)) assert.ok(value, `${name} missing from react-router-dom`);
+    // Page tests also load the package itself (ssrLoadModule('react-router-dom')), which Vite runs inline.
+    assert.equal(typeof (await server.ssrLoadModule('react-router-dom')).MemoryRouter, 'function');
   } finally {
     await server.close();
   }
