@@ -192,6 +192,7 @@ const waveFiles = [
   'theme.test.js',
   'dialog-keys.test.js',
   'dialogs-radix.test.js',
+  'return-focus.test.js',
   'focus-visible.test.js',
   'page-tabs.test.js',
   'design-round2.test.js',

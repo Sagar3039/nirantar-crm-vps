@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react"
 import { keepOpenForExternalOverlay } from "@/lib/externalOverlays"
+import { returnFocusHandlers } from "@/lib/returnFocus"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva } from "class-variance-authority";
 import { X } from "lucide-react"
@@ -46,13 +47,18 @@ const sheetVariants = cva(
   }
 )
 
-const SheetContent = React.forwardRef(({ side = "right", className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, ...props }, ref) => (
+const SheetContent = React.forwardRef(({ side = "right", className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  // focus goes back to the button that opened it (Radix only does that for its own Trigger): src/lib/returnFocus.js
+  const openerRef = React.useRef(null);
+  const focusHandlers = returnFocusHandlers(openerRef, { onOpenAutoFocus, onCloseAutoFocus });
+  return (
   <SheetPortal>
     <SheetOverlay />
     <SheetPrimitive.Content
       ref={ref}
       className={cn(sheetVariants({ side }), className)}
       {...props}
+      {...focusHandlers}
       onPointerDownOutside={keepOpenForExternalOverlay(onPointerDownOutside)}
       onInteractOutside={keepOpenForExternalOverlay(onInteractOutside)}
       onFocusOutside={keepOpenForExternalOverlay(onFocusOutside)}>
@@ -64,7 +70,8 @@ const SheetContent = React.forwardRef(({ side = "right", className, children, on
       {children}
     </SheetPrimitive.Content>
   </SheetPortal>
-))
+  );
+})
 SheetContent.displayName = SheetPrimitive.Content.displayName
 
 const SheetHeader = ({

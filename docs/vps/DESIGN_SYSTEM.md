@@ -130,6 +130,9 @@ Filtered-to-nothing and truly empty are different states: the first offers to cl
 
 - New dialogs use `<Dialog>` / `<FormDialog>` (Radix: focus trap, Escape, scroll lock, `aria-*` built in). Drawers use
   `<Sheet>`.
+- Open them from a plain button with `open` state; no `<DialogTrigger>` needed. `DialogContent` / `SheetContent` give
+  focus back to that button on close (`src/lib/returnFocus.js`; Radix alone only does it for its own Trigger), or to the
+  last control still on the page when the opener is gone (a menu item). `tests/return-focus.test.js` keeps it.
 - Older hand-built dialogs and drawers keep working with `useDialogKeys(onClose, { active })`: focus moves in, Tab
   stays inside, Escape closes, focus returns to the opener. `tests/dialog-keys.test.js` fails for a new hand-built
   `role="dialog"` without it.

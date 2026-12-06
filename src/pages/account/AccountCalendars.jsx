@@ -781,6 +781,8 @@ export default function AccountCalendars() {
     setIsDetailOpen(true);
   };
   const keyActivate = (e) => {
+    // only the cell itself: Enter on an appointment chip inside it opens that appointment, not "New Appointment"
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       e.currentTarget.click();
