@@ -1,0 +1,68 @@
+name: Uptime
+
+# Outside-in check of the live CRM, run by GitHub every 15 minutes (and by hand from the Actions tab).
+# deploy/vps/health.sh runs ON the VPS, so it cannot report the VPS itself being down or unreachable; this can.
+#
+#   1. GET /healthz (Caddy), /api/healthz (production API + PostgreSQL), /staging/api/healthz (staging API).
+#      Production failing = the run fails (GitHub e-mails a failed scheduled run). Staging failing = a warning only.
+#   2. Reads the build id baked into the live front-end bundle ("YYYYMMDD-HHMM-<sha7>", vite.config.js buildId())
+#      and compares it with main. Being behind main is normal between releases, so it is a warning, not a failure.
+#
+# Retries: each URL gets 3 tries 20 s apart, so one dropped request does not page anyone.
+# Note: GitHub turns scheduled workflows off after 60 days without repository activity; re-enable in the Actions tab.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE: https://srv2214325.hstgr.cloud
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: "Health endpoints"
+        run: |
+          set -u
+          check() { # url
+            local code t
+            for i in 1 2 3; do
+              read -r code t < <(curl -s -o /tmp/body -w '%{http_code} %{time_total}' -m 15 "$1" || echo "000 0")
+              if [ "$code" = 200 ] && grep -q 'ok' /tmp/body; then echo "OK   $1 ${t}s"; echo "| $1 | OK | ${t}s |" >> "$GITHUB_STEP_SUMMARY"; return 0; fi
+              echo "try $i: $1 -> HTTP $code"; [ "$i" -lt 3 ] && sleep 20
+            done
+            echo "| $1 | DOWN (HTTP $code) | |" >> "$GITHUB_STEP_SUMMARY"
+            return 1
+          }
+          printf '| URL | Status | Time |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+          fail=0
+          check "$SITE/healthz"     || fail=1
+          check "$SITE/api/healthz" || fail=1
+          check "$SITE/staging/api/healthz" || echo "::warning::staging API is not answering"
+          if [ $fail -ne 0 ]; then echo "::error::production is not healthy"; exit 1; fi
+
+      - name: "Live version vs main"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          js=$(curl -fsS -m 15 "$SITE/" | grep -o '/assets/index-[A-Za-z0-9_-]*\.js' | head -1)
+          live=$( [ -n "$js" ] && curl -fsS -m 30 "$SITE$js" | grep -oE '20[0-9]{6}-[0-9]{4}-[0-9a-f]{7}' | head -1 )
+          main=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          echo "live build: ${live:-unknown}  main: ${main:0:7}"
+          echo "Live build \`${live:-unknown}\`, main \`${main:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$live" ]; then echo "::warning::could not read the live build id"; exit 0; fi
+          if [ "${live##*-}" != "${main:0:7}" ]; then
+            behind=$(gh api "repos/${{ github.repository }}/compare/${live##*-}...main" --jq .ahead_by 2>/dev/null || echo "?")
+            echo "::warning::live site is ${behind} commit(s) behind main (live ${live##*-}, main ${main:0:7})"
+          fi

@@ -349,6 +349,9 @@ Optional alerting (nothing configured yet):
 - **Push / dead-man switch**: create a healthchecks.io check or an Uptime Kuma "Push" monitor and
   put its URL in `/etc/nirantar/health.env` as `PUSH_URL=...`; `health.sh` pings it only when all
   checks are OK, so silence = alert.
+- **Outside-in check (GitHub)**: `.github/workflows/uptime.yml` loads `/healthz`, `/api/healthz` and
+  `/staging/api/healthz` every 15 minutes from GitHub and warns when the live build is behind main; a failed run
+  is e-mailed by GitHub. It catches the box or its network being down, which `health.sh` cannot.
 - **Uptime Kuma self-hosted**: possible as another compose service behind Caddy, but a monitor on
   the same box cannot report the box being down; prefer an external one.
 
