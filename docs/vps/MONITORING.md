@@ -111,7 +111,37 @@ the existing health / watchdog mails keep running.
 `docker compose -p nirantar-glitchtip down`, remove `SENTRY_DSN` from api.env, then optionally
 `DROP DATABASE glitchtip; DROP ROLE glitchtip;`.
 
-## 3. Checks that read the result
+## 3. Logs and the 7-day error rate
+
+| Log | Where | Kept |
+|---|---|---|
+| api / worker (production and staging), pino JSON | systemd journal (`logging: journald` in the compose files), tag = service name | 31 days, at most 6 GB, 20 GB always free (`/etc/systemd/journald.conf.d/50-inasuitcase.conf`, written by install.sh) |
+| Caddy access log (every request, without headers) | `/var/log/nirantar/caddy/access.log` (app and brand sites), `sites.log` (customers' domains), rolled by Caddy at 100 MB, gzip | 30 days (~30 MB a day today) |
+| health.sh, restore drill | `/var/log/nirantar/*.log` | logrotate, 8 weeks |
+
+Before: everything went to Docker's json-file (3 x 10 MB per container): Caddy kept ~25 h, and the api / worker logs
+were deleted with the container at every release.
+
+Reading them:
+```
+docker compose -p nirantar logs --since 2h api                       # the current container, as before
+sudo journalctl -o cat CONTAINER_TAG=api --since "-7d" | grep '"level":50'   # across releases (50 = error)
+sudo journalctl -o cat CONTAINER_TAG=worker --since "2026-12-06 10:00" --until "2026-12-06 11:00"
+sudo /opt/nirantar/deploy/error-rate.sh 7                            # per day: requests, 5xx %, 4xx, api p50/p95/p99, top 5xx
+```
+
+Two sources for the error rate, on purpose:
+* **API counters** (`ops_http_daily`, `server/src/ops/httpStats.js`): every API response by day and status class,
+  flushed once a minute; health probes not counted. The daily watchdog's `error_rate` check fails at 1 % 5xx of at
+  least 500 requests in 7 days, and its line ("API, last 7 days: N requests, X server errors (y %), ...") is in every
+  watchdog e-mail. **On Mondays the watchdog e-mail goes out even when everything passes** (weekly summary;
+  `WATCHDOG_WEEKLY_DAY` = UTC weekday, `off` to stop).
+* **Caddy's logs** (`error-rate.sh`): the edge view, which also sees the 502 / 503 answered while the API is down.
+
+Release note: the logging change applies to a container when it is recreated (api / worker at the next `release.sh`,
+Caddy at the next `push.sh`). Until then the old containers keep json-file.
+
+## 4. Checks that read the result
 
 * `sudo tail /var/log/nirantar/health.log` - one line per run.
 * healthchecks.io dashboard - last ping and its body (the WARN / CRIT summary).

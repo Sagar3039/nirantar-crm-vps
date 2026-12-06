@@ -68,6 +68,7 @@ import { createPushService, pushRoutes } from "./push/index.js";
 import { platformHealthRoutes } from "./ops/platformHealth.js";
 import { countdownTimerPublicRoutes } from "./records/countdownTimer.js";
 import { clientHealthRoutes } from "./ops/clientHealth.js";
+import { createHttpStats, registerHttpStats } from "./ops/httpStats.js";
 import { errorTracker } from "./ops/errorTracking.js";
 import { storageUsageRoutes } from "./files/usage.js";
 import { marketingExtrasRoutes } from "./records/marketingExtras.js";
@@ -185,6 +186,10 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   app.decorate("routeList", routeList);
 
   // CORS for the Vite app's origins only.
+  // Requests per day and status class for the 7-day error rate (src/ops/httpStats.js, ops_http_daily); config.httpStats
+  // false turns it off, an object replaces it (tests).
+  if (config.httpStats !== false) registerHttpStats(app, config.httpStats || createHttpStats({ pool, log: (m) => app.log.warn(m) }));
+
   app.addHook("onRequest", async (req, reply) => {
     const origin = req.headers.origin;
     if (origin && origins.has(origin)) {

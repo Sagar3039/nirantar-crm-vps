@@ -15,7 +15,7 @@ for line in sys.stdin:
     by[key].append(d); allr.append(d)
 def pct(a,q):
     a=sorted(a); return a[min(len(a)-1,int(q*len(a)))]
-import datetime  # usage: docker compose -p nirantar logs --no-log-prefix --since 24h caddy | python3 caddy_latency.py
+import datetime  # usage: sudo sh -c 'cat /var/log/nirantar/caddy/access.log' | python3 caddy_latency.py  (logs before the logs release: docker compose -p nirantar logs --no-log-prefix --since 24h caddy)
 print('requests',n,'span', datetime.datetime.fromtimestamp(tmin or 0, datetime.timezone.utc), '->', datetime.datetime.fromtimestamp(tmax or 0, datetime.timezone.utc))
 print('status classes', dict(status))
 if allr: print('ALL p50 %.0f p95 %.0f p99 %.0f max %.0f ms' % (pct(allr,.5),pct(allr,.95),pct(allr,.99),max(allr)))
