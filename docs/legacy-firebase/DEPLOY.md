@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** This guide deploys the old Firebase version (Cloud Functions, Hosting, Firestore rules). Nothing in this repo deploys to Firebase any more. For the VPS see [deploy/vps/README.md](../../deploy/vps/README.md) and [RELEASE_GATE.md](../vps/RELEASE_GATE.md).
+
 # Backend rebuild — deploy guide
 
 The frontend (`src/`) is untouched — same Cloud Function names, same call

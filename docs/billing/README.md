@@ -157,7 +157,7 @@ Status: ✅ works · 🟡 partial · ❌ missing · 🔴 broken. Backlog IDs ref
 
 Code: `functions/src/billing/providers/` (interface, registry, Razorpay / Stripe / mock adapters), `service.js` (engine),
 `api.js` (callable actions), `razorpayWebhook.js`. Tests: `functions/test/billing-razorpay.test.js`,
-`billing-engine.test.js`, `billing-callable-razorpay.test.js`. Deploy steps: `DEPLOY.md`, section "Razorpay".
+`billing-engine.test.js`, `billing-callable-razorpay.test.js`. Deploy steps: `docs/legacy-firebase/DEPLOY.md`, section "Razorpay".
 
 | ID | Status | What landed / what is left |
 |---|---|---|

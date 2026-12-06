@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** This is the incident runbook for the Firebase project. The current one is [docs/vps/RECOVERY_RUNBOOK.md](../vps/RECOVERY_RUNBOOK.md).
+
 # Incident runbook
 
 For project `nirantarcrm`. Short on purpose: do the first thing that applies, write down what you did and when.

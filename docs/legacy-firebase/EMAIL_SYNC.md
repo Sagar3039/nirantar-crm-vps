@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** Written for Cloud Functions and Firestore. The mailbox now runs on the VPS API; see [docs/vps/CONVERSATIONS.md](../vps/CONVERSATIONS.md).
+
 # Email Synchronization (Gmail & Outlook / Microsoft 365)
 
 This document explains the Email Synchronization implementation in Nirantar CRM, including backend architecture, OAuth 2.0 configuration for Google and Microsoft, security practices, and testing instructions.
