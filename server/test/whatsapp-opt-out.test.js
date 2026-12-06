@@ -16,6 +16,7 @@ import { createConversationsContext } from "../src/conversations/context.js";
 import { createWorkflowSmsService } from "../src/conversations/workflowSms.js";
 import { deliverSms } from "../src/conversations/send.js";
 import { audienceCounts } from "../src/conversations/bulkAudience.js";
+import { optedOutSkip } from "../src/conversations/bulk.js";
 import { twilioSignature } from "../src/conversations/twilio.js";
 import * as repo from "../src/conversations/repo.js";
 import * as M from "../src/conversations/model.js";
@@ -166,4 +167,11 @@ test("SMS and WhatsApp opt-outs are independent: an SMS STOP does not block What
   await dndOff(c.id);
   assert.ok((await deliverSms(cx, "S1", { to: phone, message: "sms back", contact: c })).sid);
   await assert.rejects(deliverSms(cx, "S1", { to: `whatsapp:${phone}`, message: "wa", contact: c }), waRefusal);
+});
+
+test("a bulk WhatsApp send refused at send time (STOP after the job was queued) is skipped as opted_out_whatsapp, not SMS 21610", async () => {
+  const refused = await deliverSms(cx, "S1", { to: "whatsapp:+15554550100", message: "late" }).catch((e) => e);
+  assert.ok(waRefusal(refused), "the number replied STOP on WhatsApp earlier in this file");
+  assert.deepEqual(optedOutSkip(refused), { error: "opted_out_whatsapp", delivery_error_code: null });
+  assert.deepEqual(optedOutSkip({ details: { opted_out: true, code: 21610 } }), { error: "opted_out_sms", delivery_error_code: "21610" });
 });
