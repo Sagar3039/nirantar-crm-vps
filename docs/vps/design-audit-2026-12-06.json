@@ -1,0 +1,2404 @@
+{
+ "date": "2026-12-06",
+ "site": "live production build before branch design/a11y-contrast (read-only check)",
+ "subAccount": "Testing (sub-account id replaced by <testing>)",
+ "pages": 95,
+ "how": "Same-origin frames in Chrome at 1440, 768 and 375 px after the page settled. Counts only: no names, e-mails or page text are stored.",
+ "fields": {
+  "overflowPx": "how far the page scrolls sideways (0 = none)",
+  "h1": "number of h1 elements at 1440 px",
+  "crashed": "error boundary shown",
+  "unnamedControls": "buttons/links without an accessible name (1440 px)",
+  "unlabeledInputs": "inputs without label/aria-label (1440 px); hidden file pickers and colour inputs with title were checked by hand",
+  "textUnder11px": "visible text nodes under 11 px",
+  "contrastDarkByColour": "\"text colour@ratio\": count of text nodes under WCAG AA (4.5:1, 3:1 for large text), dark theme, 1440 px",
+  "contrastLightByColour": "same for the light theme, switched by script inside the frame. Upper bound: parts that read the theme once at start-up keep dark ink (rgb(139,143,152), rgb(209,215,224), rgb(247,248,248)) on the light ground, which the real light theme does not show"
+ },
+ "pagesDetail": [
+  {
+   "path": "/account/<testing>/launchpad",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/dashboard",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 6,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 6
+   },
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/conversations",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 2,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 6,
+    "w768": 4,
+    "w375": 4
+   },
+   "contrastFailuresDark": 11,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 5,
+    "rgb(99,103,110)@3.5": 6
+   },
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/recordings",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/calendars",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 6,
+   "contrastDarkByColour": {
+    "rgba(99,103,110,0.7)@2.4": 4,
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 4,
+   "contrastLightByColour": {
+    "rgba(104,112,125,0.7)@3.5": 4
+   }
+  },
+  {
+   "path": "/account/<testing>/contacts",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 20,
+    "w768": 20,
+    "w375": 20
+   },
+   "contrastFailuresDark": 39,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 39
+   },
+   "contrastFailuresLight": 39,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 14,
+    "rgb(92,99,112)@3.2": 2,
+    "rgb(139,143,152)@3.2": 6,
+    "rgb(247,248,248)@1.1": 1,
+    "rgb(209,215,224)@1.4": 15
+   }
+  },
+  {
+   "path": "/account/<testing>/opportunities",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 3,
+    "w768": 3,
+    "w375": 3
+   },
+   "contrastFailuresDark": 18,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.5": 2,
+    "rgb(99,103,110)@3.4": 15,
+    "rgb(99,103,110)@3.2": 1
+   },
+   "contrastFailuresLight": 42,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 3,
+    "rgb(104,112,125)@3.8": 11,
+    "rgb(20,22,26)@1.1": 6,
+    "rgb(139,143,152)@3.2": 1,
+    "rgb(209,215,224)@1.4": 1,
+    "rgb(54,59,69)@1.7": 5,
+    "rgb(99,103,110)@3.4": 4,
+    "rgb(20,22,26)@1.0": 2,
+    "rgb(92,99,112)@3.0": 1,
+    "rgb(104,112,125)@3.7": 1,
+    "rgb(29,78,216)@2.7": 1,
+    "rgb(126,34,206)@2.6": 1,
+    "rgb(209,215,224)@1.3": 3,
+    "rgba(252,165,165,0.9)@1.6": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/payments",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 9,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 8
+   }
+  },
+  {
+   "path": "/account/<testing>/documents",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 7,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1,
+    "rgb(247,248,248)@1.1": 1,
+    "rgb(139,143,152)@3.2": 4
+   }
+  },
+  {
+   "path": "/account/<testing>/ai-agents",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 4,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 3
+   }
+  },
+  {
+   "path": "/account/<testing>/marketing",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 11,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 8,
+    "rgb(139,143,152)@3.2": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/automation",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 9,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 9
+   },
+   "contrastFailuresLight": 14,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1,
+    "rgb(139,143,152)@3.2": 11,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/sites",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 5,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 4
+   }
+  },
+  {
+   "path": "/account/<testing>/memberships",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 3,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/media-storage",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 5,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 1,
+    "rgb(20,22,26)@1.1": 2,
+    "rgb(92,99,112)@3.2": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/reputation",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 3,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/reporting",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 10,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 5,
+    "rgb(92,99,112)@3.2": 2,
+    "rgb(20,22,26)@1.1": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/app-marketplace",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 10,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 10
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=business-profile",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 2,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(247,248,248)@1.1": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=my-profile",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=billing",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 6,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 5
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=my-staff",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=opportunities-pipelines",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=calendars",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 7,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 5,
+    "rgb(92,99,112)@2.9": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=email-sync",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=email-services",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 6,
+   "contrastLightByColour": {
+    "rgb(20,22,26)@1.0": 3,
+    "rgb(92,99,112)@3.0": 3
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=phone",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 1
+   },
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(252,165,165)@1.9": 2
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=sms-provider",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.2": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=whatsapp",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.2": 1,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=chat-widget",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 1,
+    "w768": 1,
+    "w375": 1
+   },
+   "contrastFailuresDark": 6,
+   "contrastDarkByColour": {
+    "rgb(255,255,255)@4.4": 5,
+    "rgb(156,163,175)@2.5": 1
+   },
+   "contrastFailuresLight": 11,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.2": 4,
+    "rgb(252,165,165)@1.9": 1,
+    "rgb(255,255,255)@4.4": 5,
+    "rgb(156,163,175)@2.5": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=compliance",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.2": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=custom-fields",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 1,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(36,99,235)@3.7": 1
+   },
+   "contrastFailuresLight": 12,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 3,
+    "rgb(92,99,112)@2.8": 1,
+    "rgb(139,143,152)@3.2": 4,
+    "rgb(92,99,112)@3.2": 3
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=custom-values",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 1,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 1
+   },
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=import-data",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=data",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(252,165,165)@1.9": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=manage-scoring",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=domains",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=external-tracking",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=integrations",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 6,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 6
+   },
+   "contrastFailuresLight": 5,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 4
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=conversation-providers",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=tags",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 1,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 6,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 1,
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 3,
+    "rgb(139,143,152)@3.2": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=media-usage",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=audit-logs",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=version-history",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 8,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 1,
+    "rgb(209,215,224)@1.4": 6
+   }
+  },
+  {
+   "path": "/account/<testing>/settings-account?tab=brand-boards",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 2,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/launchpad",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.1": 2
+   },
+   "contrastFailuresLight": 2,
+   "contrastLightByColour": {
+    "rgb(104,112,125)@4.2": 2
+   }
+  },
+  {
+   "path": "/dashboard",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 22,
+   "contrastLightByColour": {
+    "rgb(92,99,112)@3.2": 8,
+    "rgb(20,22,26)@1.1": 4,
+    "rgb(220,38,38)@4.0": 1,
+    "rgb(139,143,152)@3.2": 8,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/sub-accounts",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.2": 3,
+    "rgb(20,22,26)@1.1": 1,
+    "rgb(92,99,112)@3.2": 8,
+    "rgb(104,112,125)@3.8": 2,
+    "rgb(54,59,69)@1.7": 2,
+    "rgb(6,95,70)@2.5": 1
+   }
+  },
+  {
+   "path": "/snapshots",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 85,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 2,
+    "rgb(92,99,112)@3.2": 46,
+    "rgb(20,22,26)@1.1": 36
+   }
+  },
+  {
+   "path": "/reselling",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 0,
+   "crashed": true,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/add-ons",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/affiliate",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/templates",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 3,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 2
+   }
+  },
+  {
+   "path": "/settings",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 16,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/settings?tab=my-profile",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 16,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/settings?tab=company",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 10,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 10
+   },
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 16,
+    "rgb(247,248,248)@1.0": 1
+   }
+  },
+  {
+   "path": "/settings?tab=team",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 22,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.2": 3,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/settings?tab=billing",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 20,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 14,
+    "rgb(99,103,110)@3.2": 6
+   },
+   "contrastFailuresLight": 25,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 23,
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.2": 1
+   }
+  },
+  {
+   "path": "/settings?tab=stripe",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/settings?tab=phone",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 3,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 3
+   },
+   "contrastFailuresLight": 20,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.2": 2
+   }
+  },
+  {
+   "path": "/settings?tab=email-services",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/settings?tab=system-emails",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 18,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(247,248,248)@1.0": 1
+   }
+  },
+  {
+   "path": "/settings?tab=announcements",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 1
+   },
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/settings?tab=api-keys",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 22,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15,
+    "rgb(247,248,248)@1.1": 1,
+    "rgb(139,143,152)@3.2": 6
+   }
+  },
+  {
+   "path": "/settings?tab=custom-menu",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/settings?tab=audit-logs",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 16,
+    "rgb(247,248,248)@1.0": 1
+   }
+  },
+  {
+   "path": "/settings?tab=media-storage",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/settings?tab=data-deletion",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 16,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15,
+    "rgb(252,165,165)@1.9": 1
+   }
+  },
+  {
+   "path": "/settings?tab=labs",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 15,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 15
+   }
+  },
+  {
+   "path": "/platform/dashboard",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 24,
+   "contrastLightByColour": {
+    "rgb(92,99,112)@3.2": 8,
+    "rgb(20,22,26)@1.1": 3,
+    "rgb(6,95,70)@2.5": 1,
+    "rgb(139,143,152)@3.2": 2,
+    "rgb(209,215,224)@1.4": 10
+   }
+  },
+  {
+   "path": "/platform/agencies",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/sub-accounts",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 184,
+    "w375": 328
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/users",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 290,
+    "w375": 434
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 26,
+   "contrastLightByColour": {
+    "rgb(209,215,224)@1.4": 13,
+    "rgb(252,165,165)@1.9": 13
+   }
+  },
+  {
+   "path": "/platform/support-desk",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 1
+   },
+   "contrastFailuresLight": 12,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 2,
+    "rgb(139,143,152)@3.0": 10
+   }
+  },
+  {
+   "path": "/platform/support",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/suggestions",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 7,
+   "contrastLightByColour": {
+    "rgb(247,248,248)@1.0": 1,
+    "rgb(139,143,152)@3.0": 6
+   }
+  },
+  {
+   "path": "/platform/settings",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 41,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(92,99,112)@3.2": 20,
+    "rgb(6,95,70)@2.5": 3,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/platform/settings?section=overview",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 2,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 2
+   },
+   "contrastFailuresLight": 41,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(92,99,112)@3.2": 20,
+    "rgb(6,95,70)@2.5": 3,
+    "rgb(209,215,224)@1.4": 1
+   }
+  },
+  {
+   "path": "/platform/settings?section=access",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17
+   }
+  },
+  {
+   "path": "/platform/settings?section=defaults",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 1,
+   "contrastLightByColour": {
+    "rgb(89,91,94)@3.0": 1
+   }
+  },
+  {
+   "path": "/platform/settings?section=legal",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=support",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17
+   }
+  },
+  {
+   "path": "/platform/settings?section=email",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 20,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17,
+    "rgb(20,22,26)@1.0": 1,
+    "rgb(92,99,112)@3.0": 1,
+    "rgb(252,165,165)@1.9": 1
+   }
+  },
+  {
+   "path": "/platform/settings?section=sms",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=whatsapp",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.2": 1
+   },
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17
+   }
+  },
+  {
+   "path": "/platform/settings?section=system-workflows",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=broadcasts",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 17,
+   "contrastLightByColour": {
+    "rgb(139,143,152)@3.0": 17
+   }
+  },
+  {
+   "path": "/platform/settings?section=delivery-log",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=meta",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.2": 1
+   },
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=lead-ads",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=social",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=media",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=payments",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=gst",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 0,
+   "contrastDarkByColour": {},
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  },
+  {
+   "path": "/platform/settings?section=history",
+   "overflowPx": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "h1": 1,
+   "crashed": false,
+   "unnamedControls": 0,
+   "unlabeledInputs": 0,
+   "imgNoAlt": 0,
+   "textUnder11px": {
+    "w1440": 0,
+    "w768": 0,
+    "w375": 0
+   },
+   "contrastFailuresDark": 1,
+   "contrastDarkByColour": {
+    "rgb(99,103,110)@3.4": 1
+   },
+   "contrastFailuresLight": 0,
+   "contrastLightByColour": {}
+  }
+ ]
+}
