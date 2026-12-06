@@ -49,7 +49,7 @@ ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$ROOT"
 SUDO=sudo; case "$HOST" in root@*) SUDO="" ;; esac
 R="$SUDO /opt/nirantar/deploy/rollout.sh"
-remote() { ssh -i "$KEY" -o BatchMode=yes -o ServerAliveInterval=30 "$HOST" "$@"; }
+remote() { ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=30 "$HOST" "$@"; }
 say() { echo "[release $(date +%H:%M:%S)] $*"; }
 
 case "$MODE" in
