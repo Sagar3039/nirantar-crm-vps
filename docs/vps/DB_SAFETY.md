@@ -156,6 +156,11 @@ Rollout plan:
    the gate for production; if it shows, the fix is to make the policy cheap to combine (`sub_account_id =
    current_setting(...)` alone, with system paths using a BYPASSRLS role) or to keep those reads on their own
    sub-account-filtered index.
+   Measured 2026-12-06 (security round 1, 166k contacts in one sub-account, local PostgreSQL 17): a one-word search
+   20.6 ms -> 270.8 ms and a rare-name search 5.2 ms -> 230.7 ms with RLS on (whole-table seq scan). Fix:
+   `deploy/vps/postgres/rls-leakproof.sql` (`ALTER FUNCTION pg_catalog.textlike(text, text) LEAKPROOF`; only the LIKE
+   pattern can make it raise an error, never a row), run as superuser by `roles.sh` on both databases after every
+   migration. With it: 2.6 ms and 4.8 ms, isolation unchanged (`server/test/rls-leakproof.test.js`).
 3. Production: `RLS_SESSION=on` first (only sets a variable), then `rls.js enable` at a quiet hour; watch
    `/v1/admin/status` errors and `longestQueryS`. Off again with `rls.js disable` (instant, no data change).
 4. Phase 2: every worker / webhook / job path that works across sub-accounts sets `app.rls_system = 'on'` or the

@@ -90,4 +90,6 @@ EOSQL
 }
 grants nirantar nirantar nirantar_api
 grants nirantar_staging nirantar_staging nirantar_staging_api
+# Superuser-only database settings the migrations (owner role) cannot make: LIKE may run before the RLS policy.
+for db in nirantar nirantar_staging; do PSQL -d "$db" < /opt/nirantar/deploy/postgres/rls-leakproof.sql; done
 echo "[roles] roles, nirantar_staging and grants ok"
