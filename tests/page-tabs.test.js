@@ -39,3 +39,10 @@ describe('Saved-view chip rows', () => {
     }
   });
 });
+
+describe('Table scroll boxes', () => {
+  it('contain absolutely positioned children, so a table never widens the page on phones', () => {
+    const css = read('src/index.css');
+    assert.match(css, /:where\(\.overflow-x-auto, \.overflow-auto\):has\(> table\) \{ position: relative; \}/);
+  });
+});

@@ -240,3 +240,11 @@
   .no-scrollbar, .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }
   .no-scrollbar::-webkit-scrollbar, .scrollbar-none::-webkit-scrollbar { display: none; }
 }
+
+@layer base {
+  /* A table's sideways-scroll box is the containing block for anything absolute inside it (sr-only header text, row
+     menus). Without it, a visually hidden span in the last column escaped the box and made the whole page scroll
+     sideways on phones (Platform > Users and Sub-Accounts were 800px wide at 375px). :where() keeps this weaker than
+     any position utility on the wrapper. */
+  :where(.overflow-x-auto, .overflow-auto):has(> table) { position: relative; }
+}
