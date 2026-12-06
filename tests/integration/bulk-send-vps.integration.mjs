@@ -93,7 +93,11 @@ await unmount();
 await workSms();
 const sms = smsSends();
 check('SMS: one Twilio message per contact', sms.length === 2, JSON.stringify(sms.map((s) => s.body?.To)));
-check('SMS: merge fields filled in per contact', sms.some((s) => s.body.To === '+15551230001' && s.body.Body === 'Hi Asha, your offer is ready') && sms.some((s) => s.body.To === '+15551230002' && s.body.Body === 'Hi Ben, your offer is ready'), JSON.stringify(sms.map((s) => s.body)));
+// A contact's first bulk text carries the opt-out footer (email-agent/bulk-sms-compliance, on by default like GHL).
+const smsBody = (to) => sms.find((s) => s.body.To === to)?.body.Body || '';
+const merged = (to, text) => smsBody(to) === text || smsBody(to) === `${text}\n\nReply STOP to opt out.`;
+check('SMS: merge fields filled in per contact', merged('+15551230001', 'Hi Asha, your offer is ready') && merged('+15551230002', 'Hi Ben, your offer is ready'), JSON.stringify(sms.map((s) => s.body)));
+check('SMS: first text to a contact carries the opt-out footer', sms.length === 2 && sms.every((s) => s.body.Body.endsWith('\n\nReply STOP to opt out.')), JSON.stringify(sms.map((s) => s.body.Body)));
 check('SMS: sent from the sub-account number', sms.length > 0 && sms.every((s) => s.body.From === MAIN), JSON.stringify(sms.map((s) => s.body.From)));
 const smsDone = smsJob && (await db.pool.query('SELECT status, stats FROM jobs WHERE id = $1', [smsJob.id])).rows[0];
 check('SMS: the job completes with 2 sent', smsDone?.status === 'completed' && smsDone?.stats?.sent === 2, JSON.stringify(smsDone));
