@@ -125,6 +125,7 @@
   },
   "phone": {
     "country_code": "Country Code",
+    "number": "Phone Number",
     "popular_countries": "Popular Countries",
     "all_countries": "All Countries"
   },

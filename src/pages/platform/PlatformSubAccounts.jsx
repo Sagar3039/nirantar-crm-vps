@@ -181,7 +181,7 @@ export default function PlatformSubAccounts() {
               className="h-8 pl-8 text-[13px]"
             />
           </div>
-          <label className="ml-auto flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3">
+          <label className="ml-auto flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
             Status
             <select
               value={statusFilter}
@@ -195,7 +195,7 @@ export default function PlatformSubAccounts() {
               ))}
             </select>
           </label>
-          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3">
+          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
             Agency
             <select
               value={selectedAgencyFilter}

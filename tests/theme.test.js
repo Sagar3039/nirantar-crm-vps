@@ -167,9 +167,9 @@ describe('Theme: colors', () => {
     assert.match(css, /html\[data-theme-switching\] \*/);
   });
 
-  it('text inks are readable on every ground of both looks (so in every region of all four themes)', () => {
+  it('text inks, --ink-4 included (it is used for text), meet WCAG AA 4.5:1 on every ground of both looks', () => {
     const grounds = ['--canvas', '--surface-1', '--surface-2', '--surface-3'];
-    for (const [name, look, min4] of [['light', light, 4], ['dark', dark, 2.9]]) {
+    for (const [name, look, min4] of [['light', light, 4.5], ['dark', dark, 4.5]]) {
       for (const ink of ['--ink', '--ink-2', '--ink-3']) for (const g of grounds) assert.ok(ratio(rgb(look[ink]), rgb(look[g])) >= 4.5, `${name} ${ink} on ${g}: ${ratio(rgb(look[ink]), rgb(look[g])).toFixed(2)}`);
       for (const g of grounds) assert.ok(ratio(rgb(look['--ink-4']), rgb(look[g])) >= min4, `${name} --ink-4 on ${g}: ${ratio(rgb(look['--ink-4']), rgb(look[g])).toFixed(2)}`);
     }

@@ -1858,9 +1858,10 @@ export default function TagsManager({ accountId }) {
         {/* Card Footer: Pagination */}
         <div className="flex flex-col sm:flex-row items-center justify-end gap-5 px-5 py-3 border-t border-line bg-surface-1">
           <div className="flex items-center gap-2 text-xs text-ink-2">
-            <span>Rows per page</span>
+            <label htmlFor="tags-page-size">Rows per page</label>
             <div className="relative inline-block">
               <select
+                id="tags-page-size"
                 value={pageSize}
                 onChange={e => setPageSize(Number(e.target.value))}
                 className="appearance-none border border-line rounded pl-2.5 pr-6 py-1 text-xs text-ink-2 bg-surface-1 font-normal outline-none focus:border-blue-500 cursor-pointer"

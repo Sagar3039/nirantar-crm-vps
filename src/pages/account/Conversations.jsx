@@ -78,6 +78,7 @@ import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
 import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
 import { formatDateTime, formatNumber } from "@/i18n/format";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 /* ── Activity → Message mapper ─────────────────── */
 
@@ -412,6 +413,7 @@ export default function Conversations() {
 
   // Bulk action modals
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const assignDialogRef = useDialogKeys(() => setShowAssignModal(false), { active: showAssignModal });
   const [showTagModal, setShowTagModal] = useState(false);
   // uid of the team member picked in the bulk-assign modal (assigned_to is stored as a uid).
   const [selectedStaffId, setSelectedStaffId] = useState("");
@@ -2035,7 +2037,7 @@ export default function Conversations() {
         {/* MODAL 2: Bulk Assign Staff */}
         {showAssignModal && (
           <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowAssignModal(false)}>
-            <div role="dialog" aria-modal="true" aria-labelledby="assign-staff-title" className="bg-surface-1 border border-line-2 rounded-xl p-5 w-full max-w-sm shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div role="dialog" ref={assignDialogRef} aria-modal="true" aria-labelledby="assign-staff-title" className="bg-surface-1 border border-line-2 rounded-xl p-5 w-full max-w-sm shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between">
                 <h3 id="assign-staff-title" className="text-[15px] font-semibold text-ink">{t("inbox.assign.title")}</h3>
                 <button aria-label={t("common:actions.close")}

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
 import { promptText } from "@/components/app/confirm";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 /** Snippets are also used in conversations, where appointment fields fill in. */
 const SNIPPET_MERGE_GROUPS = ["appointment"];
@@ -35,6 +36,7 @@ export default function CreateEmailSnippetModal({
   businessEmail = "business@yourcompany.com"
 }) {
   const [name, setName] = useState("");
+  const dialogRef = useDialogKeys(onClose, { active: !!open });
   const [subject, setSubject] = useState("");
   const [folder, setFolder] = useState("");
   const [bodyHtml, setBodyHtml] = useState("");
@@ -314,7 +316,7 @@ export default function CreateEmailSnippetModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 animate-in fade-in duration-150">
       <div
-        role="dialog"
+        role="dialog" ref={dialogRef}
         aria-modal="true"
         aria-labelledby="email-snippet-title"
         aria-describedby="email-snippet-desc"

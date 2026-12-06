@@ -74,6 +74,7 @@ function InlineField({ label, value, onChange, onBlur, type = "text", placeholde
       </div>
       {type === "tel" ? (
         <PhoneInput
+          id={fieldId}
           value={value || ""}
           onChange={e => {
             const v = e?.target ? e.target.value : e;
@@ -939,6 +940,7 @@ export default function ConversationContextPanel({
               <input
                 value={fieldSearch}
                 onChange={e => setFieldSearch(e.target.value)}
+                aria-label={t("context.search_fields")}
                 placeholder={t("context.search_fields")}
                 className="flex-1 text-xs outline-none bg-transparent text-foreground placeholder:text-muted-foreground"
               />

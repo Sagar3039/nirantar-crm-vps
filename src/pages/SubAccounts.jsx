@@ -443,7 +443,7 @@ export default function SubAccounts() {
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {user?.isPlatformAdmin && agencies.length > 0 && (
-              <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2">
+              <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                 <Shield className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
                 <span className="sr-only">Filter by agency</span>
                 <select

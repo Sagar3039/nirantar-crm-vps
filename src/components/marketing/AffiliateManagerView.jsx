@@ -23,6 +23,7 @@ import { getContactsByIds } from "@/lib/contactsData";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 /** Up to this many referred contacts are read; above that only the ones with a won opportunity. */
 const REFERRED_MAX = 2000;
@@ -185,6 +186,7 @@ export default function AffiliateManagerView({ accountId }) {
   };
 
   const [showHow, setShowHow] = useState(false);
+  const howDialogRef = useDialogKeys(() => setShowHow(false), { active: showHow });
 
   // Real KPI Aggregates
   const totalAffiliates = affiliates.length;
@@ -435,7 +437,7 @@ export default function AffiliateManagerView({ accountId }) {
         </div>
       )}
       {showHow && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" ref={howDialogRef} aria-modal="true">
           <div className="bg-surface-1 w-full max-w-lg rounded-xl p-5 border border-line space-y-3 text-sm">
             <h3 className="text-[15px] font-semibold text-ink">How referrals are tracked</h3>
             <p className="text-ink-3">A lead is credited to an affiliate when it is created through an <strong>Inbound webhook</strong> (Automation → trigger “Inbound webhook”) and the posted data includes the affiliate's code as <code>ref</code>, <code>affiliate_code</code> or <code>referral_code</code>:</p>

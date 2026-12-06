@@ -13,6 +13,7 @@ import { normalizeContactColumnKey, normalizeContactColumns } from "@/lib/lastAc
 import { canonicalTagText } from "@/lib/tagNames";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 // Labels: contacts:smartLists.sort_fields.<value> / smartLists.columns.<key>.
 const SORT_FIELD_OPTIONS = ["name", "created_date", "last_activity_at", "opportunity_value", "lead_score"];
@@ -41,6 +42,7 @@ export default function AddSmartListPanel({
   onExport
 }) {
   const { t } = useTranslation("contacts");
+  const dialogRef = useDialogKeys(onClose);
   const isEditing = Boolean(initialData?.id);
 
   // Form State
@@ -171,7 +173,7 @@ export default function AddSmartListPanel({
       <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div role="dialog" aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[560px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
+      <div role="dialog" ref={dialogRef} aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[560px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">

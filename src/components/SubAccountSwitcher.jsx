@@ -122,6 +122,7 @@ export default function SubAccountSwitcher({ collapsed }) {
     <div
       role="dialog"
       aria-label="Switch account"
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}
       className={cn(
         "absolute left-full top-0 z-50 ml-2 overflow-hidden rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_16px_48px_var(--shade-50)] animate-in fade-in-0 zoom-in-95 duration-100",
         collapsed ? "w-80" : "w-[340px] max-md:left-0 max-md:top-full max-md:ml-0 max-md:mt-1 max-md:w-full"

@@ -78,6 +78,7 @@ import { browserTimeZoneName } from "@/lib/contactsApiModel";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
+import { useDialogKeys } from "@/hooks/useDialogKeys";
 
 // Every read and write of this page goes to the VPS API (Firebase is used for sign-in only): contacts through
 // contactsApi (keyset pages, jobs), smart lists / workflows / pipelines / custom fields through vpsRecords with the
@@ -120,10 +121,11 @@ const CHECKBOX = "h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563
 /** Centered dialog shell used by the bulk-action modals on this screen. */
 function ContactsDialog({ title, description, children, footer, onClose, width = "max-w-md" }) {
   const { t } = useTranslation("contacts");
+  const dialogRef = useDialogKeys(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/60" />
-      <div role="dialog" aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-50)] animate-in fade-in zoom-in-95 duration-150", width)}>
+      <div role="dialog" ref={dialogRef} aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-50)] animate-in fade-in zoom-in-95 duration-150", width)}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
@@ -410,6 +412,7 @@ export default function AccountContacts() {
 
   // Add / Edit Contact Drawer States
   const [showAddDrawer, setShowAddDrawer] = useState(false);
+  const addDrawerRef = useDialogKeys(() => setShowAddDrawer(false), { active: showAddDrawer });
   const [drawerContact, setDrawerContact] = useState(null);
   const [addForm, setAddForm] = useState({
     first_name: "",
@@ -1655,7 +1658,7 @@ export default function AccountContacts() {
       {activeTab === "Contacts" && (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Saved views */}
-          <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label={t("list.views.label")}>
+          <div className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t("list.views.label")}>
             {allSmartListTabs.map(tab => {
               const isCustom = !DEFAULT_SMART_LISTS.includes(tab.name);
               const isCurrent = activeSmartList === tab.name;
@@ -2326,6 +2329,7 @@ export default function AccountContacts() {
           <div aria-hidden="true" onClick={() => setShowAddDrawer(false)} className="flex-1 bg-black/60" />
           <div
             role="dialog"
+            ref={addDrawerRef}
             aria-modal="true"
             aria-labelledby="add-contact-title"
             className="flex h-full w-full max-w-[460px] flex-col border-l border-line-2 bg-surface-1 animate-in slide-in-from-right duration-200"

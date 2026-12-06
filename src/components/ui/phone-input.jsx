@@ -87,6 +87,7 @@ export default function PhoneInput({
   error,
   size = "md",
   autoFocus = false,
+  "aria-label": ariaLabel,
 }) {
   const { t, i18n } = useTranslation("common");
   const english = isEnglish(i18n.resolvedLanguage || i18n.language);
@@ -264,6 +265,7 @@ export default function PhoneInput({
       {/* Phone Number Input */}
       <input
         id={id}
+        aria-label={ariaLabel || (id ? undefined : t("phone.number"))}
         name={name}
         type="tel"
         inputMode="tel"

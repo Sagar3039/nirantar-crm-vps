@@ -187,7 +187,7 @@ export default function PlatformUsers() {
   });
 
   const selectCls =
-    "h-8 cursor-pointer rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 outline-none transition-colors hover:border-line-2";
+    "h-8 cursor-pointer rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 outline-none transition-colors hover:border-line-2 focus-visible:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500";
   const statusMeta = {
     active: { tone: "green", label: "Active" },
     pending: { tone: "amber", label: "Pending Approval" },
