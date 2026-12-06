@@ -169,7 +169,8 @@ export default function Reselling() {
 
   const { ov, cat } = data;
   const allowed = ov.entitlements.features.saas_mode;
-  const connected = ov.stripe_connect.connected;
+  // The VPS answers stripe_connect: null (Stripe is not used there); reading .connected on it crashed the page.
+  const connected = Boolean(ov.stripe_connect?.connected);
   const ready = allowed && connected;
   const { stats } = ov;
 
