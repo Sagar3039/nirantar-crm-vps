@@ -138,6 +138,7 @@ const waveFiles = [
   // Sign-in and staff pages carry X-Frame-Options / frame-ancestors in the Caddyfile; embeddable visitor pages do not.
   'caddy-framing.test.js',
   'quill-fork.test.js',
+  'zod-4.test.js',
   'subaccount-admin-scope.test.js',
   'team-permissions.test.js',
   'error-reporting.test.js',
