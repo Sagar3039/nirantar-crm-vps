@@ -13,6 +13,23 @@ chmod 700 ./*.sh postgres/roles.sh; chmod 755 postgres/initdb/*.sh
 ./init-secrets.sh >/dev/null
 install -d -m 700 /srv/nirantar /srv/nirantar/backups
 install -d /srv/nirantar/pg/data /var/lib/nirantar /var/log/nirantar
+install -d -m 750 /var/log/nirantar/caddy   # Caddy access logs (Caddyfile "access_log", rolled by Caddy)
+# api / worker logs go to the journal (docker-compose.yml logging: journald): keep 31 days, at most 6 GB, 20 GB free.
+install -d /etc/systemd/journald.conf.d
+journald_conf='[Journal]
+Storage=persistent
+SystemMaxUse=6G
+SystemKeepFree=20G
+MaxRetentionSec=31day
+MaxFileSec=1day
+Compress=yes
+RateLimitIntervalSec=30s
+RateLimitBurst=50000'
+if [ "$(cat /etc/systemd/journald.conf.d/50-inasuitcase.conf 2>/dev/null)" != "$journald_conf" ]; then
+  printf '%s
+' "$journald_conf" > /etc/systemd/journald.conf.d/50-inasuitcase.conf
+  systemctl restart systemd-journald
+fi
 # Files served by the API (DECISIONS.md #7), mounted at /srv/files in api + worker; the containers run as uid 1000.
 install -d -m 750 -o 1000 -g 1000 /srv/nirantar/files /srv/nirantar/files/production /srv/nirantar/files/staging
 install -d -m 755 /opt/nirantar/web /opt/nirantar/web/releases

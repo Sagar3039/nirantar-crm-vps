@@ -22,6 +22,10 @@
  *                           size, sampled once a run and kept in watchdog_runs; a straight-line fit over the last
  *                           30 days says when the disk reaches 85 %. Fails at 80 % used or under 30 days left.
  *                           Production only (NODE_ENV=production or WATCHDOG_DISK_PATH).      (watchdog_runs, 90 rows)
+ *   error_rate              API server errors (5xx) in the last 7 days from ops_http_daily (src/ops/httpStats.js):
+ *                           fails at 1 % or more of at least 500 requests. Its line ("API, last 7 days: ...") is in
+ *                           every summary e-mail, and on Mondays (production) the e-mail goes out even when all checks
+ *                           pass: the weekly summary.                                            (ops_http_daily PK)
  *
  *   runWatchdog(pool, { now, windowHours, env, transport, log }) -> { id, ok, failing, results, emailed }
  *   startWatchdog(pool, { transport, log, everyMs, firstAfterMs })  -> { stop }   (worker.js: daily)
@@ -35,6 +39,7 @@ import { countryCode, normalizeTimeZone, stateLocation, subAccountLocation } fro
 import { additionalFieldDefs } from "./contactDataFix.js";
 import { alertRecipient } from "./alertRecipient.js";
 import { promises as fsp, existsSync } from "node:fs";
+import { trafficSummary, pruneHttpDaily } from "./httpStats.js";
 
 export const WINDOW_HOURS = 48;
 const SAMPLE = 5;
@@ -263,6 +268,7 @@ export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_H
     out.push(r);
   }
   out.push(await diskForecastCheck(pool, { now, env, ...(disk || {}) }));
+  out.push(await errorRateCheck(pool, { now }));
   return out;
 }
 
@@ -333,6 +339,25 @@ export async function diskForecastCheck(pool, { now = Date.now(), env = process.
   }
 }
 
+/* ---- API error rate ----------------------------------------------------------------------------------------- */
+
+export const ERROR_RATE = Object.freeze({ maxRate: 0.01, minRequests: 500, days: 7 });
+const pct = (x) => `${(x * 100).toFixed(x && x < 0.001 ? 3 : 2)}%`;
+
+/** The error_rate result: 7-day 5xx share of API responses (ops_http_daily). */
+export async function errorRateCheck(pool, { now = Date.now() } = {}) {
+  const r = { id: "error_rate", title: `API server errors (last ${ERROR_RATE.days} days)`, ok: true, count: 0, accounts: [] };
+  try {
+    const t = await trafficSummary(pool, { now, days: ERROR_RATE.days });
+    const detail = `API, last ${t.days} days: ${t.requests.toLocaleString("en-US")} requests, ${t.serverErrors.toLocaleString("en-US")} server errors (${pct(t.errorRate)}), `
+      + `${t.clientErrors.toLocaleString("en-US")} 4xx, ${t.slow.toLocaleString("en-US")} slower than 1 s, average ${Math.round(t.avgMs)} ms`;
+    const ok = !(t.requests >= ERROR_RATE.minRequests && t.errorRate >= ERROR_RATE.maxRate);
+    return { ...r, ok, count: ok ? 0 : t.serverErrors, detail, metrics: t };
+  } catch (err) {
+    return { ...r, ok: false, error: String(err.message || err).slice(0, 300) };
+  }
+}
+
 /** The summary e-mail (plain text). */
 export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date() } = {}) {
   const bad = results.filter(failingCheck);
@@ -351,11 +376,15 @@ export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date
     lines.push("", "For a look (log only, never fails the run):");
     for (const r of look) lines.push(`* ${r.title} [${r.id}]: ${r.accounts.map((a) => `${a.name} ${a.count}`).join(", ")}`);
   }
+  const traffic = results.find((r) => r.id === "error_rate" && r.detail);
+  if (traffic) lines.push("", traffic.detail);
+  const disk = results.find((r) => r.id === "disk_forecast" && r.detail && r.ok);
+  if (disk) lines.push(`Server ${disk.detail}`);
   lines.push("", "Details: Platform Settings > Overview, or GET /api/v1/admin/watchdog. Checks: server/src/ops/watchdog.js.");
   return lines.join("\n");
 }
 
-/** Runs the checks, stores the run, sends the day's one summary e-mail when something failed. */
+/** Runs the checks, stores the run, sends the day's one summary e-mail when something failed (and the weekly one). */
 export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, transport = null, log = () => {}, disk = null } = {}) {
   const { rows: [run] } = await pool.query("INSERT INTO watchdog_runs (started_at, window_hours) VALUES ($1, $2) RETURNING id", [new Date(now), windowHours]);
   const results = await runChecks(pool, { now, windowHours, env, log, disk });
@@ -364,8 +393,11 @@ export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW
     [run.id, failing === 0, failing, JSON.stringify(results)]);
   let emailed = false;
   for (const r of results) if (r.logOnly && !r.ok) log(`[watchdog] (log only) ${r.id}: ${r.count} ${JSON.stringify(r.accounts.map((a) => [a.id, a.count]))}`);
-  if (failing) {
-    log(`[watchdog] ${failing} check(s) failing: ${results.filter(failingCheck).map((r) => `${r.id}=${r.count}`).join(", ")}`);
+  // The weekly summary: production, on WATCHDOG_WEEKLY_DAY (UTC weekday, default 1 = Monday), even when all checks pass.
+  const weeklyDay = Number(env.WATCHDOG_WEEKLY_DAY ?? 1);
+  const weekly = env.NODE_ENV === "production" && !/^(off|-1)$/i.test(String(env.WATCHDOG_WEEKLY_DAY ?? "")) && new Date(now).getUTCDay() === weeklyDay;
+  if (failing || weekly) {
+    if (failing) log(`[watchdog] ${failing} check(s) failing: ${results.filter(failingCheck).map((r) => `${r.id}=${r.count}`).join(", ")}`);
     const day = new Date(now).toISOString().slice(0, 10);
     const { rows: [sent] } = await pool.query(
       "SELECT 1 FROM watchdog_runs WHERE emailed_at IS NOT NULL AND (emailed_at AT TIME ZONE 'UTC')::date = $1::date LIMIT 1", [day]);
@@ -373,7 +405,7 @@ export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW
     if (!sent && transport && to) {
       try {
         await transport.send({
-          to, subject: `${BRAND.name} watchdog: ${failing} check(s) need a look`.slice(0, 200),
+          to, subject: (failing ? `${BRAND.name} watchdog: ${failing} check(s) need a look` : `${BRAND.name} weekly summary: all checks passed`).slice(0, 200),
           text: summaryText(results, { windowHours, at: new Date(now) }), fromName: `${BRAND.name} VPS monitor`, tags: { category: "ops_alert" },
         });
         emailed = true;
@@ -387,6 +419,7 @@ export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW
     }
   }
   await pool.query("DELETE FROM watchdog_runs WHERE started_at < $1", [hoursAgo(now, 24 * 90)]);
+  await pruneHttpDaily(pool).catch((err) => log(`[watchdog] ops_http_daily prune: ${err.message}`));
   return { id: Number(run.id), ok: failing === 0, failing, results, emailed };
 }
 

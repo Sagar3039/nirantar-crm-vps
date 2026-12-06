@@ -9,6 +9,23 @@
 	}
 }
 
+# Access log to a file (args[0] = file name), rolled by Caddy: 100 MB per file, gzip, kept 30 days (sized for the 193 GB
+# disk: ~30 MB a day today, ~1 GB at 30 days uncompressed). Request / response headers are left out: they were most of
+# each line and are not needed for error rates and latency (deploy/vps/error-rate.sh, loadtest/caddy_latency.py).
+(access_log) {
+	log {
+		output file /var/log/caddy/{args[0]}.log {
+			roll_size 100MiB
+			roll_keep 100
+			roll_keep_for 720h
+		}
+		format filter {
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
 # Compression for text responses only. text/event-stream (SSE) is deliberately NOT listed,
 # so live-update streams are never held in a compressor buffer.
 (compress) {
@@ -194,10 +211,7 @@
 		file_server
 	}
 
-	log {
-		output stdout
-		format json
-	}
+	import access_log access
 }
 
 {$SITE_ADDRESS} {
@@ -330,8 +344,5 @@ https:// {
 			import api_proxy api:8080
 		}
 	}
-	log {
-		output stdout
-		format json
-	}
+	import access_log sites
 }

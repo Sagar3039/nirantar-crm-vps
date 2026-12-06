@@ -16,7 +16,12 @@ x-app: &app
     NODE_ENV: production
   networks: [backend]
   stop_grace_period: 15s
-  # Logs: JSON lines (pino); rotation by the Docker daemon (/etc/docker/daemon.json: json-file, 3 x 10 MB).
+  # Logs: JSON lines (pino) to the systemd journal, so they outlive the container (every release makes a new one) and
+  # are kept 31 days / at most 6 GB (install.sh: /etc/systemd/journald.conf.d/50-inasuitcase.conf). Read them with
+  # `docker compose logs` as before, or across releases `journalctl -o cat CONTAINER_TAG=<service> --since -7d`
+  # (each service sets its tag below: api, worker, migrate, staging-api, ...).
+  logging: &applog
+    driver: journald
 
 services:
   postgres:
@@ -53,6 +58,9 @@ services:
   # rollout.sh runs `docker compose run --rm migrate` before replacing the api.
   migrate:
     <<: *app
+    logging:
+      <<: *applog
+      options: { tag: migrate }
     restart: "no"
     profiles: ["migrate"]
     env_file: /etc/nirantar/migrate.env    # DATABASE_URL (owner role)
@@ -64,6 +72,9 @@ services:
   # Caddy proxies https://<site>/api/* here with the /api prefix stripped.
   api:
     <<: *app
+    logging:
+      <<: *applog
+      options: { tag: api }
     env_file: /etc/nirantar/api.env        # DATABASE_URL (runtime role), FIREBASE_PROJECT_ID, STREAM_SECRET, ...
     # Files (DECISIONS.md #7): served by the API (/api/v1/files/*), never by Caddy. Owned by uid 1000 (node).
     volumes:
@@ -82,6 +93,9 @@ services:
   # Outbox worker (audit log, last activity, optional event forwarding), same runtime role.
   worker:
     <<: *app
+    logging:
+      <<: *applog
+      options: { tag: worker }
     env_file: /etc/nirantar/api.env
     command: ["node", "src/worker.js"]
     volumes:
@@ -105,6 +119,8 @@ services:
       # Help site (docs.<brand>): releases built by rollout.sh docs, live = /opt/nirantar/docs/current.
       - /opt/nirantar/docs:/srv/docs:ro
       - caddy_data:/data
+      # Access logs as files, rolled by Caddy (100 MB each, gzip, kept 30 days): /var/log/nirantar/caddy on the host.
+      - /var/log/nirantar/caddy:/var/log/caddy
       - caddy_config:/config
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-srv2214325.hstgr.cloud}
