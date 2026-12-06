@@ -6,7 +6,11 @@
  *     get         -> the settings view (configured, provider, auth_mode, region, from_email, events, inbound, ...)
  *     check       -> { valid, sending_enabled, production_access, max_24h, max_rate, sent_24h, ... } (SES GetAccount)
  *     send_test   { to? } -> { sent, id, to, provider, from }
- *     save · disconnect · verify_domain · setup_events · setup_inbound
+ *     verify_domain { domain? } -> the SES identity of the domain (default: the From address's): { identity, name,
+ *                 verified, dkim_status, records, type }; CreateEmailIdentity only when SES does not have it yet.
+ *     `check` also carries `identity`: the From domain's real SES status, read with the identity client
+ *     (src/email/identities.js: identity key, else the platform's keyless role), so "Sending domain" is not "Not added".
+ *     save · disconnect · setup_events · setup_inbound
  *                 -> 412: on the VPS the platform's AWS SES account is server configuration, not a database record:
  *                    AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE (keyless) or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY,
  *                    SES_REGION, EMAIL_FROM, EMAIL_FROM_NAME, SES_CONFIGURATION_SET, SES_SNS_TOPIC_ARNS in
@@ -14,6 +18,7 @@
  * Every answer carries `managed_by: "server"` so the screen can say where the settings live.
  */
 import { activeCaller, isPlatformAdmin } from "../admin/people.js";
+import { DOMAIN_RE, IdentityError, createSesIdentityClient, dnsRecords } from "./identities.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SERVER_MANAGED = "On the VPS the platform's AWS SES account is set on the server (/etc/nirantar/api.env: AWS role or keys, SES_REGION, EMAIL_FROM, SES_CONFIGURATION_SET, SES_SNS_TOPIC_ARNS), not here. Change it there and restart the API.";
@@ -42,7 +47,15 @@ export function platformEmailView(env = process.env, transport = null) {
   };
 }
 
-export function platformEmailRoutes(api, { pool, HttpError, transport = null, env = process.env, rateLimit = null }) {
+/** An SES identity (identities.js getIdentity) -> what Platform Settings > Email reads (emailModel.domainState). */
+export const identityView = (domain, ses) => (ses
+  ? { identity: domain, name: domain, type: "DOMAIN", verified: ses.verified === true, verifiedForSendingStatus: ses.verified === true, dkim_status: ses.dkim_status || null, records: dnsRecords(domain, ses.dkim_tokens || [], null) }
+  : null);
+
+export function platformEmailRoutes(api, { pool, HttpError, transport = null, env = process.env, rateLimit = null, identityClient = undefined }) {
+  const ids = identityClient !== undefined ? identityClient : createSesIdentityClient(env);
+  const fromDomain = () => String(env.EMAIL_FROM || env.WORKFLOW_EMAIL_FROM || "").split("@")[1]?.trim().toLowerCase() || "";
+  const sesState = async (domain) => (ids && domain ? identityView(domain, await ids.getIdentity(domain)) : null);
   api.post("/callables/platformEmail", async (req) => {
     let c;
     try { c = await activeCaller(pool, req); } catch (err) {
@@ -58,9 +71,10 @@ export function platformEmailRoutes(api, { pool, HttpError, transport = null, en
         if (!transport) return { valid: false, error: "Amazon SES is not set up on this server (AWS credentials and EMAIL_FROM).", code: "not_configured" };
         try {
           const a = await transport.account();
+          const identity = await sesState(fromDomain()).catch(() => null);
           return {
             valid: true, error: null, sending_enabled: a?.sendingEnabled !== false, production_access: a?.productionAccess === true, review_status: null,
-            max_24h: a?.max24h ?? null, max_rate: a?.maxRate ?? null, sent_24h: a?.sentLast24h ?? 0, identity: null, configuration_sets: null,
+            max_24h: a?.max24h ?? null, max_rate: a?.maxRate ?? null, sent_24h: a?.sentLast24h ?? 0, identity, configuration_sets: null,
           };
         } catch (err) {
           return { valid: false, error: String(err?.message || "AWS did not answer.").slice(0, 300), code: "aws" };
@@ -83,7 +97,19 @@ export function platformEmailRoutes(api, { pool, HttpError, transport = null, en
           throw new HttpError(412, "failed-precondition", String(err?.message || "The test email could not be sent."));
         }
       }
-      case "save": case "disconnect": case "verify_domain": case "setup_events": case "setup_inbound":
+      case "verify_domain": {
+        if (!ids) throw new HttpError(412, "failed-precondition", "Domain checks aren't set up on this server (no AWS role or identity key).");
+        const domain = String(data.domain || fromDomain()).trim().toLowerCase();
+        if (!DOMAIN_RE.test(domain)) throw new HttpError(400, "invalid-argument", "Enter a domain, like example.com.");
+        try {
+          const ses = (await ids.getIdentity(domain)) || (await ids.createIdentity(domain));
+          return identityView(domain, ses);
+        } catch (err) {
+          if (err instanceof IdentityError) throw new HttpError(err.code === "unavailable" ? 503 : 412, err.code, err.message);
+          throw err;
+        }
+      }
+      case "save": case "disconnect": case "setup_events": case "setup_inbound":
         throw new HttpError(412, "failed-precondition", SERVER_MANAGED);
       default:
         throw new HttpError(400, "invalid-argument", "Unknown action.");

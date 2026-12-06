@@ -9,6 +9,7 @@
  * SES and DNS are fakes: nothing leaves the machine.
  */
 process.env.SES_SENDER_ALLOWED_DOMAINS = "frannest.com, mapped.test";
+process.env.WORKFLOW_EMAIL_FROM = "no-reply@platform-from.test"; // Platform Settings > Email reads the From domain from here
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -141,5 +142,23 @@ describe("sending from a domain the send-only IAM user does not list", () => {
     const svc = createEmailService({ pool: db.pool, transport, billing: null });
     await svc.send({ accountId: "S2", to: "x@example.org", subject: "a", text: "b" });
     assert.notEqual(transport.sent.at(-1).from, "hi@new-shop.test", "SES would refuse it: the platform sender carries it");
+  });
+});
+
+describe("Platform Settings > Email > Sending domain", () => {
+  const platformEmail = (body) => ok("/v1/callables/platformEmail", body, "platform");
+  test("'check' reads the From domain's real SES status (not 'Not added'); verify_domain reads it, creating nothing", async () => {
+    verifiedInSes("platform-from.test");
+    const c = await platformEmail({ action: "check" });
+    assert.equal(c.valid, true);
+    assert.equal(c.identity.name, "platform-from.test");
+    assert.equal(c.identity.verified, true);
+    assert.equal(c.identity.type, "DOMAIN");
+    assert.equal(c.identity.records.filter((r) => r.type === "CNAME").length, 3);
+    const before = ses.creates.length;
+    const v = await platformEmail({ action: "verify_domain", domain: "platform-from.test" });
+    assert.equal(v.verified, true);
+    assert.equal(ses.creates.length, before, "SES already has it: no CreateEmailIdentity");
+    assert.equal((await call("POST", "/v1/callables/platformEmail", "agencyOwner", { action: "check" })).statusCode, 403);
   });
 });

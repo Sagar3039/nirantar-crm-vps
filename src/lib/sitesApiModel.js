@@ -67,6 +67,8 @@ export function portalCallRequest(name, data = {}) {
   if (name === "memberPortalInfo") return { method: "GET", path: `/membersPublic/${a}/info`, auth: false };
   if (name === "memberClaimFreeOffer") return { method: "POST", path: `/membersPublic/${a}/claim`, body: { offerId: data.offerId, email: data.email, name: data.name }, auth: false };
   if (name === "memberPortalSession") return { method: "GET", path: `/v1/portal/${a}/session`, auth: true };
+  // the portal's "email me a sign-in link" (authEmail member_link): our server mints the Firebase link and emails it
+  if (name === "authEmail" && data.action === "member_link") return { method: "POST", path: `/membersPublic/${a}/sign-in-link`, body: { email: data.email, url: data.url }, auth: false };
   if (name === "memberMarkLessonComplete") return { method: "POST", path: `/v1/portal/${a}/lessons/${encodeURIComponent(data.lessonId || "")}/complete`, body: { completed: data.completed !== false }, auth: true };
   return null;
 }

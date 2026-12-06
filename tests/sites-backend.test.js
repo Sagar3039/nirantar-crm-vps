@@ -33,6 +33,8 @@ test("list / callable / portal requests map to the VPS routes", () => {
   assert.equal(membershipCallRequest("membershipsStaff", { accountId: "S1", action: "importMembers" }), null);
   assert.deepEqual(portalCallRequest("memberMarkLessonComplete", { accountId: "S1", lessonId: "l1", completed: false }), { method: "POST", path: "/v1/portal/S1/lessons/l1/complete", body: { completed: false }, auth: true });
   assert.equal(portalCallRequest("memberPortalInfo", { accountId: "S1" }).auth, false);
+  // the sign-in link is minted and emailed by our server (not Firebase Auth's own email)
+  assert.deepEqual(portalCallRequest("authEmail", { action: "member_link", accountId: "S1", email: "a@b.co", url: "https://app/portal/S1" }), { method: "POST", path: "/membersPublic/S1/sign-in-link", body: { email: "a@b.co", url: "https://app/portal/S1" }, auth: false });
 });
 
 test("the sites, forms and memberships screens use the VPS API only (Firebase-zero)", () => {

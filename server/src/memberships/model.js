@@ -18,6 +18,8 @@ export const LIMITS = {
   claimPerEmailPerHour: 3,
   claimPerIpPerHour: 10,
   resendPerMemberPerHour: 3,
+  linkPerEmailPerHour: 5,
+  linkPerIpPerHour: 20,
   importRowsPerMinute: 400,
 };
 export const STAFF_GRANT_SOURCES = ["manual", "import"];
