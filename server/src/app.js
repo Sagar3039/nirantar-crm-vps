@@ -96,6 +96,20 @@ const IMPORT_MODES = ["create", "create_update", "update", "create_all"];
 const TICKET_TTL_S = 60;
 
 /** An activities row as the contact page reads it (the Activity document + body / created_by as before). */
+/** Audit actions shown on a contact's Activity timeline (QA bug B8). */
+const CONTACT_TIMELINE_ACTIONS = ["contact.created", "contact.imported", "contact.tag_added", "contact.tag_removed"];
+const TIMELINE_TITLES = { "contact.created": "Contact created", "contact.imported": "Contact imported" };
+/** An audit_entries row as a read-only timeline item (type "contact"); its id never collides with an activity id. */
+export function auditTimelineItem(r) {
+  const at = r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || "");
+  const tags = Array.isArray(r.metadata?.tags) ? r.metadata.tags : [];
+  const isTag = r.action === "contact.tag_added" || r.action === "contact.tag_removed";
+  return {
+    id: `audit_${r.id}`, type: "contact", read_only: true, audit_action: r.action,
+    title: TIMELINE_TITLES[r.action] || (isTag ? `${r.action === "contact.tag_added" ? "Tag added" : "Tag removed"}: ${tags.join(", ")}` : r.summary || ""),
+    description: "", owner_name: r.actor?.name || r.actor?.email || "", created_date: at,
+  };
+}
 const noteOut = (r) => ({ ...activityDoc(r), body: r.body, created_by: r.sender_id ?? r.data?.created_by ?? null });
 
 const arr = (v) => (v === undefined ? [] : Array.isArray(v) ? v : String(v).split(",")).map((s) => String(s).trim()).filter(Boolean);
@@ -628,12 +642,26 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const c = await contacts.getContact(pool, ctx.accountId, req.params.id);
       if (!c || (ctx.onlyAssignedUid && c.assigned_to !== ctx.onlyAssignedUid)) throw new HttpError(404, "not-found", "Contact not found.");
+      const limit = Math.max(1, Math.min(Number(req.query?.limit) || 200, 1000));
       // activities is the one Activity table (migration 102): notes, tasks, messages, calls, form / lead-ad entries.
       const { rows } = await pool.query(
         "SELECT * FROM activities WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3",
-        [ctx.accountId, req.params.id, Math.max(1, Math.min(Number(req.query?.limit) || 200, 1000))], // ?limit= (contact timeline: 1000)
+        [ctx.accountId, req.params.id, limit], // ?limit= (contact timeline: 1000)
       );
-      return { activities: rows.map(noteOut) };
+      // "Contact created" / "Tag added" entries as GoHighLevel shows them: read from the audit log the outbox worker
+      // already writes (no extra activities rows, which would fire conversation / workflow triggers on big imports).
+      const { rows: audit } = await pool.query(
+        `SELECT id, action, summary, metadata, actor, created_at FROM audit_entries
+          WHERE sub_account_id = $1 AND document_id = $2 AND action = ANY($3) ORDER BY created_at DESC LIMIT $4`,
+        [ctx.accountId, req.params.id, CONTACT_TIMELINE_ACTIONS, Math.min(limit, 200)],
+      );
+      // Contacts from the Firebase era may already carry a "Contact created" activity (type "contact"): one is enough.
+      const hasCreated = rows.some((r) => r.type === "contact");
+      const fromAudit = audit.filter((r) => !(hasCreated && (r.action === "contact.created" || r.action === "contact.imported")));
+      const merged = [...rows.map(noteOut), ...fromAudit.map(auditTimelineItem)]
+        .sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")))
+        .slice(0, limit);
+      return { activities: merged };
     });
 
     api.post("/accounts/:accountId/contacts/:id/notes", async (req, reply) => {
