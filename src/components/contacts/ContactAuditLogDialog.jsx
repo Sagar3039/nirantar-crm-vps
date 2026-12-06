@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { pgContactAuditLogs } from "@/lib/contactsApi";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
-import { useDialogKeys } from "@/hooks/useDialogKeys";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const show = (v) => {
   if (v === null || v === undefined || v === "") return "—";
@@ -26,7 +26,6 @@ const when = (iso) => {
 
 export default function ContactAuditLogDialog({ accountId, contactId, contactName: nameProp, onClose }) {
   const { t } = useTranslation("contacts");
-  const dialogRef = useDialogKeys(onClose);
   const contactName = nameProp ?? t("detail.audit.default_name");
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -50,16 +49,15 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
   useEffect(() => { load(null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [accountId, contactId]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div
-        role="dialog" ref={dialogRef}
-        aria-modal="true"
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent
         aria-label={t("detail.audit.dialog_label", { name: contactName })}
-        className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_var(--shade-45)]"
-        onClick={(e) => e.stopPropagation()}
+        aria-describedby={undefined}
+        // own close button in the header, so the built-in corner X (last child) is hidden
+        className="flex max-h-[80vh] w-[calc(100%-2rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_24px_64px_var(--shade-45)] sm:rounded-2xl [&>button:last-child]:hidden"
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-[14px] font-semibold text-ink">{t("detail.audit.title", { name: contactName })}</h2>
+          <DialogTitle className="text-[14px] font-semibold leading-normal tracking-normal text-ink">{t("detail.audit.title", { name: contactName })}</DialogTitle>
           <button type="button" aria-label={t("detail.audit.close")} onClick={onClose} className="grid h-7 w-7 place-items-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink">
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -102,7 +100,7 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
             <Button variant="outline" size="sm" onClick={() => load(cursor)}>{t("common:actions.load_more")}</Button>
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
