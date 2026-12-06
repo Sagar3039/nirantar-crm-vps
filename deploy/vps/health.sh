@@ -118,6 +118,15 @@ else
   res WARN backup "no backup yet"
 fi
 
+# monthly restore drill (restore-drill.sh, first Sunday): WARN when it failed or has not run for 40 days
+if [ -f /var/lib/nirantar/restore-drill.last ]; then
+  read -r dst dts _ < /var/lib/nirantar/restore-drill.last
+  dage=$(( ( $(date +%s) - $(date -d "$dts" +%s) ) / 86400 ))
+  if [ "$dst" != PASS ]; then res WARN drill "last restore drill $dst at $dts"
+  elif [ $dage -gt 40 ]; then res WARN drill "last restore drill ${dage}d ago"
+  else res OK drill "restore drill PASS ${dage}d ago"; fi
+fi
+
 # security services
 for u in fail2ban ssh; do systemctl is-active -q "$u" && res OK service "$u active" || res WARN service "$u not active"; done
 ufw status | grep -q '^Status: active' && res OK service "ufw active" || res CRIT service "ufw inactive"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore drill on the first Sunday of each month, 04:15 IST (after the 02:30 backup and 03:30 base backup)
+
+[Timer]
+OnCalendar=Sun *-*-01..07 04:15:00 Asia/Kolkata
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

@@ -18,6 +18,10 @@
  *   outbox_backlog          due outbox events older than 15 minutes, or more than 10,000 due            (outbox_pending)
  *   phones_without_plus     contacts created in the window with a phone not starting with "+"
  *                           OFF until phone-default ships (WATCHDOG_PHONE_PLUS=on)                       (contacts_list)
+ *   disk_forecast           the server disk (statfs of the files mount, /srv/files = the host's /srv) and the database
+ *                           size, sampled once a run and kept in watchdog_runs; a straight-line fit over the last
+ *                           30 days says when the disk reaches 85 %. Fails at 80 % used or under 30 days left.
+ *                           Production only (NODE_ENV=production or WATCHDOG_DISK_PATH).      (watchdog_runs, 90 rows)
  *
  *   runWatchdog(pool, { now, windowHours, env, transport, log }) -> { id, ok, failing, results, emailed }
  *   startWatchdog(pool, { transport, log, everyMs, firstAfterMs })  -> { stop }   (worker.js: daily)
@@ -30,6 +34,7 @@ import { BRAND } from "../lib/brand.js";
 import { countryCode, normalizeTimeZone, stateLocation, subAccountLocation } from "../lib/contactLocation.js";
 import { additionalFieldDefs } from "./contactDataFix.js";
 import { alertRecipient } from "./alertRecipient.js";
+import { promises as fsp, existsSync } from "node:fs";
 
 export const WINDOW_HOURS = 48;
 const SAMPLE = 5;
@@ -221,7 +226,7 @@ async function subAccounts(pool) {
 }
 
 /** Runs every check -> [{ id, title, ok, count, accounts: [{ id, name, count, samples }], disabled?, error? }]. */
-export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, log = () => {} } = {}) {
+export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, log = () => {}, disk = null } = {}) {
   const since = hoursAgo(now, windowHours);
   const subs = await subAccounts(pool);
   const byId = new Map(subs.map((s) => [s.id, s]));
@@ -257,7 +262,75 @@ export async function runChecks(pool, { now = Date.now(), windowHours = WINDOW_H
     if (c.logOnly) r.logOnly = true;
     out.push(r);
   }
+  out.push(await diskForecastCheck(pool, { now, env, ...(disk || {}) }));
   return out;
+}
+
+/* ---- disk growth forecast ------------------------------------------------------------------------------------- */
+
+export const DISK = Object.freeze({ warnUsedPct: 80, fullPct: 85, horizonDays: 30, historyDays: 30, minSpanDays: 2, minSamples: 3 });
+const GB = 1024 ** 3;
+const gb = (b) => `${(b / GB).toFixed(1)} GB`;
+
+/** Least-squares slope (units per day) of [{ at: ms, v }]; null when too few points or too short a span. */
+export function slopePerDay(points) {
+  if (points.length < DISK.minSamples) return null;
+  const xs = points.map((p) => p.at / 86_400_000);
+  if (Math.max(...xs) - Math.min(...xs) < DISK.minSpanDays) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const my = points.reduce((a, p) => a + p.v, 0) / points.length;
+  let num = 0;
+  let den = 0;
+  points.forEach((p, i) => { num += (xs[i] - mx) * (p.v - my); den += (xs[i] - mx) ** 2; });
+  return den ? num / den : null;
+}
+
+/**
+ * samples: [{ at, used, total, db }] oldest first, the newest is now. -> { usedPct, perDay, dbPerDay, daysLeft, ok, detail }
+ * daysLeft = days until FULL_PCT at the fitted rate (null = not enough history, Infinity = not growing).
+ */
+export function forecastDisk(samples) {
+  const cur = samples[samples.length - 1];
+  const usedPct = (cur.used / cur.total) * 100;
+  const perDay = slopePerDay(samples.map((s) => ({ at: s.at, v: s.used })));
+  const dbPerDay = slopePerDay(samples.filter((s) => s.db != null).map((s) => ({ at: s.at, v: s.db })));
+  const room = (DISK.fullPct / 100) * cur.total - cur.used;
+  const daysLeft = perDay == null ? null : perDay <= 0 ? Infinity : Math.max(0, room / perDay);
+  const ok = usedPct < DISK.warnUsedPct && !(daysLeft != null && daysLeft < DISK.horizonDays);
+  const growth = perDay == null ? `not enough history yet (${samples.length} sample(s))` : `${perDay >= 0 ? "+" : ""}${gb(perDay)}/day`;
+  const left = daysLeft == null ? "" : daysLeft === Infinity ? ", not growing" : `, ${DISK.fullPct}% in ~${Math.round(daysLeft)} days`;
+  const db = cur.db != null ? `; database ${gb(cur.db)}${dbPerDay != null ? ` (${dbPerDay >= 0 ? "+" : ""}${(dbPerDay / 1024 ** 2).toFixed(0)} MB/day)` : ""}` : "";
+  return { usedPct, perDay, dbPerDay, daysLeft, ok, detail: `disk ${usedPct.toFixed(1)}% used (${gb(cur.used)} of ${gb(cur.total)}), ${growth}${left}${db}` };
+}
+
+/** The disk_forecast result (same shape as the other checks, plus metrics / detail). */
+export async function diskForecastCheck(pool, { now = Date.now(), env = process.env, statfs = (p) => fsp.statfs(p), exists = existsSync } = {}) {
+  const r = { id: "disk_forecast", title: "Server disk filling up (forecast)", ok: true, count: 0, accounts: [] };
+  // production containers (NODE_ENV=production, docker-compose.yml) have the files mount at /srv/files
+  const dir = env.WATCHDOG_DISK_PATH || (env.NODE_ENV === "production" ? "/srv/files" : "");
+  if (!dir || !exists(dir)) return { ...r, disabled: `off (${dir || "no files directory"} is not mounted here)` };
+  try {
+    const st = await statfs(dir);
+    const total = Number(st.blocks) * Number(st.bsize);
+    const used = total - Number(st.bavail) * Number(st.bsize); // what is left for us, as df shows it
+    const { rows: [d] } = await pool.query("SELECT pg_database_size(current_database())::bigint AS b");
+    const metrics = { at: now, used, total, db: Number(d.b) };
+    const { rows } = await pool.query(
+      `SELECT e->'metrics' AS m FROM watchdog_runs w, jsonb_array_elements(w.results) e
+        WHERE w.finished_at IS NOT NULL AND w.started_at > $1 AND jsonb_typeof(w.results) = 'array' AND e->>'id' = 'disk_forecast'
+        ORDER BY w.started_at`, [hoursAgo(now, 24 * DISK.historyDays)]);
+    const history = rows.map((x) => x.m).filter((m) => m && Number(m.total) > 0 && Number(m.at) < now)
+      .map((m) => ({ at: Number(m.at), used: Number(m.used), total: Number(m.total), db: m.db == null ? null : Number(m.db) }));
+    const f = forecastDisk([...history, metrics]);
+    const out = { ...r, ok: f.ok, metrics, detail: f.detail, forecast: { usedPct: f.usedPct, perDay: f.perDay, dbPerDay: f.dbPerDay, daysLeft: f.daysLeft === Infinity ? null : f.daysLeft } };
+    if (!f.ok) {
+      out.count = 1;
+      out.accounts = [{ id: "vps", name: "VPS disk", count: Math.round(f.usedPct), samples: [] }];
+    }
+    return out;
+  } catch (err) {
+    return { ...r, ok: false, error: String(err.message || err).slice(0, 300) };
+  }
 }
 
 /** The summary e-mail (plain text). */
@@ -266,7 +339,8 @@ export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date
   const lines = [`${BRAND.name} production watchdog, ${at.toISOString()} (rows of the last ${windowHours} h)`, ""];
   lines.push(bad.length ? `${bad.length} check(s) found something:` : "All checks passed.", "");
   for (const r of bad) {
-    lines.push(`* ${r.title} [${r.id}]${r.error ? ` - the check itself failed: ${r.error}` : `: ${r.count}`}`);
+    lines.push(`* ${r.title} [${r.id}]${r.error ? ` - the check itself failed: ${r.error}` : r.detail ? `: ${r.detail}` : `: ${r.count}`}`);
+    if (r.detail) continue;
     for (const a of r.accounts) {
       const extra = a.rate24h !== undefined ? ` (24 h: ${Math.round(a.rate24h * 100)}% of ${a.sent24h}; 7 days: ${Math.round(a.rate7d * 100)}%)` : "";
       lines.push(`    ${a.name} (${a.id}): ${a.count}${extra}${a.samples.length ? `  e.g. ${a.samples.join(", ")}` : ""}`);
@@ -282,9 +356,9 @@ export function summaryText(results, { windowHours = WINDOW_HOURS, at = new Date
 }
 
 /** Runs the checks, stores the run, sends the day's one summary e-mail when something failed. */
-export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, transport = null, log = () => {} } = {}) {
+export async function runWatchdog(pool, { now = Date.now(), windowHours = WINDOW_HOURS, env = process.env, transport = null, log = () => {}, disk = null } = {}) {
   const { rows: [run] } = await pool.query("INSERT INTO watchdog_runs (started_at, window_hours) VALUES ($1, $2) RETURNING id", [new Date(now), windowHours]);
-  const results = await runChecks(pool, { now, windowHours, env, log });
+  const results = await runChecks(pool, { now, windowHours, env, log, disk });
   const failing = results.filter(failingCheck).length;
   await pool.query("UPDATE watchdog_runs SET finished_at = now(), ok = $2, failing = $3, results = $4 WHERE id = $1",
     [run.id, failing === 0, failing, JSON.stringify(results)]);

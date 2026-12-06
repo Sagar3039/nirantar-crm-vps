@@ -35,6 +35,8 @@ touch .env staging/.env; chmod 644 .env staging/.env
 
 install -m 644 systemd/nirantar-*.service systemd/nirantar-*.timer /etc/systemd/system/
 systemctl daemon-reload
+# monthly restore drill with a result e-mail (restore-drill.sh)
+systemctl enable --now nirantar-restore-drill.timer >/dev/null
 systemctl enable --now nirantar-backup.timer nirantar-health.timer >/dev/null
 
 cat > /etc/logrotate.d/nirantar <<'EOF'
