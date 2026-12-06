@@ -64,6 +64,8 @@ function valueFor(col, tenant, allowed) {
   if (allowed[n] !== undefined) return allowed[n];
   switch (col.udt_name) {
     case "text": case "varchar": case "citext": case "bpchar":
+      // sealed secrets (lib/secretBox): CHECK (... LIKE 'v1.%') on email_sender_settings, lead_ads_pages, ...
+      if (/_enc$/.test(n)) return `v1.${tenant.marker}`;
       if (/email/.test(n)) return `${tenant.marker.toLowerCase()}@example.test`;
       if (/phone|number|digits|_to$|_from$|^to$|^from$/.test(n)) return "+15550001111";
       return REF.test(n) ? tenant.id : tenant.marker;
@@ -87,6 +89,9 @@ function valueFor(col, tenant, allowed) {
  * Tables whose row cannot be built generically end up in `failed` (the test prints them; most are join tables whose key
  * is not text).
  */
+/** Tables keyed by the sub-account itself (their id must equal sub_account_id). */
+const ID_IS_SUB_ACCOUNT = new Set(["calendar_preferences"]);
+
 export async function seedTenantRows(pool, tenant) {
   const tables = await tenantTables(pool);
   const plans = [];
@@ -104,6 +109,8 @@ export async function seedTenantRows(pool, tenant) {
       }
       row[c.column_name] = v;
     }
+    // calendar_preferences: one row per sub-account, CHECK (id = sub_account_id)
+    if (ID_IS_SUB_ACCOUNT.has(t.table) && row.id !== undefined) row.id = tenant.sub;
     plans.push({ ...t, row });
   }
   const seeded = [];

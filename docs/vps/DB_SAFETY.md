@@ -67,6 +67,21 @@ Not covered: action-specific body fields of callables beyond the common id field
 service to get past input checks (Twilio purchase, OAuth callbacks). About 100 routes answer 400 to the generic
 body; the core ones among them are covered by the targeted block.
 
+Security pass 2026-12-06 (branch `security/tenant-gaps`):
+- Every tenant table is now seeded (the test fails if one is not): `calendar_preferences` (CHECK id = sub_account_id)
+  and the sealed-secret tables `email_sender_settings` / `lead_ads_pages` (`*_enc` columns get `v1.<marker>`).
+- The targeted block got the record routes that took an id but never passed the generic body (notes, quick notes,
+  trigger links, URL redirects, stage history, task batch, calendar availability, appointments create / edit, workflow
+  owner, contact create with a company, contact query rows, bulk opportunity / workflow / recycle-bin jobs), and three
+  existing entries whose bodies had stopped passing the input checks (SMS send, scheduled message, set_field job) were
+  fixed. A targeted call answering 400 now fails the test unless the answer is the refusal of B's id ("... is not in
+  this sub-account", "not found"), so a body that drifts out of date can no longer make a check vacuous.
+- Found and fixed: `POST / PATCH /accounts/:id/appointments` stored another sub-account's `contact_id` /
+  `booking_calendar_id` (a dangling link only: every read re-scopes by sub-account, nothing was read or sent). Both
+  now answer 400 "That contact / calendar is not in this sub-account."
+- Still not reached: recordings by Twilio sid (needs a sid-shaped id), uploads (multipart), provider credential checks
+  and the create routes that name no other record.
+
 ## Timeouts
 
 | Connection | statement_timeout | idle_in_transaction_session_timeout | Why |

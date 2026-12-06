@@ -201,6 +201,17 @@ export function calendarRoutes(api, { calendars, guard, HttpError }) {
     return { appointments: r.rows.map(staffAppointmentDoc) };
   });
 
+  /** The contact / calendar an appointment names must be the sub-account's own (no link to another tenant's record). */
+  async function checkAppointmentRefs(db, accountId, columns) {
+    if (columns.contact_id) {
+      const { rows } = await db.query("SELECT 1 FROM contacts WHERE sub_account_id = $1 AND id = $2", [accountId, String(columns.contact_id)]);
+      if (!rows.length) throw new InputError("That contact is not in this sub-account.");
+    }
+    if (columns.booking_calendar_id && !(await repo.getCalendar(db, accountId, String(columns.booking_calendar_id)))) {
+      throw new InputError("That calendar is not in this sub-account.");
+    }
+  }
+
   async function createAppointment(req, reply, { blocked = false } = {}) {
     const ctx = await guard(req, req.params.accountId, CREATE);
     const body = blocked ? { title: "Blocked Off Time", ...(req.body || {}), type: "blocked", status: "blocked", busy: true } : req.body;
@@ -209,6 +220,7 @@ export function calendarRoutes(api, { calendars, guard, HttpError }) {
     if (!columns.end_time) columns.end_time = new Date(Date.parse(columns.start_time) + (blocked ? 60 : 30) * 60000).toISOString();
     if (!("owner_uid" in columns)) columns.owner_uid = ctx.uid;
     const row = await tx(ctx, async (db) => {
+      await checkAppointmentRefs(db, ctx.accountId, columns);
       await booking.lockHosts(db, ctx.accountId, [columns.owner_uid, ...(columns.member_uids || [])]);
       const r = await repo.insertAppointment(db, { accountId: ctx.accountId, agencyId: agencyOf(ctx), uid: ctx.uid, columns, extra });
       if (!blocked && r.contact_id && r.type !== "blocked") {
@@ -239,6 +251,7 @@ export function calendarRoutes(api, { calendars, guard, HttpError }) {
     const row = await tx(ctx, async (db) => {
       const cur = await repo.getAppointment(db, ctx.accountId, req.params.id);
       if (!cur) throw missing("Appointment");
+      await checkAppointmentRefs(db, ctx.accountId, columns);
       await booking.lockHosts(db, ctx.accountId, [cur.owner_uid, ...(cur.member_uids || []), columns.owner_uid, ...(columns.member_uids || [])]);
       // a new start without an end keeps the length
       if (columns.start_time && !columns.end_time && cur.start_time && cur.end_time) {
