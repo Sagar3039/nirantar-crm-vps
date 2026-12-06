@@ -99,6 +99,9 @@ before(async () => {
   await tenancy.upsertUserDoc(db.pool, "platformAdmin", { status: "active", role: "platform_admin", email: "platform@example.test" });
   const seededA = await seedTenant(db.pool, A, "A");
   const rowsB = await seedTenant(db.pool, B, "B");
+  // every tenant table holds a row of B, so a leak from any of them shows (calendar_preferences, email_sender_settings
+  // and lead_ads_pages used to fail their CHECK constraints and were left out)
+  assert.deepEqual(rowsB.failed, {}, "tenant tables the seeder could not fill");
   assert.ok(rowsB.seeded.length > 120, `only ${rowsB.seeded.length} tables seeded for tenant B: ${JSON.stringify(rowsB.failed)}`);
   assert.deepEqual(Object.keys(seededA.failed).sort(), Object.keys(rowsB.failed).sort());
   tables = await tenantTables(db.pool);
@@ -135,6 +138,7 @@ after(async () => {
   await db?.stop();
 });
 
+let lastBody = "";
 const key = (r) => `${r.method} ${r.url}`;
 const WRITE = ["POST", "PATCH", "PUT", "DELETE"];
 const ACTION = { subAccountContact: "options", customSchema: "save_value", accountDeletion: "workspace_status", exportAccountData: "status", snapshots: "list", mediaLibrary: "status" };
@@ -187,6 +191,7 @@ async function probe(r, opts) {
     return { status: 0, problems: [`no answer: ${e.message}`] };
   }
   const body = res.body || "";
+  lastBody = body;
   if (body.includes(B.marker)) problems.push(`answer holds tenant B data: ${body.slice(Math.max(0, body.indexOf(B.marker) - 80), body.indexOf(B.marker) + 60)}`);
   // background work of the request (outbox, timers) may write a moment later
   await new Promise((r2) => setImmediate(r2));
@@ -230,7 +235,7 @@ test("records sweep: A's agency owner, A's own sub-account, B's record ids -> no
     if (isPublic(r)) continue;
     const { status, problems } = await probe(r, { uid: "ownerA", sub: A.sub, agency: A.agency, id: B.id });
     codes[status] = (codes[status] || 0) + 1;
-    if (process.env.XT_DUMP) process.stdout.write(`XT ${status} ${key(r)}
+    if (process.env.XT_DUMP) process.stdout.write(`XT ${status} ${key(r)} ${process.env.XT_DUMP === "2" ? lastBody.replace(/s+/g, " ").slice(0, 160) : ""}
 `);
     for (const p of problems) bad.push(`${key(r)} -> ${status}: ${p}`);
   }
@@ -279,6 +284,9 @@ test("public REST API: A's key never reads or writes B's records", async () => {
  * pass their input checks, so the request reaches the record lookup (the generic sweep's body is refused by some of
  * them with 400 first). Jobs are then run by the job runner: a queued job naming B's ids must not touch B.
  */
+/** A 400 that means "that record is not in this sub-account": the id was looked up and refused. */
+const REFUSED_400 = /not in this sub-account|not found|no files to download|does not exist|no longer exists|not part of|unknown (contact|calendar|pipeline|workflow|company)/i;
+
 const TARGETED = (a, b) => [
   ["POST", `/v1/accounts/${a.sub}/contacts/merge`, { primaryId: a.id, duplicateIds: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/contacts/merge`, { primaryId: b.id, duplicateIds: [a.id] }],
@@ -302,29 +310,54 @@ const TARGETED = (a, b) => [
   ["PATCH", `/v1/accounts/${a.sub}/activities/${b.id}`, { patch: { title: "xt" } }],
   ["PATCH", `/v1/accounts/${a.sub}/notes/${b.id}`, { body: "xt" }],
   ["POST", `/v1/accounts/${a.sub}/messages/patch`, { writes: [{ id: b.id, patch: { read: true } }, { id: `${b.id}_sms`, patch: { read: true } }] }],
-  ["POST", `/v1/accounts/${a.sub}/messages/sms`, { contactId: b.id, to: "+15550001111", body: "xt" }],
-  ["POST", `/v1/accounts/${a.sub}/scheduled-messages`, { contactId: b.id, to: "+15550001111", body: "xt", sendAt: new Date(Date.now() + 864e5).toISOString() }],
+  ["POST", `/v1/accounts/${a.sub}/messages/sms`, { contactId: b.id, to: "+15550001111", body: "xt", message: "xt" }],
+  ["POST", `/v1/accounts/${a.sub}/scheduled-messages`, { channel: "sms", contactId: b.id, to: "+15550001111", body: "xt", message: "xt", sendAt: new Date(Date.now() + 864e5).toISOString() }],
   ["POST", `/v1/accounts/${a.sub}/callables-none`, null],
   ["POST", "/v1/callables/mediaZip", { accountId: a.sub, fileIds: [b.id], folderIds: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "delete", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "add_tags", ids: [b.id], params: { tags: ["xt"] }, tags: ["xt"] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "remove_tags", ids: [b.id], params: { tags: ["xt"] }, tags: ["xt"] }],
-  ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "set_field", ids: [b.id], params: { field: "status", value: "customer" } }],
+  ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "set_field", ids: [b.id], params: { field: "dnd", value: true } }],
   ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "export", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "verify_email", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/recycle-bin`, { op: "restore", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/recycle-bin`, { op: "purge", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/opportunities`, { op: "delete", ids: [b.id] }],
   ["POST", `/v1/accounts/${a.sub}/jobs/conversations-delete`, { conversations: [{ contactIds: [b.id], numbers: ["+15550001111"] }] }],
+  // Routes the generic sweep's body never got past (400 before the record lookup), security agent 2026-12-06.
+  ["POST", `/v1/accounts/${a.sub}/conversations/${b.id}/notes`, { body: "xt note" }],
+  ["PATCH", `/v1/accounts/${a.sub}/notes/${b.id}`, { body: "xt note", text: "xt note" }],
+  ["PATCH", `/v1/me/quick-notes/${b.id}`, { text: "xt note" }],
+  ["PATCH", `/v1/accounts/${a.sub}/trigger-links/${b.id}`, { name: "xt link", url: "https://example.test/xt" }],
+  ["PATCH", `/v1/accounts/${a.sub}/url-redirects/${b.id}`, { path: "/xt-old", target: "https://example.test/xt", to: "https://example.test/xt", destination: "https://example.test/xt" }],
+  ["POST", `/v1/accounts/${a.sub}/deals/stage-history`, { deal_ids: [b.id] }],
+  ["POST", `/v1/accounts/${a.sub}/tasks/batch`, { op: "complete", ids: [b.id] }],
+  ["POST", `/v1/accounts/${a.sub}/tasks/batch`, { op: "delete", ids: [b.id] }],
+  ["POST", `/v1/accounts/${a.sub}/calendars/${b.id}/availability`, { from: "2027-01-04", to: "2027-01-05" }],
+  ["POST", `/v1/accounts/${a.sub}/appointments`, { booking_calendar_id: b.id, start_time: "2027-01-04T10:00:00.000Z", end_time: "2027-01-04T10:30:00.000Z", title: "xt" }],
+  ["POST", `/v1/accounts/${a.sub}/appointments`, { booking_calendar_id: a.id, contact_id: b.id, start_time: "2027-01-04T11:00:00.000Z", end_time: "2027-01-04T11:30:00.000Z", title: "xt" }],
+  ["PATCH", `/v1/accounts/${a.sub}/appointments/${a.id}`, { contact_id: b.id }],
+  ["PATCH", `/v1/accounts/${a.sub}/appointments/${a.id}`, { booking_calendar_id: b.id }],
+  ["POST", `/v1/accounts/${a.sub}/workflows/${b.id}/owner`, { newOwnerUid: "ownerA" }],
+  ["POST", `/v1/accounts/${a.sub}/contacts`, { first_name: "xt", company_id: b.id }],
+  ["POST", `/v1/accounts/${a.sub}/contacts/query`, { action: "rows", ids: [b.id] }],
+  ["POST", `/v1/accounts/${a.sub}/contacts/query`, { action: "full", ids: [b.id] }],
+  ["POST", `/v1/accounts/${a.sub}/jobs/opportunities`, { op: "update", ids: [b.id], params: { kind: "status", status: "won" } }],
+  ["POST", `/v1/accounts/${a.sub}/jobs/contacts`, { op: "add_to_workflow", ids: [b.id], params: { automationId: b.id } }],
+  ["POST", `/v1/accounts/${a.sub}/jobs/recycle-bin`, { op: "restore_bulk_action", bulkActionId: b.id, params: { bulkActionId: b.id } }],
 ].filter(([, url, body]) => body !== null && !url.includes("callables-none"));
 
 test("targeted writes on the core records with valid bodies, then the job runner: B untouched", async () => {
   const bad = [];
   const jobIds = [];
+  const unreached = [];
   for (const [method, url, body] of TARGETED(A, B)) {
     const res = await app.inject({ method, url, headers: { authorization: "Bearer tok:ownerA", "content-type": "application/json" }, payload: JSON.stringify(body) });
     if (res.body.includes(B.marker)) bad.push(`${method} ${url} -> ${res.statusCode}: answer holds B data ${res.body.slice(0, 200)}`);
     if (res.statusCode >= 500) bad.push(`${method} ${url} -> ${res.statusCode} ${res.body.slice(0, 200)}`);
+    if (process.env.XT_DUMP) process.stdout.write(`XTT ${res.statusCode} ${method} ${url.replace(A.sub, "A").replace(B.id, "B")} ${res.body.replace(/\s+/g, " ").slice(0, 160)}\n`);
+    // A 400 here must be the refusal of B's id, never an input check: otherwise the call proves nothing.
+    if (res.statusCode === 400 && !REFUSED_400.test(res.body)) unreached.push(`${method} ${url} -> 400 ${res.body.slice(0, 160)}`);
     const id = (() => { try { const j = JSON.parse(res.body); return j.job?.id || j.jobId || j.id || null; } catch { return null; } })();
     if (url.includes("/jobs/") && id) jobIds.push(id);
     // job_items rows hold the ids as typed; the runner only ever reads them inside the job's own sub-account (checked below)
@@ -337,6 +370,8 @@ test("targeted writes on the core records with valid bodies, then the job runner
   const { rows: parts } = await db.pool.query("SELECT p.* FROM job_export_parts p JOIN jobs j ON j.id = p.job_id WHERE j.sub_account_id = $1", [A.sub]);
   for (const p of parts) if (JSON.stringify(p).includes(B.marker)) bad.push(`export job of A holds B's data: ${JSON.stringify(p).slice(0, 200)}`);
   assert.ok(jobIds.length >= 3, `only ${jobIds.length} jobs were queued: the targeted bodies no longer pass the input checks`);
+  assert.deepEqual(unreached, [], `targeted calls refused by an input check before the record lookup (fix the body):
+${summary(unreached)}`);
   assert.deepEqual(bad, [], summary(bad));
 });
 
