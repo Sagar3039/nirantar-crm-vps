@@ -59,3 +59,26 @@ describe('Conversations list on phones', () => {
     }
   });
 });
+
+describe('Destructive actions are solid red (GHL)', () => {
+  const lum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+  it('Button variant="destructive" is white on red-600 (was a pale red tint), readable at AA', () => {
+    const src = read('src/components/ui/button.jsx');
+    const m = src.match(/destructive:\s*"([^"]+)"/);
+    assert.ok(m, 'destructive variant');
+    for (const c of ['bg-red-600', 'text-white', 'hover:bg-red-700']) assert.ok(m[1].split(/\s+/).includes(c), c);
+    assert.doesNotMatch(m[1], /bg-red-500\/|text-red-300/);
+    assert.ok(ratio('#ffffff', '#dc2626') >= 4.5, 'white on red-600');
+    assert.ok(ratio('#ffffff', '#b91c1c') >= 4.5, 'white on red-700 (hover)');
+  });
+
+  it('confirmAction and FormDialog danger buttons use the destructive variant, not their own colours', () => {
+    assert.match(read('src/components/app/confirm.jsx'), /variant=\{danger \? "destructive" : "default"\}/);
+    assert.match(read('src/components/app/kit.jsx'), /variant=\{danger \? "destructive" : "default"\}/);
+  });
+});

@@ -368,7 +368,7 @@ export function FormDialog({
               <div className="mr-auto flex items-center gap-2">{footerStart}</div>
               <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>{cancelText}</Button>
               {onSubmit ? (
-                <Button type="submit" disabled={submitting || submitDisabled} className={danger ? "bg-red-600 text-white hover:bg-red-500" : undefined}>
+                <Button type="submit" disabled={submitting || submitDisabled} variant={danger ? "destructive" : "default"}>
                   {submitting ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
                   {submitText}
                 </Button>

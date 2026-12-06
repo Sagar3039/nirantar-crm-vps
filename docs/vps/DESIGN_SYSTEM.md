@@ -85,7 +85,7 @@ Weights 400/500/600 only. Numbers in tables and stats use `tabular-nums`.
 | `default` (solid blue) | The one main action of a region: "Add Contact", "Save". One per header / dialog footer. |
 | `outline` | Secondary actions next to it: "Import", "Cancel", "Refresh". |
 | `ghost` | Tertiary and icon-only actions in toolbars and rows. |
-| `destructive` (red tint) | Delete / remove. Always behind `confirmAction({ tone: "danger" })`. |
+| `destructive` (solid red, white text) | The button that carries out a delete / remove / cancel: the confirm button of `confirmAction({ tone: "danger" })` and `FormDialog danger`, and page-level "Delete This Workspace". Row and toolbar triggers that open the confirm stay quiet (`ghost` with red text). |
 | `link` | Inline text actions only. |
 
 Sizes: `sm` (h-8) in toolbars and table rows, `default` (h-9) in headers and dialogs, `icon` for icon-only (always with
