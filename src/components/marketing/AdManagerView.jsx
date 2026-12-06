@@ -14,7 +14,7 @@ import { storeAdd, storeDelete, storeUpdate } from "@/lib/accountStore";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
-import { useDialogKeys } from "@/hooks/useDialogKeys";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 export default function AdManagerView({ accountId }) {
   const [campaigns, setCampaigns] = useState([]);
@@ -22,7 +22,6 @@ export default function AdManagerView({ accountId }) {
   const [platformFilter, setPlatformFilter] = useState("all");
   const [showAddModal, setShowAddModal] = useState(false);
   const [editing, setEditing] = useState(null); // campaign whose results are being updated
-  const resultsDialogRef = useDialogKeys(() => setEditing(null), { active: !!editing });
   const [results, setResults] = useState({ spend: "", impressions: "", clicks: "", conversions: "", revenue: "" });
 
   // Form State
@@ -148,11 +147,14 @@ export default function AdManagerView({ accountId }) {
     ? campaigns
     : campaigns.filter((c) => (c.platform || "").toLowerCase().includes(platformFilter.toLowerCase()));
 
-  const resultsModal = editing && (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" ref={resultsDialogRef} aria-modal="true">
-      <form onSubmit={saveResults} className="bg-surface-1 w-full max-w-sm rounded-xl p-5 border border-line space-y-3">
-        <h3 className="text-[15px] font-semibold text-ink">Update results - {editing.name}</h3>
-        <p className="text-[12px] text-ink-3">Copy these numbers from {editing.platform}. CTR and ROAS are calculated for you.</p>
+  // no corner X here (Cancel closes it), so the built-in one (last child) is hidden
+  const resultsModal = (
+    <Dialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }}>
+      {editing && (
+      <DialogContent className="block w-[calc(100%-2rem)] max-w-sm rounded-xl sm:rounded-xl p-5 border-line [&>button:last-child]:hidden">
+      <form onSubmit={saveResults} className="space-y-3">
+        <DialogTitle className="text-[15px] font-semibold leading-normal tracking-normal text-ink">Update results - {editing.name}</DialogTitle>
+        <DialogDescription className="text-[12px] text-ink-3">Copy these numbers from {editing.platform}. CTR and ROAS are calculated for you.</DialogDescription>
         {[["spend", "Spend ($)"], ["impressions", "Impressions"], ["clicks", "Clicks"], ["conversions", "Conversions"], ["revenue", "Revenue from the ads ($)"]].map(([k, label]) => (
           <label key={k} className="block text-xs font-medium text-ink">{label}
             <input type="number" min="0" step="any" value={results[k]} onChange={(e) => setResults((r) => ({ ...r, [k]: e.target.value }))} className="mt-1 w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas" />
@@ -163,7 +165,9 @@ export default function AdManagerView({ accountId }) {
           <Button type="submit" size="sm" className="rounded-xl">Save</Button>
         </div>
       </form>
-    </div>
+      </DialogContent>
+      )}
+    </Dialog>
   );
 
   return (
