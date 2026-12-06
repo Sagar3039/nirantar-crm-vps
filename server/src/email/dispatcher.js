@@ -12,7 +12,8 @@
  *   4. A/B tests whose wait is over: the winner by unique opens, the held-back rows go out with its subject
  *   5. up to batchSize due rows are claimed (pending -> sending, COMMITTED before anything is sent: at most once),
  *      then sent one by one through the email service (suppression list, pacing, 24-hour quota). Throttled / quota:
- *      back to pending, later. A parent's own bounce rate >= 4 % after 50 sends: it is paused.
+ *      back to pending, later. A parent's own bounce rate (>= 4 % after 50 sends) or spam-report rate (>= 0.3 % after
+ *      1,000 sends) too high: it is paused (BREAKERS).
  *   6. parents with nothing left to send are finished (campaign completed / failed, bulk job completed / with errors)
  *   7. staff notification emails (staff_notifications.email_status = 'pending', written by the workflow handler)
  *   8. form / survey staff notification emails (form_submissions.notification = 'pending', written by POST /submitForm;
@@ -31,9 +32,41 @@ import { sendFormNotifications } from "../events/formNotify.js";
 
 const SYSTEM = { type: "system", id: "email", name: "Email dispatcher", source: "email" };
 const INTERRUPTED = "Interrupted (server restart) - not retried to avoid a duplicate message.";
-const BREAKER_MIN_SENT = 50;
-const BREAKER_RATE = 0.04;
 const MAX_ATTEMPTS = 8;
+
+/**
+ * Sender-reputation breakers of one campaign / bulk email job (marketing.sendRows breaker + a complaint breaker).
+ * Amazon SES reviews an account whose bounce rate passes 5 % or complaint rate passes 0.1 %, and may pause sending at
+ * 10 % / 0.5 %: one list that bounces or gets reported as spam must stop before it hurts everybody's mail.
+ *   bounce:    hard bounces >= 4 % of the sent emails, after 50 sent
+ *   complaint: spam reports >= 0.3 % of the sent emails, after 1,000 sent (at least 3 reports)
+ */
+export const BREAKERS = {
+  bounce: { minSent: 50, rate: 0.04 },
+  complaint: { minSent: 1000, rate: 0.003 },
+};
+const pct = (n, d, digits) => `${((n / Math.max(1, d)) * 100).toFixed(digits)}%`;
+
+/** -> { reason, message } when the parent must be paused, else null. kind: "Campaign" | "BulkAction". */
+export function breakerVerdict({ sent = 0, hard = 0, spam = 0 } = {}, kind = "Campaign") {
+  sent = Number(sent) || 0;
+  hard = Number(hard) || 0;
+  spam = Number(spam) || 0;
+  const campaign = kind === "Campaign";
+  if (sent >= BREAKERS.bounce.minSent && hard / Math.max(1, sent) >= BREAKERS.bounce.rate) {
+    return {
+      reason: campaign ? "high_bounce_rate_protection" : "deliverability",
+      message: `${pct(hard, sent, 1)} of these emails bounced (the limit is ${(BREAKERS.bounce.rate * 100).toFixed(0)}%), so the rest was paused to protect your sender reputation. Remove the bad addresses before you send it again.`,
+    };
+  }
+  if (sent >= BREAKERS.complaint.minSent && spam / Math.max(1, sent) >= BREAKERS.complaint.rate) {
+    return {
+      reason: campaign ? "high_complaint_rate_protection" : "deliverability",
+      message: `${pct(spam, sent, 2)} of the people who got these emails reported them as spam (the limit is ${(BREAKERS.complaint.rate * 100).toFixed(1)}%), so the rest was paused to protect your sender reputation. Send only to people who asked for your emails, and make the unsubscribe link easy to find.`,
+    };
+  }
+  return null;
+}
 
 const isDnd = (c) => Boolean(c?.dnd || c?.dnd_settings?.all || c?.dnd_settings?.email);
 
@@ -191,7 +224,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
         if (err.missing) { await done(row, { status: "pending", send_after: new Date(Date.now() + 60000).toISOString() }, null); await pause(parent, "attachment", err.message); continue; }
         if (err.retryable && !err.uncertain && row.attempts < MAX_ATTEMPTS) {
           throttled = true;
-          const wait = err.quota ? 15 * 60000 : Math.min(15 * 60000, 2 ** row.attempts * 5000);
+          const wait = err.quota || err.paused ? 15 * 60000 : Math.min(15 * 60000, 2 ** row.attempts * 5000);
           await done(row, { status: "pending", send_after: new Date(Date.now() + wait).toISOString(), error: String(err.message).slice(0, 300) }, null);
           continue;
         }
@@ -206,16 +239,18 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
     else await pool.query("UPDATE jobs SET status = 'paused', params = params || jsonb_build_object('paused_reason', $2::text), last_error = $3, updated_at = now() WHERE id = $1 AND status = 'in_progress'", [parent.id, reason, message]);
   }
 
-  /** The parent's own bounce rate (marketing.sendRows breaker). */
+  /** The parent's own bounce and spam-report rates (BREAKERS). */
   async function breaker(parent) {
-    let sent;
-    let hard;
-    if (parent.kind === "Campaign") ({ sent_count: sent, hard_bounce_count: hard } = (await pool.query("SELECT sent_count, hard_bounce_count FROM campaigns WHERE id = $1", [parent.id])).rows[0] || {});
-    else { const s = (await pool.query("SELECT stats FROM jobs WHERE id = $1", [parent.id])).rows[0]?.stats || {}; sent = Number(s.sent) || 0; hard = Number(s.hard_bounced) || 0; }
-    if (sent >= BREAKER_MIN_SENT && hard / Math.max(1, sent) >= BREAKER_RATE) {
-      await pause(parent, parent.kind === "Campaign" ? "high_bounce_rate_protection" : "deliverability",
-        `${((hard / sent) * 100).toFixed(1)}% of these emails bounced (the limit is ${(BREAKER_RATE * 100).toFixed(0)}%), so the rest was paused to protect your sender reputation. Remove the bad addresses before you send it again.`);
+    let counts;
+    if (parent.kind === "Campaign") {
+      const c = (await pool.query("SELECT sent_count, hard_bounce_count, spam_count FROM campaigns WHERE id = $1", [parent.id])).rows[0] || {};
+      counts = { sent: c.sent_count, hard: c.hard_bounce_count, spam: c.spam_count };
+    } else {
+      const s = (await pool.query("SELECT stats FROM jobs WHERE id = $1", [parent.id])).rows[0]?.stats || {};
+      counts = { sent: s.sent, hard: s.hard_bounced, spam: s.spam };
     }
+    const stop = breakerVerdict(counts, parent.kind);
+    if (stop) await pause(parent, stop.reason, stop.message);
   }
 
   /* 6. finish parents with nothing left */

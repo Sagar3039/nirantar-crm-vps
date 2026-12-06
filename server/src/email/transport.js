@@ -15,6 +15,8 @@ import { envCredentials, signRequest } from "../workflows/ses.js";
 
 const RETRYABLE = /throttl|too many|rate exceeded|service ?unavailable|internal ?failure|timeout/i;
 const QUOTA = /daily (message|sending) quota|max(imum)? (24|send)|sending quota/i;
+// AWS paused the account's sending (SendingPausedException / AccountSendingPausedException): wait, never fail every row
+const PAUSED = /sending (is )?paused|sendingpaused/i;
 
 const encodeWord = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`);
 export const formatAddress = (email, name) => (name ? `${encodeWord(String(name).replace(/["\r\n<>]/g, ""))} <${email}>` : email);
@@ -72,8 +74,9 @@ export function createSesTransport(env = process.env, { fetchImpl = fetch, crede
     if (!res.ok) {
       const msg = String(json?.message || json?.Message || `HTTP ${res.status}`);
       const quota = QUOTA.test(msg);
+      const paused = PAUSED.test(msg) || /SendingPaused/i.test(String(json?.__type || json?.code || res.headers?.get?.("x-amzn-errortype") || ""));
       throw Object.assign(new Error(`Email not sent: ${msg.replace(/\.$/, "")}.`), {
-        status: res.status, retryable: res.status === 429 || res.status >= 500 || RETRYABLE.test(msg) || quota, throttled: res.status === 429 || /throttl|rate exceeded|too many/i.test(msg), quota,
+        status: res.status, retryable: res.status === 429 || res.status >= 500 || RETRYABLE.test(msg) || quota || paused, paused, throttled: res.status === 429 || /throttl|rate exceeded|too many/i.test(msg), quota,
         permanent: res.status === 400 && /not verified|rejected|invalid/i.test(msg),
       });
     }

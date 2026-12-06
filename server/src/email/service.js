@@ -13,7 +13,7 @@
  *   4. links to this server's files (/api/v1/files/...) become absolute; private ones are signed for 7 days
  *   5. From: only addresses on a verified domain (EMAIL_FROM_DOMAINS, default the domain of EMAIL_FROM); any other
  *      address the sender asked for becomes the Reply-To and the email comes from EMAIL_FROM
- * Errors: .retryable (throttling, quota, 5xx), .isStepFailure (the workflow step fails with the message), .suppressed.
+ * Errors: .retryable (throttling, quota, sending paused by SES, 5xx), .isStepFailure (the workflow step fails with the message), .suppressed.
  */
 import { createSenderResolver } from "./identities.js";
 import { newId } from "../lib/ids.js";
@@ -38,6 +38,9 @@ export function cleanMailHeaders(headers) {
   }
   return out;
 }
+
+const ACCOUNT_TTL_MS = 60 * 60 * 1000;
+const PAUSED_TEXT = "Email not sent: Amazon SES has paused sending for the platform's account. It is sent when sending is back on.";
 
 const REASON_TEXT = { hard_bounce: "an earlier email to it bounced", complaint: "it reported an email as spam", unsubscribe: "it unsubscribed", manual: "it was added to the suppression list" };
 
@@ -98,17 +101,22 @@ export function createEmailService({ pool, transport, files = null, env = proces
   const pacer = createPacer(Number(env.EMAIL_MAX_RATE) || 1);
   let max24h = Number(env.EMAIL_MAX_24H) || null;
   let quotaCache = { at: 0, sent: 0 };
-  let accountChecked = false;
+  let accountCheckedAt = 0;
+  let sendingEnabled = true;
 
+  // The SES account's limits (GetAccount), read again every hour: production access, a raised quota or a sending pause
+  // by AWS are picked up without a restart. EMAIL_MAX_RATE / EMAIL_MAX_24H, when set, win over what SES says.
   async function checkAccount() {
-    if (accountChecked) return;
-    accountChecked = true;
+    if (accountCheckedAt && now() - accountCheckedAt < ACCOUNT_TTL_MS) return;
+    accountCheckedAt = now();
     try {
       const a = await transport.account?.();
-      if (a?.maxRate && !Number(env.EMAIL_MAX_RATE)) pacer.setRate(Math.max(1, Math.floor(a.maxRate * 0.8)));
-      if (a?.max24h && !max24h) max24h = a.max24h;
+      if (!a) return;
+      if (a.maxRate && !Number(env.EMAIL_MAX_RATE)) pacer.setRate(Math.max(1, Math.floor(a.maxRate * 0.8)));
+      if (a.max24h && !Number(env.EMAIL_MAX_24H)) max24h = a.max24h;
+      sendingEnabled = a.sendingEnabled !== false;
     } catch {
-      /* keep the configured limits */
+      /* keep the configured limits (the sending user may not be allowed ses:GetAccount) */
     }
   }
 
@@ -195,6 +203,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
     if (own?.problem) throw Object.assign(new Error(`Email not sent: ${own.problem}`), { isStepFailure: true, ownAccount: true });
     if (!own) {
       await checkAccount();
+      if (!sendingEnabled) throw Object.assign(new Error(PAUSED_TEXT), { retryable: true, paused: true });
       if (max24h && (await sentLast24h()) >= max24h) {
         throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
       }
@@ -255,11 +264,12 @@ export function createEmailService({ pool, transport, files = null, env = proces
     pacer,
     async limits() {
       await checkAccount();
-      return { max24h, ratePerSecond: pacer.rate, sentLast24h: await sentLast24h() };
+      return { max24h, ratePerSecond: pacer.rate, sentLast24h: await sentLast24h(), sendingEnabled };
     },
     /** Used by the dispatcher: is the 24-hour quota used up (it waits instead of failing every row). */
     async quotaLeft() {
       await checkAccount();
+      if (!sendingEnabled) return 0;
       if (!max24h) return Infinity;
       return Math.max(0, max24h - (await sentLast24h()));
     },
