@@ -13,7 +13,7 @@ AWS reviews an account whose complaint rate passes 0.1 % or bounce rate passes 5
 
 Settings in `/etc/nirantar/api.env` (all optional): `EMAIL_HEALTH_WINDOW_DAYS` (7), `EMAIL_HEALTH_MIN_SENT` (200), `EMAIL_HEALTH_MAX_BOUNCE_RATE` (0.04), `EMAIL_HEALTH_MAX_COMPLAINT_RATE` (0.001), `EMAIL_HEALTH_MIN_COMPLAINTS` (2), `EMAIL_HEALTH_EXEMPT_ACCOUNTS` (comma separated sub-account ids, after a review).
 
-Also recommended: a custom MAIL FROM domain (e.g. `mail.frannest.com`) so SPF aligns for DMARC, and a DMARC record with a `rua=` report address before moving from `p=none` to `p=quarantine`.
+Sender domain: the platform sends from its own brand domain, inasuitcase.com (verified in SES with Easy DKIM, `EMAIL_FROM=no-reply@inasuitcase.com`), not frannest.com, which belongs to a customer (audit finding G, docs/audit/NEW_CLIENT_JOURNEY_2026-11-26.md). Also recommended: a custom MAIL FROM domain (`mail.inasuitcase.com`) so SPF aligns for DMARC, and a DMARC record with a `rua=` report address before moving from `p=none` to `p=quarantine`.
 
 ## Reapplying (only if access is ever withdrawn)
 
