@@ -601,6 +601,22 @@ const PENDING_RE = /Payment processing — we.ll update this when your bank conf
   api.state.saasHandler = null;
 }
 
+/* ---- SaaS: the VPS answers stripe_connect: null; the page must not crash (QA 2026-12-06) ---- */
+{
+  const { default: Reselling } = await server.ssrLoadModule('/src/pages/Reselling.jsx');
+  const overview = { entitlements: { features: { saas_mode: true } }, stripe_connect: null, plans: [], subscriptions: [], saas_settings: {},
+    stats: { mrr_cents: 0, arr_cents: 0, revenue_cents: 0, active: 0, trialing: 0, past_due: 0, rebilling_earnings_micros: 0 } };
+  server_();
+  api.state.saasHandler = async (action) => (action === 'overview' ? overview : {});
+  const before = errors.length;
+  await mount(h(Reselling));
+  const body = document.body.textContent;
+  check('Reselling: stripe_connect null renders the page (no crash panel), Stripe shows as not connected',
+    body.includes('Reselling') && !/ran into a problem|Cannot read properties/.test(body) && body.includes('Not connected') && errors.length === before,
+    body.slice(0, 300) + ' | ' + errors.slice(before).join(' | ').slice(0, 300));
+  api.state.saasHandler = null;
+}
+
 await act(async () => { root.unmount(); });
 console.error = origError;
 await server.close();
