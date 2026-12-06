@@ -9,6 +9,7 @@
 import { createHmac } from "node:crypto";
 import { opportunityEventHandlers } from "./opportunityHandlers.js";
 import rule from "../lib/lastActivityRule.cjs";
+import { purgeRecycleBin, pruneOutbox, pruneImportDocVersions } from "../ops/retention.js";
 
 const ACTIONS = { created: "create", updated: "update", deleted: "delete", restored: "restore", purged: "purge" };
 
@@ -74,9 +75,14 @@ export function defaultHandlers(env = process.env) {
   return list;
 }
 
-/** Housekeeping the worker runs every hour: Recycle Bin older than 30 days, delivered outbox rows older than 7 days. */
-export async function housekeeping(pool, { binDays = 30, outboxDays = 7 } = {}) {
-  const purged = await pool.query("DELETE FROM contacts WHERE deleted_at < now() - make_interval(days => $1)", [binDays]);
-  const pruned = await pool.query("DELETE FROM outbox WHERE processed_at < now() - make_interval(days => $1) AND last_error IS NULL", [outboxDays]);
-  return { purgedContacts: purged.rowCount, prunedEvents: pruned.rowCount };
+/**
+ * Housekeeping the worker runs every hour, all in small batches (src/ops/retention.js): Recycle Bin older than 30 days,
+ * delivered outbox rows older than 7 days and parked ones older than 30 (their outbox_deliveries cascade), and the
+ * migration's import_doc_versions rows older than 30 days.
+ */
+export async function housekeeping(pool, { binDays = 30, outboxDays = 7, deadOutboxDays = 30, importVersionDays = 30, batch = {} } = {}) {
+  const purgedContacts = await purgeRecycleBin(pool, { days: binDays, ...batch });
+  const outbox = await pruneOutbox(pool, { days: outboxDays, deadDays: deadOutboxDays, ...batch });
+  const importDocVersions = await pruneImportDocVersions(pool, { days: importVersionDays, ...batch });
+  return { purgedContacts, prunedEvents: outbox.delivered, prunedParkedEvents: outbox.parked, prunedImportDocVersions: importDocVersions };
 }
