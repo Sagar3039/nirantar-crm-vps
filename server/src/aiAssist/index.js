@@ -189,6 +189,29 @@ function needOf(action, surface) {
   }
 }
 
+/**
+ * The checks every AI call makes before the model is called (shared with the workflow AI draft): the server key, the
+ * sub-account switch, the plan and the per-user / per-account rate limits. -> { apiKey, settings }
+ */
+export async function aiGate(pool, ctx, config = {}, env = process.env) {
+  const apiKey = await aiApiKey(pool, config);
+  if (!apiKey) throw new AssistError(503, "ai-not-configured", "AI is not set up on this server yet. Ask the platform admin to add the Anthropic API key.");
+  const settings = await loadSettings(pool, ctx.accountId);
+  if (settings.enabled === false) throw new AssistError(403, "ai-disabled", "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.");
+  try {
+    await checkAiPlan(ctx.accountId);
+  } catch (err) {
+    throw new AssistError(err?.code === "failed-precondition" ? 409 : 403, err?.code === "failed-precondition" ? "failed-precondition" : "plan-required", err?.message || "AI is not included in this plan.");
+  }
+  const perUser = Number(env.AI_ASSIST_PER_USER_PER_MIN) || 20;
+  const perAccount = Number(env.AI_ASSIST_PER_ACCOUNT_PER_MIN) || 120;
+  const u = await hit(pool, "ai_assist_user", `${ctx.accountId}:${ctx.uid}`, perUser);
+  if (!u.ok) throw new AssistError(429, "resource-exhausted", `You are using the AI very quickly. Wait ${u.retryAfter} seconds and try again.`);
+  const a = await hit(pool, "ai_assist_account", ctx.accountId, perAccount);
+  if (!a.ok) throw new AssistError(429, "resource-exhausted", `This sub-account is using the AI very quickly. Wait ${a.retryAfter} seconds and try again.`);
+  return { apiKey, settings };
+}
+
 /** Everything a /run call needs before the model is called. -> { ctx, def, options, request params, target, ... } */
 async function prepare(pool, guard, req, body, config, env) {
   const action = String(body.action || "");
@@ -244,22 +267,7 @@ async function prepare(pool, guard, req, body, config, env) {
     target = { type: "contact", id: contactIds[0] };
   }
 
-  const apiKey = await aiApiKey(pool, config);
-  if (!apiKey) throw new AssistError(503, "ai-not-configured", "AI is not set up on this server yet. Ask the platform admin to add the Anthropic API key.");
-  const settings = await loadSettings(pool, ctx.accountId);
-  if (settings.enabled === false) throw new AssistError(403, "ai-disabled", "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.");
-  try {
-    await checkAiPlan(ctx.accountId);
-  } catch (err) {
-    throw new AssistError(err?.code === "failed-precondition" ? 409 : 403, err?.code === "failed-precondition" ? "failed-precondition" : "plan-required", err?.message || "AI is not included in this plan.");
-  }
-  const perUser = Number(env.AI_ASSIST_PER_USER_PER_MIN) || 20;
-  const perAccount = Number(env.AI_ASSIST_PER_ACCOUNT_PER_MIN) || 120;
-  const u = await hit(pool, "ai_assist_user", `${ctx.accountId}:${ctx.uid}`, perUser);
-  if (!u.ok) throw new AssistError(429, "resource-exhausted", `You are using the AI very quickly. Wait ${u.retryAfter} seconds and try again.`);
-  const a = await hit(pool, "ai_assist_account", ctx.accountId, perAccount);
-  if (!a.ok) throw new AssistError(429, "resource-exhausted", `This sub-account is using the AI very quickly. Wait ${a.retryAfter} seconds and try again.`);
-
+  const { apiKey, settings } = await aiGate(pool, ctx, config, env);
   const model = aiModel(env);
   const params = buildRequest(action, options, { settings, account: ctx.subAccount || {}, context, model });
   return { ctx, action, def, surface, options, params, apiKey, target, model };
@@ -344,7 +352,7 @@ export async function runAssist(pool, p, req, { config = {}, onEvent = null, sig
   const text = answerText(message);
   let result = null;
   if (p.def.kind === "json") {
-    result = message.stop_reason === "max_tokens" ? null : shapeResult(p.action, text);
+    result = message.stop_reason === "max_tokens" ? null : p.shape ? p.shape(text) : shapeResult(p.action, text);
     if (!result) {
       await meter.void(ref, "bad_output").catch(() => null);
       await finish(pool, p, req, { status: "error:bad_output", usage, message, ms });

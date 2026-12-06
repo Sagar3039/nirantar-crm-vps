@@ -19,6 +19,8 @@ import { EnrollmentHistory, ExecutionLogs, callableErrorMessage, keepComboboxEsc
 import { IssuesPanel, LeftRail, SearchPanel, ShortcutsDialog, TimeWindowSettings, VersionPanel } from "@/components/automation/BuilderExtras";
 import { StepConfig, StepPicker, TriggerConfig, TriggerPicker } from "@/components/automation/panels";
 import { Field, StatusPill, TextArea, TextInput, NativeSelect } from "@/components/automation/ui";
+import AiWorkflowButton from "@/components/automation/AiWorkflowButton";
+import { applyAiDraft } from "@/components/automation/aiWorkflowModel";
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
 import { isCanvasKeyTarget } from "@/components/automation/useCanvasViewport";
@@ -810,6 +812,9 @@ export default function AccountWorkflowBuilder() {
             <IconButton label="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={undo}><Undo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
             <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!history.future.length} onClick={redo}><Redo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
           </div>
+        )}
+        {!readOnly && (
+          <AiWorkflowButton accountId={accountId} mode="change" current={workflow} lookups={lookups} onUse={async (draft) => commit((cur) => applyAiDraft(cur, draft))} className="h-8" />
         )}
         {!readOnly && (
           <button

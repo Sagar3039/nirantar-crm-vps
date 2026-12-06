@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ACCOUNT = 'acc1';
 export const UID = 'u1';
 
-export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [] } = {}) {
+export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [], config: extraConfig = {} } = {}) {
   const API = 'http://api.test';
   process.env.VITE_CRM_API_URL = API;
   process.env.VITE_PG_ACCOUNTS = ACCOUNT;
@@ -69,7 +69,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     sms: { idempotent: true, async send(m) { sent.sms.push(m); return { id: `s${sent.sms.length}`, status: 'sent' }; } },
   };
   const calendars = calendarsConfig({ APPOINTMENT_LINK_SECRET: 'test-link-secret-0123456789', APP_ORIGIN: 'http://localhost', CALENDAR_REMINDERS_ACCOUNTS: '*', CREDENTIALS_KEY: 'ab'.repeat(32), PUBLIC_API_URL: API });
-  const app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config: { logger: false, streamSecret: 'page-test', corsOrigins: [], calendarServices, calendars } });
+  const app = buildApp({ pool: db.pool, identity: fakeIdentity({ locks: {}, maintenance: false }), hub: null, config: { logger: false, streamSecret: 'page-test', corsOrigins: [], calendarServices, calendars, ...extraConfig } }); // extraConfig: e.g. a fake model (aiFetch)
   await app.ready();
   // server jobs (bulk actions, imports, stage moves): drained when the test says so, as the worker would
   const runner = createJobRunner({ pool: db.pool, chunkSize: 50, leaseMs: 30000 });

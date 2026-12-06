@@ -7,6 +7,7 @@ import { documentsRoutes, documentsPublicRoutes, documentPaymentHandler, startDo
 import { registerRecordLoader } from "../workflows/sources.js";
 import { aiRoutes, registerAiWorkflow, configureAi, aiInboundHandler, startAiWorker } from "../aiAgents/index.js";
 import { aiAssistRoutes } from "../aiAssist/index.js";
+import { workflowAiDraftRoutes } from "../workflows/aiDraft.js";
 import { liveChatRoutes, liveChatPublicRoutes } from "../liveChat/index.js";
 import { reputationRoutes, reputationPublicRoutes, registerReputationWorkflow, loadReviewRecord } from "../reputation/index.js";
 import { metaRoutes, metaPublicRoutes, registerMetaWorkflow, configureMeta, startMetaWorker } from "../meta/index.js";
@@ -32,6 +33,7 @@ export function registerAppsApi(api, { pool, guard, HttpError, config = {} }) {
   metaRoutes(api, { pool, guard, HttpError, config });
   socialRoutes(api, { pool, guard, HttpError, config });
   aiAssistRoutes(api, { pool, guard, HttpError, config }); // AI assist across the CRM (docs/vps/AI_ASSIST.md)
+  workflowAiDraftRoutes(api, { pool, guard, HttpError, config }); // Workflows: Build with AI (draft only)
 }
 
 /** Workflow steps + record loaders (the API's test runs and the worker's scheduler both use them). */
