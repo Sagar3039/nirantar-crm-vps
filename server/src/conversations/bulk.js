@@ -27,6 +27,9 @@
  * failed, not retried. An empty wallet pauses the job (paused_reason wallet). Counters: stats.sent / failed / skipped /
  * processed / succeeded here; delivered / undelivered / replied from the status webhooks (bulkStats.js).
  * AUTOMATED_SENDS=off (staging) refuses to start a bulk send.
+ * List hygiene and opt-outs (smsHygiene.js): a number known to be a landline / not a working mobile is skipped
+ * ("landline" / "invalid_number"); SMS bulk texts carry "Reply STOP to opt out." per content.opt_out_footer (first
+ * text to the number by default, always, or off); the preview gives the sub-account's 30-day STOP rate.
  */
 import { withTx } from "../db/tx.js";
 import { newId } from "../lib/ids.js";
@@ -43,6 +46,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { sendRefusal } from "./access.js";
 import { deliverSms, renderMessage, SendError } from "./send.js";
+import { OPT_OUT_FOOTER, SKIP_LINE_TYPES, STOP_RATE_WARN, footerMode, lineTypeFor, lineTypeFromError, recordLineType, stopRate30d, withOptOutFooter } from "./smsHygiene.js";
 import { MAX_BULK_RECIPIENTS, SelectionError, audienceCounts, describeSkips, insertSmsAudience, readSelection, replanPending, skippedSample } from "./bulkAudience.js";
 
 export const MAX_RECIPIENTS = MAX_BULK_RECIPIENTS;
@@ -59,6 +63,7 @@ export const NO_WHATSAPP = "No WhatsApp sender for this sub-account — connect 
 export const SKIP_LABELS = Object.freeze({
   no_phone: "No phone number", invalid_phone: "Invalid phone number", dnd_sms: "Do Not Disturb (SMS)", dnd_whatsapp: "Do Not Disturb (WhatsApp)", opted_out_sms: "Replied STOP (SMS opt-out)",
   duplicate_address: "Same phone number as another contact in the list", contact_not_found: "Contact no longer exists",
+  landline: "Landline (can't receive texts)", invalid_number: "Not a working mobile number (carrier lookup)",
 });
 
 const contactName = (c) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "" : "");
@@ -143,7 +148,9 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
     }
     if (!mergeCache.has("sub")) mergeCache.set("sub", getSubAccountDoc(cx.pool, job.sub_account_id).catch(() => null));
     const sub = await mergeCache.get("sub");
-    const message = await renderMessage(cx, job.sub_account_id, content.message || "", { contact, subAccount: sub ? { id: job.sub_account_id, ...sub } : null, sender: { name: creator?.name || "", email: creator?.email || "" }, cache: mergeCache });
+    const rendered = await renderMessage(cx, job.sub_account_id, content.message || "", { contact, subAccount: sub ? { id: job.sub_account_id, ...sub } : null, sender: { name: creator?.name || "", email: creator?.email || "" }, cache: mergeCache });
+    // "Reply STOP to opt out." (smsHygiene.js): jobs started before the option existed have no opt_out_footer: none added
+    const message = channel === "whatsapp" || content.dlt ? rendered : await withOptOutFooter(cx.pool, job.sub_account_id, content.opt_out_footer || "off", contact.phone, rendered);
     const to = channel === "whatsapp" ? `whatsapp:${contact.phone}` : contact.phone;
     const sent = await deliverSms(cx, job.sub_account_id, {
       to, from: channel === "whatsapp" ? null : content.from_number || null, message, mediaUrls: (content.attachments || []).map((a) => a.url), contact,
@@ -238,6 +245,17 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
         consumed += 1;
         continue;
       }
+      // landlines and dead numbers (known from earlier Twilio answers, or a lookup the sub-account allowed) are skipped
+      if (channel === "sms" && !job.params?.content?.dlt) {
+        const lineType = await lineTypeFor(cx, job.sub_account_id, check.phone, { cache: mergeCache }).catch(() => null);
+        if (SKIP_LINE_TYPES.includes(lineType)) {
+          await markRow(row.id, { status: "skipped", error: lineType === "landline" ? "landline" : "invalid_number" });
+          await batchBump(job, row, "skipped");
+          counts.skipped += 1; counts.processed += 1;
+          consumed += 1;
+          continue;
+        }
+      }
       const claimed = await cx.pool.query("UPDATE campaign_recipients SET status = 'sending', claimed_at = now(), attempts = attempts + 1, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING attempts", [row.id]);
       if (!claimed.rowCount) { consumed += 1; continue; }
       const attempts = claimed.rows[0].attempts;
@@ -271,6 +289,8 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
           continue;
         }
         const code = err?.details?.code ?? null;
+        const learned = channel === "sms" ? lineTypeFromError(code) : null; // 21614 / 21635 landline: the next bulk send skips it
+        if (learned) await recordLineType(cx.pool, job.sub_account_id, check.phone, learned, "twilio_error").catch(() => {});
         await markRow(row.id, { status: "failed", error: kind === "uncertain" ? `${message} (not retried: it may have been sent)` : message, delivery_error_code: code === null ? null : String(code).slice(0, 40), interrupted: kind === "uncertain" });
         await batchBump(job, row, "failed");
         counts.failed += 1; counts.processed += 1;
@@ -415,6 +435,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
       need(M.isOwnNumber(cred, d.from_number), 403, "permission-denied", "That number is not assigned to this sub-account.");
       content.from_number = String(d.from_number);
     }
+    if (channel === "sms") content.opt_out_footer = footerMode(d.opt_out_footer);
     return content;
   }
 
@@ -495,7 +516,12 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
       else if (!(err instanceof HttpError)) throw err;
     }
     const counted = await audienceCounts(pool, ctx.accountId, selection, channel, { onlyAssignedUid: ctx.onlyAssignedUid });
-    return { ...counted, skipped: counted.total - counted.eligible, max: MAX_RECIPIENTS, too_many: counted.total > MAX_RECIPIENTS, problem, labels: SKIP_LABELS };
+    // the sub-account's 30-day STOP rate: the composer warns above STOP_RATE_WARN (carriers filter senders with many opt-outs)
+    const stopRate = channel === "sms" ? await stopRate30d(pool, ctx.accountId) : null;
+    return {
+      ...counted, skipped: counted.total - counted.eligible, max: MAX_RECIPIENTS, too_many: counted.total > MAX_RECIPIENTS, problem, labels: SKIP_LABELS,
+      ...(stopRate ? { stop_rate: { ...stopRate, warn_at: STOP_RATE_WARN, high: stopRate.rate !== null && stopRate.rate > STOP_RATE_WARN }, opt_out_footer_text: OPT_OUT_FOOTER } : {}),
+    };
   });
 
   /** One test text to the person's own phone (GoHighLevel "Test SMS"): merge tags filled in, nothing recorded. */
@@ -514,7 +540,9 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     }
     const sub = await getSubAccountDoc(pool, ctx.accountId).catch(() => null);
     const senderName = ctx.profile?.display_name || ctx.profile?.full_name || ctx.profile?.name || "";
-    const message = await renderMessage(cx, ctx.accountId, content.message || "", { contact, subAccount: sub ? { id: ctx.accountId, ...sub } : null, sender: { name: senderName, email: ctx.token?.email || "" } });
+    const rendered = await renderMessage(cx, ctx.accountId, content.message || "", { contact, subAccount: sub ? { id: ctx.accountId, ...sub } : null, sender: { name: senderName, email: ctx.token?.email || "" } });
+    // the test shows the footer as a first-time recipient would get it
+    const message = content.dlt || content.opt_out_footer === "off" ? rendered : await withOptOutFooter(pool, ctx.accountId, "always", to, rendered);
     const sent = await deliverSms(cx, ctx.accountId, { to, from: content.from_number || null, message, mediaUrls: (content.attachments || []).map((a) => a.url), originKey: `bulktest:${newId()}` });
     return { success: true, sid: sent.sid, to: sent.formattedTo, from: sent.formattedFrom || null, message };
   });

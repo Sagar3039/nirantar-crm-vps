@@ -1,0 +1,19 @@
+{
+  "title": "SMS list hygiene",
+  "description": "Keeps bulk SMS away from numbers that can't receive texts and from people who keep not getting them. Carriers judge your sender on undelivered texts and opt-outs.",
+  "loading": "Loading…",
+  "load_failed": "Could not load the SMS list hygiene settings.",
+  "stop_rate": "Opt-out rate, last 30 days: {{rate}} ({{stops}} STOP replies for {{delivered}} delivered texts). Bulk SMS warns above {{limit}}.",
+  "stop_rate_high": "High opt-out rate, last 30 days: {{rate}} ({{stops}} STOP replies for {{delivered}} delivered texts), above {{limit}}. Send to contacts who agreed recently and keep the opt-out line.",
+  "stop_rate_not_enough": "Opt-out rate, last 30 days: not enough delivered texts yet ({{stops}} STOP replies for {{delivered}} delivered texts).",
+  "lookup_label": "Check the line type before bulk SMS (Twilio Lookup, paid per number)",
+  "lookup_hint": "Landlines and numbers that are not real mobiles are skipped and counted as skipped. Each number is looked up once (kept 6 months). Landlines Twilio reports on your own texts are skipped for free, with this off too. {{used}} lookups this month.",
+  "lookup_cap": "Most lookups per month",
+  "auto_dnd_label": "Turn SMS off automatically for numbers that keep failing",
+  "auto_dnd_hint": "When texts to a number fail as unreachable or unknown (Twilio 30003, 30005, 30006) this many times in a row, the contact gets SMS Do Not Disturb and a note. \"Turn SMS back on\" on the contact undoes it.",
+  "auto_dnd_threshold": "Failed texts in a row",
+  "save": "Save",
+  "saved": "SMS list hygiene saved.",
+  "save_failed": "Could not save the SMS list hygiene settings.",
+  "admins_only": "Only account admins can change this."
+}

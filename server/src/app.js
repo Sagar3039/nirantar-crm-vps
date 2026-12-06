@@ -74,6 +74,7 @@ import { marketingExtrasRoutes } from "./records/marketingExtras.js";
 import { contactExtraRoutes } from "./records/contactExtras.js";
 import { contactParityRoutes } from "./records/contactParity.js";
 import { contactConsentRoutes } from "./records/contactConsent.js";
+import { smsHygieneRoutes } from "./conversations/smsHygiene.js";
 import { contactCustomFields, exportHeader } from "./jobs/contactParityHandlers.js";
 import { TAG_FIELDS, MAX_DISTINCT_TAGS, cleanTagFieldParams, previewTagsFromField, tagFieldTitle } from "./jobs/tagFieldHandlers.js";
 import { automationDoc } from "./workflows/model.js";
@@ -373,6 +374,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     contactExtraRoutes(api, { pool, guard, HttpError }); // contact Payments tab, activity feed, contact lookup by keys (src/records/contactExtras.js)
     contactParityRoutes(api, { pool, guard, HttpError, filtersFromQuery }); // neighbours, email verification, contact audit log, export download (src/records/contactParity.js)
     contactConsentRoutes(api, { pool, guard, HttpError }); // SMS / WhatsApp consent history (STOP / START) on the contact (src/records/contactConsent.js)
+    smsHygieneRoutes(api, { pool, guard, HttpError, withTx }); // SMS list hygiene settings, auto-DND undo (src/conversations/smsHygiene.js)
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)
     leadAdsApiRoutes(api, { pool, guard, HttpError, config }); // leadAds callable: lead form settings / mapping, import, retry (src/leadAds/api.js)

@@ -147,6 +147,10 @@ describe('the Bulk SMS dialog model (GoHighLevel layout)', () => {
     assert.deepEqual(w.wa_template, { template_id: 't1', values: { 1: '{{first_name}}' } });
     assert.equal(w.message, undefined);
     assert.equal(B.buildBulkMessagePayload({ ...ok, consent: 'yes' }).consent, false, 'only a real tick counts');
+    // the opt-out line ("Reply STOP to opt out."): the SMS composer's choice goes to the server; MSG91 / DLT sends none
+    assert.equal(B.buildBulkMessagePayload({ ...ok, accountId: 's1', contactIds: ['c1'], optOutFooter: 'always' }).opt_out_footer, 'always');
+    assert.equal(B.buildBulkMessagePayload({ ...ok, accountId: 's1', contactIds: ['c1'], optOutFooter: '' }).opt_out_footer, undefined);
+    assert.match(B.skipSummary({ landline: 2, invalid_number: 1 }), /2 × Landline .*1 × Not a working mobile number/);
   });
 
   it('the toast after starting says how it goes out', () => {

@@ -624,6 +624,13 @@
       "twilio_advanced_start": "Alta a través de Twilio Advanced Opt-Out",
       "twilio_21610": "El operador informó la baja (Twilio 21610)",
       "other": "Origen: {{source}}"
+    },
+    "auto_dnd": {
+      "title": "SMS desactivado automáticamente",
+      "body": "{{count}} mensajes seguidos no se pudieron entregar a este número (último error: Twilio {{code}}), así que se activó No molestar para SMS el {{date}}.",
+      "undo": "Volver a activar SMS",
+      "undone": "Los SMS vuelven a estar activados para este contacto.",
+      "undo_failed": "No se pudieron volver a activar los SMS."
     }
   }
 }

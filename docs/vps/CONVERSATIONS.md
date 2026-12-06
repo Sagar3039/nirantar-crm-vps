@@ -151,6 +151,9 @@ meanwhile stay in PostgreSQL; exporting them back is a deliberate owner step.
 Code: `src/conversations/optOut.js` (state + recording), `model.js` `classifyOptKeyword` (rules), `webhooks.js`
 `saveInboundSms` (inbound) and the status callback, `send.js` `deliverSms` / `performSmsSend` (the guard).
 Tests: `server/test/sms-opt-out.test.js`.
+List hygiene (landline skip, paid carrier lookup with a monthly cap, auto-DND after 3 undeliverable texts in a row,
+the "Reply STOP to opt out." line on bulk SMS, the 30-day STOP-rate warning): `src/conversations/smsHygiene.js`,
+`docs/vps/EMAIL_DELIVERABILITY.md` section 6, tests `server/test/sms-hygiene.test.js`.
 
 - **Carrier keywords get no reply from the CRM.** Twilio and the carriers act on them by themselves: on STOP the
   sender (the number, or the Messaging Service it belongs to) is blocked for that person at once and Twilio sends the

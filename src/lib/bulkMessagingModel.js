@@ -35,6 +35,9 @@ export function smsSegments(text) {
 }
 
 // ---- who can receive it ----------------------------------------------------------
+/** The line bulk SMS adds for opting out (server/src/conversations/smsHygiene.js OPT_OUT_FOOTER: the server sends its own). */
+export const OPT_OUT_FOOTER_TEXT = "Reply STOP to opt out.";
+
 export const SKIP_LABELS = {
   no_phone: "No valid phone number",
   invalid_phone: "Invalid phone number",
@@ -46,6 +49,8 @@ export const SKIP_LABELS = {
   contact_not_found: "Contact no longer exists",
   opted_out_sms: "Replied STOP (SMS opt-out)",
   suppressed: "On the suppression list",
+  landline: "Landline (can't receive texts)",
+  invalid_number: "Not a working mobile number (carrier lookup)",
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -207,6 +212,7 @@ export function buildBulkMessagePayload(d) {
     ...base, message: String(d.message || "").trim(),
     ...(d.fromNumber ? { from_number: d.fromNumber } : {}),
     ...(d.senderHeader ? { sender_header: d.senderHeader } : {}),
+    ...(d.optOutFooter ? { opt_out_footer: d.optOutFooter } : {}),
     ...(d.templateId ? { template_id: d.templateId } : {}),
     ...attachmentsPayload(d.attachments),
   };

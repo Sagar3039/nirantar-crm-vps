@@ -229,6 +229,10 @@ export const pgContactAuditLogs = (accountId, contactId, { cursor = null, limit 
 export const pgContactConsentHistory = (accountId, contactId) =>
   request("GET", `${acc(accountId)}/contacts/${enc(contactId)}/consent-history`);
 
+/** Turns SMS back on for a contact that auto-DND turned off (repeated undeliverable texts). 412 when the contact replied STOP. */
+export const pgUndoSmsAutoDnd = (accountId, contactId) =>
+  request("POST", `${acc(accountId)}/contacts/${enc(contactId)}/sms-auto-dnd/undo`, { body: {} });
+
 /** The list's filters (page spec) as the `filters` body of a server job (contactsApiModel.jobFilters). */
 export const jobFiltersFor = (spec = {}) => jobFilters(spec, { importListKey });
 

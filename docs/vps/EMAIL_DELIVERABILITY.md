@@ -173,3 +173,60 @@ No toll-free numbers, no number outside a messaging service.
 
 Consent records: `messaging_opt_events` (keyword, source, sender, timestamp) is the source of truth for STOP / START;
 see `docs/vps/CONVERSATIONS.md`. Branch `email-agent/sms-consent-history` shows it on the contact.
+
+## 6. SMS list hygiene, opt-out line and STOP rate (branch `email-agent/bulk-sms-compliance`)
+
+Last 30 days: about 11 % of texts were undeliverable (30003 / 30005 / 30006) and 1.6–3.2 % of delivered texts got a
+STOP reply, in every US sub-account. Carriers judge a sender on both. Code: `server/src/conversations/smsHygiene.js`.
+Settings: Settings → Compliance → US (A2P 10DLC) → "SMS list hygiene", one set per sub-account, admins only.
+
+| Protection | Default | What it does |
+| --- | --- | --- |
+| Landline skip (free) | always on | Twilio's own answers to our texts (21614 / 21635) mark the number as a landline. Later bulk SMS skips it as "Landline (can't receive texts)", counted as skipped in the campaign stats, with no Twilio call. 21211 ("invalid To") is not learned, so "Retry failed" still retries it. |
+| Carrier lookup (paid) | **off**, cap 1,000 a month | Before a bulk SMS, a number with no known line type gets a Twilio Lookup (line type intelligence, billed per lookup by Twilio). Landline and invalid numbers are skipped ("Landline" / "Not a working mobile number"). A result is kept 180 days. When the month's cap is used, the send goes ahead without a lookup. DLT / MSG91 and WhatsApp never look up. |
+| Auto Do Not Disturb | **on**, 3 in a row | When a contact's texts fail as 30003 / 30005 / 30006 three times in a row, the contact gets SMS DND and a note, "SMS turned off automatically". A delivery resets the count, and the same message reported twice counts once. 30007 (carrier filtering) does not count. The contact's Consent history shows a banner with "Turn SMS back on", which refuses when the contact replied STOP. The threshold can be set from 2 to 10. |
+| Opt-out line | "first text to each contact" | Bulk SMS adds "Reply STOP to opt out." to the first text a number gets from the sub-account. Choices: first (the default, as in GHL), always, or off. Nothing is added when the text already says STOP, or for DLT / MSG91 and WhatsApp. A test SMS shows the line. Jobs started before this change add nothing. |
+| STOP-rate warning | over 1.5 % | The bulk SMS composer and the settings card show the 30-day STOP rate: STOP replies (keyword and Twilio Advanced Opt-Out, but not 21610 refusals) divided by delivered outbound texts. The rate is shown only once there are at least 100 deliveries. |
+
+Owner choices: whether to turn on paid lookups per sub-account, and how high a cap to set. Twilio bills each Lookup
+line-type request; check the price in the Twilio console first.
+
+## 7. The 10DLC brand question (for the owner, one page)
+
+**What we found.** One 10DLC brand (Twilio Trust Hub brand …c3dad3, on Twilio account …85edb0) carries the texts of
+three businesses: **F2 Franchising, Your Road To Franchise and FranNest LLC**. It covers 11 numbers in 2 Messaging
+Services and one VERIFIED Marketing campaign. Guerrilla Franchising has its own brand (…e5f85b) on account …10a955.
+
+**The rule.** In The Campaign Registry (TCR), a brand is one legal entity, identified by its tax ID (EIN in the US).
+A campaign belongs to one brand. Each message must identify that brand's business, and consent must have been given
+to that business. Brand names that are trade names (DBAs) of the same company can share a brand. Separate companies
+cannot.
+
+**What to check (in this order).**
+1. In the Twilio console (account …85edb0) → Trust Hub → the brand's customer profile: write down the legal name and
+   EIN that brand …c3dad3 was registered with.
+2. For each of F2 Franchising, Your Road To Franchise and FranNest LLC: is it that same legal entity (same EIN), a DBA
+   of it, or its own company with its own EIN?
+3. The campaign's description, sample messages and opt-in description: do they name all three businesses, and does
+   each business's signup form say who will text?
+4. Our texts: each bulk text should name the business that sends it. The opt-out line on the first text helps too
+   (section 6).
+
+**If all three are the same company (same EIN, DBAs):** nothing has to move. Make sure the campaign description and
+samples name each trade name, and each signup form names the brand that texts.
+
+**If they are separate companies:**
+- Each company needs **its own brand** (its legal name and EIN) and **its own campaign**. Twilio's ISV model fits:
+  the agency's Twilio account registers each client as a secondary customer profile and brand.
+- Each company's numbers move into **their own Messaging Service** on that company's campaign. The CRM keeps working:
+  each sub-account already sends from its own numbers.
+- Costs: Twilio's one-time brand and campaign-vetting fees, plus a monthly campaign fee, for each brand. Check the
+  current prices in the console. Approval usually takes days, sometimes weeks. Keep texting on the current campaign
+  until the new ones are VERIFIED, then move the numbers.
+- What happens if nothing changes: when carriers or TCR find that the brand does not match the sender, they can
+  filter texts (30007), suspend the campaign, or deregister the brand. All 11 numbers would stop at once, for all
+  three businesses.
+
+**Also:** the "Testing" sub-account sends from +13613049093. That is Guerrilla Franchising's real number on Guerrilla's
+brand, so test texts reach real phones as Guerrilla. Give Testing a number of its own, or keep live tests off it.
+Nothing has been changed.

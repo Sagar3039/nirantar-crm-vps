@@ -114,7 +114,14 @@
     "counter": "{{characters}} · {{segments}} ({{encoding}}, {{perSegment}} per segment)",
     "total_segments": " · about {{n}} segments in total",
     "test_label": "Send a test SMS",
-    "send": "Send SMS"
+    "send": "Send SMS",
+    "footer_label": "Opt-out line",
+    "footer_first": "Add to the first text each contact gets (recommended)",
+    "footer_always": "Add to every text",
+    "footer_off": "Don't add",
+    "footer_hint": "Adds \"{{text}}\" at the end. Carriers expect it in the first message; a text that already says STOP gets nothing added.",
+    "stop_rate_title": "High opt-out rate: {{rate}} of delivered texts got a STOP reply in the last 30 days (warning above {{limit}}).",
+    "stop_rate_body": "{{stops}} STOP replies for {{delivered}} delivered texts. Carriers filter or suspend senders with high opt-out rates: send to contacts who agreed recently, name your business and keep the opt-out line."
   },
   "email": {
     "sender_problem": "{{detail}} See Settings → Email Services, or connect Gmail or Outlook in Settings → Email Synchronization.",

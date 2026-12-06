@@ -4,7 +4,7 @@
  *
  *   GET /accounts/:a/contacts/:id/consent-history     contacts view
  *       { items: [{ id, channel, keyword, source, sender, body, message_sid, created_at }],   newest first, max 100
- *         current: { sms: Status, whatsapp: Status } }
+ *         current: { sms: Status, whatsapp: Status }, auto_dnd: { at, code, count, phone } | null }
  *       Status = { opted_out, since, source, numbers: [{ phone, opted_out, since, source }] }
  *
  * A row belongs to the contact when it names the contact, or its phone number's last 10 digits are one of the
@@ -87,6 +87,9 @@ export async function readConsentHistory(db, accountId, contact, { limit = CONSE
       body: r.body ?? null, message_sid: r.message_sid || null, created_at: iso(r.created_at),
     })),
     current: currentConsent(tails, latest, byContact),
+    // SMS turned off by auto-DND (src/conversations/smsHygiene.js noteDelivery): { at, code, count, phone } or null;
+    // POST .../sms-auto-dnd/undo turns it back on
+    auto_dnd: contact.sms_auto_dnd && typeof contact.sms_auto_dnd === "object" ? contact.sms_auto_dnd : null,
   };
 }
 
@@ -97,7 +100,7 @@ export function contactConsentRoutes(api, { pool, guard, HttpError }) {
     if (!isId(id)) throw new HttpError(404, "not-found", "Contact not found.");
     const only = ctx.onlyAssignedUid;
     const contact = (await pool.query(
-      `SELECT id, phone, additional_phones FROM contacts WHERE sub_account_id = $1 AND id = $2${only ? " AND assigned_to = $3" : ""}`,
+      `SELECT id, phone, additional_phones, extra->'sms_auto_dnd' AS sms_auto_dnd FROM contacts WHERE sub_account_id = $1 AND id = $2${only ? " AND assigned_to = $3" : ""}`,
       only ? [ctx.accountId, id, only] : [ctx.accountId, id],
     )).rows[0];
     if (!contact) throw new HttpError(404, "not-found", "Contact not found.");

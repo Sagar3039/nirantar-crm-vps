@@ -29,6 +29,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { storeActivityMedia, twilioMediaRef } from "./inboundMedia.js";
 import { recordSmsOptEvent, recordSmsUnsubscribed, smsOptOutOf } from "./optOut.js";
+import { noteDelivery } from "./smsHygiene.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
 import { twilioAccountOf } from "../billing/hooks.js";
 import { callTakers, inboundTwiml, missedCallTextBack, voicemailTwiml } from "../phone/callRouting.js";
@@ -132,6 +133,8 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
           const { data, ...columns } = patch;
           await repo.patchActivity(db, act.sub_account_id, act.id, { columns, data });
           await recordBulkDelivery(db, act, String(b.MessageStatus), b.ErrorCode || null);
+          // 30003 / 30005 / 30006 N times in a row: SMS DND for the contact (smsHygiene.js); a delivery resets the run
+          await noteDelivery(db, act, String(b.MessageStatus), b.ErrorCode || null);
           // 21610: the recipient replied STOP (Twilio / carrier block) - an opt-out, never retried.
           if (M.isUnsubscribedError(b.ErrorCode) && act.type !== "whatsapp" && act.to_number) {
             await recordSmsUnsubscribed(db, { accountId: act.sub_account_id, phone: act.to_number, sender: act.from_number || null, messageSid: String(b.MessageSid) });
