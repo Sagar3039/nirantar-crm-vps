@@ -94,7 +94,8 @@ describe('Accessible names (found by the 2026-12-06 page audit)', () => {
       assert.doesNotMatch(src, /setPage\(p => Math\.(max|min)\(/, `${file}: hand-rolled Previous/Next buttons are back`);
     }
     const kit = read('src/components/app/kit.jsx');
-    assert.match(kit, /<label className="flex items-center gap-2">\s*\{t\("pagination\.rows_per_page"\)\}/);
+    assert.match(kit, /<label className="flex items-center gap-2 whitespace-nowrap">\s*\{t\("pagination\.rows_per_page"\)\}/, 'rows-per-page label stays on one line on phones');
+    assert.match(kit, /<span className="whitespace-nowrap tabular-nums">\{t\("pagination\.page_of"/, '"Page X of Y" stays on one line on phones');
   });
 
   it('secret fields (API tokens, auth keys) never take the saved login: no type="password" input uses autoComplete="off"', () => {

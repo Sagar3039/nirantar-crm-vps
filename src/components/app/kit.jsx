@@ -306,16 +306,16 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
       <p className="tabular-nums">
         <Trans t={t} i18nKey="pagination.showing" values={{ from, to, total: total || 0 }} components={{ n: <span className="text-ink-2" /> }} />
       </p>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {onPageSizeChange ? (
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2 whitespace-nowrap">
             {t("pagination.rows_per_page")}
             <NativeSelect size="sm" className="w-[72px]" value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
               {pageSizes.map((n) => <option key={n} value={n}>{n}</option>)}
             </NativeSelect>
           </label>
         ) : null}
-        <span className="tabular-nums">{t("pagination.page_of", { page, pages })}</span>
+        <span className="whitespace-nowrap tabular-nums">{t("pagination.page_of", { page, pages })}</span>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t("pagination.previous_page_short")} disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>
             <ChevronLeft aria-hidden="true" />
