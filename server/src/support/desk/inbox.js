@@ -6,7 +6,7 @@
  *   Replies thread by:      support+<caseId>.<sig>@<domain> (the Reply-To of every case e-mail), else In-Reply-To /
  *                           References of a mail we know, else "[Case #123]" in the subject from the same sender.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const lower = (v) => String(v || "").trim().toLowerCase();
 
@@ -57,5 +57,8 @@ export function caseNumberInSubject(subject) {
 export const csatToken = (secret, caseId) => (secret ? `${caseId}.${createHmac("sha256", secret).update(`csat:${caseId}`).digest("hex").slice(0, 24)}` : null);
 export function readCsatToken(secret, token) {
   const m = /^([A-Za-z0-9_-]{1,128})\.([0-9a-f]{24})$/.exec(String(token || ""));
-  return m && secret && csatToken(secret, m[1]) === token ? m[1] : null;
+  if (!m || !secret) return null;
+  const want = Buffer.from(csatToken(secret, m[1]));
+  const got = Buffer.from(String(token));
+  return want.length === got.length && timingSafeEqual(want, got) ? m[1] : null;
 }

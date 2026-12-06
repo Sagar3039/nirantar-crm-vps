@@ -18,7 +18,7 @@ import * as DM from "./desk/model.js";
 import { supportStore, emailOf } from "./index.js";
 import { supportMailer } from "./mail.js";
 import { getUserDoc } from "../repo/tenancy.js";
-import { clientIp, ipHash } from "../lib/rateLimit.js";
+import { HOUR, clientIp, failures, hit, ipHash } from "../lib/rateLimit.js";
 
 const require = createRequire(import.meta.url);
 const { createNotifier } = require("../apps/fb/notify.cjs");
@@ -234,10 +234,27 @@ async function perDay(pool, bucket, key, limit) {
  *   whoever typed the address gets nothing back but the acknowledgement e-mail to that address.
  * GET  /v1/public/support/feedback?t=<token>   -> { number, subject, rated, score }
  * POST /v1/public/support/feedback { t, score, comment } -> { ok: true }
+ *   Survey links: 30 calls a minute per address, and an address that sent 10 invalid links in an hour is refused
+ *   (429) until the hour is over, valid links included.
  */
 export function supportPublicRoutes(app, { pool, config = {}, env = process.env }) {
   const desk = () => getDesk(pool, { config, env });
   const fail = (reply, code, message) => reply.code(code).send({ error: { code: code === 429 ? "resource-exhausted" : "invalid-argument", message } });
+  /** The case of a survey link, or a reply already sent (429 / 404). Invalid links count towards the lockout. */
+  async function surveyCase(req, reply, token) {
+    const ip = ipHash(clientIp(req) || "unknown");
+    if (!(await hit(pool, "support_feedback_ip", ip, 30)).ok) { fail(reply, 429, "Too many requests. Try again in a minute."); return null; }
+    if ((await failures(pool, "support_feedback_bad", ip, { windowMs: HOUR })) >= 10) { fail(reply, 429, "Too many invalid survey links from here. Try again in an hour."); return null; }
+    const d = desk();
+    const caseId = readCsatToken(d.secret, token);
+    const c = caseId ? await d.findCase(caseId) : null;
+    if (!c) {
+      await hit(pool, "support_feedback_bad", ip, 10, { windowMs: HOUR });
+      fail(reply, 404, "This survey link is not valid any more.");
+      return null;
+    }
+    return { d, c };
+  }
 
   app.post("/v1/public/support/web-form", { bodyLimit: 64 * 1024 }, async (req, reply) => {
     const b = req.body && typeof req.body === "object" ? req.body : {};
@@ -277,19 +294,17 @@ export function supportPublicRoutes(app, { pool, config = {}, env = process.env 
   });
 
   app.get("/v1/public/support/feedback", async (req, reply) => {
-    const d = desk();
-    const caseId = readCsatToken(d.secret, req.query?.t);
-    const c = caseId ? await d.findCase(caseId) : null;
-    if (!c) return fail(reply, 404, "This survey link is not valid any more.");
+    const found = await surveyCase(req, reply, req.query?.t);
+    if (!found) return reply;
+    const { c } = found;
     return reply.send({ number: Number(c.number), subject: c.subject, rated: Boolean(c.csat_score), score: c.csat_score ?? null });
   });
 
   app.post("/v1/public/support/feedback", { bodyLimit: 16 * 1024 }, async (req, reply) => {
-    const d = desk();
     const b = req.body && typeof req.body === "object" ? req.body : {};
-    const caseId = readCsatToken(d.secret, b.t);
-    const c = caseId ? await d.findCase(caseId) : null;
-    if (!c) return fail(reply, 404, "This survey link is not valid any more.");
+    const found = await surveyCase(req, reply, b.t);
+    if (!found) return reply;
+    const { d, c } = found;
     try {
       await d.csat(c.id, { score: b.score, comment: b.comment }, { type: "customer", uid: c.requester_uid || null, name: c.requester_name || null });
     } catch (err) {
