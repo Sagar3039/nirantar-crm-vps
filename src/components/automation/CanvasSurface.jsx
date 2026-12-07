@@ -7,6 +7,7 @@ import Minimap from "./Minimap";
 import { StepIcon } from "./ui";
 import { MAX_ZOOM, MIN_ZOOM, useCanvasViewport } from "./useCanvasViewport";
 import { useStepDrag } from "./useStepDrag";
+import { useTranslation } from "@/i18n/react";
 
 const NOTE_COLORS = {
   yellow: { card: "border-amber-400/40 bg-[hsl(var(--note-yellow))] text-amber-50", dot: "bg-amber-300" },
@@ -29,6 +30,7 @@ const CanvasSurface = forwardRef(function CanvasSurface({
   workflow, resetKey, onBackgroundClick, onAddAtEnd, onMoveStep, onInsertNew,
   readOnly = false, notes = [], onAddNote, onNoteChange, onNoteDelete, ...canvasProps
 }, ref) {
+  const { t } = useTranslation("automation");
   const vpApi = useCanvasViewport({ resetKey, onBackgroundClick });
   const { viewportRef, contentRef, view, vp, content, animate, panning, spaceHeld } = vpApi;
   const [showMap, setShowMap] = useState(true);
@@ -141,7 +143,7 @@ const CanvasSurface = forwardRef(function CanvasSurface({
     <div className="pointer-events-none fixed z-[100] flex items-center gap-2 rounded-lg border border-blue-400 bg-surface-1 px-3 py-2 text-sm font-medium text-ink" style={{ left: dnd.drag.x + 14, top: dnd.drag.y + 14 }} data-testid="drag-ghost">
       {dnd.drag.icon && <StepIcon name={dnd.drag.icon} className="h-4 w-4 text-blue-400" />}
       {dnd.drag.label}
-      <span className="text-[11px] font-normal text-ink-3">{dnd.drag.targetKey ? "release to drop" : "drop on a + connector"}</span>
+      <span className="text-[11px] font-normal text-ink-3">{dnd.drag.targetKey ? t("builder.canvas.releaseToDrop") : t("builder.canvas.dropOnPlus")}</span>
     </div>,
     document.body
   );
@@ -200,28 +202,28 @@ const CanvasSurface = forwardRef(function CanvasSurface({
       {!readOnly && (
         <div data-nopan className="absolute right-4 top-4 z-20 flex gap-2">
           {onAddNote && (
-            <button type="button" onClick={addNote} title="Add a sticky note for your team (notes never run)" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3">
-              <StickyNoteIcon aria-hidden="true" className="h-4 w-4 text-ink-3" /> Add Note
+            <button type="button" onClick={addNote} title={t("builder.canvas.addNoteHint")} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3">
+              <StickyNoteIcon aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("builder.canvas.addNote")}
             </button>
           )}
           <button type="button" onClick={onAddAtEnd} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3">
-            <Plus aria-hidden="true" className="h-4 w-4 text-ink-3" /> Add Step
+            <Plus aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("builder.canvas.addStep")}
           </button>
         </div>
       )}
 
       {/* zoom controls */}
       <div data-nopan className="absolute bottom-4 left-4 z-20 flex flex-col overflow-hidden rounded-lg border border-line bg-surface-1">
-        <CtrlButton label="Zoom in (+)" onClick={vpApi.zoomIn} disabled={view.k >= MAX_ZOOM - 0.001}><Plus aria-hidden="true" className="h-4 w-4" /></CtrlButton>
-        <button type="button" onClick={vpApi.reset} title="Reset to 100% (0)" aria-label="Reset zoom to 100%" className="border-y border-line px-2 py-1.5 text-center text-xs tabular-nums text-ink-2 hover:bg-surface-2" data-testid="zoom-level">{Math.round(view.k * 100)}%</button>
-        <CtrlButton label="Zoom out (-)" onClick={vpApi.zoomOut} disabled={view.k <= MIN_ZOOM + 0.001}><Minus aria-hidden="true" className="h-4 w-4" /></CtrlButton>
-        <CtrlButton label="Fit workflow to screen (1)" onClick={() => vpApi.fit()} disabled={!hasTrigger}><Maximize2 aria-hidden="true" className="h-4 w-4" /></CtrlButton>
-        <CtrlButton label={showMap ? "Hide minimap" : "Show minimap"} onClick={() => setShowMap((v) => !v)} active={showMap}><MapIcon aria-hidden="true" className="h-4 w-4" /></CtrlButton>
+        <CtrlButton label={t("builder.canvas.zoomIn")} onClick={vpApi.zoomIn} disabled={view.k >= MAX_ZOOM - 0.001}><Plus aria-hidden="true" className="h-4 w-4" /></CtrlButton>
+        <button type="button" onClick={vpApi.reset} title={t("builder.canvas.resetTitle")} aria-label={t("builder.canvas.reset")} className="border-y border-line px-2 py-1.5 text-center text-xs tabular-nums text-ink-2 hover:bg-surface-2" data-testid="zoom-level">{Math.round(view.k * 100)}%</button>
+        <CtrlButton label={t("builder.canvas.zoomOut")} onClick={vpApi.zoomOut} disabled={view.k <= MIN_ZOOM + 0.001}><Minus aria-hidden="true" className="h-4 w-4" /></CtrlButton>
+        <CtrlButton label={t("builder.canvas.fit")} onClick={() => vpApi.fit()} disabled={!hasTrigger}><Maximize2 aria-hidden="true" className="h-4 w-4" /></CtrlButton>
+        <CtrlButton label={showMap ? t("builder.canvas.hideMap") : t("builder.canvas.showMap")} onClick={() => setShowMap((v) => !v)} active={showMap}><MapIcon aria-hidden="true" className="h-4 w-4" /></CtrlButton>
       </div>
 
       {showMap && hasTrigger && nodes.length > 0 && <Minimap nodes={nodes} content={content} view={view} vp={vp} onCenter={(x, y) => vpApi.centerOn(x, y)} />}
 
-      {panMode && <p className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-line-2 bg-surface-2 px-3 py-1 text-[12px] text-ink-2"><ScanSearch aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />Pan mode - drag anywhere</p>}
+      {panMode && <p className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-line-2 bg-surface-2 px-3 py-1 text-[12px] text-ink-2"><ScanSearch aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />{t("builder.canvas.panMode")}</p>}
       {ghost}
     </div>
   );
@@ -229,6 +231,8 @@ const CanvasSurface = forwardRef(function CanvasSurface({
 
 /** A sticky note on the canvas: drag it by its top bar, type in it, pick a colour, delete it. Notes never run. */
 function StickyNote({ note, left, top, dragging, readOnly, onDragStart, onChange, onDelete }) {
+  const { t } = useTranslation("automation");
+  const colorNames = { yellow: t("builder.note.yellow"), blue: t("builder.note.blue"), green: t("builder.note.green"), pink: t("builder.note.pink") };
   const tone = NOTE_COLORS[note.color] || NOTE_COLORS.yellow;
   return (
     <div
@@ -240,23 +244,23 @@ function StickyNote({ note, left, top, dragging, readOnly, onDragStart, onChange
       <div
         onPointerDown={readOnly ? undefined : (e) => onDragStart(e, note)}
         className={cn("flex items-center gap-1.5 px-2 pt-1.5", !readOnly && "cursor-grab active:cursor-grabbing")}
-        title={readOnly ? undefined : "Drag to move"}
+        title={readOnly ? undefined : t("builder.note.drag")}
       >
         <StickyNoteIcon aria-hidden="true" className="h-3.5 w-3.5 opacity-60" />
-        <span className="flex-1 text-[11px] font-medium opacity-70">Note</span>
+        <span className="flex-1 text-[11px] font-medium opacity-70">{t("builder.note.note")}</span>
         {!readOnly && (
           <>
-            {Object.entries(NOTE_COLORS).map(([key, t]) => (
+            {Object.entries(NOTE_COLORS).map(([key, swatch]) => (
               <button
                 key={key}
                 type="button"
-                aria-label={`Make the note ${key}`}
+                aria-label={t("builder.note.makeColor", { color: colorNames[key] || key })}
                 aria-pressed={(note.color || "yellow") === key}
                 onClick={() => onChange({ ...note, color: key })}
-                className={cn("h-3 w-3 rounded-full border border-black/30", t.dot, (note.color || "yellow") === key && "ring-2 ring-ink/60")}
+                className={cn("h-3 w-3 rounded-full border border-black/30", swatch.dot, (note.color || "yellow") === key && "ring-2 ring-ink/60")}
               />
             ))}
-            <button type="button" aria-label="Delete note" title="Delete note" onClick={onDelete} className="ml-0.5 rounded p-0.5 opacity-60 hover:bg-black/20 hover:opacity-100">
+            <button type="button" aria-label={t("builder.note.delete")} title={t("builder.note.delete")} onClick={onDelete} className="ml-0.5 rounded p-0.5 opacity-60 hover:bg-black/20 hover:opacity-100">
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </>
@@ -264,11 +268,11 @@ function StickyNote({ note, left, top, dragging, readOnly, onDragStart, onChange
       </div>
       <textarea
         data-scroll
-        aria-label="Note text"
+        aria-label={t("builder.note.text")}
         readOnly={readOnly}
         maxLength={2000}
         value={note.text || ""}
-        placeholder={readOnly ? "" : "Write a note for your team…"}
+        placeholder={readOnly ? "" : t("builder.note.placeholder")}
         onChange={(e) => onChange({ ...note, text: e.target.value })}
         className="block min-h-[84px] w-full select-text resize-y bg-transparent px-2.5 pb-2 pt-1 text-[12.5px] leading-5 placeholder:text-current placeholder:opacity-50 focus:outline-none"
       />

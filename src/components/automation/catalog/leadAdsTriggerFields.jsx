@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { NativeSelect } from "../ui";
 import { callLeadAds } from "@/components/settings/integrations/leadAdsApi";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
 
 /**
  * Trigger filters of "Facebook lead form submitted" (catalog/extraTriggers.js): the sub-account's connected Facebook
@@ -18,7 +20,7 @@ function loadForms(accountId) {
       .then((r) => ({ pages: r?.pages || [], error: null }))
       .catch((err) => {
         cache.delete(accountId);
-        return { pages: [], error: err?.message || "Couldn't load your lead forms." };
+        return { pages: [], error: err?.message || tr("automation:builder.leadAds.loadFailed") };
       }));
   }
   return cache.get(accountId);
@@ -37,12 +39,14 @@ function useLeadAdsForms() {
 }
 
 function Problem({ error, empty }) {
+  const { t } = useTranslation("automation");
   if (error) return <span className={hint}>{error}</span>;
-  if (empty) return <span className={hint}>No Facebook Page is connected yet. Connect one under Settings → Integrations.</span>;
+  if (empty) return <span className={hint}>{t("builder.leadAds.noPage")}</span>;
   return null;
 }
 
 export function LeadAdsPageField({ value, onChange, config }) {
+  const { t } = useTranslation("automation");
   const { pages, error, loading } = useLeadAdsForms();
   const pick = (id) => {
     const page = pages.find((p) => p.page_id === id);
@@ -52,8 +56,8 @@ export function LeadAdsPageField({ value, onChange, config }) {
   return (
     <>
       <NativeSelect value={value || ""} onChange={(e) => pick(e.target.value)}>
-        <option value="">{loading ? "Loading…" : "Any Page"}</option>
-        {value && !loading && !pages.some((p) => p.page_id === value) && <option value={value}>{config?.page_name ? `${config.page_name} (not connected)` : "Page no longer connected"}</option>}
+        <option value="">{loading ? t("builder.extra.loading") : t("builder.leadAds.anyPage")}</option>
+        {value && !loading && !pages.some((p) => p.page_id === value) && <option value={value}>{config?.page_name ? t("builder.leadAds.pageNotConnected", { name: config.page_name }) : t("builder.leadAds.pageGone")}</option>}
         {pages.map((p) => <option key={p.page_id} value={p.page_id}>{p.page_name}</option>)}
       </NativeSelect>
       {!loading && <Problem error={error} empty={!pages.length} />}
@@ -62,6 +66,7 @@ export function LeadAdsPageField({ value, onChange, config }) {
 }
 
 export function LeadAdsFormField({ value, onChange, config }) {
+  const { t } = useTranslation("automation");
   const { pages, error, loading } = useLeadAdsForms();
   const shown = config?.page_id ? pages.filter((p) => p.page_id === config.page_id) : pages;
   const all = shown.flatMap((p) => p.forms.map((f) => ({ ...f, page_name: p.page_name })));
@@ -72,8 +77,8 @@ export function LeadAdsFormField({ value, onChange, config }) {
   return (
     <>
       <NativeSelect value={value || ""} onChange={(e) => pick(e.target.value)}>
-        <option value="">{loading ? "Loading…" : "Any lead form"}</option>
-        {value && !loading && !all.some((f) => f.form_id === value) && <option value={value}>{config?.form_name ? `${config.form_name} (not found)` : "Form no longer found"}</option>}
+        <option value="">{loading ? t("builder.extra.loading") : t("builder.leadAds.anyForm")}</option>
+        {value && !loading && !all.some((f) => f.form_id === value) && <option value={value}>{config?.form_name ? t("builder.leadAds.formNotFound", { name: config.form_name }) : t("builder.leadAds.formGone")}</option>}
         {shown.length > 1
           ? shown.map((p) => (
             <optgroup key={p.page_id} label={p.page_name}>
@@ -83,7 +88,7 @@ export function LeadAdsFormField({ value, onChange, config }) {
           : all.map((f) => <option key={f.form_id} value={f.form_id}>{f.form_name}</option>)}
       </NativeSelect>
       {!loading && <Problem error={error || shown.find((p) => p.error)?.error} empty={!pages.length} />}
-      {!loading && !error && pages.length > 0 && !all.length && <span className={hint}>No lead forms on {config?.page_id ? "this Page" : "your Pages"} yet.</span>}
+      {!loading && !error && pages.length > 0 && !all.length && <span className={hint}>{config?.page_id ? t("builder.leadAds.noFormsPage") : t("builder.leadAds.noFormsPages")}</span>}
     </>
   );
 }

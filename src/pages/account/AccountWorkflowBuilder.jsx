@@ -6,6 +6,9 @@ import {
   AlertTriangle, ArrowLeft, Check, Cloud, CloudOff, Eye, FlaskConical, Info, Loader2, Minus, Pencil, Redo2, Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation, Trans } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatTime } from "@/i18n/format";
 import { auth, functions } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Switch } from "@/components/ui/switch";
@@ -27,7 +30,7 @@ import { isCanvasKeyTarget } from "@/components/automation/useCanvasViewport";
 import { dryRunOutcome, runStepName } from "@/components/automation/runLabels";
 import {
   STEP_BY_TYPE, TRIGGER_BY_TYPE, applyDraft, cloneStep, countSteps, createStep, createTrigger, findStep, flattenSteps, hasSavedDraft, insertStep,
-  isPublished, keepWebhookSecrets, locateStep, moveStep, newId, removeStep, resolveStaffMember, sameContent, statusLabel, stepLabel,
+  isPublished, keepWebhookSecrets, locateStep, moveStep, newId, removeStep, resolveStaffMember, sameContent, stepLabel,
   totalEnrolled, triggerTypesOf, updateStep, upgradeLegacyWorkflow, validateWorkflow, workflowContent,
 } from "@/components/automation/workflowModel";
 import ContactPicker from "@/components/pipeline/modal/ContactPicker";
@@ -41,13 +44,8 @@ const AUTOSAVE_MS = 1000;
 const RETRY_MS = 8000;
 const HISTORY_LIMIT = 60;
 const COALESCE_MS = 1500; // typing in one field within this long is one undo step
-const TABS = [
-  { id: "builder", label: "Builder" },
-  { id: "settings", label: "Settings" },
-  { id: "enrollment", label: "Enrollment history" },
-  { id: "logs", label: "Execution logs" },
-];
-const TAB_IDS = new Set(TABS.map((t) => t.id));
+const TABS = [{ id: "builder" }, { id: "settings" }, { id: "enrollment" }, { id: "logs" }]; // labels: automation:builderPage.tab.<id>
+const TAB_IDS = new Set(TABS.map((tb) => tb.id));
 /** ?tab= in the URL (the workflow list links to ?tab=logs); "history" is accepted for the enrollment history. */
 const tabFromParam = (v) => (v === "history" ? "enrollment" : TAB_IDS.has(v) ? v : "builder");
 
@@ -111,6 +109,7 @@ function changeKey(prefix, prev, next) {
 }
 
 export default function AccountWorkflowBuilder() {
+  const { t } = useTranslation("automation");
   const { accountId, workflowId } = useParams();
   const { user } = useAuth();
   // Permissions for THIS sub-account (automation module). Viewers and staff without "edit" get a read-only builder.
@@ -267,17 +266,17 @@ export default function AccountWorkflowBuilder() {
       }
       if (err?.code === "permission-denied") {
         setSaveState("denied");
-        toast.error("You don't have permission to change this workflow, so your edits can't be saved. Ask an admin for edit access.", { id: "wf-save" });
+        toast.error(tr("automation:builderPage.saveDenied"), { id: "wf-save" });
         return false;
       }
       if (err?.code === "not-found") {
         setSaveState("error");
-        toast.error("This workflow was deleted, so your changes can't be saved.", { id: "wf-save" });
+        toast.error(tr("automation:builderPage.saveDeleted"), { id: "wf-save" });
         return false;
       }
       console.error("Autosave failed:", err);
       setSaveState("error");
-      toast.error("Could not save changes. Check your connection - we'll keep trying.", { id: "wf-save" });
+      toast.error(tr("automation:builderPage.saveFailed"), { id: "wf-save" });
       clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => saveRef.current?.(), RETRY_MS);
       return false;
@@ -329,7 +328,7 @@ export default function AccountWorkflowBuilder() {
   /** In-app navigation (Back, sidebar links): save first; if that fails, ask before leaving. */
   const leaveTo = useCallback(async (to) => {
     const ok = canEditRef.current ? await flushSave() : true;
-    if (!ok && !(await confirmAction({ title: "Leave without saving?", description: "Your latest changes could not be saved. If you leave now, they are lost.", confirmText: "Leave Anyway" }))) return;
+    if (!ok && !(await confirmAction({ title: tr("automation:builderPage.leaveTitle"), description: tr("automation:builderPage.leaveBody"), confirmText: tr("automation:builderPage.leaveConfirm") }))) return;
     navigate(to);
   }, [flushSave, navigate]);
 
@@ -423,7 +422,7 @@ export default function AccountWorkflowBuilder() {
 
   const deleteStep = async (id) => {
     const found = findStep(workflowRef.current.steps, id)?.step;
-    if (found?.kind === "if_else" && countSteps([found]) > 1 && !(await confirmAction({ title: "Delete this If / Else?", description: "Every step inside its branches is deleted too. You can undo it with Ctrl+Z.", confirmText: "Delete Branch" }))) return;
+    if (found?.kind === "if_else" && countSteps([found]) > 1 && !(await confirmAction({ title: tr("automation:builderPage.ifElseTitle"), description: tr("automation:builderPage.ifElseBody"), confirmText: tr("automation:builderPage.ifElseConfirm") }))) return;
     commit((w) => ({ ...w, steps: removeStep(w.steps, id) }));
     setSelected((s) => (s?.id === id ? null : s));
   };
@@ -447,12 +446,12 @@ export default function AccountWorkflowBuilder() {
     const triggers = workflowRef.current.triggers || [];
     const t = triggers.find((x) => x.id === id);
     if (!t) return;
-    const label = TRIGGER_BY_TYPE[t.type]?.label || "this";
+    const label = TRIGGER_BY_TYPE[t.type]?.label || tr("automation:builderPage.thisTrigger");
     const consequences = [
-      triggers.length === 1 ? "Without a trigger, no new contacts enter this workflow." : "",
-      TRIGGER_BY_TYPE[t.type]?.special === "webhook" ? "Its webhook URL stops enrolling contacts." : "",
+      triggers.length === 1 ? tr("automation:builderPage.lastTrigger") : "",
+      TRIGGER_BY_TYPE[t.type]?.special === "webhook" ? tr("automation:builderPage.webhookTrigger") : "",
     ].filter(Boolean).join(" ");
-    if (!(await confirmAction({ title: `Delete the “${label}” trigger?`, description: `${consequences ? `${consequences} ` : ""}You can undo this with Ctrl+Z.`, confirmText: "Delete Trigger" }))) return;
+    if (!(await confirmAction({ title: tr("automation:builderPage.triggerTitle", { label }), description: `${consequences ? `${consequences} ` : ""}${tr("automation:builderPage.undoHint")}`, confirmText: tr("automation:builderPage.triggerConfirm") }))) return;
     commit((w) => ({ ...w, triggers: (w.triggers || []).filter((x) => x.id !== id) }));
     setSelected((s) => (s?.id === id ? null : s));
   };
@@ -466,14 +465,14 @@ export default function AccountWorkflowBuilder() {
   /** Show the first problem and select the step / trigger it is about. */
   const showProblems = (problems, what) => {
     setTab("builder");
-    toast.error(`${what}: ${problems[0].message}`, { description: problems.length > 1 ? `${problems.length - 1} more issue${problems.length > 2 ? "s" : ""} - steps marked with ⚠ need attention.` : undefined });
+    toast.error(`${what}: ${problems[0].message}`, { description: problems.length > 1 ? tr("automation:builderPage.moreIssues", { count: problems.length - 1 }) : undefined });
     const first = problems.find((i) => i.id);
     if (first) { setPicker(null); setSelected({ kind: first.scope === "trigger" ? "trigger" : "step", id: first.id }); reveal(first.id); }
   };
 
   /** Checks with the sub-account's data (templates, pipelines, ...). Null while that is still loading. */
   const checkBeforePublish = (what) => {
-    if (!vctx) { toast("Still checking your templates and pipelines - try again in a moment."); return false; }
+    if (!vctx) { toast(tr("automation:builderPage.stillChecking")); return false; }
     const problems = validateWorkflow(workflowRef.current, vctx);
     if (problems.length) { showProblems(problems, what); return false; }
     return true;
@@ -505,9 +504,9 @@ export default function AccountWorkflowBuilder() {
       conflictRef.current = err.remote;
       setConflict({ at: isoOf(err.remote.updated_at), by: err.remote.updated_by || null });
       setSaveState("conflict");
-      toast.error("Someone else changed this workflow. Choose which version to keep first.");
+      toast.error(tr("automation:builderPage.conflictFirst"));
     } else if (err?.code === "permission-denied") {
-      toast.error("You don't have permission to do that. Ask an admin.");
+      toast.error(tr("automation:builderPage.noPermission"));
     } else {
       console.error(err);
       toast.error(fallback);
@@ -519,8 +518,8 @@ export default function AccountWorkflowBuilder() {
 
   const publish = async () => {
     if (publishing) return;
-    if (!canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
-    if (!checkBeforePublish("Can't publish yet")) return;
+    if (!canPublish) { toast.error(tr("automation:builderPage.noPublish")); return; }
+    if (!checkBeforePublish(tr("automation:builderPage.cantPublish"))) return;
     setPublishing(true);
     try {
       if (!(await flushSave())) throw Object.assign(new Error("not saved"), { quiet: true });
@@ -529,10 +528,10 @@ export default function AccountWorkflowBuilder() {
       setLiveContent(workflowContent(workflowRef.current));
       // the VPS keeps the "Published" version itself
       setVersionKey((k) => k + 1);
-      toast.success("Workflow published. New events will now enroll contacts.");
+      toast.success(tr("automation:builderPage.published"));
     } catch (err) {
-      if (err?.quiet) toast.error("Save your changes first - the workflow could not be saved.");
-      else reportWriteError(err, "Could not publish the workflow.");
+      if (err?.quiet) toast.error(tr("automation:builderPage.saveFirst"));
+      else reportWriteError(err, tr("automation:builderPage.publishFailed"));
     } finally {
       setPublishing(false);
     }
@@ -541,11 +540,11 @@ export default function AccountWorkflowBuilder() {
   /** Live -> draft. Always allowed, even with issues; the working copy (with any unpublished changes) becomes the workflow. */
   const unpublish = async () => {
     if (publishing) return;
-    if (!canPublish) { toast.error("You don't have permission to unpublish workflows. Ask an admin."); return; }
+    if (!canPublish) { toast.error(tr("automation:builderPage.noUnpublish")); return; }
     if (!(await confirmAction({
-      title: "Unpublish this workflow?",
-      description: "New events stop enrolling contacts, and contacts waiting in this workflow are stopped - they won't get the remaining steps. You can publish it again later.",
-      confirmText: "Unpublish",
+      title: tr("automation:builderPage.unpublishTitle"),
+      description: tr("automation:builderPage.unpublishBody"),
+      confirmText: tr("automation:builderPage.unpublishConfirm"),
     }))) return;
     setPublishing(true);
     try {
@@ -557,9 +556,9 @@ export default function AccountWorkflowBuilder() {
       setWorkflow((cur) => ({ ...cur, status: "draft" }));
       setLiveContent(workflowContent(w));
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
-      toast.success("Workflow unpublished. New events no longer enroll contacts, and contacts who were waiting are stopped.");
+      toast.success(tr("automation:builderPage.unpublished"));
     } catch (err) {
-      reportWriteError(err, "Could not unpublish the workflow.");
+      reportWriteError(err, tr("automation:builderPage.unpublishFailed"));
     } finally {
       setPublishing(false);
     }
@@ -570,8 +569,8 @@ export default function AccountWorkflowBuilder() {
   /** Published workflow: copy the draft to the live fields, clear the draft, keep a version. */
   const publishChanges = async () => {
     if (publishing) return;
-    if (!canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
-    if (!checkBeforePublish("Can't publish these changes yet")) return;
+    if (!canPublish) { toast.error(tr("automation:builderPage.noPublish")); return; }
+    if (!checkBeforePublish(tr("automation:builderPage.cantPublishChanges"))) return;
     setPublishing(true);
     try {
       await settleSaves();
@@ -582,9 +581,9 @@ export default function AccountWorkflowBuilder() {
       setLiveContent(workflowContent(w));
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
       setVersionKey((k) => k + 1); // the VPS keeps the "Published changes" version itself
-      toast.success("Changes published. Contacts now follow the updated workflow.");
+      toast.success(tr("automation:builderPage.changesPublished"));
     } catch (err) {
-      reportWriteError(err, "Could not publish the changes.");
+      reportWriteError(err, tr("automation:builderPage.changesFailed"));
     } finally {
       setPublishing(false);
     }
@@ -594,7 +593,7 @@ export default function AccountWorkflowBuilder() {
   const discardChanges = async () => {
     const l = liveRef.current;
     if (!l) return;
-    if (!(await confirmAction({ title: "Discard unpublished changes?", description: "The workflow goes back to what is live now. You can undo this with Ctrl+Z.", confirmText: "Discard Changes" }))) return;
+    if (!(await confirmAction({ title: tr("automation:builderPage.discardTitle"), description: tr("automation:builderPage.discardBody"), confirmText: tr("automation:builderPage.discardConfirm") }))) return;
     commit((w) => ({ ...w, ...l }));
     setSelected(null);
     setPicker(null);
@@ -607,7 +606,7 @@ export default function AccountWorkflowBuilder() {
     setConflict(null);
     if (savedSeq.current === editSeq.current) editSeq.current += 1; // make sure there is something to write
     clearTimeout(saveTimer.current);
-    if (await save({ force: true })) toast.success("Your version is saved.");
+    if (await save({ force: true })) toast.success(tr("automation:builderPage.mineSaved"));
   };
   const loadTheirs = async () => {
     try {
@@ -617,9 +616,9 @@ export default function AccountWorkflowBuilder() {
       adopt(loaded);
       setSelected(null);
       setPicker(null);
-      toast.success("Loaded the latest saved version.");
+      toast.success(tr("automation:builderPage.theirsLoaded"));
     } catch {
-      toast.error("Could not load the latest version. Check your connection.");
+      toast.error(tr("automation:builderPage.theirsFailed"));
     }
   };
 
@@ -634,7 +633,7 @@ export default function AccountWorkflowBuilder() {
       notes: Array.isArray(v.notes) ? v.notes : w.notes || [],
     }));
     setSelected(null);
-    toast.success(isPublished(workflowRef.current) ? "Version restored as unpublished changes. Press Ctrl+Z to undo." : "Version restored. Press Ctrl+Z to undo.");
+    toast.success(isPublished(workflowRef.current) ? tr("automation:builderPage.restoredChanges") : tr("automation:builderPage.restored"));
   };
 
   const pickIssue = (i) => {
@@ -671,7 +670,7 @@ export default function AccountWorkflowBuilder() {
     commit((w) => ({ ...w, steps: insertStep(w.steps, loc, copy) }));
     setSelected({ kind: "step", id: copy.id });
     reveal(copy.id);
-    toast.success("Step pasted");
+    toast.success(tr("automation:builderPage.pasted"));
   };
 
   // ---- sticky notes ---------------------------------------------------------
@@ -687,7 +686,7 @@ export default function AccountWorkflowBuilder() {
   };
   const deleteNote = (id) => {
     commit((w) => ({ ...w, notes: (w.notes || []).filter((n) => n.id !== id) }));
-    toast("Note deleted", { description: "Press Ctrl+Z to bring it back." });
+    toast(tr("automation:builderPage.noteDeleted"), { description: tr("automation:builderPage.noteUndo") });
   };
 
   // editing shortcuts for the selected step: Delete, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy / paste.
@@ -704,7 +703,7 @@ export default function AccountWorkflowBuilder() {
         duplicateStep(selected.id);
       } else if (mod && e.key.toLowerCase() === "c" && selected?.kind === "step" && !window.getSelection?.()?.toString()) {
         const step = findStep(workflowRef.current.steps, selected.id)?.step;
-        if (step) { clipboard.current = JSON.parse(JSON.stringify(step)); toast.success("Step copied - Ctrl+V to paste"); }
+        if (step) { clipboard.current = JSON.parse(JSON.stringify(step)); toast.success(tr("automation:builderPage.copied")); }
       } else if (mod && e.key.toLowerCase() === "v" && clipboard.current) {
         e.preventDefault();
         pasteStep();
@@ -717,13 +716,13 @@ export default function AccountWorkflowBuilder() {
   const counts = useStepCounts(accountId, workflow?.id, { enabled: loadState === "ready" && (published || totalEnrolled(workflow) > 0) });
 
   // ---- render ---------------------------------------------------------------
-  if (loadState === "loading") return <FullScreen><Loader2 aria-label="Loading workflow" className="h-6 w-6 animate-spin text-ink-3" /></FullScreen>;
+  if (loadState === "loading") return <FullScreen><Loader2 aria-label={t("builderPage.loading")} className="h-6 w-6 animate-spin text-ink-3" /></FullScreen>;
   if (loadState !== "ready") {
     return (
       <FullScreen>
         <div className="text-center">
-          <p className="text-[14px] font-semibold text-ink">{loadState === "missing" ? "This workflow doesn't exist in this sub-account." : loadState === "denied" ? "You don't have access to this workflow." : "Couldn't load this workflow."}</p>
-          <button type="button" onClick={() => navigate(`/account/${accountId}/automation`)} className="mt-3 text-[13px] font-medium text-blue-400 hover:text-blue-300">Back to Workflows</button>
+          <p className="text-[14px] font-semibold text-ink">{loadState === "missing" ? t("builderPage.missing") : loadState === "denied" ? t("builderPage.denied") : t("builderPage.loadFailed")}</p>
+          <button type="button" onClick={() => navigate(`/account/${accountId}/automation`)} className="mt-3 text-[13px] font-medium text-blue-400 hover:text-blue-300">{t("builderPage.back")}</button>
         </div>
       </FullScreen>
     );
@@ -782,7 +781,7 @@ export default function AccountWorkflowBuilder() {
           onClick={() => leaveTo(`/account/${accountId}/automation`)}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
         >
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Workflows
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> {t("page.title")}
         </button>
         <div className="mx-auto flex min-w-0 items-center gap-2 max-md:order-last max-md:w-full max-md:justify-center">
           {editingName && !readOnly ? (
@@ -792,25 +791,25 @@ export default function AccountWorkflowBuilder() {
               maxLength={120}
               onBlur={(e) => rename(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditingName(false); }}
-              aria-label="Workflow name"
+              aria-label={t("builderPage.name")}
               className="h-8 w-72 max-w-full rounded-lg border border-primary/60 bg-surface-2 px-2 text-center text-[13.5px] font-medium text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           ) : readOnly ? (
             <span className="truncate px-2 text-[13.5px] font-semibold text-ink">{workflow.name}</span>
           ) : (
-            <button type="button" onClick={() => setEditingName(true)} aria-label={`Rename workflow ${workflow.name}`} className="group inline-flex h-8 max-w-[420px] items-center gap-2 rounded-lg px-2 text-[13.5px] font-semibold text-ink transition-colors hover:bg-surface-3">
+            <button type="button" onClick={() => setEditingName(true)} aria-label={t("builderPage.rename", { name: workflow.name })} className="group inline-flex h-8 max-w-[420px] items-center gap-2 rounded-lg px-2 text-[13.5px] font-semibold text-ink transition-colors hover:bg-surface-3">
               <span className="truncate">{workflow.name}</span>
               <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3 group-hover:text-ink-2" />
             </button>
           )}
-          {unpublishedChanges && <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11.5px] font-medium text-amber-300">Unpublished changes</span>}
-          {readOnly && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-2 bg-surface-3 px-2 py-0.5 text-[11.5px] font-medium text-ink-2"><Eye aria-hidden="true" className="h-3 w-3" /> View only</span>}
+          {unpublishedChanges && <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11.5px] font-medium text-amber-300">{t("page.unpublishedChanges")}</span>}
+          {readOnly && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-2 bg-surface-3 px-2 py-0.5 text-[11.5px] font-medium text-ink-2"><Eye aria-hidden="true" className="h-3 w-3" /> {t("builderPage.viewOnlyPill")}</span>}
         </div>
         {!readOnly && <SaveIndicator state={saveState} onRetry={flushSave} />}
         {!readOnly && (
           <div className="flex items-center gap-1">
-            <IconButton label="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={undo}><Undo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
-            <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!history.future.length} onClick={redo}><Redo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
+            <IconButton label={t("builderPage.undo")} disabled={!history.past.length} onClick={undo}><Undo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
+            <IconButton label={t("builderPage.redo")} disabled={!history.future.length} onClick={redo}><Redo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
           </div>
         )}
         {!readOnly && (
@@ -820,50 +819,50 @@ export default function AccountWorkflowBuilder() {
           <button
             type="button"
             onClick={async () => {
-              if (!unpublishedChanges && issues.length) { toast.error(`Fix this first: ${issues[0].message}`); return; }
-              if (!(await flushSave())) { toast.error("Your changes aren't saved yet - fix that first."); return; }
+              if (!unpublishedChanges && issues.length) { toast.error(t("builderPage.fixFirst", { message: issues[0].message })); return; }
+              if (!(await flushSave())) { toast.error(t("builderPage.notSavedYet")); return; }
               setTestOpen(true);
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:border-line-3 hover:bg-surface-3"
           >
-            <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> Test Workflow
+            <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> {t("builderPage.test.open")}
           </button>
         )}
         {unpublishedChanges && canEdit && (
           <div className="flex items-center gap-1.5">
-            <button type="button" disabled={busy} onClick={discardChanges} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-50">Discard changes</button>
+            <button type="button" disabled={busy} onClick={discardChanges} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-50">{t("builderPage.discard")}</button>
             {canPublish ? (
               <button type="button" disabled={busy} onClick={publishChanges} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50">
-                {publishing && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />} Publish changes
+                {publishing && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />} {t("builderPage.publishChanges")}
               </button>
             ) : (
-              <LockedButton variant="default" size="sm" label="Publish workflows" requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason}>
-                Publish changes
+              <LockedButton variant="default" size="sm" label={t("page.perm.publish")} requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason}>
+                {t("builderPage.publishChanges")}
               </LockedButton>
             )}
           </div>
         )}
-        <div className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px]" title={canPublish ? undefined : "You don't have permission to publish or unpublish workflows."}>
-          <span className={cn("font-medium", published ? "text-ink-3" : "text-ink")}>Draft</span>
-          <Switch checked={published} disabled={publishing || !canPublish} onCheckedChange={togglePublish} aria-label={published ? "Published - switch off to unpublish" : "Draft - switch on to publish"} />
-          <span className={cn("font-medium", published ? "text-emerald-300" : "text-ink-3")}>Publish</span>
+        <div className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px]" title={canPublish ? undefined : t("builderPage.noPublishHint")}>
+          <span className={cn("font-medium", published ? "text-ink-3" : "text-ink")}>{t("list.stats.draft")}</span>
+          <Switch checked={published} disabled={publishing || !canPublish} onCheckedChange={togglePublish} aria-label={published ? t("builderPage.switchOff") : t("builderPage.switchOn")} />
+          <span className={cn("font-medium", published ? "text-emerald-300" : "text-ink-3")}>{t("page.action.publish")}</span>
           {!canPublish && (
-            <LockedButton iconOnly variant="ghost" size="icon" className="-mr-1.5 h-6 w-6" label="Publish workflows" requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason} />
+            <LockedButton iconOnly variant="ghost" size="icon" className="-mr-1.5 h-6 w-6" label={t("page.perm.publish")} requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason} />
           )}
         </div>
       </header>
 
       {/* tabs */}
-      <nav className="flex h-10 shrink-0 items-end justify-center gap-1 overflow-x-auto border-b border-line bg-surface-1" aria-label="Workflow sections">
-        {TABS.map((t) => (
+      <nav className="flex h-10 shrink-0 items-end justify-center gap-1 overflow-x-auto border-b border-line bg-surface-1" aria-label={t("builderPage.sections")}>
+        {TABS.map((tb) => (
           <button
-            key={t.id}
+            key={tb.id}
             type="button"
-            onClick={() => setTab(t.id)}
-            aria-current={tab === t.id ? "page" : undefined}
-            className={cn("relative h-10 shrink-0 px-3 text-[13px] font-medium transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full", tab === t.id ? "text-ink after:bg-primary" : "text-ink-3 after:bg-transparent hover:text-ink-2")}
+            onClick={() => setTab(tb.id)}
+            aria-current={tab === tb.id ? "page" : undefined}
+            className={cn("relative h-10 shrink-0 px-3 text-[13px] font-medium transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full", tab === tb.id ? "text-ink after:bg-primary" : "text-ink-3 after:bg-transparent hover:text-ink-2")}
           >
-            {t.label}
+            {t(`builderPage.tab.${tb.id}`)}
           </button>
         ))}
       </nav>
@@ -871,9 +870,9 @@ export default function AccountWorkflowBuilder() {
       {readOnly && (
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-[13px] text-ink-2">
           <Eye aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">View only. You can look at this workflow and its history, but not change, test or publish it. A sub-account admin can give you edit access.</span>
-          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="automation:edit_workflows" label="Edit workflows">
-            Request edit access
+          <span className="min-w-0 flex-1">{t("builderPage.viewOnly")}</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="automation:edit_workflows" label={t("page.perm.edit")}>
+            {t("page.requestEdit")}
           </RequestAccessButton>
         </div>
       )}
@@ -881,10 +880,12 @@ export default function AccountWorkflowBuilder() {
         <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] text-red-200">
           <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1">
-            {conflictBy ? (conflictBy.label || conflictBy.name) : "Someone else"} saved this workflow{conflict.at ? ` at ${new Date(conflict.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Your latest edits are not saved yet.
+            {conflict.at
+              ? t("builderPage.conflictAt", { who: conflictBy ? (conflictBy.label || conflictBy.name) : t("builderPage.someone"), time: formatTime(conflict.at, { hour: "numeric", minute: "2-digit" }) })
+              : t("builderPage.conflict", { who: conflictBy ? (conflictBy.label || conflictBy.name) : t("builderPage.someone") })}
           </span>
-          <Button type="button" size="sm" variant="outline" onClick={loadTheirs}>Load their version</Button>
-          <Button type="button" size="sm" onClick={keepMine}>Keep mine</Button>
+          <Button type="button" size="sm" variant="outline" onClick={loadTheirs}>{t("builderPage.loadTheirs")}</Button>
+          <Button type="button" size="sm" onClick={keepMine}>{t("builderPage.keepMine")}</Button>
         </div>
       )}
 
@@ -898,7 +899,7 @@ export default function AccountWorkflowBuilder() {
                 <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-4 pt-3">
                   <p className="pointer-events-auto inline-flex max-w-xl items-center gap-2 rounded-full border border-amber-500/30 bg-[hsl(var(--warn-ground))] px-3.5 py-1.5 text-[12px] text-amber-200">
                     <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                    {canPublish ? "You're editing a draft. Contacts follow the live version until you press Publish changes." : "You're editing a draft. Contacts follow the live version until someone who can publish publishes your changes."}
+                    {canPublish ? t("builderPage.draftBanner") : t("builderPage.draftBannerNoPublish")}
                   </p>
                 </div>
               )}
@@ -929,7 +930,7 @@ export default function AccountWorkflowBuilder() {
               />
               {!readOnly && issues.length > 0 && (workflow.triggers || []).length > 0 && (workflow.steps || []).length > 0 && (!published || unpublishedChanges) && (
                 <p className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-line-2 bg-surface-2 px-3.5 py-1.5 text-[12px] text-ink-2">
-                  {issues.length} thing{issues.length > 1 ? "s" : ""} to fix before publishing{published ? " these changes" : ""}
+                  {t(published ? "builderPage.toFixChanges" : "builderPage.toFix", { count: issues.length })}
                 </p>
               )}
             </>
@@ -979,13 +980,14 @@ function IconButton({ label, children, ...props }) {
 }
 
 function SaveIndicator({ state, onRetry }) {
+  const { t } = useTranslation("automation");
   const map = {
-    saved: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: "Saved", tone: "text-ink-3" },
-    saving: { icon: <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />, text: "Saving…", tone: "text-ink-3" },
-    dirty: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: "Unsaved changes", tone: "text-ink-3" },
-    error: { icon: <CloudOff aria-hidden="true" className="h-4 w-4" />, text: "Not saved. Retry", tone: "text-red-300" },
-    denied: { icon: <CloudOff aria-hidden="true" className="h-4 w-4" />, text: "No permission to save", tone: "text-red-300" },
-    conflict: { icon: <AlertTriangle aria-hidden="true" className="h-4 w-4" />, text: "Not saved: changed by someone else", tone: "text-amber-400" },
+    saved: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: t("builderPage.save.saved"), tone: "text-ink-3" },
+    saving: { icon: <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />, text: t("builderPage.save.saving"), tone: "text-ink-3" },
+    dirty: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: t("builderPage.save.dirty"), tone: "text-ink-3" },
+    error: { icon: <CloudOff aria-hidden="true" className="h-4 w-4" />, text: t("builderPage.save.error"), tone: "text-red-300" },
+    denied: { icon: <CloudOff aria-hidden="true" className="h-4 w-4" />, text: t("builderPage.save.denied"), tone: "text-red-300" },
+    conflict: { icon: <AlertTriangle aria-hidden="true" className="h-4 w-4" />, text: t("builderPage.save.conflict"), tone: "text-amber-400" },
   }[state] || { icon: null, text: "", tone: "" };
   return (
     <button type="button" disabled={state !== "error"} onClick={onRetry} className={cn("inline-flex items-center gap-1.5 text-[12.5px]", map.tone)} aria-live="polite">
@@ -1002,6 +1004,7 @@ function useFieldText(value) {
 }
 
 function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, accountId, onOwnerChanged }) {
+  const { t } = useTranslation("automation");
   const settings = workflow.settings || {};
   const setSetting = (patch) => commit((w) => ({ ...w, settings: { ...(w.settings || {}), ...patch } }));
   const [name, setName] = useFieldText(workflow.name);
@@ -1013,9 +1016,9 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
     const member = lookups.staff.find((m) => m.id === newOwner);
     if (!member) return;
     if (!(await confirmAction({
-      title: `Make ${member.label || member.name} the owner?`,
-      description: "Emails from this workflow are then sent from their connected mailbox, and their permissions apply to what the workflow does.",
-      confirmText: "Transfer Ownership",
+      title: t("builderPage.settings.ownerTitle", { name: member.label || member.name }),
+      description: t("builderPage.settings.ownerBody"),
+      confirmText: t("builderPage.settings.transferConfirm"),
       tone: "default",
     }))) return;
     setTransferring(true);
@@ -1023,9 +1026,9 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
       await workflowCallable(functions, "transferWorkflowOwner")({ accountId, automationId: workflow.id, newOwnerUid: member.id });
       onOwnerChanged(member.id);
       setNewOwner("");
-      toast.success(`${member.label || member.name} now owns this workflow.`);
+      toast.success(t("builderPage.settings.ownerDone", { name: member.label || member.name }));
     } catch (err) {
-      toast.error(callableErrorMessage(err, "Could not transfer ownership."));
+      toast.error(callableErrorMessage(err, t("builderPage.settings.transferFailed")));
     } finally {
       setTransferring(false);
     }
@@ -1034,61 +1037,61 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 p-4 sm:p-6">
       <section className="panel p-5">
-        <h2 className="mb-4 text-[14px] font-semibold text-ink">General</h2>
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">{t("builderPage.settings.general")}</h2>
         <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-4 border-0 p-0">
-          <Field label="Workflow name">
+          <Field label={t("builderPage.name")}>
             <TextInput
               value={name}
               maxLength={120}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => { const t = name.trim(); if (!t) setName(workflow.name || ""); else if (t !== workflow.name) commit((w) => ({ ...w, name: t })); }}
+              onBlur={() => { const v = name.trim(); if (!v) setName(workflow.name || ""); else if (v !== workflow.name) commit((w) => ({ ...w, name: v })); }}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
             />
           </Field>
-          <Field label="Description" hint="Only visible to your team.">
+          <Field label={t("builderPage.settings.description")} hint={t("builderPage.settings.descriptionHint")}>
             <TextArea value={workflow.description || ""} maxLength={2000} onChange={(e) => commit((w) => ({ ...w, description: e.target.value }), { coalesce: "settings:description" })} />
           </Field>
-          <div className="flex items-center gap-3 text-sm text-ink-2">Status <StatusPill status={isPublished(workflow) ? "published" : "draft"}>{statusLabel(workflow)}</StatusPill></div>
+          <div className="flex items-center gap-3 text-sm text-ink-2">{t("page.col.status")} <StatusPill status={isPublished(workflow) ? "published" : "draft"}>{isPublished(workflow) ? t("list.stats.published") : t("list.stats.draft")}</StatusPill></div>
         </fieldset>
       </section>
 
       <section className="panel p-5">
-        <h2 className="mb-1 text-[14px] font-semibold text-ink">Owner and sender</h2>
-        <p className="mb-4 text-[13px] text-ink-3">Emails from this workflow are sent from the owner's connected mailbox (else the sub-account's email service), and the owner's permissions apply to what it does.</p>
+        <h2 className="mb-1 text-[14px] font-semibold text-ink">{t("builderPage.settings.ownerHeading")}</h2>
+        <p className="mb-4 text-[13px] text-ink-3">{t("builderPage.settings.ownerIntro")}</p>
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
-          Owner: <span className="font-medium text-ink">{owner ? (owner.label || owner.name) : workflow.owner_uid ? "A former team member" : "Not set"}</span>
+          {t("builderPage.settings.owner")} <span className="font-medium text-ink">{owner ? (owner.label || owner.name) : workflow.owner_uid ? t("builderPage.settings.formerMember") : t("builderPage.settings.notSet")}</span>
           {owner?.email && <span className="text-ink-3">({owner.email})</span>}
         </div>
         {isAdmin ? (
           <div className="mt-4 flex flex-wrap items-end gap-2">
-            <Field label="Transfer ownership to" className="min-w-[220px] flex-1">
+            <Field label={t("builderPage.settings.transferTo")} className="min-w-[220px] flex-1">
               <NativeSelect value={newOwner} onChange={(e) => setNewOwner(e.target.value)}>
-                <option value="">Select a team member…</option>
+                <option value="">{t("builderPage.settings.pickMember")}</option>
                 {lookups.staff.filter((m) => m.id !== workflow.owner_uid).map((m) => <option key={m.id} value={m.id}>{m.label || m.name}{m.email ? ` (${m.email})` : ""}</option>)}
               </NativeSelect>
             </Field>
             <Button type="button" variant="outline" disabled={!newOwner || transferring} onClick={transfer}>
-              {transferring && <Loader2 aria-hidden="true" className="animate-spin" />} Transfer ownership
+              {transferring && <Loader2 aria-hidden="true" className="animate-spin" />} {t("builderPage.settings.transfer")}
             </Button>
           </div>
         ) : (
-          <p className="mt-3 text-xs text-ink-3">Only sub-account admins can transfer ownership.</p>
+          <p className="mt-3 text-xs text-ink-3">{t("builderPage.settings.adminsOnly")}</p>
         )}
       </section>
 
       <section className="panel p-5">
-        <h2 className="mb-4 text-[14px] font-semibold text-ink">Enrollment</h2>
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">{t("builderPage.settings.enrollment")}</h2>
         <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-5 border-0 p-0">
           <ToggleRow
-            title="Allow re-entry"
-            desc="Let the same contact enter this workflow again after they finished it. Off: each contact is enrolled only once, ever (appointment triggers always allow repeat entries). A contact is never in the same workflow twice at the same time."
+            title={t("builderPage.settings.reentry")}
+            desc={t("builderPage.settings.reentryBody")}
             checked={settings.allow_reenrollment !== false}
             disabled={readOnly}
             onChange={(v) => setSetting({ allow_reenrollment: v })}
           />
           <ToggleRow
-            title="Stop on response"
-            desc="If this workflow has messaged a contact and they reply on that channel (text, WhatsApp, email, website chat, Facebook or Instagram) while they are waiting, remove them from the workflow - so a follow-up sequence stops once someone answers."
+            title={t("builderPage.settings.stopOnResponse")}
+            desc={t("builderPage.settings.stopOnResponseBody")}
             checked={Boolean(settings.stop_on_response)}
             disabled={readOnly}
             onChange={(v) => setSetting({ stop_on_response: v })}
@@ -1097,13 +1100,13 @@ function SettingsTab({ workflow, commit, issues, readOnly, lookups, isAdmin, acc
       </section>
 
       <section className="panel p-5">
-        <h2 className="mb-4 text-[14px] font-semibold text-ink">Time Window</h2>
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">{t("builderPage.settings.timeWindow")}</h2>
         <TimeWindowSettings settings={settings} onChange={setSetting} accountTimezone={lookups.timezone} readOnly={readOnly} />
       </section>
 
       {issues.length > 0 && (
         <section className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5">
-          <h2 className="mb-2 text-[14px] font-semibold text-amber-300">Needs Attention</h2>
+          <h2 className="mb-2 text-[14px] font-semibold text-amber-300">{t("builderPage.settings.needsAttention")}</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm text-amber-300">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
         </section>
       )}
@@ -1135,6 +1138,7 @@ function outcomeStatus(outcome) {
  * nothing is sent or changed. A real test (dry run off, after a confirm) really sends and changes things.
  */
 function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
+  const { t } = useTranslation("automation");
   const [contact, setContact] = useState(null);
   const [term, setTerm] = useState("");
   const [dryRun, setDryRun] = useState(true);
@@ -1152,55 +1156,55 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
   const run = async () => {
     if (!contact || running) return;
     if (!dryRun && !(await confirmAction({
-      title: `Send real messages to ${contactDisplayName(contact)}?`,
-      description: "This is a real run: SMS, WhatsApp messages and emails are sent to this contact, tags and fields are changed and tasks are created. Wait steps are skipped.",
-      confirmText: "Run Real Test",
+      title: t("builderPage.test.realTitle", { name: contactDisplayName(contact) }),
+      description: t("builderPage.test.realBody"),
+      confirmText: t("builderPage.test.runReal"),
     }))) return;
     setRunning(true);
     try {
       const res = await workflowCallable(functions, "testWorkflow")({ accountId, automationId: workflow.id, contactId: contact.id, dry_run: dryRun });
       setResult({ dryRun, ...(res.data || {}) });
     } catch (err) {
-      toast.error(callableErrorMessage(err, "The test could not run."));
+      toast.error(callableErrorMessage(err, t("builderPage.test.failed")));
     } finally {
       setRunning(false);
     }
   };
 
   const items = !result ? [] : Array.isArray(result.plan)
-    ? result.plan.map((p, i) => ({ key: `${p.stepId || "p"}_${i}`, name: stepNames[p.stepId] || STEP_BY_TYPE[p.type]?.label || p.type || "Step", status: outcomeStatus(p.outcome), outcome: p.outcome ? dryRunOutcome(p.outcome).label : "", detail: p.detail || "" }))
-    : (result.steps || []).map((s, i) => ({ key: `${s.index ?? i}`, name: runStepName(s, stepNames, (t) => STEP_BY_TYPE[t]?.label || ""), status: s.status, outcome: "", detail: s.message || "" }));
+    ? result.plan.map((p, i) => ({ key: `${p.stepId || "p"}_${i}`, name: stepNames[p.stepId] || STEP_BY_TYPE[p.type]?.label || p.type || t("builderPage.test.step"), status: outcomeStatus(p.outcome), outcome: p.outcome ? dryRunOutcome(p.outcome).label : "", detail: p.detail || "" }))
+    : (result.steps || []).map((s, i) => ({ key: `${s.index ?? i}`, name: runStepName(s, stepNames, (type) => STEP_BY_TYPE[type]?.label || ""), status: s.status, outcome: "", detail: s.message || "" }));
 
   return (
     <Dialog open onOpenChange={(v) => { if (!v && !running) onClose(); }}>
       <DialogContent className="flex max-h-[88vh] max-w-lg flex-col gap-0 p-0" onEscapeKeyDown={keepComboboxEscape}>
         <div className="border-b border-line px-5 py-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Test Workflow</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[13px] text-ink-3">Walks through every step once for the contact you pick. Wait steps are skipped.</DialogDescription>
+          <DialogTitle className="text-[15px] font-semibold text-ink">{t("builderPage.test.open")}</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[13px] text-ink-3">{t("builderPage.test.intro")}</DialogDescription>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {testsLive && (
-            <p className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">This tests the live version. Your unpublished changes are not included until you publish them.</p>
+            <p className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">{t("builderPage.test.live")}</p>
           )}
           {!result ? (
             <>
               <div>
-                <label htmlFor="wf-test-contact" className="mb-1.5 block text-[13px] font-medium text-ink-2">Contact</label>
-                <ContactPicker id="wf-test-contact" accountId={accountId} term={term} onTermChange={setTerm} onPick={(c) => { setContact(c); setTerm(""); }} placeholder="Search contacts by name, email or phone…" />
+                <label htmlFor="wf-test-contact" className="mb-1.5 block text-[13px] font-medium text-ink-2">{t("builderPage.test.contact")}</label>
+                <ContactPicker id="wf-test-contact" accountId={accountId} term={term} onTermChange={setTerm} onPick={(c) => { setContact(c); setTerm(""); }} placeholder={t("builderPage.test.search")} />
                 <p className="mt-2 text-[12.5px] text-ink-3">
-                  {contact ? <>Testing with <span className="font-medium text-ink">{contactDisplayName(contact)}</span>{contact.email || contact.phone ? ` (${contact.email || contact.phone})` : ""}</> : "Pick a contact to test with."}
+                  {contact ? <Trans t={t} i18nKey="builderPage.test.with" values={{ name: contactDisplayName(contact), extra: contact.email || contact.phone ? ` (${contact.email || contact.phone})` : "" }} components={{ b: <span className="font-medium text-ink" /> }} /> : t("builderPage.test.pick")}
                 </p>
               </div>
               <div className="flex items-start justify-between gap-4 rounded-lg border border-line p-3">
                 <div>
-                  <p className="text-[13.5px] font-medium text-ink">Dry run (don't send anything)</p>
-                  <p className="mt-0.5 text-[12.5px] text-ink-3">{dryRun ? "Shows what each step would do. Nothing is sent and nothing changes." : "Off: this is a real run. Messages are sent and the contact is changed."}</p>
+                  <p className="text-[13.5px] font-medium text-ink">{t("builderPage.test.dry")}</p>
+                  <p className="mt-0.5 text-[12.5px] text-ink-3">{dryRun ? t("builderPage.test.dryOn") : t("builderPage.test.dryOff")}</p>
                 </div>
-                <Switch checked={dryRun} onCheckedChange={setDryRun} aria-label="Dry run (don't send anything)" />
+                <Switch checked={dryRun} onCheckedChange={setDryRun} aria-label={t("builderPage.test.dry")} />
               </div>
               {!dryRun && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
-                  This is a <strong>real</strong> run: SMS, WhatsApp messages and emails are actually sent to this contact, tags and fields are changed, tasks are created.
+                  <Trans t={t} i18nKey="builderPage.test.realWarn" components={{ strong: <strong /> }} />
                 </div>
               )}
             </>
@@ -1208,11 +1212,11 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
             <div>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 {result.dryRun
-                  ? <>Dry run for <span className="font-medium text-ink">{contactDisplayName(contact)}</span> - nothing was sent. This is what would happen:</>
-                  : <>Result for <span className="font-medium text-ink">{contactDisplayName(contact)}</span> {result.status && <StatusPill status={result.status} />}</>}
+                  ? <Trans t={t} i18nKey="builderPage.test.dryResult" values={{ name: contactDisplayName(contact) }} components={{ b: <span className="font-medium text-ink" /> }} />
+                  : <><Trans t={t} i18nKey="builderPage.test.result" values={{ name: contactDisplayName(contact) }} components={{ b: <span className="font-medium text-ink" /> }} /> {result.status && <StatusPill status={result.status} />}</>}
               </div>
               {items.length === 0 ? (
-                <p className="text-sm text-ink-3">No steps ran.</p>
+                <p className="text-sm text-ink-3">{t("builderPage.test.noSteps")}</p>
               ) : (
                 <ol className="space-y-2">
                   {items.map((s) => (
@@ -1231,14 +1235,14 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
           )}
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
-          <Button type="button" variant="ghost" disabled={running} onClick={onClose}>{result ? "Close" : "Cancel"}</Button>
+          <Button type="button" variant="ghost" disabled={running} onClick={onClose}>{result ? t("common:actions.close") : t("common:actions.cancel")}</Button>
           {result ? (
             result.dryRun
-              ? <Button type="button" variant="outline" onClick={() => setResult(null)}>Test again</Button>
-              : <Button type="button" onClick={() => { onDone(); onClose(); }}>View Execution Logs</Button>
+              ? <Button type="button" variant="outline" onClick={() => setResult(null)}>{t("builderPage.test.again")}</Button>
+              : <Button type="button" onClick={() => { onDone(); onClose(); }}>{t("builderPage.test.viewLogs")}</Button>
           ) : (
             <Button type="button" disabled={!contact || running} onClick={run}>
-              {running && <Loader2 aria-hidden="true" className="animate-spin" />} {running ? "Running…" : dryRun ? "Run Dry Test" : "Run Real Test"}
+              {running && <Loader2 aria-hidden="true" className="animate-spin" />} {running ? t("builderPage.test.running") : dryRun ? t("builderPage.test.runDry") : t("builderPage.test.runReal")}
             </Button>
           )}
         </div>
