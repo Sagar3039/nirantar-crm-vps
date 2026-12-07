@@ -1,0 +1,19 @@
+{
+  "template_languages": {
+    "en": "Inglés",
+    "en_US": "Inglés (EE. UU.)",
+    "en_GB": "Inglés (Reino Unido)",
+    "hi": "Hindi",
+    "bn": "Bengalí",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "mr": "Maratí",
+    "gu": "Guyaratí",
+    "kn": "Canarés",
+    "ml": "Malayalam",
+    "pa": "Panyabí",
+    "ur": "Urdu",
+    "ar": "Árabe",
+    "es": "Español"
+  }
+}

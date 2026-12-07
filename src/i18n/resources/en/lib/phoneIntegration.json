@@ -1,0 +1,7 @@
+{
+  "phone_status_filters": {
+    "all": "All",
+    "connected": "Twilio connected",
+    "not_set": "Not set"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "cancel_failed": "No se pudo cancelar la importación: {{error}}",
+  "cancel_failed_hint": "inténtalo de nuevo desde Acciones masivas",
+  "no_valid_rows": "No se encontraron registros válidos para importar",
+  "stopped": "La importación se detuvo: {{error}}",
+  "cancelled": "Importación cancelada: no se importó nada.",
+  "on_server": "La importación se está ejecutando en el servidor. Puedes cerrar esta pestaña o cambiar de pestaña o de subcuenta: sigue adelante y recibirás una notificación cuando termine.",
+  "it_failed": "falló"
+}

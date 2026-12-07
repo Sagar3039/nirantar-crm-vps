@@ -1,0 +1,10 @@
+{
+  "row_text": {
+    "website": "Sitio web",
+    "website_description": "Las páginas que abres en tu navegador",
+    "functions": "Servidores de la app",
+    "functions_description": "Inicio de sesión, mensajes, llamadas, pagos y automatizaciones",
+    "firestore": "Base de datos",
+    "firestore_description": "Contactos, conversaciones y todo lo demás que guardas"
+  }
+}

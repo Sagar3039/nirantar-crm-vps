@@ -4,7 +4,7 @@
  * onUse(draft, prompt) does the work (create the draft / apply it); this shows the toast and closes the dialog.
  */
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "@/i18n/react";
 import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

@@ -1,0 +1,24 @@
+{
+  "snapshot_component_groups": {
+    "workflows": "Flujos de trabajo",
+    "workflows_hint": "Con sus carpetas. Se implementan como borradores.",
+    "templates": "Plantillas de correo y SMS",
+    "templates_hint": "Plantillas de correo, plantillas de SMS y fragmentos.",
+    "pipelines": "Embudos",
+    "pipelines_hint": "Embudos y sus etapas.",
+    "calendars": "Calendarios",
+    "calendars_hint": "Calendarios de reservas y grupos de calendarios (sin personal ni conexiones de sincronización).",
+    "custom_fields": "Campos y valores personalizados",
+    "custom_fields_hint": "Campos personalizados, sus carpetas y valores personalizados.",
+    "tags": "Etiquetas",
+    "tags_hint": "Nombres, colores y categorías de las etiquetas.",
+    "trigger_links": "Enlaces de seguimiento",
+    "trigger_links_hint": "Se generan URL de seguimiento nuevas en cada subcuenta.",
+    "forms": "Formularios",
+    "forms_hint": "Formularios y encuestas (los correos de notificación no se copian).",
+    "smart_lists": "Listas inteligentes",
+    "smart_lists_hint": "Solo los filtros guardados, nunca los contactos.",
+    "sites": "Sitios y embudos de venta",
+    "sites_hint": "Se copian como borradores sin publicar y sin dominios."
+  }
+}

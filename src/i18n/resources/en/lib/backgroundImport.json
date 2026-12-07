@@ -1,0 +1,9 @@
+{
+  "cancel_failed": "The import could not be cancelled: {{error}}",
+  "cancel_failed_hint": "try again from Bulk Actions",
+  "no_valid_rows": "No valid records found to import",
+  "stopped": "Import stopped: {{error}}",
+  "cancelled": "Import cancelled: nothing was imported.",
+  "on_server": "Import is running on the server. You can close this tab, switch tabs or sub-accounts: it carries on, and you get a notification when it is done.",
+  "it_failed": "it failed"
+}

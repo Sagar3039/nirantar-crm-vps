@@ -1,0 +1,26 @@
+{
+  "module_options": {
+    "all": "Module - All"
+  },
+  "action_options": {
+    "all": "Action - All"
+  },
+  "actor": {
+    "impersonated": "{{subtitle}} (viewing as this agency)"
+  },
+  "links": {
+    "record": "Open record",
+    "contact": "Open contact",
+    "workflow": "Open workflow",
+    "bulk_action": "Open bulk action",
+    "user": "Open user"
+  },
+  "exports": {
+    "ready": "Ready",
+    "running": "Building",
+    "queued": "Queued",
+    "failed": "Failed",
+    "expired": "Expired",
+    "unknown": "Unknown"
+  }
+}

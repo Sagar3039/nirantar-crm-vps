@@ -1,0 +1,10 @@
+{
+  "row_text": {
+    "website": "Website",
+    "website_description": "The pages you open in your browser",
+    "functions": "App servers",
+    "functions_description": "Sign-in, messages, calls, payments and automations",
+    "firestore": "Database",
+    "firestore_description": "Contacts, conversations and everything else you save"
+  }
+}

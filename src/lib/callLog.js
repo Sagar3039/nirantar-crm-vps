@@ -58,8 +58,9 @@ export function newCallActivity({ dialed, fromNumber, callSid, contact, ownerEma
   return {
     type: "call",
     direction: "outbound",
+    // i18n-ignore: saved on the Activity (data the server and every viewer read), not shown as interface text
     title: `Outbound Call to ${dialed}`,
-    description: `Duration: ${formattedDuration}. Disposition: ${disp}.${notes ? ` Notes: ${notes}` : ""}`,
+    description: `Duration: ${formattedDuration}. Disposition: ${disp}.${notes ? ` Notes: ${notes}` : ""}`, // i18n-ignore: saved on the Activity too
     contact_id: contact?.id || null,
     contact_name: contact ? `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || dialed : dialed,
     sub_account_id: accountId,

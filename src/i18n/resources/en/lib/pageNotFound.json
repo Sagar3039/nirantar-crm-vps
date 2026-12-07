@@ -1,0 +1,9 @@
+{
+  "head_title": "Page not found | {{brand}}",
+  "eyebrow": "Error 404",
+  "title": "Page not found",
+  "body": "Nothing lives at <path>{{path}}</path>. Check the address, or head back.",
+  "back": "Go Back",
+  "home": "Home page",
+  "dashboard": "Open Dashboard"
+}

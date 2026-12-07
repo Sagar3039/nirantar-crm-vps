@@ -1,0 +1,37 @@
+{
+  "platform_state": {
+    "not_set_up": "Sin configurar",
+    "problem": "Problema",
+    "connected": "Conectado",
+    "checking": "Comprobando…"
+  },
+  "email_options": {
+    "platform_badge": "Recomendado",
+    "domain_title": "Tu propio dominio",
+    "aws_title": "Tu propia cuenta de AWS",
+    "sendgrid_title": "Tu propia clave de SendGrid",
+    "domain_text": "Los destinatarios ven una dirección de tu dominio. Agregas unos pocos registros DNS una sola vez.",
+    "aws_text": "Los correos salen por tu propia cuenta de Amazon SES y AWS te los factura.",
+    "sendgrid_text": "La clave que guardaste antes. Puedes conservarla o pasarte a una de las opciones de arriba."
+  },
+  "domain_badge": {
+    "not_added": "No agregado",
+    "verified": "Verificado",
+    "dns_not_found": "No se encontraron los registros DNS",
+    "waiting": "Esperando el DNS"
+  },
+  "summary": {
+    "unavailable": "Estado no disponible",
+    "not_set_up": "Sin configurar",
+    "not_set_up_detail": "Todavía no se pueden enviar correos.",
+    "needs_attention": "Requiere atención",
+    "connected": "Conectado",
+    "sends_from": "Envía desde {{from}}"
+  },
+  "options": {
+    "agency": "El servicio de correo de tu agencia",
+    "platform": "Correo de la plataforma",
+    "agency_text": "No hay nada que configurar. La cuenta de tu agencia envía estos correos.",
+    "platform_text": "No hay nada que configurar. Los correos salen desde la dirección de la plataforma con tu nombre."
+  }
+}

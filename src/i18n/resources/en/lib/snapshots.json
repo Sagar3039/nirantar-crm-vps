@@ -1,0 +1,24 @@
+{
+  "snapshot_component_groups": {
+    "workflows": "Workflows",
+    "workflows_hint": "With their folders. Deployed as drafts.",
+    "templates": "Email & SMS templates",
+    "templates_hint": "Email templates, SMS templates and snippets.",
+    "pipelines": "Pipelines",
+    "pipelines_hint": "Pipelines and their stages.",
+    "calendars": "Calendars",
+    "calendars_hint": "Booking calendars and calendar groups (no staff or sync connections).",
+    "custom_fields": "Custom fields & values",
+    "custom_fields_hint": "Custom fields, their folders and custom values.",
+    "tags": "Tags",
+    "tags_hint": "Tag names, colours and categories.",
+    "trigger_links": "Trigger links",
+    "trigger_links_hint": "New tracking URLs are generated in each sub-account.",
+    "forms": "Forms",
+    "forms_hint": "Forms and surveys (notification e-mails are not copied).",
+    "smart_lists": "Smart lists",
+    "smart_lists_hint": "Saved filters only, never the contacts.",
+    "sites": "Sites & funnels",
+    "sites_hint": "Copied as unpublished drafts without domains."
+  }
+}

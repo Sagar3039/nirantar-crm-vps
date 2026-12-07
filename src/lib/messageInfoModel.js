@@ -25,6 +25,7 @@ import { smsSegments } from "./bulkMessagingModel.js";
 import { bulkActionUrl } from "./bulkActionModel.js";
 import { composerChannelFor, CHANNEL_LABELS, MAX_CHANNEL_TEXT } from "./conversationChannels.js";
 import { formatDateTimeInZone, timeZoneAbbr } from "./localeDefaults.js";
+import { lt } from "./libText.js";
 
 // ---- the stored fields kept on a chat message -------------------------------------------------------------------
 
@@ -127,8 +128,8 @@ export function deliveryFailureText(message) {
   const providerReason = String(message?.error_message || "").trim();
   if (providerReason) return providerReason;
   const code = Number(message?.error_code || message?.delivery_error_code);
-  if (SMS_ERROR_TEXT[code]) return SMS_ERROR_TEXT[code];
-  return Number.isFinite(code) && code > 0 ? `the carrier couldn't deliver it (error ${code}).` : "";
+  if (SMS_ERROR_TEXT[code]) return lt(`messageInfo.sms_errors.${code}`, {}, SMS_ERROR_TEXT[code]);
+  return Number.isFinite(code) && code > 0 ? lt("messageInfo.sms_errors.other", { code }, "the carrier couldn't deliver it (error {{code}}).") : "";
 }
 
 const failedStatus = (s) => s === "failed" || s === "undelivered";
@@ -147,15 +148,15 @@ export function providerOf(src) {
     if (p === "microsoft" || p === "outlook") return { key: "microsoft", label: "Outlook" };
     if (p === "ses") return { key: "ses", label: "AWS SES" };
     // Named only when it is the workspace's own account (older records do not say whose it was).
-    if (p === "sendgrid") return { key: "sendgrid", label: src.email_account === "customer" ? "SendGrid" : "Email service" };
+    if (p === "sendgrid") return { key: "sendgrid", label: src.email_account === "customer" ? "SendGrid" : lt("messageInfo.providers.email_service", {}, "Email service") };
     return null;
   }
-  if (type === "live_chat") return { key: "live_chat", label: "Website chat widget" };
-  if (type === "facebook") return { key: "meta", label: "Facebook Messenger (Meta)" };
-  if (type === "instagram") return { key: "meta", label: "Instagram (Meta)" };
+  if (type === "live_chat") return { key: "live_chat", label: lt("messageInfo.providers.live_chat", {}, "Website chat widget") };
+  if (type === "facebook") return { key: "meta", label: lt("messageInfo.providers.facebook", {}, "Facebook Messenger (Meta)") };
+  if (type === "instagram") return { key: "meta", label: lt("messageInfo.providers.instagram", {}, "Instagram (Meta)") };
   const sid = clean(src.provider_sid || src.call_sid);
   if (src.provider === "msg91") return { key: "msg91", label: "MSG91" };
-  if (src.provider === "meta" || /^wamid\./.test(sid)) return { key: "meta", label: "WhatsApp Business Platform (Meta)" };
+  if (src.provider === "meta" || /^wamid\./.test(sid)) return { key: "meta", label: lt("messageInfo.providers.whatsapp", {}, "WhatsApp Business Platform (Meta)") };
   if (TWILIO_SID.test(sid)) return { key: "twilio", label: "Twilio" };
   return null;
 }
@@ -166,11 +167,11 @@ export function providerIdOf(src, provider = providerOf(src)) {
   if (type === "note") return null;
   const value = type === "email" || isChat(type) ? clean(src.provider_message_id) : clean(src.provider_sid || src.call_sid);
   if (!value || /^dltq_/.test(value)) return null;
-  const label = type === "call" ? "Call SID"
-    : type === "email" || isChat(type) ? "Message ID"
-      : provider?.key === "twilio" ? "Message SID"
-        : provider?.key === "meta" ? "WhatsApp message ID"
-          : provider?.key === "msg91" ? "Request ID" : "Provider message ID";
+  const label = type === "call" ? lt("messageInfo.provider_id.call_sid", {}, "Call SID")
+    : type === "email" || isChat(type) ? lt("messageInfo.provider_id.message_id", {}, "Message ID")
+      : provider?.key === "twilio" ? lt("messageInfo.provider_id.message_sid", {}, "Message SID")
+        : provider?.key === "meta" ? lt("messageInfo.provider_id.whatsapp", {}, "WhatsApp message ID")
+          : provider?.key === "msg91" ? lt("messageInfo.provider_id.request_id", {}, "Request ID") : lt("messageInfo.provider_id.other", {}, "Provider message ID");
   return { label, value };
 }
 
@@ -178,42 +179,46 @@ export function providerIdOf(src, provider = providerOf(src)) {
 
 const stripWa = (v) => clean(v).replace(/^whatsapp:/i, "");
 const OUR_CHAT = { live_chat: "Your website chat", facebook: "Your Facebook page", instagram: "Your Instagram account" };
+const ourChat = (type) => (OUR_CHAT[type] ? lt(`messageInfo.our_chat.${type}`, {}, OUR_CHAT[type]) : OUR_CHAT[type]);
 const listOf = (v) => (Array.isArray(v) ? v.map(clean).filter(Boolean).join(", ") : clean(v));
 
 /** From / To rows ({ key, label, value, hint }) - only the ends the record knows. */
 export function partiesOf(src, { contactName = "" } = {}) {
   const type = src.type;
   const inbound = src.direction === "inbound";
-  const who = contactName || clean(src.contact_name) || "Contact";
+  const who = contactName || clean(src.contact_name) || lt("messageInfo.parties.contact", {}, "Contact");
   const rows = [];
+  const FROM = () => lt("messageInfo.parties.from", {}, "From");
+  const TO = () => lt("messageInfo.parties.to", {}, "To");
+  const YOUR_NUMBER = () => lt("messageInfo.parties.your_number", {}, "Your number");
   const add = (key, label, value, hint = "") => { if (clean(value)) rows.push({ key, label, value: clean(value), hint }); };
   if (type === "note") return rows;
   if (type === "email") {
     const contactAddr = clean(src.contact_email) || (inbound ? clean(src.from_email) : clean(src.to_email));
     if (inbound) {
-      add("from", "From", src.from_email || contactAddr, who);
-      add("to", "To", src.to_email, "Your mailbox");
+      add("from", FROM(), src.from_email || contactAddr, who);
+      add("to", TO(), src.to_email, lt("messageInfo.parties.your_mailbox", {}, "Your mailbox"));
     } else {
-      add("from", "From", src.from_email, "Your sender address");
-      add("to", "To", contactAddr || src.to_email, who);
-      add("reply_to", "Reply-To", src.reply_to);
+      add("from", FROM(), src.from_email, lt("messageInfo.parties.your_sender", {}, "Your sender address"));
+      add("to", TO(), contactAddr || src.to_email, who);
+      add("reply_to", lt("messageInfo.parties.reply_to", {}, "Reply-To"), src.reply_to);
     }
-    add("cc", "Cc", listOf(src.cc));
-    add("bcc", "Bcc", listOf(src.bcc));
+    add("cc", lt("messageInfo.parties.cc", {}, "Cc"), listOf(src.cc));
+    add("bcc", lt("messageInfo.parties.bcc", {}, "Bcc"), listOf(src.bcc));
     return rows;
   }
   if (isChat(type)) {
-    add("from", "From", inbound ? who : OUR_CHAT[type]);
-    add("to", "To", inbound ? OUR_CHAT[type] : who);
+    add("from", FROM(), inbound ? who : ourChat(type));
+    add("to", TO(), inbound ? ourChat(type) : who);
     return rows;
   }
   // Texts sent before the sender was stored (only a Twilio delivery report filled it in, and on a Twilio account shared
   // by several sub-accounts those reports did not arrive): say so instead of leaving From out.
   const phoneLike = (v) => (/^\+?[\d\s()-]{7,}$/.test(stripWa(v)) ? stripWa(v) : "");
   const ours = stripWa(src.from_number) || (!inbound ? phoneLike(src.from) : "");
-  if (ours || inbound) add("from", "From", ours, inbound ? who : "Your number");
-  else if (src.provider !== "msg91" && clean(src.to_number)) add("from", "From", "Not recorded", "This older message did not save the number it was sent from");
-  add("to", "To", stripWa(src.to_number), inbound ? "Your number" : who);
+  if (ours || inbound) add("from", FROM(), ours, inbound ? who : YOUR_NUMBER());
+  else if (src.provider !== "msg91" && clean(src.to_number)) add("from", FROM(), lt("messageInfo.parties.not_recorded", {}, "Not recorded"), lt("messageInfo.parties.not_recorded_hint", {}, "This older message did not save the number it was sent from"));
+  add("to", TO(), stripWa(src.to_number), inbound ? YOUR_NUMBER() : who);
   return rows;
 }
 
@@ -225,10 +230,10 @@ const enc = encodeURIComponent;
 export function originLinkOf(src, accountId) {
   if (!accountId || src.direction === "inbound") return null;
   const base = `/account/${enc(accountId)}`;
-  if (src.automation_id) return { kind: "workflow", id: String(src.automation_id), label: "Open Workflow", href: `${base}/automation/${enc(src.automation_id)}` };
-  if (src.bulk_action_id) return { kind: "bulk", id: String(src.bulk_action_id), label: "Open Bulk Action", href: bulkActionUrl(accountId, { id: src.bulk_action_id, module: "contacts" }) };
-  if (src.campaign_id) return { kind: "campaign", id: String(src.campaign_id), label: "Open Campaign", href: `${base}/marketing?tab=emails&view=campaigns`, resolve: true };
-  if (src.ai_agent_id) return { kind: "ai", id: String(src.ai_agent_id), label: "Open AI Agents", href: `${base}/ai-agents` };
+  if (src.automation_id) return { kind: "workflow", id: String(src.automation_id), label: lt("messageInfo.origin.workflow", {}, "Open Workflow"), href: `${base}/automation/${enc(src.automation_id)}` };
+  if (src.bulk_action_id) return { kind: "bulk", id: String(src.bulk_action_id), label: lt("messageInfo.origin.bulk", {}, "Open Bulk Action"), href: bulkActionUrl(accountId, { id: src.bulk_action_id, module: "contacts" }) };
+  if (src.campaign_id) return { kind: "campaign", id: String(src.campaign_id), label: lt("messageInfo.origin.campaign", {}, "Open Campaign"), href: `${base}/marketing?tab=emails&view=campaigns`, resolve: true };
+  if (src.ai_agent_id) return { kind: "ai", id: String(src.ai_agent_id), label: lt("messageInfo.origin.ai", {}, "Open AI Agents"), href: `${base}/ai-agents` };
   return null;
 }
 
@@ -236,7 +241,7 @@ export function originLinkOf(src, accountId) {
 export function resolvedOriginLink(src, accountId, origin) {
   const link = originLinkOf(src, accountId);
   if (link?.kind === "campaign" && origin?.kind === "bulk") {
-    return { kind: "bulk", id: link.id, label: "Open Bulk Action", href: bulkActionUrl(accountId, { id: link.id, module: "contacts" }) };
+    return { kind: "bulk", id: link.id, label: lt("messageInfo.origin.bulk", {}, "Open Bulk Action"), href: bulkActionUrl(accountId, { id: link.id, module: "contacts" }) };
   }
   return link ? { ...link, resolve: false } : null;
 }
@@ -246,28 +251,27 @@ export function resolvedOriginLink(src, accountId, origin) {
  * bulk action / campaign ({ kind, name }) when known.
  */
 export function senderOf(src, { contactName = "", origin = null } = {}) {
-  if (src.direction === "inbound") return { kind: "contact", label: contactName || clean(src.contact_name) || "Contact", detail: "" };
+  if (src.direction === "inbound") return { kind: "contact", label: contactName || clean(src.contact_name) || lt("messageInfo.parties.contact", {}, "Contact"), detail: "" };
   const person = clean(src.sender_name) || clean(src.owner_name) || clean(src.sender_email) || clean(src.owner_email);
   const personEmail = clean(src.sender_email) || clean(src.owner_email);
   if (src.ai_generated) {
     return {
-      kind: "ai", label: clean(src.sender_name) || "AI agent",
-      detail: src.automated ? "Sent automatically by an AI agent" : `Drafted by an AI agent, sent by ${personEmail || "a team member"}`,
+      kind: "ai", label: clean(src.sender_name) || lt("messageInfo.sender.ai_agent", {}, "AI agent"),
+      detail: src.automated ? lt("messageInfo.sender.ai_automatic", {}, "Sent automatically by an AI agent") : lt("messageInfo.sender.ai_drafted", { who: personEmail || lt("messageInfo.sender.a_team_member", {}, "a team member") }, "Drafted by an AI agent, sent by {{who}}"),
     };
   }
   const autoName = /^Automation:\s*/i.test(person) ? person.replace(/^Automation:\s*/i, "") : "";
   if (src.automation_id || autoName) {
-    return { kind: "workflow", label: clean(src.automation_name) || autoName || "Workflow", detail: "Sent by a workflow" };
+    return { kind: "workflow", label: clean(src.automation_name) || autoName || lt("messageInfo.sender.workflow", {}, "Workflow"), detail: lt("messageInfo.sender.workflow_detail", {}, "Sent by a workflow") };
   }
-  const startedBy = person ? ` by ${person}` : "";
   if (src.bulk_action_id || (src.campaign_id && origin?.kind === "bulk")) {
-    return { kind: "bulk", label: clean(origin?.name) || "Bulk action", detail: `Bulk action started${startedBy}` };
+    return { kind: "bulk", label: clean(origin?.name) || lt("messageInfo.sender.bulk", {}, "Bulk action"), detail: person ? lt("messageInfo.sender.bulk_detail_by", { person }, "Bulk action started by {{person}}") : lt("messageInfo.sender.bulk_detail", {}, "Bulk action started") };
   }
-  if (src.campaign_id) return { kind: "campaign", label: clean(origin?.name) || "Campaign", detail: `Campaign sent${startedBy}` };
+  if (src.campaign_id) return { kind: "campaign", label: clean(origin?.name) || lt("messageInfo.sender.campaign", {}, "Campaign"), detail: person ? lt("messageInfo.sender.campaign_detail_by", { person }, "Campaign sent by {{person}}") : lt("messageInfo.sender.campaign_detail", {}, "Campaign sent") };
   const details = [];
   if (personEmail && personEmail !== person) details.push(personEmail);
-  if (src.scheduled_message_id) details.push("Scheduled send");
-  return { kind: "person", label: person || "Team member", detail: details.join(" · ") };
+  if (src.scheduled_message_id) details.push(lt("messageInfo.sender.scheduled", {}, "Scheduled send"));
+  return { kind: "person", label: person || lt("messageInfo.sender.team_member", {}, "Team member"), detail: details.join(" · ") };
 }
 
 // ---- status timeline -----------------------------------------------------------------------------------------
@@ -285,69 +289,70 @@ export function statusTimeline(src, recipient = null) {
   const created = toMs(src.created_date);
   const status = src.status;
   const type = src.type;
-  if (type === "note") return [{ key: "added", label: "Added", at: created, tone: "neutral" }];
+  if (type === "note") return [{ key: "added", label: lt("messageInfo.timeline.added", {}, "Added"), at: created, tone: "neutral" }];
   if (type === "call") {
-    const steps = [{ key: "started", label: src.direction === "inbound" ? "Call received" : "Call placed", at: created, tone: "neutral" }];
-    if (status) steps.push({ key: "outcome", label: CALL_STATUS[status] || status, at: null, tone: ["missed", "failed", "busy", "no-answer", "no_answer", "canceled"].includes(status) ? "red" : "neutral", untimed: true });
+    const steps = [{ key: "started", label: src.direction === "inbound" ? lt("messageInfo.timeline.call_received", {}, "Call received") : lt("messageInfo.timeline.call_placed", {}, "Call placed"), at: created, tone: "neutral" }];
+    if (status) steps.push({ key: "outcome", label: CALL_STATUS[status] ? lt(`messageInfo.call_status.${status.replace(/-/g, "_")}`, {}, CALL_STATUS[status]) : status, at: null, tone: ["missed", "failed", "busy", "no-answer", "no_answer", "canceled"].includes(status) ? "red" : "neutral", untimed: true });
     return steps;
   }
-  if (src.direction === "inbound") return [{ key: "received", label: "Received", at: created, tone: "neutral" }];
+  if (src.direction === "inbound") return [{ key: "received", label: lt("messageInfo.timeline.received", {}, "Received"), at: created, tone: "neutral" }];
 
   const steps = [];
   const failed = failedStatus(status);
   const hasProviderId = Boolean(clean(src.provider_sid || src.provider_message_id)) && !/^dltq_/.test(clean(src.provider_sid));
   const queued = Boolean(src.queued_until) || status === "queued" || /^dltq_/.test(clean(src.provider_sid));
-  if (status === "sending") steps.push({ key: "sending", label: "Sending", at: created, tone: "neutral" });
+  if (status === "sending") steps.push({ key: "sending", label: lt("messageInfo.timeline.sending", {}, "Sending"), at: created, tone: "neutral" });
   if (queued) {
     steps.push({
-      key: "queued", label: "Queued", at: created, tone: status === "queued" ? "amber" : "neutral",
-      detail: src.type === "sms" && (src.queued_until || src.provider === "msg91") ? "Promotional SMS go out between 10:00 and 21:00 IST (India DLT rules)." : "",
+      key: "queued", label: lt("messageInfo.timeline.queued", {}, "Queued"), at: created, tone: status === "queued" ? "amber" : "neutral",
+      detail: src.type === "sms" && (src.queued_until || src.provider === "msg91") ? lt("messageInfo.timeline.queued_dlt", {}, "Promotional SMS go out between 10:00 and 21:00 IST (India DLT rules).") : "",
       until: toMs(src.queued_until),
     });
   }
   const sentAt = toMs(src.sent_at);
   const sent = Boolean(sentAt) || ["sent", "delivered", "read", "completed"].includes(status)
     || (failed && hasProviderId) || (!status && src.stored && !queued);
-  if (sent) steps.push({ key: "sent", label: "Sent", at: sentAt || (queued ? null : created), tone: "neutral" });
+  if (sent) steps.push({ key: "sent", label: lt("messageInfo.timeline.sent", {}, "Sent"), at: sentAt || (queued ? null : created), tone: "neutral" });
 
   const deliveredAt = toMs(src.delivered_at) || toMs(recipient?.delivered_at);
   const delayedAt = toMs(recipient?.delayed_at) || toMs(src.delayed_at);
   if (delayedAt && !deliveredAt && !failed && !recipient?.bounced) {
-    steps.push({ key: "delayed", label: "Delayed, still trying", at: delayedAt, tone: "amber", detail: clean(recipient?.delay_reason || src.delay_reason) });
+    steps.push({ key: "delayed", label: lt("messageInfo.timeline.delayed", {}, "Delayed, still trying"), at: delayedAt, tone: "amber", detail: clean(recipient?.delay_reason || src.delay_reason) });
   }
-  if (deliveredAt || status === "delivered" || status === "read") steps.push({ key: "delivered", label: "Delivered", at: deliveredAt, tone: "green" });
+  if (deliveredAt || status === "delivered" || status === "read") steps.push({ key: "delivered", label: lt("messageInfo.timeline.delivered", {}, "Delivered"), at: deliveredAt, tone: "green" });
   const readAt = toMs(src.read_at);
-  if (readAt || status === "read") steps.push({ key: "read", label: "Read", at: readAt, tone: "green" });
+  if (readAt || status === "read") steps.push({ key: "read", label: lt("messageInfo.timeline.read", {}, "Read"), at: readAt, tone: "green" });
 
   // A workflow / bulk / campaign email keeps these on its recipient row, a one-to-one email on itself.
   const seen = recipient || (type === "email" ? src : null);
   if (seen && (seen.opened || seen.opened_at)) {
-    steps.push({ key: "opened", label: "Opened", at: toMs(seen.opened_at), tone: "green", count: Number(seen.open_count) || 1, lastAt: toMs(seen.last_opened_at) });
+    steps.push({ key: "opened", label: lt("messageInfo.timeline.opened", {}, "Opened"), at: toMs(seen.opened_at), tone: "green", count: Number(seen.open_count) || 1, lastAt: toMs(seen.last_opened_at) });
   }
   if (seen && (seen.clicked || seen.clicked_at)) {
-    steps.push({ key: "clicked", label: "Link clicked", at: toMs(seen.clicked_at), tone: "green", count: Number(seen.click_count) || 1, lastAt: toMs(seen.last_clicked_at) });
+    steps.push({ key: "clicked", label: lt("messageInfo.timeline.clicked", {}, "Link clicked"), at: toMs(seen.clicked_at), tone: "green", count: Number(seen.click_count) || 1, lastAt: toMs(seen.last_clicked_at) });
   }
-  if (seen && (seen.unsubscribed || seen.unsubscribed_at)) steps.push({ key: "unsubscribed", label: "Unsubscribed", at: toMs(seen.unsubscribed_at), tone: "amber" });
-  if (seen && (seen.spam_reported || seen.spam_reported_at)) steps.push({ key: "spam", label: "Reported as spam", at: toMs(seen.spam_reported_at), tone: "red" });
+  if (seen && (seen.unsubscribed || seen.unsubscribed_at)) steps.push({ key: "unsubscribed", label: lt("messageInfo.timeline.unsubscribed", {}, "Unsubscribed"), at: toMs(seen.unsubscribed_at), tone: "amber" });
+  if (seen && (seen.spam_reported || seen.spam_reported_at)) steps.push({ key: "spam", label: lt("messageInfo.timeline.spam", {}, "Reported as spam"), at: toMs(seen.spam_reported_at), tone: "red" });
   if (recipient?.bounced) {
-    steps.push({ key: "bounced", label: recipient.hard_bounced === false ? "Bounced (temporary)" : "Bounced", at: toMs(recipient.bounced_at), tone: "red", detail: clean(recipient.bounce_reason) });
+    steps.push({ key: "bounced", label: recipient.hard_bounced === false ? lt("messageInfo.timeline.bounced_temporary", {}, "Bounced (temporary)") : lt("messageInfo.timeline.bounced", {}, "Bounced"), at: toMs(recipient.bounced_at), tone: "red", detail: clean(recipient.bounce_reason) });
   }
   // A bounced email's own "not delivered" says the same as its recipient row's bounce.
   if (failed && !(recipient?.bounced && status === "undelivered")) {
     const bounced = type === "email" && status === "undelivered" ? clean(src.bounce_type) : "";
     steps.push({
-      key: "failed", label: bounced ? (bounced === "Permanent" ? "Bounced" : "Bounced (temporary)") : status === "undelivered" ? "Not delivered" : "Failed", tone: "red",
+      key: "failed", label: bounced ? (bounced === "Permanent" ? lt("messageInfo.timeline.bounced", {}, "Bounced") : lt("messageInfo.timeline.bounced_temporary", {}, "Bounced (temporary)")) : status === "undelivered" ? lt("messageInfo.timeline.not_delivered", {}, "Not delivered") : lt("messageInfo.timeline.failed", {}, "Failed"), tone: "red",
       at: toMs(src.failed_at) || (sent ? null : created),
       detail: deliveryFailureText(src), code: clean(src.error_code || src.delivery_error_code),
     });
   }
-  if (status === "canceled" || status === "cancelled") steps.push({ key: "canceled", label: "Canceled", at: toMs(src.updated_date), tone: "red", detail: deliveryFailureText(src) });
+  if (status === "canceled" || status === "cancelled") steps.push({ key: "canceled", label: lt("messageInfo.timeline.canceled", {}, "Canceled"), at: toMs(src.updated_date), tone: "red", detail: deliveryFailureText(src) });
   return steps;
 }
 
 // ---- the whole view -----------------------------------------------------------------------------------------
 
 const DIRECTION_LABEL = { inbound: "Incoming", outbound: "Outgoing", internal: "Internal" };
+const directionLabelOf = (d) => lt(`messageInfo.direction.${DIRECTION_LABEL[d] ? d : "outbound"}`, {}, DIRECTION_LABEL[d] || "Outgoing");
 
 /**
  * Everything Message Info shows:
@@ -357,41 +362,44 @@ const DIRECTION_LABEL = { inbound: "Incoming", outbound: "Outgoing", internal: "
 export function buildMessageInfo({ message, contactName = "", accountId = "", recipient = null, origin = null } = {}) {
   const src = messageSource(message);
   const type = src.type;
-  const channelLabel = type === "note" ? "Internal note" : CHANNEL_LABELS[type] || type.toUpperCase();
-  const directionLabel = DIRECTION_LABEL[src.direction] || "Outgoing";
+  const channelLabel = type === "note" ? lt("messageInfo.heading.note", {}, "Internal note") : CHANNEL_LABELS[type] || type.toUpperCase();
+  const directionLabel = directionLabelOf(src.direction);
+  const dirKey = DIRECTION_LABEL[src.direction] ? src.direction : "outbound";
   const text = String(message?.text ?? message?.content ?? "");
   const provider = providerOf(src);
   const details = [];
   if (type === "sms" && text) {
     const seg = smsSegments(text);
-    details.push({ key: "length", label: "Length", value: `${seg.characters.toLocaleString("en-US")} characters · ${seg.segments} ${seg.segments === 1 ? "segment" : "segments"} (${seg.encoding})` });
+    details.push({ key: "length", label: lt("messageInfo.details.length", {}, "Length"), value: lt("messageInfo.details.sms_length", { count: seg.segments, characters: seg.characters.toLocaleString("en-US"), encoding: seg.encoding }, { one: "{{characters}} characters · {{count}} segment ({{encoding}})", other: "{{characters}} characters · {{count}} segments ({{encoding}})" }) });
   } else if ((type === "whatsapp" || isChat(type)) && text) {
-    details.push({ key: "length", label: "Length", value: `${[...text].length.toLocaleString("en-US")} characters` });
+    details.push({ key: "length", label: lt("messageInfo.details.length", {}, "Length"), value: lt("messageInfo.details.characters", { characters: [...text].length.toLocaleString("en-US") }, "{{characters}} characters") });
   }
-  if (src.dlt_template_id) details.push({ key: "dlt", label: "DLT template ID", value: clean(src.dlt_template_id), mono: true });
+  if (src.dlt_template_id) details.push({ key: "dlt", label: lt("messageInfo.details.dlt", {}, "DLT template ID"), value: clean(src.dlt_template_id), mono: true });
   const wt = src.whatsapp_template && typeof src.whatsapp_template === "object" ? src.whatsapp_template : null;
   if (wt?.name) {
     const extra = [clean(wt.language), wt.category ? clean(wt.category).charAt(0) + clean(wt.category).slice(1).toLowerCase() : ""].filter(Boolean).join(" · ");
-    details.push({ key: "wa_template", label: "WhatsApp template", value: `${clean(wt.name)}${extra ? ` (${extra})` : ""}`, mono: false });
+    details.push({ key: "wa_template", label: lt("messageInfo.details.wa_template", {}, "WhatsApp template"), value: `${clean(wt.name)}${extra ? ` (${extra})` : ""}`, mono: false });
   }
-  if (type === "email" && clean(src.title)) details.push({ key: "subject", label: "Subject", value: clean(src.title) });
+  if (type === "email" && clean(src.title)) details.push({ key: "subject", label: lt("messageInfo.details.subject", {}, "Subject"), value: clean(src.title) });
   if (type === "call" && Number(src.duration_seconds) > 0) {
     const s = Math.round(Number(src.duration_seconds));
-    details.push({ key: "duration", label: "Duration", value: `${Math.floor(s / 60)}m ${s % 60}s` });
+    details.push({ key: "duration", label: lt("messageInfo.details.duration", {}, "Duration"), value: lt("messageInfo.details.duration_value", { m: Math.floor(s / 60), s: s % 60 }, "{{m}}m {{s}}s") });
   }
-  if (src.opt_keyword) details.push({ key: "opt", label: "Keyword", value: src.opt_keyword === "stop" ? "Opt-out (STOP): Do Not Disturb turned on" : "Opt-in (START): Do Not Disturb turned off" });
+  if (src.opt_keyword) details.push({ key: "opt", label: lt("messageInfo.details.keyword", {}, "Keyword"), value: src.opt_keyword === "stop" ? lt("messageInfo.details.opt_out", {}, "Opt-out (STOP): Do Not Disturb turned on") : lt("messageInfo.details.opt_in", {}, "Opt-in (START): Do Not Disturb turned off") });
 
   const timeline = statusTimeline(src, recipient);
   const failedStep = timeline.find((s) => s.key === "failed" || s.key === "bounced");
   const attachments = (src.attachments || []).filter((a) => a && (a.url || a.name)).map((a, i) => ({
-    name: clean(a.name) || `Attachment ${i + 1}`, url: clean(a.url), size: Number(a.size) || 0, content_type: clean(a.content_type),
+    name: clean(a.name) || lt("messageInfo.details.attachment", { n: i + 1 }, "Attachment {{n}}"), url: clean(a.url), size: Number(a.size) || 0, content_type: clean(a.content_type),
   }));
   return {
     type,
     channelLabel,
     direction: src.direction,
     directionLabel,
-    heading: type === "note" ? "Internal note" : type === "call" ? `${directionLabel} call` : `${directionLabel} ${channelLabel}${type === "email" ? "" : " message"}`,
+    heading: type === "note" ? lt("messageInfo.heading.note", {}, "Internal note") : type === "call" ? lt(`messageInfo.heading.call.${dirKey}`, {}, `${DIRECTION_LABEL[dirKey]} call`)
+      : type === "email" ? lt(`messageInfo.heading.email.${dirKey}`, { channel: channelLabel }, `${DIRECTION_LABEL[dirKey]} {{channel}}`)
+        : lt(`messageInfo.heading.message.${dirKey}`, { channel: channelLabel }, `${DIRECTION_LABEL[dirKey]} {{channel}} message`),
     parties: partiesOf(src, { contactName }),
     sender: senderOf(src, { contactName, origin }),
     timeline,
@@ -476,11 +484,11 @@ export function resendPlan(message, { contact = null, chatChannels = [] } = {}) 
  */
 export function messageMenuItems(message, ctx = {}) {
   const src = messageSource(message);
-  const items = [{ key: "info", label: "Message Info" }];
-  if (copyTextOf(message)) items.push({ key: "copy", label: "Copy Text" });
-  if (ctx.canReply) items.push({ key: "reply", label: "Reply" });
-  if (ctx.canResend) items.push({ key: "resend", label: "Resend" });
-  if (ctx.canViewActivity && src.stored) items.push({ key: "activity", label: "View in Activity" });
+  const items = [{ key: "info", label: lt("messageInfo.menu.info", {}, "Message Info") }];
+  if (copyTextOf(message)) items.push({ key: "copy", label: lt("messageInfo.menu.copy", {}, "Copy Text") });
+  if (ctx.canReply) items.push({ key: "reply", label: lt("messageInfo.menu.reply", {}, "Reply") });
+  if (ctx.canResend) items.push({ key: "resend", label: lt("messageInfo.menu.resend", {}, "Resend") });
+  if (ctx.canViewActivity && src.stored) items.push({ key: "activity", label: lt("messageInfo.menu.activity", {}, "View in Activity") });
   const origin = originLinkOf(src, ctx.accountId);
   if (origin) items.push({ key: "origin", label: origin.label, href: origin.href, resolve: Boolean(origin.resolve) });
   return items;

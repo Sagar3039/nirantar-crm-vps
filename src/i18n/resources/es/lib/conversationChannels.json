@@ -1,0 +1,11 @@
+{
+  "inbox_channel_filters": {
+    "all": "Todos los canales",
+    "email": "Correo",
+    "live_chat": "Chat"
+  },
+  "chat_dnd_toggles": {
+    "live_chat": "Chat del sitio web",
+    "instagram": "Mensajes directos de Instagram"
+  }
+}

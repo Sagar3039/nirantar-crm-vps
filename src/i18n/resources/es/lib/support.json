@@ -1,0 +1,12 @@
+{
+  "contact_groups": {
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "help": "Centro de ayuda"
+  },
+  "status_meta": {
+    "open": "Abierto",
+    "answered": "Respondido",
+    "solved": "Resuelto"
+  }
+}

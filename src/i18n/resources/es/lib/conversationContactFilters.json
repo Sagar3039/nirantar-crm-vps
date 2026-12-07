@@ -1,0 +1,51 @@
+{
+  "contact_types": {
+    "lead": "Prospecto",
+    "prospect": "Prospecto calificado",
+    "customer": "Cliente",
+    "churned": "Perdido",
+    "unqualified": "No calificado"
+  },
+  "filter_channels": {
+    "email": "Correo",
+    "call": "Llamadas",
+    "live_chat": "Chat del sitio web"
+  },
+  "directions": {
+    "inbound": "Entrante",
+    "outbound": "Saliente"
+  },
+  "dnd_values": {
+    "on": "Activado (cualquier canal)",
+    "off": "Desactivado"
+  },
+  "is": {
+    "is": "Es",
+    "is_not": "No es"
+  },
+  "when": {
+    "after": "Después de",
+    "before": "Antes de"
+  },
+  "filter_types": {
+    "assigned": "Asignado",
+    "tag": "Etiqueta",
+    "mention": "Mención",
+    "is": "Es",
+    "channel": "Canal del último mensaje",
+    "direction": "Dirección del último mensaje",
+    "status": "Tipo de contacto",
+    "source": "Origen",
+    "last_message": "Fecha del último mensaje",
+    "created": "Contacto creado"
+  },
+  "sources": {
+    "website": "Sitio web",
+    "referral": "Referido",
+    "social_media": "Redes sociales",
+    "cold_outreach": "Contacto en frío",
+    "paid_ads": "Anuncios pagados",
+    "event": "Evento",
+    "other": "Otro"
+  }
+}

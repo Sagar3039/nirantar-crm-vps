@@ -1,4 +1,5 @@
 /** Turns the numbers from the getCampaignStats backend function into what the stats screen shows. Pure, so it is unit-tested. */
+import { lt } from "./libText.js";
 
 const pct = (n, base) => (base > 0 ? Math.round((Math.min(n, base) / base) * 1000) / 10 : 0);
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
@@ -11,17 +12,17 @@ export function buildCampaignStats(stats = {}) {
   const type = stats.campaign?.type === "sms" ? "sms" : "email";
   const total = num(stats.total);
   const sent = num(stats.sent);
-  const funnel = [{ key: "sent", label: "Sent", count: sent, percent: sent > 0 ? 100 : 0 }];
-  funnel.push({ key: "delivered", label: "Delivered", count: num(stats.delivered), percent: pct(num(stats.delivered), sent) });
+  const funnel = [{ key: "sent", get label() { return lt("campaignStats.funnel.sent", {}, "Sent"); }, count: sent, percent: sent > 0 ? 100 : 0 }];
+  funnel.push({ key: "delivered", get label() { return lt("campaignStats.funnel.delivered", {}, "Delivered"); }, count: num(stats.delivered), percent: pct(num(stats.delivered), sent) });
   if (type === "email") {
-    funnel.push({ key: "opened", label: "Opened", count: num(stats.opened), percent: pct(num(stats.opened), sent) });
-    funnel.push({ key: "clicked", label: "Clicked", count: num(stats.clicked), percent: pct(num(stats.clicked), sent) });
+    funnel.push({ key: "opened", get label() { return lt("campaignStats.funnel.opened", {}, "Opened"); }, count: num(stats.opened), percent: pct(num(stats.opened), sent) });
+    funnel.push({ key: "clicked", get label() { return lt("campaignStats.funnel.clicked", {}, "Clicked"); }, count: num(stats.clicked), percent: pct(num(stats.clicked), sent) });
   }
   const problems = [
-    { key: "bounced", label: "Bounced", count: num(stats.bounced) },
-    { key: "unsubscribed", label: "Unsubscribed", count: num(stats.unsubscribed) },
-    { key: "failed", label: "Failed to send", count: num(stats.failed) },
-    { key: "skipped", label: "Skipped (opted out / no address)", count: num(stats.skipped) },
+    { key: "bounced", get label() { return lt("campaignStats.funnel.bounced", {}, "Bounced"); }, count: num(stats.bounced) },
+    { key: "unsubscribed", get label() { return lt("campaignStats.funnel.unsubscribed", {}, "Unsubscribed"); }, count: num(stats.unsubscribed) },
+    { key: "failed", get label() { return lt("campaignStats.funnel.failed", {}, "Failed to send"); }, count: num(stats.failed) },
+    { key: "skipped", get label() { return lt("campaignStats.funnel.skipped", {}, "Skipped (opted out / no address)"); }, count: num(stats.skipped) },
   ].filter((p) => p.count > 0 && (type === "email" || p.key !== "unsubscribed"));
 
   const notes = [];

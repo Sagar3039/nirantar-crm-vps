@@ -9,21 +9,22 @@
  * Form state: { mode, startLocal "YYYY-MM-DDTHH:mm" (wall-clock in tz), batchSize, repeatValue, repeatUnit, days [0..6],
  *               windowStart "HH:mm" | "", windowEnd "HH:mm" | "" }
  */
+import { lt } from "./libText.js";
 
 export const MODES = [
-  { value: "now", label: "Send all at once" },
-  { value: "scheduled", label: "Send at scheduled time" },
-  { value: "drip", label: "Send in drip mode" },
+  { value: "now", get label() { return lt("bulkSchedule.modes.now", {}, "Send all at once"); } },
+  { value: "scheduled", get label() { return lt("bulkSchedule.modes.scheduled", {}, "Send at scheduled time"); } },
+  { value: "drip", get label() { return lt("bulkSchedule.modes.drip", {}, "Send in drip mode"); } },
 ];
 export const REPEAT_UNITS = [
-  { value: "minutes", label: "Minutes" },
-  { value: "hours", label: "Hours" },
-  { value: "days", label: "Days" },
+  { value: "minutes", get label() { return lt("bulkSchedule.repeat_units.minutes", {}, "Minutes"); } },
+  { value: "hours", get label() { return lt("bulkSchedule.repeat_units.hours", {}, "Hours"); } },
+  { value: "days", get label() { return lt("bulkSchedule.repeat_units.days", {}, "Days"); } },
 ];
 /** Monday first, as on the dialog; values are JS weekdays (0 = Sunday). */
 export const WEEKDAYS = [
-  { value: 1, label: "Mon" }, { value: 2, label: "Tue" }, { value: 3, label: "Wed" }, { value: 4, label: "Thu" },
-  { value: 5, label: "Fri" }, { value: 6, label: "Sat" }, { value: 0, label: "Sun" },
+  { value: 1, get label() { return lt("bulkSchedule.weekdays.mon", {}, "Mon"); } }, { value: 2, get label() { return lt("bulkSchedule.weekdays.tue", {}, "Tue"); } }, { value: 3, get label() { return lt("bulkSchedule.weekdays.wed", {}, "Wed"); } }, { value: 4, get label() { return lt("bulkSchedule.weekdays.thu", {}, "Thu"); } },
+  { value: 5, get label() { return lt("bulkSchedule.weekdays.fri", {}, "Fri"); } }, { value: 6, get label() { return lt("bulkSchedule.weekdays.sat", {}, "Sat"); } }, { value: 0, get label() { return lt("bulkSchedule.weekdays.sun", {}, "Sun"); } },
 ];
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 export const MAX_BATCH = 10000;

@@ -1,0 +1,21 @@
+{
+  "sorts": {
+    "trending": "Tendencia",
+    "top": "Más votadas",
+    "new": "Nuevas",
+    "updated": "Actualizadas recientemente"
+  },
+  "views": {
+    "all": "Todas",
+    "mine": "Mis publicaciones",
+    "voted": "Mis votos"
+  },
+  "status_meta": {
+    "new": "Nueva",
+    "under_review": "En revisión",
+    "planned": "Planificada",
+    "in_progress": "En curso",
+    "released": "Publicada",
+    "not_planned": "No planificada"
+  }
+}

@@ -1,0 +1,148 @@
+{
+  "sms_errors": {
+    "other": "the carrier couldn't deliver it (error {{code}}).",
+    "21610": "the person replied STOP, so they can't be texted.",
+    "21614": "the number isn't a mobile number.",
+    "30003": "the phone was switched off or out of reach.",
+    "30004": "the number has blocked messages.",
+    "30005": "the number doesn't exist or is no longer in service.",
+    "30006": "the number is a landline or can't receive texts.",
+    "30007": "the carrier filtered it as spam.",
+    "30008": "the carrier couldn't deliver it.",
+    "63016": "WhatsApp only allows a template message outside the 24-hour reply window."
+  },
+  "providers": {
+    "email_service": "Email service",
+    "live_chat": "Website chat widget",
+    "facebook": "Facebook Messenger (Meta)",
+    "instagram": "Instagram (Meta)",
+    "whatsapp": "WhatsApp Business Platform (Meta)"
+  },
+  "provider_id": {
+    "call_sid": "Call SID",
+    "message_id": "Message ID",
+    "message_sid": "Message SID",
+    "whatsapp": "WhatsApp message ID",
+    "request_id": "Request ID",
+    "other": "Provider message ID"
+  },
+  "our_chat": {
+    "live_chat": "Your website chat",
+    "facebook": "Your Facebook page",
+    "instagram": "Your Instagram account"
+  },
+  "parties": {
+    "contact": "Contact",
+    "from": "From",
+    "to": "To",
+    "your_number": "Your number",
+    "your_mailbox": "Your mailbox",
+    "your_sender": "Your sender address",
+    "reply_to": "Reply-To",
+    "cc": "Cc",
+    "bcc": "Bcc",
+    "not_recorded": "Not recorded",
+    "not_recorded_hint": "This older message did not save the number it was sent from"
+  },
+  "origin": {
+    "workflow": "Open Workflow",
+    "bulk": "Open Bulk Action",
+    "campaign": "Open Campaign",
+    "ai": "Open AI Agents"
+  },
+  "sender": {
+    "ai_agent": "AI agent",
+    "ai_automatic": "Sent automatically by an AI agent",
+    "a_team_member": "a team member",
+    "ai_drafted": "Drafted by an AI agent, sent by {{who}}",
+    "workflow": "Workflow",
+    "workflow_detail": "Sent by a workflow",
+    "bulk": "Bulk action",
+    "bulk_detail_by": "Bulk action started by {{person}}",
+    "bulk_detail": "Bulk action started",
+    "campaign": "Campaign",
+    "campaign_detail_by": "Campaign sent by {{person}}",
+    "campaign_detail": "Campaign sent",
+    "scheduled": "Scheduled send",
+    "team_member": "Team member"
+  },
+  "call_status": {
+    "completed": "Completed",
+    "no_answer": "No answer",
+    "missed": "Missed",
+    "busy": "Busy",
+    "failed": "Failed",
+    "canceled": "Canceled",
+    "ringing": "Ringing",
+    "initiated": "Dialing",
+    "in_progress": "In progress",
+    "voicemail": "Voicemail"
+  },
+  "timeline": {
+    "added": "Added",
+    "received": "Received",
+    "sending": "Sending",
+    "queued": "Queued",
+    "sent": "Sent",
+    "delivered": "Delivered",
+    "read": "Read",
+    "opened": "Opened",
+    "clicked": "Link clicked",
+    "unsubscribed": "Unsubscribed",
+    "spam": "Reported as spam",
+    "canceled": "Canceled",
+    "delayed": "Delayed, still trying",
+    "call_received": "Call received",
+    "call_placed": "Call placed",
+    "queued_dlt": "Promotional SMS go out between 10:00 and 21:00 IST (India DLT rules).",
+    "bounced": "Bounced",
+    "bounced_temporary": "Bounced (temporary)",
+    "not_delivered": "Not delivered",
+    "failed": "Failed"
+  },
+  "direction": {
+    "inbound": "Incoming",
+    "outbound": "Outgoing",
+    "internal": "Internal"
+  },
+  "heading": {
+    "note": "Internal note",
+    "call": {
+      "inbound": "Incoming call",
+      "outbound": "Outgoing call",
+      "internal": "Internal call"
+    },
+    "email": {
+      "inbound": "Incoming {{channel}}",
+      "outbound": "Outgoing {{channel}}",
+      "internal": "Internal {{channel}}"
+    },
+    "message": {
+      "inbound": "Incoming {{channel}} message",
+      "outbound": "Outgoing {{channel}} message",
+      "internal": "Internal {{channel}} message"
+    }
+  },
+  "details": {
+    "length": "Length",
+    "sms_length_one": "{{characters}} characters · {{count}} segment ({{encoding}})",
+    "sms_length_other": "{{characters}} characters · {{count}} segments ({{encoding}})",
+    "characters": "{{characters}} characters",
+    "dlt": "DLT template ID",
+    "wa_template": "WhatsApp template",
+    "subject": "Subject",
+    "duration": "Duration",
+    "duration_value": "{{m}}m {{s}}s",
+    "keyword": "Keyword",
+    "opt_out": "Opt-out (STOP): Do Not Disturb turned on",
+    "opt_in": "Opt-in (START): Do Not Disturb turned off",
+    "attachment": "Attachment {{n}}"
+  },
+  "menu": {
+    "info": "Message Info",
+    "copy": "Copy Text",
+    "reply": "Reply",
+    "resend": "Resend",
+    "activity": "View in Activity"
+  }
+}

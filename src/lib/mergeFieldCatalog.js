@@ -2,7 +2,8 @@
  * The "Custom values" picker in message composers (GHL-style): categories of merge fields on the left, the fields of
  * the chosen category (or every match while searching) on the right. Pure helpers, no React.
  */
-import { MERGE_TAGS, slugKey } from "./templateRender.js";
+import { MERGE_TAGS, slugKey, tagKey } from "./templateRender.js";
+import { lt } from "./libText.js";
 
 /** Contact keys the renderer fills from the contact itself; a custom field with one of these keys is shadowed. */
 const STANDARD_CONTACT_KEYS = new Set([
@@ -19,11 +20,11 @@ const FIELD_TYPE_LABELS = {
 
 /** Contact fields GHL lists that the renderers fill straight from the contact document. */
 const EXTRA_CONTACT_ITEMS = [
-  { tag: "contact.country", label: "Country" },
-  { tag: "contact.date_of_birth", label: "Date of Birth" },
-  { tag: "contact.source", label: "Source" },
-  { tag: "contact.website", label: "Website" },
-  { tag: "contact.id", label: "Contact ID" },
+  { tag: "contact.country", get label() { return lt("mergeFieldCatalog.extra.country", {}, "Country"); } },
+  { tag: "contact.date_of_birth", get label() { return lt("mergeFieldCatalog.extra.date_of_birth", {}, "Date of Birth"); } },
+  { tag: "contact.source", get label() { return lt("mergeFieldCatalog.extra.source", {}, "Source"); } },
+  { tag: "contact.website", get label() { return lt("mergeFieldCatalog.extra.website", {}, "Website"); } },
+  { tag: "contact.id", get label() { return lt("mergeFieldCatalog.extra.id", {}, "Contact ID"); } },
 ];
 
 /** "{{contact.designation}}" / "contact.designation" -> "contact.designation". */
@@ -58,13 +59,16 @@ export function isContactField(field) {
  *         include: extra built-in groups ("opportunity", "appointment") for workflow composers }.
  */
 export function buildMergeCatalog({ customFields = [], customValues = [], triggerLinks = [], include = [] } = {}) {
-  const by = (test, prefix) => MERGE_TAGS.filter((t) => test(t.tag)).map((t) => ({ tag: t.tag, label: prefix ? stripPrefix(t.label, prefix) : t.label }));
+  // In a category the name drops its prefix ("Contact First Name" -> "First Name"): its own dictionary entry.
+  const by = (test, prefix) => MERGE_TAGS.filter((t) => test(t.tag)).map((t) => ({ tag: t.tag, label: prefix ? lt(`mergeFieldCatalog.short.${tagKey(t.tag)}`, {}, stripPrefix(t.en, prefix)) : t.label }));
+  const groupName = (id, english) => lt(`mergeFieldCatalog.groups.${id}`, {}, english);
   const contactFields = (customFields || [])
     .filter(isContactField)
     .map((f) => {
       const tag = customFieldTag(f);
       if (!tag) return null;
-      const type = FIELD_TYPE_LABELS[String(f.field_type || f.data_type || f.type || "").toLowerCase()];
+      const typeId = String(f.field_type || f.data_type || f.type || "").toLowerCase();
+      const type = FIELD_TYPE_LABELS[typeId] ? lt(`mergeFieldCatalog.field_types.${typeId}`, {}, FIELD_TYPE_LABELS[typeId]) : undefined;
       return { tag, label: f.field_name || f.name || f.label || tag, hint: [f.folder, type].filter(Boolean).join(" · ") || undefined };
     })
     .filter(Boolean)
@@ -74,19 +78,18 @@ export function buildMergeCatalog({ customFields = [], customValues = [], trigge
 
   // GHL's category names and order: Contact (+ its custom fields), User, Account, Right now, Custom values.
   const groups = [
-    { id: "contact", name: "Contact", items: [...by((t) => t.startsWith("contact."), "Contact "), ...EXTRA_CONTACT_ITEMS] },
-    { id: "contact_custom", name: "Contact custom fields", items: contactFields },
-    { id: "user", name: "User", items: by((t) => t.startsWith("user."), "User ") },
-    { id: "location", name: "Account", items: by((t) => t.startsWith("location."), "Location ") },
-    { id: "right_now", name: "Right now", items: by((t) => t.startsWith("right_now.")) },
-    {
-      id: "custom_values", name: "Custom values",
+    { id: "contact", name: groupName("contact", "Contact"), items: [...by((t) => t.startsWith("contact."), "Contact "), ...EXTRA_CONTACT_ITEMS] },
+    { id: "contact_custom", name: groupName("contact_custom", "Contact custom fields"), items: contactFields },
+    { id: "user", name: groupName("user", "User"), items: by((t) => t.startsWith("user."), "User ") },
+    { id: "location", name: groupName("location", "Account"), items: by((t) => t.startsWith("location."), "Location ") },
+    { id: "right_now", name: groupName("right_now", "Right now"), items: by((t) => t.startsWith("right_now.")) },
+    { id: "custom_values", name: groupName("custom_values", "Custom values"),
       items: (customValues || []).filter((v) => v?.key).map((v) => ({ tag: `custom_values.${v.key}`, label: v.name || v.key, hint: v.value ? String(v.value).slice(0, 40) : undefined })),
     },
-    { id: "trigger_links", name: "Trigger links", items: (triggerLinks || []).filter((l) => l?.key).map((l) => ({ tag: `trigger_link.${l.key}`, label: l.name || l.key })) },
+    { id: "trigger_links", name: groupName("trigger_links", "Trigger links"), items: (triggerLinks || []).filter((l) => l?.key).map((l) => ({ tag: `trigger_link.${l.key}`, label: l.name || l.key })) },
   ];
-  if (include.includes("opportunity")) groups.push({ id: "opportunity", name: "Opportunity", items: by((t) => t.startsWith("opportunity."), "Opportunity ") });
-  if (include.includes("appointment")) groups.push({ id: "appointment", name: "Appointment", items: by((t) => t.startsWith("appointment."), "Appointment ") });
+  if (include.includes("opportunity")) groups.push({ id: "opportunity", name: groupName("opportunity", "Opportunity"), items: by((t) => t.startsWith("opportunity."), "Opportunity ") });
+  if (include.includes("appointment")) groups.push({ id: "appointment", name: groupName("appointment", "Appointment"), items: by((t) => t.startsWith("appointment."), "Appointment ") });
   return groups.map((g) => ({ ...g, items: dedupe(g.items) })).filter((g) => g.items.length);
 }
 

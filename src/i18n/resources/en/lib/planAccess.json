@@ -1,0 +1,15 @@
+{
+  "settings_tab_feature": {
+    "api_keys": "API Keys",
+    "private_integrations": "Private Integrations",
+    "domain_purchase": "Domain Purchase",
+    "custom_menu": "Custom Menu Links",
+    "system_emails": "System Emails",
+    "workflow_premium": "Workflow - Premium Features",
+    "workflow_ai": "Workflow - External AI Models"
+  },
+  "agency_route_feature": {
+    "snapshots": "Account Snapshots",
+    "reselling": "SaaS Configurator"
+  }
+}

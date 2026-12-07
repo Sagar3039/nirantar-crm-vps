@@ -2,6 +2,7 @@
  * Support desk (agent console, widget): the lists and labels of server/src/support/desk/model.js for the browser, plus
  * the SLA countdown wording. tests/support-desk-model.test.js keeps the two copies equal.
  */
+import { lt } from "./libText.js";
 export const STATES = Object.freeze(["new", "triage", "assigned", "in_progress", "waiting_on_customer", "escalated", "resolved", "closed", "reopened"]);
 export const STATE_LABELS = Object.freeze({
   new: "New", triage: "Triage", assigned: "Assigned", in_progress: "In Progress", waiting_on_customer: "Waiting on Customer",
@@ -28,13 +29,13 @@ export const LEVELS = Object.freeze(["L1", "L2", "L3"]);
 export const CLOSE_REASONS = Object.freeze(["merged", "duplicate", "spam", "no_response", "confirmed", "auto"]);
 
 export const VIEWS = Object.freeze([
-  { key: "mine", label: "My Cases" }, { key: "unassigned", label: "Unassigned" }, { key: "open", label: "All Open" },
-  { key: "breaching", label: "SLA at Risk" }, { key: "escalated", label: "Escalated" }, { key: "waiting", label: "Waiting on Customer" },
-  { key: "war_room", label: "War Room" }, { key: "resolved", label: "Resolved & Closed" },
+  { key: "mine", get label() { return lt("supportDesk.views.mine", {}, "My Cases"); } }, { key: "unassigned", get label() { return lt("supportDesk.views.unassigned", {}, "Unassigned"); } }, { key: "open", get label() { return lt("supportDesk.views.open", {}, "All Open"); } },
+  { key: "breaching", get label() { return lt("supportDesk.views.breaching", {}, "SLA at Risk"); } }, { key: "escalated", get label() { return lt("supportDesk.views.escalated", {}, "Escalated"); } }, { key: "waiting", get label() { return lt("supportDesk.views.waiting", {}, "Waiting on Customer"); } },
+  { key: "war_room", get label() { return lt("supportDesk.views.war_room", {}, "War Room"); } }, { key: "resolved", get label() { return lt("supportDesk.views.resolved", {}, "Resolved & Closed"); } },
 ]);
 
 const STATE_TONE = { new: "blue", triage: "blue", assigned: "blue", in_progress: "amber", waiting_on_customer: "neutral", escalated: "red", resolved: "green", closed: "neutral", reopened: "amber" };
-export const stateMeta = (s) => ({ label: STATE_LABELS[s] || s || "Unknown", tone: STATE_TONE[s] || "neutral" });
+export const stateMeta = (s) => ({ label: STATE_LABELS[s] || s || lt("supportDesk.states.unknown", {}, "Unknown"), tone: STATE_TONE[s] || "neutral" });
 const SEV_TONE = { P1: "red", P2: "amber", P3: "blue", P4: "neutral" };
 export const severityTone = (s) => SEV_TONE[s] || "neutral";
 

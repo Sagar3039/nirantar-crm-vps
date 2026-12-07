@@ -1,0 +1,37 @@
+{
+  "platform_state": {
+    "not_set_up": "Not set up",
+    "problem": "Problem",
+    "connected": "Connected",
+    "checking": "Checking…"
+  },
+  "email_options": {
+    "platform_badge": "Recommended",
+    "domain_title": "Your own domain",
+    "aws_title": "Your own AWS account",
+    "sendgrid_title": "Your own SendGrid key",
+    "domain_text": "Recipients see an address on your domain. You add a few DNS records once.",
+    "aws_text": "Emails go through your own Amazon SES account and AWS bills you for them.",
+    "sendgrid_text": "The key you saved earlier. You can keep it or move to one of the choices above."
+  },
+  "domain_badge": {
+    "not_added": "Not added",
+    "verified": "Verified",
+    "dns_not_found": "DNS records not found",
+    "waiting": "Waiting for DNS"
+  },
+  "summary": {
+    "unavailable": "Status unavailable",
+    "not_set_up": "Not set up",
+    "not_set_up_detail": "Emails can't be sent yet.",
+    "needs_attention": "Needs attention",
+    "connected": "Connected",
+    "sends_from": "Sends from {{from}}"
+  },
+  "options": {
+    "agency": "Your agency's email service",
+    "platform": "Platform email",
+    "agency_text": "Nothing to set up. Your agency's account carries these emails.",
+    "platform_text": "Nothing to set up. Emails go out from the platform's address with your name on them."
+  }
+}

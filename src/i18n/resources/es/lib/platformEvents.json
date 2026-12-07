@@ -1,0 +1,40 @@
+{
+  "broadcast_status": {
+    "draft": "Borrador",
+    "scheduled": "Programada",
+    "sending": "Enviando",
+    "sent": "Enviada",
+    "cancelled": "Cancelada"
+  },
+  "broadcast_types": {
+    "maintenance": "Aviso de mantenimiento",
+    "maintenance_hint": "Se muestra a todos como un banner durante el periodo. No se puede cancelar la suscripción.",
+    "offer": "Oferta",
+    "offer_hint": "Un descuento o una promoción. Las personas pueden desactivar las ofertas.",
+    "feature": "Función nueva",
+    "feature_hint": "Anuncia algo nuevo. Las personas pueden desactivar estos avisos.",
+    "newsletter": "Boletín",
+    "newsletter_hint": "Noticias periódicas. Cada correo tiene un enlace para cancelar la suscripción."
+  },
+  "role_options": {
+    "platform_admin": "Administradores de la plataforma",
+    "agency_admin": "Propietarios y administradores de agencias",
+    "sub_account_admin": "Administradores de subcuentas",
+    "staff": "Equipo y lectores"
+  },
+  "plan_status_options": {
+    "any": "Cualquier estado del plan",
+    "trialing": "En prueba gratuita",
+    "paying": "En un plan de pago",
+    "no_plan": "Todavía sin plan"
+  },
+  "match_ops": {
+    "eq": "es",
+    "neq": "no es",
+    "in": "es uno de",
+    "contains": "contiene",
+    "exists": "tiene un valor",
+    "gte": "es al menos",
+    "lte": "es como máximo"
+  }
+}

@@ -13,11 +13,13 @@
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, ENABLED_LANGUAGES, LANGUAGE_KEY, resolveLanguage, matchLanguage, directionOf } from "./languages.js";
+import { setServerErrorTranslator } from "../lib/serverErrorText.js";
+import { setLibTranslator } from "../lib/libText.js";
 
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
 /** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
-export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing"];
+export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib"];
 export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
 /*
@@ -140,4 +142,14 @@ export function applyDocumentLanguage(code, doc = globalThis.document) {
 }
 
 export const t = (...args) => i18next.t(...args);
+// API errors that carry a stable key (server/src/lib/errorKeys.js) show in the person's language; English otherwise.
+// English keeps the server's exact text (some messages name the module or action).
+setServerErrorTranslator((key, params, message) => (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE) ? message : i18next.t(`common:errors.server.${key}`, { ...params, defaultValue: message })));
+// Labels of the shared src/lib models (src/lib/libText.js): English keeps the text given at the call site; another
+// language reads lib:<key>, loading the namespace the first time (screens re-render on "loaded" through useTranslation).
+setLibTranslator((key, values, english) => {
+  if (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE)) return english;
+  if (!i18next.hasLoadedNamespace("lib")) i18next.loadNamespaces("lib").catch(() => {});
+  return i18next.t(`lib:${key}`, { ...values, defaultValue: english });
+});
 export default i18next;

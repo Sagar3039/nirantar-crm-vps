@@ -1,0 +1,9 @@
+{
+  "head_title": "Página no encontrada | {{brand}}",
+  "eyebrow": "Error 404",
+  "title": "Página no encontrada",
+  "body": "No hay nada en <path>{{path}}</path>. Revisa la dirección o vuelve atrás.",
+  "back": "Volver",
+  "home": "Página de inicio",
+  "dashboard": "Abrir el panel"
+}

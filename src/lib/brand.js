@@ -23,6 +23,7 @@ export const BRAND = Object.freeze({
   name: "Inasuitcase",
   shortName: "Inasuitcase",
   tagline: "Your whole business, packed in one place.",
+  // i18n-ignore: brand copy for the build (static meta tags, manifest), in English like the landing pages
   description: "Leads, conversations, bookings and payments for your business, packed in one place.",
   domains: Object.freeze({
     landing: "inasuitcase.com",

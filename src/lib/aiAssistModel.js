@@ -7,30 +7,31 @@
  */
 import { conversationsBackendFor } from "./conversationsApiModel.js";
 
+import { lt } from "./libText.js";
 export function aiAssistEnabled(env = {}) {
   return String(env.VITE_AI_ASSIST || "").trim().toLowerCase() === "on" && Boolean(String(env.VITE_CRM_API_URL || "").trim());
 }
 
 export const TONES = Object.freeze([
-  { id: "friendly", label: "Friendly" },
-  { id: "professional", label: "Professional" },
-  { id: "persuasive", label: "Persuasive" },
-  { id: "empathetic", label: "Empathetic" },
-  { id: "concise", label: "Concise" },
+  { id: "friendly", get label() { return lt("aiAssist.tones.friendly", {}, "Friendly"); } },
+  { id: "professional", get label() { return lt("aiAssist.tones.professional", {}, "Professional"); } },
+  { id: "persuasive", get label() { return lt("aiAssist.tones.persuasive", {}, "Persuasive"); } },
+  { id: "empathetic", get label() { return lt("aiAssist.tones.empathetic", {}, "Empathetic"); } },
+  { id: "concise", get label() { return lt("aiAssist.tones.concise", {}, "Concise"); } },
 ]);
 
 export const LANGUAGES = Object.freeze([
-  { id: "en", label: "English" },
-  { id: "hi", label: "Hindi" },
-  { id: "bn", label: "Bengali" },
+  { id: "en", get label() { return lt("aiAssist.languages.en", {}, "English"); } },
+  { id: "hi", get label() { return lt("aiAssist.languages.hi", {}, "Hindi"); } },
+  { id: "bn", get label() { return lt("aiAssist.languages.bn", {}, "Bengali"); } },
 ]);
 
 /** The quick actions of the menu (rewrite / translate take a tone / language). */
 export const QUICK_ACTIONS = Object.freeze([
-  { id: "fix_grammar", label: "Fix Grammar & Spelling" },
-  { id: "shorten", label: "Shorten" },
-  { id: "expand", label: "Expand" },
-  { id: "continue", label: "Continue Writing" },
+  { id: "fix_grammar", get label() { return lt("aiAssist.quick_actions.fix_grammar", {}, "Fix Grammar & Spelling"); } },
+  { id: "shorten", get label() { return lt("aiAssist.quick_actions.shorten", {}, "Shorten"); } },
+  { id: "expand", get label() { return lt("aiAssist.quick_actions.expand", {}, "Expand"); } },
+  { id: "continue", get label() { return lt("aiAssist.quick_actions.continue", {}, "Continue Writing"); } },
 ]);
 
 const LABELS = {

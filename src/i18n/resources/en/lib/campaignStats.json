@@ -1,0 +1,12 @@
+{
+  "funnel": {
+    "sent": "Sent",
+    "delivered": "Delivered",
+    "opened": "Opened",
+    "clicked": "Clicked",
+    "bounced": "Bounced",
+    "unsubscribed": "Unsubscribed",
+    "failed": "Failed to send",
+    "skipped": "Skipped (opted out / no address)"
+  }
+}

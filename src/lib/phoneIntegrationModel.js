@@ -9,10 +9,11 @@
  */
 import { toCsv } from "./csv.js";
 
+import { lt } from "./libText.js";
 export const PHONE_STATUS_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "connected", label: "Twilio connected" },
-  { key: "not_set", label: "Not set" },
+  { key: "all", get label() { return lt("phoneIntegration.phone_status_filters.all", {}, "All"); } },
+  { key: "connected", get label() { return lt("phoneIntegration.phone_status_filters.connected", {}, "Twilio connected"); } },
+  { key: "not_set", get label() { return lt("phoneIntegration.phone_status_filters.not_set", {}, "Not set"); } },
 ];
 
 export function phoneStatusOf(status) {

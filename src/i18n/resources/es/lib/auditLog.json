@@ -1,0 +1,26 @@
+{
+  "module_options": {
+    "all": "Módulo: todos"
+  },
+  "action_options": {
+    "all": "Acción: todas"
+  },
+  "actor": {
+    "impersonated": "{{subtitle}} (viendo como esta agencia)"
+  },
+  "links": {
+    "record": "Abrir registro",
+    "contact": "Abrir contacto",
+    "workflow": "Abrir flujo de trabajo",
+    "bulk_action": "Abrir acción masiva",
+    "user": "Abrir usuario"
+  },
+  "exports": {
+    "ready": "Listo",
+    "running": "Generando",
+    "queued": "En cola",
+    "failed": "Fallido",
+    "expired": "Caducado",
+    "unknown": "Desconocido"
+  }
+}

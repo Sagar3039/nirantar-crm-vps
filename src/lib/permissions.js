@@ -1,5 +1,6 @@
 import { Sliders, Calendar, Phone, Users } from "lucide-react";
 
+import { lt } from "./libText.js";
 /**
  * Single source of truth for the granular module / sub-permission tree used
  * by the "Roles & Permissions" tab in SubAccountStaffManager, and by every
@@ -27,88 +28,88 @@ export const MODULE_PERMISSIONS_CONFIG = [
   // staff), AI Studio, Blogs, Certificates, Communities, and the AI Agents voice / goals boxes (no such features).
   {
     id: "ai_agents",
-    name: "AI Agents",
+    get name() { return lt("permissions.modules.ai_agents", {}, "AI Agents"); },
     icon: Sliders,
     subPermissions: [
-      { id: "manage_agents", label: "View & manage AI agents" },
+      { id: "manage_agents", get label() { return lt("permissions.sub.manage_agents", {}, "View & manage AI agents"); } },
     ]
   },
   {
     id: "account_tools",
-    name: "Account Tools",
+    get name() { return lt("permissions.modules.account_tools", {}, "Account Tools"); },
     icon: Sliders,
     subPermissions: [
-      { id: "custom_fields", label: "Manage custom fields and custom values" },
-      { id: "domains", label: "Manage URL redirects" },
-      { id: "integrations", label: "Configure the website chat widget" },
+      { id: "custom_fields", get label() { return lt("permissions.sub.custom_fields", {}, "Manage custom fields and custom values"); } },
+      { id: "domains", get label() { return lt("permissions.sub.domains", {}, "Manage URL redirects"); } },
+      { id: "integrations", get label() { return lt("permissions.sub.integrations", {}, "Configure the website chat widget"); } },
     ]
   },
   {
     id: "automation",
-    name: "Automation",
+    get name() { return lt("permissions.modules.automation", {}, "Automation"); },
     icon: Sliders,
     subPermissions: [
-      { id: "view_workflows", label: "View automation workflows" },
-      { id: "edit_workflows", label: "Create and edit automation workflows" },
-      { id: "delete_workflows", label: "Delete workflows" },
-      { id: "publish_workflows", label: "Publish and activate workflows" },
+      { id: "view_workflows", get label() { return lt("permissions.sub.view_workflows", {}, "View automation workflows"); } },
+      { id: "edit_workflows", get label() { return lt("permissions.sub.edit_workflows", {}, "Create and edit automation workflows"); } },
+      { id: "delete_workflows", get label() { return lt("permissions.sub.delete_workflows", {}, "Delete workflows"); } },
+      { id: "publish_workflows", get label() { return lt("permissions.sub.publish_workflows", {}, "Publish and activate workflows"); } },
     ]
   },
   {
     id: "calendars",
-    name: "Calendars",
+    get name() { return lt("permissions.modules.calendars", {}, "Calendars"); },
     icon: Calendar,
     subPermissions: [
-      { id: "view_appointments", label: "View calendar appointments" },
-      { id: "book_appointments", label: "Book and schedule appointments" },
-      { id: "cancel_appointments", label: "Cancel and remove appointments" },
-      { id: "edit_availability", label: "Manage calendar settings and availability" },
+      { id: "view_appointments", get label() { return lt("permissions.sub.view_appointments", {}, "View calendar appointments"); } },
+      { id: "book_appointments", get label() { return lt("permissions.sub.book_appointments", {}, "Book and schedule appointments"); } },
+      { id: "cancel_appointments", get label() { return lt("permissions.sub.cancel_appointments", {}, "Cancel and remove appointments"); } },
+      { id: "edit_availability", get label() { return lt("permissions.sub.edit_availability", {}, "Manage calendar settings and availability"); } },
     ]
   },
   {
     id: "contacts",
-    name: "Contacts",
+    get name() { return lt("permissions.modules.contacts", {}, "Contacts"); },
     icon: Users,
     subPermissions: [
-      { id: "view_contacts", label: "View contact records" },
-      { id: "edit_contacts", label: "Create and edit contacts" },
-      { id: "delete_contacts", label: "Delete contacts permanently" },
-      { id: "export_contacts", label: "Export contacts to CSV" },
-      { id: "import_contacts", label: "Import contacts from CSV" },
-      { id: "bulk_actions", label: "Perform bulk contact operations" },
+      { id: "view_contacts", get label() { return lt("permissions.sub.view_contacts", {}, "View contact records"); } },
+      { id: "edit_contacts", get label() { return lt("permissions.sub.edit_contacts", {}, "Create and edit contacts"); } },
+      { id: "delete_contacts", get label() { return lt("permissions.sub.delete_contacts", {}, "Delete contacts permanently"); } },
+      { id: "export_contacts", get label() { return lt("permissions.sub.export_contacts", {}, "Export contacts to CSV"); } },
+      { id: "import_contacts", get label() { return lt("permissions.sub.import_contacts", {}, "Import contacts from CSV"); } },
+      { id: "bulk_actions", get label() { return lt("permissions.sub.bulk_actions", {}, "Perform bulk contact operations"); } },
     ]
   },
   {
     id: "conversations",
-    name: "Conversations",
+    get name() { return lt("permissions.modules.conversations", {}, "Conversations"); },
     icon: Phone,
     subPermissions: [
-      { id: "view_conversations", label: "View conversation threads" },
-      { id: "send_sms", label: "Send SMS messages" },
-      { id: "send_email", label: "Send emails to contacts" },
-      { id: "make_calls", label: "Make live phone calls via dialer" },
-      { id: "delete_messages", label: "Delete conversation messages" },
+      { id: "view_conversations", get label() { return lt("permissions.sub.view_conversations", {}, "View conversation threads"); } },
+      { id: "send_sms", get label() { return lt("permissions.sub.send_sms", {}, "Send SMS messages"); } },
+      { id: "send_email", get label() { return lt("permissions.sub.send_email", {}, "Send emails to contacts"); } },
+      { id: "make_calls", get label() { return lt("permissions.sub.make_calls", {}, "Make live phone calls via dialer"); } },
+      { id: "delete_messages", get label() { return lt("permissions.sub.delete_messages", {}, "Delete conversation messages"); } },
     ]
   },
   {
     id: "opportunities",
-    name: "Opportunities",
+    get name() { return lt("permissions.modules.opportunities", {}, "Opportunities"); },
     icon: Sliders,
     subPermissions: [
-      { id: "view_deals", label: "View pipeline and deals" },
-      { id: "create_deals", label: "Create new opportunities" },
-      { id: "edit_deals", label: "Move deals between pipeline stages" },
-      { id: "delete_deals", label: "Delete opportunity cards" },
+      { id: "view_deals", get label() { return lt("permissions.sub.view_deals", {}, "View pipeline and deals"); } },
+      { id: "create_deals", get label() { return lt("permissions.sub.create_deals", {}, "Create new opportunities"); } },
+      { id: "edit_deals", get label() { return lt("permissions.sub.edit_deals", {}, "Move deals between pipeline stages"); } },
+      { id: "delete_deals", get label() { return lt("permissions.sub.delete_deals", {}, "Delete opportunity cards"); } },
     ]
   },
   {
     id: "payments",
-    name: "Payments",
+    get name() { return lt("permissions.modules.payments", {}, "Payments"); },
     icon: Sliders,
     subPermissions: [
-      { id: "view_payments", label: "View transactions and revenue" },
-      { id: "record_payments", label: "Record manual payments and invoices" },
-      { id: "refund_payments", label: "Issue refunds" },
+      { id: "view_payments", get label() { return lt("permissions.sub.view_payments", {}, "View transactions and revenue"); } },
+      { id: "record_payments", get label() { return lt("permissions.sub.record_payments", {}, "Record manual payments and invoices"); } },
+      { id: "refund_payments", get label() { return lt("permissions.sub.refund_payments", {}, "Issue refunds"); } },
     ]
   }
 ];

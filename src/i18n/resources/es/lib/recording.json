@@ -1,0 +1,20 @@
+{
+  "recording_modes": {
+    "off": "Desactivada",
+    "off_hint": "Grabar solo cuando un agente pulse Grabar",
+    "inbound": "Llamadas entrantes",
+    "inbound_hint": "Grabar todas las llamadas que entran",
+    "outbound": "Llamadas salientes",
+    "outbound_hint": "Grabar todas las llamadas hechas desde el marcador",
+    "all": "Todas las llamadas",
+    "all_hint": "Grabar todas las llamadas entrantes y salientes"
+  },
+  "retention": {
+    "forever": "Conservar siempre",
+    "days_30": "30 días",
+    "days_60": "60 días",
+    "days_90": "90 días",
+    "months_6": "6 meses",
+    "year_1": "1 año"
+  }
+}

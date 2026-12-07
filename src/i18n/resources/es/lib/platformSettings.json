@@ -1,0 +1,53 @@
+{
+  "sections": {
+    "overview": "Resumen",
+    "access": "Registros y mantenimiento",
+    "defaults": "Valores predeterminados de agencias nuevas",
+    "legal": "Enlaces legales",
+    "support": "Atención al cliente",
+    "email": "Correo (AWS SES)",
+    "sms": "SMS y llamadas",
+    "system_workflows": "Flujos de trabajo del sistema",
+    "broadcasts": "Difusiones",
+    "delivery_log": "Registro de entregas",
+    "lead_ads": "Anuncios de clientes potenciales",
+    "social": "Apps del planificador social",
+    "media": "Apps de almacenamiento de medios",
+    "payments": "Pagos (Razorpay)",
+    "gst": "Facturas con GST",
+    "history": "Historial de cambios"
+  },
+  "groups": {
+    "platform": "Plataforma",
+    "messaging": "Mensajería",
+    "apps": "Apps",
+    "billing": "Facturación",
+    "security": "Seguridad"
+  },
+  "legal_fields": {
+    "terms_url": "Términos del servicio",
+    "terms_url_hint": "Déjalo vacío para usar la página /terms de este sitio.",
+    "privacy_url": "Política de privacidad",
+    "privacy_url_hint": "Déjalo vacío para usar la página /privacy de este sitio.",
+    "refund_url": "Política de reembolso y cancelación",
+    "refund_url_hint": "Razorpay la pide antes de aprobar los pagos reales. Oculta mientras esté vacía."
+  },
+  "history_filters": {
+    "settings": "Cambios en la configuración de la plataforma",
+    "social": "Apps del planificador social",
+    "media": "Apps de almacenamiento de medios",
+    "all": "Todo lo que hizo tu equipo"
+  },
+  "overview_cards": {
+    "access": "Acceso a la plataforma",
+    "email": "Correo",
+    "sms": "SMS y códigos de inicio de sesión",
+    "payments": "Pagos",
+    "webhooks": "Webhooks de pago",
+    "social": "Planificador social",
+    "gst": "Facturas con GST",
+    "defaults": "Agencias nuevas",
+    "ai": "IA (Anthropic)",
+    "storage": "Almacenamiento de medios"
+  }
+}

@@ -1,5 +1,6 @@
 import * as vps from "@/lib/calendarsApi";
 
+import { lt } from "./libText.js";
 /**
  * Calendar sync client. All OAuth / API-key handling happens on the VPS (server/src/calendars/sync.js); the browser
  * only receives the
@@ -7,8 +8,8 @@ import * as vps from "@/lib/calendarsApi";
  * Google consent URL and non-secret metadata. Tokens never reach the frontend.
  */
 export const CALENDAR_PROVIDERS = {
-  google: { id: "google", label: "Google Calendar", twoWay: true, auth: "oauth" },
-  outlook: { id: "outlook", label: "Outlook / Microsoft 365", twoWay: true, auth: "oauth" },
+  google: { id: "google", get label() { return lt("calendarSync.calendar_providers.google", {}, "Google Calendar"); }, twoWay: true, auth: "oauth" },
+  outlook: { id: "outlook", get label() { return lt("calendarSync.calendar_providers.outlook", {}, "Outlook / Microsoft 365"); }, twoWay: true, auth: "oauth" },
   calcom: {
     id: "calcom",
     label: "Cal.com",
@@ -113,8 +114,8 @@ export const createPublicBooking = (accountId, slugOrId, { start, contact, notes
   (vps.pubBook(accountId, slugOrId, { start, contact, notes }));
 
 export const SYNC_MODES = [
-  { id: "two_way", label: "Two-way", hint: "Events show in colour, invitees become contacts, workflows run." },
-  { id: "one_way", label: "One-way", hint: "CRM appointments go to the calendar. Calendar events show grey; no contacts or workflows." },
-  { id: "disabled_triggers", label: "Two-way, no triggers", hint: "Like two-way, but synced events never start workflows." },
+  { id: "two_way", get label() { return lt("calendarSync.sync_modes.two_way", {}, "Two-way"); }, get hint() { return lt("calendarSync.sync_modes.two_way_hint", {}, "Events show in colour, invitees become contacts, workflows run."); } },
+  { id: "one_way", get label() { return lt("calendarSync.sync_modes.one_way", {}, "One-way"); }, get hint() { return lt("calendarSync.sync_modes.one_way_hint", {}, "CRM appointments go to the calendar. Calendar events show grey; no contacts or workflows."); } },
+  { id: "disabled_triggers", get label() { return lt("calendarSync.sync_modes.disabled_triggers", {}, "Two-way, no triggers"); }, get hint() { return lt("calendarSync.sync_modes.disabled_triggers_hint", {}, "Like two-way, but synced events never start workflows."); } },
 ];
 export const disconnectCalendar = (accountId, provider) => (vps.pgDisconnect(accountId, provider));

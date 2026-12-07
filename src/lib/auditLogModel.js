@@ -12,6 +12,7 @@
  */
 import { PRODUCT_DEFAULT_TIMEZONE, isValidTimeZone } from "./localeDefaults.js";
 
+import { lt } from "./libText.js";
 export const DEFAULT_RANGE_DAYS = 60;
 export const PAGE_SIZE = 25;
 
@@ -120,7 +121,7 @@ export function hasActiveFilters(f, tz, now = new Date()) {
 // ----------------------------------------------------------------------------------------------------- catalog --
 
 export function moduleOptions(catalog) {
-  return [{ value: "all", label: "Module - All" }, ...catalog.modules.map((m) => ({ value: m.id, label: m.label }))];
+  return [{ value: "all", get label() { return lt("auditLog.module_options.all", {}, "Module - All"); } }, ...catalog.modules.map((m) => ({ value: m.id, label: m.label }))];
 }
 
 /** Actions of a module (every action when module is "all"), sorted by label; labels repeated across modules get the module. */
@@ -131,7 +132,7 @@ export function actionOptions(catalog, module = "all") {
   const moduleLabel = Object.fromEntries(catalog.modules.map((m) => [m.id, m.label]));
   const opts = entries.map(([code, a]) => ({ value: code, label: counts[a.label] > 1 ? `${a.label} (${moduleLabel[a.module] || a.module})` : a.label }));
   opts.sort((x, y) => x.label.localeCompare(y.label));
-  return [{ value: "all", label: "Action - All" }, ...opts];
+  return [{ value: "all", get label() { return lt("auditLog.action_options.all", {}, "Action - All"); } }, ...opts];
 }
 
 export const moduleLabel = (catalog, id) => catalog.modules.find((m) => m.id === id)?.label || id || "Other";
@@ -153,7 +154,7 @@ export function actorView(actor) {
   const subtitle = a.label || (type === "workflow" ? "Workflow" : type === "system" ? "System" : "Web User");
   return {
     name,
-    subtitle: a.impersonated ? `${subtitle} (viewing as this agency)` : subtitle,
+    subtitle: a.impersonated ? lt("auditLog.actor.impersonated", { subtitle }, "{{subtitle}} (viewing as this agency)") : subtitle,
     initials: type === "workflow" ? "WF" : type === "system" ? "SY" : type === "api_key" ? "API" : initialsOf(name),
     kind: type === "platform_admin" ? "admin" : ["user", "workflow", "system", "api_key", "public", "ai_agent", "integration"].includes(type) ? type : "system",
     email: a.email || null,
@@ -255,23 +256,23 @@ export function entryLinks(entry) {
   const out = [];
   const sub = entry?.sub_account_id;
   const rec = recordLink(entry);
-  if (rec) out.push({ label: "Open record", to: rec });
-  if (sub && entry.links?.contact_id && entry.module !== "contacts" && entry.module !== "conversations") out.push({ label: "Open contact", to: `/account/${enc(sub)}/contacts/${enc(entry.links.contact_id)}` });
-  if (sub && entry.links?.workflow_id && entry.module !== "workflows") out.push({ label: "Open workflow", to: `/account/${enc(sub)}/automation/${enc(entry.links.workflow_id)}` });
-  if (sub && entry.links?.bulk_action_id && entry.module !== "bulk_actions") out.push({ label: "Open bulk action", to: `/account/${enc(sub)}/contacts?tab=bulk-actions&bulkAction=${enc(entry.links.bulk_action_id)}` });
-  if (sub && (entry.actor?.type === "user" || entry.actor?.type === "platform_admin") && entry.actor?.id) out.push({ label: "Open user", to: `/account/${enc(sub)}/settings-account?tab=my-staff` });
+  if (rec) out.push({ label: lt("auditLog.links.record", {}, "Open record"), to: rec });
+  if (sub && entry.links?.contact_id && entry.module !== "contacts" && entry.module !== "conversations") out.push({ label: lt("auditLog.links.contact", {}, "Open contact"), to: `/account/${enc(sub)}/contacts/${enc(entry.links.contact_id)}` });
+  if (sub && entry.links?.workflow_id && entry.module !== "workflows") out.push({ label: lt("auditLog.links.workflow", {}, "Open workflow"), to: `/account/${enc(sub)}/automation/${enc(entry.links.workflow_id)}` });
+  if (sub && entry.links?.bulk_action_id && entry.module !== "bulk_actions") out.push({ label: lt("auditLog.links.bulk_action", {}, "Open bulk action"), to: `/account/${enc(sub)}/contacts?tab=bulk-actions&bulkAction=${enc(entry.links.bulk_action_id)}` });
+  if (sub && (entry.actor?.type === "user" || entry.actor?.type === "platform_admin") && entry.actor?.id) out.push({ label: lt("auditLog.links.user", {}, "Open user"), to: `/account/${enc(sub)}/settings-account?tab=my-staff` });
   return out;
 }
 
 /** Export rows on the Exports tab: { status label, tone }. */
 export function exportStatus(e) {
   switch (e?.status) {
-    case "ready": return { label: "Ready", tone: "green" };
-    case "running": return { label: "Building", tone: "blue" };
-    case "queued": return { label: "Queued", tone: "neutral" };
-    case "failed": return { label: "Failed", tone: "red" };
-    case "expired": return { label: "Expired", tone: "neutral" };
-    default: return { label: e?.status || "Unknown", tone: "neutral" };
+    case "ready": return { label: lt("auditLog.exports.ready", {}, "Ready"), tone: "green" };
+    case "running": return { label: lt("auditLog.exports.running", {}, "Building"), tone: "blue" };
+    case "queued": return { label: lt("auditLog.exports.queued", {}, "Queued"), tone: "neutral" };
+    case "failed": return { label: lt("auditLog.exports.failed", {}, "Failed"), tone: "red" };
+    case "expired": return { label: lt("auditLog.exports.expired", {}, "Expired"), tone: "neutral" };
+    default: return { label: e?.status || lt("auditLog.exports.unknown", {}, "Unknown"), tone: "neutral" };
   }
 }
 

@@ -1,0 +1,15 @@
+{
+  "views": {
+    "mine": "My Cases",
+    "unassigned": "Unassigned",
+    "open": "All Open",
+    "breaching": "SLA at Risk",
+    "escalated": "Escalated",
+    "waiting": "Waiting on Customer",
+    "war_room": "War Room",
+    "resolved": "Resolved & Closed"
+  },
+  "states": {
+    "unknown": "Unknown"
+  }
+}

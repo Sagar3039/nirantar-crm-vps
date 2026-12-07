@@ -1,0 +1,14 @@
+{
+  "calendar_providers": {
+    "google": "Google Calendar",
+    "outlook": "Outlook / Microsoft 365"
+  },
+  "sync_modes": {
+    "two_way": "Two-way",
+    "two_way_hint": "Events show in colour, invitees become contacts, workflows run.",
+    "one_way": "One-way",
+    "one_way_hint": "CRM appointments go to the calendar. Calendar events show grey; no contacts or workflows.",
+    "disabled_triggers": "Two-way, no triggers",
+    "disabled_triggers_hint": "Like two-way, but synced events never start workflows."
+  }
+}

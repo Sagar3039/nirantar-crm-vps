@@ -3,22 +3,24 @@
  * policy to paste in AWS. Pure (no React, no Firebase): importable from Node tests. The server decides everything
  * (functions/src/platformEmail.js, functions/src/email.js); this only describes it.
  */
+import { lt } from "./libText.js";
 
 // ------------------------------------------------------------------ regions ----
 
 export const DEFAULT_REGION = "ap-southeast-2";
+// AWS's own region names, as its console lists them (i18n-ignore on each: names of AWS data centres, like the codes).
 export const SES_REGIONS = [
-  { value: "ap-southeast-2", label: "Asia Pacific (Sydney), ap-southeast-2" },
-  { value: "ap-south-1", label: "Asia Pacific (Mumbai), ap-south-1" },
-  { value: "ap-southeast-1", label: "Asia Pacific (Singapore), ap-southeast-1" },
-  { value: "ap-northeast-1", label: "Asia Pacific (Tokyo), ap-northeast-1" },
-  { value: "us-east-1", label: "US East (N. Virginia), us-east-1" },
-  { value: "us-east-2", label: "US East (Ohio), us-east-2" },
-  { value: "us-west-2", label: "US West (Oregon), us-west-2" },
-  { value: "ca-central-1", label: "Canada (Central), ca-central-1" },
-  { value: "eu-west-1", label: "Europe (Ireland), eu-west-1" },
-  { value: "eu-west-2", label: "Europe (London), eu-west-2" },
-  { value: "eu-central-1", label: "Europe (Frankfurt), eu-central-1" },
+  { value: "ap-southeast-2", label: "Asia Pacific (Sydney), ap-southeast-2" }, // i18n-ignore
+  { value: "ap-south-1", label: "Asia Pacific (Mumbai), ap-south-1" }, // i18n-ignore
+  { value: "ap-southeast-1", label: "Asia Pacific (Singapore), ap-southeast-1" }, // i18n-ignore
+  { value: "ap-northeast-1", label: "Asia Pacific (Tokyo), ap-northeast-1" }, // i18n-ignore
+  { value: "us-east-1", label: "US East (N. Virginia), us-east-1" }, // i18n-ignore
+  { value: "us-east-2", label: "US East (Ohio), us-east-2" }, // i18n-ignore
+  { value: "us-west-2", label: "US West (Oregon), us-west-2" }, // i18n-ignore
+  { value: "ca-central-1", label: "Canada (Central), ca-central-1" }, // i18n-ignore
+  { value: "eu-west-1", label: "Europe (Ireland), eu-west-1" }, // i18n-ignore
+  { value: "eu-west-2", label: "Europe (London), eu-west-2" }, // i18n-ignore
+  { value: "eu-central-1", label: "Europe (Frankfurt), eu-central-1" }, // i18n-ignore
 ];
 
 /** The dropdown: the list above, plus a saved region that is not in it. */
@@ -96,9 +98,11 @@ export function domainState(answer, fallbackName = "") {
 }
 
 export function domainBadge(domain) {
-  if (!domain) return { tone: "neutral", label: "Not added" };
-  if (domain.verified) return { tone: "green", label: "Verified" };
-  return domain.dkim_status === "FAILED" ? { tone: "red", label: "DNS records not found" } : { tone: "amber", label: "Waiting for DNS" };
+  if (!domain) return { tone: "neutral", label: lt("email.domain_badge.not_added", {}, "Not added") };
+  if (domain.verified) return { tone: "green", label: lt("email.domain_badge.verified", {}, "Verified") };
+  return domain.dkim_status === "FAILED"
+    ? { tone: "red", label: lt("email.domain_badge.dns_not_found", {}, "DNS records not found") }
+    : { tone: "amber", label: lt("email.domain_badge.waiting", {}, "Waiting for DNS") };
 }
 
 /** Why a domain is not verified yet. On the platform's account a workspace also shows the domain is its own (TXT record). */
@@ -228,7 +232,7 @@ export function usesAws(config) {
 
 /** The status at the top: { key, label, tone, problems: [sentences] }. `check` is null until AWS has answered. */
 export function platformState(config, check) {
-  if (!usesAws(config)) return { key: "not_set_up", label: "Not set up", tone: "neutral", problems: [] };
+  if (!usesAws(config)) return { key: "not_set_up", get label() { return lt("email.platform_state.not_set_up", {}, "Not set up"); }, tone: "neutral", problems: [] };
   const problems = [];
   if (!config.from_email) problems.push("Add a from address. Nothing can be sent without one.");
   if (check && !check.valid) problems.push(check.error || (config.auth_mode === "role" ? "AWS did not let us use the saved role." : "AWS did not accept the saved keys."));
@@ -238,8 +242,8 @@ export function platformState(config, check) {
     else if (config.from_email && needsAdding(check.identity)) problems.push(`${domainOf(config.from_email)} is not added in AWS yet. Get its DNS records under "Sending domain".`);
     else if (check.identity && !check.identity.verified) problems.push(`${check.identity.name} is not verified yet, so AWS refuses emails from it. Add the DNS records under "Sending domain".`);
   }
-  if (problems.length) return { key: "problem", label: "Problem", tone: "red", problems };
-  return check ? { key: "connected", label: "Connected", tone: "green", problems } : { key: "checking", label: "Checking…", tone: "neutral", problems };
+  if (problems.length) return { key: "problem", get label() { return lt("email.platform_state.problem", {}, "Problem"); }, tone: "red", problems };
+  return check ? { key: "connected", get label() { return lt("email.platform_state.connected", {}, "Connected"); }, tone: "green", problems } : { key: "checking", get label() { return lt("email.platform_state.checking", {}, "Checking…"); }, tone: "neutral", problems };
 }
 
 const count = (n) => (Number(n) || 0).toLocaleString();
@@ -355,26 +359,28 @@ export function carrierLabel(s) {
  * `answer` is what getEmailStatus sent, null when it could not be read.
  */
 export function emailSummary(answer) {
-  if (!answer) return { known: false, ready: false, tone: "neutral", label: "Status unavailable", from: "", sender: "", carrier: "", detail: "" };
+  if (!answer) return { known: false, ready: false, tone: "neutral", label: lt("email.summary.unavailable", {}, "Status unavailable"), from: "", sender: "", carrier: "", detail: "" };
   const s = emailStatus(answer);
   const ready = s.mode !== "none" && Boolean(s.effective_from);
   const out = { known: true, ready, from: ready ? s.effective_from : "", sender: ready ? senderLine(s.effective_name, s.effective_from) : "", carrier: carrierLabel(s) };
-  if (!ready) return { ...out, tone: "amber", label: "Not set up", detail: s.problem || "Emails can't be sent yet." };
-  if (s.problem) return { ...out, tone: "amber", label: "Needs attention", detail: s.problem };
-  return { ...out, tone: "green", label: "Connected", detail: `Sends from ${s.effective_from}` };
+  if (!ready) return { ...out, tone: "amber", label: lt("email.summary.not_set_up", {}, "Not set up"), detail: s.problem || lt("email.summary.not_set_up_detail", {}, "Emails can't be sent yet.") };
+  if (s.problem) return { ...out, tone: "amber", label: lt("email.summary.needs_attention", {}, "Needs attention"), detail: s.problem };
+  return { ...out, tone: "green", label: lt("email.summary.connected", {}, "Connected"), detail: lt("email.summary.sends_from", { from: s.effective_from }, "Sends from {{from}}") };
 }
 
 /** The choices on the Email Services page. SendGrid only for a workspace that has a key saved. */
 export function emailOptions(s) {
   return [
     {
-      key: "platform", badge: "Recommended",
-      title: s.by_agency ? "Your agency's email service" : "Platform email",
-      text: s.by_agency ? "Nothing to set up. Your agency's account carries these emails." : "Nothing to set up. Emails go out from the platform's address with your name on them.",
+      key: "platform", get badge() { return lt("email.email_options.platform_badge", {}, "Recommended"); },
+      title: s.by_agency ? lt("email.options.agency", {}, "Your agency's email service") : lt("email.options.platform", {}, "Platform email"),
+      text: s.by_agency
+        ? lt("email.options.agency_text", {}, "Nothing to set up. Your agency's account carries these emails.")
+        : lt("email.options.platform_text", {}, "Nothing to set up. Emails go out from the platform's address with your name on them."),
     },
-    { key: "domain", title: "Your own domain", text: "Recipients see an address on your domain. You add a few DNS records once." },
-    { key: "aws", title: "Your own AWS account", text: "Emails go through your own Amazon SES account and AWS bills you for them." },
-    ...(s.has_sendgrid_key ? [{ key: "sendgrid", title: "Your own SendGrid key", text: "The key you saved earlier. You can keep it or move to one of the choices above." }] : []),
+    { key: "domain", get title() { return lt("email.email_options.domain_title", {}, "Your own domain"); }, get text() { return lt("email.email_options.domain_text", {}, "Recipients see an address on your domain. You add a few DNS records once."); } },
+    { key: "aws", get title() { return lt("email.email_options.aws_title", {}, "Your own AWS account"); }, get text() { return lt("email.email_options.aws_text", {}, "Emails go through your own Amazon SES account and AWS bills you for them."); } },
+    ...(s.has_sendgrid_key ? [{ key: "sendgrid", get title() { return lt("email.email_options.sendgrid_title", {}, "Your own SendGrid key"); }, get text() { return lt("email.email_options.sendgrid_text", {}, "The key you saved earlier. You can keep it or move to one of the choices above."); } }] : []),
   ];
 }
 

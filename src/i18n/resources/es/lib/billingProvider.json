@@ -1,0 +1,14 @@
+{
+  "test_mode": {
+    "title": "Los pagos están en modo de prueba",
+    "razorpay": "Razorpay está en modo de prueba, así que no se mueve dinero real. Usa las tarjetas o los ID de UPI de prueba de Razorpay; nada de lo que pagues aquí cobra a una cuenta real.",
+    "other": "No se mueve dinero real. Los pagos aquí son simulados y nunca cobran a una tarjeta real."
+  },
+  "autopay": {
+    "title": "Cómo funciona AutoPay"
+  },
+  "invoice_actions": {
+    "pay_now": "Pagar ahora",
+    "retry": "Reintentar el pago"
+  }
+}

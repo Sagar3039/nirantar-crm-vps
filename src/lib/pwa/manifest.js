@@ -16,6 +16,7 @@ import { BRAND } from "../brand.js";
 export const PWA_DEFAULTS = Object.freeze({
   name: BRAND.name,
   shortName: BRAND.name,
+  // i18n-ignore: the install manifest is English (the static one is built at build time)
   description: "Leads, conversations, bookings and payments for your business, in one place.",
   // Design tokens (src/index.css): canvas #08090a is the app's background; the title bar matches it.
   themeColor: "#08090a",
@@ -112,6 +113,7 @@ export function brandedManifest(agency, origin) {
   return buildManifest({
     name: name || PWA_DEFAULTS.name,
     shortName: shortAppName(name || PWA_DEFAULTS.shortName),
+    // i18n-ignore: same text as the static manifest, for a branded install
     description: name ? `${name}: leads, conversations, bookings and payments in one place.` : PWA_DEFAULTS.description,
     themeColor: color || PWA_DEFAULTS.themeColor,
     id: abs(PWA_DEFAULTS.id),

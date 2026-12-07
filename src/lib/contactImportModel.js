@@ -19,6 +19,7 @@ import {
   coerceCustomFieldValue, parseImportDate, detectDateOrder,
 } from "./customFieldValues.js";
 import { eachInSlices } from "./importRun.js";
+import { lt } from "./libText.js";
 import { mergeTags, splitTagCell, tagsFromCell } from "./tagNames.js";
 import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
 import { normalizePhoneWithDefault, hasOwnCountryCode } from "./phoneDefault.js";
@@ -32,39 +33,43 @@ const N = normalizeFieldName;
  * names: what a header may be called to match exactly (besides the label and key); aliases: synonyms (pass 3).
  */
 export const STANDARD_CONTACT_IMPORT_FIELDS = [
-  { key: "id", label: "Contact ID", kind: "match", names: ["contact id", "contact_id", "record id"], aliases: [] },
-  { key: "first_name", label: "First Name", names: [], aliases: ["firstname", "first", "fname", "given name", "forename"] },
-  { key: "last_name", label: "Last Name", names: [], aliases: ["lastname", "last", "lname", "surname", "family name"] },
-  { key: "full_name", label: "Full Name", names: ["name"], aliases: ["fullname", "contact name", "contact full name", "customer name", "lead name"] },
-  { key: "email", label: "Email", names: [], aliases: ["email address", "e mail", "e mail address", "mail", "contact email", "email id"] },
-  { key: "phone", label: "Phone", names: [], aliases: ["phone number", "mobile", "mobile number", "mobile phone", "telephone", "tel", "cell", "cell phone", "contact phone", "contact number", "whatsapp", "whatsapp number"] },
-  { key: "additional_emails", label: "Additional Emails", kind: "emails", names: ["additional email", "additional email addresses", "additional email address", "other emails", "other email", "secondary emails", "secondary email"], aliases: ["alternate email", "alternate emails", "alternative email", "email 2"] },
-  { key: "additional_phones", label: "Additional Phones", kind: "phones", names: ["additional phone", "additional phone numbers", "additional phone number", "other phones", "other phone", "secondary phones", "secondary phone"], aliases: ["alternate phone", "alternate phones", "alternative phone", "phone 2"] },
-  { key: "company", label: "Business Name", names: ["company"], aliases: ["company name", "organization", "organisation", "business", "firm"] },
-  { key: "job_title", label: "Job Title", names: [], aliases: ["title", "designation", "role", "position", "occupation"] },
-  { key: "status", label: "Contact Type", kind: "status", names: ["status"], aliases: ["type", "lead status", "lifecycle stage", "contact status"] },
-  { key: "source", label: "Contact Source", names: ["source"], aliases: ["lead source", "origin"] },
+  { key: "id", en: "Contact ID", kind: "match", names: ["contact id", "contact_id", "record id"], aliases: [] },
+  { key: "first_name", en: "First Name", names: [], aliases: ["firstname", "first", "fname", "given name", "forename"] },
+  { key: "last_name", en: "Last Name", names: [], aliases: ["lastname", "last", "lname", "surname", "family name"] },
+  { key: "full_name", en: "Full Name", names: ["name"], aliases: ["fullname", "contact name", "contact full name", "customer name", "lead name"] },
+  { key: "email", en: "Email", names: [], aliases: ["email address", "e mail", "e mail address", "mail", "contact email", "email id"] },
+  { key: "phone", en: "Phone", names: [], aliases: ["phone number", "mobile", "mobile number", "mobile phone", "telephone", "tel", "cell", "cell phone", "contact phone", "contact number", "whatsapp", "whatsapp number"] },
+  { key: "additional_emails", en: "Additional Emails", kind: "emails", names: ["additional email", "additional email addresses", "additional email address", "other emails", "other email", "secondary emails", "secondary email"], aliases: ["alternate email", "alternate emails", "alternative email", "email 2"] },
+  { key: "additional_phones", en: "Additional Phones", kind: "phones", names: ["additional phone", "additional phone numbers", "additional phone number", "other phones", "other phone", "secondary phones", "secondary phone"], aliases: ["alternate phone", "alternate phones", "alternative phone", "phone 2"] },
+  { key: "company", en: "Business Name", names: ["company"], aliases: ["company name", "organization", "organisation", "business", "firm"] },
+  { key: "job_title", en: "Job Title", names: [], aliases: ["title", "designation", "role", "position", "occupation"] },
+  { key: "status", en: "Contact Type", kind: "status", names: ["status"], aliases: ["type", "lead status", "lifecycle stage", "contact status"] },
+  { key: "source", en: "Contact Source", names: ["source"], aliases: ["lead source", "origin"] },
   // GoHighLevel exports and imports one "Tags" column: "VIP, Lead" (several tags in one cell, different per row).
-  { key: "tags", label: "Tags", kind: "tags", names: [], aliases: ["tag", "contact tags", "contact tag", "tag list", "tags list", "labels", "label"] },
-  { key: "address", label: "Street Address", names: ["address"], aliases: ["street", "address line 1", "address 1", "address1"] },
-  { key: "city", label: "City", names: [], aliases: ["town", "locality"] },
-  { key: "state", label: "State", names: [], aliases: ["province", "region", "territory", "state region"] },
-  { key: "postal_code", label: "Postal Code", names: [], aliases: ["zip", "zip code", "zipcode", "postcode", "pin code", "pincode", "pin"] },
-  { key: "country", label: "Country", names: [], aliases: ["nation"] },
-  { key: "website", label: "Website", names: [], aliases: ["url", "web", "site", "website url", "company website"] },
-  { key: "timezone", label: "Time Zone", names: ["timezone"], aliases: ["tz"] },
-  { key: "date_of_birth", label: "Date Of Birth", kind: "date", names: [], aliases: ["dob", "birth date", "birthday", "birthdate"] },
-  { key: "linkedin", label: "LinkedIn URL", names: ["linkedin"], aliases: ["linkedin profile", "linkedin link"] },
-  { key: "assigned_to", label: "Contact Owner", names: ["assigned to"], aliases: ["owner", "assigned user", "assignee", "assigned"] },
-  { key: "created_date", label: "Created Date", kind: "datetime", names: ["date created"], aliases: ["created", "created at", "created on", "date added"] },
+  { key: "tags", en: "Tags", kind: "tags", names: [], aliases: ["tag", "contact tags", "contact tag", "tag list", "tags list", "labels", "label"] },
+  { key: "address", en: "Street Address", names: ["address"], aliases: ["street", "address line 1", "address 1", "address1"] },
+  { key: "city", en: "City", names: [], aliases: ["town", "locality"] },
+  { key: "state", en: "State", names: [], aliases: ["province", "region", "territory", "state region"] },
+  { key: "postal_code", en: "Postal Code", names: [], aliases: ["zip", "zip code", "zipcode", "postcode", "pin code", "pincode", "pin"] },
+  { key: "country", en: "Country", names: [], aliases: ["nation"] },
+  { key: "website", en: "Website", names: [], aliases: ["url", "web", "site", "website url", "company website"] },
+  { key: "timezone", en: "Time Zone", names: ["timezone"], aliases: ["tz"] },
+  { key: "date_of_birth", en: "Date Of Birth", kind: "date", names: [], aliases: ["dob", "birth date", "birthday", "birthdate"] },
+  { key: "linkedin", en: "LinkedIn URL", names: ["linkedin"], aliases: ["linkedin profile", "linkedin link"] },
+  { key: "assigned_to", en: "Contact Owner", names: ["assigned to"], aliases: ["owner", "assigned user", "assignee", "assigned"] },
+  { key: "created_date", en: "Created Date", kind: "datetime", names: ["date created"], aliases: ["created", "created at", "created on", "date added"] },
 ];
+// `en` is the English name (matched against CSV headers with `names`); `label` is that name in the person's language.
+for (const f of STANDARD_CONTACT_IMPORT_FIELDS) {
+  Object.defineProperty(f, "label", { enumerable: true, get: () => lt(`contactImport.fields.${f.key}`, {}, f.en) });
+}
 
 const STANDARD_TYPE_LABEL = { match: "ID", tags: "Tags", status: "Dropdown", date: "Date", datetime: "Date", emails: "Email list", phones: "Phone list" };
 const STANDARD_GROUP = "Standard fields";
 const CUSTOM_GROUP = "Custom fields";
 
 /** Exact names of each standard field (label, key, extra names), normalised. */
-const STANDARD_NAMES = new Map(STANDARD_CONTACT_IMPORT_FIELDS.map((f) => [f.key, new Set([N(f.label), N(f.key), ...f.names.map(N)])]));
+const STANDARD_NAMES = new Map(STANDARD_CONTACT_IMPORT_FIELDS.map((f) => [f.key, new Set([N(f.en), N(f.key), ...f.names.map(N)])]));
 
 /** The standard field a custom field duplicates (same name or merge-tag key), else null. */
 export function shadowedStandardKey(cf) {
@@ -87,7 +92,7 @@ export function contactImportCustomFields(docs = []) {
  */
 export function contactImportFields(customFieldDocs = []) {
   const standard = STANDARD_CONTACT_IMPORT_FIELDS.map((f) => ({
-    key: f.key, label: f.label, group: STANDARD_GROUP, kind: f.kind || "text", typeLabel: STANDARD_TYPE_LABEL[f.kind] || "Text", standard: true,
+    key: f.key, label: f.label, en: f.en, group: STANDARD_GROUP, kind: f.kind || "text", typeLabel: STANDARD_TYPE_LABEL[f.kind] || "Text", standard: true,
   }));
   const custom = contactImportCustomFields(customFieldDocs)
     .map((cf) => ({
@@ -137,7 +142,7 @@ export function autoMapContactColumns(headers = [], fields = contactImportFields
     if (f) claim(i, f.key);
   });
 
-  pass((h) => standard.find((f) => !used.has(f.key) && (STANDARD_NAMES.get(f.key)?.has(h) || N(f.label) === h)));
+  pass((h) => standard.find((f) => !used.has(f.key) && (STANDARD_NAMES.get(f.key)?.has(h) || N(f.en || f.label) === h)));
   pass((h, i) => custom.find((f) => !used.has(f.key) && (
     N(f.label) === h || customFieldKeyName(f.custom) === h || f.custom.id === rawHeader(headers[i])
   )));
