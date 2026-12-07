@@ -5,19 +5,22 @@ import { STATUS_CONFIG } from "../pipelineConstants";
 import { daysInStage, findStage, formatMoney, isDealStale } from "@/lib/pipelineOps";
 import { normalizeSort } from "./boardModel";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 const PAGE = 100;
 
+// English labels: shown through t(`board.list.col.${key}`)
 const COLUMNS = [
-  { key: "name", label: "Opportunity", className: "pl-3 pr-3 min-w-[200px]" },
-  { key: "contact", label: "Contact", className: "px-3 min-w-[160px]" },
-  { key: "stage", label: "Stage", className: "px-3" },
-  { key: "status", label: "Status", className: "px-3" },
-  { key: "value", label: "Value", className: "px-3 text-right", numeric: true },
-  { key: "owner", label: "Owner", className: "px-3" },
-  { key: "source", label: "Source", className: "px-3" },
-  { key: "created", label: "Created", className: "px-3", numeric: true },
-  { key: "days_in_stage", label: "Days in Stage", className: "px-5 text-right", numeric: true }
+  { key: "name", label: "Opportunity", className: "pl-3 pr-3 min-w-[200px]" }, // i18n-ignore
+  { key: "contact", label: "Contact", className: "px-3 min-w-[160px]" }, // i18n-ignore
+  { key: "stage", label: "Stage", className: "px-3" }, // i18n-ignore
+  { key: "status", label: "Status", className: "px-3" }, // i18n-ignore
+  { key: "value", label: "Value", className: "px-3 text-right", numeric: true }, // i18n-ignore
+  { key: "owner", label: "Owner", className: "px-3" }, // i18n-ignore
+  { key: "source", label: "Source", className: "px-3" }, // i18n-ignore
+  { key: "created", label: "Created", className: "px-3", numeric: true }, // i18n-ignore
+  { key: "days_in_stage", label: "Days in Stage", className: "px-5 text-right", numeric: true } // i18n-ignore
 ];
 
 function HeaderCheckbox({ checked, indeterminate, onChange, label }) {
@@ -41,6 +44,7 @@ export default function ListView({
   assigneesById = new Map(),
   now = Date.now()
 }) {
+  const { t } = useTranslation("pipeline");
   const [limit, setLimit] = useState(PAGE);
   const s = normalizeSort(sort);
   const shown = deals.slice(0, limit);
@@ -64,7 +68,7 @@ export default function ListView({
                     checked={allSelected}
                     indeterminate={selectedCount > 0 && !allSelected}
                     onChange={() => onSelectAll(deals.map((d) => d.id), !allSelected)}
-                    label={allSelected ? "Clear selection" : `Select all ${deals.length}`}
+                    label={allSelected ? t("board.list.clear_selection") : t("board.list.select_all", { n: deals.length })}
                   />
                 </th>
               )}
@@ -83,7 +87,7 @@ export default function ListView({
                       onClick={() => headerClick(col)}
                       className={cn("inline-flex items-center gap-1 rounded hover:text-ink", on && "text-ink")}
                     >
-                      {col.label}
+                      {t(`board.list.col.${col.key}`, { defaultValue: col.label })}
                       <Icon aria-hidden="true" className={cn("h-3 w-3", on ? "text-ink-2" : "text-ink-4")} />
                     </button>
                   </th>
@@ -112,7 +116,7 @@ export default function ListView({
                         type="checkbox"
                         checked={selected}
                         onChange={() => onToggleSelect(deal.id)}
-                        aria-label={`Select ${deal.title || "opportunity"}`}
+                        aria-label={t("board.list.select", { title: deal.title || t("board.list.opportunity") })}
                         className="h-3.5 w-3.5 accent-primary"
                       />
                     </td>
@@ -123,7 +127,7 @@ export default function ListView({
                       onClick={(e) => { e.stopPropagation(); onOpen(deal); }}
                       className="block max-w-[260px] truncate text-left hover:text-blue-300"
                     >
-                      {deal.title || "Untitled opportunity"}
+                      {deal.title || t("board.list.untitled")}
                     </button>
                     {(deal.tags || []).length > 0 && (
                       <p className="max-w-[260px] truncate text-[11.5px] font-normal text-ink-4">{deal.tags.join(", ")}</p>
@@ -142,20 +146,20 @@ export default function ListView({
                     </span>
                   </td>
                   <td className="px-3">
-                    <StatusPill tone={statusInfo.tone}>{statusInfo.label}</StatusPill>
+                    <StatusPill tone={statusInfo.tone}>{t(`modal.status.${statusKey}`, { defaultValue: statusInfo.label })}</StatusPill>
                     {statusKey === "lost" && deal.lost_reason && (
-                      <p className="mt-0.5 max-w-[160px] truncate text-[11.5px] text-ink-4" title={`Lost reason: ${deal.lost_reason}`}>{deal.lost_reason}</p>
+                      <p className="mt-0.5 max-w-[160px] truncate text-[11.5px] text-ink-4" title={t("board.list.lost_reason", { reason: deal.lost_reason })}>{deal.lost_reason}</p>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 text-right font-medium text-ink tabular-nums">{formatMoney(deal.value, deal.currency || currency)}</td>
                   <td className="px-3 text-ink-2">
-                    <span className="block max-w-[140px] truncate">{deal.owner_name || assigneesById.get(deal.owner_id)?.name || <span className="text-ink-4">Unassigned</span>}</span>
+                    <span className="block max-w-[140px] truncate">{deal.owner_name || assigneesById.get(deal.owner_id)?.name || <span className="text-ink-4">{t("board.list.unassigned")}</span>}</span>
                   </td>
                   <td className="px-3 text-ink-3"><span className="block max-w-[140px] truncate">{deal.source || "—"}</span></td>
                   <td className="whitespace-nowrap px-3 text-ink-3 tabular-nums">
-                    {created ? new Date(created).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                    {created ? formatDate(created, { month: "short", day: "numeric", year: "numeric" }) : "—"}
                   </td>
-                  <td className={cn("whitespace-nowrap px-5 text-right tabular-nums", stale ? "text-amber-300" : "text-ink-3")} title={stale ? "Stale: in this stage longer than the stage allows" : undefined}>
+                  <td className={cn("whitespace-nowrap px-5 text-right tabular-nums", stale ? "text-amber-300" : "text-ink-3")} title={stale ? t("board.list.stale") : undefined}>
                     {daysInStage(deal, now)}
                   </td>
                 </tr>
@@ -166,9 +170,9 @@ export default function ListView({
       </div>
       {deals.length > shown.length && (
         <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
-          <span className="tabular-nums">Showing {shown.length} of {deals.length}</span>
+          <span className="tabular-nums">{t("board.list.showing", { shown: shown.length, total: deals.length })}</span>
           <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="rounded-md px-2 py-1 text-ink-2 hover:bg-surface-3 hover:text-ink">
-            Show {Math.min(PAGE, deals.length - shown.length)} more
+            {t("board.list.show_more", { n: Math.min(PAGE, deals.length - shown.length) })}
           </button>
         </div>
       )}

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { vpsRequest } from "@/lib/vpsRecords";
 import { sanitizeCardConfig } from "./cardConfig";
+import { t as tr } from "@/i18n";
 
 const PROFILE_FIELD = "opportunity_card_config";
 const localKey = (uid, accountId) => `opp_card_config_${uid || "anon"}_${accountId || "global"}`;
@@ -67,7 +68,7 @@ export function useCardConfig(accountId, uid) {
       await vpsRequest("PATCH", "/v1/me/profile", { body: { [`${PROFILE_FIELD}.${accountId}`]: config } });
     } catch (err) {
       console.warn("Card layout could not be saved to your profile:", err?.code || err);
-      toast.info("Card layout saved in this browser only", { description: "It could not be synced to your account. It will still be used here." });
+      toast.info(tr("pipeline:board.card_saved_local"), { description: tr("pipeline:board.card_saved_local_body") });
     }
   }, [uid, accountId]);
 

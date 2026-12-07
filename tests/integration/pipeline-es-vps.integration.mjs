@@ -6,6 +6,8 @@
  *   a contact's Opportunities section (list, status, "Agregar oportunidad")
  *   the opportunity window's tabs: Notas, Tareas (add a task: toast and the new row), Citas, Actividad
  *   the dialogs: lost reason, empty pipeline, move a stage's deals, pick a pipeline and stage
+ *   the board's tools: list view, sort menu, status and filter buttons, filter chips, saved views, bulk action bar,
+ *     status drop dock
  * Run: node tests/integration/pipeline-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -24,6 +26,12 @@ const LostReasonDialog = await load('/src/components/pipeline/LostReasonDialog.j
 const EmptyOpportunitiesState = await load('/src/components/pipeline/EmptyOpportunitiesState.jsx');
 const MoveStageDealsDialog = await load('/src/components/pipeline/manage/MoveStageDealsDialog.jsx');
 const PipelineStageDialog = await load('/src/components/pipeline/board/PipelineStageDialog.jsx');
+const ListView = await load('/src/components/pipeline/board/ListView.jsx');
+const SortMenu = await load('/src/components/pipeline/board/SortMenu.jsx');
+const SavedViews = await load('/src/components/pipeline/board/SavedViews.jsx');
+const BulkActionBar = await load('/src/components/pipeline/board/BulkActionBar.jsx');
+const BottomStatusDropDock = await load('/src/components/pipeline/BottomStatusDropDock.jsx');
+const { default: FilterBar, StatusFilterMenu, ActiveFilterChips } = await t.server.ssrLoadModule('/src/components/pipeline/board/FilterBar.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { MemoryRouter, Routes, Route } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
@@ -95,6 +103,26 @@ noEnglish('move stage deals dialog');
 await show(h(PipelineStageDialog, { open: true, onOpenChange: () => {}, title: 'Mover', pipelines: pipes, onSubmit: async () => true }));
 check('pick a pipeline and stage: Spanish labels and default button', ['Embudo', 'Etapa', 'Mover'].every((s) => text().includes(s)), text().slice(0, 400));
 noEnglish('pipeline and stage dialog');
+
+/* ---- the board's tools ---- */
+await show(h(ListView, { deals: [deal], stages: P.stages, currency: 'USD', sort: { key: 'created', dir: 'desc' }, onSortChange: () => {}, selectedIds: new Set(), onToggleSelect: () => {}, onSelectAll: () => {}, onOpen: () => {} }));
+check('list view: Spanish column headers, the deal as typed', ['Oportunidad', 'Contacto', 'Etapa', 'Estado', 'Valor', 'Días en la etapa', 'Abierta', 'Implant plan'].every((s) => text().includes(s)), text().slice(0, 500));
+noEnglish('list view');
+
+await show(h('div', null,
+  h(SortMenu, { sort: { key: 'value', dir: 'desc' }, onChange: () => {} }),
+  h(StatusFilterMenu, { value: 'all', onChange: () => {} }),
+  h(FilterBar, { filters: {}, onChange: () => {}, uid: UID, stages: P.stages }),
+  h(SavedViews, { accountId: ACCOUNT, uid: UID, filters: {}, sort: null, onApply: () => {}, onReset: () => {} }),
+  h(ActiveFilterChips, { filters: { status: 'won', staleOnly: true, valueMin: '100', owners: ['__me'] }, onChange: () => {}, stages: P.stages })));
+check('board tools: sort, status, filters, views and chips in Spanish', ['Mayor valor', 'Estado', 'Todos', 'Filtros', 'Vistas', 'Estado: Ganadas', 'Solo estancadas', 'Valor: al menos 100', 'Propietario: Yo', 'Borrar todo'].every((s) => text().includes(s)), text().slice(0, 500));
+noEnglish('board tools');
+
+await show(h('div', null,
+  h(BulkActionBar, { count: 2, accountId: ACCOUNT, stages: P.stages, otherPipelines: [], canDelete: true, onClear: () => {}, onStatus: () => {}, onStage: () => {}, onMovePipeline: () => {}, onOwner: () => {}, onTags: () => {}, onWorkflow: () => {}, onExport: () => {}, onDelete: () => {} }),
+  h(BottomStatusDropDock, { isVisible: true, showDelete: true })));
+check('bulk bar and drop dock in Spanish', ['2 seleccionadas', 'Etiquetas', 'Exportar', 'Eliminar', 'Ganada', 'Suelta para marcarla como perdida'].every((s) => text().includes(s)), text().slice(0, 500));
+noEnglish('bulk bar and drop dock');
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();

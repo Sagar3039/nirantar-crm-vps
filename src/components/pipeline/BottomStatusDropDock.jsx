@@ -1,16 +1,17 @@
 import { Trophy, XCircle, Archive, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 
 const TARGETS = [
-  { key: "won", label: "Won", hint: "Drop to mark won", icon: Trophy, active: "border-emerald-500/60 bg-emerald-500/15 text-emerald-300", iconCls: "text-emerald-400" },
-  { key: "lost", label: "Lost", hint: "Drop to mark lost", icon: XCircle, active: "border-red-500/60 bg-red-500/15 text-red-300", iconCls: "text-red-400" },
-  { key: "abandoned", label: "Abandoned", hint: "Drop to abandon", icon: Archive, active: "border-line-2 bg-surface-4 text-ink", iconCls: "text-ink-3" }
+  { key: "won", label: "Won", hint: "Drop to mark won" /* i18n-ignore: English fallback, shown via board.dock */, icon: Trophy, active: "border-emerald-500/60 bg-emerald-500/15 text-emerald-300", iconCls: "text-emerald-400" },
+  { key: "lost", label: "Lost", hint: "Drop to mark lost" /* i18n-ignore: English fallback, shown via board.dock */, icon: XCircle, active: "border-red-500/60 bg-red-500/15 text-red-300", iconCls: "text-red-400" },
+  { key: "abandoned", label: "Abandoned", hint: "Drop to abandon" /* i18n-ignore: English fallback, shown via board.dock */, icon: Archive, active: "border-line-2 bg-surface-4 text-ink", iconCls: "text-ink-3" }
 ];
 
 const DELETE_TARGET = {
   key: "delete",
-  label: "Delete",
-  hint: "Drop to delete (asks first)",
+  label: "Delete", // i18n-ignore: English fallback, shown via board.dock
+  hint: "Drop to delete (asks first)", // i18n-ignore
   icon: Trash2,
   active: "border-red-500/70 bg-red-500/20 text-red-200",
   iconCls: "text-red-400"
@@ -33,6 +34,7 @@ export default function BottomStatusDropDock({
   onDragLeave,
   onDrop
 }) {
+  const { t } = useTranslation("pipeline");
   const shown = Boolean(isVisible ?? isDragging);
   const over = onDragOverTarget || onDragOver;
   const leave = onDragLeaveTarget || onDragLeave;
@@ -41,7 +43,7 @@ export default function BottomStatusDropDock({
 
   return (
     <aside
-      aria-label="Drop a card here to change its status"
+      aria-label={t("board.dock.label")}
       aria-hidden={!shown}
       className={cn(
         "fixed inset-x-3 bottom-4 z-50 mx-auto max-w-max transition-[transform,opacity] duration-200 ease-out sm:bottom-6",
@@ -64,8 +66,8 @@ export default function BottomStatusDropDock({
           >
             <Icon aria-hidden="true" className={cn("pointer-events-none h-4 w-4", iconCls)} />
             <div className="pointer-events-none text-left">
-              <p className="text-[13px] font-medium">{label}</p>
-              <p className="hidden text-[11.5px] text-ink-3 sm:block">{hint}</p>
+              <p className="text-[13px] font-medium">{t(`board.dock.${key}`, { defaultValue: label })}</p>
+              <p className="hidden text-[11.5px] text-ink-3 sm:block">{t(`board.dock.${key}_hint`, { defaultValue: hint })}</p>
             </div>
           </div>
         );

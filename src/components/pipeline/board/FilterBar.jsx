@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 import {
   ME,
   UNASSIGNED,
@@ -25,24 +27,26 @@ const inputCls = cn(fieldClass, "h-8 text-[13px]");
 
 /** Status picker (Open by default, like GoHighLevel). */
 export function StatusFilterMenu({ value = "open", onChange }) {
+  const { t } = useTranslation("pipeline");
   const current = STATUS_FILTERS.find((s) => s.key === value) || STATUS_FILTERS[0];
+  const labelOf = (s) => t(`board.status.${s.key}`, { defaultValue: s.label });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Status: ${current.label}. Change status filter`}
+          aria-label={t("board.filters.status_button", { label: labelOf(current) })}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink data-[state=open]:bg-surface-3"
         >
-          <span className="text-ink-4">Status</span>
-          <span className="font-medium text-ink">{current.label.replace(" statuses", "")}</span>
+          <span className="text-ink-4">{t("board.filters.status")}</span>
+          <span className="font-medium text-ink">{current.key === "all" ? t("board.filters.status_all") : labelOf(current)}</span>
           <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-44">
         {STATUS_FILTERS.map((s) => (
           <DropdownMenuItem key={s.key} onClick={() => onChange(s.key)} className="justify-between">
-            {s.label}
+            {labelOf(s)}
             {s.key === value && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
           </DropdownMenuItem>
         ))}
@@ -63,8 +67,9 @@ function Group({ title, children, action }) {
   );
 }
 
-function CheckList({ options, selected, onToggle, empty = "Nothing to pick yet." }) {
-  if (!options.length) return <p className="text-[12px] text-ink-4">{empty}</p>;
+function CheckList({ options, selected, onToggle, empty }) {
+  const { t } = useTranslation("pipeline");
+  if (!options.length) return <p className="text-[12px] text-ink-4">{empty ?? t("board.filters.nothing")}</p>;
   return (
     <div className="max-h-36 space-y-0.5 overflow-y-auto pr-1">
       {options.map((o) => (
@@ -83,43 +88,45 @@ function CheckList({ options, selected, onToggle, empty = "Nothing to pick yet."
 }
 
 function RangeInputs({ type = "number", from, to, onFrom, onTo, labels }) {
+  const { t } = useTranslation("pipeline");
   return (
     <div className="grid grid-cols-2 gap-2">
-      <input type={type} value={from} onChange={(e) => onFrom(e.target.value)} aria-label={labels[0]} placeholder={type === "number" ? "Min" : undefined} className={inputCls} />
-      <input type={type} value={to} onChange={(e) => onTo(e.target.value)} aria-label={labels[1]} placeholder={type === "number" ? "Max" : undefined} className={inputCls} />
+      <input type={type} value={from} onChange={(e) => onFrom(e.target.value)} aria-label={labels[0]} placeholder={type === "number" ? t("board.filters.min") : undefined} className={inputCls} />
+      <input type={type} value={to} onChange={(e) => onTo(e.target.value)} aria-label={labels[1]} placeholder={type === "number" ? t("board.filters.max") : undefined} className={inputCls} />
     </div>
   );
 }
 
 function CustomFieldInput({ field, value, onChange }) {
+  const { t } = useTranslation("pipeline");
   const type = field.field_type || "text";
-  const label = field.field_name || "Custom field";
+  const label = field.field_name || t("board.filters.custom_field");
   if (type === "checkbox") {
     return (
       <select value={value || ""} onChange={(e) => onChange(e.target.value)} aria-label={label} className={inputCls}>
-        <option value="">Any</option>
-        <option value="yes">Checked</option>
-        <option value="no">Not checked</option>
+        <option value="">{t("board.filters.any")}</option>
+        <option value="yes">{t("board.filters.checked")}</option>
+        <option value="no">{t("board.filters.not_checked")}</option>
       </select>
     );
   }
   if (type === "dropdown" && Array.isArray(field.options) && field.options.length) {
     return (
       <select value={value || ""} onChange={(e) => onChange(e.target.value)} aria-label={label} className={inputCls}>
-        <option value="">Any</option>
+        <option value="">{t("board.filters.any")}</option>
         {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
     );
   }
   if (type === "number") {
     const v = value && typeof value === "object" ? value : {};
-    return <RangeInputs from={v.min ?? ""} to={v.max ?? ""} onFrom={(min) => onChange({ ...v, min })} onTo={(max) => onChange({ ...v, max })} labels={[`${label} minimum`, `${label} maximum`]} />;
+    return <RangeInputs from={v.min ?? ""} to={v.max ?? ""} onFrom={(min) => onChange({ ...v, min })} onTo={(max) => onChange({ ...v, max })} labels={[t("board.filters.min_label", { label }), t("board.filters.max_label", { label })]} />;
   }
   if (type === "date") {
     const v = value && typeof value === "object" ? value : {};
-    return <RangeInputs type="date" from={v.from ?? ""} to={v.to ?? ""} onFrom={(from) => onChange({ ...v, from })} onTo={(to) => onChange({ ...v, to })} labels={[`${label} from`, `${label} to`]} />;
+    return <RangeInputs type="date" from={v.from ?? ""} to={v.to ?? ""} onFrom={(from) => onChange({ ...v, from })} onTo={(to) => onChange({ ...v, to })} labels={[t("board.filters.from_label", { label }), t("board.filters.to_label", { label })]} />;
   }
-  return <input type="text" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder="Contains…" aria-label={label} className={inputCls} />;
+  return <input type="text" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={t("board.filters.contains")} aria-label={label} className={inputCls} />;
 }
 
 /**
@@ -137,6 +144,7 @@ export default function FilterBar({
   stages = [],
   currency = "USD"
 }) {
+  const { t } = useTranslation("pipeline");
   const f = normalizeFilters(filters);
   const [open, setOpen] = useState(false);
   const active = countActiveFilters(f) - (f.status !== "open" ? 1 : 0);
@@ -148,77 +156,77 @@ export default function FilterBar({
     set({ custom });
   };
 
-  const people = useMemo(() => assignees.filter((a) => a.id && a.id !== uid).map((a) => ({ value: a.id, label: a.name || a.email || "Team member" })), [assignees, uid]);
-  const ownerOptions = [{ value: ME, label: "Me" }, { value: UNASSIGNED, label: "Unassigned" }, ...people];
-  const followerOptions = [{ value: ME, label: "Me" }, ...people];
+  const people = useMemo(() => assignees.filter((a) => a.id && a.id !== uid).map((a) => ({ value: a.id, label: a.name || a.email || t("board.filters.team_member") })), [assignees, uid, t]);
+  const ownerOptions = [{ value: ME, label: t("board.filters.me") }, { value: UNASSIGNED, label: t("board.filters.unassigned") }, ...people];
+  const followerOptions = [{ value: ME, label: t("board.filters.me") }, ...people];
   const known = (list, extra) => [...new Set([...list, ...extra])].map((v) => ({ value: v, label: v }));
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" aria-label={active ? `Filters, ${active} active` : "Filters"} className={cn(active > 0 && "border-primary/40 text-ink")}>
+        <Button size="sm" variant="outline" aria-label={active ? t("board.filters.button_active", { n: active }) : t("board.filters.button")} className={cn(active > 0 && "border-primary/40 text-ink")}>
           <Filter aria-hidden="true" />
-          Filters
+          {t("board.filters.button")}
           {active > 0 && <span className="rounded-full bg-primary/20 px-1.5 text-[11px] leading-4 text-blue-300 tabular-nums">{active}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[340px] max-w-[calc(100vw-24px)] border-line-2 bg-surface-1 p-0">
         <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
-          <p className="text-[13px] font-semibold text-ink">Filter opportunities</p>
+          <p className="text-[13px] font-semibold text-ink">{t("board.filters.title")}</p>
           <button
             type="button"
             onClick={() => onChange({ ...DEFAULT_FILTERS, status: f.status, custom: {} })}
             disabled={active === 0}
             className="text-[12px] text-ink-3 hover:text-ink disabled:opacity-40"
           >
-            Clear all
+            {t("board.filters.clear_all")}
           </button>
         </div>
         <div className="max-h-[min(70vh,560px)] overflow-y-auto">
           {stages.length > 0 && (
-            <Group title="Stage">
-              <CheckList options={stages.map((st) => ({ value: st.id, label: st.name || "Stage" }))} selected={f.stages} onToggle={(v) => set({ stages: toggle(f.stages, v) })} />
+            <Group title={t("board.filters.stage")}>
+              <CheckList options={stages.map((st) => ({ value: st.id, label: st.name || t("board.filters.stage") }))} selected={f.stages} onToggle={(v) => set({ stages: toggle(f.stages, v) })} />
             </Group>
           )}
-          <Group title="Owner">
+          <Group title={t("board.filters.owner")}>
             <CheckList options={ownerOptions} selected={f.owners} onToggle={(v) => set({ owners: toggle(f.owners, v) })} />
           </Group>
-          <Group title="Followers">
+          <Group title={t("board.filters.followers")}>
             <CheckList options={followerOptions} selected={f.followers} onToggle={(v) => set({ followers: toggle(f.followers, v) })} />
           </Group>
-          <Group title="Tags">
-            <CheckList options={known(tagOptions, f.tags)} selected={f.tags} onToggle={(v) => set({ tags: toggle(f.tags, v) })} empty="No opportunity in this pipeline has a tag yet." />
+          <Group title={t("board.filters.tags")}>
+            <CheckList options={known(tagOptions, f.tags)} selected={f.tags} onToggle={(v) => set({ tags: toggle(f.tags, v) })} empty={t("board.filters.no_tags")} />
           </Group>
-          <Group title="Source">
-            <CheckList options={known(sourceOptions, f.sources)} selected={f.sources} onToggle={(v) => set({ sources: toggle(f.sources, v) })} empty="No opportunity in this pipeline has a source yet." />
+          <Group title={t("board.filters.source")}>
+            <CheckList options={known(sourceOptions, f.sources)} selected={f.sources} onToggle={(v) => set({ sources: toggle(f.sources, v) })} empty={t("board.filters.no_sources")} />
           </Group>
-          <Group title={`Value (${currency})`}>
-            <RangeInputs from={f.valueMin} to={f.valueMax} onFrom={(valueMin) => set({ valueMin })} onTo={(valueMax) => set({ valueMax })} labels={["Minimum value", "Maximum value"]} />
+          <Group title={t("board.filters.value", { currency })}>
+            <RangeInputs from={f.valueMin} to={f.valueMax} onFrom={(valueMin) => set({ valueMin })} onTo={(valueMax) => set({ valueMax })} labels={[t("board.filters.value_min"), t("board.filters.value_max")]} />
           </Group>
-          <Group title="Created">
-            <RangeInputs type="date" from={f.createdFrom} to={f.createdTo} onFrom={(createdFrom) => set({ createdFrom })} onTo={(createdTo) => set({ createdTo })} labels={["Created from", "Created to"]} />
+          <Group title={t("board.filters.created")}>
+            <RangeInputs type="date" from={f.createdFrom} to={f.createdTo} onFrom={(createdFrom) => set({ createdFrom })} onTo={(createdTo) => set({ createdTo })} labels={[t("board.filters.created_from"), t("board.filters.created_to")]} />
           </Group>
-          <Group title="Last stage change">
-            <RangeInputs type="date" from={f.stageChangedFrom} to={f.stageChangedTo} onFrom={(stageChangedFrom) => set({ stageChangedFrom })} onTo={(stageChangedTo) => set({ stageChangedTo })} labels={["Stage changed from", "Stage changed to"]} />
+          <Group title={t("board.filters.stage_change")}>
+            <RangeInputs type="date" from={f.stageChangedFrom} to={f.stageChangedTo} onFrom={(stageChangedFrom) => set({ stageChangedFrom })} onTo={(stageChangedTo) => set({ stageChangedTo })} labels={[t("board.filters.stage_change_from"), t("board.filters.stage_change_to")]} />
           </Group>
-          <Group title="Expected close date">
-            <RangeInputs type="date" from={f.expectedCloseFrom} to={f.expectedCloseTo} onFrom={(expectedCloseFrom) => set({ expectedCloseFrom })} onTo={(expectedCloseTo) => set({ expectedCloseTo })} labels={["Expected close from", "Expected close to"]} />
+          <Group title={t("board.filters.close")}>
+            <RangeInputs type="date" from={f.expectedCloseFrom} to={f.expectedCloseTo} onFrom={(expectedCloseFrom) => set({ expectedCloseFrom })} onTo={(expectedCloseTo) => set({ expectedCloseTo })} labels={[t("board.filters.close_from"), t("board.filters.close_to")]} />
           </Group>
-          <Group title="Stale">
+          <Group title={t("board.filters.stale")}>
             <label className="flex cursor-pointer items-start gap-2 text-[12.5px] text-ink-2">
               <input type="checkbox" checked={f.staleOnly} onChange={(e) => set({ staleOnly: e.target.checked })} className="mt-0.5 h-3.5 w-3.5 accent-primary" />
               <span>
-                Only stale opportunities
-                <span className="block text-[11.5px] text-ink-4">Open deals that sat in their stage longer than the stage allows (set per stage under Edit Pipeline).</span>
+                {t("board.filters.stale_only")}
+                <span className="block text-[11.5px] text-ink-4">{t("board.filters.stale_hint")}</span>
               </span>
             </label>
           </Group>
           {customFields.length > 0 && (
-            <Group title="Custom fields">
+            <Group title={t("board.filters.custom_fields")}>
               <div className="space-y-2.5">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <p className="text-[11.5px] text-ink-3">{field.field_name || "Custom field"}</p>
+                    <p className="text-[11.5px] text-ink-3">{field.field_name || t("board.filters.custom_field")}</p>
                     <CustomFieldInput field={field} value={f.custom[field.id]} onChange={(v) => setCustom(field.id, v)} />
                   </div>
                 ))}
@@ -233,18 +241,19 @@ export default function FilterBar({
 
 /** Removable chips for every active filter, plus "Clear all". Renders nothing when no filter is on. */
 export function ActiveFilterChips({ filters, onChange, assignees = [], customFields = [], stages = [], extra = null }) {
+  const { t } = useTranslation("pipeline");
   const assigneesById = useMemo(() => new Map(assignees.map((a) => [a.id, a])), [assignees]);
-  const chips = filterChips(filters, { assigneesById, customFields, stages });
+  const chips = filterChips(filters, { assigneesById, customFields, stages, t, formatDay: (ms) => formatDate(ms, { month: "short", day: "numeric", year: "numeric" }) });
   if (!chips.length && !extra) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label={t("board.filters.active")}>
       {extra}
       {chips.map((c) => (
         <span key={c.id} className="inline-flex h-7 max-w-[320px] items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2.5 pr-1 text-[12px] text-ink-2">
           <span className="truncate">{c.label}</span>
           <button
             type="button"
-            aria-label={`Remove filter ${c.label}`}
+            aria-label={t("board.filters.remove", { label: c.label })}
             onClick={() => onChange(c.clear(filters))}
             className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-ink-4 hover:bg-surface-4 hover:text-ink"
           >
@@ -254,7 +263,7 @@ export function ActiveFilterChips({ filters, onChange, assignees = [], customFie
       ))}
       {chips.length > 0 && (
         <button type="button" onClick={() => onChange({ ...DEFAULT_FILTERS, custom: {} })} className="h-7 rounded-full px-2 text-[12px] text-ink-3 hover:text-ink">
-          Clear all
+          {t("board.filters.clear_all")}
         </button>
       )}
     </div>
