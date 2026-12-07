@@ -4,6 +4,7 @@
  * follower_ids array-contains uid for them, so every read goes through pipelineOps.fetchDeals with the right flag.
  */
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
+import { t as tr } from "@/i18n";
 
 /** Platform admins and agency owners see every deal of every sub-account they reach (never restricted). */
 export function seesEveryDeal(user) {
@@ -56,8 +57,8 @@ export function anyRestricted(user, accountIds = []) {
 
 /** Plain words for a failed deal read. */
 export function dealLoadMessage(err) {
-  if (err?.code === "permission-denied") return "You do not have access to these opportunities.";
-  if (err?.code === "unavailable") return "You seem to be offline. Refresh to try again.";
-  if (err?.code === "failed-precondition") return "Opportunities could not be loaded right now (the database is still being prepared). Try again in a few minutes.";
-  return "Opportunities could not be loaded. Refresh to try again.";
+  if (err?.code === "permission-denied") return tr("pipeline:forecast.load.denied");
+  if (err?.code === "unavailable") return tr("pipeline:forecast.load.offline");
+  if (err?.code === "failed-precondition") return tr("pipeline:forecast.load.busy");
+  return tr("pipeline:forecast.load.failed");
 }

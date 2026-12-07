@@ -27,26 +27,23 @@ import {
   detectDateOrder,
   hasAmbiguousDates,
   buildReportCsv,
-  buildTemplateCsv
+  buildTemplateCsv,
+  importText,
 } from "./manage/importModel";
 import { runOpportunityImport, loadDealsForImport, findImportContacts, newImportBatchId } from "./manage/importRunner";
 import { loadAccountContacts } from "@/lib/contactsData";
 import { isOpportunityCustomField } from "./modal/opportunityForm";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatNumber } from "@/i18n/format";
 
-const STEPS = [
-  { key: "upload", label: "Upload" },
-  { key: "map", label: "Match Columns" },
-  { key: "review", label: "Review" },
-  { key: "import", label: "Import" }
-];
+// The model's row messages in the reader's language (importModel stays free of @/i18n for the Node tests).
+importText.t = tr;
+
+const STEPS = ["upload", "map", "review", "import"];
 const STEP_INDEX = { upload: 0, map: 1, review: 2, importing: 3, done: 3 };
 const NAME_FIELDS = ["title", "contact_name", "contact_email", "contact_phone", "contact_company"];
-const ACTION_PILL = {
-  create: { tone: "green", label: "Create" },
-  update: { tone: "blue", label: "Update" },
-  skip: { tone: "neutral", label: "Skip" },
-  fail: { tone: "red", label: "Problem" }
-};
+const ACTION_PILL = { create: "green", update: "blue", skip: "neutral", fail: "red" };
 
 /** "dmy" when this browser writes the day first (25/11/2026), else "mdy". */
 function localeDateOrder() {
@@ -58,7 +55,7 @@ function localeDateOrder() {
   }
 }
 
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const rowsText = (n) => tr("pipeline:import.row_count", { count: n, n: formatNumber(n) });
 
 /**
  * Import opportunities from a CSV: upload -> match columns (auto-matched, editable) and choose options -> review
@@ -86,6 +83,7 @@ export default function ImportOpportunitiesModal({
   const fileInputRef = useRef(null);
 
   const [step, setStep] = useState("upload");
+  const { t } = useTranslation("pipeline");
   const [file, setFile] = useState(null);
   const [headers, setHeaders] = useState([]);
   const [dataRows, setDataRows] = useState([]);
@@ -123,7 +121,7 @@ export default function ImportOpportunitiesModal({
   // Staff limited to "only assigned data" may only create opportunities they own (firestore.rules).
   const restricted = isRestrictedUser(user, accountId);
   const forceOwner = useMemo(
-    () => (restricted && user?.uid ? { id: user.uid, name: user.displayName || user.email || "Me" } : null),
+    () => (restricted && user?.uid ? { id: user.uid, name: user.displayName || user.email || "Me" } : null), // i18n-ignore: stored owner name (data)
     [restricted, user?.uid, user?.displayName, user?.email]
   );
 
@@ -185,7 +183,7 @@ export default function ImportOpportunitiesModal({
     if (!open) reset();
   }, [open]);
 
-  const fields = useMemo(() => importFields(lookups.customFields), [lookups.customFields]);
+  const fields = useMemo(() => importFields(lookups.customFields), [lookups.customFields, t]); // t: labels follow the language
 
   // Re-run auto-matching when custom fields arrive after the file was read (only for columns still unmatched).
   useEffect(() => {
@@ -243,26 +241,26 @@ export default function ImportOpportunitiesModal({
   const readFile = (selected) => {
     if (!selected) return;
     if (!/\.csv$/i.test(selected.name) && selected.type !== "text/csv") {
-      setErrorMsg("Please choose a .csv file. In Excel or Google Sheets use File → Download → CSV.");
+      setErrorMsg(t("import.bad_type"));
       return;
     }
     if (selected.size > 10 * 1024 * 1024) {
-      setErrorMsg("That file is larger than 10 MB. Split it into smaller files and import them one by one.");
+      setErrorMsg(t("import.too_big"));
       return;
     }
     setErrorMsg("");
     const reader = new FileReader();
-    reader.onerror = () => setErrorMsg("Could not read that file. Try saving it again as CSV.");
+    reader.onerror = () => setErrorMsg(t("import.read_failed"));
     reader.onload = (event) => {
       const table = parseRFC4180Csv(String(event.target?.result || ""));
       if (table.length < 2) {
-        setErrorMsg("The file needs a header row and at least one row of data.");
+        setErrorMsg(t("import.need_rows"));
         return;
       }
-      const head = table[0].map((h, i) => String(h || "").trim() || `Column ${i + 1}`);
+      const head = table[0].map((h, i) => String(h || "").trim() || t("import.column_n", { n: i + 1 }));
       const body = table.slice(1);
       if (body.length > MAX_IMPORT_ROWS) {
-        setErrorMsg(`This file has ${body.length.toLocaleString()} rows. Import up to ${MAX_IMPORT_ROWS.toLocaleString()} at a time.`);
+        setErrorMsg(t("import.row_limit", { rows: formatNumber(body.length), max: formatNumber(MAX_IMPORT_ROWS) }));
         return;
       }
       setFile(selected);
@@ -276,7 +274,7 @@ export default function ImportOpportunitiesModal({
 
   const downloadTemplate = () => {
     downloadCsvFile(buildTemplateCsv(activePipeline || defaultPipeline), "opportunities_import_template.csv");
-    toast.success("Template downloaded");
+    toast.success(t("import.template_done"));
   };
 
   /* ── Map ────────────────────────────────────────────────────────────────────────────────── */
@@ -318,11 +316,11 @@ export default function ImportOpportunitiesModal({
 
   const runImport = async () => {
     if (!plan || !accountId) {
-      if (!accountId) toast.error("Open a sub-account before importing opportunities.");
+      if (!accountId) toast.error(t("import.need_account"));
       return;
     }
     if (!summary.create && !summary.update) {
-      toast.error("No rows can be imported. Fix the problems listed and try again.");
+      toast.error(t("import.nothing_valid"));
       return;
     }
     setStep("importing");
@@ -352,13 +350,13 @@ export default function ImportOpportunitiesModal({
       setStep("done");
       const { created, updated, failed } = res.counts;
       if (created + updated > 0) {
-        toast.success(`Imported ${plural(created + updated, "opportunity", "opportunities")}${failed ? ` (${failed} failed)` : ""}`);
+        toast.success(`${t("import.imported", { count: created + updated })}${failed ? t("import.failed_part", { n: failed }) : ""}`);
         onImportComplete?.(res);
-      } else toast.error("Nothing was imported. Download the report to see why.");
+      } else toast.error(t("import.nothing_imported"));
     } catch (err) {
       console.error("Import error:", err);
-      toast.error(`Import stopped: ${err?.message || "unknown error"}`);
-      setOutcome({ results: [], counts: { created: 0, updated: 0, skipped: 0, failed: rows.length, contactsCreated: 0 }, error: err?.message || "Unknown error" });
+      toast.error(t("import.stopped", { error: err?.message || t("import.unknown_error") }));
+      setOutcome({ results: [], counts: { created: 0, updated: 0, skipped: 0, failed: rows.length, contactsCreated: 0 }, error: err?.message || t("import.unknown_error") });
       setStep("done");
     }
   };
@@ -379,14 +377,14 @@ export default function ImportOpportunitiesModal({
   const { confirmLeave } = useAbandonGuard({
     active: open && (step === "map" || step === "review"),
     running: open && step === "importing" && !serverJobId,
-    description: `Nothing has been imported yet. “${file?.name || "The file"}” (${plural(dataRows.length, "row")}) and the column matches will be discarded.`
+    description: t("import.discard", { file: file?.name || t("import.the_file"), rows: rowsText(dataRows.length) })
   });
   const handleOpenChange = async (v) => {
     if (!v && step === "importing") {
       if (!serverJobId) return; // the rows are still being sent: nothing is saved until they all arrived
       // The server has the import: closing this window only stops following it.
       watchRef.current?.stop?.();
-      toast.info("The import carries on on the server. Follow it under Bulk Actions; you get a notification when it is done.");
+      toast.info(t("import.carries_on"));
       onImportComplete?.({ bulkActionId: serverJobId, running: true });
       reset();
       onOpenChange(false);
@@ -406,17 +404,17 @@ export default function ImportOpportunitiesModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 p-0">
         <div className="border-b border-line px-5 py-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Import Opportunities</DialogTitle>
+          <DialogTitle className="text-[15px] font-semibold text-ink">{t("import.title")}</DialogTitle>
           <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Add or update opportunities from a CSV file. Rows without a pipeline go to{" "}
-            <span className="font-medium text-ink-2">{defaultPipeline?.name || "the current pipeline"}</span>.
+            {t("import.desc")}{" "}
+            <span className="font-medium text-ink-2">{defaultPipeline?.name || t("import.current_pipeline")}</span>.
           </DialogDescription>
-          <ol className="mt-3 flex flex-wrap items-center gap-2" aria-label="Import progress">
-            {STEPS.map((s, i) => {
+          <ol className="mt-3 flex flex-wrap items-center gap-2" aria-label={t("import.progress_label")}>
+            {STEPS.map((key, i) => {
               const done = i < currentStep || step === "done";
               const active = i === currentStep && step !== "done";
               return (
-                <li key={s.key} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+                <li key={key} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
                   {i > 0 && <span aria-hidden="true" className="h-px w-6 bg-line-2" />}
                   <span
                     aria-hidden="true"
@@ -428,8 +426,8 @@ export default function ImportOpportunitiesModal({
                     {done ? <Check className="h-3 w-3" /> : i + 1}
                   </span>
                   <span className={cn("text-[12px]", active ? "font-medium text-ink" : "text-ink-3")}>
-                    {s.label}
-                    {done && <span className="sr-only"> (done)</span>}
+                    {t(`import.steps.${key}`)}
+                    {done && <span className="sr-only">{t("import.done_sr")}</span>}
                   </span>
                 </li>
               );
@@ -455,15 +453,15 @@ export default function ImportOpportunitiesModal({
                 <span className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2">
                   <Upload aria-hidden="true" className="h-[18px] w-[18px] text-ink-3" />
                 </span>
-                <span className="text-[13.5px] font-medium text-ink">Choose a CSV file or drop it here</span>
-                <span className="mt-1 text-[12px] text-ink-3">The first row should name the columns. You&apos;ll match them to opportunity fields next.</span>
+                <span className="text-[13.5px] font-medium text-ink">{t("import.choose")}</span>
+                <span className="mt-1 text-[12px] text-ink-3">{t("import.choose_hint")}</span>
               </button>
               <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
                 <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
-                <span>Not sure how to lay it out?</span>
+                <span>{t("import.not_sure")}</span>
                 <button type="button" onClick={downloadTemplate} className="inline-flex items-center gap-1 rounded font-medium text-blue-300 transition-colors hover:text-blue-400">
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                  Download Template
+                  {t("import.template")}
                 </button>
               </div>
             </>
@@ -475,16 +473,16 @@ export default function ImportOpportunitiesModal({
 
               <section className="space-y-2">
                 <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="text-[13px] font-medium text-ink">Match your columns</h3>
-                  <p className="text-[12px] text-ink-3 tabular-nums">{mappedCount} of {headers.length} columns will be imported</p>
+                  <h3 className="text-[13px] font-medium text-ink">{t("import.match_title")}</h3>
+                  <p className="text-[12px] text-ink-3 tabular-nums">{t("import.mapped", { n: mappedCount, total: headers.length })}</p>
                 </div>
                 <div className="max-h-72 overflow-auto rounded-xl border border-line">
                   <table className="w-full text-left text-[12.5px]">
                     <thead className="sticky top-0 z-10 border-b border-line bg-surface-2 text-[12px] text-ink-3">
                       <tr>
-                        <th scope="col" className="h-9 px-3 font-medium">Column in your file</th>
-                        <th scope="col" className="h-9 px-3 font-medium">Example</th>
-                        <th scope="col" className="h-9 w-[44%] px-3 font-medium">Import as</th>
+                        <th scope="col" className="h-9 px-3 font-medium">{t("import.col_file")}</th>
+                        <th scope="col" className="h-9 px-3 font-medium">{t("import.col_example")}</th>
+                        <th scope="col" className="h-9 w-[44%] px-3 font-medium">{t("import.col_as")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -496,14 +494,14 @@ export default function ImportOpportunitiesModal({
                             {/* Opportunity fields only: standard, then the opportunity custom fields by folder. Picking a
                                 field another column uses moves it here. */}
                             <FieldPicker
-                              ariaLabel={`Import column ${h} as`}
+                              ariaLabel={t("import.col_label", { name: h })}
                               value={mapping[col] || ""}
                               onChange={(key) => setColumnField(col, key)}
                               fields={fields}
                               usedBy={usedBy}
                               stealUsed
-                              noneLabel="Don't import"
-                              placeholder="Don't import"
+                              noneLabel={t("import.dont_import")}
+                              placeholder={t("import.dont_import")}
                             />
                           </td>
                         </tr>
@@ -514,7 +512,7 @@ export default function ImportOpportunitiesModal({
                 {!hasName && (
                   <p role="alert" className="flex items-center gap-1.5 text-[12.5px] text-amber-300">
                     <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
-                    Match a column to Opportunity name (or Contact name) so every opportunity gets a name.
+                    {t("import.need_name")}
                   </p>
                 )}
               </section>
@@ -522,32 +520,31 @@ export default function ImportOpportunitiesModal({
               <section className="grid gap-4 rounded-xl border border-line bg-surface-1 p-4 sm:grid-cols-2">
                 {forceOwner && (
                   <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2 sm:col-span-2">
-                    Your account only works with opportunities assigned to you, so everything you import is assigned to you.
+                    {t("import.forced_owner")}
                   </p>
                 )}
                 <div className="space-y-1.5">
-                  <label htmlFor="imp-pipeline" className="block text-[12.5px] font-medium text-ink-2">Pipeline for rows without one</label>
+                  <label htmlFor="imp-pipeline" className="block text-[12.5px] font-medium text-ink-2">{t("import.default_pipeline")}</label>
                   <NativeSelect id="imp-pipeline" value={defaultPipeline?.id || ""} onChange={(e) => { setDefaultPipelineId(e.target.value); setDefaultStageId(null); }}>
-                    {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}</option>)}
+                    {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name || t("import.untitled_pipeline")}</option>)}
                   </NativeSelect>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="imp-stage" className="block text-[12.5px] font-medium text-ink-2">Stage for rows without one</label>
+                  <label htmlFor="imp-stage" className="block text-[12.5px] font-medium text-ink-2">{t("import.default_stage")}</label>
                   <NativeSelect id="imp-stage" value={defaultStageId || defaultStages[0]?.id || ""} onChange={(e) => setDefaultStageId(e.target.value)} disabled={!defaultStages.length}>
                     {defaultStages.map((s, i) => <option key={s.id || i} value={s.id || ""}>{s.name}</option>)}
                   </NativeSelect>
                 </div>
                 <p className="text-[12px] text-ink-3 sm:col-span-2">
-                  Pipeline and Stage columns can hold a name or an ID (capital letters don&apos;t matter). A blank stage uses the
-                  stage above, or the first stage of the row&apos;s pipeline.
+                  {t("import.id_hint")}
                 </p>
 
                 {ambiguousDates && (
                   <div className="space-y-1.5 sm:col-span-2">
-                    <label htmlFor="imp-date-order" className="block text-[12.5px] font-medium text-ink-2">Dates like &ldquo;{closeValues.find((v) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(String(v).trim()))}&rdquo; mean</label>
+                    <label htmlFor="imp-date-order" className="block text-[12.5px] font-medium text-ink-2">{t("import.dates_like", { example: closeValues.find((v) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(String(v).trim())) })}</label>
                     <NativeSelect id="imp-date-order" value={dateOrder} onChange={(e) => setDateOrderChoice(e.target.value)} className="sm:max-w-xs">
-                      <option value="dmy">Day first (31/12/2026)</option>
-                      <option value="mdy">Month first (12/31/2026)</option>
+                      <option value="dmy">{t("import.day_first")}</option>
+                      <option value="mdy">{t("import.month_first")}</option>
                     </NativeSelect>
                   </div>
                 )}
@@ -555,13 +552,13 @@ export default function ImportOpportunitiesModal({
                 <label className="flex items-start gap-2.5 text-[13px] sm:col-span-2">
                   <Checkbox checked={createContacts} onCheckedChange={(v) => setCreateContacts(v === true)} className="mt-0.5" />
                   <span>
-                    <span className="block font-medium text-ink">Create contacts that don&apos;t exist yet</span>
-                    <span className="block text-[12px] text-ink-3">Rows are matched to contacts by email, then phone (last 10 digits). Off: unmatched rows are imported without a linked contact.</span>
+                    <span className="block font-medium text-ink">{t("import.create_contacts")}</span>
+                    <span className="block text-[12px] text-ink-3">{t("import.create_contacts_hint")}</span>
                   </span>
                 </label>
 
                 <fieldset className="space-y-1.5 sm:col-span-2">
-                  <legend className="text-[12.5px] font-medium text-ink-2">If the contact already has an open opportunity in that pipeline</legend>
+                  <legend className="text-[12.5px] font-medium text-ink-2">{t("import.dup_legend")}</legend>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {DUPLICATE_MODES.map((m) => (
                       <label
@@ -573,24 +570,24 @@ export default function ImportOpportunitiesModal({
                       >
                         <input type="radio" name="imp-dup" className="mt-0.5 accent-[rgb(59,130,246)]" checked={dupMode === m.key} onChange={() => setDuplicateMode(m.key)} />
                         <span>
-                          <span className="block font-medium text-ink">{m.label}</span>
-                          <span className="block text-[12px] text-ink-3">{m.hint}</span>
+                          <span className="block font-medium text-ink">{t(`import.duplicates.${m.key}`, { defaultValue: m.label })}</span>
+                          <span className="block text-[12px] text-ink-3">{t(`import.duplicates.${m.key}_hint`, { defaultValue: m.hint })}</span>
                         </span>
                       </label>
                     ))}
                   </div>
                   <p className="text-[12px] text-ink-3">
                     {allowDuplicates
-                      ? "Your account allows more than one open opportunity per contact in a pipeline."
-                      : "Your account allows one open opportunity per contact in each pipeline (Settings › Opportunities & Pipelines)."}
+                      ? t("import.dups_allowed")
+                      : t("import.dups_blocked")}
                   </p>
                 </fieldset>
 
                 <label className="flex items-start gap-2.5 text-[13px] sm:col-span-2">
                   <Checkbox checked={skipAutomation} onCheckedChange={(v) => setSkipAutomation(v === true)} className="mt-0.5" />
                   <span>
-                    <span className="block font-medium text-ink">Don&apos;t trigger workflows for imported opportunities</span>
-                    <span className="block text-[12px] text-ink-3">Useful when moving old deals in: no &ldquo;opportunity created&rdquo; automations run for the opportunities this import creates. Updates to existing opportunities still run their workflows.</span>
+                    <span className="block font-medium text-ink">{t("import.skip_auto")}</span>
+                    <span className="block text-[12px] text-ink-3">{t("import.skip_auto_hint")}</span>
                   </span>
                 </label>
               </section>
@@ -603,67 +600,67 @@ export default function ImportOpportunitiesModal({
               {existing.loading || !plan ? (
                 <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  Checking your existing contacts and opportunities…
-                  {lookUp && contactMatch.total > 0 && <span className="tabular-nums">{contactMatch.done.toLocaleString()} of {contactMatch.total.toLocaleString()}</span>}
+                  {t("import.checking")}
+                  {lookUp && contactMatch.total > 0 && <span className="tabular-nums">{t("import.of", { n: formatNumber(contactMatch.done), total: formatNumber(contactMatch.total) })}</span>}
                 </div>
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                    <Stat label="New" value={summary.create} />
-                    <Stat label="Updates" value={summary.update} />
-                    <Stat label="Skipped" value={summary.skip} muted />
-                    <Stat label="Problems" value={summary.fail} danger={summary.fail > 0} />
-                    <Stat label="New contacts" value={summary.newContacts} muted />
+                    <Stat label={t("import.stat.new")} value={summary.create} />
+                    <Stat label={t("import.stat.updates")} value={summary.update} />
+                    <Stat label={t("import.stat.skipped")} value={summary.skip} muted />
+                    <Stat label={t("import.stat.problems")} value={summary.fail} danger={summary.fail > 0} />
+                    <Stat label={t("import.stat.new_contacts")} value={summary.newContacts} muted />
                   </div>
                   {lookUp && contactMatch.failed && (
                     <p role="alert" className="flex items-start gap-1.5 text-[12.5px] text-amber-300">
                       <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      Existing contacts couldn&apos;t be checked, so rows may create contacts you already have. Go back and try again.
+                      {t("import.contacts_failed")}
                     </p>
                   )}
                   {(existing.limited || existing.failed) && (
                     <p className="flex items-start gap-1.5 text-[12.5px] text-amber-300">
                       <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       {existing.failed
-                        ? "Existing opportunities couldn't be checked, so duplicates won't be detected."
-                        : "You can only see your own opportunities, so duplicates are only checked against those."}
+                        ? t("import.deals_failed")
+                        : t("import.deals_limited")}
                     </p>
                   )}
 
                   <section className="space-y-2">
-                    <h3 className="text-[13px] font-medium text-ink">First {Math.min(5, rows.length)} rows</h3>
+                    <h3 className="text-[13px] font-medium text-ink">{t("import.first_rows", { n: Math.min(5, rows.length) })}</h3>
                     <div className="overflow-x-auto rounded-xl border border-line">
                       <table className="w-full text-left text-[12.5px]">
                         <thead className="border-b border-line bg-surface-2 text-[12px] text-ink-3">
                           <tr className="whitespace-nowrap">
-                            <th scope="col" className="h-9 px-3 font-medium">Row</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Opportunity</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Contact</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Pipeline › Stage</th>
-                            <th scope="col" className="h-9 px-3 text-right font-medium">Value</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Status</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Owner</th>
-                            <th scope="col" className="h-9 px-3 font-medium">Will be</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.row")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.opportunity")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.contact")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.pipeline_stage")}</th>
+                            <th scope="col" className="h-9 px-3 text-right font-medium">{t("import.th.value")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.status")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.owner")}</th>
+                            <th scope="col" className="h-9 px-3 font-medium">{t("import.th.will_be")}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
                           {plan.entries.slice(0, 5).map((e) => {
                             const r = e.row;
-                            const pill = ACTION_PILL[e.action];
+                            const tone = ACTION_PILL[e.action];
                             return (
                               <tr key={r.line} className="h-10 align-middle">
                                 <td className="px-3 tabular-nums text-ink-4">{r.line}</td>
                                 <td className="max-w-[150px] truncate px-3 font-medium text-ink" title={r.title}>{r.title || "—"}</td>
                                 <td className="max-w-[140px] truncate px-3 text-ink-2" title={r.contact.email || r.contact.phone}>
                                   {r.contact.name || r.contact.email || r.contact.phone || "—"}
-                                  {e.contactRef?.pending && <span className="ml-1 text-[11px] text-ink-4">(new)</span>}
+                                  {e.contactRef?.pending && <span className="ml-1 text-[11px] text-ink-4">{t("import.new_tag")}</span>}
                                 </td>
                                 <td className="max-w-[170px] truncate px-3 text-ink-2">{r.pipeline ? `${r.pipeline.name} › ${r.stage?.name || "—"}` : "—"}</td>
                                 <td className="px-3 text-right tabular-nums text-ink-2">{r.provided.has("value") ? formatCurrency(r.deal.value, currency) : "—"}</td>
-                                <td className="px-3 capitalize text-ink-2">{r.deal.status || "open"}</td>
+                                <td className="px-3 text-ink-2">{t(`modal.status.${r.deal.status || "open"}`)}</td>
                                 <td className="max-w-[110px] truncate px-3 text-ink-2">{r.deal.owner_name || "—"}</td>
                                 <td className="px-3" title={e.reason || undefined}>
-                                  <StatusPill tone={pill.tone} dot={false}>{pill.label}</StatusPill>
+                                  <StatusPill tone={tone} dot={false}>{t(`import.pill.${e.action}`)}</StatusPill>
                                 </td>
                               </tr>
                             );
@@ -679,7 +676,7 @@ export default function ImportOpportunitiesModal({
                   />
                   {summary.warnings > 0 && (
                     <p className="text-[12.5px] text-ink-3">
-                      {plural(summary.warnings, "row")} will import with a note (for example an owner that isn&apos;t a team member). They&apos;re listed in the report after the import.
+                      {t("import.with_note", { count: summary.warnings })}
                     </p>
                   )}
                 </>
@@ -691,14 +688,14 @@ export default function ImportOpportunitiesModal({
             <div className="space-y-3 py-8" role="status" aria-live="polite">
               <p className="text-center text-[13.5px] font-medium text-ink">
                 {progress.phase === "sending"
-                  ? "Sending the rows to the server… please keep this window open for a moment."
-                  : "Importing on the server. You can close this window: the import carries on, and you get a notification when it is done."}
+                  ? t("import.sending")
+                  : t("import.importing_server")}
               </p>
               <div className="mx-auto h-2 max-w-md overflow-hidden rounded-full bg-surface-3">
                 <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
               </div>
               <p className="text-center text-[12.5px] tabular-nums text-ink-3">
-                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} {progress.phase === "sending" ? "sent" : "saved"} ({pct}%)
+                {t(progress.phase === "sending" ? "import.sent" : "import.saved", { n: formatNumber(progress.done), total: formatNumber(progress.total), pct })}
               </p>
             </div>
           )}
@@ -720,41 +717,41 @@ export default function ImportOpportunitiesModal({
             {step === "map" && (
               <Button type="button" variant="ghost" size="sm" onClick={reset}>
                 <ArrowLeft aria-hidden="true" />
-                Choose Another File
+                {t("import.another_file")}
               </Button>
             )}
             {step === "review" && (
               <Button type="button" variant="ghost" size="sm" onClick={() => setStep("map")}>
                 <ArrowLeft aria-hidden="true" />
-                Back to Columns
+                {t("import.back")}
               </Button>
             )}
           </div>
           {step !== "done" && (
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={step === "importing" && !serverJobId}>
-              {step === "importing" ? "Close" : "Cancel"}
+              {step === "importing" ? t("common:actions.close") : t("common:actions.cancel")}
             </Button>
           )}
           {step === "map" && (
             <Button type="button" onClick={goReview} disabled={!hasName || !pipelines.length}>
-              Review Import
+              {t("import.review")}
             </Button>
           )}
           {step === "review" && (
             <Button type="button" onClick={runImport} disabled={!plan || !(summary?.create || summary?.update)}>
               {summary && (summary.create || summary.update)
-                ? `Import ${plural(summary.create + summary.update, "Opportunity", "Opportunities")}`
-                : "Nothing to Import"}
+                ? t("import.import_n", { count: summary.create + summary.update })
+                : t("import.nothing")}
             </Button>
           )}
           {step === "importing" && (
             <Button type="button" disabled>
               <Loader2 aria-hidden="true" className="animate-spin" />
-              Importing…
+              {t("import.importing")}
             </Button>
           )}
           {step === "done" && (
-            <Button type="button" onClick={() => handleOpenChange(false)}>Done</Button>
+            <Button type="button" onClick={() => handleOpenChange(false)}>{t("common:actions.done")}</Button>
           )}
         </div>
       </DialogContent>
@@ -763,16 +760,17 @@ export default function ImportOpportunitiesModal({
 }
 
 function FileBar({ file, rows, onRemove }) {
+  const { t } = useTranslation("pipeline");
   if (!file) return null;
   return (
     <div className="flex h-12 items-center gap-3 rounded-xl border border-line bg-surface-1 px-3">
       <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium text-ink">{file.name}</p>
-        <p className="text-[12px] tabular-nums text-ink-3">{(file.size / 1024).toFixed(1)} KB · {plural(rows, "row")}</p>
+        <p className="text-[12px] tabular-nums text-ink-3">{t("import.size", { kb: formatNumber(file.size / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), rows: rowsText(rows) })}</p>
       </div>
       {onRemove && (
-        <Button type="button" variant="ghost" size="icon" aria-label="Remove file" title="Remove file" onClick={onRemove} className="h-7 w-7 text-ink-4 hover:bg-surface-3 hover:text-ink">
+        <Button type="button" variant="ghost" size="icon" aria-label={t("import.remove_file")} title={t("import.remove_file")} onClick={onRemove} className="h-7 w-7 text-ink-4 hover:bg-surface-3 hover:text-ink">
           <X aria-hidden="true" className="h-4 w-4" />
         </Button>
       )}
@@ -784,41 +782,43 @@ function Stat({ label, value, muted = false, danger = false }) {
   return (
     <div className="rounded-lg border border-line bg-surface-1 px-3 py-2">
       <p className="text-[11.5px] text-ink-3">{label}</p>
-      <p className={cn("text-[18px] font-semibold tabular-nums", danger ? "text-red-300" : muted ? "text-ink-2" : "text-ink")}>{Number(value || 0).toLocaleString()}</p>
+      <p className={cn("text-[18px] font-semibold tabular-nums", danger ? "text-red-300" : muted ? "text-ink-2" : "text-ink")}>{formatNumber(Number(value || 0))}</p>
     </div>
   );
 }
 
 function ProblemList({ entries, onDownload }) {
+  const { t } = useTranslation("pipeline");
   if (!entries.length) return null;
   return (
     <section className="space-y-2 rounded-xl border border-line bg-surface-1 p-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[13px] font-medium text-ink">{plural(entries.length, "row")} won&apos;t be imported</h3>
+        <h3 className="text-[13px] font-medium text-ink">{t("import.wont", { count: entries.length })}</h3>
         <Button type="button" variant="ghost" size="sm" onClick={onDownload} className="text-blue-300">
           <Download aria-hidden="true" />
-          Download These Rows
+          {t("import.download_rows")}
         </Button>
       </div>
       <ul className="space-y-1 text-[12.5px]">
         {entries.slice(0, 6).map((e) => (
           <li key={e.row.line} className="flex gap-2">
-            <span className="w-14 shrink-0 tabular-nums text-ink-4">Row {e.row.line}</span>
+            <span className="w-14 shrink-0 tabular-nums text-ink-4">{t("import.row_n", { n: e.row.line })}</span>
             <span className={e.action === "fail" ? "text-red-300" : "text-ink-2"}>{e.reason}</span>
           </li>
         ))}
       </ul>
-      {entries.length > 6 && <p className="text-[12px] text-ink-4">…and {plural(entries.length - 6, "more row")}. Download the rows to see them all.</p>}
+      {entries.length > 6 && <p className="text-[12px] text-ink-4">{t("import.more", { count: entries.length - 6 })}</p>}
     </section>
   );
 }
 
 function DoneSummary({ outcome, onDownload }) {
+  const { t } = useTranslation("pipeline");
   const { counts, results, error } = outcome;
   const reasons = new Map();
   for (const r of results) {
     if (!r.reason || (r.outcome !== "failed" && r.outcome !== "skipped")) continue;
-    const key = `${r.outcome}: ${r.reason.replace(/“[^”]*”/g, "“…”")}`;
+    const key = `${t(`import.outcome.${r.outcome}`)}: ${r.reason.replace(/“[^”]*”|«[^»]*»/g, (q) => (q.startsWith("«") ? "«…»" : "“…”"))}`;
     reasons.set(key, (reasons.get(key) || 0) + 1);
   }
   const top = [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -826,16 +826,16 @@ function DoneSummary({ outcome, onDownload }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <Stat label="Created" value={counts.created} />
-        <Stat label="Updated" value={counts.updated} />
-        <Stat label="Skipped" value={counts.skipped} muted />
-        <Stat label="Failed" value={counts.failed} danger={counts.failed > 0} />
-        <Stat label="New contacts" value={counts.contactsCreated} muted />
+        <Stat label={t("import.stat.created")} value={counts.created} />
+        <Stat label={t("import.stat.updated")} value={counts.updated} />
+        <Stat label={t("import.stat.skipped")} value={counts.skipped} muted />
+        <Stat label={t("import.stat.failed")} value={counts.failed} danger={counts.failed > 0} />
+        <Stat label={t("import.stat.new_contacts")} value={counts.contactsCreated} muted />
       </div>
-      {error && <p role="alert" className="text-[12.5px] text-red-300">The import stopped early: {error}</p>}
+      {error && <p role="alert" className="text-[12.5px] text-red-300">{t("import.stopped_early", { error })}</p>}
       {top.length > 0 && (
         <section className="space-y-1.5">
-          <h3 className="text-[13px] font-medium text-ink">Why some rows weren&apos;t imported</h3>
+          <h3 className="text-[13px] font-medium text-ink">{t("import.why")}</h3>
           <ul className="space-y-1 text-[12.5px] text-ink-2">
             {top.map(([reason, n]) => (
               <li key={reason} className="flex gap-2">
@@ -849,7 +849,7 @@ function DoneSummary({ outcome, onDownload }) {
       {hasReport && (
         <Button type="button" variant="outline" size="sm" onClick={onDownload}>
           <Download aria-hidden="true" />
-          Download Report (CSV)
+          {t("import.report")}
         </Button>
       )}
     </div>

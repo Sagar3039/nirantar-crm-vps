@@ -157,11 +157,19 @@ export function calendarDaysUntil(value, now = Date.now()) {
 }
 
 /** "Today", "Tomorrow", "In 4 days", "Yesterday", "3 days overdue" (overdueWord false: "3 days ago"). */
-export function relativeDays(n, { overdueWord = true } = {}) {
+export function relativeDays(n, { overdueWord = true, t = null } = {}) {
   if (n === null || n === undefined || !Number.isFinite(n)) return null;
-  if (n === 0) return "Today";
-  if (n === 1) return "Tomorrow";
-  if (n > 1) return `In ${n} days`;
-  if (!overdueWord) return n === -1 ? "Yesterday" : `${-n} days ago`;
-  return `${-n} ${n === -1 ? "day" : "days"} overdue`;
+  // `t` ("pipeline" namespace) gives the words in the person's language; English without it.
+  if (t) {
+    if (n === 0) return t("card.rel.today");
+    if (n === 1) return t("card.rel.tomorrow");
+    if (n > 1) return t("card.rel.in_days", { n });
+    if (!overdueWord) return n === -1 ? t("card.rel.yesterday") : t("card.rel.days_ago", { n: -n });
+    return t("card.rel.overdue", { count: -n });
+  }
+  if (n === 0) return "Today"; // i18n-ignore: English without t
+  if (n === 1) return "Tomorrow"; // i18n-ignore
+  if (n > 1) return `In ${n} days`; // i18n-ignore
+  if (!overdueWord) return n === -1 ? "Yesterday" : `${-n} days ago`; // i18n-ignore
+  return `${-n} ${n === -1 ? "day" : "days"} overdue`; // i18n-ignore
 }

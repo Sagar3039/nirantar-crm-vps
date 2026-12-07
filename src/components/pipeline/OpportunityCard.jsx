@@ -48,6 +48,9 @@ import { StatusPill } from "@/components/app/kit";
 import TagBadge from "@/components/common/TagBadge";
 import { requestDialer } from "@/lib/dialerStore";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDate as fmtDate, formatDateTime, formatTime } from "@/i18n/format";
 
 /** A stored date as a Date: "YYYY-MM-DD" is a local calendar day (not UTC midnight), Firestore Timestamps too. */
 function toDate(val) {
@@ -64,7 +67,7 @@ function toDate(val) {
 function formatDate(val) {
   const d = toDate(val);
   if (!d) return null;
-  return d.toLocaleDateString(undefined, {
+  return fmtDate(d, {
     month: "short",
     day: "numeric",
     year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined
@@ -76,21 +79,19 @@ function daysSince(val) {
   const d = toDate(val);
   if (!d) return null;
   const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
-  return days === 0 ? "Today" : `${days} ${days === 1 ? "day" : "days"}`;
+  return days === 0 ? tr("pipeline:card.today") : tr("pipeline:card.days", { count: days });
 }
 
-const time = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const time = (d) => formatTime(d, { hour: "numeric", minute: "2-digit" });
 
 /** Short label for the next appointment chip ("Today 3:00 PM", "Tomorrow 9:30 AM", "Nov 18") + the full text. */
 function appointmentLabel(d) {
   const days = calendarDaysUntil(d);
-  const full = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  if (days === 0) return { short: `Today ${time(d)}`, full };
-  if (days === 1) return { short: `Tomorrow ${time(d)}`, full };
+  const full = formatDateTime(d, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (days === 0) return { short: tr("pipeline:card.appt_today", { time: time(d) }), full };
+  if (days === 1) return { short: tr("pipeline:card.appt_tomorrow", { time: time(d) }), full };
   return { short: formatDate(d), full };
 }
-
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function CountBadge({ n, tone = "neutral", dot = false }) {
   if (dot && !(n > 0)) {
@@ -138,6 +139,7 @@ export default function OpportunityCard({
   onMoveToStage,
   onDelete
 }) {
+  const { t } = useTranslation("pipeline");
   const navigate = useNavigate();
   const params = useParams();
   const accountId = accountIdProp || params.accountId;
@@ -151,7 +153,7 @@ export default function OpportunityCard({
   const { layout, enabledFields, quickActions } = config;
   const shows = (key) => enabledFields.includes(key);
 
-  const title = deal.title || "Untitled opportunity";
+  const title = deal.title || t("card.untitled");
   const status = String(deal.status || "open").toLowerCase();
   const statusInfo = STATUS_CONFIG[status] || STATUS_CONFIG.open;
   const money = formatMoney(deal.value, deal.currency || currency);
@@ -185,7 +187,7 @@ export default function OpportunityCard({
 
   const callContact = () => {
     if (phone) requestDialer(phone, true);
-    else toast.error("This contact has no phone number.");
+    else toast.error(t("card.no_phone"));
   };
 
   const openConversation = () => {
@@ -236,9 +238,9 @@ export default function OpportunityCard({
       case "next_task_due":
         return s?.nextTaskDue ? formatDate(s.nextTaskDue) : null;
       case "days_until_next_task":
-        return relativeDays(nextTaskDays);
+        return relativeDays(nextTaskDays, { t });
       case "days_until_next_appointment":
-        return relativeDays(apptDays);
+        return relativeDays(apptDays, { t });
       default:
         return null;
     }
@@ -256,7 +258,7 @@ export default function OpportunityCard({
   const showStatusPill = status !== "open" || shows("status");
   const unreadN = s?.unreadMessages || 0;
   const hasUnread = Boolean(s?.unread);
-  const unreadText = hasUnread ? (unreadN > 0 ? `${plural(unreadN, "unread message")}` : "Marked unread") : "";
+  const unreadText = hasUnread ? (unreadN > 0 ? t("card.unread", { count: unreadN }) : t("card.marked_unread")) : "";
 
   const iconBtn =
     "relative grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
@@ -266,7 +268,7 @@ export default function OpportunityCard({
   if (quickActions.call) {
     actions.push(
       <button key="call" type="button" onClick={callContact} className={cn(iconBtn, !phone && "opacity-50")}
-        aria-label={phone ? `Call ${phone}` : "Call (this contact has no phone number)"} title={phone ? `Call ${phone}` : "No phone number"}>
+        aria-label={phone ? t("card.call", { phone }) : t("card.call_none")} title={phone ? t("card.call", { phone }) : t("card.no_phone_title")}>
         <Phone aria-hidden="true" className="h-3.5 w-3.5" />
       </button>
     );
@@ -277,7 +279,7 @@ export default function OpportunityCard({
     if (phone) {
       actions.push(
         <button key="sms" type="button" onClick={openConversation} className={cn(iconBtn, hasUnread && "text-blue-300")}
-          aria-label={`Send an SMS: open the conversation${suffix}`} title={`SMS${hasUnread ? ` · ${unreadText}` : ""}`}>
+          aria-label={t("card.sms_label", { suffix })} title={t("card.sms_title", { suffix: hasUnread ? ` · ${unreadText}` : "" })}>
           <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
           {badge}
         </button>
@@ -286,7 +288,7 @@ export default function OpportunityCard({
     if (email) {
       actions.push(
         <button key="email" type="button" onClick={openConversation} className={iconBtn}
-          aria-label={`Send an email: open the conversation${phone ? "" : suffix}`} title={`Email ${email}`}>
+          aria-label={t("card.email_label", { suffix: phone ? "" : suffix })} title={t("card.email_title", { email })}>
           <Mail aria-hidden="true" className="h-3.5 w-3.5" />
           {!phone && badge}
         </button>
@@ -295,7 +297,7 @@ export default function OpportunityCard({
     if (!phone && !email) {
       actions.push(
         <button key="conv" type="button" onClick={openConversation} className={cn(iconBtn, hasUnread && "text-blue-300")}
-          aria-label={`Open the conversation${suffix}`} title={`Conversation${hasUnread ? ` · ${unreadText}` : ""}`}>
+          aria-label={t("card.conv_label", { suffix })} title={t("card.conv_title", { suffix: hasUnread ? ` · ${unreadText}` : "" })}>
           <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
           {badge}
         </button>
@@ -306,7 +308,7 @@ export default function OpportunityCard({
     const n = s?.notes || 0;
     actions.push(
       <button key="notes" type="button" onClick={() => open("notes")} className={iconBtn}
-        aria-label={n ? `Notes (${n}): add or read notes` : "Add a note"} title={n ? `${plural(n, "note")} · Add a note` : "Add a note"}>
+        aria-label={n ? t("card.notes_label", { n }) : t("card.add_note")} title={n ? t("card.notes_title", { count: n }) : t("card.add_note")}>
         <StickyNote aria-hidden="true" className="h-3.5 w-3.5" />
         <CountBadge n={n} />
       </button>
@@ -315,11 +317,11 @@ export default function OpportunityCard({
   if (quickActions.tasks) {
     const n = s?.openTasks || 0;
     const overdue = s?.overdueTasks || 0;
-    const due = s?.nextTaskDue ? `next due ${formatDate(s.nextTaskDue)}` : "";
-    const label = n ? `${plural(n, "open task")}${overdue ? `, ${overdue} overdue` : ""}${due ? `, ${due}` : ""}` : "";
+    const due = s?.nextTaskDue ? t("card.next_due", { date: formatDate(s.nextTaskDue) }) : "";
+    const label = n ? `${t("card.open_tasks", { count: n })}${overdue ? t("card.overdue", { n: overdue }) : ""}${due}` : "";
     actions.push(
       <button key="tasks" type="button" onClick={() => open("tasks")} className={cn(iconBtn, overdue > 0 && "text-red-300")}
-        aria-label={n ? `Tasks: ${label}. Add a task` : "Add a task"} title={n ? `${label} · Add a task` : "Add a task"}>
+        aria-label={n ? t("card.tasks_label", { label }) : t("card.add_task")} title={n ? t("card.tasks_title", { label }) : t("card.add_task")}>
         <CheckSquare aria-hidden="true" className="h-3.5 w-3.5" />
         <CountBadge n={n} tone={overdue > 0 ? "red" : "neutral"} />
       </button>
@@ -327,17 +329,17 @@ export default function OpportunityCard({
   }
   if (quickActions.appointment && !upcomingAppt) {
     actions.push(
-      <button key="appt" type="button" onClick={() => open("appointments")} className={iconBtn} aria-label="Book an appointment" title="Book an appointment">
+      <button key="appt" type="button" onClick={() => open("appointments")} className={iconBtn} aria-label={t("card.book")} title={t("card.book")}>
         <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
       </button>
     );
   }
   if (quickActions.tags && tags.length > 0 && !shows("smart_tags")) {
     actions.push(
-      <span key="tags" className="inline-flex h-6 shrink-0 items-center gap-1 px-1 text-[11px] text-ink-4 tabular-nums" title={`Tags: ${tags.join(", ")}`}>
+      <span key="tags" className="inline-flex h-6 shrink-0 items-center gap-1 px-1 text-[11px] text-ink-4 tabular-nums" title={t("card.tags_title", { tags: tags.join(", ") })}>
         <Tag aria-hidden="true" className="h-3.5 w-3.5" />
         {tags.length}
-        <span className="sr-only">{tags.length === 1 ? "tag" : "tags"}</span>
+        <span className="sr-only">{t("card.tag_word", { count: tags.length })}</span>
       </span>
     );
   }
@@ -354,21 +356,21 @@ export default function OpportunityCard({
     const hasOwner = Boolean(deal.owner_id || deal.assigned_to || deal.owner);
 
     if (val >= 10000) {
-      list.push({ label: "High Value", color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" });
+      list.push({ label: t("card.smart.high_value"), color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" });
     } else if (val >= 5000 && ageDays <= 7) {
-      list.push({ label: "Hot Deal", color: "bg-amber-500/15 text-amber-300 border-amber-500/30" });
+      list.push({ label: t("card.smart.hot_deal"), color: "bg-amber-500/15 text-amber-300 border-amber-500/30" });
     }
     if (ageDays <= 3) {
-      list.push({ label: "New Lead", color: "bg-blue-500/15 text-blue-300 border-blue-500/30" });
+      list.push({ label: t("card.smart.new_lead"), color: "bg-blue-500/15 text-blue-300 border-blue-500/30" });
     }
     if (!hasOwner && status === "open") {
-      list.push({ label: "Unassigned", color: "bg-surface-3 text-ink-2 border-line-2" });
+      list.push({ label: t("card.smart.unassigned"), color: "bg-surface-3 text-ink-2 border-line-2" });
     }
     if (stale) {
-      list.push({ label: "Stale", color: "bg-red-500/15 text-red-300 border-red-500/30" });
+      list.push({ label: t("card.smart.stale"), color: "bg-red-500/15 text-red-300 border-red-500/30" });
     }
     return list;
-  }, [deal, status, stale]);
+  }, [deal, status, stale, t]);
 
   return (
     <article
@@ -418,10 +420,10 @@ export default function OpportunityCard({
               "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line-2 text-[9.5px] font-semibold text-ink-2",
               getAvatarBgColor(ownerName)
             )}
-            title={`Owner: ${ownerName}`}
+            title={t("card.owner", { name: ownerName })}
           >
             <span aria-hidden="true">{getInitials(ownerName)}</span>
-            <span className="sr-only">Owner: {ownerName}</span>
+            <span className="sr-only">{t("card.owner", { name: ownerName })}</span>
           </span>
         )}
 
@@ -436,7 +438,7 @@ export default function OpportunityCard({
                   // Hidden until hover only where hovering exists; always there on touch screens and with keyboard focus.
                   "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
                 )}
-                aria-label={`Actions for ${title}`}
+                aria-label={t("card.actions_for", { title })}
               >
                 <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
               </button>
@@ -444,17 +446,17 @@ export default function OpportunityCard({
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem onSelect={() => open()} className={menuItem}>
                 {canEdit ? <Pencil aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
-                <span>{canEdit ? "Edit Opportunity" : "View Opportunity"}</span>
+                <span>{canEdit ? t("card.edit") : t("card.view")}</span>
               </DropdownMenuItem>
               {contactId && accountId && (
                 <>
                   <DropdownMenuItem onSelect={viewContact} className={menuItem}>
                     <User aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                    <span>View Contact</span>
+                    <span>{t("card.view_contact")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={openConversation} className={menuItem}>
                     <MessageSquare aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                    <span>Open Conversation</span>
+                    <span>{t("card.open_conversation")}</span>
                   </DropdownMenuItem>
                 </>
               )}
@@ -465,25 +467,25 @@ export default function OpportunityCard({
                   {status !== "won" && (
                     <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "won")} className={menuItem}>
                       <Trophy aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Mark as Won</span>
+                      <span>{t("card.mark_won")}</span>
                     </DropdownMenuItem>
                   )}
                   {status !== "lost" && (
                     <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "lost")} className={menuItem}>
                       <XCircle aria-hidden="true" className="h-3.5 w-3.5 text-red-400" />
-                      <span>Mark as Lost</span>
+                      <span>{t("card.mark_lost")}</span>
                     </DropdownMenuItem>
                   )}
                   {status !== "abandoned" && (
                     <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "abandoned")} className={menuItem}>
                       <Archive aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                      <span>Mark as Abandoned</span>
+                      <span>{t("card.mark_abandoned")}</span>
                     </DropdownMenuItem>
                   )}
                   {status !== "open" && (
                     <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "open")} className={menuItem}>
                       <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                      <span>Reopen Opportunity</span>
+                      <span>{t("card.reopen")}</span>
                     </DropdownMenuItem>
                   )}
                 </>
@@ -493,7 +495,7 @@ export default function OpportunityCard({
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger className={menuItem}>
                     <ArrowRightCircle aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                    <span>Move to Stage</span>
+                    <span>{t("card.move_to_stage")}</span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-52">
                     {stages.map((st) => {
@@ -507,7 +509,7 @@ export default function OpportunityCard({
                         >
                           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: st.color || "hsl(var(--line-2))" }} />
                           <span className="truncate">{st.name}</span>
-                          {isCurrent && <Check aria-label="Current stage" className="ml-auto h-3.5 w-3.5 text-blue-400" />}
+                          {isCurrent && <Check aria-label={t("card.current_stage")} className="ml-auto h-3.5 w-3.5 text-blue-400" />}
                         </DropdownMenuItem>
                       );
                     })}
@@ -523,16 +525,16 @@ export default function OpportunityCard({
                     className="gap-2 text-red-300 focus:bg-red-500/10 focus:text-red-300"
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Delete Opportunity</span>
+                    <span>{t("card.delete")}</span>
                   </DropdownMenuItem>
                 </>
               ) : (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled title="Locked - ask an admin for 'Delete opportunities'" className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto">
+                  <DropdownMenuItem disabled title={t("card.locked")} className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto">
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Delete Opportunity</span>
-                    <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span>
+                    <span>{t("card.delete")}</span>
+                    <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">{t("card.locked_sr")}</span>
                   </DropdownMenuItem>
                 </>
               )}
@@ -546,20 +548,20 @@ export default function OpportunityCard({
         {shows("value") && <span className="text-[13px] font-medium tabular-nums text-ink">{money}</span>}
         {showStatusPill && (
           <StatusPill tone={statusInfo.tone} className="py-0 text-[11px]">
-            {statusInfo.label}
+            {t(`modal.status.${status}`, { defaultValue: statusInfo.label })}
           </StatusPill>
         )}
         {stale ? (
           <span
             className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium leading-[18px] text-amber-300"
-            title={`No stage change for ${plural(days, "day")}${stage?.rot_days ? ` (this stage turns stale after ${plural(stage.rot_days, "day")})` : ""}`}
+            title={stage?.rot_days ? t("card.stale_title_rot", { days: t("card.days", { count: days }), rot: t("card.days", { count: stage.rot_days }) }) : t("card.stale_title", { days: t("card.days", { count: days }) })}
           >
             <AlertTriangle aria-hidden="true" className="h-3 w-3" />
-            Stale · {plural(days, "day")} in stage
+            {t("card.stale_badge", { days: t("card.days", { count: days }) })}
           </span>
         ) : knowsStageTime ? (
-          <span className="text-[11.5px] tabular-nums text-ink-4" title={`${plural(days, "day")} in ${stageName ? `"${stageName}"` : "this stage"}`}>
-            {days === 0 ? "New in stage" : `${days}d in stage`}
+          <span className="text-[11.5px] tabular-nums text-ink-4" title={stageName ? t("card.in_stage_title", { days: t("card.days", { count: days }), stage: stageName }) : t("card.in_this_stage_title", { days: t("card.days", { count: days }) })}>
+            {days === 0 ? t("card.new_in_stage") : t("card.days_in_stage", { n: days })}
           </span>
         ) : null}
         {hasUnread && !(quickActions.chat && contactId) && (
@@ -572,7 +574,7 @@ export default function OpportunityCard({
 
       {status === "lost" && deal.lost_reason && !shows("lost_reason") && (
         <p className="mt-1.5 truncate text-[12px] text-ink-3" title={deal.lost_note ? `${deal.lost_reason}: ${deal.lost_note}` : deal.lost_reason}>
-          <span className="text-ink-4">Lost reason</span> {deal.lost_reason}
+          <span className="text-ink-4">{t("card.lost_reason")}</span> {deal.lost_reason}
         </p>
       )}
 
@@ -606,7 +608,7 @@ export default function OpportunityCard({
           )}
         >
           {bodyFields.map(({ key, val }) => {
-            const label = cardFieldLabel(key);
+            const label = cardFieldLabel(key, t);
             if (layout === "unlabeled") {
               return (
                 <div key={key} className="min-w-0">
@@ -634,8 +636,8 @@ export default function OpportunityCard({
               type="button"
               onClick={() => open("appointments")}
               className="ml-auto inline-flex h-6 min-w-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-blue-300 transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-              aria-label={`Next appointment ${appt.full}${s?.upcomingAppointments > 1 ? ` (${s.upcomingAppointments} upcoming)` : ""}. Open appointments`}
-              title={`Next appointment: ${appt.full}`}
+              aria-label={s?.upcomingAppointments > 1 ? t("card.next_appt_label_more", { when: appt.full, n: s.upcomingAppointments }) : t("card.next_appt_label", { when: appt.full })}
+              title={t("card.next_appt_title", { when: appt.full })}
             >
               <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
               <span className="truncate tabular-nums">{appt.short}</span>

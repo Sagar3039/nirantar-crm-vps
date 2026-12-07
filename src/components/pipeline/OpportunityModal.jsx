@@ -29,6 +29,7 @@ import NotesTab from "./modal/NotesTab";
 import TasksTab from "./modal/TasksTab";
 import AppointmentsTab from "./modal/AppointmentsTab";
 import ActivityTab from "./modal/ActivityTab";
+import { useTranslation } from "@/i18n/react";
 import {
   OPPORTUNITY_TABS,
   DEAL_STATUS_LABEL,
@@ -56,7 +57,7 @@ import {
   useDealAccess,
 } from "./modal/records";
 
-const TAB_LABELS = { details: "Details", notes: "Notes", tasks: "Tasks", appointments: "Appointments", activity: "Activity" };
+const TAB_LABELS = { details: "Details", notes: "Notes", tasks: "Tasks", appointments: "Appointments", activity: "Activity" }; // i18n-ignore: English fallbacks, shown via modal.window.tabs
 const stageNameOf = (s) => (typeof s === "string" ? s : s?.name || "");
 const sortedStages = (pipeline) =>
   Array.isArray(pipeline?.stages) ? [...pipeline.stages].filter(Boolean).sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0)) : [];
@@ -116,6 +117,7 @@ export default function OpportunityModal({
 }) {
   const idBase = `opp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const navigate = useNavigate();
+  const { t } = useTranslation("pipeline");
   const location = useLocation();
   const access = useDealAccess(accountId);
   const user = access.user;
@@ -198,9 +200,9 @@ export default function OpportunityModal({
     setDupBlocked(false);
     setBlockedHint(false);
     setSaving(false);
-    const t = d?.id && OPPORTUNITY_TABS.includes(wantTab) ? wantTab : "details";
-    setTab(t);
-    setVisited(new Set(["details", t]));
+    const startTab = d?.id && OPPORTUNITY_TABS.includes(wantTab) ? wantTab : "details";
+    setTab(startTab);
+    setVisited(new Set(["details", startTab]));
   };
 
   // Reset only when the window opens or another deal is shown. Re-renders of the parent (new `contacts`, reloaded
@@ -306,7 +308,7 @@ export default function OpportunityModal({
       contactId: c?.id || "",
       newContact: { name: "", email: "", phone: "" },
       businessName: f.businessName || c?.company || "",
-      title: f.title || (c ? `${contactDisplayName(c)} Opportunity` : ""),
+      title: f.title || (c ? t("modal.window.default_title", { name: contactDisplayName(c) }) : ""),
     }));
     setError(null);
   };
@@ -346,10 +348,10 @@ export default function OpportunityModal({
 
   const confirmDiscard = () =>
     confirmAction({
-      title: "Discard changes?",
-      description: "You have changes to this opportunity that haven't been saved.",
-      confirmText: "Discard Changes",
-      cancelText: "Keep Editing",
+      title: t("modal.window.discard_title"),
+      description: t("modal.window.discard_body"),
+      confirmText: t("modal.window.discard_confirm"),
+      cancelText: t("modal.window.keep_editing"),
     });
 
   const requestClose = async () => {
@@ -383,7 +385,7 @@ export default function OpportunityModal({
         try {
           c = await findExistingContact(accountId, { email: nc.email, phone: nc.phone });
           if (c) {
-            toast.success(`Using the existing contact ${contactDisplayName(c)}`, { description: "A contact with this email or phone is already in this account." });
+            toast.success(t("modal.quick_contact.existing", { name: contactDisplayName(c) }), { description: t("modal.quick_contact.existing_body") });
           } else {
             c = await createQuickContact({
               accountId,
@@ -391,13 +393,13 @@ export default function OpportunityModal({
               fields: { name: nc.name, email: nc.email, phone: nc.phone, company: form.businessName },
               createdBy: user,
             });
-            toast.success(`Contact created: ${contactDisplayName(c)}`);
+            toast.success(t("modal.quick_contact.created", { name: contactDisplayName(c) }));
             rememberCreated(c);
           }
           pickContact(c);
         } catch (err) {
           console.error("Could not create the contact:", err);
-          toast.error(err?.code === "permission-denied" ? "You do not have permission to add contacts." : "The contact could not be created. Try again.");
+          toast.error(err?.code === "permission-denied" ? t("modal.quick_contact.no_permission") : t("modal.window.contact_failed"));
           return;
         }
       }
@@ -408,7 +410,7 @@ export default function OpportunityModal({
           setDuplicate(dup);
           setDupBlocked(true);
           setTab("details");
-          toast.warning("This contact already has an open opportunity in this pipeline.");
+          toast.warning(t("modal.window.dup_toast"));
           return;
         }
       }
@@ -455,10 +457,10 @@ export default function OpportunityModal({
     const dup = duplicate;
     if (!dup) return;
     if (dirty && !(await confirmAction({
-      title: "Open the existing opportunity?",
-      description: "What you typed for the new opportunity will be discarded.",
-      confirmText: "Open Existing",
-      cancelText: "Stay Here",
+      title: t("modal.window.open_title"),
+      description: t("modal.window.open_body"),
+      confirmText: t("modal.window.open_confirm"),
+      cancelText: t("modal.window.stay"),
       tone: "default",
     }))) return;
     if (onOpenDeal) {
@@ -480,9 +482,9 @@ export default function OpportunityModal({
   const handleDelete = async () => {
     if (!current?.id) return;
     if (!(await confirmAction({
-      title: `Delete "${current.title || "this opportunity"}"?`,
-      description: "The opportunity is permanently deleted. This cannot be undone.",
-      confirmText: "Delete Opportunity",
+      title: t("modal.window.delete_title", { title: current.title || t("modal.window.this_opportunity") }),
+      description: t("modal.window.delete_body"),
+      confirmText: t("modal.window.delete_confirm"),
     }))) return;
     try {
       await onDelete?.(current.id);
@@ -502,9 +504,9 @@ export default function OpportunityModal({
 
   const tabItems = OPPORTUNITY_TABS.map((key) => ({
     key,
-    label: TAB_LABELS[key],
+    label: t(`modal.window.tabs.${key}`, { defaultValue: TAB_LABELS[key] }),
     disabled: key !== "details" && !isEditing,
-    hint: "Save the opportunity first",
+    hint: t("modal.window.tab_hint"),
   }));
 
   // The contact tabs always show the SAVED contact of the deal (not one picked but not yet saved).
@@ -512,7 +514,8 @@ export default function OpportunityModal({
     ? (contact?.id && contact.id === current.contact_id ? contact : contactFromDeal(current))
     : null;
   const showOpenContact = Boolean(accountId && contact?.id && !location.pathname.includes(`/contacts/${contact.id}`));
-  const errFor = (fieldId) => (error?.field === fieldId ? error.message : undefined);
+  const errText = (e) => (e ? t(`modal.window.errors.${e.code}`, { defaultValue: e.message }) : undefined);
+  const errFor = (fieldId) => (error?.field === fieldId ? errText(error) : undefined);
   const currentStageMissing = form.stage && !stages.some((s) => stageNameOf(s) === form.stage);
   const dupStage = duplicate ? dealStageName(duplicate, sortedStages(pipelines.find((p) => p.id === duplicate.pipeline_id))) : "";
   const tabProps = { idBase, accountId, agencyId: agencyId || subAccount?.agency_id || null, contact: savedContact, deal: current, user, people };
@@ -538,22 +541,22 @@ export default function OpportunityModal({
         >
           {/* Header + tabs */}
           <div className="border-b border-line px-6 pt-5 pr-12">
-            <DialogTitle>{readOnly ? "Opportunity" : isEditing ? "Edit Opportunity" : "Add Opportunity"}</DialogTitle>
+            <DialogTitle>{readOnly ? t("modal.window.opportunity") : isEditing ? t("modal.window.edit_title") : t("modal.window.add_title")}</DialogTitle>
             <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               {isEditing ? (
                 <>
-                  <span className="truncate font-medium text-ink-2">{current.title || "Untitled opportunity"}</span>
-                  <StatusPill tone={DEAL_STATUS_TONE[dealStatusOf(current)]}>{DEAL_STATUS_LABEL[dealStatusOf(current)]}</StatusPill>
+                  <span className="truncate font-medium text-ink-2">{current.title || t("modal.window.untitled")}</span>
+                  <StatusPill tone={DEAL_STATUS_TONE[dealStatusOf(current)]}>{t(`modal.status.${dealStatusOf(current)}`, { defaultValue: DEAL_STATUS_LABEL[dealStatusOf(current)] })}</StatusPill>
                   <span className="tabular-nums">{formatMoney(current.value, currency)}</span>
                 </>
               ) : (
-                "Pick a contact, name the deal and choose where it starts in the pipeline."
+                t("modal.window.new_desc")
               )}
             </DialogDescription>
             <ModalTabs
               className="mt-3"
               idBase={idBase}
-              label="Opportunity sections"
+              label={t("modal.window.tabs_label")}
               items={tabItems}
               value={tab}
               onChange={changeTab}
@@ -565,7 +568,7 @@ export default function OpportunityModal({
               role={blockedHint ? "status" : undefined}
               className={`border-b border-line px-6 py-2 text-[12px] ${blockedHint ? "bg-amber-500/10 text-amber-200" : "text-ink-4"}`}
             >
-              Notes, tasks, appointments and activity open once the opportunity is saved.
+              {t("modal.window.locked_tabs")}
             </p>
           )}
 
@@ -587,14 +590,14 @@ export default function OpportunityModal({
                   <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-medium text-amber-100">
-                      {contactDisplayName(contact) || "This contact"} already has an open opportunity in this pipeline
+                      {t("modal.window.dup_title", { name: contactDisplayName(contact) || t("modal.window.this_contact") })}
                     </p>
                     <p className="mt-0.5 text-[12.5px] text-ink-2">
-                      “{duplicate.title || "Untitled opportunity"}”{dupStage ? ` · ${dupStage}` : ""} · {formatMoney(duplicate.value, duplicate.currency || currency)}
+                      “{duplicate.title || t("modal.window.untitled")}”{dupStage ? ` · ${dupStage}` : ""} · {formatMoney(duplicate.value, duplicate.currency || currency)}
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={openExisting}>Open existing</Button>
-                      <Button type="button" size="sm" variant="ghost" onClick={createAnyway} disabled={saving}>Create anyway</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={openExisting}>{t("modal.window.open_existing")}</Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={createAnyway} disabled={saving}>{t("modal.window.create_anyway")}</Button>
                     </div>
                   </div>
                 </div>
@@ -602,7 +605,7 @@ export default function OpportunityModal({
 
               {/* Contact */}
               <fieldset>
-                <legend className={groupTitle}>Contact</legend>
+                <legend className={groupTitle}>{t("modal.window.contact")}</legend>
                 {contact ? (
                   <ContactQuickView
                     contact={contact}
@@ -614,7 +617,7 @@ export default function OpportunityModal({
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5 sm:col-span-2">
                       <label htmlFor="opp-contact" className={fieldLabel}>
-                        Primary Contact <span className="text-red-400" aria-hidden="true">*</span>
+                        {t("modal.window.primary_contact")} <span className="text-red-400" aria-hidden="true">*</span>
                       </label>
                       <ContactPicker
                         id="opp-contact"
@@ -622,34 +625,34 @@ export default function OpportunityModal({
                         contacts={contacts}
                         extraContacts={createdContacts}
                         term={form.newContact.name}
-                        onTermChange={(t) => setNewContact("name", t)}
+                        onTermChange={(term) => setNewContact("name", term)}
                         onPick={pickContact}
-                        onCreate={(t) => setQuickContactDefaults({ ...splitName(t), email: form.newContact.email, phone: form.newContact.phone, company: form.businessName })}
+                        onCreate={(term) => setQuickContactDefaults({ ...splitName(term), email: form.newContact.email, phone: form.newContact.phone, company: form.businessName })}
                         invalid={error?.field === "opp-contact"}
                         describedBy={["opp-contact-hint", error?.field === "opp-contact" ? "opp-contact-err" : null].filter(Boolean).join(" ")}
                       />
                       <p id="opp-contact-hint" className="text-[12px] text-ink-3">
-                        Search your contacts. New person? Type their name, add an email or phone below, and the contact is created when you save.
+                        {t("modal.window.contact_hint")}
                       </p>
-                      {error?.field === "opp-contact" && <p id="opp-contact-err" role="alert" className="text-[12px] text-red-400">{error.message}</p>}
+                      {error?.field === "opp-contact" && <p id="opp-contact-err" role="alert" className="text-[12px] text-red-400">{errText(error)}</p>}
                     </div>
-                    <Field label="Email" error={errFor("opp-new-email")}>
+                    <Field label={t("modal.quick_contact.email")} error={errFor("opp-new-email")}>
                       <Input
                         id="opp-new-email"
                         type="email"
                         spellCheck={false}
                         autoComplete="off"
-                        placeholder="name@company.com"
+                        placeholder={t("modal.window.email_ph")}
                         value={form.newContact.email}
                         onChange={(e) => setNewContact("email", e.target.value)}
                       />
                     </Field>
-                    <Field label="Phone">
+                    <Field label={t("modal.quick_contact.phone")}>
                       <Input
                         id="opp-new-phone"
                         type="tel"
                         autoComplete="off"
-                        placeholder="Phone number"
+                        placeholder={t("modal.window.phone_ph")}
                         value={form.newContact.phone}
                         onChange={(e) => setNewContact("phone", e.target.value)}
                       />
@@ -660,56 +663,56 @@ export default function OpportunityModal({
 
               {readOnly && (
                 <div role="note" className="mt-5 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-3">
-                  <span className="min-w-0 flex-1">You can view this opportunity but your role can't change it.</span>
-                  <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="opportunities:edit_deals" label="Edit opportunities">
-                    Request edit access
+                  <span className="min-w-0 flex-1">{t("modal.window.read_only")}</span>
+                  <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="opportunities:edit_deals" label={t("modal.window.edit_access_label")}>
+                    {t("modal.window.request_edit")}
                   </RequestAccessButton>
                 </div>
               )}
 
               {/* Everything below is read-only without edit rights. */}
               <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
-              <legend className="sr-only">Opportunity details</legend>
+              <legend className="sr-only">{t("modal.window.details_legend")}</legend>
               {/* Deal */}
               <fieldset className="mt-6 border-t border-line pt-5">
-                <legend className="sr-only">Opportunity</legend>
-                <p className={groupTitle} aria-hidden="true">Opportunity</p>
+                <legend className="sr-only">{t("modal.window.opportunity")}</legend>
+                <p className={groupTitle} aria-hidden="true">{t("modal.window.opportunity")}</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Opportunity Name" required className="sm:col-span-2" error={errFor("opp-name")}>
+                  <Field label={t("modal.window.name")} required className="sm:col-span-2" error={errFor("opp-name")}>
                     <Input
                       id="opp-name"
                       required
                       autoComplete="off"
-                      placeholder="e.g. Invisalign treatment plan"
+                      placeholder={t("modal.window.name_ph")}
                       value={form.title}
                       onChange={(e) => setField("title", e.target.value)}
                     />
                   </Field>
 
-                  <Field label="Pipeline" error={errFor("opp-pipeline")}>
+                  <Field label={t("modal.window.pipeline")} error={errFor("opp-pipeline")}>
                     <NativeSelect id="opp-pipeline" value={form.pipelineId} onChange={(e) => handlePipelineChange(e.target.value)}>
-                      {!form.pipelineId && <option value="" disabled>Select a pipeline</option>}
+                      {!form.pipelineId && <option value="" disabled>{t("modal.window.pick_pipeline")}</option>}
                       {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </NativeSelect>
                   </Field>
-                  <Field label="Stage">
+                  <Field label={t("modal.window.stage")}>
                     <NativeSelect id="opp-stage" value={form.stage} onChange={(e) => setField("stage", e.target.value)} disabled={!stages.length && !form.stage}>
-                      {!form.stage && <option value="" disabled>Select a stage</option>}
+                      {!form.stage && <option value="" disabled>{t("modal.window.pick_stage")}</option>}
                       {currentStageMissing && <option value={form.stage}>{form.stage}</option>}
                       {stages.map((st) => <option key={st.id || stageNameOf(st)} value={stageNameOf(st)}>{stageNameOf(st)}</option>)}
                     </NativeSelect>
                   </Field>
 
-                  <Field label="Status">
+                  <Field label={t("modal.window.status")}>
                     <NativeSelect id="opp-status" value={form.status} onChange={(e) => setField("status", e.target.value)}>
-                      <option value="open">Open</option>
-                      <option value="won">Won</option>
-                      <option value="lost">Lost</option>
-                      <option value="abandoned">Abandoned</option>
+                      <option value="open">{t("modal.status.open")}</option>
+                      <option value="won">{t("modal.status.won")}</option>
+                      <option value="lost">{t("modal.status.lost")}</option>
+                      <option value="abandoned">{t("modal.status.abandoned")}</option>
                     </NativeSelect>
                   </Field>
                   <div className="space-y-1.5">
-                    <label htmlFor="opp-value" className={fieldLabel}>Value ({currency})</label>
+                    <label htmlFor="opp-value" className={fieldLabel}>{t("modal.window.value", { currency })}</label>
                     <div className="flex">
                       <span aria-hidden="true" className="inline-flex h-9 items-center rounded-l-lg border border-r-0 border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink-3">
                         {symbol}
@@ -728,12 +731,12 @@ export default function OpportunityModal({
                   </div>
 
                   <Field
-                    label="Win Probability (%)"
+                    label={t("modal.window.probability")}
                     error={errFor("opp-probability")}
                     hint={
-                      status === "won" ? "Won opportunities count as 100%."
-                        : status === "open" ? "Leave blank to use the stage's default."
-                          : `${DEAL_STATUS_LABEL[status]} opportunities count as 0%.`
+                      status === "won" ? t("modal.window.prob_won")
+                        : status === "open" ? t("modal.window.prob_open")
+                          : t(`modal.window.prob_${status}`, { defaultValue: `${DEAL_STATUS_LABEL[status]} opportunities count as 0%.` }) // i18n-ignore: English fallback
                     }
                   >
                     <Input
@@ -743,14 +746,14 @@ export default function OpportunityModal({
                       min={0}
                       max={100}
                       step={1}
-                      placeholder={`${stageDefault}% (stage default)`}
+                      placeholder={t("modal.window.prob_ph", { n: stageDefault })}
                       value={form.probability}
                       disabled={status !== "open"}
                       onChange={(e) => setField("probability", e.target.value)}
                       className="tabular-nums"
                     />
                   </Field>
-                  <Field label="Expected Close Date">
+                  <Field label={t("modal.window.close_date")}>
                     <Input
                       id="opp-close"
                       type="date"
@@ -762,15 +765,15 @@ export default function OpportunityModal({
 
                   {status === "lost" && (
                     <>
-                      <Field label="Lost Reason" required error={errFor("opp-lost-reason")}>
+                      <Field label={t("modal.window.lost_reason")} required error={errFor("opp-lost-reason")}>
                         <NativeSelect id="opp-lost-reason" value={form.lostReason} onChange={(e) => setField("lostReason", e.target.value)} required>
-                          <option value="" disabled>Pick a reason</option>
+                          <option value="" disabled>{t("modal.window.pick_reason")}</option>
                           {form.lostReason && !reasons.includes(form.lostReason) && <option value={form.lostReason}>{form.lostReason}</option>}
                           {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
                         </NativeSelect>
                       </Field>
-                      <Field label="Lost Note">
-                        <Input id="opp-lost-note" autoComplete="off" placeholder="Optional detail" value={form.lostNote} onChange={(e) => setField("lostNote", e.target.value)} />
+                      <Field label={t("modal.window.lost_note")}>
+                        <Input id="opp-lost-note" autoComplete="off" placeholder={t("modal.window.optional_detail")} value={form.lostNote} onChange={(e) => setField("lostNote", e.target.value)} />
                       </Field>
                     </>
                   )}
@@ -779,14 +782,14 @@ export default function OpportunityModal({
 
               {/* Ownership & details */}
               <fieldset className="mt-6 border-t border-line pt-5">
-                <legend className="sr-only">Details</legend>
-                <p className={groupTitle} aria-hidden="true">Details</p>
+                <legend className="sr-only">{t("modal.window.details")}</legend>
+                <p className={groupTitle} aria-hidden="true">{t("modal.window.details")}</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Owner" hint={access.restricted ? (isEditing ? "Your role can't reassign opportunities." : "Opportunities you add are assigned to you.") : undefined}>
+                  <Field label={t("modal.window.owner")} hint={access.restricted ? (isEditing ? t("modal.window.owner_locked") : t("modal.window.owner_self")) : undefined}>
                     <NativeSelect id="opp-owner" value={form.ownerId} onChange={(e) => setField("ownerId", e.target.value)} disabled={access.restricted}>
-                      <option value="">Unassigned</option>
+                      <option value="">{t("modal.window.unassigned")}</option>
                       {form.ownerId && !people.some((a) => a.id === form.ownerId) && (
-                        <option value={form.ownerId}>{current?.owner_name || (form.ownerId === user?.uid ? user?.displayName || "Me" : "Former team member")}</option>
+                        <option value={form.ownerId}>{current?.owner_name || (form.ownerId === user?.uid ? user?.displayName || t("modal.window.me") : t("modal.window.former_member"))}</option>
                       )}
                       {people.map((a) => (
                         <option key={a.id} value={a.id}>{a.name}{a.email && a.email !== a.name ? ` (${a.email})` : ""}</option>
@@ -794,7 +797,7 @@ export default function OpportunityModal({
                     </NativeSelect>
                   </Field>
                   <div className="space-y-1.5">
-                    <Field label="Followers">
+                    <Field label={t("modal.window.followers")}>
                       <NativeSelect
                         id="opp-followers"
                         value=""
@@ -804,24 +807,24 @@ export default function OpportunityModal({
                         }}
                         disabled={people.filter((a) => !form.followerIds.includes(a.id)).length === 0}
                       >
-                        <option value="">{people.length ? "Add a follower" : "No team members found"}</option>
+                        <option value="">{people.length ? t("modal.window.add_follower") : t("modal.window.no_members")}</option>
                         {people.filter((a) => !form.followerIds.includes(a.id)).map((a) => (
                           <option key={a.id} value={a.id}>{a.name}</option>
                         ))}
                       </NativeSelect>
                     </Field>
                     {form.followerIds.length > 0 && (
-                      <ul className="flex flex-wrap gap-1.5 pt-1" aria-label="Followers">
+                      <ul className="flex flex-wrap gap-1.5 pt-1" aria-label={t("modal.window.followers")}>
                         {form.followerIds.map((id) => {
                           const person = people.find((a) => a.id === id);
                           const idx = Array.isArray(current?.follower_ids) ? current.follower_ids.indexOf(id) : -1;
-                          const label = person?.name || (idx >= 0 ? current?.follower_names?.[idx] : null) || "Former team member";
+                          const label = person?.name || (idx >= 0 ? current?.follower_names?.[idx] : null) || t("modal.window.former_member");
                           return (
                             <li key={id} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
                               {label}
                               <button
                                 type="button"
-                                aria-label={`Remove follower ${label}`}
+                                aria-label={t("modal.window.remove_follower", { name: label })}
                                 onClick={() => setField("followerIds", form.followerIds.filter((x) => x !== id))}
                                 className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
                               >
@@ -834,23 +837,23 @@ export default function OpportunityModal({
                     )}
                   </div>
 
-                  <Field label="Business Name">
-                    <Input id="opp-business" autoComplete="off" placeholder="Company or practice" value={form.businessName} onChange={(e) => setField("businessName", e.target.value)} />
+                  <Field label={t("modal.window.business")}>
+                    <Input id="opp-business" autoComplete="off" placeholder={t("modal.window.business_ph")} value={form.businessName} onChange={(e) => setField("businessName", e.target.value)} />
                   </Field>
-                  <Field label="Source">
-                    <Input id="opp-source" autoComplete="off" placeholder="e.g. Referral, Website" value={form.source} onChange={(e) => setField("source", e.target.value)} />
+                  <Field label={t("modal.window.source")}>
+                    <Input id="opp-source" autoComplete="off" placeholder={t("modal.window.source_ph")} value={form.source} onChange={(e) => setField("source", e.target.value)} />
                   </Field>
 
                   <div className="space-y-1.5 sm:col-span-2">
-                    <label htmlFor="opp-tags" className={fieldLabel}>Tags</label>
+                    <label htmlFor="opp-tags" className={fieldLabel}>{t("modal.window.tags")}</label>
                     <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-1.5 py-1 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/30">
-                      {form.tags.map((t) => (
-                        <span key={t} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
-                          {t}
+                      {form.tags.map((tag) => (
+                        <span key={tag} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
+                          {tag}
                           <button
-                            aria-label={`Remove tag ${t}`}
+                            aria-label={t("modal.window.remove_tag", { tag })}
                             type="button"
-                            onClick={() => setField("tags", form.tags.filter((x) => x !== t))}
+                            onClick={() => setField("tags", form.tags.filter((x) => x !== tag))}
                             className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
                           >
                             <X aria-hidden="true" className="h-3 w-3" />
@@ -872,7 +875,7 @@ export default function OpportunityModal({
                           }
                         }}
                         onBlur={() => { if (form.tagInput.trim()) addTag(form.tagInput); }}
-                        placeholder={form.tags.length === 0 ? "Type a tag and press Enter" : ""}
+                        placeholder={form.tags.length === 0 ? t("modal.window.tag_ph") : ""}
                         inputClassName="w-full bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
                       />
                     </div>
@@ -882,9 +885,9 @@ export default function OpportunityModal({
 
               {/* Custom fields */}
               <fieldset className="mt-6 border-t border-line pt-5">
-                <legend className="sr-only">Custom fields</legend>
+                <legend className="sr-only">{t("modal.window.custom_fields")}</legend>
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <p className="eyebrow" aria-hidden="true">Custom Fields</p>
+                  <p className="eyebrow" aria-hidden="true">{t("modal.window.custom_fields")}</p>
                   {accountId && (
                     <button
                       type="button"
@@ -892,7 +895,7 @@ export default function OpportunityModal({
                       className="inline-flex items-center gap-1 rounded text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                     >
                       <SlidersHorizontal aria-hidden="true" className="h-3 w-3" />
-                      Manage custom fields
+                      {t("modal.window.manage_custom")}
                     </button>
                   )}
                 </div>
@@ -904,7 +907,7 @@ export default function OpportunityModal({
                     onChange={(cf, v) => setField("customValues", { ...form.customValues, [cf.id]: v })}
                   />
                 ) : (
-                  <p className="text-[12.5px] text-ink-3">No custom fields for opportunities yet. Add them in Settings › Custom Fields (object “Opportunity”).</p>
+                  <p className="text-[12.5px] text-ink-3">{t("modal.window.no_custom")}</p>
                 )}
               </fieldset>
               </fieldset>
@@ -930,33 +933,33 @@ export default function OpportunityModal({
               {tab === "details" && isEditing && onDelete && canDelete && (
                 <Button type="button" variant="ghost" size="sm" onClick={handleDelete} className="text-red-300 hover:bg-red-500/10 hover:text-red-300">
                   <Trash2 aria-hidden="true" />
-                  Delete
+                  {t("modal.window.delete")}
                 </Button>
               )}
               {tab === "details" && isEditing && onDelete && !canDelete && (
-                <LockedButton variant="ghost" size="sm" icon={Trash2} label="Delete opportunities" requestKey="opportunities:delete_deals" accountId={accountId}>
-                  Delete
+                <LockedButton variant="ghost" size="sm" icon={Trash2} label={t("modal.window.delete_label")} requestKey="opportunities:delete_deals" accountId={accountId}>
+                  {t("modal.window.delete")}
                 </LockedButton>
               )}
               {tab === "details" && onApplyCardConfig && !readOnly && (
                 <Button type="button" variant="ghost" size="sm" onClick={() => setShowCardDrawer(true)}>
                   <SettingsIcon aria-hidden="true" />
-                  Card Fields
+                  {t("modal.window.card_fields")}
                 </Button>
               )}
               {tab !== "details" && dirty && (
-                <p className="text-[12px] text-amber-300">You have unsaved changes on the Details tab.</p>
+                <p className="text-[12px] text-amber-300">{t("modal.window.unsaved_details")}</p>
               )}
             </div>
 
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
-                {tab === "details" && !readOnly ? "Cancel" : "Close"}
+                {tab === "details" && !readOnly ? t("common:actions.cancel") : t("common:actions.close")}
               </Button>
               {!readOnly && (tab === "details" || dirty) && (
                 <Button type="button" size="sm" disabled={saving} onClick={() => handleSubmit()}>
                   {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                  {saving ? "Saving…" : isEditing ? "Save Changes" : "Create Opportunity"}
+                  {saving ? t("modal.window.saving") : isEditing ? t("modal.window.save_changes") : t("modal.window.create")}
                 </Button>
               )}
             </div>

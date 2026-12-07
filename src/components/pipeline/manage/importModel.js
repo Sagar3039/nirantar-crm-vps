@@ -15,28 +15,37 @@ import {
  * Columns a CSV can fill. aliases are normalised headers (see normalizeHeader) matched exactly; weakAliases only
  * apply when no other column claimed the field (e.g. a bare "Name" column, or GHL's "Pipeline ID").
  */
+/**
+ * Row messages in the reader's language. The screen sets `importText.t` (i18next's t); Node tests and the server
+ * leave it null and get the English text. Keys live in pipeline:import.rows.
+ */
+export const importText = { t: null };
+const fill = (s, v = {}) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => (v[k] ?? ""));
+const word = (path, en) => (importText.t ? importText.t(`pipeline:import.${path}`, { defaultValue: en }) : en);
+const msg = (key, en, values = {}) => (importText.t ? importText.t(`pipeline:import.rows.${key}`, { ...values, defaultValue: en }) : fill(en, values));
+
 export const IMPORT_FIELDS = [
-  { key: "title", label: "Opportunity name", aliases: ["opportunity name", "opportunity", "opportunity title", "deal name", "deal title", "deal", "title"], weakAliases: ["name"] },
-  { key: "contact_name", label: "Contact name", aliases: ["contact name", "contact full name", "full name", "contact", "customer name", "customer", "client name", "client", "lead name"], weakAliases: ["name"] },
-  { key: "contact_email", label: "Contact email", aliases: ["email", "contact email", "email address", "contact email address", "e mail", "mail"] },
-  { key: "contact_phone", label: "Contact phone", aliases: ["phone", "contact phone", "phone number", "contact phone number", "mobile", "mobile number", "cell", "telephone", "tel", "whatsapp"] },
-  { key: "contact_company", label: "Company", aliases: ["company", "company name", "business name", "business", "organization", "organisation", "account name"] },
-  { key: "pipeline", label: "Pipeline (name or ID)", aliases: ["pipeline", "pipeline name"], weakAliases: ["pipeline id"] },
-  { key: "stage", label: "Stage (name or ID)", aliases: ["stage", "stage name", "pipeline stage", "deal stage", "opportunity stage"], weakAliases: ["stage id", "pipeline stage id"] },
-  { key: "status", label: "Status", aliases: ["status", "opportunity status", "deal status"] },
-  { key: "value", label: "Value", aliases: ["value", "opportunity value", "deal value", "lead value", "amount", "deal amount", "monetary value", "price", "revenue"] },
-  { key: "owner", label: "Owner (email or name)", aliases: ["owner", "opportunity owner", "owner email", "owner name", "assigned to", "assigned user", "assigned", "assignee", "sales rep", "rep", "user"] },
-  { key: "source", label: "Source", aliases: ["source", "opportunity source", "lead source", "deal source", "origin"] },
-  { key: "tags", label: "Tags", aliases: ["tags", "tag", "labels", "label"] },
-  { key: "lost_reason", label: "Lost reason", aliases: ["lost reason", "lost reason name", "reason lost", "loss reason"] },
-  { key: "close_date", label: "Expected close date", aliases: ["close date", "expected close date", "expected close", "closing date", "close", "due date"] },
-  { key: "probability", label: "Win probability %", aliases: ["probability", "win probability", "win chance", "chance", "forecast probability", "probability percent"] }
+  { key: "title", label: "Opportunity name", aliases: ["opportunity name", "opportunity", "opportunity title", "deal name", "deal title", "deal", "title"], weakAliases: ["name"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "contact_name", label: "Contact name", aliases: ["contact name", "contact full name", "full name", "contact", "customer name", "customer", "client name", "client", "lead name"], weakAliases: ["name"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "contact_email", label: "Contact email", aliases: ["email", "contact email", "email address", "contact email address", "e mail", "mail"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "contact_phone", label: "Contact phone", aliases: ["phone", "contact phone", "phone number", "contact phone number", "mobile", "mobile number", "cell", "telephone", "tel", "whatsapp"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "contact_company", label: "Company", aliases: ["company", "company name", "business name", "business", "organization", "organisation", "account name"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "pipeline", label: "Pipeline (name or ID)", aliases: ["pipeline", "pipeline name"], weakAliases: ["pipeline id"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "stage", label: "Stage (name or ID)", aliases: ["stage", "stage name", "pipeline stage", "deal stage", "opportunity stage"], weakAliases: ["stage id", "pipeline stage id"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "status", label: "Status", aliases: ["status", "opportunity status", "deal status"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "value", label: "Value", aliases: ["value", "opportunity value", "deal value", "lead value", "amount", "deal amount", "monetary value", "price", "revenue"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "owner", label: "Owner (email or name)", aliases: ["owner", "opportunity owner", "owner email", "owner name", "assigned to", "assigned user", "assigned", "assignee", "sales rep", "rep", "user"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "source", label: "Source", aliases: ["source", "opportunity source", "lead source", "deal source", "origin"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "tags", label: "Tags", aliases: ["tags", "tag", "labels", "label"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "lost_reason", label: "Lost reason", aliases: ["lost reason", "lost reason name", "reason lost", "loss reason"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "close_date", label: "Expected close date", aliases: ["close date", "expected close date", "expected close", "closing date", "close", "due date"] }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "probability", label: "Win probability %", aliases: ["probability", "win probability", "win chance", "chance", "forecast probability", "probability percent"] } // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
 ];
 
 export const DUPLICATE_MODES = [
-  { key: "skip", label: "Skip the row", hint: "Keep the existing opportunity as it is." },
-  { key: "update", label: "Update that opportunity", hint: "Fill in the existing opportunity with the row's values." },
-  { key: "create", label: "Create another one anyway", hint: "The contact ends up with two open opportunities." }
+  { key: "skip", label: "Skip the row", hint: "Keep the existing opportunity as it is." }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "update", label: "Update that opportunity", hint: "Fill in the existing opportunity with the row's values." }, // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
+  { key: "create", label: "Create another one anyway", hint: "The contact ends up with two open opportunities." } // i18n-ignore: English fallback, shown via pipeline:import.fields / import.duplicates
 ];
 
 export const MAX_IMPORT_ROWS = 10000;
@@ -63,12 +72,12 @@ export function importFields(customFields = []) {
       const label = String(cf.field_name || cf.name || "Custom field");
       const aliases = Array.from(new Set([normalizeHeader(label), customFieldKeyName(cf)].filter(Boolean)));
       return {
-        key: `cf:${cf.id}`, label, aliases, custom: cf, group: String(cf.folder || "").trim() || "Custom fields",
+        key: `cf:${cf.id}`, label, aliases, custom: cf, group: String(cf.folder || "").trim() || word("groups.custom", "Custom fields"),
         typeLabel: customFieldTypeLabel(cf), kind: customFieldKind(cf),
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
-  return [...IMPORT_FIELDS.map((f) => ({ ...f, group: "Standard fields", typeLabel: STANDARD_TYPE[f.key] || "Text" })), ...custom];
+  return [...IMPORT_FIELDS.map((f) => ({ ...f, label: word(`fields.${f.key}`, f.label), group: word("groups.standard", "Standard fields"), typeLabel: word(`types.${STANDARD_TYPE[f.key] || "Text"}`, STANDARD_TYPE[f.key] || "Text") })), ...custom];
 }
 
 const STANDARD_TYPE = { value: "Monetary", probability: "Number", close_date: "Date", status: "Dropdown", stage: "Dropdown", pipeline: "Dropdown", tags: "Tags", owner: "User" };
@@ -130,7 +139,7 @@ export function parseMoney(raw) {
   s = s.replace(/\p{Sc}/gu, "");
   if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); // 1.234,56
   else s = s.replace(/,/g, "");
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return { error: `“${original}” is not a number` };
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return { error: msg("not_number", "“{{v}}” is not a number", { v: original }) };
   const n = Number(s);
   return { value: negative && n !== 0 ? -n : n };
 }
@@ -140,9 +149,9 @@ export function parsePercent(raw) {
   const original = String(raw ?? "").trim();
   if (!original) return { value: null };
   const s = original.replace(/%$/, "").trim();
-  if (!/^\d+(\.\d+)?$/.test(s)) return { error: `“${original}” is not a percentage` };
+  if (!/^\d+(\.\d+)?$/.test(s)) return { error: msg("not_percent", "“{{v}}” is not a percentage", { v: original }) };
   const n = Number(s);
-  if (n > 100) return { error: `“${original}” must be between 0 and 100` };
+  if (n > 100) return { error: msg("out_of_range", "“{{v}}” must be between 0 and 100", { v: original }) };
   return { value: Math.round(n) };
 }
 
@@ -159,7 +168,7 @@ export function parseStatus(raw) {
   if (!original) return { value: null };
   const s = original.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
   for (const [status, words] of Object.entries(STATUS_WORDS)) if (words.includes(s)) return { value: status };
-  return { error: `Status “${original}” isn't one of open, won, lost or abandoned` };
+  return { error: msg("bad_status", "Status “{{v}}” isn't one of open, won, lost or abandoned", { v: original }) };
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -209,7 +218,7 @@ export function parseDate(raw, order = "mdy") {
       [y, m, d] = [dt.getFullYear(), dt.getMonth() + 1, dt.getDate()];
     }
   }
-  if (!validYmd(y, m, d)) return { error: `“${original}” is not a date we can read (use YYYY-MM-DD)` };
+  if (!validYmd(y, m, d)) return { error: msg("bad_date", "“{{v}}” is not a date we can read (use YYYY-MM-DD)", { v: original }) };
   return { value: `${y}-${pad(m)}-${pad(d)}` };
 }
 
@@ -309,7 +318,7 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
 
     const contact = { name: cell("contact_name"), email: cell("contact_email"), phone: cell("contact_phone"), company: cell("contact_company") };
     if (contact.email && !EMAIL_RE.test(contact.email)) {
-      warnings.push(`Email “${contact.email}” doesn't look right, so it was left out`);
+      warnings.push(msg("bad_email", "Email “{{v}}” doesn't look right, so it was left out", { v: contact.email }));
       contact.email = "";
     }
 
@@ -318,24 +327,24 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
     const pRaw = cell("pipeline");
     if (pRaw) {
       pipeline = matchPipeline(pRaw, pipelines);
-      if (!pipeline) errors.push(`Pipeline “${pRaw}” doesn't exist`);
+      if (!pipeline) errors.push(msg("no_such_pipeline", "Pipeline “{{v}}” doesn't exist", { v: pRaw }));
     }
-    if (!pipeline && !pRaw) errors.push("There is no pipeline to import into");
+    if (!pipeline && !pRaw) errors.push(msg("no_pipeline", "There is no pipeline to import into"));
     const stages = pipeline ? stagesOf.get(pipeline.id) || [] : [];
     let stage = null;
     const sRaw = cell("stage");
-    if (pipeline && !stages.length) errors.push(`The “${pipeline.name}” pipeline has no stages`);
+    if (pipeline && !stages.length) errors.push(msg("no_stages", "The “{{name}}” pipeline has no stages", { name: pipeline.name }));
     else if (pipeline && sRaw) {
       stage = matchStage(sRaw, stages);
       if (stage) provided.add("stage");
-      else errors.push(`Stage “${sRaw}” isn't in the “${pipeline.name}” pipeline`);
+      else errors.push(msg("no_such_stage", "Stage “{{v}}” isn't in the “{{name}}” pipeline", { v: sRaw, name: pipeline.name }));
     } else if (pipeline) {
       stage = (pipeline.id === defaultPipeline?.id && defaultStageId && stages.find((s) => s.id === defaultStageId)) || stages[0];
     }
 
     // Values
     const value = parseMoney(cell("value"));
-    if (value.error) errors.push(`Value ${value.error}`);
+    if (value.error) errors.push(msg("value", "Value {{error}}", { error: value.error }));
     else if (value.value !== null) { deal.value = value.value; provided.add("value"); }
 
     const status = parseStatus(cell("status"));
@@ -343,11 +352,11 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
     else if (status.value) { deal.status = status.value; provided.add("status"); }
 
     const prob = parsePercent(cell("probability"));
-    if (prob.error) errors.push(`Probability ${prob.error}`);
+    if (prob.error) errors.push(msg("probability", "Probability {{error}}", { error: prob.error }));
     else if (prob.value !== null) { deal.probability = prob.value; provided.add("probability"); }
 
     const close = parseDate(cell("close_date"), dateOrder);
-    if (close.error) errors.push(`Close date ${close.error}`);
+    if (close.error) errors.push(msg("close_date", "Close date {{error}}", { error: close.error }));
     else if (close.value) { deal.close_date = close.value; provided.add("close_date"); }
 
     const ownerRaw = cell("owner");
@@ -357,11 +366,11 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
         deal.owner_id = owner.id;
         deal.owner_name = owner.name || owner.email || null;
         provided.add("owner");
-      } else warnings.push(`Owner “${ownerRaw}” isn't a team member here, so the opportunity was left unassigned`);
+      } else warnings.push(msg("owner_unknown", "Owner “{{v}}” isn't a team member here, so the opportunity was left unassigned", { v: ownerRaw }));
     }
     if (forceOwner) {
       if (ownerRaw && deal.owner_id !== forceOwner.id) {
-        warnings.push(`Owner set to you instead of “${ownerRaw}” (you can only add opportunities you own)`);
+        warnings.push(msg("owner_forced", "Owner set to you instead of “{{v}}” (you can only add opportunities you own)", { v: ownerRaw }));
         provided.delete("owner");
       }
       deal.owner_id = forceOwner.id;
@@ -384,7 +393,7 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
       const def = customById.get(id);
       if (!def) continue;
       const res = coerceCustomFieldValue(def, cells[idx], { dateOrder: cfDateOrder.get(idx) || dateOrder });
-      if (res.error) { warnings.push(`${res.error}, so it was left out`); continue; }
+      if (res.error) { warnings.push(msg("left_out", "{{error}}, so it was left out", { error: res.error })); continue; }
       if (res.empty) continue;
       deal.custom_fields[id] = res.value;
       provided.add("custom_fields");
@@ -394,7 +403,7 @@ export function buildImportRows(dataRows = [], mapping = [], ctx = {}) {
     const titleCell = cell("title");
     const title = (titleCell || contact.name || contact.company || contact.email || contact.phone).slice(0, 200);
     if (titleCell) provided.add("title");
-    if (!title) errors.push("No opportunity name (and no contact name to use instead)");
+    if (!title) errors.push(msg("no_name", "No opportunity name (and no contact name to use instead)"));
 
     return { line: i + 2, cells, title, contact, pipeline, stage, deal, provided, errors, warnings };
   });
@@ -463,8 +472,8 @@ export function planImport(rows = [], { contacts = [], deals = [], duplicateMode
         action: "skip",
         contactRef,
         reason: open.existing
-          ? `This contact already has an open opportunity in “${row.pipeline.name}” (“${open.existing.title || "Untitled"}”)`
-          : `Same contact and pipeline as row ${open.pending.row.line}`
+          ? msg("dup_existing", "This contact already has an open opportunity in “{{name}}” (“{{title}}”)", { name: row.pipeline.name, title: open.existing.title || msg("untitled", "Untitled") })
+          : msg("dup_row", "Same contact and pipeline as row {{n}}", { n: open.pending.row.line })
       });
       continue;
     }
@@ -621,12 +630,12 @@ export function updatePatch(row, existing, contact) {
  */
 export function importErrorReason(err) {
   const code = String(err?.code || "").replace(/^[a-z]+\//, "");
-  if (code.includes("permission-denied")) return "You don't have permission to save this";
-  if (code.includes("unavailable") || code.includes("deadline-exceeded")) return "Connection lost while saving";
-  if (code === "resource-exhausted") return "Too many changes at once. Try again in a minute";
-  if (code === "invalid-argument") return "A value in this row can't be saved";
-  if (code || err?.name === "FirebaseError") return "Could not be saved";
-  return err?.message || "Could not be saved";
+  if (code.includes("permission-denied")) return msg("err_permission", "You don't have permission to save this");
+  if (code.includes("unavailable") || code.includes("deadline-exceeded")) return msg("err_connection", "Connection lost while saving");
+  if (code === "resource-exhausted") return msg("err_busy", "Too many changes at once. Try again in a minute");
+  if (code === "invalid-argument") return msg("err_value", "A value in this row can't be saved");
+  if (code || err?.name === "FirebaseError") return msg("err_failed", "Could not be saved");
+  return err?.message || msg("err_failed", "Could not be saved");
 }
 
 /** Firestore rejects undefined: turn it into null (top level and one level down). */
@@ -655,8 +664,8 @@ export const csvLine = (cells) => cells.map(csvCell).join(",");
  *   results: [{ line, outcome: "created" | "updated" | "skipped" | "failed", reason, cells }]
  */
 export function buildReportCsv(headers = [], results = []) {
-  const lines = [csvLine(["Row", "Result", "Reason", ...headers])];
-  const label = { created: "Created", updated: "Updated", skipped: "Skipped", failed: "Failed" };
+  const lines = [csvLine([msg("csv_row", "Row"), msg("csv_result", "Result"), msg("csv_reason", "Reason"), ...headers])];
+  const label = { created: msg("csv_created", "Created"), updated: msg("csv_updated", "Updated"), skipped: msg("csv_skipped", "Skipped"), failed: msg("csv_failed", "Failed") };
   for (const r of results) {
     if (!r.reason) continue;
     lines.push(csvLine([r.line, label[r.outcome] || r.outcome, r.reason, ...(r.cells || [])]));

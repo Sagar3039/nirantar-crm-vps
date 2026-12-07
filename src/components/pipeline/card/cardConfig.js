@@ -28,10 +28,13 @@ export const UNSUPPORTED_CARD_FIELDS = new Set([
 
 export const isCardField = (id) => Boolean(FIELD_DEFINITIONS[id]) && !UNSUPPORTED_CARD_FIELDS.has(id);
 
-/** "Created on (EDT)" -> "Created on": dates are shown in the viewer's own time zone. */
-export function cardFieldLabel(id) {
-  const label = FIELD_DEFINITIONS[id]?.label || id;
-  return label.replace(/\s*\(EDT\)/g, "");
+/**
+ * A field's name: "Created on (EDT)" -> "Created on" (dates are shown in the viewer's own time zone). `t` (the
+ * "pipeline" namespace's) gives it in the person's language; English without it.
+ */
+export function cardFieldLabel(id, t = null) {
+  const label = (FIELD_DEFINITIONS[id]?.label || id).replace(/\s*\(EDT\)/g, "");
+  return t ? t(`card.fields.${id}`, { defaultValue: label }) : label;
 }
 
 /**

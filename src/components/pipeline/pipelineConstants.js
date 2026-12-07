@@ -60,25 +60,25 @@ export const DEFAULT_ONBOARDING_STAGES = [
 
 export const STATUS_CONFIG = {
   open: {
-    label: "Open",
+    label: "Open", // i18n-ignore: English; screens show t(`card.fields|groups.*`) / t(`modal.status.*`)
     tone: "blue",
     badgeClass: "bg-primary/10 text-blue-300 border-primary/30",
     dotClass: "bg-blue-400"
   },
   won: {
-    label: "Won",
+    label: "Won", // i18n-ignore
     tone: "green",
     badgeClass: "bg-emerald-500/10 text-emerald-300 border-emerald-500/25",
     dotClass: "bg-emerald-400"
   },
   lost: {
-    label: "Lost",
+    label: "Lost", // i18n-ignore
     tone: "red",
     badgeClass: "bg-red-500/10 text-red-300 border-red-500/25",
     dotClass: "bg-red-400"
   },
   abandoned: {
-    label: "Abandoned",
+    label: "Abandoned", // i18n-ignore
     tone: "neutral",
     badgeClass: "bg-surface-3 text-ink-2 border-line-2",
     dotClass: "bg-ink-3"
@@ -101,14 +101,14 @@ export const FIELD_DEFINITIONS = {
   // Enabled by default (Screenshot 1)
   opportunity_name: {
     id: "opportunity_name",
-    label: "Opportunity name",
+    label: "Opportunity name", // i18n-ignore
     group: "core",
     locked: true,
     sample: "Opportunity name"
   },
   smart_tags: {
     id: "smart_tags",
-    label: "Smart tags",
+    label: "Smart tags", // i18n-ignore
     group: "core",
     isNew: true,
     hasCreateLink: true,
@@ -116,31 +116,31 @@ export const FIELD_DEFINITIONS = {
   },
   opportunity_owner: {
     id: "opportunity_owner",
-    label: "Opportunity owner",
+    label: "Opportunity owner", // i18n-ignore
     group: "core",
     sample: "John Doe"
   },
   business_name: {
     id: "business_name",
-    label: "Business name",
+    label: "Business name", // i18n-ignore
     group: "core",
     sample: "Tech Innovators Inc."
   },
   source: {
     id: "source",
-    label: "Source",
+    label: "Source", // i18n-ignore
     group: "core",
     sample: "Referral"
   },
   value: {
     id: "value",
-    label: "Value",
+    label: "Value", // i18n-ignore
     group: "core",
     sample: "$50,000.00"
   },
   lost_reason: {
     id: "lost_reason",
-    label: "Lost reason",
+    label: "Lost reason", // i18n-ignore
     group: "core",
     sample: "Budget Constraints"
   },
@@ -148,43 +148,43 @@ export const FIELD_DEFINITIONS = {
   // Accordion 1: Other details (Screenshots 2 & 3)
   created_on: {
     id: "created_on",
-    label: "Created on (EDT)",
+    label: "Created on (EDT)", // i18n-ignore
     group: "other",
     sample: "Oct 24, 2026, 10:30 AM"
   },
   updated_on: {
     id: "updated_on",
-    label: "Updated on (EDT)",
+    label: "Updated on (EDT)", // i18n-ignore
     group: "other",
     sample: "Oct 28, 2026, 04:15 PM"
   },
   last_status_change: {
     id: "last_status_change",
-    label: "Last status change date (EDT)",
+    label: "Last status change date (EDT)", // i18n-ignore
     group: "other",
     sample: "Oct 27, 2026"
   },
   last_stage_change: {
     id: "last_stage_change",
-    label: "Last stage change date (EDT)",
+    label: "Last stage change date (EDT)", // i18n-ignore
     group: "other",
     sample: "Oct 26, 2026"
   },
   days_since_stage_change: {
     id: "days_since_stage_change",
-    label: "Days since last stage change (EDT)",
+    label: "Days since last stage change (EDT)", // i18n-ignore
     group: "other",
     sample: "3 days"
   },
   days_since_status_change: {
     id: "days_since_status_change",
-    label: "Days since last status change (EDT)",
+    label: "Days since last status change (EDT)", // i18n-ignore
     group: "other",
     sample: "2 days"
   },
   days_since_update: {
     id: "days_since_update",
-    label: "Days since last update (EDT)",
+    label: "Days since last update (EDT)", // i18n-ignore
     group: "other",
     sample: "1 day"
   },
@@ -192,43 +192,43 @@ export const FIELD_DEFINITIONS = {
   // Accordion 2: Primary contact details (Screenshots 2 & 3)
   contact: {
     id: "contact",
-    label: "Contact",
+    label: "Contact", // i18n-ignore
     group: "contact",
     sample: "Jane Smith"
   },
   next_task_due: {
     id: "next_task_due",
-    label: "Next task due date (EDT)",
+    label: "Next task due date (EDT)", // i18n-ignore
     group: "contact",
     sample: "Nov 2, 2026"
   },
   days_until_next_task: {
     id: "days_until_next_task",
-    label: "Days until next task (EDT)",
+    label: "Days until next task (EDT)", // i18n-ignore
     group: "contact",
     sample: "4 days"
   },
   engagement_score: {
     id: "engagement_score",
-    label: "Engagement score",
+    label: "Engagement score", // i18n-ignore
     group: "contact",
     sample: "85"
   },
   days_until_next_appointment: {
     id: "days_until_next_appointment",
-    label: "Days until next appointment (EDT)",
+    label: "Days until next appointment (EDT)", // i18n-ignore
     group: "contact",
     sample: "5 days"
   },
   contact_email: {
     id: "contact_email",
-    label: "Contact's email",
+    label: "Contact's email", // i18n-ignore
     group: "contact",
     sample: "jane@innovators.com"
   },
   contact_phone: {
     id: "contact_phone",
-    label: "Contact's phone",
+    label: "Contact's phone", // i18n-ignore
     group: "contact",
     sample: "+1 (555) 234-5678"
   },
@@ -236,13 +236,13 @@ export const FIELD_DEFINITIONS = {
   // Accordion 3: Associations (Screenshots 2 & 3)
   additional_contacts: {
     id: "additional_contacts",
-    label: "Additional Contacts (Associated Contacts)",
+    label: "Additional Contacts (Associated Contacts)", // i18n-ignore
     group: "associations",
     sample: "2 Contacts"
   },
   primary_company: {
     id: "primary_company",
-    label: "Primary Company (Associated Companies)",
+    label: "Primary Company (Associated Companies)", // i18n-ignore
     group: "associations",
     sample: "Tech Innovators Inc."
   },
@@ -250,43 +250,43 @@ export const FIELD_DEFINITIONS = {
   // Accordion 4: Opportunity details (Screenshots 2 & 3)
   pipeline: {
     id: "pipeline",
-    label: "Pipeline",
+    label: "Pipeline", // i18n-ignore
     group: "opportunity",
     sample: "Cold Opportunities"
   },
   stage: {
     id: "stage",
-    label: "Stage",
+    label: "Stage", // i18n-ignore
     group: "opportunity",
     sample: "Proposal Sent"
   },
   status: {
     id: "status",
-    label: "Status",
+    label: "Status", // i18n-ignore
     group: "opportunity",
     sample: "Open"
   },
   expected_close_date: {
     id: "expected_close_date",
-    label: "Expected Close Date",
+    label: "Expected Close Date", // i18n-ignore
     group: "opportunity",
     sample: "Nov 30, 2026"
   },
   forecast_probability: {
     id: "forecast_probability",
-    label: "Forecast Probability",
+    label: "Forecast Probability", // i18n-ignore
     group: "opportunity",
     sample: "75%"
   },
   forecast_slippage_count: {
     id: "forecast_slippage_count",
-    label: "Forecast Slippage Count",
+    label: "Forecast Slippage Count", // i18n-ignore
     group: "opportunity",
     sample: "0"
   },
   forecast_slippage_days: {
     id: "forecast_slippage_days",
-    label: "Forecast Slippage (Days)",
+    label: "Forecast Slippage (Days)", // i18n-ignore
     group: "opportunity",
     sample: "0 days"
   }
@@ -295,7 +295,7 @@ export const FIELD_DEFINITIONS = {
 export const ADD_FIELD_GROUPS = [
   {
     id: "other",
-    title: "Other details",
+    title: "Other details", // i18n-ignore
     fieldKeys: [
       "created_on",
       "updated_on",
@@ -308,7 +308,7 @@ export const ADD_FIELD_GROUPS = [
   },
   {
     id: "contact",
-    title: "Primary contact details",
+    title: "Primary contact details", // i18n-ignore
     fieldKeys: [
       "contact",
       "next_task_due",
@@ -321,7 +321,7 @@ export const ADD_FIELD_GROUPS = [
   },
   {
     id: "associations",
-    title: "Associations",
+    title: "Associations", // i18n-ignore
     fieldKeys: [
       "additional_contacts",
       "primary_company"
@@ -329,7 +329,7 @@ export const ADD_FIELD_GROUPS = [
   },
   {
     id: "opportunity",
-    title: "Opportunity details",
+    title: "Opportunity details", // i18n-ignore
     fieldKeys: [
       "pipeline",
       "stage",

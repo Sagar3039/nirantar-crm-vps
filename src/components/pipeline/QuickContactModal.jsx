@@ -6,6 +6,7 @@ import PhoneInput from "@/components/ui/phone-input";
 import { useAuth } from "@/lib/AuthContext";
 import { createQuickContact, findExistingContact } from "./modal/records";
 import { EMAIL_RE, contactDisplayName } from "./modal/opportunityForm";
+import { useTranslation } from "@/i18n/react";
 
 const EMPTY = { first_name: "", last_name: "", email: "", phone: "", company: "" };
 
@@ -22,6 +23,7 @@ export default function QuickContactModal({
   defaults = null,
   onContactCreated
 }) {
+  const { t } = useTranslation("pipeline");
   const { user } = useAuth() || {};
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -39,11 +41,11 @@ export default function QuickContactModal({
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (!form.first_name.trim()) {
-      toast.error("Please enter a first name");
+      toast.error(t("modal.quick_contact.need_first"));
       return;
     }
     if (form.email.trim() && !EMAIL_RE.test(form.email.trim())) {
-      setEmailError("That email address doesn't look right.");
+      setEmailError(t("modal.quick_contact.bad_email"));
       return;
     }
 
@@ -51,20 +53,20 @@ export default function QuickContactModal({
     try {
       const existing = await findExistingContact(accountId, { email: form.email, phone: form.phone });
       if (existing) {
-        toast.success(`Using the existing contact ${contactDisplayName(existing)}`, {
-          description: "A contact with this email or phone is already in this account.",
+        toast.success(t("modal.quick_contact.existing", { name: contactDisplayName(existing) }), {
+          description: t("modal.quick_contact.existing_body"),
         });
         onContactCreated?.(existing);
       } else {
         const created = await createQuickContact({ accountId, agencyId, fields: form, createdBy: user });
-        toast.success(`Contact created: ${contactDisplayName(created)}`);
+        toast.success(t("modal.quick_contact.created", { name: contactDisplayName(created) }));
         onContactCreated?.(created);
       }
       onOpenChange?.(false);
       setForm(EMPTY);
     } catch (err) {
       console.error("Failed to create contact:", err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to add contacts." : "Failed to create contact");
+      toast.error(err?.code === "permission-denied" ? t("modal.quick_contact.no_permission") : t("modal.quick_contact.failed"));
     } finally {
       setSaving(false);
     }
@@ -79,38 +81,38 @@ export default function QuickContactModal({
     <FormDialog
       open={open}
       onOpenChange={(v) => { if (!saving) onOpenChange?.(v); }}
-      title="Create Contact"
-      description="Add a contact and attach it to this opportunity."
+      title={t("modal.quick_contact.title")}
+      description={t("modal.quick_contact.description")}
       size="sm"
       onSubmit={handleSubmit}
-      submitText={saving ? "Creating…" : "Save Contact"}
+      submitText={saving ? t("modal.quick_contact.creating") : t("modal.quick_contact.save")}
       submitting={saving}
       submitDisabled={!form.first_name.trim()}
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="First Name" required>
+          <Field label={t("modal.quick_contact.first")} required>
             <Input
               required
               name="given-name"
               autoComplete="off"
-              placeholder="Jane"
+              placeholder={t("modal.quick_contact.first_ph")}
               value={form.first_name}
               onChange={set("first_name")}
             />
           </Field>
-          <Field label="Last Name">
+          <Field label={t("modal.quick_contact.last")}>
             <Input
               name="family-name"
               autoComplete="off"
-              placeholder="Doe"
+              placeholder={t("modal.quick_contact.last_ph")}
               value={form.last_name}
               onChange={set("last_name")}
             />
           </Field>
         </div>
 
-        <Field label="Email" error={emailError || undefined}>
+        <Field label={t("modal.quick_contact.email")} error={emailError || undefined}>
           <Input
             type="email"
             name="email"
@@ -123,18 +125,18 @@ export default function QuickContactModal({
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Phone" id="quick-contact-phone">
+          <Field label={t("modal.quick_contact.phone")} id="quick-contact-phone">
             <PhoneInput
               id="quick-contact-phone"
               value={form.phone}
               onChange={set("phone")}
             />
           </Field>
-          <Field label="Company">
+          <Field label={t("modal.quick_contact.company")}>
             <Input
               name="organization"
               autoComplete="off"
-              placeholder="Acme Inc."
+              placeholder={t("modal.quick_contact.company_ph")}
               value={form.company}
               onChange={set("company")}
             />

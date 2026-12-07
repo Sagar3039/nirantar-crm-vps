@@ -86,13 +86,13 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
 export const FORECAST_RANGES = [
-  { key: "month", label: "This month" },
-  { key: "30d", label: "Last 30 days" },
-  { key: "90d", label: "Last 90 days" },
-  { key: "quarter", label: "This quarter" },
-  { key: "year", label: "This year" },
-  { key: "all", label: "All time" },
-  { key: "custom", label: "Custom dates" },
+  { key: "month", label: "This month" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "30d", label: "Last 30 days" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "90d", label: "Last 90 days" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "quarter", label: "This quarter" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "year", label: "This year" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "all", label: "All time" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
+  { key: "custom", label: "Custom dates" }, // i18n-ignore: English fallback, shown via pipeline:forecast.ranges
 ];
 
 const parseDay = (s) => {
