@@ -1,0 +1,38 @@
+{
+  "title": "Payment Links",
+  "desc": "Share a link anywhere (text, email, social, your site) and get paid. Recurring products start a subscription.",
+  "new": "New Link",
+  "not_connected": "Connect your payment gateway (or turn on Test mode) in Settings before sharing payment links.",
+  "empty": {
+    "none": "No payment links yet",
+    "none_body": "Create a link for a product or a custom amount and share it with customers."
+  },
+  "row": {
+    "coupons_on": " · coupons on",
+    "turn_off": "Turn off {{name}}",
+    "turn_on": "Turn on {{name}}",
+    "copy": "Copy Link",
+    "open": "Open payment link",
+    "edit": "Edit payment link",
+    "delete": "Delete payment link"
+  },
+  "toasts": {
+    "saved": "Payment link saved",
+    "deleted": "Payment link deleted"
+  },
+  "delete": {
+    "desc": "The payment link is deleted and stops working.",
+    "confirm": "Delete Link"
+  },
+  "form": {
+    "edit_title": "Edit Payment Link",
+    "new_title": "New Payment Link",
+    "desc": "Name the link and add what the customer pays for.",
+    "save": "Save Link",
+    "name": "Link name",
+    "tax_gst_hint": "GST per line. Each payment issues a paid tax invoice.",
+    "desc_hint": "Shown on the payment page.",
+    "allow_coupons": "Accept coupon codes",
+    "collect_phone": "Ask for phone number"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "title": "Facturas",
+  "desc": "Envía facturas por correo o SMS con una página donde tu cliente puede pagar en línea. Las facturas vencidas reciben recordatorios automáticos.",
+  "new": "Nueva factura",
+  "not_connected": "Conecta tu pasarela de pago (o activa el modo de prueba) en Configuración para que los clientes puedan pagar en línea. Aun así puedes crear facturas y registrar pagos manuales.",
+  "search": "Buscar facturas…",
+  "filter_label": "Filtrar facturas",
+  "filter": {
+    "all": "Todas las facturas",
+    "partly_paid": "Pagadas en parte",
+    "recurring": "Programaciones recurrentes ({{n}})"
+  },
+  "empty": {
+    "no_match": "Ninguna factura coincide",
+    "none": "Aún no hay facturas",
+    "no_match_body": "Prueba con otra búsqueda u otro filtro.",
+    "none_body": "Crea una factura y envíasela a tu cliente por correo o SMS."
+  },
+  "table": {
+    "schedule": "Programación",
+    "due": "Vence"
+  },
+  "row": {
+    "credited": "{{amount}} acreditado",
+    "next": "Próxima: {{date}}",
+    "stopped": "Detenida",
+    "overdue_suffix": " · vencida",
+    "due_amount": "{{amount}} pendiente"
+  },
+  "actions": {
+    "edit": "Editar factura",
+    "stop": "Detener programación",
+    "resume": "Reanudar programación",
+    "copy_link": "Copiar enlace de pago",
+    "open_page": "Abrir página de pago",
+    "mark_balance_paid": "Marcar el saldo como pagado fuera de línea",
+    "mark_paid": "Marcar como pagada fuera de línea",
+    "credit_note": "Emitir nota de crédito",
+    "void": "Anular factura",
+    "delete": "Eliminar factura"
+  },
+  "toasts": {
+    "marked_sent_copied": "Marcada como enviada. Enlace de pago copiado",
+    "deleted": "Factura eliminada",
+    "voided": "Factura anulada",
+    "voided_with_note": "Factura anulada. Se emitió la nota de crédito {{number}}.",
+    "stopped": "Programación detenida",
+    "resumed": "Programación reanudada",
+    "marked_paid": "Marcada como pagada"
+  },
+  "delete": {
+    "title_recurring": "¿Eliminar esta factura recurrente?",
+    "title_draft_number": "¿Eliminar el borrador {{number}}?",
+    "title_draft": "¿Eliminar este borrador?",
+    "desc": "Se elimina de forma permanente y su enlace de pago deja de funcionar.",
+    "confirm": "Eliminar factura"
+  },
+  "void": {
+    "title": "¿Anular la factura {{number}}?",
+    "desc_gst": "El cliente ya no podrá pagarla y se emite una nota de crédito para que tus registros de GST cuadren. No se puede deshacer.",
+    "desc": "El cliente ya no podrá pagarla. No se puede deshacer.",
+    "confirm": "Anular factura"
+  },
+  "credit_note": {
+    "title": "Nota de crédito de {{number}}",
+    "submit": "Emitir nota de crédito",
+    "issued": "Nota de crédito {{number}} emitida",
+    "desc_paid": "Registra una reducción de esta factura pagada (por ejemplo, un descuento acordado después). No se mueve dinero: reembolsa el pago en Transacciones si el cliente debe recibir dinero (un reembolso emite su propia nota de crédito).",
+    "desc_unpaid": "Reduce lo que el cliente debe en esta factura. Una nota de crédito tiene su propio número y no se puede eliminar.",
+    "amount": "Importe con impuestos ({{symbol}})",
+    "amount_hint": "Déjalo vacío para acreditar todo lo restante: {{amount}}.",
+    "reason_hint": "Se imprime en la nota de crédito.",
+    "reason_placeholder": "Descuento acordado después de facturar"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "title": "Transactions",
+  "desc": "Every payment from invoices, payment links, subscriptions and manual entries.",
+  "record": "Record Payment",
+  "search": "Search transactions…",
+  "filter_label": "Filter by status",
+  "filter": {
+    "all": "All statuses"
+  },
+  "empty": {
+    "no_match": "No transactions match",
+    "none": "No transactions yet",
+    "no_match_body": "Try another search or status.",
+    "none_body": "Payments show up here as customers pay. Record cash or bank transfers by hand."
+  },
+  "manual_payment": "Manual payment",
+  "test_not_counted": "Test mode · not counted",
+  "refunded_amount": "-{{amount}} refunded",
+  "toasts": {
+    "recorded": "Payment recorded",
+    "refunded": "Refund issued",
+    "refunded_with_note": "Refund issued. Credit note {{number}} created."
+  },
+  "manual": {
+    "desc": "For offline cash, cheque or bank transfers.",
+    "save": "Save Payment",
+    "methods": {
+      "cash": "Cash",
+      "cheque": "Cheque",
+      "bank_transfer": "Bank transfer",
+      "other": "Other"
+    },
+    "received": "Received"
+  },
+  "refund": {
+    "button": "Refund",
+    "title": "Refund {{description}}?",
+    "desc_gateway": "The money goes back to the customer's account through the payment gateway. This cannot be undone.",
+    "desc_manual": "Marks the payment as refunded. Return the money to the customer yourself.",
+    "desc_test": "Test mode refund: no real money moves.",
+    "amount_hint": "Leave empty to refund the remaining {{amount}}."
+  }
+}

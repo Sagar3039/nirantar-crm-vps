@@ -1,0 +1,43 @@
+{
+  "title": "Transacciones",
+  "desc": "Todos los pagos de facturas, enlaces de pago, suscripciones y registros manuales.",
+  "record": "Registrar pago",
+  "search": "Buscar transacciones…",
+  "filter_label": "Filtrar por estado",
+  "filter": {
+    "all": "Todos los estados"
+  },
+  "empty": {
+    "no_match": "Ninguna transacción coincide",
+    "none": "Aún no hay transacciones",
+    "no_match_body": "Prueba con otra búsqueda u otro estado.",
+    "none_body": "Los pagos aparecen aquí a medida que los clientes pagan. Registra a mano el efectivo o las transferencias bancarias."
+  },
+  "manual_payment": "Pago manual",
+  "test_not_counted": "Modo de prueba · no se cuenta",
+  "refunded_amount": "-{{amount}} reembolsado",
+  "toasts": {
+    "recorded": "Pago registrado",
+    "refunded": "Reembolso emitido",
+    "refunded_with_note": "Reembolso emitido. Se creó la nota de crédito {{number}}."
+  },
+  "manual": {
+    "desc": "Para pagos fuera de línea en efectivo, cheque o transferencia bancaria.",
+    "save": "Guardar pago",
+    "methods": {
+      "cash": "Efectivo",
+      "cheque": "Cheque",
+      "bank_transfer": "Transferencia bancaria",
+      "other": "Otro"
+    },
+    "received": "Recibido"
+  },
+  "refund": {
+    "button": "Reembolsar",
+    "title": "¿Reembolsar {{description}}?",
+    "desc_gateway": "El dinero vuelve a la cuenta del cliente a través de la pasarela de pago. No se puede deshacer.",
+    "desc_manual": "Marca el pago como reembolsado. Devuelve tú el dinero al cliente.",
+    "desc_test": "Reembolso en modo de prueba: no se mueve dinero real.",
+    "amount_hint": "Déjalo vacío para reembolsar los {{amount}} restantes."
+  }
+}

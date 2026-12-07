@@ -1,0 +1,100 @@
+{
+  "save": "Guardar",
+  "admin_label": "Configuración de pagos",
+  "admin_only": "Solo lectura. Solo los administradores de esta cuenta pueden cambiar la configuración de pagos: pide a uno que haga el cambio por ti o que te haga administrador.",
+  "business": {
+    "title": "Datos del negocio",
+    "desc": "Se muestran en facturas, presupuestos, correos y la página de pago.",
+    "saved": "Datos del negocio guardados",
+    "name": "Nombre del negocio",
+    "email": "Correo de facturación",
+    "email_hint": "Aquí llegan las respuestas de los clientes."
+  },
+  "gst": {
+    "desc": "Emite facturas fiscales con GST (India): tu GSTIN, lugar de suministro, HSN/SAC y CGST + SGST o IGST en cada factura, presupuesto y enlace de pago.",
+    "saved": "Datos de GST guardados",
+    "turned_off": "Facturación con GST desactivada",
+    "enable": "Emitir facturas con GST",
+    "enable_desc": "Las facturas nuevas reciben un número por ejercicio fiscal ({{example}}) al enviarse. Los documentos existentes conservan sus números.",
+    "registration": "Registro",
+    "registration_regular": "Registrado (régimen normal): facturas fiscales con GST",
+    "registration_composition": "Régimen de composición: facturas de suministro, sin GST",
+    "registration_unregistered": "No registrado: facturas de suministro, sin GST",
+    "gstin_hint_unregistered": "No es necesario si no estás registrado.",
+    "legal_name": "Razón social",
+    "legal_name_hint": "Tal como figura en el registro de GST.",
+    "state": "Estado",
+    "state_pick": "Elige el estado",
+    "address": "Dirección registrada",
+    "city": "Ciudad",
+    "pin": "Código PIN",
+    "default_sac": "Código HSN / SAC predeterminado",
+    "default_sac_hint": "Se usa en los artículos sin código propio, por ejemplo 998361 (publicidad) o 998314 (desarrollo web). Consulta a tu contador.",
+    "default_rate": "Tasa de GST predeterminada",
+    "lut": "Referencia LUT (exportaciones)",
+    "lut_hint": "El ARN de tu carta de compromiso (LUT) de este ejercicio fiscal: se imprime en las facturas de exportación con tasa cero.",
+    "export_igst": "Cobrar IGST en las exportaciones en lugar de usar una LUT"
+  },
+  "returns": {
+    "title": "Declaraciones de GST",
+    "desc": "Descarga tus facturas y notas de crédito de un período como archivos CSV de GSTR-1 (B2B, B2CL, B2CS, notas de crédito, exportaciones, resumen HSN, documentos emitidos) para tu contador o la herramienta sin conexión de GST.",
+    "from": "Desde",
+    "to": "Hasta",
+    "download": "Descargar GSTR-1",
+    "downloaded": "Archivos GSTR-1 descargados: facturas: {{invoices}}, notas de crédito: {{creditNotes}}.",
+    "summary": "Valor imponible {{taxable}} · CGST {{cgst}} · SGST {{sgst}} · IGST {{igst}} (después de notas de crédito)."
+  },
+  "tax": {
+    "title": "Tasas de impuesto",
+    "desc_gst": "La facturación con GST está activada, así que las facturas usan la tasa de GST de cada línea. Estas tasas fijas solo se aplican con el GST desactivado.",
+    "desc": "Elige una tasa en cada factura, presupuesto o enlace de pago. La predeterminada viene seleccionada en los nuevos.",
+    "saved": "Tasas de impuesto guardadas",
+    "none": "Aún no hay tasas de impuesto.",
+    "name_label": "Nombre de la tasa {{n}}",
+    "name_placeholder": "Nombre, p. ej. IVA",
+    "percent_label": "Porcentaje de la tasa {{n}}",
+    "default": "Predeterminada",
+    "remove": "Quitar la tasa {{name}}",
+    "add": "Agregar tasa de impuesto",
+    "save_first": "Guarda para poder elegir las tasas nuevas como predeterminadas."
+  },
+  "invoices": {
+    "title": "Facturas y presupuestos",
+    "desc": "Numeración, plazo de pago predeterminado y el pie que se imprime en los PDF.",
+    "saved": "Configuración de facturas guardada",
+    "invoice_prefix": "Prefijo de factura",
+    "credit_note_prefix": "Prefijo de nota de crédito",
+    "estimate_prefix": "Prefijo de presupuesto",
+    "next": "Siguiente: {{next}}",
+    "next_limited": "Siguiente: {{next}} (hasta 5 caracteres)",
+    "currency": "Moneda",
+    "currency_hint": "Para facturas, presupuestos, enlaces y productos nuevos. Los existentes conservan la suya.",
+    "terms": "Plazo de pago (días)",
+    "footer": "Pie del PDF"
+  },
+  "reminders": {
+    "title": "Recordatorios de pago",
+    "desc": "Se envían automáticamente cada mañana para las facturas impagadas con fecha de vencimiento.",
+    "saved": "Configuración de recordatorios guardada",
+    "enable": "Enviar recordatorios",
+    "offsets": "Días respecto a la fecha de vencimiento",
+    "offsets_hint": "Separados por comas. Negativo = antes del vencimiento, 0 = el mismo día, positivo = días de retraso. Ejemplo: -3, 1, 7, 14"
+  },
+  "receipts": {
+    "title": "Recibos de pago",
+    "desc": "Se envían por correo al cliente cuando se completa un pago en línea.",
+    "saved": "Configuración de recibos guardada",
+    "enable": "Enviar un recibo por correo"
+  },
+  "retries": {
+    "title": "Pagos de suscripción fallidos",
+    "desc_stripe": "Con Stripe conectado, Stripe reintenta las renovaciones fallidas según la configuración de tu panel de Stripe (Billing → Revenue recovery).",
+    "desc": "Cómo se reintentan las suscripciones en modo de prueba cuando falla una renovación.",
+    "saved": "Configuración de reintentos guardada",
+    "days": "Reintentar tras (días)",
+    "days_hint": "Separados por comas, entre cada intento. Ejemplo: 1, 3, 5, 7",
+    "final": "Tras el último reintento",
+    "final_cancel": "Cancelar la suscripción",
+    "final_unpaid": "Marcar como impagada (conservarla)"
+  }
+}

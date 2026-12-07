@@ -1,0 +1,75 @@
+{
+  "title": "Invoices",
+  "desc": "Send invoices by email or SMS with a hosted page your customer can pay online. Overdue invoices get automatic reminders.",
+  "new": "New Invoice",
+  "not_connected": "Connect your payment gateway (or turn on Test mode) in Settings so customers can pay online. You can still create invoices and record manual payments.",
+  "search": "Search invoices…",
+  "filter_label": "Filter invoices",
+  "filter": {
+    "all": "All invoices",
+    "partly_paid": "Partly paid",
+    "recurring": "Recurring schedules ({{n}})"
+  },
+  "empty": {
+    "no_match": "No invoices match",
+    "none": "No invoices yet",
+    "no_match_body": "Try another search or filter.",
+    "none_body": "Create an invoice and send it to your customer by email or SMS."
+  },
+  "table": {
+    "schedule": "Schedule",
+    "due": "Due"
+  },
+  "row": {
+    "credited": "{{amount}} credited",
+    "next": "Next {{date}}",
+    "stopped": "Stopped",
+    "overdue_suffix": " · overdue",
+    "due_amount": "{{amount}} due"
+  },
+  "actions": {
+    "edit": "Edit invoice",
+    "stop": "Stop schedule",
+    "resume": "Resume schedule",
+    "copy_link": "Copy payment link",
+    "open_page": "Open payment page",
+    "mark_balance_paid": "Mark the balance as paid offline",
+    "mark_paid": "Mark as paid offline",
+    "credit_note": "Issue credit note",
+    "void": "Void invoice",
+    "delete": "Delete invoice"
+  },
+  "toasts": {
+    "marked_sent_copied": "Marked as sent. Payment link copied",
+    "deleted": "Invoice deleted",
+    "voided": "Invoice voided",
+    "voided_with_note": "Invoice voided. Credit note {{number}} issued.",
+    "stopped": "Schedule stopped",
+    "resumed": "Schedule resumed",
+    "marked_paid": "Marked as paid"
+  },
+  "delete": {
+    "title_recurring": "Delete this recurring invoice?",
+    "title_draft_number": "Delete draft {{number}}?",
+    "title_draft": "Delete this draft?",
+    "desc": "It is deleted permanently and its payment link stops working.",
+    "confirm": "Delete Invoice"
+  },
+  "void": {
+    "title": "Void invoice {{number}}?",
+    "desc_gst": "The customer can no longer pay it, and a credit note is issued for it so your GST records balance. This cannot be undone.",
+    "desc": "The customer can no longer pay it. This cannot be undone.",
+    "confirm": "Void Invoice"
+  },
+  "credit_note": {
+    "title": "Credit note for {{number}}",
+    "submit": "Issue Credit Note",
+    "issued": "Credit note {{number}} issued",
+    "desc_paid": "Records a reduction of this paid invoice (for example a discount agreed later). No money moves: refund the payment in Transactions if the customer should get money back (a refund issues its own credit note).",
+    "desc_unpaid": "Lowers what the customer owes on this invoice. A credit note keeps its own number and cannot be deleted.",
+    "amount": "Amount including tax ({{symbol}})",
+    "amount_hint": "Leave empty to credit everything left: {{amount}}.",
+    "reason_hint": "Printed on the credit note.",
+    "reason_placeholder": "Discount agreed after invoicing"
+  }
+}

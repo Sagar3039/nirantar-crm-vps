@@ -360,7 +360,6 @@
     "src/pages/account/AccountMarketing.jsx",
     "src/pages/account/AccountMemberships.jsx",
     "src/pages/account/AccountMobileApp.jsx",
-    "src/pages/account/AccountPayments.jsx",
     "src/pages/account/AccountPhoneSystem.jsx",
     "src/pages/account/AccountRecordings.jsx",
     "src/pages/account/AccountReporting.jsx",

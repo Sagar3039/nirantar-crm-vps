@@ -1,0 +1,100 @@
+{
+  "save": "Save",
+  "admin_label": "Payment settings",
+  "admin_only": "View only. Only admins of this account can change payment settings - ask one to make the change for you, or to make you an admin.",
+  "business": {
+    "title": "Business Details",
+    "desc": "Shown on invoices, estimates, emails and the payment page.",
+    "saved": "Business details saved",
+    "name": "Business name",
+    "email": "Billing email",
+    "email_hint": "Customers' replies go here."
+  },
+  "gst": {
+    "desc": "Issue GST tax invoices (India): your GSTIN, place of supply, HSN/SAC and CGST + SGST or IGST on every invoice, estimate and payment link.",
+    "saved": "GST details saved",
+    "turned_off": "GST invoicing turned off",
+    "enable": "Issue GST invoices",
+    "enable_desc": "New invoices get a number per financial year ({{example}}) when they are sent. Existing documents keep their numbers.",
+    "registration": "Registration",
+    "registration_regular": "Registered (regular): tax invoices with GST",
+    "registration_composition": "Composition scheme: bills of supply, no GST",
+    "registration_unregistered": "Not registered: bills of supply, no GST",
+    "gstin_hint_unregistered": "Not needed when you are not registered.",
+    "legal_name": "Legal name",
+    "legal_name_hint": "Exactly as on the GST registration.",
+    "state": "State",
+    "state_pick": "Pick the state",
+    "address": "Registered address",
+    "city": "City",
+    "pin": "PIN code",
+    "default_sac": "Default HSN / SAC code",
+    "default_sac_hint": "Used for items without their own code, for example 998361 (advertising) or 998314 (web development). Ask your CA.",
+    "default_rate": "Default GST rate",
+    "lut": "LUT reference (exports)",
+    "lut_hint": "Your Letter of Undertaking ARN for this financial year: printed on zero-rated export invoices.",
+    "export_igst": "Charge IGST on exports instead of using an LUT"
+  },
+  "returns": {
+    "title": "GST Returns",
+    "desc": "Download your invoices and credit notes for a period as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN summary, documents issued) for your CA or the GST offline tool.",
+    "from": "From",
+    "to": "To",
+    "download": "Download GSTR-1",
+    "downloaded": "GSTR-1 files downloaded: {{invoices}} invoices, {{creditNotes}} credit notes.",
+    "summary": "Taxable value {{taxable}} · CGST {{cgst}} · SGST {{sgst}} · IGST {{igst}} (after credit notes)."
+  },
+  "tax": {
+    "title": "Tax Rates",
+    "desc_gst": "GST invoicing is on, so invoices use the GST rate of each line. These flat rates apply only when GST is off.",
+    "desc": "Pick a rate on each invoice, estimate or payment link. The default is pre-selected on new ones.",
+    "saved": "Tax rates saved",
+    "none": "No tax rates yet.",
+    "name_label": "Tax rate {{n}} name",
+    "name_placeholder": "Name, e.g. GST",
+    "percent_label": "Tax rate {{n}} percent",
+    "default": "Default",
+    "remove": "Remove tax rate {{name}}",
+    "add": "Add Tax Rate",
+    "save_first": "Save to make new rates selectable as the default."
+  },
+  "invoices": {
+    "title": "Invoices & Estimates",
+    "desc": "Numbering, default payment terms and the footer printed on PDFs.",
+    "saved": "Invoice settings saved",
+    "invoice_prefix": "Invoice prefix",
+    "credit_note_prefix": "Credit note prefix",
+    "estimate_prefix": "Estimate prefix",
+    "next": "Next: {{next}}",
+    "next_limited": "Next: {{next}} (up to 5 characters)",
+    "currency": "Currency",
+    "currency_hint": "For new invoices, estimates, links and products. Existing ones keep theirs.",
+    "terms": "Payment terms (days)",
+    "footer": "PDF footer"
+  },
+  "reminders": {
+    "title": "Payment Reminders",
+    "desc": "Sent automatically every morning for unpaid invoices that have a due date.",
+    "saved": "Reminder settings saved",
+    "enable": "Send reminders",
+    "offsets": "Days relative to the due date",
+    "offsets_hint": "Comma separated. Negative = before the due date, 0 = on the day, positive = days overdue. Example: -3, 1, 7, 14"
+  },
+  "receipts": {
+    "title": "Payment Receipts",
+    "desc": "Emailed to the customer when an online payment goes through.",
+    "saved": "Receipt settings saved",
+    "enable": "Email a receipt"
+  },
+  "retries": {
+    "title": "Failed Subscription Payments",
+    "desc_stripe": "With Stripe connected, Stripe retries failed renewals using your Stripe dashboard settings (Billing → Revenue recovery).",
+    "desc": "How test-mode subscriptions retry when a renewal fails.",
+    "saved": "Retry settings saved",
+    "days": "Retry after (days)",
+    "days_hint": "Comma separated, between each attempt. Example: 1, 3, 5, 7",
+    "final": "After the last retry",
+    "final_cancel": "Cancel the subscription",
+    "final_unpaid": "Mark as unpaid (keep it)"
+  }
+}

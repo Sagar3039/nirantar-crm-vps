@@ -1,0 +1,19 @@
+{
+  "title": "Credit Notes",
+  "desc": "Every credit note issued against your invoices: by hand, by refunds, and when an issued tax invoice is voided. Each has its own number and cannot be deleted.",
+  "search": "Search credit notes…",
+  "empty": {
+    "no_match": "No credit notes match",
+    "none": "No credit notes yet",
+    "none_body": "Issue one from an invoice's actions, or refund a payment in Transactions."
+  },
+  "table": {
+    "invoice": "Invoice"
+  },
+  "source": {
+    "manual": "Issued by hand",
+    "refund": "Refund",
+    "void": "Invoice voided"
+  },
+  "download": "Download credit note {{number}}"
+}

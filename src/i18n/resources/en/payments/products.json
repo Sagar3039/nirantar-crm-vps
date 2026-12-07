@@ -1,0 +1,48 @@
+{
+  "title": "Products",
+  "desc": "Reusable items for invoices, estimates and payment links. Recurring products start subscriptions.",
+  "new": "New Product",
+  "search": "Search products…",
+  "empty": {
+    "no_match": "No products match",
+    "none": "No products yet",
+    "none_body": "Add the services or items you sell so you can reuse them."
+  },
+  "table": {
+    "product": "Product",
+    "price": "Price",
+    "billing": "Billing"
+  },
+  "trial_one": "{{count}}-day trial",
+  "trial_other": "{{count}}-day trial",
+  "toasts": {
+    "saved": "Product saved",
+    "deleted": "Product deleted"
+  },
+  "delete": {
+    "desc": "The product is deleted permanently. Existing invoices and subscriptions keep their copy.",
+    "confirm": "Delete Product"
+  },
+  "form": {
+    "edit_title": "Edit Product",
+    "desc": "Set a price and whether it bills once or repeats.",
+    "save": "Save Product",
+    "name": "Name",
+    "price": "Price ({{symbol}})",
+    "price_gst_hint": "Before GST.",
+    "hsn": "HSN / SAC code",
+    "hsn_hint": "Empty uses {{code}} from Settings.",
+    "hsn_hint_default": "Empty uses your default from Settings.",
+    "gst_rate": "GST rate",
+    "gst_rate_default": "Default ({{rate}}%)",
+    "bill_every": "Bill every",
+    "every_hint": {
+      "day": "{{n}} day(s)",
+      "week": "{{n}} week(s)",
+      "month": "{{n}} month(s)",
+      "year": "{{n}} year(s)"
+    },
+    "trial_days": "Free trial (days)",
+    "available": "Available to sell"
+  }
+}

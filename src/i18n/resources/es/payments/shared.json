@@ -1,0 +1,237 @@
+{
+  "tabs": {
+    "transactions": "Transacciones",
+    "invoices": "Facturas",
+    "credit_notes": "Notas de crédito",
+    "estimates": "Presupuestos",
+    "products": "Productos",
+    "links": "Enlaces de pago",
+    "subscriptions": "Suscripciones",
+    "coupons": "Cupones",
+    "settings": "Configuración"
+  },
+  "status": {
+    "succeeded": "Completado",
+    "paid": "Pagada",
+    "active": "Activo",
+    "accepted": "Aceptado",
+    "invoiced": "Facturado",
+    "sent": "Enviada",
+    "trialing": "Prueba",
+    "recurring": "Recurrente",
+    "open": "Abierta",
+    "past_due": "Vencido",
+    "pending": "Pendiente",
+    "partially_refunded": "Reembolso parcial",
+    "partially_paid": "Pago parcial",
+    "overdue": "Vencida",
+    "expired": "Caducado",
+    "failed": "Fallido",
+    "canceled": "Cancelada",
+    "unpaid": "Impagada",
+    "declined": "Rechazado",
+    "draft": "Borrador",
+    "void": "Anulada",
+    "refunded": "Reembolsado",
+    "inactive": "Inactivo"
+  },
+  "review": {
+    "underpaid": "Pagó menos del total",
+    "overpaid": "Pagó más del total",
+    "currency_mismatch": "Pagó en otra moneda",
+    "duplicate_payment": "Pagó dos veces: reembolsa este pago",
+    "paid_after_void": "Pagó después de anularse: reembólsalo"
+  },
+  "method": {
+    "cash": "efectivo",
+    "cheque": "cheque",
+    "bank_transfer": "transferencia bancaria",
+    "other": "otro",
+    "manual": "manual",
+    "card": "tarjeta"
+  },
+  "copy": {
+    "link_copied": "Enlace copiado",
+    "failed": "No se pudo copiar. Selecciona y copia el enlace manualmente."
+  },
+  "delivery": {
+    "email_failed": "Correo no enviado: {{error}}",
+    "sms_failed": "SMS no enviado: {{error}}",
+    "by_email": "correo ({{to}})",
+    "by_sms": "SMS ({{to}})",
+    "sent_by": "Enviado por {{channels}}"
+  },
+  "interval": {
+    "one_time": "Pago único",
+    "day": "Diario",
+    "week": "Semanal",
+    "month": "Mensual",
+    "year": "Anual",
+    "every_day_one": "Cada {{count}} día",
+    "every_day_many": "Cada {{count}} días",
+    "every_day_other": "Cada {{count}} días",
+    "every_week_one": "Cada {{count}} semana",
+    "every_week_many": "Cada {{count}} semanas",
+    "every_week_other": "Cada {{count}} semanas",
+    "every_month_one": "Cada {{count}} mes",
+    "every_month_many": "Cada {{count}} meses",
+    "every_month_other": "Cada {{count}} meses",
+    "every_year_one": "Cada {{count}} año",
+    "every_year_many": "Cada {{count}} años",
+    "every_year_other": "Cada {{count}} años"
+  },
+  "contact_fallback": "Contacto",
+  "picker": {
+    "change": "Cambiar contacto…",
+    "search": "Busca contactos por nombre, correo o teléfono…",
+    "search_label": "Buscar contactos",
+    "searching": "Buscando…",
+    "none": "No se encontraron contactos"
+  },
+  "items": {
+    "legend": "Artículos",
+    "legend_gst": "Artículos (precios sin GST)",
+    "name_label": "Nombre del artículo {{n}}",
+    "name_placeholder": "Nombre del artículo",
+    "qty_label": "Cantidad del artículo {{n}}",
+    "qty_placeholder": "Cant.",
+    "price_label": "Precio del artículo {{n}}",
+    "price_placeholder": "Precio",
+    "hsn_label": "Código HSN o SAC del artículo {{n}}",
+    "hsn_title": "Código HSN (bienes) o SAC (servicios)",
+    "rate_label": "Tasa de GST del artículo {{n}}",
+    "fill_label": "Completar el artículo {{n}} con un producto",
+    "product_placeholder": "Producto…",
+    "remove": "Quitar artículo {{n}}",
+    "add": "Agregar artículo"
+  },
+  "totals": {
+    "subtotal": "Subtotal",
+    "discount": "Descuento",
+    "tax": "Impuesto",
+    "rate": "{{name}} ({{percent}} %)",
+    "total": "Total",
+    "total_before_coupon": "Total antes del cupón"
+  },
+  "gst_kind": {
+    "cgst_sgst": "Mismo estado: CGST + SGST",
+    "igst": "Otro estado: IGST",
+    "zero_rated": "Exportación: tasa cero (sin GST)",
+    "none": "Sin GST (factura de suministro)"
+  },
+  "customer_gst": {
+    "title": "Datos de GST del cliente",
+    "abroad": "El cliente está fuera de la India",
+    "country": "Código de país",
+    "country_hint": "2 letras, por ejemplo US o AE. Las exportaciones tienen tasa cero.",
+    "address": "Dirección",
+    "gstin_hint": "Déjalo vacío si el cliente no tiene registro de GST.",
+    "state": "Estado (lugar de suministro)",
+    "state_from_gstin": "Según el GSTIN.",
+    "state_hint": "Dónde está el cliente. Déjalo vacío si no lo sabes.",
+    "state_unknown": "Desconocido",
+    "billing_address": "Dirección de facturación"
+  },
+  "doc": {
+    "invoice": {
+      "new_title": "Nueva factura",
+      "save": "Guardar factura",
+      "title_label": "Título de la factura",
+      "draft_name": "borrador de factura"
+    },
+    "tax_invoice": {
+      "new_title": "Nueva factura fiscal",
+      "save": "Guardar factura fiscal",
+      "title_label": "Título de la factura fiscal",
+      "draft_name": "borrador de factura fiscal"
+    },
+    "estimate": {
+      "new_title": "Nuevo presupuesto",
+      "save": "Guardar presupuesto",
+      "title_label": "Título del presupuesto",
+      "draft_name": "borrador de presupuesto"
+    },
+    "default_title": {
+      "invoice": "Factura",
+      "estimate": "Presupuesto"
+    },
+    "recurring_invoice": "Factura recurrente",
+    "edit_title": "Editar {{name}}",
+    "desc_gst_invoice": "Elige un contacto o escribe el cliente y agrega los artículos. La factura recibe su número cuando la envías.",
+    "desc": "Elige un contacto o escribe el cliente y agrega los artículos.",
+    "toasts": {
+      "recurring_scheduled": "Factura recurrente programada",
+      "invoice_saved": "Factura guardada",
+      "estimate_saved": "Presupuesto guardado"
+    },
+    "contact": "Contacto",
+    "contact_linked": "Vinculado a {{name}}. El correo y el SMS van a este contacto.",
+    "contact_hint": "Opcional. Al vincular un contacto se completan sus datos.",
+    "customer_name": "Nombre del cliente",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "due_date": "Fecha de vencimiento",
+    "valid_until": "Válido hasta",
+    "discount": "Descuento (%)",
+    "tax": "Impuesto",
+    "tax_gst_hint": "El GST se calcula por línea según la tasa de cada artículo y el lugar de suministro.",
+    "tax_rate": "Tasa de impuesto",
+    "tax_rate_hint": "Agrega tasas de impuesto en Configuración.",
+    "no_tax": "Sin impuesto",
+    "coupon_code": "Código de cupón",
+    "repeat": {
+      "title": "Repetir esta factura",
+      "desc": "Se crea y se envía una factura nueva en cada fecha.",
+      "every": "Cada",
+      "count_label": "Frecuencia",
+      "interval_label": "Intervalo de repetición",
+      "weeks": "Semana(s)",
+      "months": "Mes(es)",
+      "years": "Año(s)",
+      "first": "Primera factura el",
+      "end": "Fecha de fin",
+      "end_hint": "Déjalo vacío para repetir hasta que la detengas.",
+      "due_after": "Vence a los (días)",
+      "email": "Enviar por correo",
+      "sms": "Enviar por SMS"
+    },
+    "notes": "Notas",
+    "ai": "IA"
+  },
+  "send": {
+    "title_number": "Enviar {{number}}",
+    "title_tax_invoice": "Enviar factura fiscal",
+    "submit": "Enviar",
+    "desc_estimate": "{{name}} recibe un resumen con tu marca y un enlace para revisarlo y aceptarlo en línea.",
+    "desc_invoice": "{{name}} recibe un resumen con tu marca y un enlace para pagar en línea.",
+    "desc_invoice_issue": "{{name}} recibe un resumen con tu marca y un enlace para pagar en línea. Al enviarla se emite la factura: toma el siguiente número de este ejercicio fiscal.",
+    "mark_sent": "Solo marcar como enviada",
+    "email": "Correo",
+    "uses_email": "(usa el correo del contacto)",
+    "uses_phone": "(usa el teléfono del contacto)"
+  },
+  "actions": {
+    "send": "Enviar",
+    "resend": "Reenviar",
+    "download_pdf": "Descargar PDF"
+  },
+  "table": {
+    "date": "Fecha",
+    "description": "Descripción",
+    "customer": "Cliente",
+    "method": "Método",
+    "amount": "Importe",
+    "status": "Estado",
+    "actions": "Acciones",
+    "number": "Número",
+    "total": "Total"
+  },
+  "amount_in": "Importe ({{symbol}})",
+  "reason": "Motivo",
+  "try_search": "Prueba con otra búsqueda.",
+  "test_mode": "Modo de prueba",
+  "ask_admin": "Pedir a un administrador",
+  "edit_named": "Editar {{name}}",
+  "delete_label": "Eliminar {{name}}",
+  "delete_named": "¿Eliminar {{name}}?"
+}

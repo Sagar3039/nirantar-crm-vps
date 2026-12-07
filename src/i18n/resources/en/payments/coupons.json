@@ -1,0 +1,44 @@
+{
+  "title": "Coupons",
+  "desc": "Discount codes for payment links (customers type them at checkout), invoices and estimates.",
+  "new": "New Coupon",
+  "admin_label": "Manage coupons",
+  "admin_only": "Only admins of this account can create or change coupons.",
+  "empty": {
+    "none": "No coupons yet",
+    "none_body": "Create a percent or fixed-amount code with an optional expiry date and usage limit."
+  },
+  "table": {
+    "code": "Code",
+    "discount": "Discount",
+    "used": "Used",
+    "expires": "Expires"
+  },
+  "row": {
+    "percent_off": "{{value}}% off",
+    "amount_off": "{{amount}} off",
+    "never": "Never"
+  },
+  "toasts": {
+    "saved": "Coupon saved",
+    "deleted": "Coupon deleted"
+  },
+  "delete": {
+    "title": "Delete coupon {{code}}?",
+    "desc": "Customers can no longer use this code. Past discounts are not affected.",
+    "confirm": "Delete Coupon"
+  },
+  "form": {
+    "desc": "Codes are not case-sensitive for customers.",
+    "save": "Save Coupon",
+    "name": "Name",
+    "type": "Type",
+    "percent_off": "Percent off",
+    "amount_off": "Amount off ({{symbol}})",
+    "percent": "Percent",
+    "expires_on": "Expires on",
+    "max_uses": "Max uses",
+    "max_uses_hint": "Empty = unlimited",
+    "active": "Active"
+  }
+}
