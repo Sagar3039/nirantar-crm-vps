@@ -2,7 +2,7 @@
  * The navbar and footer every public marketing page shares (home, product pages, pricing, FAQ, legal).
  * Plain HTML strings in the Taste kit's markup; MarketingPage wraps each page's <main> with them.
  * Every link here must point at a route in MARKETING_PAGES (src/pages/landing/pages.js), /login,
- * /signup or the help site (https://docs.inasuitcase.com) - tests/landing-links.test.js checks that.
+ * /signup or the help center (/help-desk, the public Help Center pages) - tests/landing-links.test.js checks that.
  */
 import { BRAND, brandMarkSvg } from "../../lib/brand.js";
 
@@ -89,7 +89,7 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
         </div>
         <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/product/sites">Sites and funnels</a></li><li><a href="/product/inbox">Inbox</a></li><li><a href="/product/bookings">Bookings</a></li><li><a href="/product/marketing">Marketing</a></li><li><a href="/product/crm">CRM and pipelines</a></li><li><a href="/product/payments">Payments</a></li><li><a href="/product/documents">Documents</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Platform</h3><ul><li><a href="/product/reputation">Reputation</a></li><li><a href="/product/memberships">Memberships</a></li><li><a href="/product/workflows">Workflows</a></li><li><a href="/product/ai-agents">AI agents</a></li><li><a href="/product/reporting">Reporting</a></li><li><a href="/product/team-roles">Team roles</a></li><li><a href="/product/saas-mode">SaaS mode</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Resources</h3><ul><li><a href="/features">All features</a></li><li><a href="/compare">Compare</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/pricing">Pricing</a></li><li><a href="/pricing#usage">Usage prices</a></li><li><a href="/faq">Questions</a></li><li><a href="https://docs.inasuitcase.com">Help center</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Resources</h3><ul><li><a href="/features">All features</a></li><li><a href="/compare">Compare</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/pricing">Pricing</a></li><li><a href="/pricing#usage">Usage prices</a></li><li><a href="/faq">Questions</a></li><li><a href="/help-desk">Help center</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/login">Sign in</a></li><li><a href="/signup">Create an account</a></li></ul></div>
       </div>
       <div class="footer__legal">

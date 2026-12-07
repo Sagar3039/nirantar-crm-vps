@@ -7,20 +7,64 @@
  *   ticket.closed     closed (merged into another case, or closed after the resolved period)
  *   ticket.reopened   reopened by the team
  *
- * Platform events (Phase 2, branch platform-events) will carry these to the System workflows. Until they land the e-mails
- * go straight through the existing support mailer (src/support/mail.js). Switching over is ONE line: in
- * createTicketEvents replace `return deliver(type, payload)` with `return emitPlatformEvent(db, type, payload)`.
+ * Platform events: every event ALSO goes to platform_events (src/platformEvents/emit.js), so the System workflows run for it:
+ *   ticket.updated + change "agent_reply"  -> ticket.replied   (built-in "Support replied: highlight it")
+ *   ticket.updated + change "sla_breach"   -> sla.breached     (no built-in rule; for the platform's own workflows)
+ *   ticket.resolved                        -> ticket.resolved  (built-in "Ticket resolved: pop-up")
+ *   ticket.updated (status / escalated)    -> nothing: internal moves, the customer sees no event for them
+ * A case with its request thread row (app_support_requests, same id: the widget, e-mail-to-case and the web form all write
+ * one) is already carried by that table's triggers (999zz_platform_events.sql: created / replied / resolved / closed /
+ * reopened / updated), so `legacy_thread` payloads are not emitted again; SLA breaches are, since that table has none. The built-in ticket rules are in-app only (highlight / pop-up), so the
+ * direct e-mails below are never sent twice.
  */
 import { BRAND } from "../../lib/brand.js";
+import { emitPlatformEvent } from "../../platformEvents/emit.js";
 
 export const TICKET_EVENTS = Object.freeze(["ticket.created", "ticket.updated", "ticket.resolved", "ticket.closed", "ticket.reopened"]);
 
-/** -> emitTicketEvent(db, type, payload). deliver(type, payload): the direct e-mails below. Never throws. */
-export function createTicketEvents({ deliver = async () => null, log = () => {} } = {}) {
+/** The platform event of a ticket event: [type, payload, scope] or null (not one the System workflows see). */
+export function platformEventOf(type, p = {}) {
+  const c = p.case || {};
+  if (!c.id) return null;
+  let topic = type;
+  if (type === "ticket.updated") {
+    if (p.change === "agent_reply") topic = "ticket.replied";
+    else if (p.change === "sla_breach") topic = "sla.breached";
+    else if (p.change === "customer_reply") topic = "ticket.updated";
+    else return null;
+  }
+  if (p.legacy_thread && topic !== "sla.breached") return null;
+  const ticket = { id: c.id, number: c.number ?? null, subject: c.subject || "", status: c.status || null, severity: c.severity || null, link: openPath(c) };
+  if (topic === "ticket.replied") ticket.reply = String(p.text || "").slice(0, 300);
+  const payload = { ticket, requester: { name: c.requester_name || "", email: c.requester_email || "" } };
+  if (topic === "ticket.replied") payload.replied_by = p.replied_by || BRAND.supportTeam;
+  if (topic === "sla.breached") payload.sla = { milestone: p.milestone || null };
+  if (type === "ticket.closed" && p.into_number) payload.merged_into = p.into_number;
+  // Who it is about: the requester's login, if they have one. Without it (an e-mail case) "The person it's about" is the
+  // requester's address, never the agency's admins (platformEvents/store.js recipientsFor).
+  const scope = { userId: c.requester_uid || null, agencyId: c.agency_id || null, subAccountId: c.sub_account_id || null };
+  const at = topic === "sla.breached" ? p.milestone : topic === "ticket.replied" ? (p.reply_id || c.agent_replies || c.updated_at) : (c.updated_at || c.resolved_at || c.closed_at || c.reopened_at || c.created_at);
+  scope.dedupeKey = `desk:${topic}:${c.id}:${at ?? Date.now()}`;
+  return [topic, payload, scope];
+}
+
+/**
+ * -> emitTicketEvent(db, type, payload). deliver(type, payload): the direct e-mails below; emitPlatform: the platform event
+ * (platformEventOf). Never throws for a known type.
+ */
+export function createTicketEvents({ deliver = async () => null, emitPlatform = emitPlatformEvent, log = () => {} } = {}) {
   return async function emitTicketEvent(db, type, payload) {
     if (!TICKET_EVENTS.includes(type)) throw new Error(`Unknown ticket event "${type}".`);
+    const ev = platformEventOf(type, payload);
+    if (ev && db && emitPlatform) {
+      try {
+        await emitPlatform(db, ...ev, { log });
+      } catch (err) {
+        log(`[support-desk] ${ev[0]} for case ${payload?.case?.number ?? "?"} not recorded: ${err?.message}`);
+      }
+    }
     try {
-      return await deliver(type, payload); // Phase 2: return emitPlatformEvent(db, type, payload);
+      return await deliver(type, payload);
     } catch (err) {
       log(`[support-desk] ${type} for case ${payload?.case?.number ?? "?"} not delivered: ${err?.message}`);
       return null;

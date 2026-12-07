@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { MARKETING_PATHS, isMarketingPath } from '../src/lib/publicPaths.js';
+import { MARKETING_PATHS, isMarketingPath, isVisitorPath } from '../src/lib/publicPaths.js';
+import { BRAND } from '../src/lib/brand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const landingDir = path.join(__dirname, '../src/pages/landing');
@@ -32,9 +33,9 @@ const fullHtml = (route) => chromeSrc + pageHtml[route];
 
 const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]).concat('top'));
-const APP_LINKS = new Set(['/login', '/signup']);
-// The help site (docs-site/, its own build test: tests/docs-site.test.js).
-const EXTERNAL_LINKS = new Set(['https://docs.inasuitcase.com']);
+// The app's own pages: sign in / up and the public Help Center (src/main.jsx routes /help-desk).
+const APP_LINKS = new Set(['/login', '/signup', '/help-desk']);
+const EXTERNAL_LINKS = new Set();
 
 describe('marketing pages: routes', () => {
   it('every route in MARKETING_PATHS has content in meta.js / pages.js, and nothing extra', () => {
@@ -70,6 +71,13 @@ describe('marketing pages: no dead links', () => {
       }
     });
   }
+
+  it('the footer "Help center" goes to /help-desk, not the old docs site', () => {
+    assert.match(chromeSrc, /<a href="\/help-desk">Help center<\/a>/);
+    assert.equal(chromeSrc.includes('docs.inasuitcase.com'), false);
+    assert.ok(isVisitorPath('/help-desk'), 'served on the landing host too');
+    assert.equal(BRAND.urls.helpCenter, `${BRAND.urls.landing}/help-desk`);
+  });
 
   it('the navbar and footer link to every page', () => {
     const linked = new Set(hrefs(chromeSrc).map((h) => h.split('#')[0]));
