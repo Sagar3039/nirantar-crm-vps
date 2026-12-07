@@ -13,6 +13,7 @@
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, ENABLED_LANGUAGES, LANGUAGE_KEY, resolveLanguage, matchLanguage, directionOf } from "./languages.js";
+import { setServerErrorTranslator } from "../lib/serverErrorText.js";
 
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
@@ -140,4 +141,7 @@ export function applyDocumentLanguage(code, doc = globalThis.document) {
 }
 
 export const t = (...args) => i18next.t(...args);
+// API errors that carry a stable key (server/src/lib/errorKeys.js) show in the person's language; English otherwise.
+// English keeps the server's exact text (some messages name the module or action).
+setServerErrorTranslator((key, params, message) => (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE) ? message : i18next.t(`common:errors.server.${key}`, { ...params, defaultValue: message })));
 export default i18next;

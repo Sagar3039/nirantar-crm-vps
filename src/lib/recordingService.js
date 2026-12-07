@@ -8,6 +8,7 @@ import { recordingsQuery } from "@/lib/messagingApiModel";
 import { backendEnv } from "@/lib/backendEnv";
 import { isAgencyOwnerHere } from "@/lib/permissions";
 import { DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, sanitizeRecording, isValidTimeZone } from "@/components/recordings/recordingsQuery";
+import { serverErrorText, withServerKey } from "./serverErrorText.js";
 
 export {
   recordingsToCsv, csvCell, isTwilioMediaUrl, sanitizeRecording, retentionBadge, retentionDaysLeft, summarizeRows,
@@ -98,7 +99,7 @@ export async function fetchRecordingBlob(recordingSid, options) {
   const res = await fetch(`${base}${link.url}`, { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error?.message || `Could not load the recording (${res.status}).`);
+    throw withServerKey(new Error(serverErrorText(body?.error, `Could not load the recording (${res.status}).`)), body?.error);
   }
   const blob = new Blob([await res.arrayBuffer()], { type: res.headers.get("content-type") || "audio/mpeg" });
   blobCache.delete(recordingSid);

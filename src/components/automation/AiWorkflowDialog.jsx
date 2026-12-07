@@ -6,7 +6,7 @@
  *   mode "change": current = the builder's working copy; onUse(draft, prompt) applies it (one undo step).
  */
 import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "@/i18n/react";
 import { AlertTriangle, Info, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";

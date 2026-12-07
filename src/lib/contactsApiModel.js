@@ -8,6 +8,7 @@
  *   VITE_CRM_API_URL           the VPS API, e.g. https://api.example.com (no trailing slash)
  * Until a sub-account is cut over (docs/vps/DESIGN.md "Migration plan") nothing changes for it.
  */
+import { serverErrorText, withServerKey } from "./serverErrorText.js";
 
 /** "postgres" or "firestore" for this sub-account. */
 export function contactsBackendFor(accountId, env = {}) {
@@ -110,7 +111,7 @@ export function apiUrl(base, path, query = {}) {
  * "permission-denied", err.message for the toast).
  */
 export function apiError(status, body) {
-  const e = new Error(body?.error?.message || `The server answered ${status}.`);
+  const e = withServerKey(new Error(serverErrorText(body?.error, `The server answered ${status}.`)), body?.error);
   e.code = body?.error?.code || (status === 401 ? "unauthenticated" : status === 403 ? "permission-denied" : status === 404 ? "not-found" : "internal");
   e.status = status;
   if (body?.error?.details !== undefined) e.details = body.error.details; // callables answered by the VPS (support, ideas)
