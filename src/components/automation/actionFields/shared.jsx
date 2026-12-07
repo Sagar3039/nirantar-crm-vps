@@ -6,6 +6,7 @@ import { getSubAccountDoc, listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { MERGE_TAGS, TRIGGER_DATA_TAGS, slugKey } from "@/lib/templateRender";
 import { NativeSelect, TextInput } from "../ui";
+import { useTranslation } from "@/i18n/react";
 
 /** The sub-account the builder is open on (route /account/:accountId/...). */
 export function useAccountId() {
@@ -38,19 +39,22 @@ export function Check({ checked, onChange, label, hint }) {
 }
 
 /** Editable [{ key, value }] rows (headers, query params, form fields, sheet columns). */
-export function KeyValueRows({ rows, onChange, keyPlaceholder = "Name", valuePlaceholder = "Value", addLabel = "Add", max = 30, label }) {
+export function KeyValueRows({ rows, onChange, keyPlaceholder: keyPh, valuePlaceholder: valuePh, addLabel, max = 30, label }) {
+  const { t } = useTranslation("automation");
+  const keyPlaceholder = keyPh || t("actions.kv.name");
+  const valuePlaceholder = valuePh || t("actions.kv.value");
   const list = Array.isArray(rows) ? rows : [];
   return (
     <div>
       {list.map((r, i) => (
         <div key={i} className="mb-2 flex gap-2">
-          <TextInput aria-label={`${label || keyPlaceholder} ${i + 1} name`} placeholder={keyPlaceholder} value={r?.key || ""} onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} />
-          <TextInput aria-label={`${label || keyPlaceholder} ${i + 1} value`} placeholder={valuePlaceholder} value={r?.value || ""} onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
-          <button type="button" aria-label="Remove row" onClick={() => onChange(list.filter((_, j) => j !== i))} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+          <TextInput aria-label={t("actions.kv.rowName", { label: label || keyPlaceholder, n: i + 1 })} placeholder={keyPlaceholder} value={r?.key || ""} onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} />
+          <TextInput aria-label={t("actions.kv.rowValue", { label: label || keyPlaceholder, n: i + 1 })} placeholder={valuePlaceholder} value={r?.value || ""} onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+          <button type="button" aria-label={t("actions.kv.removeRow")} onClick={() => onChange(list.filter((_, j) => j !== i))} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
         </div>
       ))}
       {list.length < max && (
-        <button type="button" onClick={() => onChange([...list, { key: "", value: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300"><Plus aria-hidden="true" className="h-4 w-4" /> {addLabel}</button>
+        <button type="button" onClick={() => onChange([...list, { key: "", value: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300"><Plus aria-hidden="true" className="h-4 w-4" /> {addLabel || t("actions.kv.add")}</button>
       )}
     </div>
   );
@@ -143,20 +147,22 @@ export function clearExtraLookups() {
 // ---- merge tags ----------------------------------------------------------------------------
 
 const GROUPS = [
-  { name: "Contact", test: (t) => t.startsWith("contact.") || t === "job_title" },
-  { name: "Assigned user", test: (t) => t.startsWith("user.") },
-  { name: "Business", test: (t) => t.startsWith("location.") },
-  { name: "Opportunity", test: (t) => t.startsWith("opportunity.") },
-  { name: "Appointment", test: (t) => t.startsWith("appointment.") },
-  { name: "AI", test: (t) => t.startsWith("ai.") },
-  { name: "Date", test: (t) => t.startsWith("right_now.") },
+  { name: "contact", test: (tag) => tag.startsWith("contact.") || tag === "job_title" },
+  { name: "user", test: (tag) => tag.startsWith("user.") },
+  { name: "business", test: (tag) => tag.startsWith("location.") },
+  { name: "opportunity", test: (tag) => tag.startsWith("opportunity.") },
+  { name: "appointment", test: (tag) => tag.startsWith("appointment.") },
+  { name: "ai", test: (tag) => tag.startsWith("ai.") },
+  { name: "date", test: (tag) => tag.startsWith("right_now.") },
 ];
 
 /**
  * "Insert merge tag" menu. Inserts at the cursor of the element `targetRef` points at (textarea / input), or appends.
  *   value / onChange: the text being edited. extra: [{ tag, label }] shown first (e.g. {{otp.code}}).
  */
-export function MergeTagPicker({ targetRef, value, onChange, customFields = [], extra = [], label = "Insert merge tag" }) {
+export function MergeTagPicker({ targetRef, value, onChange, customFields = [], extra = [], label: labelProp }) {
+  const { t } = useTranslation("automation");
+  const label = labelProp || t("actions.tags.insert");
   const { customValues } = useExtraLookups(["customValues"]);
   const insert = (tag) => {
     if (!tag) return;
@@ -176,25 +182,25 @@ export function MergeTagPicker({ targetRef, value, onChange, customFields = [], 
     <NativeSelect aria-label={label} className="h-8 w-auto max-w-[220px] py-1 text-xs" value="" onChange={(e) => insert(e.target.value)}>
       <option value="">{label}…</option>
       {extra.length > 0 && (
-        <optgroup label="This step">
-          {extra.map((t) => <option key={t.tag} value={t.tag}>{t.label}</option>)}
+        <optgroup label={t("actions.tags.thisStep")}>
+          {extra.map((tg) => <option key={tg.tag} value={tg.tag}>{tg.label}</option>)}
         </optgroup>
       )}
       {GROUPS.map((g) => {
-        const items = MERGE_TAGS.filter((t) => g.test(t.tag));
+        const items = MERGE_TAGS.filter((tg) => g.test(tg.tag));
         return items.length ? (
-          <optgroup key={g.name} label={g.name}>
-            {items.map((t) => <option key={t.tag} value={t.tag}>{t.label}</option>)}
+          <optgroup key={g.name} label={t(`actions.tags.group.${g.name}`)}>
+            {items.map((tg) => <option key={tg.tag} value={tg.tag}>{tg.label}</option>)}
           </optgroup>
         ) : null;
       })}
       {customFields.length > 0 && (
-        <optgroup label="Custom fields">
+        <optgroup label={t("actions.tags.customFields")}>
           {customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>{f.name}</option>)}
         </optgroup>
       )}
       {customValues.length > 0 && (
-        <optgroup label="Custom values">
+        <optgroup label={t("actions.tags.customValues")}>
           {customValues.filter((v) => v.key).map((v) => <option key={v.id} value={`custom_values.${v.key}`}>{v.name}</option>)}
         </optgroup>
       )}
@@ -204,9 +210,11 @@ export function MergeTagPicker({ targetRef, value, onChange, customFields = [], 
 
 /** One line under message editors: the workflow-only data tags people can type by hand. */
 export function TriggerTagsHint() {
+  const { t } = useTranslation("automation");
+  const tags = TRIGGER_DATA_TAGS.map((tg, i) => <span key={tg.tag}>{i ? " · " : ""}<code className="text-ink-3">{`{{${tg.tag}}}`}</code></span>);
   return (
     <p className="text-[11px] leading-relaxed text-ink-4">
-      Trigger data: {TRIGGER_DATA_TAGS.map((t, i) => <span key={t.tag}>{i ? " · " : ""}<code className="text-ink-3">{`{{${t.tag}}}`}</code></span>)}. Unknown tags are left empty.
+      {t("actions.tags.triggerData")} {tags}. {t("actions.tags.unknownEmpty")}
     </p>
   );
 }
@@ -234,6 +242,7 @@ export function TaggedTextArea({ value, onChange, customFields, extra, rows = 4,
 
 /** A one-line input with the merge-tag menu next to it. */
 export function TaggedInput({ value, onChange, customFields, extra, placeholder, ariaLabel, maxLength }) {
+  const { t } = useTranslation("automation");
   const ref = useRef(null);
   return (
     <div className="flex gap-2">
@@ -246,7 +255,7 @@ export function TaggedInput({ value, onChange, customFields, extra, placeholder,
         onChange={(e) => onChange(e.target.value)}
         className="h-9 w-full min-w-0 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       />
-      <MergeTagPicker targetRef={ref} value={value} onChange={onChange} customFields={customFields} extra={extra} label="Tag" />
+      <MergeTagPicker targetRef={ref} value={value} onChange={onChange} customFields={customFields} extra={extra} label={t("actions.tags.short")} />
     </div>
   );
 }
