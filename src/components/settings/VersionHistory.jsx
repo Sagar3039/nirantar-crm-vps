@@ -24,20 +24,22 @@ import { SMALL_ACCOUNT_MAX, countContacts, loadAccountContacts } from "@/lib/con
 import { confirmAction } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime, formatNumber } from "@/i18n/format";
 
 function fmt(ts) {
   const ms = snapshotTime(ts);
   if (ms === null) return "—";
-  return new Date(ms).toLocaleString("en-US", {
+  return formatDateTime(ms, {
     month: "short", day: "numeric", year: "numeric",
     hour: "2-digit", minute: "2-digit"
   });
 }
 
-const ADMIN_ONLY = "Only account admins can capture snapshots";
-const CAPTURE_FAILED = "Couldn't capture the snapshot. Try again.";
-
 export default function VersionHistory() {
+  const { t } = useTranslation("settings");
+  const ADMIN_ONLY = t("versions.toasts.admin_only");
+  const CAPTURE_FAILED = t("versions.toasts.capture_failed");
   const { accountId } = useParams();
   const { user } = useAuth();
   // SubAccountLayout hands down who is an admin here (sub-account admin/owner role, the owner, the agency owner of this
@@ -51,8 +53,8 @@ export default function VersionHistory() {
   const canManage = isAdmin;
   const canRestore = !isViewer;
   const lockedNote = isViewer
-    ? "Viewers can look at snapshots but can't capture, restore or delete them."
-    : "Only account admins can capture or delete snapshots. You can still restore one.";
+    ? t("versions.locked.viewer")
+    : t("versions.locked.member");
 
   const [scope, setScope] = useState("settings");
   const [snapshots, setSnapshots] = useState([]);
@@ -74,15 +76,20 @@ export default function VersionHistory() {
 
   const handleRestore = async (snap) => {
     if (!canRestore) return;
-    const label = scope === "settings" ? "settings" : "contacts";
-    const when = snapshotTime(snap.created_date) === null ? "" : ` from ${fmt(snap.created_date)}`;
-    if (!(await confirmAction({ title: `Restore this ${label} snapshot?`, description: `The current ${label} are overwritten with the snapshot${when}.`, confirmText: "Restore Snapshot", tone: "default" }))) return;
+    const which = scope === "settings" ? "settings" : "contacts";
+    const dated = snapshotTime(snap.created_date) !== null;
+    if (!(await confirmAction({
+      title: t(`versions.restore.title_${which}`),
+      description: dated ? t(`versions.restore.body_${which}_dated`, { date: fmt(snap.created_date) }) : t(`versions.restore.body_${which}`),
+      confirmText: t("versions.restore.confirm"),
+      tone: "default"
+    }))) return;
     setBusy(snap.id);
     try {
       if (scope === "settings") {
         const ok = await restoreSettingsSnapshot(accountId, snap);
-        if (ok) toast.success("Settings restored from snapshot");
-        else toast.error("This snapshot has no settings that can be restored");
+        if (ok) toast.success(t("versions.toasts.settings_restored"));
+        else toast.error(t("versions.toasts.settings_none"));
       } else {
         const total = snap?.payload?.contacts?.length || 0;
         // A sub-account on PostgreSQL restores through the VPS API (src/lib/contactsWrite.js).
@@ -92,16 +99,16 @@ export default function VersionHistory() {
           create: (data) => createContact(accountId, data),
         } : null;
         const n = await restoreContactsSnapshot(snap, pgWriter);
-        if (n === total) toast.success(`Restored ${n} contact${n !== 1 ? "s" : ""} from snapshot`);
-        else if (n > 0) toast.warning(`Restored ${n} of ${total} contacts. The rest couldn't be saved.`);
-        else toast.error("No contacts could be restored");
+        if (n === total) toast.success(t("versions.toasts.contacts_restored", { count: n }));
+        else if (n > 0) toast.warning(t("versions.toasts.contacts_partial", { count: n, total }));
+        else toast.error(t("versions.toasts.contacts_none"));
       }
     } catch (e) {
       if (isPermissionDenied(e)) {
-        toast.error(scope === "settings" ? "Your role can't change this account's settings" : "Your role can't edit contacts in this account");
+        toast.error(scope === "settings" ? t("versions.toasts.denied_settings") : t("versions.toasts.denied_contacts"));
       } else {
         console.warn("Version history restore failed:", e);
-        toast.error("Restore failed");
+        toast.error(t("versions.toasts.restore_failed"));
       }
     } finally {
       setBusy(null);
@@ -120,14 +127,14 @@ export default function VersionHistory() {
         const total = await countContacts(accountId);
         const list = total !== null && total > SMALL_ACCOUNT_MAX ? null : await loadAccountContacts(accountId);
         if (!list?.complete) {
-          toast.error(`${total ? `${total.toLocaleString()} contacts are` : "There are"} too many contacts for one snapshot. Export them from Contacts to keep a copy.`);
+          toast.error(total ? t("versions.toasts.over_limit_count", { count: total, total: formatNumber(total) }) : t("versions.toasts.over_limit"));
           return;
         }
         result = await captureContactsSnapshotResult(accountId, list.contacts, `Manual snapshot (${list.contacts.length} contacts)`);
       }
       // Success only when a snapshot doc was actually written.
       if (result?.snapshot) {
-        toast.success(scope === "settings" ? "Settings snapshot captured" : "Contacts snapshot captured");
+        toast.success(scope === "settings" ? t("versions.toasts.settings_captured") : t("versions.toasts.contacts_captured"));
         await load();
       } else if (result?.reason === SNAPSHOT_DENIED) {
         toast.error(ADMIN_ONLY);
@@ -144,21 +151,21 @@ export default function VersionHistory() {
 
   const handleDelete = async (snap) => {
     if (!canManage) return;
-    if (!(await confirmAction({ title: "Delete this snapshot?", description: "The snapshot is permanently deleted. This cannot be undone.", confirmText: "Delete Snapshot" }))) return;
+    if (!(await confirmAction({ title: t("versions.delete.title"), description: t("versions.delete.body"), confirmText: t("versions.delete.confirm") }))) return;
     try {
       await _deleteDoc("VersionSnapshot", snap.id); // the page's sub-account on the VPS: its account records (firestoreCrud)
       setSnapshots(prev => prev.filter(s => s.id !== snap.id));
-      toast.success("Snapshot deleted");
+      toast.success(t("versions.toasts.deleted"));
     } catch (e) {
-      toast.error(isPermissionDenied(e) ? "Only account admins can delete snapshots" : "Failed to delete snapshot");
+      toast.error(isPermissionDenied(e) ? t("versions.admin_only_delete") : t("versions.toasts.delete_failed"));
     }
   };
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Version History"
-        description="Snapshots are taken before settings changes and bulk contact actions. Restore one to roll back."
+        title={t("versions.title")}
+        description={t("versions.description")}
         actions={
           <Button
             type="button"
@@ -168,7 +175,7 @@ export default function VersionHistory() {
             title={canManage ? undefined : ADMIN_ONLY}
           >
             {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Plus aria-hidden="true" className="w-4 h-4" />}
-            {creating ? "Capturing…" : "Capture Snapshot"}
+            {creating ? t("versions.capturing") : t("versions.capture")}
           </Button>
         }
       >
@@ -178,8 +185,8 @@ export default function VersionHistory() {
           value={scope}
           onChange={setScope}
           items={[
-            { key: "settings", label: "Account Settings", icon: SettingsIcon },
-            { key: "contacts", label: "Contacts Data", icon: Users }
+            { key: "settings", label: t("versions.tabs.settings"), icon: SettingsIcon },
+            { key: "contacts", label: t("versions.tabs.contacts"), icon: Users }
           ]}
         />
       </PageHeader>
@@ -189,15 +196,15 @@ export default function VersionHistory() {
         {loading ? (
           <div className="flex items-center justify-center py-16 text-ink-4">
             <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin" />
-            <span className="sr-only">Loading…</span>
+            <span className="sr-only">{t("common:status.loading")}</span>
           </div>
         ) : snapshots.length === 0 ? (
           <EmptyState
             icon={History}
-            title="No snapshots yet"
+            title={t("versions.empty.title")}
             body={canManage
-              ? "A snapshot is saved each time you change settings. Capture one now to keep the current state."
-              : "Snapshots are saved when an account admin changes settings or runs a bulk contact action."}
+              ? t("versions.empty.body_admin")
+              : t("versions.empty.body_member")}
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -211,9 +218,9 @@ export default function VersionHistory() {
                   {scope === "settings" ? <SettingsIcon aria-hidden="true" className="w-4 h-4" /> : <Users aria-hidden="true" className="w-4 h-4" />}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[13.5px] font-medium text-ink truncate">{snap.summary || (scope === "settings" ? "Settings snapshot" : "Contacts snapshot")}</p>
+                  <p className="text-[13.5px] font-medium text-ink truncate">{snap.summary || (scope === "settings" ? t("versions.row.settings") : t("versions.row.contacts"))}</p>
                   <p className="text-[12px] text-ink-3 mt-0.5 tabular-nums">
-                    {fmt(snap.created_date)} · by {snap.created_by_name || "System"}
+                    {t("versions.row.meta", { date: fmt(snap.created_date), name: snap.created_by_name || t("versions.row.system") })}
                   </p>
                 </div>
               </div>
@@ -224,17 +231,17 @@ export default function VersionHistory() {
                   onClick={() => handleRestore(snap)}
                   disabled={busy === snap.id || !canRestore}
                   className="flex items-center gap-1 h-7 px-2.5 text-[12.5px] font-medium text-ink-2 border border-line-2 hover:bg-surface-3 hover:text-ink rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-2"
-                  title={canRestore ? "Restore this snapshot" : "Viewers can't restore snapshots"}
+                  title={canRestore ? t("versions.row.restore_title") : t("versions.row.restore_denied")}
                 >
                   {busy === snap.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw aria-hidden="true" className="w-3.5 h-3.5" />}
-                  Restore
+                  {t("common:actions.restore")}
                 </button>
-                <button aria-label="Delete snapshot"
+                <button aria-label={t("versions.row.delete")}
                   type="button"
                   onClick={() => handleDelete(snap)}
                   disabled={!canManage}
                   className="p-1.5 text-ink-3 hover:text-red-300 hover:bg-surface-3 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-ink-3"
-                  title={canManage ? "Delete snapshot" : "Only account admins can delete snapshots"}
+                  title={canManage ? t("versions.row.delete") : t("versions.admin_only_delete")}
                 >
                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>

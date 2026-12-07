@@ -1,0 +1,334 @@
+{
+  "title": "My Staff",
+  "description": "People who can sign in to this sub-account, and links that let new people join with a preset role.",
+  "loading": "Loading team members…",
+  "actions": {
+    "create_invite": "Create Invite Link",
+    "add_user": "Add User",
+    "resend_invite": "Resend Invite"
+  },
+  "tabs": {
+    "staff": "Staff",
+    "invites": "Invitation Links"
+  },
+  "search": {
+    "label": "Search staff",
+    "placeholder": "Search by name, email, phone or ID"
+  },
+  "filter": {
+    "label": "Filter by user role",
+    "all": "All roles"
+  },
+  "user_types": {
+    "account_admin": "Account Admin",
+    "account_user": "Account User",
+    "agency_admin": "Agency Admin"
+  },
+  "table": {
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "user_type": "User Type",
+    "action": "Action"
+  },
+  "empty": {
+    "title": "No staff match",
+    "body": "Clear the search or role filter, or add a user to give someone access to this sub-account."
+  },
+  "row": {
+    "you": "(You)",
+    "copy_id": "Copy User ID",
+    "disabled": "Disabled",
+    "agency_locked": "Agency owners are managed from the agency Team page",
+    "edit": "Edit User",
+    "cannot_remove": "You cannot remove yourself",
+    "delete": "Delete {{name}} from this sub-account",
+    "cannot_disable": "You cannot disable yourself",
+    "reactivate": "Re-activate User",
+    "disable": "Disable User"
+  },
+  "pagination": {
+    "page": "Page {{page}} of {{pages}}"
+  },
+  "invites": {
+    "loading": "Loading invitation links…",
+    "table": {
+      "link": "Invitation Link / Token",
+      "role": "Assigned Role",
+      "uses": "Uses",
+      "expires": "Expires",
+      "created_by": "Created By",
+      "status": "Status"
+    },
+    "empty": {
+      "title": "No invitation links yet",
+      "body": "Create a link with a preset role and share it. Anyone who opens it can join this sub-account."
+    },
+    "status": {
+      "revoked": "Revoked",
+      "max_uses": "Max Uses Reached",
+      "expired": "Expired",
+      "active": "Active"
+    },
+    "roles": {
+      "admin": "Sub-Account Admin",
+      "viewer": "Viewer",
+      "staff": "Staff"
+    },
+    "copy_full": "Copy Full Link",
+    "restricted": "Restricted: {{email}}",
+    "never": "Never",
+    "admin": "Admin",
+    "copy": "Copy Invitation Link",
+    "revoke": "Revoke Link",
+    "toasts": {
+      "generated": "Invitation link generated successfully!",
+      "create_invite_failed": "Failed to create invite",
+      "create_failed": "Failed to create invitation link",
+      "revoked": "Invitation link revoked",
+      "revoke_failed": "Failed to revoke invitation link",
+      "copied": "Invitation link copied to clipboard!"
+    }
+  },
+  "steps": {
+    "user_info": {
+      "label": "User Info",
+      "hint": "Name, email and phone. Saving creates the account and emails the invite."
+    },
+    "roles_permissions": {
+      "label": "Roles & Permissions",
+      "hint": "Choose what this person can see and do."
+    },
+    "call_settings": {
+      "label": "Call & Voicemail",
+      "hint": "How calls reach them."
+    },
+    "availability": {
+      "label": "Availability",
+      "hint": "The hours people can book them."
+    },
+    "calendar": {
+      "label": "Calendar",
+      "hint": "Calendars they take bookings on."
+    },
+    "notifications": {
+      "label": "Notifications",
+      "hint": "Which alerts they receive."
+    }
+  },
+  "editor": {
+    "back": "Back to Staff List",
+    "edit_title": "Edit {{name}}",
+    "team_member": "team member",
+    "add_title": "Add a team member",
+    "step": "Step {{n}} of {{total}}: {{label}}.",
+    "copy_from": "Copy From Another User",
+    "save_exit": "Save & Exit",
+    "save_next": "Save & Next: {{step}}",
+    "save_finish": "Save & Finish",
+    "show_setting": "Show setting",
+    "current_step": "(current step)",
+    "saved": "(saved)",
+    "first_step_note": "Saving this step creates the account and emails the invite. You can adjust the rest afterwards."
+  },
+  "info": {
+    "photo_upload": "Click to upload profile photo",
+    "photo_alt": "Profile",
+    "photo_title": "Profile Image",
+    "uploading": "Uploading photo...",
+    "photo_hint": "JPG, PNG or WebP, up to 10 MB. It is cropped to a square.",
+    "first_name": "First Name",
+    "last_name": "Last Name",
+    "email": "Email",
+    "phone": "Phone",
+    "extension": "Extension",
+    "reset_hint": "Locked out, or never got the welcome email? Send them a fresh link. They can also reset it with a code by email or text from \"Forgot password?\" on the sign-in page.",
+    "send_reset": "Send Password Reset",
+    "welcome": "When you save, we email {{email}} a one-time link to set their own password. If they already have an account, they're given access here and notified.",
+    "this_person": "this person",
+    "advanced": "Advanced Settings",
+    "signature": "Email Signature",
+    "signature_placeholder": "Best regards,\nYour Name\nCompany"
+  },
+  "roles": {
+    "title": "Roles and Permissions",
+    "user_role": "User Role",
+    "user": "User",
+    "viewer": "Viewer (read only)",
+    "admin": "Admin",
+    "admin_hint": "Admins can use everything in this sub-account and manage its team and settings. The permissions below don't limit them.",
+    "viewer_hint": "Viewers can look but not change anything.",
+    "user_hint": "Users can only use what's switched on below.",
+    "restrict_label": "Only show this person the opportunities assigned to them",
+    "restrict_admin_hint": "Admins always see everything, so this only takes effect if they stop being an admin.",
+    "restrict_hint": "When this is on, they only see opportunities they own or follow. Contacts and conversations aren't limited.",
+    "recordings_label": "Access Call Recordings",
+    "recordings_admin": "Admins can always listen to and download call recordings.",
+    "recordings_viewer": "Viewers can't open call recordings. Make them a User to turn this on.",
+    "recordings_user": "Lets them open Call Recordings to listen to and download recordings and voicemails. Only admins can delete them.",
+    "call_recordings": "Call Recordings",
+    "search": "Search permissions…",
+    "jump": "Jump to:",
+    "enabled": "Enabled",
+    "disabled": "Disabled"
+  },
+  "presets": {
+    "title": "Quick presets",
+    "standard": "Standard Staff",
+    "support": "Support Only",
+    "readonly": "Read-Only",
+    "everything": "Everything",
+    "full_operations": "Full Operations",
+    "applied": "{{preset}} permissions applied"
+  },
+  "call": {
+    "title": "Call & Voicemail Settings",
+    "inbound": "Inbound Number",
+    "select_number": "Select Phone Number",
+    "inbound_hint": "Optional. Calls to this number ring only this person (and anyone else it's assigned to). Leave empty to ring with the rest of the team.",
+    "forward": "Forward Calls to",
+    "web_app": "Web App",
+    "web_app_hint": "Rings in the browser while they're signed in",
+    "my_phone": "My Phone Number",
+    "my_phone_hint": "Also rings the phone number under User Info",
+    "both": "Both can ring at the same time; whoever answers first takes the call.",
+    "no_phone": "Add a phone number under User Info, or calls only ring in the browser.",
+    "voicemail": "Unanswered calls go to voicemail after 20 seconds."
+  },
+  "availability": {
+    "title": "User Availability",
+    "intro": "The hours this person can be booked on calendars that use team members' schedules. The same hours are in <link>Settings > Calendars</link> (Availability), where you can also set split hours and days off.",
+    "split": "This person has different hours on different days, or split hours. Edit them in Settings > Calendars > Availability so they aren't flattened here.",
+    "days": "Available Working Days",
+    "short_days": {
+      "monday": "Mon",
+      "tuesday": "Tue",
+      "wednesday": "Wed",
+      "thursday": "Thu",
+      "friday": "Fri",
+      "saturday": "Sat",
+      "sunday": "Sun"
+    },
+    "from": "From",
+    "to": "To",
+    "time_zone": "Time zone"
+  },
+  "calendar": {
+    "title": "Calendar Configuration",
+    "body": "Which booking calendars this person takes appointments on.",
+    "how": "Calendars are assigned per calendar: open <link>Settings > Calendars</link>, edit a calendar and pick this person under Team members."
+  },
+  "notifications": {
+    "title": "Notification Settings",
+    "body": "Notifications go to the team member a contact, opportunity or appointment is assigned to.",
+    "items": {
+      "in_app": "In-app notifications (the bell in the top bar)",
+      "email": "Email notifications (master switch for the emails below)",
+      "new_lead": "Email when a contact is assigned to them",
+      "new_deal": "Email when an opportunity is assigned to them",
+      "appointment_booked": "Email when an appointment with them is booked or cancelled",
+      "email_tasks": "Email when a task is assigned to them",
+      "email_payments": "Email about payments and estimates (admins)",
+      "email_messages": "Email about new messages and missed calls",
+      "email_forms": "Email about form submissions",
+      "email_everything": "Email about everything else",
+      "sms": "Text their phone when one of their contacts replies"
+    }
+  },
+  "copy": {
+    "title": "Copy Permissions",
+    "description": "Clone access permissions from an existing staff member to this user.",
+    "select": "Select Team Member",
+    "choose": "-- Choose a team member --",
+    "confirm": "Copy Permissions"
+  },
+  "remove": {
+    "title": "Remove Staff Member",
+    "body": "Are you sure you want to remove <b>{{name}}</b> from this sub-account? They will no longer have access to this location. Contacts, opportunities, tasks and messages they created stay here.",
+    "delete_login": "Also delete their login. They work only in this sub-account, so they could never sign in again: their profile, connected mailbox and calendar are removed for good. Their records here are kept. This cannot be undone.",
+    "type_to_confirm": "Type <code>{{word}}</code> to confirm",
+    "confirm_login": "Remove and Delete Login",
+    "confirm": "Remove User"
+  },
+  "create": {
+    "title": "Create Sub-Account Invitation Link",
+    "description": "Generate a secure invitation link that anyone can use to join this sub-account with predefined roles and permissions.",
+    "ready": "Invitation Link Ready!",
+    "copied": "Copied!",
+    "copy": "Copy Link",
+    "share": "Share this link with anyone you want to join this location. The link grants the pre-configured role ({{role}}).",
+    "role": "Pre-decided Role",
+    "roles": {
+      "staff": "Staff",
+      "staff_desc": "Custom module access",
+      "admin": "Admin",
+      "admin_desc": "Full location control",
+      "viewer": "Viewer",
+      "viewer_desc": "Read-only access"
+    },
+    "preset": "Permissions Preset",
+    "quick": "Quick configure",
+    "modules": "Module Toggles",
+    "expiration": "Link Expiration",
+    "expire_24h": "24 Hours",
+    "expire_7d": "7 Days (Recommended)",
+    "expire_30d": "30 Days",
+    "expire_never": "Never Expires",
+    "limit": "Usage Limit",
+    "uses_single": "Single-Use (1 Person)",
+    "uses_five": "5 Uses",
+    "uses_ten": "10 Uses",
+    "uses_unlimited": "Unlimited Uses",
+    "restrict": "Restrict to Email",
+    "optional": "(Optional)",
+    "restrict_placeholder": "Only this email can accept",
+    "label": "Internal Label",
+    "label_placeholder": "e.g. Sales Team Invite",
+    "generate": "Generate Secure Link"
+  },
+  "leave": {
+    "title": "Leave without saving?",
+    "body": "Changes on this step haven't been saved yet. Leave anyway and lose them?",
+    "confirm": "Leave Without Saving",
+    "cancel": "Keep Editing"
+  },
+  "errors": {
+    "first_name": "Add a first name to continue.",
+    "last_name": "Add a last name to continue.",
+    "email": "Add an email address to continue.",
+    "email_invalid": "That email address doesn't look right.",
+    "phone": "Enter a valid phone number, or leave it empty",
+    "hours": "Availability: the end time must be after the start time",
+    "add_failed": "Could not add this team member."
+  },
+  "toasts": {
+    "load_failed": "Failed to load staff list",
+    "image_type": "Pick a JPG, PNG or WebP image.",
+    "image_size": "That image is over 10 MB. Pick a smaller one.",
+    "upload_failed": "Could not upload that image.",
+    "invite_sent": "Invite sent to {{who}}.",
+    "the_team_member": "the team member",
+    "resend_failed": "Could not resend the invite.",
+    "pick_member": "Please select a team member to copy from",
+    "no_perms": "Selected member has no configured permissions to copy",
+    "perms_copied": "Copied permissions from {{name}}",
+    "saved": "Changes saved",
+    "invited": "{{name}} was invited. They join when they accept the invitation.",
+    "added_no_email": "{{name}} was added, but the welcome email couldn't be sent. Resend it in a few minutes.",
+    "access_no_email": "{{name}} now has access, but the notification email couldn't be sent.",
+    "added": "{{name}} was added. We emailed {{email}} a link to set their password.",
+    "existing": "{{name}} already had an account. They now have access here and we let them know by email.",
+    "save_failed": "Failed to save user",
+    "login_deleted": "Login deleted. Their records were kept.",
+    "removed": "User removed from sub-account",
+    "remove_failed": "Failed to remove user",
+    "marked_active": "User marked as active",
+    "marked_disabled": "User marked as disabled",
+    "status_failed": "Failed to update user status",
+    "id_copied": "User ID copied to clipboard",
+    "this_person": "This person",
+    "list_loading": "Your staff list is still loading. Try again in a moment.",
+    "not_on_list": "{{who}} isn't on this sub-account's staff list any more.",
+    "agency_owner": "Agency owners are managed from the agency Team page."
+  }
+}

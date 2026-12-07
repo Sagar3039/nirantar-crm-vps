@@ -37,6 +37,8 @@ import TagColorPicker from "@/components/common/TagColorPicker";
 import { DEFAULT_TAG_COLOR } from "@/utils/tagColors";
 import { forgetAccountTags } from "@/hooks/useAccountTags";
 import { accountOnVps, vpsRequest } from "@/lib/vpsRecords";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDate, formatTime, formatNumber } from "@/i18n/format";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -53,20 +55,12 @@ export function formatGhlDate(dateVal) {
   }
   if (isNaN(d.getTime())) return "—";
 
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const month = months[d.getMonth()];
-  const day = String(d.getDate()).padStart(2, "0");
-  const year = d.getFullYear();
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12;
-  hours = hours ? String(hours).padStart(2, "0") : "12";
-
-  return `${month} ${day}, ${year} ${hours}:${minutes} ${ampm}`;
+  // In the person's language ("May 14, 2026 01:55 AM" in English).
+  return `${formatDate(d, { month: "short", day: "2-digit", year: "numeric" })} ${formatTime(d, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 export default function TagsManager({ accountId }) {
+  const { t } = useTranslation("settings");
   const [activeTab, setActiveTab] = useState("tags"); // "tags" | "categories"
   const [viewMode, setViewMode] = useState("hierarchy"); // "hierarchy" | "flat"
   const [tags, setTags] = useState([]);
@@ -303,7 +297,7 @@ export default function TagsManager({ accountId }) {
         }
       } catch (err) {
         console.error("Error loading actual tags:", err);
-        toast.error("Failed to load tags for this sub-account");
+        toast.error(t("tags.toasts.load_failed"));
       } finally {
         if (!isCancelled) setLoading(false);
       }
@@ -334,7 +328,7 @@ export default function TagsManager({ accountId }) {
         tags_meta: newTags,
         tag_categories: newCategories,
         tags: tagNames
-      }, { label: "Tags" });
+      }, { label: t("tags.title") });
     } catch (err) {
       console.warn("Error updating SubAccount with tags:", err);
     }
@@ -361,12 +355,12 @@ export default function TagsManager({ accountId }) {
    * bell entry when it ends show it everywhere. Never throws: the tag list itself is already saved.
    */
   const runTagJob = async (request) => {
-    const what = request.op === "rename" ? `"${request.tag}"` : request.tags.length === 1 ? `"${request.tags[0]}"` : `${request.tags.length} tags`;
+    const what = request.op === "rename" ? `"${request.tag}"` : request.tags.length === 1 ? `"${request.tags[0]}"` : t("tags.job.n_tags", { count: request.tags.length });
     const toastId = `tag-job-${request.op}-${(request.tag || request.tags.join(",")).toLowerCase()}`;
     try {
       const r = await startTagJob({ accountId, ...request });
       if (!r?.actionId) return; // no contact carries it
-      toast.loading(`${r.title}: running on the server. You can close this tab.`, { id: toastId });
+      toast.loading(t("tags.job.running", { title: r.title }), { id: toastId });
       let done = false;
       let stop = null;
       const end = () => {
@@ -380,18 +374,18 @@ export default function TagsManager({ accountId }) {
           return;
         }
         const n = Number(v.stats?.succeeded) || 0;
-        const on = `${n.toLocaleString()} contact${n === 1 ? "" : "s"}`;
-        const verb = request.op === "rename" ? `${what} renamed to "${request.to}" on ${on}` : `${what} removed from ${on}`;
-        if (v.status === "completed") toast.success(`${verb}.`, { id: toastId });
-        else if (v.status === "cancelled") toast.error(`Cancelled: ${verb}; the others still carry it.`, { id: toastId });
-        else toast.error(`${verb}, then it stopped: ${v.lastError || "some contacts could not be changed"}. See Contacts > Bulk Actions.`, { id: toastId });
+        const on = t("tags.job.contacts", { count: n, n: formatNumber(n) });
+        const verb = request.op === "rename" ? t("tags.job.renamed", { what, to: request.to, on }) : t("tags.job.removed", { what, on });
+        if (v.status === "completed") toast.success(t("tags.job.done", { verb }), { id: toastId });
+        else if (v.status === "cancelled") toast.error(t("tags.job.cancelled", { verb }), { id: toastId });
+        else toast.error(t("tags.job.stopped", { verb, error: v.lastError || t("tags.job.some_failed") }), { id: toastId });
         end();
       });
       if (done) stop();
       else tagJobWatchers.current.add(stop);
     } catch (err) {
       console.warn("Tag job not started:", err);
-      toast.error(`Contacts still carry ${what}: ${err?.message || "the change could not be started"}. Try again.`, { id: toastId });
+      toast.error(t("tags.job.not_started", { what, error: err?.message || t("tags.job.could_not_start") }), { id: toastId });
     }
   };
 
@@ -671,12 +665,12 @@ export default function TagsManager({ accountId }) {
     e?.preventDefault();
     const trimmed = tagForm.name.trim();
     if (!trimmed) {
-      toast.error("Tag name is required");
+      toast.error(t("tags.errors.name_required"));
       return;
     }
 
-    if (tags.some(t => t.name.toLowerCase() === trimmed.toLowerCase())) {
-      toast.error("A tag with this name already exists");
+    if (tags.some(x => x.name.toLowerCase() === trimmed.toLowerCase())) {
+      toast.error(t("tags.errors.name_taken"));
       return;
     }
 
@@ -708,14 +702,14 @@ export default function TagsManager({ accountId }) {
 
       toast.success(
         selectedParent
-          ? `Sub-tag "${trimmed}" created under "${selectedParent.name}"`
-          : `Tag "${trimmed}" created successfully`
+          ? t("tags.toasts.sub_created", { name: trimmed, parent: selectedParent.name })
+          : t("tags.toasts.created", { name: trimmed })
       );
       setShowCreateTagModal(false);
       setTagForm({ name: "", description: "", category_id: "", parent_id: "", color: DEFAULT_TAG_COLOR });
     } catch (err) {
       console.error(err);
-      toast.error("Failed to create tag");
+      toast.error(t("tags.toasts.create_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -739,18 +733,18 @@ export default function TagsManager({ accountId }) {
     if (!tagToEdit) return;
     const trimmed = tagForm.name.trim();
     if (!trimmed) {
-      toast.error("Tag name is required");
+      toast.error(t("tags.errors.name_required"));
       return;
     }
 
-    if (tags.some(t => t.id !== tagToEdit.id && t.name.toLowerCase() === trimmed.toLowerCase())) {
-      toast.error("A tag with this name already exists");
+    if (tags.some(x => x.id !== tagToEdit.id && x.name.toLowerCase() === trimmed.toLowerCase())) {
+      toast.error(t("tags.errors.name_taken"));
       return;
     }
 
     // Cyclic parent check: cannot set parent to itself or any child
     if (tagForm.parent_id === tagToEdit.id) {
-      toast.error("A tag cannot be its own parent");
+      toast.error(t("tags.errors.own_parent"));
       return;
     }
 
@@ -766,7 +760,7 @@ export default function TagsManager({ accountId }) {
     findChildren(tagToEdit.id);
 
     if (descendants.has(tagForm.parent_id)) {
-      toast.error("Cannot select a sub-tag as parent (circular hierarchy)");
+      toast.error(t("tags.errors.circular"));
       return;
     }
 
@@ -808,12 +802,12 @@ export default function TagsManager({ accountId }) {
         await runTagJob({ op: "rename", tag: tagToEdit.name, to: trimmed });
       }
 
-      toast.success("Tag updated successfully");
+      toast.success(t("tags.toasts.updated"));
       setShowEditTagModal(false);
       setTagToEdit(null);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to update tag");
+      toast.error(t("tags.toasts.update_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -825,10 +819,10 @@ export default function TagsManager({ accountId }) {
       const nextTags = tags.map(t => t.id === tag.id ? { ...t, color: newColor, updated_at: new Date().toISOString() } : t);
       setTags(nextTags);
       await saveToSubAccount(nextTags, categories);
-      toast.success(`Color updated for "${tag.name}"`);
+      toast.success(t("tags.toasts.color_updated", { name: tag.name }));
     } catch (err) {
       console.error(err);
-      toast.error("Failed to update color");
+      toast.error(t("tags.toasts.color_failed"));
     }
   };
 
@@ -854,12 +848,12 @@ export default function TagsManager({ accountId }) {
       // Remove from contacts
       await runTagJob({ op: "delete", tags: [tagToDelete.name] });
 
-      toast.success(`Tag "${tagToDelete.name}" deleted`);
+      toast.success(t("tags.toasts.deleted", { name: tagToDelete.name }));
       setShowDeleteTagModal(false);
       setTagToDelete(null);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete tag");
+      toast.error(t("tags.toasts.delete_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -885,11 +879,11 @@ export default function TagsManager({ accountId }) {
       setSelectedTags([]);
       await saveToSubAccount(nextTags, categories);
 
-      toast.success(`${tagsToDeleteList.length} tag(s) deleted`);
+      toast.success(t("tags.toasts.bulk_deleted", { count: tagsToDeleteList.length }));
       setShowBulkDeleteModal(false);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete selected tags");
+      toast.error(t("tags.toasts.bulk_delete_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -910,12 +904,12 @@ export default function TagsManager({ accountId }) {
       setTags(nextTags);
       await saveToSubAccount(nextTags, categories);
 
-      toast.success(`Color updated for ${selectedTags.length} tag(s)`);
+      toast.success(t("tags.toasts.bulk_color", { count: selectedTags.length }));
       setShowBulkColorModal(false);
       setSelectedTags([]);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to assign color");
+      toast.error(t("tags.toasts.bulk_color_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -951,15 +945,15 @@ export default function TagsManager({ accountId }) {
 
       toast.success(
         parentTag
-          ? `Moved ${selectedTags.length} tag(s) under "${parentTag.name}"`
-          : `${selectedTags.length} tag(s) converted to top-level`
+          ? t("tags.toasts.bulk_moved", { count: selectedTags.length, parent: parentTag.name })
+          : t("tags.toasts.bulk_top_level", { count: selectedTags.length })
       );
       setShowBulkParentModal(false);
       setSelectedTags([]);
       setBulkParentId("");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to assign parent tag");
+      toast.error(t("tags.toasts.bulk_parent_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -984,13 +978,13 @@ export default function TagsManager({ accountId }) {
       setTags(nextTags);
       await saveToSubAccount(nextTags, categories);
 
-      toast.success(`Category updated for ${selectedTags.length} tag(s)`);
+      toast.success(t("tags.toasts.bulk_category", { count: selectedTags.length }));
       setShowBulkCategoryModal(false);
       setSelectedTags([]);
       setBulkCategoryId("");
     } catch (err) {
       console.error(err);
-      toast.error("Failed to assign category");
+      toast.error(t("tags.toasts.bulk_category_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1021,12 +1015,12 @@ export default function TagsManager({ accountId }) {
       setTags(nextTags);
       await saveToSubAccount(nextTags, categories);
 
-      toast.success("Category updated");
+      toast.success(t("tags.toasts.category_assigned"));
       setShowAssignCategoryModal(false);
       setTagForQuickCategory(null);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to update category");
+      toast.error(t("tags.toasts.category_update_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1042,12 +1036,12 @@ export default function TagsManager({ accountId }) {
     e?.preventDefault();
     const trimmed = categoryForm.name.trim();
     if (!trimmed) {
-      toast.error("Category name is required");
+      toast.error(t("tags.errors.category_required"));
       return;
     }
 
     if (categories.some(c => c.name.toLowerCase() === trimmed.toLowerCase())) {
-      toast.error("A category with this name already exists");
+      toast.error(t("tags.errors.category_taken"));
       return;
     }
 
@@ -1065,12 +1059,12 @@ export default function TagsManager({ accountId }) {
       setCategories(nextCategories);
       await saveToSubAccount(tags, nextCategories);
 
-      toast.success(`Category "${trimmed}" created successfully`);
+      toast.success(t("tags.toasts.category_created", { name: trimmed }));
       setShowCreateCategoryModal(false);
       setCategoryForm({ name: "", description: "" });
     } catch (err) {
       console.error(err);
-      toast.error("Failed to create category");
+      toast.error(t("tags.toasts.category_create_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1091,12 +1085,12 @@ export default function TagsManager({ accountId }) {
     if (!categoryToEdit) return;
     const trimmed = categoryForm.name.trim();
     if (!trimmed) {
-      toast.error("Category name is required");
+      toast.error(t("tags.errors.category_required"));
       return;
     }
 
     if (categories.some(c => c.id !== categoryToEdit.id && c.name.toLowerCase() === trimmed.toLowerCase())) {
-      toast.error("A category with this name already exists");
+      toast.error(t("tags.errors.category_taken"));
       return;
     }
 
@@ -1116,12 +1110,12 @@ export default function TagsManager({ accountId }) {
 
       await saveToSubAccount(nextTags, nextCategories);
 
-      toast.success("Category updated successfully");
+      toast.success(t("tags.toasts.category_updated"));
       setShowEditCategoryModal(false);
       setCategoryToEdit(null);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to update category");
+      toast.error(t("tags.toasts.category_update_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1146,12 +1140,12 @@ export default function TagsManager({ accountId }) {
 
       await saveToSubAccount(nextTags, nextCategories);
 
-      toast.success(`Category "${categoryToDelete.name}" deleted. Tags moved to "No category".`);
+      toast.success(t("tags.toasts.category_deleted", { name: categoryToDelete.name }));
       setShowDeleteCategoryModal(false);
       setCategoryToDelete(null);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete category");
+      toast.error(t("tags.toasts.category_delete_failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1166,7 +1160,7 @@ export default function TagsManager({ accountId }) {
   // Export Tags to CSV
   const handleExportCsv = () => {
     if (tags.length === 0) {
-      toast.error("No tags to export");
+      toast.error(t("tags.toasts.nothing_to_export"));
       return;
     }
 
@@ -1192,7 +1186,7 @@ export default function TagsManager({ accountId }) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success(`Exported ${tags.length} tags to CSV`);
+    toast.success(t("tags.toasts.exported", { count: tags.length }));
   };
 
   // Helper for available parent choices in Edit modal (avoids circular loops)
@@ -1214,34 +1208,34 @@ export default function TagsManager({ accountId }) {
   return (
     <div className="flex flex-col h-full gap-6">
       <PageHeader
-        title="Tags"
-        description="Label contacts with colour-coded tags. Nest sub-tags under a parent and group tags into categories."
+        title={t("tags.title")}
+        description={t("tags.description")}
         actions={
           <>
             <Button type="button" variant="ghost" size="sm" onClick={handleExportCsv}>
-              <Download aria-hidden="true" className="w-4 h-4" /> Export CSV
+              <Download aria-hidden="true" className="w-4 h-4" /> {t("tags.actions.export_csv")}
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory}>
-              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Create Category
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> {t("tags.actions.create_category")}
             </Button>
             <Button type="button" size="sm" onClick={() => handleOpenCreateTag()}>
-              <Plus aria-hidden="true" className="w-4 h-4" /> Create Tag
+              <Plus aria-hidden="true" className="w-4 h-4" /> {t("tags.actions.create_tag")}
             </Button>
           </>
         }
       />
 
       <StatGrid className="lg:grid-cols-5">
-        <StatCard label="Total Tags" value={stats.total} />
-        <StatCard label="Top-Level Tags" value={stats.roots} />
-        <StatCard label="Sub-Tags" value={stats.subTags} />
-        <StatCard label="Categories" value={stats.categories} />
-        <StatCard label="Contacts Tagged" value={`${stats.contacts.toLocaleString()}${tags.some(t => t.contact_count === null) ? "+" : ""}`} />
+        <StatCard label={t("tags.stats.total")} value={stats.total} />
+        <StatCard label={t("tags.stats.top_level")} value={stats.roots} />
+        <StatCard label={t("tags.stats.sub_tags")} value={stats.subTags} />
+        <StatCard label={t("tags.stats.categories")} value={stats.categories} />
+        <StatCard label={t("tags.stats.contacts")} value={`${formatNumber(stats.contacts)}${tags.some(x => x.contact_count === null) ? "+" : ""}`} />
       </StatGrid>
 
       {largeTotal !== null && !loading && (
         <p className="text-[12.5px] text-ink-3">
-          This sub-account has {largeTotal.toLocaleString()} contacts: the counts are exact, and a tag that is only on older contacts and not in this list yet shows up once you create it here.
+          {t("tags.large_note", { count: largeTotal, total: formatNumber(largeTotal) })}
         </p>
       )}
 
@@ -1251,8 +1245,8 @@ export default function TagsManager({ accountId }) {
           value={activeTab}
           onChange={(k) => { setActiveTab(k); if (k === "tags") setFilterCategory("all"); }}
           items={[
-            { key: "tags", label: "Tags", count: tags.length },
-            { key: "categories", label: "Categories", count: categories.length },
+            { key: "tags", label: t("tags.tabs.tags"), count: tags.length },
+            { key: "categories", label: t("tags.tabs.categories"), count: categories.length },
           ]}
         />
 
@@ -1263,8 +1257,8 @@ export default function TagsManager({ accountId }) {
               value={viewMode}
               onChange={setViewMode}
               items={[
-                { key: "hierarchy", label: <span className="inline-flex items-center gap-1.5"><ListTree aria-hidden="true" className="w-3.5 h-3.5" />Tree</span> },
-                { key: "flat", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="w-3.5 h-3.5" />Flat</span> },
+                { key: "hierarchy", label: <span className="inline-flex items-center gap-1.5"><ListTree aria-hidden="true" className="w-3.5 h-3.5" />{t("tags.view.tree")}</span> },
+                { key: "flat", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="w-3.5 h-3.5" />{t("tags.view.flat")}</span> },
               ]}
             />
             {viewMode === "hierarchy" && (
@@ -1274,7 +1268,7 @@ export default function TagsManager({ accountId }) {
                   onClick={expandAll}
                   className="h-7 px-2 rounded-md transition-colors hover:text-ink hover:bg-surface-3"
                 >
-                  Expand All
+                  {t("tags.view.expand_all")}
                 </button>
                 <span>·</span>
                 <button
@@ -1282,7 +1276,7 @@ export default function TagsManager({ accountId }) {
                   onClick={collapseAll}
                   className="h-7 px-2 rounded-md transition-colors hover:text-ink hover:bg-surface-3"
                 >
-                  Collapse All
+                  {t("tags.view.collapse_all")}
                 </button>
               </div>
             )}
@@ -1299,7 +1293,7 @@ export default function TagsManager({ accountId }) {
             {activeTab === "tags" && selectedTags.length > 0 ? (
               <div className="flex items-center flex-wrap gap-2">
                 <span className="text-xs font-semibold text-ink-2 bg-surface-3 px-2.5 py-1 rounded-md border border-line">
-                  {selectedTags.length} selected
+                  {t("tags.selected", { count: selectedTags.length })}
                 </span>
                 <Button
                   type="button"
@@ -1309,7 +1303,7 @@ export default function TagsManager({ accountId }) {
                   className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
                   <Palette aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
-                  Change Color
+                  {t("tags.bulk.change_color")}
                 </Button>
                 <Button
                   type="button"
@@ -1319,7 +1313,7 @@ export default function TagsManager({ accountId }) {
                   className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
                   <GitFork aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
-                  Change Parent
+                  {t("tags.bulk.change_parent")}
                 </Button>
                 <Button
                   type="button"
@@ -1329,7 +1323,7 @@ export default function TagsManager({ accountId }) {
                   className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
                   <FolderPlus aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
-                  Category
+                  {t("tags.bulk.category")}
                 </Button>
                 <Button
                   type="button"
@@ -1339,27 +1333,27 @@ export default function TagsManager({ accountId }) {
                   className="h-8 text-xs border-red-500/30 text-red-400 hover:bg-red-500/10 hover:border-red-500/30"
                 >
                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
-                  Delete
+                  {t("common:actions.delete")}
                 </Button>
                 <button
                   type="button"
                   onClick={() => setSelectedTags([])}
                   className="text-xs text-ink-3 hover:text-ink ml-1 underline"
                 >
-                  Deselect all
+                  {t("tags.bulk.deselect_all")}
                 </button>
               </div>
             ) : activeTab === "categories" && selectedCategories.length > 0 ? (
               <div className="flex items-center gap-2.5">
                 <span className="text-xs font-medium text-ink-2 bg-surface-3 px-2.5 py-1 rounded-md border border-line">
-                  {selectedCategories.length} selected
+                  {t("tags.selected", { count: selectedCategories.length })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedCategories([])}
                   className="text-xs text-ink-3 hover:text-ink ml-1 underline"
                 >
-                  Deselect all
+                  {t("tags.bulk.deselect_all")}
                 </button>
               </div>
             ) : activeTab === "tags" ? (
@@ -1368,13 +1362,13 @@ export default function TagsManager({ accountId }) {
                 {/* Category Filter */}
                 <div className="relative">
                   <select
-                    aria-label="Filter by category"
+                    aria-label={t("tags.filters.by_category")}
                     value={filterCategory}
                     onChange={e => setFilterCategory(e.target.value)}
                     className="appearance-none h-8 border border-line rounded-lg pl-3 pr-7 text-[12.5px] text-ink-2 bg-surface-1 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer font-medium"
                   >
-                    <option value="all">All categories</option>
-                    <option value="none">No category</option>
+                    <option value="all">{t("tags.filters.all_categories")}</option>
+                    <option value="none">{t("tags.no_category")}</option>
                     {categories.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
@@ -1385,16 +1379,16 @@ export default function TagsManager({ accountId }) {
                 {/* Hierarchy Filter */}
                 <div className="relative">
                   <select
-                    aria-label="Filter by hierarchy"
+                    aria-label={t("tags.filters.by_hierarchy")}
                     value={filterHierarchy}
                     onChange={e => setFilterHierarchy(e.target.value)}
                     className="appearance-none h-8 border border-line rounded-lg pl-3 pr-7 text-[12.5px] text-ink-2 bg-surface-1 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer font-medium"
                   >
-                    <option value="all">All levels</option>
-                    <option value="root_only">Top-Level Tags Only</option>
-                    <option value="subs_only">Sub-Tags Only</option>
+                    <option value="all">{t("tags.filters.all_levels")}</option>
+                    <option value="root_only">{t("tags.filters.top_level_only")}</option>
+                    <option value="subs_only">{t("tags.filters.sub_tags_only")}</option>
                     {rootTags.map(rt => (
-                      <option key={rt.id} value={rt.id}>Under: {rt.name}</option>
+                      <option key={rt.id} value={rt.id}>{t("tags.filters.under", { name: rt.name })}</option>
                     ))}
                   </select>
                   <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1406,7 +1400,7 @@ export default function TagsManager({ accountId }) {
                     onClick={() => { setFilterCategory("all"); setFilterHierarchy("all"); }}
                     className="h-8 text-[12.5px] text-ink-3 hover:text-ink flex items-center gap-1 font-medium px-2 rounded-md transition-colors hover:bg-surface-2"
                   >
-                    <X aria-hidden="true" className="w-3 h-3" /> Clear Filters
+                    <X aria-hidden="true" className="w-3 h-3" /> {t("tags.filters.clear")}
                   </button>
                 )}
               </div>
@@ -1418,14 +1412,14 @@ export default function TagsManager({ accountId }) {
             <Search aria-hidden="true" className="w-4 h-4 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label="Search tags"
+              aria-label={t("tags.search.label")}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search tags, categories, parents…"
+              placeholder={t("tags.search.placeholder")}
               className="w-full h-8 pl-9 pr-8 text-[13px] text-ink rounded-lg border border-line bg-surface-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 hover:border-line-2 placeholder:text-ink-4 transition-colors"
             />
             {search && (
-              <button aria-label="Clear search"
+              <button aria-label={t("tags.search.clear")}
                 type="button"
                 onClick={() => setSearch("")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink-2"
@@ -1442,7 +1436,7 @@ export default function TagsManager({ accountId }) {
             <div className="flex flex-col items-center justify-center py-24 gap-3">
               <Loader2 aria-hidden="true" className="w-7 h-7 animate-spin text-blue-400" />
               <p className="text-xs text-ink-3 tabular-nums" role="status">
-                {counting ? `Counting contacts per tag: ${counting.done.toLocaleString()} of ${counting.total.toLocaleString()}…` : "Loading sub-account tags & hierarchy…"}
+                {counting ? t("tags.counting", { done: formatNumber(counting.done), total: formatNumber(counting.total) }) : t("tags.loading")}
               </p>
             </div>
           ) : activeTab === "tags" ? (
@@ -1453,7 +1447,7 @@ export default function TagsManager({ accountId }) {
                   <th className="w-12 px-4 py-3 text-center">
                     <input
                       type="checkbox"
-                      checked={paginatedItems.length > 0 && paginatedItems.every(t => selectedTags.includes(t.id))}
+                      checked={paginatedItems.length > 0 && paginatedItems.every(x => selectedTags.includes(x.id))}
                       onChange={toggleSelectAllTags}
                       className="rounded border-line-2 accent-primary h-4 w-4 cursor-pointer"
                     />
@@ -1463,21 +1457,21 @@ export default function TagsManager({ accountId }) {
                     className="w-[28%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Tag Name {viewMode === "hierarchy" ? "(Hierarchy)" : ""}</span>
+                      <span>{viewMode === "hierarchy" ? t("tags.table.name_hierarchy") : t("tags.table.name")}</span>
                       {sortField === "name" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th className="w-14 px-2 h-10 font-medium text-[12px] text-ink-3 text-center">
-                    Color
+                    {t("tags.table.color")}
                   </th>
                   <th
                     onClick={() => handleSort("category_name")}
                     className="w-[16%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Category</span>
+                      <span>{t("tags.table.category")}</span>
                       {sortField === "category_name" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
@@ -1488,7 +1482,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[12%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2 text-center"
                   >
                     <div className="flex items-center justify-center gap-1">
-                      <span>Contacts</span>
+                      <span>{t("tags.table.contacts")}</span>
                       {sortField === "contact_count" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
@@ -1499,7 +1493,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[16%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Updated</span>
+                      <span>{t("tags.table.updated")}</span>
                       {sortField === "updated_at" ? (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       ) : (
@@ -1508,7 +1502,7 @@ export default function TagsManager({ accountId }) {
                     </div>
                   </th>
                   <th className="w-24 px-4 h-10 font-medium text-[12px] text-ink-3 text-center">
-                    Actions
+                    {t("tags.table.actions")}
                   </th>
                 </tr>
               </thead>
@@ -1518,9 +1512,9 @@ export default function TagsManager({ accountId }) {
                     <td colSpan={7} className="text-center py-16 text-ink-3">
                       <div className="flex flex-col items-center gap-2">
                         <div className="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><TagIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
-                        <p className="text-[14px] font-semibold text-ink">No tags yet</p>
+                        <p className="text-[14px] font-semibold text-ink">{t("tags.empty.title")}</p>
                         <p className="text-xs text-ink-3 max-w-sm">
-                          {search ? "No tags match your search. Try another name or clear the filters." : "Create a tag to label contacts, then nest sub-tags under it."}
+                          {search ? t("tags.empty.no_match") : t("tags.empty.body")}
                         </p>
                         <Button
                           type="button"
@@ -1528,7 +1522,7 @@ export default function TagsManager({ accountId }) {
                           className="mt-2 text-xs bg-primary text-white h-8"
                         >
                           <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
-                          Create Tag
+                          {t("tags.actions.create_tag")}
                         </Button>
                       </div>
                     </td>
@@ -1570,7 +1564,7 @@ export default function TagsManager({ accountId }) {
                                       type="button"
                                       onClick={() => toggleExpand(tag.id)}
                                       className="p-1 -ml-1 text-ink-3 hover:text-ink rounded hover:bg-surface-3 transition-colors"
-                                      title={tag.isExpanded ? "Collapse sub-tags" : "Expand sub-tags"}
+                                      title={tag.isExpanded ? t("tags.row.collapse") : t("tags.row.expand")}
                                     >
                                       {tag.isExpanded ? (
                                         <ChevronDown aria-hidden="true" className="w-4 h-4 text-blue-400" />
@@ -1605,7 +1599,7 @@ export default function TagsManager({ accountId }) {
                                   onClick={() => toggleExpand(tag.id)}
                                   className="text-[10px] font-medium text-ink-3 bg-surface-3 hover:bg-surface-4 border border-line px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                 >
-                                  {tag.subCount} sub-tag{tag.subCount > 1 ? "s" : ""}
+                                  {t("tags.row.sub_count", { count: tag.subCount })}
                                 </span>
                               )}
 
@@ -1623,9 +1617,9 @@ export default function TagsManager({ accountId }) {
                         <td className="px-2 py-3 text-center">
                           <Popover>
                             <PopoverTrigger asChild>
-                              <button aria-label={`Change color for "${tag.name}"`}
+                              <button aria-label={t("tags.row.change_color", { name: tag.name })}
                                 type="button"
-                                title={`Change color for "${tag.name}"`}
+                                title={t("tags.row.change_color", { name: tag.name })}
                                 className="w-6 h-6 rounded-full border border-line-2 shadow-2xs inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                 style={{ backgroundColor: tag.color || DEFAULT_TAG_COLOR }}
                               >
@@ -1634,7 +1628,7 @@ export default function TagsManager({ accountId }) {
                             </PopoverTrigger>
                             <PopoverContent className="w-64 p-3 bg-surface-1 shadow-xl rounded-xl border border-line" align="center">
                               <div className="text-xs font-semibold text-ink mb-2">
-                                Change Tag Color
+                                {t("tags.row.change_color_title")}
                               </div>
                               <TagColorPicker
                                 value={tag.color || DEFAULT_TAG_COLOR}
@@ -1654,7 +1648,7 @@ export default function TagsManager({ accountId }) {
                             onClick={() => handleOpenQuickCategory(tag)}
                             className="text-ink-2 font-normal hover:text-ink hover:underline text-left text-[13px]"
                           >
-                            {tag.category_name || "No category"}
+                            {tag.category_name || t("tags.no_category")}
                           </button>
                         </td>
 
@@ -1662,7 +1656,7 @@ export default function TagsManager({ accountId }) {
                         <td className="px-4 py-3 text-center">
                           {tag.contact_count > 0 ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium tabular-nums bg-surface-3 text-ink-2 border border-line-2">
-                              {tag.contact_count} contact{tag.contact_count > 1 ? "s" : ""}
+                              {t("tags.row.contact_count", { count: tag.contact_count })}
                             </span>
                           ) : (
                             <span className="text-ink-3 text-xs">—</span>
@@ -1678,26 +1672,26 @@ export default function TagsManager({ accountId }) {
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {/* Direct "+ Sub-tag" button */}
-                            <button aria-label={`Add sub-tag under "${tag.name}"`}
+                            <button aria-label={t("tags.row.add_sub", { name: tag.name })}
                               type="button"
                               onClick={() => handleOpenCreateTag(tag.id)}
-                              title={`Add sub-tag under "${tag.name}"`}
+                              title={t("tags.row.add_sub", { name: tag.name })}
                               className="text-ink-3 hover:text-blue-400 transition-colors p-1.5 rounded-md hover:bg-blue-500/10"
                             >
                               <GitFork aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Edit tag"
+                            <button aria-label={t("tags.row.edit")}
                               type="button"
                               onClick={() => handleOpenEditTag(tag)}
-                              title="Edit tag"
+                              title={t("tags.row.edit")}
                               className="text-ink-3 hover:text-ink transition-colors p-1.5 rounded-md hover:bg-surface-3"
                             >
                               <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Delete tag"
+                            <button aria-label={t("tags.row.delete")}
                               type="button"
                               onClick={() => handleOpenDeleteTag(tag)}
-                              title="Delete tag"
+                              title={t("tags.row.delete")}
                               className="text-ink-3 hover:text-red-400 transition-colors p-1.5 rounded-md hover:bg-red-500/10"
                             >
                               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
@@ -1728,7 +1722,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[28%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Category name</span>
+                      <span>{t("tags.categories.name")}</span>
                       {sortField === "name" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
@@ -1739,7 +1733,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[24%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Description</span>
+                      <span>{t("tags.categories.description")}</span>
                       {sortField === "description" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
@@ -1750,7 +1744,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[14%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Tags</span>
+                      <span>{t("tags.categories.tags")}</span>
                       {sortField === "tag_count" && (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
@@ -1761,7 +1755,7 @@ export default function TagsManager({ accountId }) {
                     className="w-[18%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span>Updated</span>
+                      <span>{t("tags.table.updated")}</span>
                       {sortField === "updated_at" ? (
                         sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       ) : (
@@ -1770,7 +1764,7 @@ export default function TagsManager({ accountId }) {
                     </div>
                   </th>
                   <th className="w-20 px-4 h-10 font-medium text-[12px] text-ink-3 text-center">
-                    Actions
+                    {t("tags.table.actions")}
                   </th>
                 </tr>
               </thead>
@@ -1780,9 +1774,9 @@ export default function TagsManager({ accountId }) {
                     <td colSpan={6} className="text-center py-16 text-ink-3">
                       <div className="flex flex-col items-center gap-2">
                         <FolderPlus aria-hidden="true" className="w-8 h-8 text-ink-3" />
-                        <p className="font-semibold text-ink-2 text-sm">No categories found</p>
+                        <p className="font-semibold text-ink-2 text-sm">{t("tags.categories.empty_title")}</p>
                         <p className="text-xs text-ink-3">
-                          {search ? "No categories matching your search." : "Click \"+ Create category\" to group your tags."}
+                          {search ? t("tags.categories.no_match") : t("tags.categories.empty_body")}
                         </p>
                       </div>
                     </td>
@@ -1819,7 +1813,7 @@ export default function TagsManager({ accountId }) {
                             onClick={() => viewTagsInCategory(cat.id)}
                             className="text-blue-400 font-normal hover:underline text-xs sm:text-sm"
                           >
-                            {count} tag{count === 1 ? "" : "s"}
+                            {t("tags.categories.tag_count", { count })}
                           </button>
                         </td>
                         <td className="px-4 py-3 text-ink-2 text-xs whitespace-nowrap">
@@ -1827,18 +1821,18 @@ export default function TagsManager({ accountId }) {
                         </td>
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-2">
-                            <button aria-label="Edit category"
+                            <button aria-label={t("tags.categories.edit")}
                               type="button"
                               onClick={() => handleOpenEditCategory(cat)}
-                              title="Edit category"
+                              title={t("tags.categories.edit")}
                               className="text-ink-3 hover:text-ink transition-colors p-1.5 rounded hover:bg-surface-3"
                             >
                               <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button aria-label="Delete category"
+                            <button aria-label={t("tags.categories.delete")}
                               type="button"
                               onClick={() => handleOpenDeleteCategory(cat)}
-                              title="Delete category"
+                              title={t("tags.categories.delete")}
                               className="text-ink-3 hover:text-red-400 transition-colors p-1.5 rounded hover:bg-red-500/10"
                             >
                               <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
@@ -1869,17 +1863,17 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showCreateTagModal} onOpenChange={setShowCreateTagModal}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Create Tag</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.actions.create_tag")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Add a tag with custom color and nest it under a parent tag if desired.
+              {t("tags.form.create_description")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateTag} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Tag name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.form.name_required")}</Label>
               <Input
                 autoFocus
-                placeholder="e.g. VIP, Hot Lead, High Priority"
+                placeholder={t("tags.form.name_placeholder")}
                 value={tagForm.name}
                 onChange={e => setTagForm(p => ({ ...p, name: e.target.value }))}
                 className="mt-1 h-9 text-sm"
@@ -1889,12 +1883,12 @@ export default function TagsManager({ accountId }) {
 
             {/* Tag Color Picker & Live Preview */}
             <div>
-              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">Tag Color</Label>
+              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">{t("tags.form.color")}</Label>
               <TagColorPicker
                 value={tagForm.color}
                 onChange={c => setTagForm(p => ({ ...p, color: c }))}
-                tagName={tagForm.name || "Tag Preview"}
-                parentName={tags.find(t => t.id === tagForm.parent_id)?.name}
+                tagName={tagForm.name || t("tags.form.preview")}
+                parentName={tags.find(x => x.id === tagForm.parent_id)?.name}
                 showPreview={true}
               />
             </div>
@@ -1904,12 +1898,12 @@ export default function TagsManager({ accountId }) {
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-ink-2 flex items-center gap-1.5">
                   <GitFork aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                  Parent Tag (Nest Under Another Tag)
+                  {t("tags.form.parent")}
                 </Label>
-                <span className="text-[11px] text-ink-3">Optional</span>
+                <span className="text-[11px] text-ink-3">{t("common:status.optional")}</span>
               </div>
               <p className="text-[11px] text-ink-3 mt-0.5 mb-1.5">
-                Nest this tag under an existing tag (e.g., Parent: "Customer", Sub-tag: "VIP")
+                {t("tags.form.parent_hint_create")}
               </p>
               <div className="relative">
                 <select
@@ -1917,7 +1911,7 @@ export default function TagsManager({ accountId }) {
                   onChange={e => setTagForm(p => ({ ...p, parent_id: e.target.value }))}
                   className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
-                  <option value="">None (Top-level Tag)</option>
+                  <option value="">{t("tags.form.no_parent")}</option>
                   {rootTags.map(rt => (
                     <option key={rt.id} value={rt.id}>
                       {rt.name}
@@ -1931,13 +1925,13 @@ export default function TagsManager({ accountId }) {
             {/* Category */}
             <div>
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-ink-2">Category</Label>
+                <Label className="text-xs font-semibold text-ink-2">{t("tags.table.category")}</Label>
                 <button
                   type="button"
                   onClick={() => { setShowCreateTagModal(false); handleOpenCreateCategory(); }}
                   className="text-xs text-blue-400 hover:underline"
                 >
-                  + New category
+                  {t("tags.form.new_category")}
                 </button>
               </div>
               <div className="relative mt-1">
@@ -1946,7 +1940,7 @@ export default function TagsManager({ accountId }) {
                   onChange={e => setTagForm(p => ({ ...p, category_id: e.target.value }))}
                   className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
-                  <option value="">No category</option>
+                  <option value="">{t("tags.no_category")}</option>
                   {categories.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -1956,9 +1950,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.description")}</Label>
               <Textarea
-                placeholder="Add optional notes about this tag…"
+                placeholder={t("tags.form.notes_placeholder")}
                 value={tagForm.description}
                 onChange={e => setTagForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -1973,7 +1967,7 @@ export default function TagsManager({ accountId }) {
                 onClick={() => setShowCreateTagModal(false)}
                 className="text-sm h-9"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -1981,7 +1975,7 @@ export default function TagsManager({ accountId }) {
                 className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
                 {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-                Create Tag
+                {t("tags.actions.create_tag")}
               </Button>
             </DialogFooter>
           </form>
@@ -1992,17 +1986,17 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showEditTagModal} onOpenChange={setShowEditTagModal}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Edit Tag</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.form.edit_title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Update tag color, name, parent hierarchy, and category.
+              {t("tags.form.edit_description")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpdateTag} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Tag name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.form.name_required")}</Label>
               <Input
                 autoFocus
-                placeholder="Tag name"
+                placeholder={t("tags.form.name")}
                 value={tagForm.name}
                 onChange={e => setTagForm(p => ({ ...p, name: e.target.value }))}
                 className="mt-1 h-9 text-sm"
@@ -2012,12 +2006,12 @@ export default function TagsManager({ accountId }) {
 
             {/* Tag Color Picker & Live Preview */}
             <div>
-              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">Tag Color</Label>
+              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">{t("tags.form.color")}</Label>
               <TagColorPicker
                 value={tagForm.color}
                 onChange={c => setTagForm(p => ({ ...p, color: c }))}
-                tagName={tagForm.name || "Tag Preview"}
-                parentName={tags.find(t => t.id === tagForm.parent_id)?.name}
+                tagName={tagForm.name || t("tags.form.preview")}
+                parentName={tags.find(x => x.id === tagForm.parent_id)?.name}
                 showPreview={true}
               />
             </div>
@@ -2027,12 +2021,12 @@ export default function TagsManager({ accountId }) {
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-ink-2 flex items-center gap-1.5">
                   <GitFork aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                  Parent Tag (Nest Under Another Tag)
+                  {t("tags.form.parent")}
                 </Label>
-                <span className="text-[11px] text-ink-3">Optional</span>
+                <span className="text-[11px] text-ink-3">{t("common:status.optional")}</span>
               </div>
               <p className="text-[11px] text-ink-3 mt-0.5 mb-1.5">
-                Change parent tag to move this tag under another or make it top-level.
+                {t("tags.form.parent_hint_edit")}
               </p>
               <div className="relative">
                 <select
@@ -2040,7 +2034,7 @@ export default function TagsManager({ accountId }) {
                   onChange={e => setTagForm(p => ({ ...p, parent_id: e.target.value }))}
                   className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
-                  <option value="">None (Top-level Tag)</option>
+                  <option value="">{t("tags.form.no_parent")}</option>
                   {availableParentsForEdit.map(pt => (
                     <option key={pt.id} value={pt.id}>
                       {pt.name} {pt.parent_name ? `(${pt.parent_name} / ${pt.name})` : ""}
@@ -2052,14 +2046,14 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Category</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.table.category")}</Label>
               <div className="relative mt-1">
                 <select
                   value={tagForm.category_id}
                   onChange={e => setTagForm(p => ({ ...p, category_id: e.target.value }))}
                   className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
-                  <option value="">No category</option>
+                  <option value="">{t("tags.no_category")}</option>
                   {categories.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -2069,9 +2063,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.description")}</Label>
               <Textarea
-                placeholder="Add optional notes about this tag…"
+                placeholder={t("tags.form.notes_placeholder")}
                 value={tagForm.description}
                 onChange={e => setTagForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2086,7 +2080,7 @@ export default function TagsManager({ accountId }) {
                 onClick={() => setShowEditTagModal(false)}
                 className="text-sm h-9"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -2094,7 +2088,7 @@ export default function TagsManager({ accountId }) {
                 className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
                 {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-                Save changes
+                {t("tags.form.save_changes")}
               </Button>
             </DialogFooter>
           </form>
@@ -2107,22 +2101,21 @@ export default function TagsManager({ accountId }) {
           <DialogHeader>
             <DialogTitle className="text-[15px] font-semibold text-ink flex items-center gap-2">
               <ShieldAlert aria-hidden="true" className="w-5 h-5 text-red-500" />
-              Delete Tag
+              {t("tags.delete.title")}
             </DialogTitle>
             <DialogDescription asChild>
               <div className="text-xs text-ink-3 mt-1 space-y-2">
               <p>
-                Are you sure you want to delete the tag{" "}
-                <span className="font-semibold text-ink">"{tagToDelete?.name}"</span>?
+                <Trans t={t} i18nKey="tags.delete.confirm" values={{ name: tagToDelete?.name }} components={{ b: <span className="font-semibold text-ink" /> }} />
               </p>
               {tagToDelete?.contact_count > 0 && (
                 <p className="text-amber-300 bg-amber-500/10 p-2 rounded-md border border-amber-500/30">
-                  ⚠️ This tag is currently assigned to <strong>{tagToDelete.contact_count} contact(s)</strong>. It is taken off all of them on the server: closing this tab does not stop it.
+                  <Trans t={t} i18nKey="tags.delete.on_contacts" count={tagToDelete.contact_count} values={{ count: tagToDelete.contact_count }} components={{ b: <strong /> }} />
                 </p>
               )}
               {tagToDelete && (tagChildrenMap.get(tagToDelete.id) || []).length > 0 && (
                 <p className="text-blue-300 bg-blue-500/10 p-2 rounded-md border border-blue-500/30">
-                  ℹ️ This tag has <strong>{(tagChildrenMap.get(tagToDelete.id) || []).length} sub-tag(s)</strong>. They will automatically be converted to top-level tags so your sub-tags are preserved.
+                  <Trans t={t} i18nKey="tags.delete.has_subs" count={(tagChildrenMap.get(tagToDelete.id) || []).length} values={{ count: (tagChildrenMap.get(tagToDelete.id) || []).length }} components={{ b: <strong /> }} />
                 </p>
               )}
               </div>
@@ -2135,7 +2128,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowDeleteTagModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2145,7 +2138,7 @@ export default function TagsManager({ accountId }) {
               className="text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Delete Tag
+              {t("tags.delete.title")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2155,16 +2148,16 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkColorModal} onOpenChange={setShowBulkColorModal}>
         <DialogContent className="sm:max-w-[460px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Change Color in Bulk</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.bulk_color.title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Apply a color to {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}.
+              {t("tags.bulk_color.body", { count: selectedTags.length })}
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
             <TagColorPicker
               value={bulkColor}
               onChange={setBulkColor}
-              tagName={`${selectedTags.length} Selected Tags`}
+              tagName={t("tags.bulk_color.preview", { count: selectedTags.length })}
               showPreview={true}
             />
           </div>
@@ -2175,7 +2168,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowBulkColorModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2184,7 +2177,7 @@ export default function TagsManager({ accountId }) {
               className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Apply Color
+              {t("tags.bulk_color.apply")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2194,20 +2187,20 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkParentModal} onOpenChange={setShowBulkParentModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Change Parent Tag</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.bulk_parent.title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Nest {selectedTags.length} selected tag(s) under a parent tag, or remove parent to make them top-level.
+              {t("tags.bulk_parent.body", { count: selectedTags.length })}
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-ink-2">Parent Tag</Label>
+            <Label className="text-xs font-semibold text-ink-2">{t("tags.bulk_parent.label")}</Label>
             <div className="relative mt-1">
               <select
                 value={bulkParentId}
                 onChange={e => setBulkParentId(e.target.value)}
                 className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
-                <option value="">None (Make Top-Level Tags)</option>
+                <option value="">{t("tags.bulk_parent.none")}</option>
                 {rootTags
                   .filter(rt => !selectedTags.includes(rt.id))
                   .map(rt => (
@@ -2224,7 +2217,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowBulkParentModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2233,7 +2226,7 @@ export default function TagsManager({ accountId }) {
               className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Update Hierarchy
+              {t("tags.bulk_parent.apply")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2243,20 +2236,20 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkCategoryModal} onOpenChange={setShowBulkCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Change Category</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.bulk_category.title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3 mt-1">
-              Select a category to apply to {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}.
+              {t("tags.bulk_category.body", { count: selectedTags.length })}
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-ink-2">Category</Label>
+            <Label className="text-xs font-semibold text-ink-2">{t("tags.table.category")}</Label>
             <div className="relative mt-1">
               <select
                 value={bulkCategoryId}
                 onChange={e => setBulkCategoryId(e.target.value)}
                 className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
-                <option value="">No category</option>
+                <option value="">{t("tags.no_category")}</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -2271,7 +2264,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowBulkCategoryModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2280,7 +2273,7 @@ export default function TagsManager({ accountId }) {
               className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Apply
+              {t("common:actions.apply")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2290,10 +2283,9 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkDeleteModal} onOpenChange={setShowBulkDeleteModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Delete Selected Tags</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.bulk_delete.title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3 mt-1">
-              Are you sure you want to delete {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}?
-              They will be permanently removed from all contacts.
+              {t("tags.bulk_delete.body", { count: selectedTags.length })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-3">
@@ -2303,7 +2295,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowBulkDeleteModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2313,7 +2305,7 @@ export default function TagsManager({ accountId }) {
               className="text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Delete Tags
+              {t("tags.bulk_delete.confirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2323,20 +2315,20 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showAssignCategoryModal} onOpenChange={setShowAssignCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Assign Category</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.assign_category.title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3 mt-1">
-              Select a category for tag <span className="font-semibold text-ink">"{tagForQuickCategory?.name}"</span>.
+              <Trans t={t} i18nKey="tags.assign_category.body" values={{ name: tagForQuickCategory?.name }} components={{ b: <span className="font-semibold text-ink" /> }} />
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-ink-2">Category</Label>
+            <Label className="text-xs font-semibold text-ink-2">{t("tags.table.category")}</Label>
             <div className="relative mt-1">
               <select
                 value={quickCategoryId}
                 onChange={e => setQuickCategoryId(e.target.value)}
                 className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
-                <option value="">No category</option>
+                <option value="">{t("tags.no_category")}</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -2351,7 +2343,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowAssignCategoryModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2360,7 +2352,7 @@ export default function TagsManager({ accountId }) {
               className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Save
+              {t("common:actions.save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2370,17 +2362,17 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showCreateCategoryModal} onOpenChange={setShowCreateCategoryModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Create category</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.categories.create_title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Categories help organize and group your tags.
+              {t("tags.categories.create_description")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateCategory} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Category name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.name_required")}</Label>
               <Input
                 autoFocus
-                placeholder="e.g. Lead Status, Marketing, Deal Stage"
+                placeholder={t("tags.categories.name_placeholder")}
                 value={categoryForm.name}
                 onChange={e => setCategoryForm(p => ({ ...p, name: e.target.value }))}
                 className="mt-1 h-9 text-sm"
@@ -2389,9 +2381,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.description")}</Label>
               <Textarea
-                placeholder="Add optional notes about this category…"
+                placeholder={t("tags.categories.notes_placeholder")}
                 value={categoryForm.description}
                 onChange={e => setCategoryForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2406,7 +2398,7 @@ export default function TagsManager({ accountId }) {
                 onClick={() => setShowCreateCategoryModal(false)}
                 className="text-sm h-9"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -2414,7 +2406,7 @@ export default function TagsManager({ accountId }) {
                 className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
                 {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-                Create category
+                {t("tags.categories.create_title")}
               </Button>
             </DialogFooter>
           </form>
@@ -2425,17 +2417,17 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showEditCategoryModal} onOpenChange={setShowEditCategoryModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Edit category</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.categories.edit")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3">
-              Update category details.
+              {t("tags.categories.edit_description")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpdateCategory} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Category name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.name_required")}</Label>
               <Input
                 autoFocus
-                placeholder="Category name"
+                placeholder={t("tags.categories.name")}
                 value={categoryForm.name}
                 onChange={e => setCategoryForm(p => ({ ...p, name: e.target.value }))}
                 className="mt-1 h-9 text-sm"
@@ -2444,9 +2436,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-ink-2">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">{t("tags.categories.description")}</Label>
               <Textarea
-                placeholder="Add optional notes about this category…"
+                placeholder={t("tags.categories.notes_placeholder")}
                 value={categoryForm.description}
                 onChange={e => setCategoryForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2461,7 +2453,7 @@ export default function TagsManager({ accountId }) {
                 onClick={() => setShowEditCategoryModal(false)}
                 className="text-sm h-9"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -2469,7 +2461,7 @@ export default function TagsManager({ accountId }) {
                 className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
                 {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-                Save changes
+                {t("tags.form.save_changes")}
               </Button>
             </DialogFooter>
           </form>
@@ -2480,11 +2472,9 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showDeleteCategoryModal} onOpenChange={setShowDeleteCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Delete Category</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("tags.categories.delete_title")}</DialogTitle>
             <DialogDescription className="text-xs text-ink-3 mt-1">
-              Are you sure you want to delete category{" "}
-              <span className="font-semibold text-ink">"{categoryToDelete?.name}"</span>?
-              Tags inside this category will not be deleted and will be moved to "No category".
+              <Trans t={t} i18nKey="tags.categories.delete_body" values={{ name: categoryToDelete?.name }} components={{ b: <span className="font-semibold text-ink" /> }} />
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-3">
@@ -2494,7 +2484,7 @@ export default function TagsManager({ accountId }) {
               onClick={() => setShowDeleteCategoryModal(false)}
               className="text-sm h-9"
             >
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button
               type="button"
@@ -2504,7 +2494,7 @@ export default function TagsManager({ accountId }) {
               className="text-sm h-9"
             >
               {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              Delete category
+              {t("tags.categories.delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

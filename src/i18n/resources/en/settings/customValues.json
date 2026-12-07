@@ -1,0 +1,79 @@
+{
+  "title": "Custom Values",
+  "description": "Reusable values such as your address or booking link. Insert them anywhere with their key.",
+  "loading_values": "Loading values…",
+  "loading_folders": "Loading folders…",
+  "copy_key": "Copy key",
+  "actions": {
+    "add_folder": "Add Folder",
+    "add_value": "Add Custom Value"
+  },
+  "tabs": {
+    "values": "All Values",
+    "folders": "Folders"
+  },
+  "search": {
+    "placeholder": "Search values",
+    "clear": "Clear search"
+  },
+  "table": {
+    "name": "Name",
+    "folder": "Folder",
+    "key": "Key",
+    "value": "Value",
+    "custom_values": "Custom values",
+    "created_on": "Created on"
+  },
+  "empty": {
+    "title": "No custom values yet",
+    "body": "Add a custom value to reuse the same text across messages, pages and workflows.",
+    "folders": "No custom value folders to show yet"
+  },
+  "value_modal": {
+    "add_title": "Add custom value",
+    "edit_title": "Edit custom value",
+    "name": "Name",
+    "name_placeholder": "e.g. Support email",
+    "value": "Value",
+    "value_placeholder": "e.g. support@company.com",
+    "folder": "Folder",
+    "no_folder": "No folder",
+    "key": "Key:",
+    "save": "Save changes",
+    "add": "Add value"
+  },
+  "folder_modal": {
+    "add": "Add folder",
+    "edit_title": "Edit folder",
+    "name": "Folder name",
+    "name_placeholder": "e.g. Company info",
+    "create": "Create folder"
+  },
+  "errors": {
+    "name_required": "Name is required.",
+    "folder_required": "Folder name is required."
+  },
+  "delete": {
+    "title": "Delete \"{{name}}\"?",
+    "body": "The custom value is deleted. Anything that uses it will show it blank.",
+    "confirm": "Delete Value"
+  },
+  "delete_folder": {
+    "label": "Delete folder",
+    "title": "Delete folder \"{{name}}\"?",
+    "body": "The empty folder is removed.",
+    "confirm": "Delete Folder"
+  },
+  "toasts": {
+    "load_failed": "Failed to load custom values",
+    "updated": "Custom value updated",
+    "added": "Custom value added",
+    "save_failed": "Failed to save custom value",
+    "deleted": "Custom value deleted",
+    "delete_failed": "Failed to delete",
+    "folder_created": "Folder created",
+    "folder_deleted": "Folder deleted",
+    "folder_not_empty_one": "Cannot delete folder with {{count}} value(s). Move or delete values first.",
+    "folder_not_empty_other": "Cannot delete folder with {{count}} value(s). Move or delete values first."
+  }
+}

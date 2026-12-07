@@ -1,0 +1,69 @@
+{
+  "title": "Importar datos",
+  "description": "Trae contactos a esta subcuenta desde un archivo CSV. Cada importación queda registrada abajo.",
+  "team_member": "Miembro del equipo",
+  "user": "Usuario",
+  "view_details": "Ver detalles del trabajo",
+  "actions": {
+    "sample": "Descargar CSV de ejemplo",
+    "start": "Iniciar importación",
+    "start_csv": "Iniciar importación CSV"
+  },
+  "csv": {
+    "title": "Subir un archivo CSV",
+    "body": "Importa contactos desde una hoja de cálculo. Las columnas como <col>First Name</col>, <col>Email</col> y <col>Phone</col> se asignan automáticamente.",
+    "reading": "Leyendo {{name}}… {{percent}} %",
+    "drop": "Suelta un CSV aquí o haz clic para abrir el asistente de importación",
+    "steps": "4 pasos: elegir objetos, subir, asignar columnas, revisar",
+    "dedupe": "Eliminación automática de duplicados"
+  },
+  "hubspot": {
+    "soon": "Próximamente",
+    "title": "Importar desde HubSpot",
+    "body": "Aún no está disponible una migración directa desde HubSpot. Exporta tus contactos de HubSpot como archivo CSV (Contacts → Export) y tráelos con la importación CSV."
+  },
+  "source": {
+    "csv": "Archivo CSV"
+  },
+  "status": {
+    "completed": "Completada",
+    "failed": "Fallida",
+    "importing": "Importando",
+    "in_progress": "En curso"
+  },
+  "history": {
+    "title": "Historial de importaciones",
+    "description": "Cada importación con los registros agregados, los duplicados omitidos y los errores.",
+    "filter_source": "Filtrar por origen",
+    "filter_status": "Filtrar por estado",
+    "all_sources": "Todos los orígenes",
+    "all_statuses": "Todos los estados",
+    "loading": "Cargando historial de importaciones…",
+    "empty_title": "Aún no hay importaciones",
+    "empty_body": "Importa un archivo CSV. Cada trabajo aparecerá aquí con sus resultados."
+  },
+  "table": {
+    "source": "Origen",
+    "file": "Archivo / trabajo",
+    "imported_by": "Importado por",
+    "status": "Estado",
+    "records_added": "Registros agregados",
+    "skipped_errors": "Omitidos / errores",
+    "date_time": "Fecha y hora",
+    "actions": "Acciones"
+  },
+  "details": {
+    "title": "Detalles del trabajo de importación",
+    "skipped": "Omitidos / duplicados",
+    "file": "Nombre del archivo / referencia",
+    "executed_by": "Ejecutado por",
+    "completed_at": "Completado el",
+    "error_log": "Registro de errores:"
+  },
+  "toasts": {
+    "sample_downloaded": "Plantilla CSV de ejemplo descargada",
+    "invalid_file": "Sube un archivo .csv válido",
+    "no_rows": "No se encontraron filas de contactos válidas. Revisa los encabezados del CSV.",
+    "parse_failed": "No se pudo leer el archivo CSV"
+  }
+}

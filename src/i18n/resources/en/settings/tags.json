@@ -1,0 +1,216 @@
+{
+  "title": "Tags",
+  "description": "Label contacts with colour-coded tags. Nest sub-tags under a parent and group tags into categories.",
+  "no_category": "No category",
+  "loading": "Loading sub-account tags & hierarchy…",
+  "counting": "Counting contacts per tag: {{done}} of {{total}}…",
+  "large_note_one": "This sub-account has {{total}} contacts: the counts are exact, and a tag that is only on older contacts and not in this list yet shows up once you create it here.",
+  "large_note_other": "This sub-account has {{total}} contacts: the counts are exact, and a tag that is only on older contacts and not in this list yet shows up once you create it here.",
+  "selected_one": "{{count}} selected",
+  "selected_other": "{{count}} selected",
+  "actions": {
+    "export_csv": "Export CSV",
+    "create_category": "Create Category",
+    "create_tag": "Create Tag"
+  },
+  "stats": {
+    "total": "Total Tags",
+    "top_level": "Top-Level Tags",
+    "sub_tags": "Sub-Tags",
+    "categories": "Categories",
+    "contacts": "Contacts Tagged"
+  },
+  "tabs": {
+    "tags": "Tags",
+    "categories": "Categories"
+  },
+  "view": {
+    "tree": "Tree",
+    "flat": "Flat",
+    "expand_all": "Expand All",
+    "collapse_all": "Collapse All"
+  },
+  "bulk": {
+    "change_color": "Change Color",
+    "change_parent": "Change Parent",
+    "category": "Category",
+    "deselect_all": "Deselect all"
+  },
+  "filters": {
+    "by_category": "Filter by category",
+    "all_categories": "All categories",
+    "by_hierarchy": "Filter by hierarchy",
+    "all_levels": "All levels",
+    "top_level_only": "Top-Level Tags Only",
+    "sub_tags_only": "Sub-Tags Only",
+    "under": "Under: {{name}}",
+    "clear": "Clear Filters"
+  },
+  "search": {
+    "label": "Search tags",
+    "placeholder": "Search tags, categories, parents…",
+    "clear": "Clear search"
+  },
+  "table": {
+    "name": "Tag Name",
+    "name_hierarchy": "Tag Name (Hierarchy)",
+    "color": "Color",
+    "category": "Category",
+    "contacts": "Contacts",
+    "updated": "Updated",
+    "actions": "Actions"
+  },
+  "empty": {
+    "title": "No tags yet",
+    "no_match": "No tags match your search. Try another name or clear the filters.",
+    "body": "Create a tag to label contacts, then nest sub-tags under it."
+  },
+  "row": {
+    "collapse": "Collapse sub-tags",
+    "expand": "Expand sub-tags",
+    "sub_count_one": "{{count}} sub-tag",
+    "sub_count_other": "{{count}} sub-tags",
+    "change_color": "Change color for \"{{name}}\"",
+    "change_color_title": "Change Tag Color",
+    "contact_count_one": "{{count}} contact",
+    "contact_count_other": "{{count}} contacts",
+    "add_sub": "Add sub-tag under \"{{name}}\"",
+    "edit": "Edit tag",
+    "delete": "Delete tag"
+  },
+  "categories": {
+    "name": "Category name",
+    "name_required": "Category name *",
+    "name_placeholder": "e.g. Lead Status, Marketing, Deal Stage",
+    "notes_placeholder": "Add optional notes about this category…",
+    "description": "Description",
+    "tags": "Tags",
+    "empty_title": "No categories found",
+    "no_match": "No categories matching your search.",
+    "empty_body": "Click \"+ Create category\" to group your tags.",
+    "tag_count_one": "{{count}} tag",
+    "tag_count_other": "{{count}} tags",
+    "edit": "Edit category",
+    "edit_description": "Update category details.",
+    "delete": "Delete category",
+    "delete_title": "Delete Category",
+    "delete_body": "Are you sure you want to delete category <b>\"{{name}}\"</b>? Tags inside this category will not be deleted and will be moved to \"No category\".",
+    "create_title": "Create category",
+    "create_description": "Categories help organize and group your tags."
+  },
+  "form": {
+    "create_description": "Add a tag with custom color and nest it under a parent tag if desired.",
+    "edit_title": "Edit Tag",
+    "edit_description": "Update tag color, name, parent hierarchy, and category.",
+    "name": "Tag name",
+    "name_required": "Tag name *",
+    "name_placeholder": "e.g. VIP, Hot Lead, High Priority",
+    "color": "Tag Color",
+    "preview": "Tag Preview",
+    "parent": "Parent Tag (Nest Under Another Tag)",
+    "parent_hint_create": "Nest this tag under an existing tag (e.g., Parent: \"Customer\", Sub-tag: \"VIP\")",
+    "parent_hint_edit": "Change parent tag to move this tag under another or make it top-level.",
+    "no_parent": "None (Top-level Tag)",
+    "new_category": "+ New category",
+    "notes_placeholder": "Add optional notes about this tag…",
+    "save_changes": "Save changes"
+  },
+  "delete": {
+    "title": "Delete Tag",
+    "confirm": "Are you sure you want to delete the tag <b>\"{{name}}\"</b>?",
+    "on_contacts_one": "⚠️ This tag is currently assigned to <b>{{count}} contact(s)</b>. It is taken off all of them on the server: closing this tab does not stop it.",
+    "on_contacts_other": "⚠️ This tag is currently assigned to <b>{{count}} contact(s)</b>. It is taken off all of them on the server: closing this tab does not stop it.",
+    "has_subs_one": "ℹ️ This tag has <b>{{count}} sub-tag(s)</b>. They will automatically be converted to top-level tags so your sub-tags are preserved.",
+    "has_subs_other": "ℹ️ This tag has <b>{{count}} sub-tag(s)</b>. They will automatically be converted to top-level tags so your sub-tags are preserved."
+  },
+  "bulk_color": {
+    "title": "Change Color in Bulk",
+    "body_one": "Apply a color to {{count}} selected tag.",
+    "body_other": "Apply a color to {{count}} selected tags.",
+    "preview_one": "{{count}} Selected Tags",
+    "preview_other": "{{count}} Selected Tags",
+    "apply": "Apply Color"
+  },
+  "bulk_parent": {
+    "title": "Change Parent Tag",
+    "body_one": "Nest {{count}} selected tag(s) under a parent tag, or remove parent to make them top-level.",
+    "body_other": "Nest {{count}} selected tag(s) under a parent tag, or remove parent to make them top-level.",
+    "label": "Parent Tag",
+    "none": "None (Make Top-Level Tags)",
+    "apply": "Update Hierarchy"
+  },
+  "bulk_category": {
+    "title": "Change Category",
+    "body_one": "Select a category to apply to {{count}} selected tag.",
+    "body_other": "Select a category to apply to {{count}} selected tags."
+  },
+  "bulk_delete": {
+    "title": "Delete Selected Tags",
+    "body_one": "Are you sure you want to delete {{count}} selected tag? They will be permanently removed from all contacts.",
+    "body_other": "Are you sure you want to delete {{count}} selected tags? They will be permanently removed from all contacts.",
+    "confirm": "Delete Tags"
+  },
+  "assign_category": {
+    "title": "Assign Category",
+    "body": "Select a category for tag <b>\"{{name}}\"</b>."
+  },
+  "job": {
+    "n_tags_one": "{{count}} tags",
+    "n_tags_other": "{{count}} tags",
+    "running": "{{title}}: running on the server. You can close this tab.",
+    "contacts_one": "{{n}} contact",
+    "contacts_other": "{{n}} contacts",
+    "renamed": "{{what}} renamed to \"{{to}}\" on {{on}}",
+    "removed": "{{what}} removed from {{on}}",
+    "done": "{{verb}}.",
+    "cancelled": "Cancelled: {{verb}}; the others still carry it.",
+    "stopped": "{{verb}}, then it stopped: {{error}}. See Contacts > Bulk Actions.",
+    "some_failed": "some contacts could not be changed",
+    "not_started": "Contacts still carry {{what}}: {{error}}. Try again.",
+    "could_not_start": "the change could not be started"
+  },
+  "errors": {
+    "name_required": "Tag name is required",
+    "name_taken": "A tag with this name already exists",
+    "own_parent": "A tag cannot be its own parent",
+    "circular": "Cannot select a sub-tag as parent (circular hierarchy)",
+    "category_required": "Category name is required",
+    "category_taken": "A category with this name already exists"
+  },
+  "toasts": {
+    "load_failed": "Failed to load tags for this sub-account",
+    "sub_created": "Sub-tag \"{{name}}\" created under \"{{parent}}\"",
+    "created": "Tag \"{{name}}\" created successfully",
+    "create_failed": "Failed to create tag",
+    "updated": "Tag updated successfully",
+    "update_failed": "Failed to update tag",
+    "color_updated": "Color updated for \"{{name}}\"",
+    "color_failed": "Failed to update color",
+    "deleted": "Tag \"{{name}}\" deleted",
+    "delete_failed": "Failed to delete tag",
+    "bulk_deleted_one": "{{count}} tag(s) deleted",
+    "bulk_deleted_other": "{{count}} tag(s) deleted",
+    "bulk_delete_failed": "Failed to delete selected tags",
+    "bulk_color_one": "Color updated for {{count}} tag(s)",
+    "bulk_color_other": "Color updated for {{count}} tag(s)",
+    "bulk_color_failed": "Failed to assign color",
+    "bulk_moved_one": "Moved {{count}} tag(s) under \"{{parent}}\"",
+    "bulk_moved_other": "Moved {{count}} tag(s) under \"{{parent}}\"",
+    "bulk_top_level_one": "{{count}} tag(s) converted to top-level",
+    "bulk_top_level_other": "{{count}} tag(s) converted to top-level",
+    "bulk_parent_failed": "Failed to assign parent tag",
+    "bulk_category_one": "Category updated for {{count}} tag(s)",
+    "bulk_category_other": "Category updated for {{count}} tag(s)",
+    "bulk_category_failed": "Failed to assign category",
+    "category_assigned": "Category updated",
+    "category_update_failed": "Failed to update category",
+    "category_created": "Category \"{{name}}\" created successfully",
+    "category_create_failed": "Failed to create category",
+    "category_updated": "Category updated successfully",
+    "category_deleted": "Category \"{{name}}\" deleted. Tags moved to \"No category\".",
+    "category_delete_failed": "Failed to delete category",
+    "nothing_to_export": "No tags to export",
+    "exported_one": "Exported {{count}} tags to CSV",
+    "exported_other": "Exported {{count}} tags to CSV"
+  }
+}

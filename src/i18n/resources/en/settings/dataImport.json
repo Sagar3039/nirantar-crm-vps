@@ -1,0 +1,69 @@
+{
+  "title": "Import Data",
+  "description": "Bring contacts into this sub-account from a CSV file. Every import is logged below.",
+  "team_member": "Team Member",
+  "user": "User",
+  "view_details": "View job details",
+  "actions": {
+    "sample": "Download Sample CSV",
+    "start": "Start Import",
+    "start_csv": "Start CSV Import"
+  },
+  "csv": {
+    "title": "Upload a CSV File",
+    "body": "Import contacts from a spreadsheet. Columns such as <col>First Name</col>, <col>Email</col>, and <col>Phone</col> are automatically mapped.",
+    "reading": "Reading {{name}}… {{percent}}%",
+    "drop": "Drop a CSV here or click to open the import wizard",
+    "steps": "4 steps: choose objects, upload, map columns, review",
+    "dedupe": "Automatic deduplication"
+  },
+  "hubspot": {
+    "soon": "Coming soon",
+    "title": "Import from HubSpot",
+    "body": "A direct HubSpot migration is not available yet. Export your contacts from HubSpot as a CSV file (Contacts → Export) and bring them in with the CSV import."
+  },
+  "source": {
+    "csv": "CSV File"
+  },
+  "status": {
+    "completed": "Completed",
+    "failed": "Failed",
+    "importing": "Importing",
+    "in_progress": "In Progress"
+  },
+  "history": {
+    "title": "Import History",
+    "description": "Every import with the records added, duplicates skipped and errors.",
+    "filter_source": "Filter by source",
+    "filter_status": "Filter by status",
+    "all_sources": "All sources",
+    "all_statuses": "All statuses",
+    "loading": "Loading import history…",
+    "empty_title": "No imports yet",
+    "empty_body": "Import a CSV file. Each job will be listed here with its results."
+  },
+  "table": {
+    "source": "Source",
+    "file": "File / Job",
+    "imported_by": "Imported By",
+    "status": "Status",
+    "records_added": "Records Added",
+    "skipped_errors": "Skipped / Errors",
+    "date_time": "Date & Time",
+    "actions": "Actions"
+  },
+  "details": {
+    "title": "Import Job Details",
+    "skipped": "Skipped / Duplicates",
+    "file": "File Name / Reference",
+    "executed_by": "Executed By",
+    "completed_at": "Completed At",
+    "error_log": "Error Log:"
+  },
+  "toasts": {
+    "sample_downloaded": "Downloaded sample CSV template",
+    "invalid_file": "Please upload a valid .csv file",
+    "no_rows": "No valid contact rows found. Check your CSV headers.",
+    "parse_failed": "Failed to parse CSV file"
+  }
+}

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Section } from "@/components/app/kit";
 import { exportDownloadLink, exportStatus, runExport, startExport } from "@/lib/dataRightsApi";
 import { exportDownloadable, exportInProgress, exportPercent, exportRetryDelay, exportStatusText } from "@/lib/dataRightsModel";
+import { useTranslation } from "@/i18n/react";
 
 const BUSY_RETRY_MS = 4000;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -15,6 +16,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
  * `compact` drops the section frame (used on the lock screen of a workspace waiting to be deleted).
  */
 export default function ExportDataSection({ accountId, compact = false }) {
+  const { t } = useTranslation("settings");
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -62,18 +64,18 @@ export default function ExportDataSection({ accountId, compact = false }) {
         setJob(j);
         if (res.busy) await wait(BUSY_RETRY_MS);
       }
-      if (alive.current && j?.status === "ready") toast.success("Your export is ready to download");
-      if (alive.current && j?.status === "failed") toast.error(j.error || "The export stopped.");
+      if (alive.current && j?.status === "ready") toast.success(t("dataExport.toasts.ready"));
+      if (alive.current && j?.status === "failed") toast.error(j.error || t("dataExport.toasts.stopped"));
     } catch (e) {
       if (alive.current) {
         setStalled(true);
-        toast.error(e?.message || "The export stopped. Choose Continue Export to carry on where it left off.");
+        toast.error(e?.message || t("dataExport.toasts.stalled"));
       }
     } finally {
       running.current = false;
       if (alive.current) setWorking(false);
     }
-  }, [accountId]);
+  }, [accountId, t]);
 
   useEffect(() => {
     if (!loading && !stalled && exportInProgress(job) && !running.current) drive(job);
@@ -87,7 +89,7 @@ export default function ExportDataSection({ accountId, compact = false }) {
       if (exportInProgress(res.job)) await drive(res.job);
       else setWorking(false);
     } catch (e) {
-      toast.error(e?.message || "Could not start the export");
+      toast.error(e?.message || t("dataExport.toasts.start_failed"));
       setWorking(false);
     }
   };
@@ -101,7 +103,7 @@ export default function ExportDataSection({ accountId, compact = false }) {
       a.click();
       a.remove();
     } catch (e) {
-      toast.error(e?.message || "Could not get the download link");
+      toast.error(e?.message || t("dataExport.toasts.link_failed"));
     } finally {
       setDownloading(false);
     }
@@ -116,17 +118,14 @@ export default function ExportDataSection({ accountId, compact = false }) {
   const body = (
     <div className="space-y-3 text-[13px] text-ink-2">
       <p className="text-[12.5px] leading-5 text-ink-3">
-        One zip file with every contact, company, opportunity, conversation, appointment, task, form submission, workflow,
-        invoice and payment record, membership, site and more, one file per kind of record. It also lists every uploaded file
-        and every call recording. Passwords, API keys and other secrets are never included. The file is deleted 24 hours after
-        the export starts.
+        {t("dataExport.intro")}
       </p>
       {inProgress && (
         <div aria-live="polite">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Export progress">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t("dataExport.progress_label")}>
             <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.max(pct, 3)}%` }} />
           </div>
-          <p className="mt-1.5 text-[12.5px] text-ink-3">{status || "Starting the export."} Keep this page open until it is ready.</p>
+          <p className="mt-1.5 text-[12.5px] text-ink-3">{status || t("dataExport.starting")} {t("dataExport.keep_open")}</p>
         </div>
       )}
       {!inProgress && status && <p className="text-[12.5px] text-ink-3" aria-live="polite">{status}</p>}
@@ -135,20 +134,20 @@ export default function ExportDataSection({ accountId, compact = false }) {
           <>
             <Button disabled={downloading} onClick={download}>
               {downloading ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}
-              Download Export
+              {t("dataExport.actions.download")}
             </Button>
             <Button variant="ghost" disabled={working} onClick={() => start(true)}>
-              <RotateCw aria-hidden="true" /> Export Again
+              <RotateCw aria-hidden="true" /> {t("dataExport.actions.again")}
             </Button>
           </>
         ) : canContinue ? (
           <Button onClick={() => drive(job)}>
-            <RotateCw aria-hidden="true" /> Continue Export
+            <RotateCw aria-hidden="true" /> {t("dataExport.actions.continue")}
           </Button>
         ) : (
           <Button disabled={loading || inProgress} onClick={() => start(false)}>
             {inProgress ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}
-            {inProgress ? "Exporting…" : job?.status === "failed" ? "Try Again" : "Export Everything"}
+            {inProgress ? t("dataExport.actions.exporting") : job?.status === "failed" ? t("dataExport.actions.try_again") : t("dataExport.actions.export_all")}
           </Button>
         )}
       </div>
@@ -157,7 +156,7 @@ export default function ExportDataSection({ accountId, compact = false }) {
 
   if (compact) return body;
   return (
-    <Section title="Export all data" description="Your data is always yours to take." className="mt-6">
+    <Section title={t("dataExport.title")} description={t("dataExport.description")} className="mt-6">
       {body}
     </Section>
   );

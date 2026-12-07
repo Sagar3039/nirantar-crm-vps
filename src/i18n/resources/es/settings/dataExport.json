@@ -1,0 +1,23 @@
+{
+  "title": "Exportar todos los datos",
+  "description": "Tus datos siempre son tuyos.",
+  "intro": "Un archivo zip con cada contacto, empresa, oportunidad, conversación, cita, tarea, envío de formulario, flujo de trabajo, factura y registro de pago, membresía, sitio y más, un archivo por tipo de registro. También enumera cada archivo subido y cada grabación de llamada. Nunca se incluyen contraseñas, claves de API ni otros secretos. El archivo se elimina 24 horas después de que empieza la exportación.",
+  "progress_label": "Progreso de la exportación",
+  "starting": "Iniciando la exportación.",
+  "keep_open": "Mantén esta página abierta hasta que esté lista.",
+  "actions": {
+    "download": "Descargar exportación",
+    "again": "Exportar de nuevo",
+    "continue": "Continuar exportación",
+    "exporting": "Exportando…",
+    "try_again": "Intentar de nuevo",
+    "export_all": "Exportar todo"
+  },
+  "toasts": {
+    "ready": "Tu exportación está lista para descargar",
+    "stopped": "La exportación se detuvo.",
+    "stalled": "La exportación se detuvo. Elige Continuar exportación para seguir donde se quedó.",
+    "start_failed": "No se pudo iniciar la exportación",
+    "link_failed": "No se pudo obtener el enlace de descarga"
+  }
+}

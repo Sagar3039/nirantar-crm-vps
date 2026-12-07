@@ -1,0 +1,30 @@
+{
+  "created_by": "Creado por:",
+  "team_member": "Miembro del equipo",
+  "newest": "Las {{shown}} más recientes",
+  "newest_of": "Las {{shown}} más recientes de {{total}}",
+  "tasks": {
+    "title": "Tareas",
+    "add": "Agregar tarea",
+    "empty": "Aún no hay tareas.",
+    "search": "Buscar tareas",
+    "create_title": "Crear tarea"
+  },
+  "notes": {
+    "title": "Notas",
+    "add": "Agregar nota",
+    "empty": "Aún no hay notas.",
+    "search": "Buscar notas",
+    "create_title": "Crear nota"
+  },
+  "form": {
+    "title": "Título",
+    "description": "Descripción"
+  },
+  "toasts": {
+    "task_created": "Tarea creada",
+    "task_failed": "No se pudo crear la tarea",
+    "note_created": "Nota creada",
+    "note_failed": "No se pudo crear la nota"
+  }
+}

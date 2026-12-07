@@ -28,6 +28,8 @@ import PhoneInput from "@/components/ui/phone-input";
 import { functions } from "@/lib/firebase";
 import { sendResetLink } from "@/components/auth/sendResetLink";
 import { useAuth } from "@/lib/AuthContext";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
@@ -144,12 +146,12 @@ const cleanError = (err, fallback) => String(err?.message || fallback).replace(/
 
 /** The user editor is a guided flow: one step at a time, Save & Next until the last step. */
 const EDITOR_STEPS = [
-  { id: "user_info", label: "User Info", hint: "Name, email and phone. Saving creates the account and emails the invite." },
-  { id: "roles_permissions", label: "Roles & Permissions", hint: "Choose what this person can see and do." },
-  { id: "call_settings", label: "Call & Voicemail", hint: "How calls reach them." },
-  { id: "availability", label: "Availability", hint: "The hours people can book them." },
-  { id: "calendar", label: "Calendar", hint: "Calendars they take bookings on." },
-  { id: "notifications", label: "Notifications", hint: "Which alerts they receive." },
+  { id: "user_info" },
+  { id: "roles_permissions" },
+  { id: "call_settings" },
+  { id: "availability" },
+  { id: "calendar" },
+  { id: "notifications" },
 ];
 
 /**
@@ -161,6 +163,10 @@ const loginDeletableIn = (accountId) => (m) => Boolean(m) && !m.isAgencyOwner &&
 
 export default function SubAccountStaffManager({ accountId }) {
   const { user: currentAuthUser } = useAuth();
+  const { t } = useTranslation("settings");
+  // Step names and hints come from the dictionary (staff.steps.<id>).
+  const stepLabel = (st) => t(`staff.steps.${st.id}.label`);
+  const stepHint = (st) => t(`staff.steps.${st.id}.hint`);
   const loginDeletable = loginDeletableIn(accountId);
   const fileInputRef = useRef(null);
 
@@ -310,14 +316,14 @@ export default function SubAccountStaffManager({ accountId }) {
           expiresInDays: newInviteForm.expiresInDays,
           maxUses: newInviteForm.maxUses
         });
-        toast.success("Invitation link generated successfully!");
+        toast.success(t("staff.invites.toasts.generated"));
         loadInvites();
       } else {
-        throw new Error(res.data?.message || "Failed to create invite");
+        throw new Error(res.data?.message || t("staff.invites.toasts.create_invite_failed"));
       }
     } catch (err) {
       console.error("Create invite error:", err);
-      toast.error(err?.message || "Failed to create invitation link");
+      toast.error(err?.message || t("staff.invites.toasts.create_failed"));
     } finally {
       setCreatingInvite(false);
     }
@@ -327,18 +333,18 @@ export default function SubAccountStaffManager({ accountId }) {
     if (!accountId || !inviteId) return;
     try {
       await vpsCallable("revokeSubAccountInvite")({ accountId, inviteId });
-      toast.success("Invitation link revoked");
+      toast.success(t("staff.invites.toasts.revoked"));
       setInvites(prev => prev.map(inv => inv.id === inviteId ? { ...inv, status: "revoked" } : inv));
     } catch (err) {
       console.error("Revoke error:", err);
-      toast.error(err?.message || "Failed to revoke invitation link");
+      toast.error(err?.message || t("staff.invites.toasts.revoke_failed"));
     }
   };
 
   const copyInviteUrl = (url, id) => {
     navigator.clipboard.writeText(url);
     setCopiedLink(id);
-    toast.success("Invitation link copied to clipboard!");
+    toast.success(t("staff.invites.toasts.copied"));
     setTimeout(() => setCopiedLink(null), 2500);
   };
 
@@ -377,11 +383,11 @@ export default function SubAccountStaffManager({ accountId }) {
       }
     } catch (err) {
       console.error("Error loading staff:", err);
-      toast.error("Failed to load staff list");
+      toast.error(t("staff.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
-  }, [accountId, currentAuthUser]);
+  }, [accountId, currentAuthUser, t]);
 
   useEffect(() => {
     loadData();
@@ -504,11 +510,11 @@ export default function SubAccountStaffManager({ accountId }) {
     e.target.value = "";
     if (!file) return;
     if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-      toast.error("Pick a JPG, PNG or WebP image.");
+      toast.error(t("staff.toasts.image_type"));
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      toast.error("That image is over 10 MB. Pick a smaller one.");
+      toast.error(t("staff.toasts.image_size"));
       return;
     }
     setAvatarUploading(true);
@@ -517,7 +523,7 @@ export default function SubAccountStaffManager({ accountId }) {
       const { url } = await uploadFile(`accounts/${accountId}/staff/${Date.now()}.jpg`, blob, { contentType: "image/jpeg" });
       setUserForm(p => ({ ...p, avatar_url: url }));
     } catch (err) {
-      toast.error(cleanError(err, "Could not upload that image."));
+      toast.error(cleanError(err, t("staff.toasts.upload_failed")));
     } finally {
       setAvatarUploading(false);
     }
@@ -532,9 +538,9 @@ export default function SubAccountStaffManager({ accountId }) {
     setResendingInvite(true);
     try {
       const res = await vpsCallable("resendStaffInvite")({ accountId, uid });
-      toast.success(`Invite sent to ${res.data?.email || label || "the team member"}.`);
+      toast.success(t("staff.toasts.invite_sent", { who: res.data?.email || label || t("staff.toasts.the_team_member") }));
     } catch (err) {
-      toast.error(cleanError(err, "Could not resend the invite."));
+      toast.error(cleanError(err, t("staff.toasts.resend_failed")));
     } finally {
       setResendingInvite(false);
     }
@@ -581,12 +587,12 @@ export default function SubAccountStaffManager({ accountId }) {
   // Copy permissions from another team member
   const handleCopyPermissions = () => {
     if (!copySourceUserId) {
-      toast.error("Please select a team member to copy from");
+      toast.error(t("staff.toasts.pick_member"));
       return;
     }
     const srcUser = staff.find(s => s.id === copySourceUserId);
     if (!srcUser || !srcUser.permissions) {
-      toast.error("Selected member has no configured permissions to copy");
+      toast.error(t("staff.toasts.no_perms"));
       return;
     }
 
@@ -596,7 +602,7 @@ export default function SubAccountStaffManager({ accountId }) {
     }));
 
     setCopyPermModalOpen(false);
-    toast.success(`Copied permissions from ${srcUser.first_name || srcUser.display_name || srcUser.email}`);
+    toast.success(t("staff.toasts.perms_copied", { name: srcUser.first_name || srcUser.display_name || srcUser.email }));
   };
 
   // Save / Update User
@@ -609,33 +615,33 @@ export default function SubAccountStaffManager({ accountId }) {
     const extension = (userForm.extension || "").trim();
 
     if (!firstName) {
-      toast.error("Add a first name to continue.");
+      toast.error(t("staff.errors.first_name"));
       setEditorSubTab("user_info");
       return false;
     }
     if (!lastName) {
-      toast.error("Add a last name to continue.");
+      toast.error(t("staff.errors.last_name"));
       setEditorSubTab("user_info");
       return false;
     }
     if (!email) {
-      toast.error("Add an email address to continue.");
+      toast.error(t("staff.errors.email"));
       setEditorSubTab("user_info");
       return false;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      toast.error("That email address doesn't look right.");
+      toast.error(t("staff.errors.email_invalid"));
       setEditorSubTab("user_info");
       return false;
     }
     if (rawPhone && !/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
-      toast.error("Enter a valid phone number, or leave it empty");
+      toast.error(t("staff.errors.phone"));
       setEditorSubTab("user_info");
       return false;
     }
     const avail = userForm.availability || DEFAULT_AVAILABILITY;
     if (availabilityDirty && avail.start_time && avail.end_time && avail.start_time >= avail.end_time) {
-      toast.error("Availability: the end time must be after the start time");
+      toast.error(t("staff.errors.hours"));
       setEditorSubTab("availability");
       return false;
     }
@@ -690,7 +696,7 @@ export default function SubAccountStaffManager({ accountId }) {
             signature: payload.signature,
           },
         });
-        if (!advance) toast.success("Changes saved");
+        if (!advance) toast.success(t("staff.toasts.saved"));
       } else {
         const res = await vpsCallable("inviteSubAccountStaff")({
           accountId,
@@ -712,10 +718,10 @@ export default function SubAccountStaffManager({ accountId }) {
             signature: payload.signature,
           },
         });
-        if (!res.data?.success) throw new Error("Could not add this team member.");
+        if (!res.data?.success) throw new Error(t("staff.errors.add_failed"));
         // Someone with their own place in another agency joins when they accept the emailed invitation.
         if (res.data?.pending) {
-          toast.success(res.data.message || `${fullName} was invited. They join when they accept the invitation.`, { duration: 12000 });
+          toast.success(res.data.message || t("staff.toasts.invited", { name: fullName }), { duration: 12000 });
           setAvailabilityDirty(false);
           loadData();
           setViewMode("table");
@@ -727,16 +733,16 @@ export default function SubAccountStaffManager({ accountId }) {
         if (res.data?.emailSent === false) {
           toast.warning(
             res.data?.isNew
-              ? `${fullName} was added, but the welcome email couldn't be sent. Resend it in a few minutes.`
-              : `${fullName} now has access, but the notification email couldn't be sent.`,
+              ? t("staff.toasts.added_no_email", { name: fullName })
+              : t("staff.toasts.access_no_email", { name: fullName }),
             res.data?.isNew && newId
-              ? { duration: 12000, action: { label: "Resend Invite", onClick: () => resendInvite(newId, email) } }
+              ? { duration: 12000, action: { label: t("staff.actions.resend_invite"), onClick: () => resendInvite(newId, email) } }
               : { duration: 8000 }
           );
         } else if (res.data?.isNew) {
-          toast.success(`${fullName} was added. We emailed ${email} a link to set their password.`);
+          toast.success(t("staff.toasts.added", { name: fullName, email }));
         } else {
-          toast.success(`${fullName} already had an account. They now have access here and we let them know by email.`);
+          toast.success(t("staff.toasts.existing", { name: fullName }));
         }
       }
 
@@ -754,7 +760,7 @@ export default function SubAccountStaffManager({ accountId }) {
       return true;
     } catch (err) {
       console.error("Failed to save user:", err);
-      toast.error(cleanError(err, "Failed to save user"));
+      toast.error(cleanError(err, t("staff.toasts.save_failed")));
       return false;
     } finally {
       setSavingUser(false);
@@ -773,10 +779,10 @@ export default function SubAccountStaffManager({ accountId }) {
   };
   const leaveEditor = async () => {
     if (isDirty() && !(await confirmAction({
-      title: "Leave without saving?",
-      description: "Changes on this step haven't been saved yet. Leave anyway and lose them?",
-      confirmText: "Leave Without Saving",
-      cancelText: "Keep Editing",
+      title: t("staff.leave.title"),
+      description: t("staff.leave.body"),
+      confirmText: t("staff.leave.confirm"),
+      cancelText: t("staff.leave.cancel"),
     }))) return;
     setViewMode("table");
   };
@@ -799,19 +805,19 @@ export default function SubAccountStaffManager({ accountId }) {
     try {
       if (deletingLogin) {
         await deleteStaffLogin(deleteConfirmUser.id, accountId);
-        toast.success("Login deleted. Their records were kept.");
+        toast.success(t("staff.toasts.login_deleted"));
       } else {
         await vpsCallable("removeSubAccountStaff")({
           accountId,
           uid: deleteConfirmUser.id
         });
-        toast.success("User removed from sub-account");
+        toast.success(t("staff.toasts.removed"));
       }
       closeDeleteDialog();
       await loadData();
     } catch (err) {
       console.error("Failed to delete user:", err);
-      toast.error(err?.message || "Failed to remove user");
+      toast.error(err?.message || t("staff.toasts.remove_failed"));
     } finally {
       setDeletingUser(false);
     }
@@ -828,9 +834,9 @@ export default function SubAccountStaffManager({ accountId }) {
         uid: member.id,
         status: isDisabled ? "active" : "suspended",
       });
-      toast.success(`User marked as ${nextStatus}`);
+      toast.success(nextStatus === "active" ? t("staff.toasts.marked_active") : t("staff.toasts.marked_disabled"));
     } catch (err) {
-      toast.error(err?.message || "Failed to update user status");
+      toast.error(err?.message || t("staff.toasts.status_failed"));
       await loadData();
     }
   };
@@ -838,7 +844,7 @@ export default function SubAccountStaffManager({ accountId }) {
   const copyIdToClipboard = (id) => {
     navigator.clipboard.writeText(id);
     setCopiedId(id);
-    toast.success("User ID copied to clipboard");
+    toast.success(t("staff.toasts.id_copied"));
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -870,13 +876,13 @@ export default function SubAccountStaffManager({ accountId }) {
   // (or to the role picker for admin-only things).
   const openStaffForRequest = (req) => {
     const member = staff.find((m) => m.id === req.requester_uid);
-    const who = req.requester_name || req.requester_email || "This person";
+    const who = req.requester_name || req.requester_email || t("staff.toasts.this_person");
     if (!member) {
-      toast.info(loading ? "Your staff list is still loading. Try again in a moment." : `${who} isn't on this sub-account's staff list any more.`);
+      toast.info(loading ? t("staff.toasts.list_loading") : t("staff.toasts.not_on_list", { who }));
       return false;
     }
     if (member.role === "agency_owner" && !callerCanManageAgencyOwners) {
-      toast.info("Agency owners are managed from the agency Team page.");
+      toast.info(t("staff.toasts.agency_owner"));
       return false;
     }
     if (viewMode !== "editor" || editingUserId !== member.id) handleOpenEditUser(member);
@@ -912,15 +918,15 @@ export default function SubAccountStaffManager({ accountId }) {
         {viewMode === "table" && (
           <div className="flex flex-col gap-4">
             <PageHeader
-              title="My Staff"
-              description="People who can sign in to this sub-account, and links that let new people join with a preset role."
+              title={t("staff.title")}
+              description={t("staff.description")}
               actions={
                 <>
                   <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateInvite}>
-                    <Link2 aria-hidden="true" className="w-4 h-4" /> Create Invite Link
+                    <Link2 aria-hidden="true" className="w-4 h-4" /> {t("staff.actions.create_invite")}
                   </Button>
                   <Button type="button" size="sm" onClick={handleOpenNewUser}>
-                    <Plus aria-hidden="true" className="w-4 h-4" /> Add User
+                    <Plus aria-hidden="true" className="w-4 h-4" /> {t("staff.actions.add_user")}
                   </Button>
                 </>
               }
@@ -932,8 +938,8 @@ export default function SubAccountStaffManager({ accountId }) {
                   if (k === "invites") loadInvites();
                 }}
                 items={[
-                  { key: "staff", label: "Staff", count: staff.length },
-                  { key: "invites", label: "Invitation Links", count: invites.length > 0 ? invites.filter(i => i.status === "active").length : undefined },
+                  { key: "staff", label: t("staff.tabs.staff"), count: staff.length },
+                  { key: "invites", label: t("staff.tabs.invites"), count: invites.length > 0 ? invites.filter(i => i.status === "active").length : undefined },
                 ]}
               />
             </PageHeader>
@@ -952,23 +958,23 @@ export default function SubAccountStaffManager({ accountId }) {
                   <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
-                    aria-label="Search staff"
+                    aria-label={t("staff.search.label")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by name, email, phone or ID"
+                    placeholder={t("staff.search.placeholder")}
                     className="w-full h-8 pl-9 pr-3 text-[13px] bg-surface-1 border border-line rounded-lg text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
                 <select
-                  aria-label="Filter by user role"
+                  aria-label={t("staff.filter.label")}
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
                   className="h-8 px-2.5 text-[13px] text-ink-2 bg-surface-1 border border-line rounded-lg min-w-[150px] cursor-pointer transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
-                  <option value="all">All roles</option>
-                  <option value="ACCOUNT-ADMIN">Account Admin</option>
-                  <option value="ACCOUNT-USER">Account User</option>
-                  <option value="AGENCY-ADMIN">Agency Admin</option>
+                  <option value="all">{t("staff.filter.all")}</option>
+                  <option value="ACCOUNT-ADMIN">{t("staff.user_types.account_admin")}</option>
+                  <option value="ACCOUNT-USER">{t("staff.user_types.account_user")}</option>
+                  <option value="AGENCY-ADMIN">{t("staff.user_types.agency_admin")}</option>
                 </select>
               </Toolbar>
             )}
@@ -980,11 +986,11 @@ export default function SubAccountStaffManager({ accountId }) {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-line text-[12px] text-ink-3">
-                      <th className="h-10 px-4 font-medium">Name</th>
-                      <th className="h-10 px-4 font-medium">Email</th>
-                      <th className="h-10 px-4 font-medium">Phone</th>
-                      <th className="h-10 px-4 font-medium">User Type</th>
-                      <th className="h-10 px-4 font-medium text-center w-28">Action</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.table.name")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.table.email")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.table.phone")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.table.user_type")}</th>
+                      <th className="h-10 px-4 font-medium text-center w-28">{t("staff.table.action")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line text-[13px]">
@@ -992,7 +998,7 @@ export default function SubAccountStaffManager({ accountId }) {
                       <tr>
                         <td colSpan={5} className="text-center py-16 text-ink-3">
                           <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
-                          <p className="text-xs">Loading team members…</p>
+                          <p className="text-xs">{t("staff.loading")}</p>
                         </td>
                       </tr>
                     ) : filteredStaff.length === 0 ? (
@@ -1001,8 +1007,8 @@ export default function SubAccountStaffManager({ accountId }) {
                           <EmptyState
                             compact
                             icon={Users}
-                            title="No staff match"
-                            body="Clear the search or role filter, or add a user to give someone access to this sub-account."
+                            title={t("staff.empty.title")}
+                            body={t("staff.empty.body")}
                           />
                         </td>
                       </tr>
@@ -1042,7 +1048,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                 )}
                                 <div className="min-w-0">
                                   <span className="font-semibold text-ink truncate block">
-                                    {name} {isCurrent && <span className="ml-1 text-[11px] text-ink-3 font-normal">(You)</span>}
+                                    {name} {isCurrent && <span className="ml-1 text-[11px] text-ink-3 font-normal">{t("staff.row.you")}</span>}
                                   </span>
                                 </div>
                               </div>
@@ -1057,7 +1063,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                   <button
                                     type="button"
                                     onClick={() => copyIdToClipboard(member.id)}
-                                    title="Copy User ID"
+                                    title={t("staff.row.copy_id")}
                                     className="hover:text-ink-2 p-0.5 rounded cursor-pointer"
                                   >
                                     {copiedId === member.id ? (
@@ -1078,28 +1084,28 @@ export default function SubAccountStaffManager({ accountId }) {
                             {/* User Type Column */}
                             <td className="py-2.5 px-4">
                               <StatusPill tone={userTypeBadge === "ACCOUNT-ADMIN" ? "blue" : "neutral"} dot={false}>
-                                {userTypeBadge === "ACCOUNT-ADMIN" ? "Account Admin" : "Account User"}
+                                {userTypeBadge === "ACCOUNT-ADMIN" ? t("staff.user_types.account_admin") : t("staff.user_types.account_user")}
                               </StatusPill>
-                              {isDisabled && <StatusPill tone="amber" className="ml-1.5">Disabled</StatusPill>}
+                              {isDisabled && <StatusPill tone="amber" className="ml-1.5">{t("staff.row.disabled")}</StatusPill>}
                             </td>
 
                             {/* Action Column (Edit, Delete, Disable) */}
                             <td className="py-2.5 px-4 text-center">
                               <div className="flex items-center justify-center gap-2">
-                                <button aria-label={isLocked ? "Agency owners are managed from the agency Team page" : "Edit User"}
+                                <button aria-label={isLocked ? t("staff.row.agency_locked") : t("staff.row.edit")}
                                   type="button"
                                   disabled={isLocked}
                                   onClick={() => handleOpenEditUser(member)}
-                                  title={isLocked ? "Agency owners are managed from the agency Team page" : "Edit User"}
+                                  title={isLocked ? t("staff.row.agency_locked") : t("staff.row.edit")}
                                   className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button aria-label={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
+                                <button aria-label={isCurrent ? t("staff.row.cannot_remove") : t("staff.row.delete", { name })}
                                   type="button"
                                   disabled={isCurrent || isLocked}
                                   onClick={() => setDeleteConfirmUser(member)}
-                                  title={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
+                                  title={isCurrent ? t("staff.row.cannot_remove") : t("staff.row.delete", { name })}
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
                                     isCurrent || isLocked
@@ -1109,11 +1115,11 @@ export default function SubAccountStaffManager({ accountId }) {
                                 >
                                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button aria-label={isCurrent ? "You cannot disable yourself" : isDisabled ? "Re-activate User" : "Disable User"}
+                                <button aria-label={isCurrent ? t("staff.row.cannot_disable") : isDisabled ? t("staff.row.reactivate") : t("staff.row.disable")}
                                   type="button"
                                   disabled={isCurrent || isLocked}
                                   onClick={() => handleToggleUserStatus(member)}
-                                  title={isCurrent ? "You cannot disable yourself" : isDisabled ? "Re-activate User" : "Disable User"}
+                                  title={isCurrent ? t("staff.row.cannot_disable") : isDisabled ? t("staff.row.reactivate") : t("staff.row.disable")}
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
                                     (isCurrent || isLocked) && "cursor-not-allowed opacity-40",
@@ -1136,7 +1142,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
               {/* Table Footer with Pagination */}
               <div className="px-4 py-2.5 border-t border-line flex items-center justify-between text-[12.5px] text-ink-3">
-                <span>Page {page} of {pageCount}</span>
+                <span>{t("staff.pagination.page", { page, pages: pageCount })}</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -1144,7 +1150,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     onClick={() => setPage(p => Math.max(1, p - 1))}
                     className="h-7 px-2.5 border border-line rounded-md text-ink-2 transition-colors hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
                   >
-                    Previous
+                    {t("common:actions.previous")}
                   </button>
                   <span aria-current="page" className="h-7 min-w-7 px-2 flex items-center justify-center rounded-md bg-surface-4 text-ink font-medium tabular-nums">
                     {page}
@@ -1155,7 +1161,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     onClick={() => setPage(p => p + 1)}
                     className="h-7 px-2.5 border border-line rounded-md text-ink-2 transition-colors hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
                   >
-                    Next
+                    {t("common:actions.next")}
                   </button>
                 </div>
               </div>
@@ -1169,13 +1175,13 @@ export default function SubAccountStaffManager({ accountId }) {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-line text-[12px] text-ink-3">
-                      <th className="h-10 px-4 font-medium">Invitation Link / Token</th>
-                      <th className="h-10 px-4 font-medium">Assigned Role</th>
-                      <th className="h-10 px-4 font-medium">Uses</th>
-                      <th className="h-10 px-4 font-medium">Expires</th>
-                      <th className="h-10 px-4 font-medium">Created By</th>
-                      <th className="h-10 px-4 font-medium">Status</th>
-                      <th className="h-10 px-4 font-medium text-center w-28">Action</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.link")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.role")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.uses")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.expires")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.created_by")}</th>
+                      <th className="h-10 px-4 font-medium">{t("staff.invites.table.status")}</th>
+                      <th className="h-10 px-4 font-medium text-center w-28">{t("staff.table.action")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line text-[13px]">
@@ -1183,7 +1189,7 @@ export default function SubAccountStaffManager({ accountId }) {
                       <tr>
                         <td colSpan={7} className="text-center py-16 text-ink-3">
                           <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
-                          <p className="text-xs">Loading invitation links…</p>
+                          <p className="text-xs">{t("staff.invites.loading")}</p>
                         </td>
                       </tr>
                     ) : invites.length === 0 ? (
@@ -1192,11 +1198,11 @@ export default function SubAccountStaffManager({ accountId }) {
                           <EmptyState
                             compact
                             icon={Link2}
-                            title="No invitation links yet"
-                            body="Create a link with a preset role and share it. Anyone who opens it can join this sub-account."
+                            title={t("staff.invites.empty.title")}
+                            body={t("staff.invites.empty.body")}
                             action={
                               <Button type="button" size="sm" onClick={handleOpenCreateInvite}>
-                                <Plus aria-hidden="true" className="w-4 h-4" /> Create Invite Link
+                                <Plus aria-hidden="true" className="w-4 h-4" /> {t("staff.actions.create_invite")}
                               </Button>
                             }
                           />
@@ -1211,13 +1217,13 @@ export default function SubAccountStaffManager({ accountId }) {
                         const isActive = !isRevoked && !isExpired && !isExhausted && inv.status === "active";
 
                         const statusBadge = isRevoked ? (
-                          <StatusPill tone="red">Revoked</StatusPill>
+                          <StatusPill tone="red">{t("staff.invites.status.revoked")}</StatusPill>
                         ) : isExhausted ? (
-                          <StatusPill tone="neutral">Max Uses Reached</StatusPill>
+                          <StatusPill tone="neutral">{t("staff.invites.status.max_uses")}</StatusPill>
                         ) : isExpired ? (
-                          <StatusPill tone="amber">Expired</StatusPill>
+                          <StatusPill tone="amber">{t("staff.invites.status.expired")}</StatusPill>
                         ) : (
-                          <StatusPill tone="green">Active</StatusPill>
+                          <StatusPill tone="green">{t("staff.invites.status.active")}</StatusPill>
                         );
 
                         return (
@@ -1231,7 +1237,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                   <button
                                     type="button"
                                     onClick={() => copyInviteUrl(url, inv.id)}
-                                    title="Copy Full Link"
+                                    title={t("staff.invites.copy_full")}
                                     className="hover:text-blue-400 text-ink-3 p-1 rounded cursor-pointer"
                                   >
                                     {copiedLink === inv.id ? (
@@ -1243,14 +1249,14 @@ export default function SubAccountStaffManager({ accountId }) {
                                 </div>
                                 {inv.label && <p className="text-[10px] text-ink-3">{inv.label}</p>}
                                 {inv.restrict_email && (
-                                  <p className="text-[10px] text-amber-400 font-mono">Restricted: {inv.restrict_email}</p>
+                                  <p className="text-[10px] text-amber-400 font-mono">{t("staff.invites.restricted", { email: inv.restrict_email })}</p>
                                 )}
                               </div>
                             </td>
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-surface-3 text-ink-2 border border-line-2">
                                 <ShieldCheck aria-hidden="true" className="w-3 h-3" />
-                                {inv.role === "sub_account_admin" ? "Sub-Account Admin" : inv.role === "viewer" ? "Viewer" : "Staff"}
+                                {inv.role === "sub_account_admin" ? t("staff.invites.roles.admin") : inv.role === "viewer" ? t("staff.invites.roles.viewer") : t("staff.invites.roles.staff")}
                               </span>
                             </td>
                             <td className="py-2.5 px-4 text-ink-2 font-medium">
@@ -1260,34 +1266,34 @@ export default function SubAccountStaffManager({ accountId }) {
                               {inv.expires_at ? (
                                 <span className="flex items-center gap-1">
                                   <Clock aria-hidden="true" className="w-3 h-3 text-ink-3" />
-                                  {new Date(inv.expires_at).toLocaleDateString()}
+                                  {formatDate(inv.expires_at, { year: "numeric", month: "numeric", day: "numeric" })}
                                 </span>
                               ) : (
-                                <span className="text-ink-3">Never</span>
+                                <span className="text-ink-3">{t("staff.invites.never")}</span>
                               )}
                             </td>
                             <td className="py-2.5 px-4 text-ink-2">
-                              {inv.created_by_name || "Admin"}
+                              {inv.created_by_name || t("staff.invites.admin")}
                             </td>
                             <td className="py-2.5 px-4">
                               {statusBadge}
                             </td>
                             <td className="py-2.5 px-4 text-center">
                               <div className="flex items-center justify-center gap-1.5">
-                                <button aria-label="Copy Invitation Link"
+                                <button aria-label={t("staff.invites.copy")}
                                   type="button"
                                   onClick={() => copyInviteUrl(url, inv.id)}
                                   className="p-1.5 hover:bg-surface-3 text-ink-3 hover:text-ink rounded-lg transition-colors cursor-pointer"
-                                  title="Copy Invitation Link"
+                                  title={t("staff.invites.copy")}
                                 >
                                   <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
                                 {isActive && (
-                                  <button aria-label="Revoke Link"
+                                  <button aria-label={t("staff.invites.revoke")}
                                     type="button"
                                     onClick={() => handleRevokeInvite(inv.id)}
                                     className="p-1.5 hover:bg-rose-500/10 text-ink-3 hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
-                                    title="Revoke Link"
+                                    title={t("staff.invites.revoke")}
                                   >
                                     <Ban aria-hidden="true" className="w-3.5 h-3.5" />
                                   </button>
@@ -1319,23 +1325,23 @@ export default function SubAccountStaffManager({ accountId }) {
                 <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
                   <div className="min-w-0">
                     <button type="button" onClick={leaveEditor} className="mb-2 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
-                      <ChevronLeft aria-hidden="true" className="h-4 w-4" /> Back to Staff List
+                      <ChevronLeft aria-hidden="true" className="h-4 w-4" /> {t("staff.editor.back")}
                     </button>
                     <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">
-                      {editingUserId ? `Edit ${[userForm.first_name, userForm.last_name].filter(Boolean).join(" ") || "team member"}` : "Add a team member"}
+                      {editingUserId ? t("staff.editor.edit_title", { name: [userForm.first_name, userForm.last_name].filter(Boolean).join(" ") || t("staff.editor.team_member") }) : t("staff.editor.add_title")}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-ink-3">
-                      <span className="font-medium text-ink-2">Step {i + 1} of {EDITOR_STEPS.length}: {step.label}.</span> {step.hint}
+                      <span className="font-medium text-ink-2">{t("staff.editor.step", { n: i + 1, total: EDITOR_STEPS.length, label: stepLabel(step) })}</span> {stepHint(step)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     {editorSubTab === "roles_permissions" && (
                       <Button type="button" variant="outline" size="sm" onClick={() => setCopyPermModalOpen(true)}>
-                        <Users aria-hidden="true" /> Copy From Another User
+                        <Users aria-hidden="true" /> {t("staff.editor.copy_from")}
                       </Button>
                     )}
                     <Button type="button" variant="outline" size="sm" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser({ exit: true })}>
-                      Save &amp; Exit
+                      {t("staff.editor.save_exit")}
                     </Button>
                   </div>
                 </div>
@@ -1349,7 +1355,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 requesterUid={editingUserId}
                 compact
                 onOpenStaff={openStaffForRequest}
-                staffActionLabel="Show setting"
+                staffActionLabel={t("staff.editor.show_setting")}
               />
             )}
 
@@ -1383,8 +1389,8 @@ export default function SubAccountStaffManager({ accountId }) {
                           >
                             {isDone && !isActive ? <Check className="h-3 w-3" /> : stepIndex + 1}
                           </span>
-                          <span>{tab.label}</span>
-                          <span className="sr-only">{isActive ? "(current step)" : isDone ? "(saved)" : ""}</span>
+                          <span>{stepLabel(tab)}</span>
+                          <span className="sr-only">{isActive ? t("staff.editor.current_step") : isDone ? t("staff.editor.saved") : ""}</span>
                         </span>
                         {tab.id === "roles_permissions" && isActive && (
                           <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
@@ -1425,7 +1431,7 @@ export default function SubAccountStaffManager({ accountId }) {
                             )}
                           >
                             <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", userForm.role === "sub_account_admin" || userForm.permissions?.calling?.recordings === true ? "bg-blue-600" : "bg-line-2")} />
-                            <span className="truncate">Call Recordings</span>
+                            <span className="truncate">{t("staff.roles.call_recordings")}</span>
                           </button>
                         </div>
                       )}
@@ -1447,12 +1453,12 @@ export default function SubAccountStaffManager({ accountId }) {
                       <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                         onClick={() => fileInputRef.current?.click()}
                         className="w-24 h-24 rounded-full border-2 border-dashed border-line-2 hover:border-blue-500 bg-surface-2 flex items-center justify-center cursor-pointer relative overflow-hidden transition-colors flex-shrink-0 group"
-                        title="Click to upload profile photo"
+                        title={t("staff.info.photo_upload")}
                       >
                         {userForm.avatar_url ? (
                           <img
                             src={userForm.avatar_url}
-                            alt="Profile"
+                            alt={t("staff.info.photo_alt")}
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -1464,9 +1470,9 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
 
                       <div className="space-y-1">
-                        <h3 className="text-[13.5px] font-semibold text-ink">Profile Image</h3>
+                        <h3 className="text-[13.5px] font-semibold text-ink">{t("staff.info.photo_title")}</h3>
                         <p className="text-xs text-ink-3" aria-live="polite">
-                          {avatarUploading ? "Uploading photo..." : "JPG, PNG or WebP, up to 10 MB. It is cropped to a square."}
+                          {avatarUploading ? t("staff.info.uploading") : t("staff.info.photo_hint")}
                         </p>
                         <input
                           ref={fileInputRef}
@@ -1482,7 +1488,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="staff-first-name" className="text-xs font-semibold text-ink-2 block mb-1">
-                          First Name <span className="text-red-500">*</span>
+                          {t("staff.info.first_name")} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="staff-first-name"
@@ -1490,7 +1496,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           type="text"
                           value={userForm.first_name}
                           onChange={(e) => setUserForm(p => ({ ...p, first_name: e.target.value }))}
-                          placeholder="First Name"
+                          placeholder={t("staff.info.first_name")}
                           required
                           className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
@@ -1498,7 +1504,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
                       <div>
                         <label htmlFor="staff-last-name" className="text-xs font-semibold text-ink-2 block mb-1">
-                          Last Name <span className="text-red-500">*</span>
+                          {t("staff.info.last_name")} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="staff-last-name"
@@ -1506,7 +1512,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           type="text"
                           value={userForm.last_name}
                           onChange={(e) => setUserForm(p => ({ ...p, last_name: e.target.value }))}
-                          placeholder="Last Name"
+                          placeholder={t("staff.info.last_name")}
                           required
                           className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
@@ -1517,7 +1523,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label htmlFor="staff-email" className="text-xs font-semibold text-ink-2 block mb-1">
-                          Email <span className="text-red-500">*</span>
+                          {t("staff.info.email")} <span className="text-red-500">*</span>
                         </label>
                         <input
                           id="staff-email"
@@ -1533,12 +1539,12 @@ export default function SubAccountStaffManager({ accountId }) {
 
                       <div>
                         <label className="text-xs font-semibold text-ink-2 block mb-1">
-                          Phone
+                          {t("staff.info.phone")}
                         </label>
                         <PhoneInput
                           value={userForm.phone}
                           onChange={(e) => setUserForm(p => ({ ...p, phone: e.target.value }))}
-                          placeholder="Phone"
+                          placeholder={t("staff.info.phone")}
                           size="sm"
                           defaultCountry={country.code}
                         />
@@ -1546,7 +1552,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
                       <div>
                         <label htmlFor="staff-extension" className="text-xs font-semibold text-ink-2 block mb-1">
-                          Extension
+                          {t("staff.info.extension")}
                         </label>
                         <input
                           id="staff-extension"
@@ -1554,7 +1560,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           type="text"
                           value={userForm.extension}
                           onChange={(e) => setUserForm(p => ({ ...p, extension: e.target.value }))}
-                          placeholder="Extension"
+                          placeholder={t("staff.info.extension")}
                           className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
                       </div>
@@ -1564,19 +1570,19 @@ export default function SubAccountStaffManager({ accountId }) {
                     {editingUserId ? (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
                         <p className="mr-auto text-[12.5px] text-ink-3">
-                          Locked out, or never got the welcome email? Send them a fresh link. They can also reset it with a code by email or text from "Forgot password?" on the sign-in page.
+                          {t("staff.info.reset_hint")}
                         </p>
                         <Button type="button" variant="outline" size="sm" onClick={handleForgotPassword}>
-                          <Lock aria-hidden="true" /> Send Password Reset
+                          <Lock aria-hidden="true" /> {t("staff.info.send_reset")}
                         </Button>
                         <Button type="button" variant="outline" size="sm" disabled={resendingInvite} onClick={() => resendInvite(editingUserId, userForm.email)}>
-                          {resendingInvite ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} Resend Invite
+                          {resendingInvite ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} {t("staff.actions.resend_invite")}
                         </Button>
                       </div>
                     ) : (
                       <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
                         <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        When you save, we email {userForm.email || "this person"} a one-time link to set their own password. If they already have an account, they're given access here and notified.
+                        {t("staff.info.welcome", { email: userForm.email || t("staff.info.this_person") })}
                       </p>
                     )}
 
@@ -1587,7 +1593,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         onClick={() => setShowAdvancedUserInfo(p => !p)}
                         className="text-xs font-semibold text-ink-2 hover:text-ink flex items-center gap-1 cursor-pointer"
                       >
-                        <span>Advanced Settings</span>
+                        <span>{t("staff.info.advanced")}</span>
                         <ChevronRight aria-hidden="true" className={cn("w-3.5 h-3.5 transition-transform", showAdvancedUserInfo && "rotate-90")} />
                       </button>
 
@@ -1595,13 +1601,13 @@ export default function SubAccountStaffManager({ accountId }) {
                         <div className="mt-3 p-4 border border-line rounded-xl bg-surface-2/50 space-y-3 animate-in fade-in duration-150">
                           <div>
                             <label className="text-xs font-semibold text-ink-2 block mb-1">
-                              Email Signature
+                              {t("staff.info.signature")}
                             </label>
                             <textarea
                               rows={3}
                               value={userForm.signature}
                               onChange={(e) => setUserForm(p => ({ ...p, signature: e.target.value }))}
-                              placeholder="Best regards,&#10;Your Name&#10;Company"
+                              placeholder={t("staff.info.signature_placeholder")}
                               className="w-full border border-line rounded-lg p-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                             />
                           </div>
@@ -1617,13 +1623,13 @@ export default function SubAccountStaffManager({ accountId }) {
                 {editorSubTab === "roles_permissions" && (
                   <div className="space-y-5">
                     <div>
-                      <h3 className="text-[14px] font-semibold text-ink">Roles and Permissions</h3>
+                      <h3 className="text-[14px] font-semibold text-ink">{t("staff.roles.title")}</h3>
                     </div>
 
                     {/* User Role Dropdown (Admin vs User) */}
                     <div id="staff-role-field" className="scroll-mt-24">
                       <label htmlFor="staff-role-select" className="text-xs font-semibold text-ink-2 block mb-1">
-                        User Role
+                        {t("staff.roles.user_role")}
                       </label>
                       <select
                         id="staff-role-select"
@@ -1638,16 +1644,16 @@ export default function SubAccountStaffManager({ accountId }) {
                         }}
                         className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                       >
-                        <option value="staff">User</option>
-                        <option value="viewer">Viewer (read only)</option>
-                        <option value="sub_account_admin">Admin</option>
+                        <option value="staff">{t("staff.roles.user")}</option>
+                        <option value="viewer">{t("staff.roles.viewer")}</option>
+                        <option value="sub_account_admin">{t("staff.roles.admin")}</option>
                       </select>
                       <p className="mt-1.5 text-[12px] text-ink-3">
                         {userForm.role === "sub_account_admin"
-                          ? "Admins can use everything in this sub-account and manage its team and settings. The permissions below don't limit them."
+                          ? t("staff.roles.admin_hint")
                           : userForm.role === "viewer"
-                            ? "Viewers can look but not change anything."
-                            : "Users can only use what's switched on below."}
+                            ? t("staff.roles.viewer_hint")
+                            : t("staff.roles.user_hint")}
                       </p>
                     </div>
 
@@ -1655,12 +1661,12 @@ export default function SubAccountStaffManager({ accountId }) {
                     <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-1 p-4">
                       <div className="min-w-0">
                         <label htmlFor="restrict-assigned-data" className="text-xs font-semibold text-ink block cursor-pointer">
-                          Only show this person the opportunities assigned to them
+                          {t("staff.roles.restrict_label")}
                         </label>
                         <p id="restrict-assigned-data-hint" className="mt-1 text-[12px] text-ink-3">
                           {userForm.role === "sub_account_admin"
-                            ? "Admins always see everything, so this only takes effect if they stop being an admin."
-                            : "When this is on, they only see opportunities they own or follow. Contacts and conversations aren't limited."}
+                            ? t("staff.roles.restrict_admin_hint")
+                            : t("staff.roles.restrict_hint")}
                         </p>
                       </div>
                       <Switch
@@ -1683,14 +1689,14 @@ export default function SubAccountStaffManager({ accountId }) {
                     >
                       <div className="min-w-0">
                         <label htmlFor="perm-call-recordings" className="text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer">
-                          <Mic aria-hidden="true" className="w-4 h-4 text-blue-400" /> Access Call Recordings
+                          <Mic aria-hidden="true" className="w-4 h-4 text-blue-400" /> {t("staff.roles.recordings_label")}
                         </label>
                         <p id="perm-call-recordings-hint" className="mt-1 text-[12px] text-ink-3">
                           {userForm.role === "sub_account_admin"
-                            ? "Admins can always listen to and download call recordings."
+                            ? t("staff.roles.recordings_admin")
                             : userForm.role === "viewer"
-                              ? "Viewers can't open call recordings. Make them a User to turn this on."
-                              : "Lets them open Call Recordings to listen to and download recordings and voicemails. Only admins can delete them."}
+                              ? t("staff.roles.recordings_viewer")
+                              : t("staff.roles.recordings_user")}
                         </p>
                       </div>
                       <Switch
@@ -1704,13 +1710,13 @@ export default function SubAccountStaffManager({ accountId }) {
 
                     {userForm.role === "staff" && (
                       <div>
-                        <p className="text-xs font-semibold text-ink-2 mb-1.5">Quick presets</p>
+                        <p className="text-xs font-semibold text-ink-2 mb-1.5">{t("staff.presets.title")}</p>
                         <div className="flex flex-wrap gap-1.5">
                           {[
-                            { id: "standard", label: "Standard Staff" },
-                            { id: "support", label: "Support Only" },
-                            { id: "readonly", label: "Read-Only" },
-                            { id: "full", label: "Everything" },
+                            { id: "standard", label: t("staff.presets.standard") },
+                            { id: "support", label: t("staff.presets.support") },
+                            { id: "readonly", label: t("staff.presets.readonly") },
+                            { id: "full", label: t("staff.presets.everything") },
                           ].map((preset) => (
                             <Button
                               key={preset.id}
@@ -1723,7 +1729,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                   ...p,
                                   permissions: { ...buildPresetPermissions(preset.id), ...(p.permissions?.calling ? { calling: p.permissions.calling } : {}) },
                                 }));
-                                toast.success(`${preset.label} permissions applied`);
+                                toast.success(t("staff.presets.applied", { preset: preset.label }));
                               }}
                             >
                               {preset.label}
@@ -1740,7 +1746,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         type="text"
                         value={permissionsSearch}
                         onChange={(e) => setPermissionsSearch(e.target.value)}
-                        placeholder="Search permissions…"
+                        placeholder={t("staff.roles.search")}
                         className="w-full h-9 pl-9 pr-3 text-xs bg-surface-1 border border-line rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-blue-600 text-ink placeholder:text-ink-4"
                       />
                     </div>
@@ -1748,7 +1754,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* Quick Jump Bar for Modules */}
                     <div className="pt-2 border-t border-line">
                       <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-line scrollbar-none">
-                        <span className="text-[11px] font-semibold text-ink-3 whitespace-nowrap mr-1 flex-shrink-0">Jump to:</span>
+                        <span className="text-[11px] font-semibold text-ink-3 whitespace-nowrap mr-1 flex-shrink-0">{t("staff.roles.jump")}</span>
                         {MODULE_PERMISSIONS_CONFIG.map(mod => (
                           <button
                             key={mod.id}
@@ -1774,7 +1780,7 @@ export default function SubAccountStaffManager({ accountId }) {
                               : "bg-surface-2 text-ink-2 border-line hover:bg-surface-3 hover:text-ink"
                           )}
                         >
-                          Call Recordings
+                          {t("staff.roles.call_recordings")}
                         </button>
                       </div>
                     </div>
@@ -1811,7 +1817,7 @@ export default function SubAccountStaffManager({ accountId }) {
                               </div>
 
                               <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded uppercase", isMasterEnabled ? "bg-emerald-500/15 text-emerald-300" : "bg-surface-3 text-ink-3")}>
-                                {isMasterEnabled ? "Enabled" : "Disabled"}
+                                {isMasterEnabled ? t("staff.roles.enabled") : t("staff.roles.disabled")}
                               </span>
                             </div>
 
@@ -1846,12 +1852,12 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "call_settings" && (
                   <div className="space-y-6">
-                    <h3 className="text-[14px] font-semibold text-ink">Call & Voicemail Settings</h3>
+                    <h3 className="text-[14px] font-semibold text-ink">{t("staff.call.title")}</h3>
 
                     {/* Inbound Number */}
                     <div>
                       <label className="text-xs font-semibold text-ink-2 block mb-1">
-                        Inbound Number
+                        {t("staff.call.inbound")}
                       </label>
                       <select
                         value={userForm.call_settings?.inbound_number || ""}
@@ -1861,23 +1867,23 @@ export default function SubAccountStaffManager({ accountId }) {
                         }))}
                         className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                       >
-                        <option value="">Select Phone Number</option>
+                        <option value="">{t("staff.call.select_number")}</option>
                         {twilioNumbers.map(n => (
                           <option key={n} value={n}>{n}</option>
                         ))}
                       </select>
                       <p className="text-[11px] text-ink-3 mt-1 leading-relaxed">
-                        Optional. Calls to this number ring only this person (and anyone else it's assigned to). Leave empty to ring with the rest of the team.
+                        {t("staff.call.inbound_hint")}
                       </p>
                     </div>
 
                     {/* Forward Calls to (Checkboxes) */}
                     <div className="space-y-2">
-                      <span className="text-xs font-semibold text-ink-2 block">Forward Calls to</span>
+                      <span className="text-xs font-semibold text-ink-2 block">{t("staff.call.forward")}</span>
                       <div className="flex flex-wrap items-center gap-6">
                         {[
-                          { id: "web_app", label: "Web App", hint: "Rings in the browser while they're signed in" },
-                          { id: "my_phone", label: "My Phone Number", hint: "Also rings the phone number under User Info" },
+                          { id: "web_app", label: t("staff.call.web_app"), hint: t("staff.call.web_app_hint") },
+                          { id: "my_phone", label: t("staff.call.my_phone"), hint: t("staff.call.my_phone_hint") },
                         ].map(target => {
                           const currentFwd = userForm.call_settings?.forward_calls_to?.length ? userForm.call_settings.forward_calls_to : ["web_app"];
                           const isChecked = currentFwd.includes(target.id);
@@ -1903,9 +1909,9 @@ export default function SubAccountStaffManager({ accountId }) {
                         })}
                       </div>
                       <p className="text-[11px] text-ink-3 leading-relaxed">
-                        Both can ring at the same time; whoever answers first takes the call. {(userForm.call_settings?.forward_calls_to || []).includes("my_phone") && !userForm.phone
-                          ? "Add a phone number under User Info, or calls only ring in the browser."
-                          : "Unanswered calls go to voicemail after 20 seconds."}
+                        {t("staff.call.both")} {(userForm.call_settings?.forward_calls_to || []).includes("my_phone") && !userForm.phone
+                          ? t("staff.call.no_phone")
+                          : t("staff.call.voicemail")}
                       </p>
                     </div>
                   </div>
@@ -1916,22 +1922,24 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "availability" && (
                   <div className="space-y-5">
-                    <h3 className="text-[14px] font-semibold text-ink">User Availability</h3>
+                    <h3 className="text-[14px] font-semibold text-ink">{t("staff.availability.title")}</h3>
                     <p className="text-xs text-ink-3">
-                      The hours this person can be booked on calendars that use team members' schedules. The same hours are in{" "}
-                      <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline">Settings &gt; Calendars</a>
-                      {" "}(Availability), where you can also set split hours and days off.
+                      <Trans
+                        t={t}
+                        i18nKey="staff.availability.intro"
+                        components={{ link: <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline" /> }}
+                      />
                     </p>
                     {userForm.availability?.split ? (
                       <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
                         <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        This person has different hours on different days, or split hours. Edit them in Settings &gt; Calendars &gt; Availability so they aren't flattened here.
+                        {t("staff.availability.split")}
                       </p>
                     ) : (
                     <>
                     {/* Days Selection */}
                     <div className="space-y-2">
-                      <span className="text-xs font-semibold text-ink-2 block">Available Working Days</span>
+                      <span className="text-xs font-semibold text-ink-2 block">{t("staff.availability.days")}</span>
                       <div className="flex flex-wrap gap-2">
                         {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(day => {
                           const isChecked = (userForm.availability?.days || []).includes(day);
@@ -1951,7 +1959,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                   : "bg-surface-1 text-ink-2 border-line hover:border-line-2"
                               )}
                             >
-                              {day.slice(0, 3)}
+                              {t(`staff.availability.short_days.${day.toLowerCase()}`)}
                             </button>
                           );
                         })}
@@ -1961,7 +1969,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* Hours + time zone */}
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 max-w-xl">
                       <div>
-                        <label htmlFor="avail-from" className="text-xs font-semibold text-ink-2 block mb-1">From</label>
+                        <label htmlFor="avail-from" className="text-xs font-semibold text-ink-2 block mb-1">{t("staff.availability.from")}</label>
                         <input
                           id="avail-from"
                           type="time"
@@ -1971,7 +1979,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         />
                       </div>
                       <div>
-                        <label htmlFor="avail-to" className="text-xs font-semibold text-ink-2 block mb-1">To</label>
+                        <label htmlFor="avail-to" className="text-xs font-semibold text-ink-2 block mb-1">{t("staff.availability.to")}</label>
                         <input
                           id="avail-to"
                           type="time"
@@ -1981,7 +1989,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         />
                       </div>
                       <div>
-                        <label htmlFor="avail-tz" className="text-xs font-semibold text-ink-2 block mb-1">Time zone</label>
+                        <label htmlFor="avail-tz" className="text-xs font-semibold text-ink-2 block mb-1">{t("staff.availability.time_zone")}</label>
                         <select
                           id="avail-tz"
                           value={userForm.availability?.timezone || BROWSER_TZ}
@@ -2002,17 +2010,19 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "calendar" && (
                   <div className="space-y-5">
-                    <h3 className="text-[14px] font-semibold text-ink">Calendar Configuration</h3>
+                    <h3 className="text-[14px] font-semibold text-ink">{t("staff.calendar.title")}</h3>
                     <p className="text-xs text-ink-3">
-                      Which booking calendars this person takes appointments on.
+                      {t("staff.calendar.body")}
                     </p>
 
                     <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
                       <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Calendars are assigned per calendar: open{" "}
-                        <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline">Settings &gt; Calendars</a>
-                        , edit a calendar and pick this person under Team members.
+                        <Trans
+                          t={t}
+                          i18nKey="staff.calendar.how"
+                          components={{ link: <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline" /> }}
+                        />
                       </span>
                     </p>
                   </div>
@@ -2023,24 +2033,24 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "notifications" && (
                   <div className="space-y-5">
-                    <h3 className="text-[14px] font-semibold text-ink">Notification Settings</h3>
+                    <h3 className="text-[14px] font-semibold text-ink">{t("staff.notifications.title")}</h3>
                     <p className="text-xs text-ink-3">
-                      Notifications go to the team member a contact, opportunity or appointment is assigned to.
+                      {t("staff.notifications.body")}
                     </p>
 
                     <div className="space-y-3">
                       {[
-                        { key: "in_app", label: "In-app notifications (the bell in the top bar)" },
-                        { key: "email", label: "Email notifications (master switch for the emails below)" },
-                        { key: "new_lead", label: "Email when a contact is assigned to them" },
-                        { key: "new_deal", label: "Email when an opportunity is assigned to them" },
-                        { key: "appointment_booked", label: "Email when an appointment with them is booked or cancelled" },
-                        { key: "email_tasks", label: "Email when a task is assigned to them" },
-                        { key: "email_payments", label: "Email about payments and estimates (admins)" },
-                        { key: "email_messages", label: "Email about new messages and missed calls", defaultOff: true },
-                        { key: "email_forms", label: "Email about form submissions", defaultOff: true },
-                        { key: "email_other", label: "Email about everything else" },
-                        { key: "sms", label: "Text their phone when one of their contacts replies", defaultOff: true },
+                        { key: "in_app", label: t("staff.notifications.items.in_app") },
+                        { key: "email", label: t("staff.notifications.items.email") },
+                        { key: "new_lead", label: t("staff.notifications.items.new_lead") },
+                        { key: "new_deal", label: t("staff.notifications.items.new_deal") },
+                        { key: "appointment_booked", label: t("staff.notifications.items.appointment_booked") },
+                        { key: "email_tasks", label: t("staff.notifications.items.email_tasks") },
+                        { key: "email_payments", label: t("staff.notifications.items.email_payments") },
+                        { key: "email_messages", label: t("staff.notifications.items.email_messages"), defaultOff: true },
+                        { key: "email_forms", label: t("staff.notifications.items.email_forms"), defaultOff: true },
+                        { key: "email_other", label: t("staff.notifications.items.email_everything") },
+                        { key: "sms", label: t("staff.notifications.items.sms"), defaultOff: true },
                       ].map(item => (
                         <div key={item.key} className="flex items-center justify-between py-2 border-b border-line">
                           <span className="text-xs font-medium text-ink-2">{item.label}</span>
@@ -2067,25 +2077,25 @@ export default function SubAccountStaffManager({ accountId }) {
                       <div className="flex flex-wrap items-center gap-2">
                         {prev ? (
                           <Button type="button" variant="ghost" onClick={() => setEditorSubTab(prev.id)}>
-                            <ChevronLeft aria-hidden="true" /> Back
+                            <ChevronLeft aria-hidden="true" /> {t("common:actions.back")}
                           </Button>
                         ) : (
-                          <Button type="button" variant="ghost" onClick={leaveEditor}>Cancel</Button>
+                          <Button type="button" variant="ghost" onClick={leaveEditor}>{t("common:actions.cancel")}</Button>
                         )}
                         <span className="mr-auto" />
                         {next && (
                           <Button type="button" variant="outline" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser({ exit: true })}>
-                            Save &amp; Exit
+                            {t("staff.editor.save_exit")}
                           </Button>
                         )}
                         <Button type="button" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser(next ? { advance: true } : { exit: true })}>
                           {savingUser && <Loader2 aria-hidden="true" className="animate-spin" />}
-                          {next ? <>Save &amp; Next: {next.label} <ChevronRight aria-hidden="true" /></> : "Save & Finish"}
+                          {next ? <>{t("staff.editor.save_next", { step: stepLabel(next) })} <ChevronRight aria-hidden="true" /></> : t("staff.editor.save_finish")}
                         </Button>
                       </div>
                       {!editingUserId && i === 0 && (
                         <p className="mt-2 text-right text-[12px] text-ink-3">
-                          Saving this step creates the account and emails the invite. You can adjust the rest afterwards.
+                          {t("staff.editor.first_step_note")}
                         </p>
                       )}
                     </div>
@@ -2106,23 +2116,23 @@ export default function SubAccountStaffManager({ accountId }) {
             <DialogHeader>
               <DialogTitle className="text-[13.5px] font-semibold text-ink flex items-center gap-2">
                 <Users aria-hidden="true" className="w-4 h-4 text-blue-400" />
-                Copy Permissions
+                {t("staff.copy.title")}
               </DialogTitle>
               <DialogDescription className="text-xs text-ink-3">
-                Clone access permissions from an existing staff member to this user.
+                {t("staff.copy.description")}
               </DialogDescription>
             </DialogHeader>
 
             <div className="py-3 space-y-2">
               <label className="text-xs font-semibold text-ink-2 block">
-                Select Team Member
+                {t("staff.copy.select")}
               </label>
               <select
                 value={copySourceUserId}
                 onChange={(e) => setCopySourceUserId(e.target.value)}
                 className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink"
               >
-                <option value="">-- Choose a team member --</option>
+                <option value="">{t("staff.copy.choose")}</option>
                 {staff
                   .filter(m => m.id !== editingUserId)
                   .map(m => (
@@ -2139,7 +2149,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 onClick={() => setCopyPermModalOpen(false)}
                 className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </button>
               <button
                 type="button"
@@ -2147,7 +2157,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 disabled={!copySourceUserId}
                 className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs disabled:opacity-50"
               >
-                Copy Permissions
+                {t("staff.copy.confirm")}
               </button>
             </DialogFooter>
           </DialogContent>
@@ -2161,15 +2171,15 @@ export default function SubAccountStaffManager({ accountId }) {
             <DialogHeader>
               <DialogTitle className="text-[13.5px] font-semibold text-ink flex items-center gap-2 text-rose-400">
                 <Trash2 aria-hidden="true" className="w-4 h-4" />
-                Remove Staff Member
+                {t("staff.remove.title")}
               </DialogTitle>
               <DialogDescription className="text-xs text-ink-2 pt-1 leading-relaxed">
-                Are you sure you want to remove{" "}
-                <strong className="text-ink font-semibold">
-                  {deleteConfirmUser?.full_name || deleteConfirmUser?.display_name || deleteConfirmUser?.email}
-                </strong>{" "}
-                from this sub-account? They will no longer have access to this location.
-                Contacts, opportunities, tasks and messages they created stay here.
+                <Trans
+                  t={t}
+                  i18nKey="staff.remove.body"
+                  values={{ name: deleteConfirmUser?.full_name || deleteConfirmUser?.display_name || deleteConfirmUser?.email }}
+                  components={{ b: <strong className="text-ink font-semibold" /> }}
+                />
               </DialogDescription>
             </DialogHeader>
             {deleteConfirmUser && loginDeletable(deleteConfirmUser) && (
@@ -2181,15 +2191,19 @@ export default function SubAccountStaffManager({ accountId }) {
                   className="mt-0.5 h-3.5 w-3.5 accent-[#2563eb]"
                 />
                 <span>
-                  Also delete their login. They work only in this sub-account, so they could never sign in again: their profile,
-                  connected mailbox and calendar are removed for good. Their records here are kept. This cannot be undone.
+                  {t("staff.remove.delete_login")}
                 </span>
               </label>
             )}
             {deletingLogin && (
               <div>
                 <label htmlFor="delete-login-confirm" className="mb-1.5 block text-xs font-medium text-ink-3">
-                  Type <span className="font-mono text-ink">{deleteLoginWord}</span> to confirm
+                  <Trans
+                    t={t}
+                    i18nKey="staff.remove.type_to_confirm"
+                    values={{ word: deleteLoginWord }}
+                    components={{ code: <span className="font-mono text-ink" /> }}
+                  />
                 </label>
                 <input
                   id="delete-login-confirm"
@@ -2211,7 +2225,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 onClick={closeDeleteDialog}
                 className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </button>
               <button
                 type="button"
@@ -2220,7 +2234,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 {deletingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                <span>{deleteLoginToo ? "Remove and Delete Login" : "Remove User"}</span>
+                <span>{deleteLoginToo ? t("staff.remove.confirm_login") : t("staff.remove.confirm")}</span>
               </button>
             </DialogFooter>
           </DialogContent>
@@ -2234,10 +2248,10 @@ export default function SubAccountStaffManager({ accountId }) {
             <DialogHeader>
               <DialogTitle className="text-[14px] font-semibold text-ink flex items-center gap-2">
                 <Link2 aria-hidden="true" className="w-5 h-5 text-blue-400" />
-                Create Sub-Account Invitation Link
+                {t("staff.create.title")}
               </DialogTitle>
               <DialogDescription className="text-xs text-ink-3 pt-0.5">
-                Generate a secure invitation link that anyone can use to join this sub-account with predefined roles and permissions.
+                {t("staff.create.description")}
               </DialogDescription>
             </DialogHeader>
 
@@ -2246,7 +2260,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 space-y-3">
                   <div className="flex items-center gap-2 text-emerald-300 font-semibold text-xs">
                     <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-400" />
-                    <span>Invitation Link Ready!</span>
+                    <span>{t("staff.create.ready")}</span>
                   </div>
                   <div className="bg-surface-1 border border-emerald-500/30 rounded-lg p-2.5 flex items-center justify-between gap-2">
                     <span className="font-mono text-xs text-ink break-all select-all">
@@ -2260,18 +2274,18 @@ export default function SubAccountStaffManager({ accountId }) {
                       {copiedLink === "generated" ? (
                         <>
                           <Check aria-hidden="true" className="w-3.5 h-3.5" />
-                          <span>Copied!</span>
+                          <span>{t("staff.create.copied")}</span>
                         </>
                       ) : (
                         <>
                           <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-                          <span>Copy Link</span>
+                          <span>{t("staff.create.copy")}</span>
                         </>
                       )}
                     </button>
                   </div>
                   <p className="text-[11px] text-emerald-300">
-                    Share this link with anyone you want to join this location. The link grants the pre-configured role ({generatedInviteResult.role}).
+                    {t("staff.create.share", { role: generatedInviteResult.role })}
                   </p>
                 </div>
               </div>
@@ -2279,12 +2293,12 @@ export default function SubAccountStaffManager({ accountId }) {
               <div className="space-y-4 py-2">
                 {/* Role Pre-decision */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-ink-2 block">Pre-decided Role</label>
+                  <label className="text-xs font-semibold text-ink-2 block">{t("staff.create.role")}</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { id: "staff", label: "Staff", desc: "Custom module access" },
-                      { id: "sub_account_admin", label: "Admin", desc: "Full location control" },
-                      { id: "viewer", label: "Viewer", desc: "Read-only access" },
+                      { id: "staff", label: t("staff.create.roles.staff"), desc: t("staff.create.roles.staff_desc") },
+                      { id: "sub_account_admin", label: t("staff.create.roles.admin"), desc: t("staff.create.roles.admin_desc") },
+                      { id: "viewer", label: t("staff.create.roles.viewer"), desc: t("staff.create.roles.viewer_desc") },
                     ].map((r) => (
                       <button
                         key={r.id}
@@ -2308,15 +2322,15 @@ export default function SubAccountStaffManager({ accountId }) {
                 {newInviteForm.role === "staff" && (
                   <div className="space-y-2 pt-1 border-t border-line">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-ink-2">Permissions Preset</label>
-                      <span className="text-[10px] text-ink-3">Quick configure</span>
+                      <label className="text-xs font-semibold text-ink-2">{t("staff.create.preset")}</label>
+                      <span className="text-[10px] text-ink-3">{t("staff.create.quick")}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {[
-                        { id: "full", label: "Full Operations" },
-                        { id: "standard", label: "Standard Staff" },
-                        { id: "support", label: "Support Only" },
-                        { id: "readonly", label: "Read-Only" },
+                        { id: "full", label: t("staff.presets.full_operations") },
+                        { id: "standard", label: t("staff.presets.standard") },
+                        { id: "support", label: t("staff.presets.support") },
+                        { id: "readonly", label: t("staff.presets.readonly") },
                       ].map((preset) => (
                         <button
                           key={preset.id}
@@ -2331,7 +2345,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
                     {/* Granular module toggles summary */}
                     <div className="bg-surface-2 border border-line rounded-xl p-3 max-h-44 overflow-y-auto space-y-2">
-                      <span className="text-[10px] font-semibold uppercase text-ink-3 tracking-wider block">Module Toggles</span>
+                      <span className="text-[10px] font-semibold uppercase text-ink-3 tracking-wider block">{t("staff.create.modules")}</span>
                       <div className="grid grid-cols-2 gap-2">
                         {MODULE_PERMISSIONS_CONFIG.map((m) => {
                           const isChecked = newInviteForm.permissions[m.id]?.enabled !== false;
@@ -2364,30 +2378,30 @@ export default function SubAccountStaffManager({ accountId }) {
                 {/* Expiration & Max Uses */}
                 <div className="grid grid-cols-2 gap-3 pt-1 border-t border-line">
                   <div>
-                    <label className="text-xs font-semibold text-ink-2 block mb-1">Link Expiration</label>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">{t("staff.create.expiration")}</label>
                     <select
                       value={newInviteForm.expiresInDays}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, expiresInDays: Number(e.target.value) }))}
                       className="w-full h-9 border border-line rounded-lg px-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                     >
-                      <option value={1}>24 Hours</option>
-                      <option value={7}>7 Days (Recommended)</option>
-                      <option value={30}>30 Days</option>
-                      <option value={0}>Never Expires</option>
+                      <option value={1}>{t("staff.create.expire_24h")}</option>
+                      <option value={7}>{t("staff.create.expire_7d")}</option>
+                      <option value={30}>{t("staff.create.expire_30d")}</option>
+                      <option value={0}>{t("staff.create.expire_never")}</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-ink-2 block mb-1">Usage Limit</label>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">{t("staff.create.limit")}</label>
                     <select
                       value={newInviteForm.maxUses}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, maxUses: Number(e.target.value) }))}
                       className="w-full h-9 border border-line rounded-lg px-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                     >
-                      <option value={1}>Single-Use (1 Person)</option>
-                      <option value={5}>5 Uses</option>
-                      <option value={10}>10 Uses</option>
-                      <option value={0}>Unlimited Uses</option>
+                      <option value={1}>{t("staff.create.uses_single")}</option>
+                      <option value={5}>{t("staff.create.uses_five")}</option>
+                      <option value={10}>{t("staff.create.uses_ten")}</option>
+                      <option value={0}>{t("staff.create.uses_unlimited")}</option>
                     </select>
                   </div>
                 </div>
@@ -2396,25 +2410,25 @@ export default function SubAccountStaffManager({ accountId }) {
                 <div className="grid grid-cols-2 gap-3 pt-1 border-t border-line">
                   <div>
                     <label className="text-xs font-semibold text-ink-2 block mb-1">
-                      Restrict to Email <span className="font-normal text-ink-3">(Optional)</span>
+                      {t("staff.create.restrict")} <span className="font-normal text-ink-3">{t("staff.create.optional")}</span>
                     </label>
                     <input spellCheck={false}
                       type="email"
                       value={newInviteForm.restrictEmail}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, restrictEmail: e.target.value }))}
-                      placeholder="Only this email can accept"
+                      placeholder={t("staff.create.restrict_placeholder")}
                       className="w-full h-9 border border-line rounded-lg px-3 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600 placeholder:text-ink-4"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-ink-2 block mb-1">
-                      Internal Label <span className="font-normal text-ink-3">(Optional)</span>
+                      {t("staff.create.label")} <span className="font-normal text-ink-3">{t("staff.create.optional")}</span>
                     </label>
                     <input
                       type="text"
                       value={newInviteForm.label}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, label: e.target.value }))}
-                      placeholder="e.g. Sales Team Invite"
+                      placeholder={t("staff.create.label_placeholder")}
                       className="w-full h-9 border border-line rounded-lg px-3 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600 placeholder:text-ink-4"
                     />
                   </div>
@@ -2431,7 +2445,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 }}
                 className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
-                Close
+                {t("common:actions.close")}
               </button>
               {!generatedInviteResult && (
                 <button
@@ -2441,7 +2455,7 @@ export default function SubAccountStaffManager({ accountId }) {
                   className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {creatingInvite && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Generate Secure Link</span>
+                  <span>{t("staff.create.generate")}</span>
                 </button>
               )}
             </DialogFooter>

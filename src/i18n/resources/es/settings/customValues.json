@@ -1,0 +1,80 @@
+{
+  "title": "Valores personalizados",
+  "description": "Valores reutilizables, como tu dirección o tu enlace de reservas. Insértalos en cualquier lugar con su clave.",
+  "loading_values": "Cargando valores…",
+  "loading_folders": "Cargando carpetas…",
+  "copy_key": "Copiar clave",
+  "actions": {
+    "add_folder": "Agregar carpeta",
+    "add_value": "Agregar valor personalizado"
+  },
+  "tabs": {
+    "values": "Todos los valores",
+    "folders": "Carpetas"
+  },
+  "search": {
+    "placeholder": "Buscar valores",
+    "clear": "Borrar búsqueda"
+  },
+  "table": {
+    "name": "Nombre",
+    "folder": "Carpeta",
+    "key": "Clave",
+    "value": "Valor",
+    "custom_values": "Valores personalizados",
+    "created_on": "Creada el"
+  },
+  "empty": {
+    "title": "Aún no hay valores personalizados",
+    "body": "Agrega un valor personalizado para reutilizar el mismo texto en mensajes, páginas y flujos de trabajo.",
+    "folders": "Aún no hay carpetas de valores personalizados"
+  },
+  "value_modal": {
+    "add_title": "Agregar valor personalizado",
+    "edit_title": "Editar valor personalizado",
+    "name": "Nombre",
+    "name_placeholder": "p. ej., Correo de soporte",
+    "value": "Valor",
+    "value_placeholder": "p. ej., support@company.com",
+    "folder": "Carpeta",
+    "no_folder": "Sin carpeta",
+    "key": "Clave:",
+    "save": "Guardar cambios",
+    "add": "Agregar valor"
+  },
+  "folder_modal": {
+    "add": "Agregar carpeta",
+    "edit_title": "Editar carpeta",
+    "name": "Nombre de la carpeta",
+    "name_placeholder": "p. ej., Datos de la empresa",
+    "create": "Crear carpeta"
+  },
+  "errors": {
+    "name_required": "El nombre es obligatorio.",
+    "folder_required": "El nombre de la carpeta es obligatorio."
+  },
+  "delete": {
+    "title": "¿Eliminar \"{{name}}\"?",
+    "body": "El valor personalizado se elimina. Todo lo que lo use lo mostrará en blanco.",
+    "confirm": "Eliminar valor"
+  },
+  "delete_folder": {
+    "label": "Eliminar carpeta",
+    "title": "¿Eliminar la carpeta \"{{name}}\"?",
+    "body": "Se quita la carpeta vacía.",
+    "confirm": "Eliminar carpeta"
+  },
+  "toasts": {
+    "load_failed": "No se pudieron cargar los valores personalizados",
+    "updated": "Valor personalizado actualizado",
+    "added": "Valor personalizado agregado",
+    "save_failed": "No se pudo guardar el valor personalizado",
+    "deleted": "Valor personalizado eliminado",
+    "delete_failed": "No se pudo eliminar",
+    "folder_created": "Carpeta creada",
+    "folder_deleted": "Carpeta eliminada",
+    "folder_not_empty_one": "No se puede eliminar una carpeta con {{count}} valor. Mueve o elimina los valores primero.",
+    "folder_not_empty_many": "No se puede eliminar una carpeta con {{count}} valores. Mueve o elimina los valores primero.",
+    "folder_not_empty_other": "No se puede eliminar una carpeta con {{count}} valores. Mueve o elimina los valores primero."
+  }
+}

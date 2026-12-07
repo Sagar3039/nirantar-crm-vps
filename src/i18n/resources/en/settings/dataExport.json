@@ -1,0 +1,23 @@
+{
+  "title": "Export all data",
+  "description": "Your data is always yours to take.",
+  "intro": "One zip file with every contact, company, opportunity, conversation, appointment, task, form submission, workflow, invoice and payment record, membership, site and more, one file per kind of record. It also lists every uploaded file and every call recording. Passwords, API keys and other secrets are never included. The file is deleted 24 hours after the export starts.",
+  "progress_label": "Export progress",
+  "starting": "Starting the export.",
+  "keep_open": "Keep this page open until it is ready.",
+  "actions": {
+    "download": "Download Export",
+    "again": "Export Again",
+    "continue": "Continue Export",
+    "exporting": "Exporting…",
+    "try_again": "Try Again",
+    "export_all": "Export Everything"
+  },
+  "toasts": {
+    "ready": "Your export is ready to download",
+    "stopped": "The export stopped.",
+    "stalled": "The export stopped. Choose Continue Export to carry on where it left off.",
+    "start_failed": "Could not start the export",
+    "link_failed": "Could not get the download link"
+  }
+}
