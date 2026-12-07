@@ -71,10 +71,14 @@ export function platformEmailRoutes(api, { pool, HttpError, transport = null, en
         if (!transport) return { valid: false, error: "Amazon SES is not set up on this server (AWS credentials and EMAIL_FROM).", code: "not_configured" };
         try {
           const a = await transport.account();
-          const identity = await sesState(fromDomain()).catch(() => null);
+          // the From domain's real SES status; a failed lookup says why instead of looking like "Not added"
+          let identity = null;
+          let identityError = null;
+          try { identity = await sesState(fromDomain()); } catch (err) { identityError = String(err?.message || "Amazon SES did not answer.").slice(0, 300); }
+          if (!ids && fromDomain()) identityError = "The server has no AWS credentials to read the domain's status.";
           return {
             valid: true, error: null, sending_enabled: a?.sendingEnabled !== false, production_access: a?.productionAccess === true, review_status: null,
-            max_24h: a?.max24h ?? null, max_rate: a?.maxRate ?? null, sent_24h: a?.sentLast24h ?? 0, identity, configuration_sets: null,
+            max_24h: a?.max24h ?? null, max_rate: a?.maxRate ?? null, sent_24h: a?.sentLast24h ?? 0, identity, identity_error: identityError, configuration_sets: null,
           };
         } catch (err) {
           return { valid: false, error: String(err?.message || "AWS did not answer.").slice(0, 300), code: "aws" };

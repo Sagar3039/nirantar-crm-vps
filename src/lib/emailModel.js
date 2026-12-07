@@ -211,6 +211,8 @@ export function platformCheck(answer) {
     max_24h: Number(a.max_24h) || 0,
     sent_24h: Number(a.sent_24h) || 0,
     identity: domain ? { ...domain, type: oneLine(a.identity.type).toUpperCase() } : null,
+    // VPS: why the domain's SES status could not be read (a missing ses:GetEmailIdentity, ...): not "Not added"
+    identity_error: domain ? "" : oneLine(a.identity_error),
   };
 }
 

@@ -156,6 +156,9 @@ describe('the platform account', () => {
   });
   it('daily limit', () => {
     assert.equal(M.quotaLine(M.platformCheck(good)), '1,204 of 50,000');
+    // VPS: SES could not be asked about the From domain: the reason comes through (the page shows it, not "Not added")
+    assert.equal(M.platformCheck({ valid: true, identity: null, identity_error: 'needs ses:GetEmailIdentity' }).identity_error, 'needs ses:GetEmailIdentity');
+    assert.equal(M.platformCheck({ valid: true, identity: { identity: 'a.test', verified: true }, identity_error: 'x' }).identity_error, '');
     assert.equal(M.quotaLine(M.platformCheck({ ...good, max_24h: -1 })), '1,204 (no daily limit)');
     assert.equal(M.quotaLine(M.platformCheck({ valid: false })), '');
   });
