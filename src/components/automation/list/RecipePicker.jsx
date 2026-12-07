@@ -3,11 +3,14 @@ import { useMemo, useState } from "react";
 import { BookOpen, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FormDialog, SearchInput, EmptyState } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 import { StepIcon } from "@/components/automation/ui";
 import { WORKFLOW_TEMPLATES, RECIPE_CATEGORIES } from "@/components/automation/workflowTemplates";
 import { STEP_BY_TYPE, TRIGGER_BY_TYPE, describeStep, describeTrigger, stepLabel, validateWorkflow } from "@/components/automation/workflowModel";
+import { recipeCategory, recipeName } from "@/components/automation/catalogLabels";
 
 function StepTree({ steps, depth = 0 }) {
+  const { t } = useTranslation("automation");
   return (
     <ol className={cn("space-y-1.5", depth > 0 && "mt-1.5 border-l border-line pl-3")}>
       {(steps || []).map((s) => {
@@ -26,13 +29,13 @@ function StepTree({ steps, depth = 0 }) {
               <div className="ml-2.5 mt-1 space-y-1">
                 {(s.branches || []).map((b) => (
                   <div key={b.id}>
-                    <p className="pl-3 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">If {b.name}</p>
-                    {b.steps?.length ? <StepTree steps={b.steps} depth={depth + 1} /> : <p className="border-l border-line pl-3 text-[12px] text-ink-4">Nothing - continues</p>}
+                    <p className="pl-3 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">{t("list.recipes.if", { name: b.name })}</p>
+                    {b.steps?.length ? <StepTree steps={b.steps} depth={depth + 1} /> : <p className="border-l border-line pl-3 text-[12px] text-ink-4">{t("list.recipes.nothing")}</p>}
                   </div>
                 ))}
                 <div>
-                  <p className="pl-3 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">Otherwise</p>
-                  {s.else_steps?.length ? <StepTree steps={s.else_steps} depth={depth + 1} /> : <p className="border-l border-line pl-3 text-[12px] text-ink-4">Nothing - continues</p>}
+                  <p className="pl-3 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">{t("list.recipes.otherwise")}</p>
+                  {s.else_steps?.length ? <StepTree steps={s.else_steps} depth={depth + 1} /> : <p className="border-l border-line pl-3 text-[12px] text-ink-4">{t("list.recipes.nothing")}</p>}
                 </div>
               </div>
             )}
@@ -47,6 +50,7 @@ function StepTree({ steps, depth = 0 }) {
  * props: open, onOpenChange, onUse(recipe), busy, ctx (validationContext - may be null while loading)
  */
 export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
+  const { t } = useTranslation("automation");
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(WORKFLOW_TEMPLATES[0]?.id || null);
@@ -54,7 +58,7 @@ export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return WORKFLOW_TEMPLATES.filter((r) => (category === "all" || r.category === category)
-      && (!q || [r.name, r.desc, r.category].some((v) => String(v || "").toLowerCase().includes(q))));
+      && (!q || [r.name, recipeName(r), r.desc, r.category, recipeCategory(r.category)].some((v) => String(v || "").toLowerCase().includes(q))));
   }, [category, search]);
 
   const selected = list.find((r) => r.id === selectedId) || list[0] || null;
@@ -71,17 +75,17 @@ export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Start from a recipe"
-      description="Ready-made workflows. Each one starts as a draft - pick your own messages, then publish."
+      title={t("list.recipes.title")}
+      description={t("list.recipes.body")}
       size="xl"
-      submitText="Use Recipe"
+      submitText={t("list.recipes.use")}
       submitDisabled={!selected || busy}
       submitting={busy}
       onSubmit={() => selected && onUse(selected)}
     >
       <div className="grid gap-4 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1.1fr)]">
-        <nav aria-label="Recipe categories" className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-          {[{ key: "all", label: "All recipes", n: WORKFLOW_TEMPLATES.length }, ...RECIPE_CATEGORIES.filter((c) => counts[c]).map((c) => ({ key: c, label: c, n: counts[c] }))].map((c) => (
+        <nav aria-label={t("list.recipes.categories")} className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
+          {[{ key: "all", label: t("list.recipes.all"), n: WORKFLOW_TEMPLATES.length }, ...RECIPE_CATEGORIES.filter((c) => counts[c]).map((c) => ({ key: c, label: recipeCategory(c), n: counts[c] }))].map((c) => (
             <button
               key={c.key}
               type="button"
@@ -95,11 +99,11 @@ export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
         </nav>
 
         <div className="min-w-0 space-y-2">
-          <SearchInput value={search} onChange={setSearch} placeholder="Search recipes…" size="sm" onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+          <SearchInput value={search} onChange={setSearch} placeholder={t("list.recipes.search")} size="sm" onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
           {list.length === 0 ? (
-            <EmptyState compact icon={Search} title="No recipes match" body="Try another word or category." />
+            <EmptyState compact icon={Search} title={t("list.recipes.noMatch")} body={t("list.recipes.noMatchBody")} />
           ) : (
-            <ul className="flex max-h-[52vh] flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Recipes">
+            <ul className="flex max-h-[52vh] flex-col gap-1.5 overflow-y-auto pr-1" aria-label={t("list.recipes.list")}>
               {list.map((r) => (
                 <li key={r.id}>
                   <button
@@ -109,9 +113,9 @@ export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
                     onDoubleClick={() => onUse(r)}
                     className={cn("w-full rounded-lg border p-2.5 text-left transition-colors", selected?.id === r.id ? "border-primary/50 bg-primary/10" : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2")}
                   >
-                    <span className="block text-[13px] font-medium text-ink">{r.name}</span>
+                    <span className="block text-[13px] font-medium text-ink">{recipeName(r)}</span>
                     <span className="mt-0.5 block text-[12px] leading-[1.4] text-ink-3">{r.desc}</span>
-                    <span className="mt-1 block text-[11px] text-ink-4">{r.category}</span>
+                    <span className="mt-1 block text-[11px] text-ink-4">{recipeCategory(r.category)}</span>
                   </button>
                 </li>
               ))}
@@ -119,31 +123,31 @@ export default function RecipePicker({ open, onOpenChange, onUse, busy, ctx }) {
           )}
         </div>
 
-        <section aria-label="Recipe preview" className="min-w-0 rounded-lg border border-line bg-surface-2/40 p-3">
+        <section aria-label={t("list.recipes.preview")} className="min-w-0 rounded-lg border border-line bg-surface-2/40 p-3">
           {!selected || !preview ? (
-            <EmptyState compact icon={BookOpen} title="Pick a recipe" body="Its trigger and steps show here." />
+            <EmptyState compact icon={BookOpen} title={t("list.recipes.pick")} body={t("list.recipes.pickBody")} />
           ) : (
             <div className="space-y-3">
               <div>
-                <p className="text-[14px] font-semibold text-ink">{selected.name}</p>
+                <p className="text-[14px] font-semibold text-ink">{recipeName(selected)}</p>
                 <p className="text-[12.5px] text-ink-3">{selected.desc}</p>
               </div>
               <div>
-                <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">When</p>
-                {preview.triggers.map((t) => (
-                  <div key={t.id} className="flex items-start gap-2 text-[12.5px]">
-                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded border border-primary/30 bg-primary/10 text-blue-300"><StepIcon name={TRIGGER_BY_TYPE[t.type]?.icon} className="h-3 w-3" /></span>
-                    <span><span className="font-medium text-ink">{TRIGGER_BY_TYPE[t.type]?.label || t.type}</span><span className="block text-ink-3">{describeTrigger(t)}</span></span>
+                <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">{t("list.recipes.when")}</p>
+                {preview.triggers.map((trg) => (
+                  <div key={trg.id} className="flex items-start gap-2 text-[12.5px]">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded border border-primary/30 bg-primary/10 text-blue-300"><StepIcon name={TRIGGER_BY_TYPE[trg.type]?.icon} className="h-3 w-3" /></span>
+                    <span><span className="font-medium text-ink">{TRIGGER_BY_TYPE[trg.type]?.label || trg.type}</span><span className="block text-ink-3">{describeTrigger(trg)}</span></span>
                   </div>
                 ))}
               </div>
               <div>
-                <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">Then</p>
+                <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-ink-4">{t("list.recipes.then")}</p>
                 <StepTree steps={preview.steps} />
               </div>
               {needs.length > 0 && (
                 <div className="rounded-md border border-amber-500/25 bg-amber-500/10 p-2.5 text-[12px] text-amber-200">
-                  <p className="font-medium">Before you publish, choose:</p>
+                  <p className="font-medium">{t("list.recipes.before")}</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4">{needs.map((m) => <li key={m}>{m}</li>)}</ul>
                 </div>
               )}

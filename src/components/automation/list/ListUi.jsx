@@ -1,5 +1,6 @@
 /** Small pieces of the Workflows list: sortable headers, keyboard-accessible row menus, loading skeleton. */
 import { ChevronDown, ChevronUp, Lock, MoreVertical } from "lucide-react";
+import { useTranslation } from "@/i18n/react";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -27,6 +28,7 @@ export function SortTh({ label, k, sort, onSort, className, align, title }) {
  *            "Locked - ask an admin for ..." tooltip, so people know the action exists and how to get it.
  */
 export function RowMenu({ label, items }) {
+  const { t } = useTranslation("automation");
   const visible = items.filter((i) => i && !i.hidden);
   // modal={false}: several items open a dialog; a modal menu closing in the same tick can leave the page unclickable.
   return (
@@ -42,12 +44,12 @@ export function RowMenu({ label, items }) {
             key={item.label}
             disabled={item.disabled || Boolean(item.locked)}
             onSelect={() => item.onSelect?.()}
-            title={item.locked ? `Locked - ask an admin for '${item.locked}'` : undefined}
+            title={item.locked ? t("list.ui.locked", { perm: item.locked }) : undefined}
             className={cn("text-[13px]", item.danger && "text-red-300 focus:text-red-200", item.locked && "cursor-not-allowed data-[disabled]:pointer-events-auto")}
           >
             {item.icon ? <item.icon aria-hidden="true" className="h-4 w-4 opacity-80" /> : null}
             {item.label}
-            {item.locked ? <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span></> : null}
+            {item.locked ? <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">{t("list.ui.lockedSr")}</span></> : null}
           </DropdownMenuItem>
         )))}
       </DropdownMenuContent>
@@ -57,8 +59,9 @@ export function RowMenu({ label, items }) {
 
 /** Loading placeholder shaped like the table. */
 export function TableSkeleton({ rows = 6, cols = 8 }) {
+  const { t } = useTranslation("automation");
   return (
-    <div className="divide-y divide-line" aria-busy="true" aria-label="Loading workflows">
+    <div className="divide-y divide-line" aria-busy="true" aria-label={t("list.ui.loading")}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex h-12 items-center gap-6 px-5">
           <div className="h-3.5 w-3.5 rounded bg-surface-3" />
