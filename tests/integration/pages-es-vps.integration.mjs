@@ -5,7 +5,7 @@
  * on the part this module owns: the page header and the page's own sections, marked below as `scope`.
  * Covered so far (grows with each i18n/pages-* batch):
  *   Automations, Agency Launchpad, Notifications, Affiliate Portal, Support, Template Library, Reports, Status,
- *   Sub-account Config, Pipelines (picker), Campaigns, Add-Ons, Ideas, Dashboard
+ *   Sub-account Config, Pipelines (picker), Campaigns, Add-Ons, Ideas, Dashboard, Reselling
  * Run: node tests/integration/pages-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -110,6 +110,19 @@ noEnglish('Add-Ons (header)', header());
 /* ---- Ideas ---- */
 await show(await load('/src/pages/Ideas.jsx'));
 has('Ideas', ['Ideas']);
+
+/* ---- Reselling ---- */
+await show(await load('/src/pages/Reselling.jsx'));
+await waitFor(() => text().includes('Reventa') && !document.querySelector('[aria-busy="true"]'));
+has('Reselling', ['Reventa']);
+noEnglish('Reselling');
+const tab = (label) => [...document.querySelectorAll('[role="tab"], button')].find((b) => b.textContent.replace(/\d+$/, '').trim() === label);
+await t.click(tab('Planes'));
+has('Reselling plans tab', ['Aún no hay planes']);
+noEnglish('Reselling plans tab');
+await t.click(tab('Clientes'));
+has('Reselling clients tab', ['Ciclo de vida del cliente', 'Aún no hay clientes']);
+noEnglish('Reselling clients tab');
 
 /* ---- Dashboard ---- */
 await show(await load('/src/pages/Dashboard.jsx'));

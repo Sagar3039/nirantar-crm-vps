@@ -72,7 +72,6 @@
     "src/pages/PlatformAgencies.jsx",
     "src/pages/PublicBooking.jsx",
     "src/pages/PublicPay.jsx",
-    "src/pages/Reselling.jsx",
     "src/pages/SubAccounts.jsx",
     "src/pages/Team.jsx",
     "src/pages/account/AccountAppMarketplace.jsx",
