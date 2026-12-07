@@ -1,0 +1,21 @@
+{
+  "theme": {
+    "title": "Tema",
+    "button": "Tema: {{name}}. Cambiar tema",
+    "names": {
+      "dark": "Oscuro",
+      "light": "Claro",
+      "dark-nav": "Navegación oscura, contenido claro",
+      "light-nav": "Navegación clara, contenido oscuro"
+    }
+  },
+  "help": {
+    "title": "Ayuda",
+    "docs": "Centro de ayuda",
+    "docs_hint": "Guías para cada parte de la app",
+    "support": "Atención al cliente",
+    "support_hint": "Obtén ayuda de nuestro equipo",
+    "suggest": "Sugerir una mejora",
+    "suggest_hint": "Publica una idea, mira y vota las de otros"
+  }
+}

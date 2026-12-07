@@ -179,10 +179,10 @@ describe('wiring', () => {
 
   it('the "?" help menu in every top bar, beside notifications: Customer Support and Suggest an Improvement', () => {
     const help = read('src/components/help/HelpMenu.jsx');
-    assert.match(help, /label: "Customer Support"/);
-    assert.match(help, /label: "Suggest an Improvement"/);
+    assert.match(help, /key: "support".*label: t\("topbar\.help\.support"\)/);
+    assert.match(help, /key: "suggest".*label: t\("topbar\.help\.suggest"\)/);
     assert.match(help, /suggest: true, from: pathname/);
-    assert.match(help, /aria-label="Help"/);
+    assert.match(help, /aria-label=\{t\("topbar\.help\.title"\)\}/);
     assert.match(read('src/components/SubAccountLayout.jsx'), /<NotificationBell \/>\s*<HelpMenu supportPath=\{`\/account\/\$\{accountId\}\/support`\} suggestionsPath=\{`\/account\/\$\{accountId\}\/suggestions`\} \/>/);
     assert.match(read('src/components/Layout.jsx'), /<NotificationBell \/>\s*<HelpMenu supportPath="\/support" suggestionsPath="\/ideas" \/>/);
     assert.match(read('src/components/PlatformLayout.jsx'), /<HelpMenu supportPath="\/platform\/support" suggestionsPath="\/ideas" \/>/);

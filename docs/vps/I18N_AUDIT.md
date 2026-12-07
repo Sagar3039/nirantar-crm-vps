@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 715 | 351 | 5825 | 14509 | 71.4% |
+| 868 | 717 | 352 | 5814 | 14518 | 71.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14998 | 14998 | 100% | 205 | 0 | 0 |
+| es | 15011 | 15011 | 100% | 205 | 0 | 0 |
 
 ## Modules
 
@@ -51,13 +51,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | sms | 1 | 0 | 17 | 0 | 0% |
 | account:AccountDocuments | 1 | 0 | 13 | 0 | 0% |
 | customFields | 1 | 0 | 13 | 0 | 0% |
-| help | 1 | 0 | 9 | 0 | 0% |
 | platformMessages | 3 | 1 | 8 | 0 | 0% |
 | hooks | 11 | 10 | 5 | 0 | 0% |
 | import | 2 | 1 | 3 | 0 | 0% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
 | pwa | 1 | 0 | 2 | 0 | 0% |
-| theme | 2 | 1 | 2 | 0 | 0% |
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
@@ -81,6 +79,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
+| help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
@@ -90,6 +89,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | support | 20 | 20 | 0 | 606 | 100% |
+| theme | 2 | 2 | 0 | 0 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 
 ## Files with hard-coded strings
@@ -442,14 +442,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>help: 9 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/help/HelpMenu.jsx | 9 | 0 | baseline |
-
-</details>
-
 <details><summary>platformMessages: 8 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -488,14 +480,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/pwa/PwaHost.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>theme: 2 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/theme/ThemeToggle.jsx | 2 | 0 | baseline |
 
 </details>
 
