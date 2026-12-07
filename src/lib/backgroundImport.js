@@ -11,6 +11,7 @@ import { importTransport, writesToPostgres } from "@/lib/contactsWrite";
 import { followBulkAction } from "@/lib/bulkActions";
 import { _addDoc } from "@/lib/firestoreCrud";
 
+import { lt } from "./libText.js";
 /**
  * Contact imports run on the server (functions/src/contacts/importJob.js): closing this tab, going offline, switching
  * tabs or sub-accounts never stops one. This tab only reads the file, applies the wizard's choices, sends the rows
@@ -67,7 +68,7 @@ export function cancelActiveImport() {
   if (run.actionId && run.accountId) {
     transportFor(run.accountId).cancel(run.actionId).catch((err) => {
       console.warn("Import not cancelled:", err?.message || err);
-      toast.error(`The import could not be cancelled: ${err?.message || "try again from Bulk Actions"}`);
+      toast.error(lt("backgroundImport.cancel_failed", { error: err?.message || lt("backgroundImport.cancel_failed_hint", {}, "try again from Bulk Actions") }, "The import could not be cancelled: {{error}}"));
     });
   }
 }
@@ -188,7 +189,7 @@ export async function runBackgroundImport({
   onComplete,
 }) {
   if (!contactsToImport || contactsToImport.length === 0) {
-    toast.error("No valid records found to import");
+    toast.error(lt("backgroundImport.no_valid_rows", {}, "No valid records found to import"));
     return null;
   }
 
@@ -216,7 +217,7 @@ export async function runBackgroundImport({
   const releaseTab = holdTab();
   const fail = (message) => {
     updateJob({ status: "error", phase: null, error: message }, { now: true });
-    toast.error(`Import stopped: ${message}`, { duration: 12000 });
+    toast.error(lt("backgroundImport.stopped", { error: message }, "Import stopped: {{error}}"), { duration: 12000 });
     return null;
   };
 
@@ -293,14 +294,14 @@ export async function runBackgroundImport({
       releaseTab();
       const result = { ...resultOf(null, { actionId, total: rows.length + rejected.length, fileName: displayName, invalid: rejected.length, smartListName: listName || null }), cancelled: true, bulkStatus: "cancelled" };
       updateJob({ status: "completed", phase: null, result }, { now: true });
-      toast.info("Import cancelled: nothing was imported.");
+      toast.info(lt("backgroundImport.cancelled", {}, "Import cancelled: nothing was imported."));
       return result;
     }
     // Every row invalid (no parts): the job only records them.
     await transport.commit(actionId, parts.length, { rows: rows.length });
     releaseTab();
     updateJob({ phase: "queued", onServer: true }, { now: true });
-    toast.success("Import is running on the server. You can close this tab, switch tabs or sub-accounts: it carries on, and you get a notification when it is done.", { duration: 7000 });
+    toast.success(lt("backgroundImport.on_server", {}, "Import is running on the server. You can close this tab, switch tabs or sub-accounts: it carries on, and you get a notification when it is done."), { duration: 7000 });
 
     // 6. Progress from the job's record, until it is final (only while this tab stays open).
     const meta = { actionId, total: rows.length + rejected.length, fileName: displayName, invalid: rejected.length, smartListName: listName || null };
@@ -338,7 +339,7 @@ export async function runBackgroundImport({
     const failedRows = result.errors + result.invalid;
     const leftOut = result.warnings ? `, ${result.warnings} with a value left out` : "";
     if (final.status === "failed") {
-      toast.error(`Import stopped: ${final.last_error || "it failed"}`, { duration: 12000 });
+      toast.error(lt("backgroundImport.stopped", { error: final.last_error || lt("backgroundImport.it_failed", {}, "it failed") }, "Import stopped: {{error}}"), { duration: 12000 });
     } else {
       (failedRows || result.warnings ? toast.warning : toast.success)(
         `${result.cancelled ? "Import cancelled" : "Import complete"}: ${result.imported} created${result.updatedByEmail ? `, ${result.updatedByEmail} updated by email` : ""}${result.updated - result.updatedByEmail > 0 ? `, ${result.updated - result.updatedByEmail} updated` : ""}${result.unchangedByPhone ? `, ${result.unchangedByPhone} left unchanged (phone match)` : ""}${result.skippedDuplicates ? `, ${result.skippedDuplicates} skipped` : ""}${leftOut}${failedRows ? `, ${failedRows} failed` : ""}${failedRows || leftOut ? " (see Bulk Actions for the rows and reasons)" : ""}`,

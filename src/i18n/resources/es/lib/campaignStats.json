@@ -1,0 +1,12 @@
+{
+  "funnel": {
+    "sent": "Enviados",
+    "delivered": "Entregados",
+    "opened": "Abiertos",
+    "clicked": "Con clics",
+    "bounced": "Rebotados",
+    "unsubscribed": "Suscripción cancelada",
+    "failed": "No se pudieron enviar",
+    "skipped": "Omitidos (dados de baja / sin dirección)"
+  }
+}

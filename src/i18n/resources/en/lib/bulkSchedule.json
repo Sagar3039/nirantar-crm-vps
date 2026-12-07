@@ -1,0 +1,21 @@
+{
+  "modes": {
+    "now": "Send all at once",
+    "scheduled": "Send at scheduled time",
+    "drip": "Send in drip mode"
+  },
+  "repeat_units": {
+    "minutes": "Minutes",
+    "hours": "Hours",
+    "days": "Days"
+  },
+  "weekdays": {
+    "mon": "Mon",
+    "tue": "Tue",
+    "wed": "Wed",
+    "thu": "Thu",
+    "fri": "Fri",
+    "sat": "Sat",
+    "sun": "Sun"
+  }
+}

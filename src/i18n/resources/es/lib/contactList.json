@@ -1,0 +1,10 @@
+{
+  "contact_sort_options": {
+    "created_desc": "Más recientes primero",
+    "created_asc": "Más antiguos primero",
+    "name_asc": "Nombre A–Z",
+    "name_desc": "Nombre Z–A",
+    "activity_desc": "Actividad más reciente",
+    "activity_asc": "Actividad menos reciente"
+  }
+}

@@ -9,6 +9,7 @@
  * Composer channels are the button ids ChatThread shows: "SMS" | "WhatsApp" | "Email" | "Chat" | "Facebook" |
  * "Instagram" | "Note".
  */
+import { lt } from "./libText.js";
 
 /** Chat-style channels sent through the sendChannelMessage callable (website chat, Facebook Messenger, Instagram). */
 export const CHAT_CHANNELS = ["live_chat", "facebook", "instagram"];
@@ -68,11 +69,11 @@ export const CONTACT_CHANNEL_FIELD = {
 
 /** Inbox list channel filter. */
 export const INBOX_CHANNEL_FILTERS = [
-  { key: "all", label: "All channels" },
+  { key: "all", get label() { return lt("conversationChannels.inbox_channel_filters.all", {}, "All channels"); } },
   { key: "sms", label: "SMS" },
   { key: "whatsapp", label: "WhatsApp" },
-  { key: "email", label: "Email" },
-  { key: "live_chat", label: "Chat" },
+  { key: "email", get label() { return lt("conversationChannels.inbox_channel_filters.email", {}, "Email"); } },
+  { key: "live_chat", get label() { return lt("conversationChannels.inbox_channel_filters.live_chat", {}, "Chat"); } },
   { key: "facebook", label: "Facebook" },
   { key: "instagram", label: "Instagram" },
 ];
@@ -179,9 +180,9 @@ export function isChannelDnd(contact, type) {
 
 /** DND toggles for the chat channels (same keys as Activity types and the workflow "Update DND" action). */
 export const CHAT_DND_TOGGLES = [
-  { key: "live_chat", label: "Website chat" },
+  { key: "live_chat", get label() { return lt("conversationChannels.chat_dnd_toggles.live_chat", {}, "Website chat"); } },
   { key: "facebook", label: "Facebook Messenger" },
-  { key: "instagram", label: "Instagram DMs" },
+  { key: "instagram", get label() { return lt("conversationChannels.chat_dnd_toggles.instagram", {}, "Instagram DMs"); } },
 ];
 
 /**

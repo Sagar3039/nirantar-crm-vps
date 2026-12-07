@@ -15,6 +15,7 @@
 import { formatMoney, normalizeCurrency, toMinor } from "./money.js";
 import { isCheckoutError } from "./razorpayCheckout.js";
 
+import { lt } from "./libText.js";
 export const AFA_LIMIT_MINOR_INR = 1500000; // ₹15,000: largest automatic debit without the customer approving it
 export const PRE_DEBIT_NOTICE_HOURS = 24;
 export const PENDING_MESSAGE = "Payment processing — we'll update this when your bank confirms.";
@@ -62,12 +63,12 @@ export function testModeNotice(provider) {
   if (!provider?.known || provider.live) return null;
   return isRazorpay(provider)
     ? {
-      title: "Payments are in test mode",
-      body: "Razorpay is in test mode, so no real money moves. Use Razorpay's test cards or test UPI IDs; nothing you pay here charges a real account.",
+      title: lt("billingProvider.test_mode.title", {}, "Payments are in test mode"),
+      body: lt("billingProvider.test_mode.razorpay", {}, "Razorpay is in test mode, so no real money moves. Use Razorpay's test cards or test UPI IDs; nothing you pay here charges a real account."),
     }
     : {
-      title: "Payments are in test mode",
-      body: "No real money moves. Payments here are simulated and never charge a real card.",
+      title: lt("billingProvider.test_mode.title", {}, "Payments are in test mode"),
+      body: lt("billingProvider.test_mode.other", {}, "No real money moves. Payments here are simulated and never charge a real card."),
     };
 }
 
@@ -124,7 +125,7 @@ export function checkoutLock(provider, { canManage = true } = {}) {
 export function autopayExplainer() {
   const limit = formatMoney(AFA_LIMIT_MINOR_INR, "INR", "en-IN", { trimZeros: true });
   return {
-    title: "How AutoPay works",
+    title: lt("billingProvider.autopay.title", {}, "How AutoPay works"),
     points: [
       "Renewals and wallet recharges are charged automatically to the method you approve here.",
       `Your bank or UPI app sends you a notice at least ${PRE_DEBIT_NOTICE_HOURS} hours before each automatic debit, and you can skip a debit from that notice.`,
@@ -207,7 +208,7 @@ export function invoiceActions(inv, provider, { canPay = true } = {}) {
     if (!PAYABLE.has(status) || !(amount > 0)) return none;
     return {
       action: "pay_now",
-      label: "Pay Now",
+      label: lt("billingProvider.invoice_actions.pay_now", {}, "Pay Now"),
       processing: false,
       note: status === "requires_action"
         ? "Your bank needs you to approve this payment because it is above the automatic limit."
@@ -216,7 +217,7 @@ export function invoiceActions(inv, provider, { canPay = true } = {}) {
     };
   }
   if (status === "open" && ["subscription", "saas"].includes(inv.type)) {
-    return { ...none, action: "retry", label: "Retry Payment", note: inv.failure_message || null, locked: canPay ? null : adminOnly("retry payments", "billing:pay") };
+    return { ...none, action: "retry", label: lt("billingProvider.invoice_actions.retry", {}, "Retry Payment"), note: inv.failure_message || null, locked: canPay ? null : adminOnly("retry payments", "billing:pay") };
   }
   return none;
 }

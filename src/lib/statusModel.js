@@ -2,14 +2,15 @@
  * What the public /status page shows, worked out from the healthz answer (functions/src/observability.js).
  * No imports and no DOM, so the tests can run it in plain Node.
  */
+import { lt } from "./libText.js";
 
 export const HEALTH_TIMEOUT_MS = 8000;
 export const RECHECK_EVERY_MS = 60000;
 
 const ROW_TEXT = {
-  website: { label: "Website", description: "The pages you open in your browser" },
-  functions: { label: "App servers", description: "Sign-in, messages, calls, payments and automations" },
-  firestore: { label: "Database", description: "Contacts, conversations and everything else you save" },
+  website: { get label() { return lt("status.row_text.website", {}, "Website"); }, get description() { return lt("status.row_text.website_description", {}, "The pages you open in your browser"); } },
+  functions: { get label() { return lt("status.row_text.functions", {}, "App servers"); }, get description() { return lt("status.row_text.functions_description", {}, "Sign-in, messages, calls, payments and automations"); } },
+  firestore: { get label() { return lt("status.row_text.firestore", {}, "Database"); }, get description() { return lt("status.row_text.firestore_description", {}, "Contacts, conversations and everything else you save"); } },
 };
 
 const row = (key, state, note = "") => ({ key, ...ROW_TEXT[key], state, note });

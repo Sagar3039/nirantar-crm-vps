@@ -13,6 +13,7 @@
  *   templateStatusTone / categoryLabel / statusLabel
  *   parseEmbeddedSignupMessage        the window message Meta's Embedded Signup popup posts when it finishes
  */
+import { lt } from "./libText.js";
 
 export const WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -124,10 +125,10 @@ export function draftProblems(d = {}) {
 }
 
 export const TEMPLATE_LANGUAGES = [
-  { value: "en", label: "English" }, { value: "en_US", label: "English (US)" }, { value: "en_GB", label: "English (UK)" },
-  { value: "hi", label: "Hindi" }, { value: "bn", label: "Bengali" }, { value: "ta", label: "Tamil" }, { value: "te", label: "Telugu" },
-  { value: "mr", label: "Marathi" }, { value: "gu", label: "Gujarati" }, { value: "kn", label: "Kannada" }, { value: "ml", label: "Malayalam" },
-  { value: "pa", label: "Punjabi" }, { value: "ur", label: "Urdu" }, { value: "ar", label: "Arabic" }, { value: "es", label: "Spanish" },
+  { value: "en", get label() { return lt("whatsapp.template_languages.en", {}, "English"); } }, { value: "en_US", get label() { return lt("whatsapp.template_languages.en_US", {}, "English (US)"); } }, { value: "en_GB", get label() { return lt("whatsapp.template_languages.en_GB", {}, "English (UK)"); } },
+  { value: "hi", get label() { return lt("whatsapp.template_languages.hi", {}, "Hindi"); } }, { value: "bn", get label() { return lt("whatsapp.template_languages.bn", {}, "Bengali"); } }, { value: "ta", get label() { return lt("whatsapp.template_languages.ta", {}, "Tamil"); } }, { value: "te", get label() { return lt("whatsapp.template_languages.te", {}, "Telugu"); } },
+  { value: "mr", get label() { return lt("whatsapp.template_languages.mr", {}, "Marathi"); } }, { value: "gu", get label() { return lt("whatsapp.template_languages.gu", {}, "Gujarati"); } }, { value: "kn", get label() { return lt("whatsapp.template_languages.kn", {}, "Kannada"); } }, { value: "ml", get label() { return lt("whatsapp.template_languages.ml", {}, "Malayalam"); } },
+  { value: "pa", get label() { return lt("whatsapp.template_languages.pa", {}, "Punjabi"); } }, { value: "ur", get label() { return lt("whatsapp.template_languages.ur", {}, "Urdu"); } }, { value: "ar", get label() { return lt("whatsapp.template_languages.ar", {}, "Arabic"); } }, { value: "es", get label() { return lt("whatsapp.template_languages.es", {}, "Spanish"); } },
 ];
 
 export function templateStatusTone(status) {

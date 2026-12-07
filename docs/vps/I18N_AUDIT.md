@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 867 | 433 | 88 | 16240 | 3655 | 18.4% |
+| 867 | 461 | 111 | 16019 | 3872 | 19.5% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 4113 | 4113 | 100% | 43 | 0 | 0 |
+| es | 4330 | 4330 | 100% | 54 | 0 | 0 |
 
 ## Modules
 
@@ -34,7 +34,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | sites | 9 | 1 | 486 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
 | app-shell | 16 | 4 | 456 | 7 | 1.5% |
-| lib | 229 | 199 | 253 | 416 | 62.2% |
 | search | 3 | 1 | 244 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
@@ -65,6 +64,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
+| lib | 229 | 227 | 32 | 633 | 95.2% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -470,43 +470,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>lib: 253 in 30 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/lib/platformEventsModel.js | 26 | 0 | baseline |
-| src/lib/phoneSystemModel.js | 18 | 0 | baseline |
-| src/lib/customFieldTypes.js | 17 | 0 | baseline |
-| src/lib/smsDlt.js | 15 | 0 | baseline |
-| src/lib/whatsappModel.js | 15 | 0 | baseline |
-| src/lib/auditLogModel.js | 14 | 0 | baseline |
-| src/lib/recordingService.js | 14 | 0 | baseline |
-| src/lib/bulkScheduleModel.js | 13 | 0 | baseline |
-| src/lib/suggestionModel.js | 13 | 0 | baseline |
-| src/lib/aiAssistModel.js | 12 | 0 | baseline |
-| src/lib/planAccess.js | 9 | 0 | baseline |
-| src/lib/supportDeskModel.js | 9 | 0 | baseline |
-| src/lib/calendarSyncApi.js | 8 | 0 | baseline |
-| src/lib/campaignStatsModel.js | 8 | 0 | baseline |
-| src/lib/PageNotFound.jsx | 8 | 0 | baseline |
-| src/lib/backgroundImport.js | 6 | 0 | baseline |
-| src/lib/contactListModel.js | 6 | 0 | baseline |
-| src/lib/statusModel.js | 6 | 0 | baseline |
-| src/lib/supportModel.js | 6 | 0 | baseline |
-| src/lib/billingProviderModel.js | 5 | 0 | baseline |
-| src/lib/conversationChannels.js | 5 | 0 | baseline |
-| src/lib/createWizardModel.js | 4 | 0 | baseline |
-| src/lib/subAccountOwner.js | 4 | 0 | baseline |
-| src/lib/phoneIntegrationModel.js | 3 | 0 | baseline |
-| src/lib/callLog.js | 2 | 0 | baseline |
-| src/lib/googleCalendarService.js | 2 | 0 | baseline |
-| src/lib/pwa/manifest.js | 2 | 0 | baseline |
-| src/lib/brand.js | 1 | 0 | baseline |
-| src/lib/crmModel.js | 1 | 0 | baseline |
-| src/lib/pwa/swRoutes.js | 1 | 0 | baseline |
-
-</details>
-
 <details><summary>search: 244 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -809,6 +772,15 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 |---|---:|---:|---|
 | src/components/dashboard/RangeWidgets.jsx | 33 | 0 | baseline |
 | src/components/dashboard/rangeModel.js | 6 | 0 | baseline |
+
+</details>
+
+<details><summary>lib: 32 in 2 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/lib/customFieldTypes.js | 17 | 0 | baseline |
+| src/lib/smsDlt.js | 15 | 0 | baseline |
 
 </details>
 

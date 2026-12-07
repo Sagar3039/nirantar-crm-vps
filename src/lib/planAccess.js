@@ -3,23 +3,24 @@
  * in functions/src/billing/core.js (PLANS) and reaches the browser through the
  * `access` callable - this file only says "this menu item needs that key".
  */
+import { lt } from "./libText.js";
 
 /** Agency pages gated by a plan FEATURE. Everything not listed is available on every plan. */
 export const AGENCY_ROUTE_FEATURE = {
-  "/snapshots": { feature: "snapshots", label: "Account Snapshots" },
-  "/reselling": { feature: "saas_mode", label: "SaaS Configurator" },
+  "/snapshots": { feature: "snapshots", get label() { return lt("planAccess.agency_route_feature.snapshots", {}, "Account Snapshots"); } },
+  "/reselling": { feature: "saas_mode", get label() { return lt("planAccess.agency_route_feature.reselling", {}, "SaaS Configurator"); } },
 };
 
 /** Agency Settings tabs gated by a plan feature or an add-on feature. */
 export const SETTINGS_TAB_FEATURE = {
-  "api-keys": { feature: "api_access", label: "API Keys" },
-  "private-integrations": { feature: "api_access", label: "Private Integrations" },
-  "domain-purchase": { feature: "white_label", label: "Domain Purchase" },
-  "custom-menu": { feature: "white_label", label: "Custom Menu Links" },
-  "system-emails": { feature: "white_label", label: "System Emails" },
+  "api-keys": { feature: "api_access", get label() { return lt("planAccess.settings_tab_feature.api_keys", {}, "API Keys"); } },
+  "private-integrations": { feature: "api_access", get label() { return lt("planAccess.settings_tab_feature.private_integrations", {}, "Private Integrations"); } },
+  "domain-purchase": { feature: "white_label", get label() { return lt("planAccess.settings_tab_feature.domain_purchase", {}, "Domain Purchase"); } },
+  "custom-menu": { feature: "white_label", get label() { return lt("planAccess.settings_tab_feature.custom_menu", {}, "Custom Menu Links"); } },
+  "system-emails": { feature: "white_label", get label() { return lt("planAccess.settings_tab_feature.system_emails", {}, "System Emails"); } },
   stripe: { feature: "rebilling", label: "Stripe" },
-  "workflow-premium": { feature: "workflow_premium", label: "Workflow - Premium Features" },
-  "workflow-ai": { feature: "conversation_ai", label: "Workflow - External AI Models" },
+  "workflow-premium": { feature: "workflow_premium", get label() { return lt("planAccess.settings_tab_feature.workflow_premium", {}, "Workflow - Premium Features"); } },
+  "workflow-ai": { feature: "conversation_ai", get label() { return lt("planAccess.settings_tab_feature.workflow_ai", {}, "Workflow - External AI Models"); } },
 };
 
 /** Sub-account sidebar path -> module key. Not listed (launchpad, dashboard, settings) = always on. */

@@ -1,0 +1,14 @@
+{
+  "test_mode": {
+    "title": "Payments are in test mode",
+    "razorpay": "Razorpay is in test mode, so no real money moves. Use Razorpay's test cards or test UPI IDs; nothing you pay here charges a real account.",
+    "other": "No real money moves. Payments here are simulated and never charge a real card."
+  },
+  "autopay": {
+    "title": "How AutoPay works"
+  },
+  "invoice_actions": {
+    "pay_now": "Pay Now",
+    "retry": "Retry Payment"
+  }
+}

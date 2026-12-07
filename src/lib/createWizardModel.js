@@ -13,11 +13,12 @@
  *   snapshotGroups(items)             { mine: [...], imported: [...], library: { <category>: [...] } }
  *   continueLabel(snapshot)           "Continue with a blank account" | "Continue with <name>"
  */
+import { lt } from "./libText.js";
 export const WIZARD_STEPS = [
-  { key: "name", label: "Name and category" },
-  { key: "details", label: "Business details" },
-  { key: "owner", label: "Business owner" },
-  { key: "review", label: "Review" },
+  { key: "name", get label() { return lt("createWizard.wizard_steps.name", {}, "Name and category"); } },
+  { key: "details", get label() { return lt("createWizard.wizard_steps.details", {}, "Business details"); } },
+  { key: "owner", get label() { return lt("createWizard.wizard_steps.owner", {}, "Business owner"); } },
+  { key: "review", get label() { return lt("createWizard.wizard_steps.review", {}, "Review"); } },
 ];
 
 export const INCLUDED_MODULES = ["Conversations", "Contacts", "Calendars", "Payments", "Opportunities", "Funnels", "Website builder", "Forms", "Marketing", "Automation", "Reputation", "Reporting"];

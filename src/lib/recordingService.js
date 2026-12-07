@@ -10,6 +10,7 @@ import { isAgencyOwnerHere } from "@/lib/permissions";
 import { DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, sanitizeRecording, isValidTimeZone } from "@/components/recordings/recordingsQuery";
 import { serverErrorText, withServerKey } from "./serverErrorText.js";
 
+import { lt } from "./libText.js";
 export {
   recordingsToCsv, csvCell, isTwilioMediaUrl, sanitizeRecording, retentionBadge, retentionDaysLeft, summarizeRows,
 } from "@/components/recordings/recordingsQuery";
@@ -238,19 +239,19 @@ export async function deleteRecordings(accountId, recordingSids) {
 // ---- Settings (stored on SubAccount.settings, written by the saveRecordingSettings callable) ----
 
 export const RECORDING_MODES = [
-  { value: "off", label: "Off", hint: "Only record when an agent presses Record" },
-  { value: "inbound", label: "Inbound calls", hint: "Record every call that comes in" },
-  { value: "outbound", label: "Outbound calls", hint: "Record every call made from the dialer" },
-  { value: "all", label: "All calls", hint: "Record every inbound and outbound call" },
+  { value: "off", get label() { return lt("recording.recording_modes.off", {}, "Off"); }, get hint() { return lt("recording.recording_modes.off_hint", {}, "Only record when an agent presses Record"); } },
+  { value: "inbound", get label() { return lt("recording.recording_modes.inbound", {}, "Inbound calls"); }, get hint() { return lt("recording.recording_modes.inbound_hint", {}, "Record every call that comes in"); } },
+  { value: "outbound", get label() { return lt("recording.recording_modes.outbound", {}, "Outbound calls"); }, get hint() { return lt("recording.recording_modes.outbound_hint", {}, "Record every call made from the dialer"); } },
+  { value: "all", get label() { return lt("recording.recording_modes.all", {}, "All calls"); }, get hint() { return lt("recording.recording_modes.all_hint", {}, "Record every inbound and outbound call"); } },
 ];
 export const DEFAULT_NOTICE_TEXT = "This call may be recorded for quality and training purposes.";
 export const RETENTION_OPTIONS = [
-  { value: 0, label: "Keep forever" },
-  { value: 30, label: "30 days" },
-  { value: 60, label: "60 days" },
-  { value: 90, label: "90 days" },
-  { value: 180, label: "6 months" },
-  { value: 365, label: "1 year" },
+  { value: 0, get label() { return lt("recording.retention.forever", {}, "Keep forever"); } },
+  { value: 30, get label() { return lt("recording.retention.days_30", {}, "30 days"); } },
+  { value: 60, get label() { return lt("recording.retention.days_60", {}, "60 days"); } },
+  { value: 90, get label() { return lt("recording.retention.days_90", {}, "90 days"); } },
+  { value: 180, get label() { return lt("recording.retention.months_6", {}, "6 months"); } },
+  { value: 365, get label() { return lt("recording.retention.year_1", {}, "1 year"); } },
 ];
 
 export function normalizeRecordingSettings(settings) {

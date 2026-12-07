@@ -1,0 +1,40 @@
+{
+  "broadcast_status": {
+    "draft": "Draft",
+    "scheduled": "Scheduled",
+    "sending": "Sending",
+    "sent": "Sent",
+    "cancelled": "Cancelled"
+  },
+  "broadcast_types": {
+    "maintenance": "Maintenance notice",
+    "maintenance_hint": "Shown to everyone as a banner during the window. Can't be unsubscribed.",
+    "offer": "Offer",
+    "offer_hint": "A discount or promotion. People can turn offers off.",
+    "feature": "New feature",
+    "feature_hint": "Announce something new. People can turn these off.",
+    "newsletter": "Newsletter",
+    "newsletter_hint": "Regular news. Every email has an unsubscribe link."
+  },
+  "role_options": {
+    "platform_admin": "Platform admins",
+    "agency_admin": "Agency owners & admins",
+    "sub_account_admin": "Sub-account admins",
+    "staff": "Staff & viewers"
+  },
+  "plan_status_options": {
+    "any": "Any plan status",
+    "trialing": "On a free trial",
+    "paying": "On a paid plan",
+    "no_plan": "No plan yet"
+  },
+  "match_ops": {
+    "eq": "is",
+    "neq": "is not",
+    "in": "is one of",
+    "contains": "contains",
+    "exists": "has a value",
+    "gte": "is at least",
+    "lte": "is at most"
+  }
+}

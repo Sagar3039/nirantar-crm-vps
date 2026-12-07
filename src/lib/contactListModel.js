@@ -8,13 +8,14 @@
 import { contactValue } from "./smartListFilter.js";
 import { lastActivityOf as lastActivityValue } from "./lastActivity.js";
 
+import { lt } from "./libText.js";
 export const CONTACT_SORT_OPTIONS = [
-  { key: "created_desc", label: "Newest first", field: "created_date", dir: "desc" },
-  { key: "created_asc", label: "Oldest first", field: "created_date", dir: "asc" },
-  { key: "name_asc", label: "Name A–Z", field: "name", dir: "asc" },
-  { key: "name_desc", label: "Name Z–A", field: "name", dir: "desc" },
-  { key: "activity_desc", label: "Most recent activity", field: "last_activity", dir: "desc" },
-  { key: "activity_asc", label: "Least recent activity", field: "last_activity", dir: "asc" },
+  { key: "created_desc", get label() { return lt("contactList.contact_sort_options.created_desc", {}, "Newest first"); }, field: "created_date", dir: "desc" },
+  { key: "created_asc", get label() { return lt("contactList.contact_sort_options.created_asc", {}, "Oldest first"); }, field: "created_date", dir: "asc" },
+  { key: "name_asc", get label() { return lt("contactList.contact_sort_options.name_asc", {}, "Name A–Z"); }, field: "name", dir: "asc" },
+  { key: "name_desc", get label() { return lt("contactList.contact_sort_options.name_desc", {}, "Name Z–A"); }, field: "name", dir: "desc" },
+  { key: "activity_desc", get label() { return lt("contactList.contact_sort_options.activity_desc", {}, "Most recent activity"); }, field: "last_activity", dir: "desc" },
+  { key: "activity_asc", get label() { return lt("contactList.contact_sort_options.activity_asc", {}, "Least recent activity"); }, field: "last_activity", dir: "asc" },
 ];
 
 export const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];

@@ -1,0 +1,6 @@
+{
+  "email_not_sent": "Se creó el acceso del propietario, pero no se pudo enviar el correo de invitación.",
+  "share_credentials": "Comparte estas credenciales manualmente - Correo: {{email}} / Contraseña: {{password}}",
+  "created": "Se creó el acceso del propietario; los datos de inicio de sesión se enviaron a {{email}}.",
+  "failed": "Subcuenta guardada, pero no se pudo configurar el acceso del propietario: {{error}}"
+}

@@ -1,0 +1,20 @@
+{
+  "tones": {
+    "friendly": "Friendly",
+    "professional": "Professional",
+    "persuasive": "Persuasive",
+    "empathetic": "Empathetic",
+    "concise": "Concise"
+  },
+  "languages": {
+    "en": "English",
+    "hi": "Hindi",
+    "bn": "Bengali"
+  },
+  "quick_actions": {
+    "fix_grammar": "Fix Grammar & Spelling",
+    "shorten": "Shorten",
+    "expand": "Expand",
+    "continue": "Continue Writing"
+  }
+}

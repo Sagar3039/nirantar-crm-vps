@@ -1,0 +1,22 @@
+{
+  "receiving": {
+    "ok": "Receiving",
+    "ok_hint": "Texts and calls to this number reach the CRM. Webhooks OK.",
+    "repaired": "Receiving",
+    "repaired_hint": "This number's webhook was wrong and has just been fixed.",
+    "elsewhere": "Texts go elsewhere",
+    "elsewhere_hint": "Twilio sends this number's texts to another system, so replies don't show here. Use \"Fix webhooks\" only if nothing else uses this number.",
+    "firebase": "On the old system",
+    "firebase_hint": "This number still points at the old servers (Firebase). The move of this sub-account points it here.",
+    "messaging_service": "Messaging Service",
+    "messaging_service_hint": "This number is in a Twilio Messaging Service that sends its texts to its own address. In Twilio: Messaging > Services > Integration > \"Defer to sender's webhook\".",
+    "missing": "Not in Twilio",
+    "missing_hint": "This number is no longer in the Twilio account. Disconnect it here.",
+    "not_configured": "Webhooks not set",
+    "not_configured_hint": "Saved here, but this server may not change Twilio yet, so the number's webhooks were not set.",
+    "needs_repair": "Webhooks need fixing",
+    "needs_repair_hint": "Select \"Fix webhooks\" to point this number at the CRM.",
+    "error": "Check failed",
+    "error_hint": "Twilio did not answer the check. Try Refresh Numbers."
+  }
+}

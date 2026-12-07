@@ -1,0 +1,20 @@
+{
+  "tones": {
+    "friendly": "Cercano",
+    "professional": "Profesional",
+    "persuasive": "Persuasivo",
+    "empathetic": "Empático",
+    "concise": "Conciso"
+  },
+  "languages": {
+    "en": "Inglés",
+    "hi": "Hindi",
+    "bn": "Bengalí"
+  },
+  "quick_actions": {
+    "fix_grammar": "Corregir gramática y ortografía",
+    "shorten": "Acortar",
+    "expand": "Ampliar",
+    "continue": "Seguir escribiendo"
+  }
+}

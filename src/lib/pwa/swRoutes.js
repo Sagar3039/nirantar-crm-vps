@@ -75,7 +75,7 @@ export function pushNotificationFrom(payload) {
   const icon = /^https:\/\/[^\s"'<>]+$/.test(String(d.icon || "")) ? String(d.icon) : "/icons/icon-192.png";
   const ts = Number(d.ts);
   return {
-    title: clip(d.title || n.title, 120) || "New notification",
+    title: clip(d.title || n.title, 120) || "New notification", // i18n-ignore: the service worker has no i18n runtime
     test: d.test === "1",
     options: {
       body: clip(d.body || n.body, 240),

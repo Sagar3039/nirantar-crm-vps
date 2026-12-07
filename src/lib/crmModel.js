@@ -74,7 +74,7 @@ export function normalizeLegacyOpportunity(opp, pipelines = []) {
   const status = DEAL_STATUSES.includes(String(o.status || "").toLowerCase()) ? String(o.status).toLowerCase() : "open";
   return {
     ...o,
-    title: o.title || o.name || "Untitled opportunity",
+    title: o.title || o.name || "Untitled opportunity", // i18n-ignore: kept on the record when it is saved back
     stage: o.stage || o.stage_name || firstStage,
     pipeline_id: pipeline?.id || o.pipeline_id || "",
     value: Number.isFinite(value) ? value : 0,

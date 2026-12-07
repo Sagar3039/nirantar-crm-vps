@@ -1,0 +1,8 @@
+{
+  "wizard_steps": {
+    "name": "Name and category",
+    "details": "Business details",
+    "owner": "Business owner",
+    "review": "Review"
+  }
+}

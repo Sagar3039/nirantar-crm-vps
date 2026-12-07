@@ -3,32 +3,33 @@
  * which banners and menu highlights, maintenance banner text, the System workflow and broadcast forms (checked again
  * by the server: server/src/platformEvents/model.js), merge-field insertion and the statistics line.
  */
+import { lt } from "./libText.js";
 
 export const CHANNEL_LABELS = Object.freeze({ email: "Email", in_app: "In-app notification", popup: "In-app pop-up", highlight: "In-app highlight" });
 export const CHANNEL_ORDER = ["email", "in_app", "popup", "highlight"];
 export const STATUS_LABELS = Object.freeze({ queued: "Queued", sent: "Sent", failed: "Failed", skipped: "Skipped", read: "Read" });
 export const STATUS_TONES = Object.freeze({ queued: "blue", sent: "green", failed: "red", skipped: "neutral", read: "green" });
 export const BROADCAST_STATUS = Object.freeze({
-  draft: { label: "Draft", tone: "neutral" }, scheduled: { label: "Scheduled", tone: "blue" }, sending: { label: "Sending", tone: "amber" },
-  sent: { label: "Sent", tone: "green" }, cancelled: { label: "Cancelled", tone: "neutral" },
+  draft: { get label() { return lt("platformEvents.broadcast_status.draft", {}, "Draft"); }, tone: "neutral" }, scheduled: { get label() { return lt("platformEvents.broadcast_status.scheduled", {}, "Scheduled"); }, tone: "blue" }, sending: { get label() { return lt("platformEvents.broadcast_status.sending", {}, "Sending"); }, tone: "amber" },
+  sent: { get label() { return lt("platformEvents.broadcast_status.sent", {}, "Sent"); }, tone: "green" }, cancelled: { get label() { return lt("platformEvents.broadcast_status.cancelled", {}, "Cancelled"); }, tone: "neutral" },
 });
 export const BROADCAST_TYPES = Object.freeze([
-  { id: "maintenance", label: "Maintenance notice", hint: "Shown to everyone as a banner during the window. Can't be unsubscribed." },
-  { id: "offer", label: "Offer", hint: "A discount or promotion. People can turn offers off." },
-  { id: "feature", label: "New feature", hint: "Announce something new. People can turn these off." },
-  { id: "newsletter", label: "Newsletter", hint: "Regular news. Every email has an unsubscribe link." },
+  { id: "maintenance", get label() { return lt("platformEvents.broadcast_types.maintenance", {}, "Maintenance notice"); }, get hint() { return lt("platformEvents.broadcast_types.maintenance_hint", {}, "Shown to everyone as a banner during the window. Can't be unsubscribed."); } },
+  { id: "offer", get label() { return lt("platformEvents.broadcast_types.offer", {}, "Offer"); }, get hint() { return lt("platformEvents.broadcast_types.offer_hint", {}, "A discount or promotion. People can turn offers off."); } },
+  { id: "feature", get label() { return lt("platformEvents.broadcast_types.feature", {}, "New feature"); }, get hint() { return lt("platformEvents.broadcast_types.feature_hint", {}, "Announce something new. People can turn these off."); } },
+  { id: "newsletter", get label() { return lt("platformEvents.broadcast_types.newsletter", {}, "Newsletter"); }, get hint() { return lt("platformEvents.broadcast_types.newsletter_hint", {}, "Regular news. Every email has an unsubscribe link."); } },
 ]);
 export const RECIPIENT_LABELS = Object.freeze({ subject: "The person it is about", actor: "Who did it", agency_admins: "Agency owners", sub_account_admins: "Sub-account admins", platform_admins: "Platform admins" });
 export const ROLE_OPTIONS = Object.freeze([
-  { id: "platform_admin", label: "Platform admins" }, { id: "agency_admin", label: "Agency owners & admins" },
-  { id: "sub_account_admin", label: "Sub-account admins" }, { id: "staff", label: "Staff & viewers" },
+  { id: "platform_admin", get label() { return lt("platformEvents.role_options.platform_admin", {}, "Platform admins"); } }, { id: "agency_admin", get label() { return lt("platformEvents.role_options.agency_admin", {}, "Agency owners & admins"); } },
+  { id: "sub_account_admin", get label() { return lt("platformEvents.role_options.sub_account_admin", {}, "Sub-account admins"); } }, { id: "staff", get label() { return lt("platformEvents.role_options.staff", {}, "Staff & viewers"); } },
 ]);
 export const PLAN_STATUS_OPTIONS = Object.freeze([
-  { id: "any", label: "Any plan status" }, { id: "trialing", label: "On a free trial" }, { id: "paying", label: "On a paid plan" }, { id: "no_plan", label: "No plan yet" },
+  { id: "any", get label() { return lt("platformEvents.plan_status_options.any", {}, "Any plan status"); } }, { id: "trialing", get label() { return lt("platformEvents.plan_status_options.trialing", {}, "On a free trial"); } }, { id: "paying", get label() { return lt("platformEvents.plan_status_options.paying", {}, "On a paid plan"); } }, { id: "no_plan", get label() { return lt("platformEvents.plan_status_options.no_plan", {}, "No plan yet"); } },
 ]);
 export const MATCH_OPS = Object.freeze([
-  { id: "eq", label: "is" }, { id: "neq", label: "is not" }, { id: "in", label: "is one of" }, { id: "contains", label: "contains" },
-  { id: "exists", label: "has a value" }, { id: "gte", label: "is at least" }, { id: "lte", label: "is at most" },
+  { id: "eq", get label() { return lt("platformEvents.match_ops.eq", {}, "is"); } }, { id: "neq", get label() { return lt("platformEvents.match_ops.neq", {}, "is not"); } }, { id: "in", get label() { return lt("platformEvents.match_ops.in", {}, "is one of"); } }, { id: "contains", get label() { return lt("platformEvents.match_ops.contains", {}, "contains"); } },
+  { id: "exists", get label() { return lt("platformEvents.match_ops.exists", {}, "has a value"); } }, { id: "gte", get label() { return lt("platformEvents.match_ops.gte", {}, "is at least"); } }, { id: "lte", get label() { return lt("platformEvents.match_ops.lte", {}, "is at most"); } },
 ]);
 const COMMON_FIELDS = ["recipient.first_name", "recipient.name", "recipient.email", "agency.name", "sub_account.name", "place.name", "actor.name", "brand.name", "app_url"];
 

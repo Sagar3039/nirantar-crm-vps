@@ -7,17 +7,18 @@
  *   priceLabel(price, type)               "$1.15 / month" | "See Twilio pricing"
  *   searchFilters(form)                   search form -> searchTwilioNumbers filters
  */
+import { lt } from "./libText.js";
 
 export const RECEIVING = {
-  ok: { tone: "green", label: "Receiving", hint: "Texts and calls to this number reach the CRM. Webhooks OK." },
-  repaired: { tone: "green", label: "Receiving", hint: "This number's webhook was wrong and has just been fixed." },
-  elsewhere: { tone: "amber", label: "Texts go elsewhere", hint: "Twilio sends this number's texts to another system, so replies don't show here. Use \"Fix webhooks\" only if nothing else uses this number." },
-  firebase: { tone: "amber", label: "On the old system", hint: "This number still points at the old servers (Firebase). The move of this sub-account points it here." },
-  messaging_service: { tone: "amber", label: "Messaging Service", hint: "This number is in a Twilio Messaging Service that sends its texts to its own address. In Twilio: Messaging > Services > Integration > \"Defer to sender's webhook\"." },
-  missing: { tone: "red", label: "Not in Twilio", hint: "This number is no longer in the Twilio account. Disconnect it here." },
-  not_configured: { tone: "amber", label: "Webhooks not set", hint: "Saved here, but this server may not change Twilio yet, so the number's webhooks were not set." },
-  needs_repair: { tone: "amber", label: "Webhooks need fixing", hint: "Select \"Fix webhooks\" to point this number at the CRM." },
-  error: { tone: "red", label: "Check failed", hint: "Twilio did not answer the check. Try Refresh Numbers." },
+  ok: { tone: "green", get label() { return lt("phoneSystem.receiving.ok", {}, "Receiving"); }, get hint() { return lt("phoneSystem.receiving.ok_hint", {}, "Texts and calls to this number reach the CRM. Webhooks OK."); } },
+  repaired: { tone: "green", get label() { return lt("phoneSystem.receiving.repaired", {}, "Receiving"); }, get hint() { return lt("phoneSystem.receiving.repaired_hint", {}, "This number's webhook was wrong and has just been fixed."); } },
+  elsewhere: { tone: "amber", get label() { return lt("phoneSystem.receiving.elsewhere", {}, "Texts go elsewhere"); }, get hint() { return lt("phoneSystem.receiving.elsewhere_hint", {}, "Twilio sends this number's texts to another system, so replies don't show here. Use \"Fix webhooks\" only if nothing else uses this number."); } },
+  firebase: { tone: "amber", get label() { return lt("phoneSystem.receiving.firebase", {}, "On the old system"); }, get hint() { return lt("phoneSystem.receiving.firebase_hint", {}, "This number still points at the old servers (Firebase). The move of this sub-account points it here."); } },
+  messaging_service: { tone: "amber", get label() { return lt("phoneSystem.receiving.messaging_service", {}, "Messaging Service"); }, get hint() { return lt("phoneSystem.receiving.messaging_service_hint", {}, "This number is in a Twilio Messaging Service that sends its texts to its own address. In Twilio: Messaging > Services > Integration > \"Defer to sender's webhook\"."); } },
+  missing: { tone: "red", get label() { return lt("phoneSystem.receiving.missing", {}, "Not in Twilio"); }, get hint() { return lt("phoneSystem.receiving.missing_hint", {}, "This number is no longer in the Twilio account. Disconnect it here."); } },
+  not_configured: { tone: "amber", get label() { return lt("phoneSystem.receiving.not_configured", {}, "Webhooks not set"); }, get hint() { return lt("phoneSystem.receiving.not_configured_hint", {}, "Saved here, but this server may not change Twilio yet, so the number's webhooks were not set."); } },
+  needs_repair: { tone: "amber", get label() { return lt("phoneSystem.receiving.needs_repair", {}, "Webhooks need fixing"); }, get hint() { return lt("phoneSystem.receiving.needs_repair_hint", {}, "Select \"Fix webhooks\" to point this number at the CRM."); } },
+  error: { tone: "red", get label() { return lt("phoneSystem.receiving.error", {}, "Check failed"); }, get hint() { return lt("phoneSystem.receiving.error_hint", {}, "Twilio did not answer the check. Try Refresh Numbers."); } },
 };
 export const receivingBadge = (state) => RECEIVING[state] || null;
 

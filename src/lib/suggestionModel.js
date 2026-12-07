@@ -3,15 +3,16 @@
  * Pure (no React, no Firebase): importable from Node tests. The server decides everything again
  * (functions/src/agency/suggestionModel.js); tests/suggestions-model.test.js fails when the two lists differ.
  */
+import { lt } from "./libText.js";
 
 export const STATUSES = ["new", "under_review", "planned", "in_progress", "released", "not_planned"];
 export const STATUS_META = {
-  new: { label: "New", tone: "neutral" },
-  under_review: { label: "Under review", tone: "amber" },
-  planned: { label: "Planned", tone: "blue" },
-  in_progress: { label: "In progress", tone: "blue" },
-  released: { label: "Released", tone: "green" },
-  not_planned: { label: "Not planned", tone: "red" },
+  new: { get label() { return lt("suggestions.status_meta.new", {}, "New"); }, tone: "neutral" },
+  under_review: { get label() { return lt("suggestions.status_meta.under_review", {}, "Under review"); }, tone: "amber" },
+  planned: { get label() { return lt("suggestions.status_meta.planned", {}, "Planned"); }, tone: "blue" },
+  in_progress: { get label() { return lt("suggestions.status_meta.in_progress", {}, "In progress"); }, tone: "blue" },
+  released: { get label() { return lt("suggestions.status_meta.released", {}, "Released"); }, tone: "green" },
+  not_planned: { get label() { return lt("suggestions.status_meta.not_planned", {}, "Not planned"); }, tone: "red" },
 };
 export const EDITABLE_STATUSES = ["new", "under_review"];
 
@@ -107,15 +108,15 @@ export const shareUrl = (origin, id) => `${String(origin || "").replace(/\/+$/, 
 // ------------------------------------------------------------------ filters ----
 
 export const SORTS = [
-  { key: "trending", label: "Trending" },
-  { key: "top", label: "Top" },
-  { key: "new", label: "New" },
-  { key: "updated", label: "Recently updated" },
+  { key: "trending", get label() { return lt("suggestions.sorts.trending", {}, "Trending"); } },
+  { key: "top", get label() { return lt("suggestions.sorts.top", {}, "Top"); } },
+  { key: "new", get label() { return lt("suggestions.sorts.new", {}, "New"); } },
+  { key: "updated", get label() { return lt("suggestions.sorts.updated", {}, "Recently updated"); } },
 ];
 export const VIEWS = [
-  { key: "all", label: "All" },
-  { key: "mine", label: "My posts" },
-  { key: "voted", label: "My votes" },
+  { key: "all", get label() { return lt("suggestions.views.all", {}, "All"); } },
+  { key: "mine", get label() { return lt("suggestions.views.mine", {}, "My posts"); } },
+  { key: "voted", get label() { return lt("suggestions.views.voted", {}, "My votes"); } },
 ];
 
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);

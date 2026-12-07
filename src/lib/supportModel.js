@@ -6,13 +6,14 @@
 import { BRAND } from "./brand.js";
 import { labelOf } from "./suggestionModel.js";
 
+import { lt } from "./libText.js";
 export const TOPICS = ["question", "bug", "billing", "access", "other"];
 export const TOPIC_LABELS = { question: "Question", bug: "Something isn't working", billing: "Billing", access: "Account access", other: "Other" };
 export const STATUSES = ["open", "answered", "solved"];
 export const STATUS_META = {
-  open: { label: "Open", tone: "amber" },
-  answered: { label: "Answered", tone: "blue" },
-  solved: { label: "Solved", tone: "green" },
+  open: { get label() { return lt("support.status_meta.open", {}, "Open"); }, tone: "amber" },
+  answered: { get label() { return lt("support.status_meta.answered", {}, "Answered"); }, tone: "blue" },
+  solved: { get label() { return lt("support.status_meta.solved", {}, "Solved"); }, tone: "green" },
 };
 export const PRIORITIES = ["urgent", "high", "medium", "low"];
 
@@ -78,7 +79,7 @@ export function cleanHelpUrl(v) {
 export function contactGroups(config) {
   const groups = [];
   const add = (key, title, hours, items) => { if (items.length) groups.push({ key, title, hours, items }); };
-  const mail = (email) => ({ key: "email", label: "Email", value: email, href: `mailto:${email}`, external: false });
+  const mail = (email) => ({ key: "email", get label() { return lt("support.contact_groups.email", {}, "Email"); }, value: email, href: `mailto:${email}`, external: false });
   const agencyEmail = cleanEmail(config?.agency?.email);
   if (agencyEmail) add("agency", oneLine(config.agency.name) || "Your agency", "", [mail(agencyEmail)]);
   const n = config?.nirantar || {};
@@ -88,9 +89,9 @@ export function contactGroups(config) {
   const help = cleanHelpUrl(n.help_url);
   add("nirantar", `${BRAND.name} support`, oneLine(n.hours).slice(0, LIMITS.hoursMax), [
     ...(email ? [mail(email)] : []),
-    ...(phone ? [{ key: "phone", label: "Phone", value: phone, href: `tel:${phone.replace(/[^\d+]/g, "")}`, external: false }] : []),
+    ...(phone ? [{ key: "phone", get label() { return lt("support.contact_groups.phone", {}, "Phone"); }, value: phone, href: `tel:${phone.replace(/[^\d+]/g, "")}`, external: false }] : []),
     ...(whatsapp ? [{ key: "whatsapp", label: "WhatsApp", value: `+${whatsapp}`, href: `https://wa.me/${whatsapp}`, external: true }] : []),
-    ...(help ? [{ key: "help", label: "Help centre", value: new URL(help).hostname, href: help, external: true }] : []),
+    ...(help ? [{ key: "help", get label() { return lt("support.contact_groups.help", {}, "Help centre"); }, value: new URL(help).hostname, href: help, external: true }] : []),
   ]);
   return groups;
 }

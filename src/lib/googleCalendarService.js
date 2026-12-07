@@ -3,6 +3,7 @@ import { auth } from "@/lib/firebase";
 import { writeSubAccount } from "@/lib/tenancyWrites";
 import { toast } from "sonner";
 
+import { lt } from "./libText.js";
 const GCAL_TOKEN_KEY = "nirantar_gcal_access_token";
 const GCAL_EMAIL_KEY = "nirantar_gcal_connected_email";
 const GCAL_EXPIRY_KEY = "nirantar_gcal_token_expiry";
@@ -64,7 +65,7 @@ export async function connectGoogleCalendar(subAccountId) {
       }
     }
 
-    toast.success(`Connected Google Calendar (${email})`);
+    toast.success(lt("googleCalendar.connected", { email }, "Connected Google Calendar ({{email}})"));
     return { accessToken, email };
   } catch (err) {
     console.error("Google Calendar connection error:", err);
@@ -147,7 +148,7 @@ export async function fetchGoogleCalendarEvents(accessToken) {
   const data = await res.json();
   return (data.items || []).map((e) => ({
     id: e.id,
-    title: e.summary || "Untitled Event",
+    title: e.summary || lt("googleCalendar.untitled", {}, "Untitled Event"),
     description: e.description || "",
     location: e.location || "",
     start_time: e.start?.dateTime || e.start?.date,

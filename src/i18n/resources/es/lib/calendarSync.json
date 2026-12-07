@@ -1,0 +1,14 @@
+{
+  "calendar_providers": {
+    "google": "Google Calendar",
+    "outlook": "Outlook / Microsoft 365"
+  },
+  "sync_modes": {
+    "two_way": "Bidireccional",
+    "two_way_hint": "Los eventos se ven en color, los invitados pasan a ser contactos y los flujos de trabajo se ejecutan.",
+    "one_way": "Unidireccional",
+    "one_way_hint": "Las citas del CRM van al calendario. Los eventos del calendario se ven en gris; sin contactos ni flujos de trabajo.",
+    "disabled_triggers": "Bidireccional, sin disparadores",
+    "disabled_triggers_hint": "Como el bidireccional, pero los eventos sincronizados nunca inician flujos de trabajo."
+  }
+}
