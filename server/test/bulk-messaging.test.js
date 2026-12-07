@@ -472,7 +472,10 @@ describe("schedule, drip, windows and controls", () => {
   test("drip: batches of 2 every hour, only on chosen days and between chosen hours (account time zone)", async () => {
     // a window that is closed right now in IST: starts 6 h from now, 2 h long
     const nowIst = localParts(Date.now(), "Asia/Kolkata");
-    const startH = (Number(nowIst.hour) + 6) % 24;
+    // ...and never runs into midnight: from 22:00 the 2-hour window would be cut to 1 hour and the second batch
+    // would rightly move to the next day (this failed when the suite ran at 16:00-17:59 IST)
+    const h0 = Number(nowIst.hour);
+    const startH = (h0 + 6) % 24 > 21 ? (h0 + 9) % 24 : (h0 + 6) % 24;
     const endH = Math.min(startH + 2, 24);
     const hh = (h) => `${String(h).padStart(2, "0")}:00`;
     const r = await bulk("SB", {

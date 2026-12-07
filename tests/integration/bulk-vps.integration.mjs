@@ -180,7 +180,7 @@ check('bulk email: preview by filter', reqs('/email/bulk/preview', 'POST').some(
 check('bulk email: 168,500 will receive it', text().includes('168,500 will receive it'), text().slice(0, 400));
 await unmount();
 await mount(h(BulkWhatsAppModal, { accountId: 'acc1', contactIds: allIds, contacts: onScreen, selection, onClose: () => {}, onStarted: () => {}, timeZone: 'Asia/Kolkata' }));
-check('bulk WhatsApp: preview by filter and the whole count in the title', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'whatsapp' && r.body.spec) && text().includes('170000 selected contacts'), text().slice(0, 300));
+check('bulk WhatsApp: preview by filter and the whole count in the title', reqs('/messaging/bulk/preview', 'POST').some((r) => r.body.channel === 'whatsapp' && r.body.spec) && /170[,.  ]?000 selected contacts/.test(text()), text().slice(0, 300));
 await unmount();
 
 /* ---- 4. Bulk Actions drawer: retry failed, recipients from the server --------------------------------------------- */
