@@ -21,8 +21,10 @@ import { useConnector, TargetPickerDialog, BlueskyDialog } from "./social/Connec
 import { NetworkGlyph } from "./social/NetworkIcon";
 import { callPlanner, useLiveSocial, usePlannerStatus } from "./social/socialApi";
 import { localToUtcMs, resolveTimeZone } from "./social/socialModel";
+import { useTranslation } from "@/i18n/react";
 
 export default function SocialPlannerView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const status = usePlannerStatus(accountId);
   const accountsLive = useLiveSocial("SocialAccount", accountId);
   const postsLive = useLiveSocial("SocialPost", accountId);
@@ -54,19 +56,19 @@ export default function SocialPlannerView({ accountId }) {
   const remove = async (post) => {
     const published = Number(post.published_count) > 0;
     const ok = await confirmAction({
-      title: post.status === "recurring" ? "Delete this recurring post?" : "Delete this post?",
-      description: published ? "It is removed from the planner only; what was published stays on the networks." : post.status === "recurring" ? "Upcoming occurrences are removed too. Posts already published stay on the networks." : "This can't be undone.",
-      confirmText: "Delete Post",
+      title: post.status === "recurring" ? t("social.planner.deleteRecurringTitle") : t("social.planner.deleteTitle"),
+      description: published ? t("social.planner.deletePublished") : post.status === "recurring" ? t("social.planner.deleteRecurring") : t("social.planner.cantUndo"),
+      confirmText: t("social.planner.deletePost"),
       tone: "danger",
     });
     if (!ok) return;
     setBusy(true);
     try {
       await callPlanner("delete_post", { accountId, id: post.id });
-      toast.success("Post deleted.");
+      toast.success(t("social.planner.deleted"));
       setDetail(null);
     } catch (err) {
-      toast.error(err?.message || "Couldn't delete the post.");
+      toast.error(err?.message || t("social.planner.deleteFailed"));
     } finally {
       setBusy(false);
     }
@@ -76,21 +78,21 @@ export default function SocialPlannerView({ accountId }) {
     setBusy(true);
     try {
       const r = await callPlanner("retry_post", { accountId, id: post.id });
-      toast.success(r.status === "published" ? "Published." : `Retrying ${r.retried} ${r.retried === 1 ? "account" : "accounts"}.`);
+      toast.success(r.status === "published" ? t("social.planner.published") : t("social.planner.retrying", { count: r.retried }));
     } catch (err) {
-      toast.error(err?.message || "Couldn't retry the post.");
+      toast.error(err?.message || t("social.planner.retryFailed"));
     } finally {
       setBusy(false);
     }
   };
 
   if (status.loading || accountsLive.loading) {
-    return <div className="py-16 text-center text-[13px] text-ink-3">Loading social planner…</div>;
+    return <div className="py-16 text-center text-[13px] text-ink-3">{t("social.planner.loading")}</div>;
   }
   if (status.error) {
     return (
       <section className="panel">
-        <EmptyState icon={TriangleAlert} title="The Social Planner couldn't load" body={status.error} action={<Button size="sm" variant="outline" onClick={status.reload}>Try Again</Button>} />
+        <EmptyState icon={TriangleAlert} title={t("social.planner.loadFailed")} body={status.error} action={<Button size="sm" variant="outline" onClick={status.reload}>{t("common:actions.try_again")}</Button>} />
       </section>
     );
   }
@@ -116,33 +118,33 @@ export default function SocialPlannerView({ accountId }) {
       ) : (
         <>
           <Toolbar>
-            <Button type="button" variant="outline" size="sm" onClick={() => setShowAccounts(true)} aria-label={`Accounts: ${accounts.length} connected`}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowAccounts(true)} aria-label={t("social.planner.accountsLabel", { count: accounts.length })}>
               <Users aria-hidden="true" />
-              Accounts
+              {t("social.detail.accounts")}
               <span className="flex items-center gap-1" aria-hidden="true">
                 {[...new Set(accounts.map((a) => a.network))].map((n) => <NetworkGlyph key={n} network={n} className="h-3.5 w-3.5" />)}
               </span>
               <span className="tabular-nums text-ink-3">{accounts.length}</span>
-              {accounts.some((a) => a.status === "needs_reconnect") && <TriangleAlert aria-label="An account needs reconnecting" className="text-amber-300" />}
+              {accounts.some((a) => a.status === "needs_reconnect") && <TriangleAlert aria-label={t("social.planner.needsReconnect")} className="text-amber-300" />}
             </Button>
             {can.edit && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">Tools<ChevronDown aria-hidden="true" /></Button>
+                  <Button type="button" variant="outline" size="sm">{t("social.planner.tools")}<ChevronDown aria-hidden="true" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                  <DropdownMenuItem onSelect={() => setTool("bulk")}><FileSpreadsheet aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Bulk Scheduling with CSV</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setTool("evergreen")}><Layers aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Evergreen Queue</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openFeature("recurring")}><Repeat aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Recurring Post</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setTool("rss")}><Rss aria-hidden="true" className="mr-2 h-3.5 w-3.5" />RSS Feeds</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setTool("bulk")}><FileSpreadsheet aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("social.features.bulk.title")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setTool("evergreen")}><Layers aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("social.planner.evergreen")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openFeature("recurring")}><Repeat aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("social.features.recurring.title")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setTool("rss")}><Rss aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("social.planner.rss")}</DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setTool("invite")}><Send aria-hidden="true" className="mr-2 h-3.5 w-3.5" />Send social connect invite</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setTool("invite")}><Send aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("social.planner.invite")}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
             {can.create && (
               <div className="ml-auto">
-                <Button type="button" size="sm" onClick={() => openComposer()}><Plus aria-hidden="true" />Create Post</Button>
+                <Button type="button" size="sm" onClick={() => openComposer()}><Plus aria-hidden="true" />{t("social.planner.create")}</Button>
               </div>
             )}
           </Toolbar>
