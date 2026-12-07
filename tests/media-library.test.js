@@ -238,10 +238,12 @@ describe('Media Storage: formatting and the picker hand-off', () => {
 describe('Media Storage: wiring (page, picker everywhere, no dead controls)', () => {
   const lib = src('src/components/marketing/media/MediaLibrary.jsx');
   it('the page is the shared library with the GoHighLevel header and toolbar', () => {
+    // The labels live in the English dictionary since the page was translated (marketing:media.*).
+    const words = lib + JSON.stringify(JSON.parse(src('src/i18n/resources/en/marketing/media.json')));
     const page = src('src/pages/account/AccountMediaStorage.jsx');
     assert.match(page, /<MediaLibrary[^>]*variant="page"/);
     for (const label of ['Connect Canva', 'Connect Drive', 'Create an image with AI', 'New folder', 'More upload options', 'More actions', 'Upload Folder', 'Import from URL', 'Select All', 'Download All in This Folder', 'Storage Usage', 'Search the entire media library or explore stock images.', 'No media files found', 'Grid view', 'List view']) {
-      assert.ok(lib.includes(label), `MediaLibrary has "${label}"`);
+      assert.ok(words.includes(label), `MediaLibrary has "${label}"`);
     }
     for (const source of ['My Media', 'Stock Images', 'Google Drive', 'Canva']) assert.ok(lib.includes(`label: "${source}"`), source);
   });

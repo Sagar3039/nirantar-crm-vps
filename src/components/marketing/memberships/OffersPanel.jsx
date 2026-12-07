@@ -13,10 +13,14 @@ import { payHub } from "@/lib/billingApi";
 import { patchDoc, removeDoc, saveOffer } from "./membershipsApi";
 import {
   DEFAULT_WELCOME_BODY, DEFAULT_WELCOME_SUBJECT, WELCOME_BODY_MAX, WELCOME_SUBJECT_MAX, WELCOME_TAGS,
-  dq, sq, formatMoney, plural, renderWelcomePreview, welcomeEmailProblem,
+  dq, sq, formatMoney, renderWelcomePreview, welcomeEmailProblem,
 } from "./membershipsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
-const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
+const TAG_KEYS = { Greeting: "greeting", "First name": "firstName", "Last name": "lastName", "Full name": "fullName", Email: "email", "Offer name": "offerName", "Business name": "businessName", "Business phone": "businessPhone", "Business email": "businessEmail" };
+
+const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" }; // i18n-ignore: permission name sent with the access request
 const EMPTY = {
   name: "", description: "", course_ids: [], price_type: "free", pay_link_id: "", status: "active",
   welcome_email_enabled: true, welcome_subject: "", welcome_body: "", grant_on_test_payments: false,
@@ -44,6 +48,7 @@ const linkPrice = (l) => formatMoney(l.total_cents ?? l.amount_cents ?? l.price_
  * Legacy "Membership" plans (from the old page) are listed so they can be converted.
  */
 export default function OffersPanel({ accountId, accountName, offers, courses, legacyPlans, loading, canEdit, canDelete, onChanged }) {
+  const { t } = useTranslation("marketing");
   const [links, setLinks] = useState([]);
   const [linksState, setLinksState] = useState("loading"); // loading | ready | error
   const [linksError, setLinksError] = useState("");
@@ -71,9 +76,9 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
   const welcomeProblem = () => welcomeEmailProblem({ subject: form.welcome_subject, body: form.welcome_body });
 
   const save = async () => {
-    if (!form.name.trim()) { toast.error("Give the offer a name."); return; }
-    if (!form.course_ids.length) { toast.error("Choose at least one course."); return; }
-    if (form.price_type === "paid" && !form.pay_link_id) { toast.error("Choose the payment link buyers pay through."); return; }
+    if (!form.name.trim()) { toast.error(t("memberships.offers.needName")); return; }
+    if (!form.course_ids.length) { toast.error(t("memberships.offers.needCourse")); return; }
+    if (form.price_type === "paid" && !form.pay_link_id) { toast.error(t("memberships.offers.needLink")); return; }
     const problem = welcomeProblem();
     if (problem) { toast.error(problem); return; }
     const offer = {
@@ -94,29 +99,29 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
       await saveOffer(accountId, offer);
       if (!editing?.id && editing?.legacyId) {
         await patchDoc("Membership", editing.legacyId, { status: "inactive", converted_to_offer: true }).catch((e) => {
-          toast.error(`The offer was created, but the earlier plan wasn’t marked converted: ${e.message}`);
+          toast.error(t("memberships.offers.convertFailed", { error: e.message }));
         });
       }
-      toast.success(editing?.id ? `Saved ${dq(offer.name)}` : `Created ${dq(offer.name)}`);
+      toast.success(editing?.id ? t("memberships.offers.saved", { name: dq(offer.name) }) : t("memberships.offers.created", { name: dq(offer.name) }));
       setEditing(null);
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not save the offer."); } finally { setSaving(false); }
+    } catch (e) { toast.error(e.message || t("memberships.offers.saveFailed")); } finally { setSaving(false); }
   };
 
   const remove = async (offer) => {
     const ok = await confirmAction({
-      title: `Delete offer ${dq(offer.name)}?`,
-      description: "Members who already have it keep their access until you revoke it. Its payment link keeps working but no longer grants access. This cannot be undone.",
-      confirmText: "Delete Offer",
+      title: t("memberships.offers.deleteTitle", { name: dq(offer.name) }),
+      description: t("memberships.offers.deleteBody"),
+      confirmText: t("memberships.offers.delete"),
       tone: "danger",
     });
     if (!ok) return;
     setBusyId(offer.id);
     try {
       await removeDoc("Offer", offer.id);
-      toast.success(`Deleted ${dq(offer.name)}`);
+      toast.success(t("memberships.offers.deleted", { name: dq(offer.name) }));
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not delete the offer."); } finally { setBusyId(""); }
+    } catch (e) { toast.error(e.message || t("memberships.offers.deleteFailed")); } finally { setBusyId(""); }
   };
 
   const insertTag = (tag) => {
@@ -148,21 +153,21 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
   const welcomeIssue = welcomeProblem();
 
   const createButton = canEdit
-    ? <Button size="sm" onClick={() => open()} disabled={!courses.length}><Plus aria-hidden="true" />Create Offer</Button>
-    : <LockedButton size="sm" icon={Plus} accountId={accountId} {...LOCK}>Create Offer</LockedButton>;
+    ? <Button size="sm" onClick={() => open()} disabled={!courses.length}><Plus aria-hidden="true" />{t("memberships.offers.create")}</Button>
+    : <LockedButton size="sm" icon={Plus} accountId={accountId} {...LOCK}>{t("memberships.offers.create")}</LockedButton>;
 
   return (
     <div className="flex flex-col gap-6">
       <Section
-        title="Offers"
-        description="What members get access to. Free offers can be joined from the portal; paid offers unlock when their payment link is paid."
+        title={t("memberships.detail.offers")}
+        description={t("memberships.offers.body")}
         actions={createButton}
         flush
       >
         {loading ? (
-          <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">Loading offers…</p>
+          <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">{t("memberships.offers.loading")}</p>
         ) : offers.length === 0 ? (
-          <EmptyState compact icon={Tag} title="No offers yet" body={courses.length ? "Create an offer to give people access to one or more courses." : "Create a course first, then bundle it into an offer."} />
+          <EmptyState compact icon={Tag} title={t("memberships.offers.none")} body={courses.length ? t("memberships.offers.noneBody") : t("memberships.offers.noneNoCourse")} />
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {offers.map((o) => {
@@ -173,21 +178,21 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
                   <div className="mr-auto min-w-0 flex-1 basis-48">
                     <p className="truncate text-[13.5px] font-medium text-ink">{o.name}</p>
                     <p className="truncate text-[12px] text-ink-3">
-                      {n ? `${plural(n, "course")}: ${(o.course_ids || []).map((id) => courses.find((c) => c.id === id)?.title).filter(Boolean).join(", ")}` : "No courses"}
-                      {o.welcome_email_enabled === false ? " · No welcome email" : ""}
+                      {n ? `${t("memberships.members.courses", { count: n, n: formatNumber(n) })}: ${(o.course_ids || []).map((id) => courses.find((c) => c.id === id)?.title).filter(Boolean).join(", ")}` : t("memberships.offers.noCourses")}
+                      {o.welcome_email_enabled === false ? ` · ${t("memberships.offers.noWelcome")}` : ""}
                     </p>
                   </div>
                   <StatusPill tone={o.price_type === "paid" ? (link && link.is_active === false ? "amber" : "blue") : "neutral"}>
-                    {o.price_type === "paid" ? linkLabel(o.pay_link_id) : "Free"}{link && link.is_active === false ? " (link inactive)" : ""}
+                    {o.price_type === "paid" ? linkLabel(o.pay_link_id) : t("memberships.offers.free")}{link && link.is_active === false ? ` ${t("memberships.offers.linkInactive")}` : ""}
                   </StatusPill>
-                  <StatusPill tone={o.status === "active" ? "green" : "neutral"}>{o.status === "active" ? "Active" : o.status === "archived" ? "Archived" : "Inactive"}</StatusPill>
+                  <StatusPill tone={o.status === "active" ? "green" : "neutral"}>{o.status === "active" ? t("memberships.status.active") : o.status === "archived" ? t("memberships.status.archived") : t("memberships.status.inactive")}</StatusPill>
                   <div className="flex items-center">
                     {canEdit
-                      ? <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Edit offer ${sq(o.name)}`} onClick={() => open(o)}><Pencil aria-hidden="true" /></Button>
-                      : <LockedButton variant="ghost" size="icon" iconOnly className="h-9 w-9" accountId={accountId} requestKey={LOCK.requestKey} label={`Edit offer ${sq(o.name)}`} />}
+                      ? <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t("memberships.offers.editOne", { name: sq(o.name) })} onClick={() => open(o)}><Pencil aria-hidden="true" /></Button>
+                      : <LockedButton variant="ghost" size="icon" iconOnly className="h-9 w-9" accountId={accountId} requestKey={LOCK.requestKey} label={t("memberships.offers.editOne", { name: sq(o.name) })} />}
                     {canDelete
-                      ? <Button variant="ghost" size="icon" className="h-9 w-9 hover:text-red-300" aria-label={`Delete offer ${sq(o.name)}`} disabled={busyId === o.id} onClick={() => remove(o)}><Trash2 aria-hidden="true" /></Button>
-                      : <LockedButton variant="ghost" size="icon" iconOnly className="h-9 w-9" accountId={accountId} requestKey={LOCK.requestKey} label={`Delete offer ${sq(o.name)}`} />}
+                      ? <Button variant="ghost" size="icon" className="h-9 w-9 hover:text-red-300" aria-label={t("memberships.offers.deleteOne", { name: sq(o.name) })} disabled={busyId === o.id} onClick={() => remove(o)}><Trash2 aria-hidden="true" /></Button>
+                      : <LockedButton variant="ghost" size="icon" iconOnly className="h-9 w-9" accountId={accountId} requestKey={LOCK.requestKey} label={t("memberships.offers.deleteOne", { name: sq(o.name) })} />}
                   </div>
                 </li>
               );
@@ -197,22 +202,22 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
       </Section>
 
       {pendingLegacy.length > 0 && (
-        <Section title="Earlier Plans" description="Plans created before courses existed. Convert each into an offer so it grants real access." flush>
+        <Section title={t("memberships.offers.legacy")} description={t("memberships.offers.legacyBody")} flush>
           <ul className="divide-y divide-line border-t border-line">
             {pendingLegacy.map((p) => (
               <li key={p.id} className="flex min-h-11 flex-wrap items-center gap-3 px-5 py-2.5">
                 <div className="mr-auto min-w-0">
                   <p className="truncate text-[13.5px] font-medium text-ink">{p.name}</p>
                   <p className="text-[12px] tabular-nums text-ink-3">
-                    {formatMoney(Math.round(Number(p.price || 0) * 100), p.currency || "usd")} / {p.interval === "yearly" ? "year" : p.interval === "one_time" ? "one time" : "month"}
+                    {formatMoney(Math.round(Number(p.price || 0) * 100), p.currency || "usd")} / {p.interval === "yearly" ? t("memberships.offers.year") : p.interval === "one_time" ? t("memberships.offers.oneTime") : t("memberships.offers.month")}
                   </p>
                 </div>
                 {canEdit ? (
                   <Button variant="outline" size="sm" className="h-9" disabled={!courses.length} onClick={() => open(null, { name: p.name, description: p.description || "", price_type: Number(p.price) > 0 ? "paid" : "free" }, p.id)}>
-                    Convert to Offer
+                    {t("memberships.offers.convert")}
                   </Button>
                 ) : (
-                  <LockedButton size="sm" accountId={accountId} {...LOCK}>Convert to Offer</LockedButton>
+                  <LockedButton size="sm" accountId={accountId} {...LOCK}>{t("memberships.offers.convert")}</LockedButton>
                 )}
               </li>
             ))}
@@ -223,74 +228,74 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
       <FormDialog
         open={Boolean(editing)}
         onOpenChange={(o) => !o && setEditing(null)}
-        title={editing?.id ? `Edit Offer ${dq(editing.name)}` : "Create Offer"}
+        title={editing?.id ? t("memberships.offers.editTitle", { name: dq(editing.name) }) : t("memberships.offers.create")}
         onSubmit={save}
         submitting={saving}
-        submitText={editing?.id ? "Save Offer" : "Create Offer"}
+        submitText={editing?.id ? t("memberships.offers.save") : t("memberships.offers.create")}
         size="lg"
       >
         <div className="flex flex-col gap-4">
-          <Field label="Offer Name" required>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" placeholder="All-access pass" />
+          <Field label={t("memberships.offers.name")} required>
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" placeholder={t("memberships.offers.namePlaceholder")} />
           </Field>
-          <Field label="Description">
+          <Field label={t("memberships.offers.description")}>
             <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
           <fieldset>
-            <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">Courses Included <span aria-hidden="true" className="text-red-400">*</span></legend>
+            <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">{t("memberships.offers.included")} <span aria-hidden="true" className="text-red-400">*</span></legend>
             <div className="flex flex-col gap-1">
               {courses.map((c) => (
                 <label key={c.id} className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-[13px] text-ink-2 hover:bg-surface-2">
                   <input type="checkbox" checked={form.course_ids.includes(c.id)} onChange={() => toggleCourse(c.id)} className="h-4 w-4 accent-blue-600" />
                   <span className="mr-auto">{c.title}</span>
-                  {c.status !== "published" && <StatusPill>Draft</StatusPill>}
+                  {c.status !== "published" && <StatusPill>{t("memberships.status.draft")}</StatusPill>}
                 </label>
               ))}
             </div>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Price">
+            <Field label={t("memberships.offers.price")}>
               <NativeSelect value={form.price_type} onChange={(e) => setForm({ ...form, price_type: e.target.value })}>
-                <option value="free">Free</option>
-                <option value="paid">Paid (payment link)</option>
+                <option value="free">{t("memberships.offers.free")}</option>
+                <option value="paid">{t("memberships.offers.paid")}</option>
               </NativeSelect>
             </Field>
-            <Field label="Status">
+            <Field label={t("memberships.offers.status")}>
               <NativeSelect value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                {form.status === "archived" && <option value="archived">Archived</option>}
+                <option value="active">{t("memberships.status.active")}</option>
+                <option value="inactive">{t("memberships.status.inactive")}</option>
+                {form.status === "archived" && <option value="archived">{t("memberships.status.archived")}</option>}
               </NativeSelect>
             </Field>
           </div>
           {form.price_type === "paid" && (
             linksState === "loading" ? (
               <div className="space-y-1.5">
-                <p className="text-[12.5px] font-medium text-ink-2">Payment Link</p>
-                <p role="status" className="text-[13px] text-ink-3">Loading payment links…</p>
+                <p className="text-[12.5px] font-medium text-ink-2">{t("memberships.offers.payLink")}</p>
+                <p role="status" className="text-[13px] text-ink-3">{t("memberships.offers.loadingLinks")}</p>
               </div>
             ) : linksState === "error" ? (
               <div className="space-y-1.5">
-                <p className="text-[12.5px] font-medium text-ink-2">Payment Link</p>
-                <p role="alert" className="text-[13px] text-red-300">{linksError} <button type="button" className="text-blue-300 underline" onClick={loadLinks}>Try again</button></p>
+                <p className="text-[12.5px] font-medium text-ink-2">{t("memberships.offers.payLink")}</p>
+                <p role="alert" className="text-[13px] text-red-300">{linksError} <button type="button" className="text-blue-300 underline" onClick={loadLinks}>{t("common:actions.try_again")}</button></p>
               </div>
             ) : links.length ? (
               <Field
-                label="Payment Link"
+                label={t("memberships.offers.payLink")}
                 required
                 error={linkInactive ? "This payment link is inactive, so nobody can pay it. You can still save; turn it on in Payments or pick another." : undefined}
-                hint="Buyers who pay this link get the offer automatically, using the email they pay with."
+                hint={t("memberships.offers.payLinkHint")}
               >
                 <NativeSelect value={form.pay_link_id || ""} onChange={(e) => setForm({ ...form, pay_link_id: e.target.value })}>
-                  <option value="">Choose a payment link</option>
-                  {links.map((l) => <option key={l.id} value={l.id}>{l.name} · {linkPrice(l)}{l.is_active === false ? " (inactive)" : ""}</option>)}
+                  <option value="">{t("memberships.offers.chooseLink")}</option>
+                  {links.map((l) => <option key={l.id} value={l.id}>{l.name} · {linkPrice(l)}{l.is_active === false ? ` ${t("memberships.members.inactive")}` : ""}</option>)}
                 </NativeSelect>
               </Field>
             ) : (
               <div className="space-y-1.5">
-                <p className="text-[12.5px] font-medium text-ink-2">Payment Link</p>
+                <p className="text-[12.5px] font-medium text-ink-2">{t("memberships.offers.payLink")}</p>
                 <p className="text-[13px] text-ink-3">
-                  No payment links yet. <Link className="text-blue-300 hover:underline" to={`/account/${accountId}/payments`}>Create one in Payments</Link>, then come back.
+                  {t("memberships.offers.noLinks")} <Link className="text-blue-300 hover:underline" to={`/account/${accountId}/payments`}>{t("memberships.offers.createInPayments")}</Link>{t("memberships.offers.comeBack")}
                 </p>
               </div>
             )
@@ -300,14 +305,14 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
             <label className="flex items-start gap-2 text-[13px] text-ink-2">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-blue-600" checked={form.grant_on_test_payments} onChange={(e) => setForm({ ...form, grant_on_test_payments: e.target.checked })} />
               <span>
-                Also grant access for test-mode payments
-                <span className="block text-[12px] text-ink-3">Handy while you try the checkout yourself. Turn it off before going live.</span>
+                {t("memberships.offers.testMode")}
+                <span className="block text-[12px] text-ink-3">{t("memberships.offers.testModeHint")}</span>
               </span>
             </label>
           )}
 
           <fieldset className="rounded-xl border border-line p-4">
-            <legend className="px-1 text-[12.5px] font-medium text-ink-2"><Mail aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />Welcome Email</legend>
+            <legend className="px-1 text-[12.5px] font-medium text-ink-2"><Mail aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />{t("memberships.offers.welcome")}</legend>
             <label className="flex items-start gap-3 text-[13px] text-ink-2">
               <Switch
                 checked={form.welcome_email_enabled}
@@ -315,39 +320,39 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
                 aria-describedby="welcome-toggle-hint"
               />
               <span>
-                Email new members their sign-in link when they get this offer
-<span id="welcome-toggle-hint" className="block text-[12px] text-ink-3">Your login link is added automatically below the message. Leave the fields empty to use the default message.</span>
+                {t("memberships.offers.welcomeToggle")}
+<span id="welcome-toggle-hint" className="block text-[12px] text-ink-3">{t("memberships.offers.welcomeHint")}</span>
               </span>
             </label>
             {form.welcome_email_enabled && (
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
                 <div className="flex flex-col gap-3">
-                  <Field label="Subject" hint={`Default: ${DEFAULT_WELCOME_SUBJECT}`}>
+                  <Field label={t("memberships.offers.subject")} hint={t("memberships.offers.default", { value: DEFAULT_WELCOME_SUBJECT })}>
                     <Input value={form.welcome_subject} maxLength={WELCOME_SUBJECT_MAX} onChange={(e) => setForm({ ...form, welcome_subject: e.target.value })} placeholder={DEFAULT_WELCOME_SUBJECT} autoComplete="off" />
                   </Field>
-                  <Field label="Message" hint="Plain text, at most one https:// link. Your login link is added automatically below it." error={welcomeIssue || undefined}>
+                  <Field label={t("memberships.offers.message")} hint={t("memberships.offers.messageHint")} error={welcomeIssue || undefined}>
                     <Textarea ref={bodyRef} rows={6} maxLength={WELCOME_BODY_MAX} value={form.welcome_body} onChange={(e) => setForm({ ...form, welcome_body: e.target.value })} placeholder={DEFAULT_WELCOME_BODY} />
                   </Field>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12px] text-ink-3">Insert:</span>
-                    {WELCOME_TAGS.filter((t) => !t.hidden).map((t) => (
-                      <Button key={t.tag} type="button" size="sm" variant="outline" className="h-8 text-[12px]" onClick={() => insertTag(t.tag)} aria-label={`Insert ${t.label} merge tag`}>
-                        {t.label}
+                    <span className="text-[12px] text-ink-3">{t("memberships.offers.insert")}</span>
+                    {WELCOME_TAGS.filter((tag) => !tag.hidden).map((tag) => (
+                      <Button key={tag.tag} type="button" size="sm" variant="outline" className="h-8 text-[12px]" onClick={() => insertTag(tag.tag)} aria-label={t("memberships.offers.insertTag", { label: t(`memberships.offers.tags.${TAG_KEYS[tag.label]}`, { defaultValue: tag.label }) })}>
+                        {t(`memberships.offers.tags.${TAG_KEYS[tag.label]}`, { defaultValue: tag.label })}
                       </Button>
                     ))}
                   </div>
                 </div>
                 <div aria-live="polite">
-                  <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">Preview</p>
+                  <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">{t("memberships.offers.preview")}</p>
                   <div className="rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
-                    <p className="text-[12px] text-ink-4">Subject</p>
+                    <p className="text-[12px] text-ink-4">{t("memberships.offers.subject")}</p>
                     <p className="mb-3 break-words font-medium text-ink">{subjectPreview}</p>
                     <p className="whitespace-pre-wrap break-words leading-6 text-ink-2">{bodyPreview}</p>
                     <p className="mt-3 rounded-md border border-dashed border-line-2 px-2 py-1.5 text-[12px] text-ink-3">
-                      Sign-in link to your member portal (added automatically)
+                      {t("memberships.offers.signInAdded")}
                     </p>
                   </div>
-                  {!form.welcome_subject.trim() && !form.welcome_body.trim() && <p className="mt-1.5 text-[12px] text-ink-4">Showing the default message.</p>}
+                  {!form.welcome_subject.trim() && !form.welcome_body.trim() && <p className="mt-1.5 text-[12px] text-ink-4">{t("memberships.offers.showingDefault")}</p>}
                 </div>
               </div>
             )}

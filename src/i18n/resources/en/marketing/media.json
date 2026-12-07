@@ -1,0 +1,348 @@
+{
+  "folders": "Folders",
+  "topLevel": "Folders (top level)",
+  "thisFolder": "this folder",
+  "theFolder": "the folder",
+  "toasts": {
+    "viewerUpload": "Viewers can't upload files.",
+    "folderCreated": "Folder \"{{name}}\" created.",
+    "folderFailed": "Could not create the folder.",
+    "renameFailed": "Could not rename.",
+    "moved_one": "Moved {{count}} item to {{where}}.",
+    "moved_other": "Moved {{count}} items to {{where}}.",
+    "movedRenamed_one": "Moved {{count}} item to {{where}}. {{renamed}} renamed because the name was taken there.",
+    "movedRenamed_other": "Moved {{count}} items to {{where}}. {{renamed}} renamed because the name was taken there.",
+    "moveFailed": "Could not move.",
+    "noDelete": "You don't have permission to delete media.",
+    "deleting": "Deleting {{count}} files…",
+    "deleteSomeFailed_one": "{{count}} file could not be deleted; the folders were kept.",
+    "deleteSomeFailed_other": "{{count}} files could not be deleted; the folders were kept.",
+    "deleted": "Deleted {{what}}.",
+    "deleteFailed": "Could not delete.",
+    "zipping": "Preparing the zip…",
+    "downloading_one": "Downloading {{count}} file ({{size}}).",
+    "downloading_other": "Downloading {{count}} files ({{size}}).",
+    "downloadingMissing_one": "Downloading {{count}} file ({{size}}). {{missing}} could not be found.",
+    "downloadingMissing_other": "Downloading {{count}} files ({{size}}). {{missing}} could not be found.",
+    "zipFailed": "Could not prepare the download.",
+    "linkCopied": "Link copied.",
+    "copyFailed": "Could not copy. Open the file and copy the address instead.",
+    "tagsFailed": "Could not save the tags.",
+    "driveFailed": "Could not import from Google Drive.",
+    "connectFailed": "The connection failed.",
+    "imported": "\"{{name}}\" imported."
+  },
+  "newFolder": {
+    "title": "New Folder",
+    "label": "Folder name",
+    "placeholder": "e.g. Product photos",
+    "confirm": "Create Folder"
+  },
+  "rename": {
+    "folderTitle": "Rename Folder",
+    "fileTitle": "Rename File",
+    "fileLabel": "File name",
+    "confirm": "Rename"
+  },
+  "del": {
+    "files_one": "{{count}} file ({{size}})",
+    "files_other": "{{count}} files ({{size}})",
+    "folders_one": "{{count}} folder",
+    "folders_other": "{{count}} folders",
+    "and": " and ",
+    "titleOne": "Delete \"{{name}}\"?",
+    "titleMany": "Delete {{count}} items?",
+    "body": "This permanently deletes {{what}}. Emails, pages and funnels that use them will show broken images or links. This can't be undone.",
+    "bodyWithFolders": "This permanently deletes {{what}}, including everything inside the folders. Emails, pages and funnels that use them will show broken images or links. This can't be undone.",
+    "emptyFolders_one": "The empty folder is deleted.",
+    "emptyFolders_other": "The empty folders are deleted.",
+    "confirmFiles_one": "Delete {{count}} File",
+    "confirmFiles_other": "Delete {{count}} Files",
+    "confirmFolders_one": "Delete Folder",
+    "confirmFolders_other": "Delete Folders"
+  },
+  "replace": {
+    "title": "Replace \"{{name}}\"?",
+    "body": "\"{{name}}\" takes its place under the same link, so every email, page and funnel that uses it shows the new file. The old version is gone for good.",
+    "confirm": "Replace File",
+    "working": "Replacing {{name}}…",
+    "done": "File replaced. Its link stays the same.",
+    "failed": "Could not replace the file."
+  },
+  "chooseHere": {
+    "image": "Choose an image here.",
+    "video": "Choose a video file here.",
+    "audio": "Choose a audio file here.",
+    "document": "Choose a document file here.",
+    "any": "Choose a any file here."
+  },
+  "item": {
+    "actionsFor": "Actions for {{name}}",
+    "details": "Preview and Details",
+    "copyLink": "Copy Link",
+    "newTab": "Open in New Tab",
+    "zip": "Download as Zip",
+    "replace": "Replace",
+    "moveTo": "Move to…",
+    "select": "Select {{name}}",
+    "openFolder": "Open folder {{name}}",
+    "preview": "Preview {{name}}",
+    "choose": "Choose {{name}}"
+  },
+  "upload": {
+    "more": "More upload options",
+    "files": "Upload Files",
+    "folder": "Upload Folder",
+    "url": "Import from URL"
+  },
+  "connectCanva": "Connect Canva",
+  "connectDrive": "Connect Drive",
+  "aiImage": "Create an image with AI",
+  "newFolderShort": "New folder",
+  "moreActions": "More actions",
+  "downloadAll": "Download All in This Folder",
+  "storageUsage": "Storage Usage",
+  "listLabel": "Media",
+  "columns": {
+    "name": "Name",
+    "type": "Type",
+    "size": "Size",
+    "dimensions": "Dimensions",
+    "modified": "Modified",
+    "uploadedBy": "Uploaded by",
+    "actions": "Actions"
+  },
+  "types": {
+    "folder": "Folder",
+    "all": "All",
+    "image": "Images",
+    "video": "Videos",
+    "audio": "Audio",
+    "document": "Documents",
+    "gif": "GIFs",
+    "other": "Others"
+  },
+  "typeLabels": {
+    "image": "Image",
+    "gif": "GIF",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Document",
+    "other": "File"
+  },
+  "empty": {
+    "title": "No media files found",
+    "noMatch": "Nothing in any folder matches “{{q}}”.",
+    "noType": "No files of this type here. Change the type filter, or upload some.",
+    "canUpload": "Upload files or a folder, drop them anywhere on this page, or import from a link, Google Drive, Canva or stock photos.",
+    "nothing": "Nothing has been uploaded here yet.",
+    "searchStock": "Search Stock Images for “{{q}}”"
+  },
+  "title": "Media Storage",
+  "source": "Media source",
+  "sources": {
+    "my": "My Media",
+    "stock": "Stock Images",
+    "drive": "Google Drive",
+    "canva": "Canva"
+  },
+  "search": {
+    "canvaPlaceholder": "Search your Canva designs…",
+    "placeholder": "Search the entire media library or explore stock images.",
+    "stock": "Search stock images",
+    "canva": "Search Canva designs",
+    "all": "Search all media",
+    "results": "Results for “{{q}}” in all folders"
+  },
+  "sort": "Sort",
+  "fileType": "File type",
+  "sortOptions": {
+    "modified_desc": "Modified: Newest First",
+    "modified_asc": "Modified: Oldest First",
+    "created_desc": "Created: Newest First",
+    "created_asc": "Created: Oldest First",
+    "name_asc": "Name: A to Z",
+    "name_desc": "Name: Z to A",
+    "size_desc": "Size: Largest First",
+    "size_asc": "Size: Smallest First"
+  },
+  "view": {
+    "label": "View",
+    "grid": "Grid view",
+    "list": "List view"
+  },
+  "folderPath": "Folder path",
+  "selection": {
+    "label": "Selected items",
+    "count": "{{count}} selected"
+  },
+  "dropTo": "Drop to upload to {{folder}}",
+  "move": {
+    "title": "Move to",
+    "bodyOne": "Choose where \"{{name}}\" should go. Links to files stay the same.",
+    "bodyMany_one": "Choose where the {{count}} selected item should go. Links to files stay the same.",
+    "bodyMany_other": "Choose where the {{count}} selected items should go. Links to files stay the same.",
+    "confirm": "Move Here",
+    "find": "Find a folder…",
+    "findLabel": "Find a folder",
+    "destination": "Destination folder"
+  },
+  "details": {
+    "usedFailed": "Could not check where this file is used.",
+    "length": "Length",
+    "folder": "Folder",
+    "created": "Created",
+    "source": "Source",
+    "sources": {
+      "upload": "Uploaded",
+      "url": "Imported from a link",
+      "stock": "Stock photo",
+      "drive": "Google Drive",
+      "canva": "Canva",
+      "ai": "AI image"
+    },
+    "previewOf": "Preview of {{name}}",
+    "noPreview": "No preview for this file type",
+    "noPreviewBody": "Download it or open it in a new tab.",
+    "photoBy": "Photo by {{author}} on {{provider}}",
+    "photoOn": "Photo on {{provider}}",
+    "original": "Original",
+    "prompt": "Prompt: “{{prompt}}”",
+    "tags": "Tags",
+    "tagsHint": "Comma separated. Search finds files by tag.",
+    "tagsPlaceholder": "e.g. logo, summer sale",
+    "usedIn": "Used in",
+    "notUsed": "Not found in this account's emails, sites, forms, courses, workflows or templates.",
+    "notUsedTruncated": "Not found in this account's emails, sites, forms, courses, workflows or templates. (Only the first 500 of each were checked.)",
+    "checkUsed": "Check Where It's Used",
+    "move": "Move"
+  },
+  "importUrl": {
+    "failed": "Could not import that link.",
+    "body": "The file is downloaded by our server and stored in {{folder}}. Up to 100 MB; pictures, videos, audio, PDFs and Office files.",
+    "confirm": "Import",
+    "address": "File address",
+    "name": "Name (optional)",
+    "nameHint": "Leave empty to use the file's own name.",
+    "namePlaceholder": "e.g. Spring banner"
+  },
+  "ai": {
+    "failed": "The image could not be made.",
+    "body": "Describe the picture. It is saved to {{folder}}. Each image is charged to the wallet as an AI service ({{provider}}).",
+    "again": "Make Another",
+    "generate": "Generate Image",
+    "description": "Description",
+    "placeholder": "e.g. A bright flat-lay of fresh fruit on a marble table, soft morning light",
+    "shape": "Shape",
+    "square": "Square",
+    "landscape": "Landscape",
+    "portrait": "Portrait",
+    "working": "Creating the image, this takes up to a minute…",
+    "saved": "Saved as “{{name}}”."
+  },
+  "setup": {
+    "stock": {
+      "title": "Stock images are not set up",
+      "body": "Searching free stock photos needs a Pexels API key on the server (PEXELS_API_KEY). The key stays on the server: searches and downloads go through it."
+    },
+    "ai": {
+      "title": "AI images are not set up",
+      "body": "Creating images from a description needs an OpenAI API key on the server (OPENAI_API_KEY). Each image is charged to the wallet as an AI service."
+    },
+    "drive": {
+      "title": "Google Drive is not set up",
+      "body": "Importing from Google Drive uses the same Google sign-in app as Gmail and calendar sync, plus a Google Picker browser key (GOOGLE_PICKER_API_KEY), and the Drive API and Picker API switched on in Google Cloud."
+    },
+    "canva": {
+      "title": "Canva is not set up",
+      "body": "Importing Canva designs needs a Canva Connect integration (CANVA_CLIENT_ID and CANVA_CLIENT_SECRET) with this app's redirect address registered in the Canva developer portal."
+    },
+    "missing": "Missing on the server: {{list}}.",
+    "adminAdds": "The platform admin adds these in Platform Settings > Media Storage Apps. Until then this button stays here and explains, and nothing is sent anywhere.",
+    "ownerAdds": "The platform owner adds these (DEPLOY.md, \"Media Storage\"). Until then this button stays here and explains, and nothing is sent anywhere."
+  },
+  "usage": {
+    "title": "Storage usage",
+    "unlimited": "Your plan has no storage limit for Media Storage.",
+    "limit": "Your plan includes {{size}} of Media Storage for this account.",
+    "files_one": "{{n}} file in all folders.",
+    "files_other": "{{n}} files in all folders."
+  },
+  "trash": {
+    "title": "Media Trash",
+    "body": "Items moved to trash are stored here before being permanently cleared.",
+    "empty": "Trash is Empty",
+    "emptyBody": "Deleted media files and folders will appear here."
+  },
+  "sourcesUi": {
+    "missing": "Missing on the server: {{list}} (DEPLOY.md, \"Media Storage\").",
+    "added": {
+      "photo_one": "{{count}} photo added to Media Storage.",
+      "photo_other": "{{count}} photos added to Media Storage.",
+      "file_one": "{{count}} file added to Media Storage.",
+      "file_other": "{{count}} files added to Media Storage.",
+      "design_one": "{{count}} design added to Media Storage.",
+      "design_other": "{{count}} designs added to Media Storage."
+    },
+    "someFailed": "{{count}} could not be imported: {{error}}",
+    "stockBody": "Free stock photos come from Pexels through our server, which needs a Pexels API key. Ask the platform owner to add it.",
+    "addFailed": "Could not add the photo.",
+    "stockFor": "Stock photos for “{{q}}” Added photos go to {{folder}}.",
+    "stockPopular": "Popular stock photos. Search above to find more. Added photos go to {{folder}}.",
+    "addPicked": "Add {{count}} to My Media",
+    "noStock": "No stock photos found",
+    "tryOther": "Try other words.",
+    "photoBy": "Photo by {{author}}",
+    "unselectPhoto": "Unselect photo by {{author}}",
+    "selectPhoto": "Select photo by {{author}}",
+    "searching": "Searching…",
+    "pexels": "Photos provided by Pexels",
+    "expired": "The connection expired. Connect again.",
+    "connectedAs": "Connected as {{who}}. Only you can browse it.",
+    "connected": "Connected. Only you can browse it.",
+    "disconnect": "Disconnect",
+    "connect": "Connect",
+    "viewerImport": "Viewers can't import files.",
+    "connectedToast": "{{name}} connected.",
+    "disconnectTitle": "Disconnect {{name}}?",
+    "disconnectBody": "Files you already imported stay in Media Storage. You can connect {{name}} again any time.",
+    "disconnected": "{{name}} disconnected.",
+    "disconnectFailed": "Could not disconnect.",
+    "importingDrive_one": "Importing {{count}} file from Google Drive…",
+    "importingDrive_other": "Importing {{count}} files from Google Drive…",
+    "driveBody": "Importing from Google Drive needs the Google sign-in app and a Google Picker key. Ask the platform admin to add them (Platform Settings > Media Storage Apps).",
+    "driveConnectTitle": "Connect your Google Drive",
+    "driveConnectBody": "Choose files from your Drive and copy them into Media Storage. {{brand}} can only open the files you pick.",
+    "reconnect": "Reconnect",
+    "drivePick": "Pick up to 20 files at a time. They are copied into {{folder}}. Google Docs, Sheets and Slides are saved as PDF / Excel files.",
+    "canvaBody": "Importing Canva designs needs a Canva Connect integration. Ask the platform admin to add it (Platform Settings > Media Storage Apps).",
+    "canvaConnectTitle": "Connect your Canva account",
+    "canvaConnectBody": "Bring your Canva designs into Media Storage as PNG, JPG or PDF files.",
+    "exportingCanva_one": "Exporting {{count}} design from Canva…",
+    "exportingCanva_other": "Exporting {{count}} designs from Canva…",
+    "canvaFailed": "Could not import from Canva.",
+    "importAs": "Import as",
+    "importPicked": "Import {{count}} to {{folder}}",
+    "importTo": "Import to {{folder}}",
+    "noDesigns": "No designs found",
+    "designsHere": "Designs you make in Canva show up here.",
+    "loadingDesigns": "Loading designs…",
+    "addOne": "Add to My Media",
+    "chooseDrive": "Choose Files from Google Drive"
+  },
+  "uploads": {
+    "active_one": "Uploading {{count}} file…",
+    "active_other": "Uploading {{count}} files…",
+    "title": "Uploads",
+    "clear": "Clear finished",
+    "failed": "Failed",
+    "one": "Uploading {{name}}"
+  },
+  "meter": {
+    "used": "{{used}} used",
+    "usedOf": "{{used}} of {{limit}} used",
+    "noLimit": " · no plan limit",
+    "label": "Storage used"
+  },
+  "selectAll": "Select All"
+}

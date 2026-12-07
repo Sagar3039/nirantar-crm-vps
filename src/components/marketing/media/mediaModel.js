@@ -43,26 +43,26 @@ const EXT_TYPES = {
 };
 
 export const TYPE_FILTERS = Object.freeze([
-  { key: "all", label: "All" },
-  { key: "image", label: "Images" },
-  { key: "video", label: "Videos" },
-  { key: "audio", label: "Audio" },
-  { key: "document", label: "Documents" },
-  { key: "gif", label: "GIFs" },
-  { key: "other", label: "Others" },
+  { key: "all", label: "All" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "image", label: "Images" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "video", label: "Videos" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "audio", label: "Audio" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "document", label: "Documents" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "gif", label: "GIFs" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "other", label: "Others" }, // i18n-ignore: English fallback; shown through marketing:media
 ]);
 
-export const TYPE_LABEL = Object.freeze({ image: "Image", gif: "GIF", video: "Video", audio: "Audio", document: "Document", other: "File" });
+export const TYPE_LABEL = Object.freeze({ image: "Image", gif: "GIF", video: "Video", audio: "Audio", document: "Document", other: "File" }); // i18n-ignore: English fallback; shown through marketing:media.typeLabels
 
 export const SORT_OPTIONS = Object.freeze([
-  { key: "modified_desc", label: "Modified: Newest First" },
-  { key: "modified_asc", label: "Modified: Oldest First" },
-  { key: "created_desc", label: "Created: Newest First" },
-  { key: "created_asc", label: "Created: Oldest First" },
-  { key: "name_asc", label: "Name: A to Z" },
-  { key: "name_desc", label: "Name: Z to A" },
-  { key: "size_desc", label: "Size: Largest First" },
-  { key: "size_asc", label: "Size: Smallest First" },
+  { key: "modified_desc", label: "Modified: Newest First" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "modified_asc", label: "Modified: Oldest First" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "created_desc", label: "Created: Newest First" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "created_asc", label: "Created: Oldest First" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "name_asc", label: "Name: A to Z" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "name_desc", label: "Name: Z to A" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "size_desc", label: "Size: Largest First" }, // i18n-ignore: English fallback; shown through marketing:media
+  { key: "size_asc", label: "Size: Smallest First" }, // i18n-ignore: English fallback; shown through marketing:media
 ]);
 export const DEFAULT_SORT = "modified_desc";
 
@@ -164,7 +164,7 @@ export function usageView(usedBytes, limitBytes) {
   const limit = Number(limitBytes) || 0;
   if (!(limit > 0)) return { unlimited: true, percent: 0, tone: "ok", label: `${formatBytes(used)} used` };
   const percent = Math.min(100, Math.round((used / limit) * 1000) / 10);
-  return { unlimited: false, percent, tone: percent >= 100 ? "full" : percent >= 85 ? "warn" : "ok", label: `${formatBytes(used)} of ${formatBytes(limit)} used` };
+  return { unlimited: false, percent, tone: percent >= 100 ? "full" : percent >= 85 ? "warn" : "ok", label: `${formatBytes(used)} of ${formatBytes(limit)} used` }; // i18n-ignore: English fallback; UsageMeter shows marketing:media.meter
 }
 
 // ------------------------------------------------------------------------------------------------- names --

@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import {
   ROOT_FOLDER, SORT_OPTIONS, TYPE_FILTERS, DEFAULT_SORT, breadcrumbs, visibleFiles, visibleFolders, folderStats, planMove,
   planDelete, selectionKey, parseSelectionKey, rangeSelect, formatBytes, formatDimensions, typeLabel, sizeOf, modifiedAt,
-  matchesAccept, folderPath,
+  matchesAccept, folderPath, fileType,
 } from "./mediaModel";
 import {
   createMediaFolder, renameMediaFolder, moveMediaFolder, renameMediaFile, moveMediaFile, deleteMediaFile, deleteMediaFolderDoc,
@@ -38,14 +38,15 @@ import { MediaThumb, UploadList, UsageMeter, DriveMark, CanvaMark, EmptyArt, Fol
 import { MoveDialog, DetailsDialog, ImportUrlDialog, AiImageDialog, SetupDialog, UsageDialog } from "./MediaDialogs";
 import { StockPanel, DrivePanel, CanvaPanel, importWithDrivePicker } from "./MediaSources";
 import { connectSource } from "./integrations";
+import { useTranslation } from "@/i18n/react";
 
 const ITEM_MIME = "application/x-nirantar-media";
 const PAGE_SIZES = [60, 120, 240];
 const SOURCES = [
-  { key: "my", label: "My Media" },
-  { key: "stock", label: "Stock Images" },
-  { key: "drive", label: "Google Drive" },
-  { key: "canva", label: "Canva" },
+  { key: "my", label: "My Media" }, // i18n-ignore: shown through marketing:media.sources
+  { key: "stock", label: "Stock Images" }, // i18n-ignore: shown through marketing:media.sources
+  { key: "drive", label: "Google Drive" }, // i18n-ignore: brand name
+  { key: "canva", label: "Canva" }, // i18n-ignore: brand name
 ];
 
 const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—");
@@ -65,6 +66,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   const canEdit = canPerform(scoped, "general", "edit");
   const canDelete = canPerform(scoped, "general", "delete");
 
+  const { t } = useTranslation("marketing");
   const [source, setSource] = useState("my");
   const [folder, setFolder] = useState(ROOT_FOLDER);
   const [search, setSearch] = useState("");
@@ -94,8 +96,8 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   useEffect(() => { if (folder !== ROOT_FOLDER && !lib.loading && !folderIds.has(folder)) setFolder(ROOT_FOLDER); }, [folder, folderIds, lib.loading]);
   const stats = useMemo(() => folderStats(folders, files), [folders, files]);
   const usedBytes = useMemo(() => files.reduce((s, f) => s + sizeOf(f), 0), [files]);
-  const trail = useMemo(() => breadcrumbs(folders, folder), [folders, folder]);
-  const folderLabel = folder === ROOT_FOLDER ? "Folders (top level)" : trail[trail.length - 1]?.name || "this folder";
+  const trail = useMemo(() => breadcrumbs(folders, folder, t("media.folders")), [folders, folder, t]);
+  const folderLabel = folder === ROOT_FOLDER ? t("media.topLevel") : trail[trail.length - 1]?.name || t("media.thisFolder");
   const shownFolders = useMemo(() => visibleFolders(folders, { folder, search, type, sort, stats }), [folders, folder, search, type, sort, stats]);
   const shownFiles = useMemo(() => visibleFiles(files, { folder, search, type, sort, accept, folders }), [files, folder, search, type, sort, accept, folders]);
   const items = useMemo(() => [
@@ -140,7 +142,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   const { uploads, uploadFiles, clearFinished, busy: uploading } = useMediaUploads(accountId, { getLibrary, onUploaded });
 
   const startUpload = useCallback((list, target = folder) => {
-    if (!canEdit) return toast.error("Viewers can't upload files.");
+    if (!canEdit) return toast.error(t("media.toasts.viewerUpload"));
     if (source !== "my") setSource("my");
     uploadFiles(list, target);
     return null;
@@ -181,20 +183,20 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   // ------------------------------------------------------------------------------------- folder ops --
   const addFolder = async () => {
     if (!canEdit) return;
-    const name = await promptText({ title: "New Folder", label: "Folder name", placeholder: "e.g. Product photos", confirmText: "Create Folder" });
+    const name = await promptText({ title: t("media.newFolder.title"), label: t("media.newFolder.label"), placeholder: t("media.newFolder.placeholder"), confirmText: t("media.newFolder.confirm") });
     if (!name) return;
     try {
       await createMediaFolder(accountId, name, folder, folders);
-      toast.success(`Folder "${name.trim()}" created.`);
+      toast.success(t("media.toasts.folderCreated", { name: name.trim() }));
     } catch (err) {
-      toast.error(err?.message || "Could not create the folder.");
+      toast.error(err?.message || t("media.toasts.folderFailed"));
     }
   };
 
   const renameItem = async (item) => {
     const isFolder = item.kind === "folder";
     const cur = item.data.name;
-    const name = await promptText({ title: isFolder ? "Rename Folder" : "Rename File", label: isFolder ? "Folder name" : "File name", defaultValue: cur, confirmText: "Rename" });
+    const name = await promptText({ title: isFolder ? t("media.rename.folderTitle") : t("media.rename.fileTitle"), label: isFolder ? t("media.newFolder.label") : t("media.rename.fileLabel"), defaultValue: cur, confirmText: t("media.rename.confirm") });
     if (!name || name === cur) return;
     try {
       if (isFolder) await renameMediaFolder(item.data.id, name, folders);
@@ -203,7 +205,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
         if (details?.id === item.data.id) setDetails((d) => ({ ...d, name: clean }));
       }
     } catch (err) {
-      toast.error(err?.message || "Could not rename.");
+      toast.error(err?.message || t("media.toasts.renameFailed"));
     }
   };
 
@@ -219,47 +221,47 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       await inBatches(plan.folders, 5, (f) => moveMediaFolder(f.id, target, f.renamed ? f.name : null));
       await inBatches(plan.files, 5, (f) => moveMediaFile(f.id, target, f.renamed ? f.name : null));
       const n = plan.files.length + plan.folders.length;
-      const where = target === ROOT_FOLDER ? "Folders" : folders.find((f) => f.id === target)?.name || "the folder";
+      const where = target === ROOT_FOLDER ? t("media.folders") : folders.find((f) => f.id === target)?.name || t("media.theFolder");
       const renamed = [...plan.files, ...plan.folders].filter((x) => x.renamed).length;
-      toast.success(`Moved ${n} item${n === 1 ? "" : "s"} to ${where}.${renamed ? ` ${renamed} renamed because the name was taken there.` : ""}`);
+      toast.success(renamed ? t("media.toasts.movedRenamed", { count: n, where, renamed }) : t("media.toasts.moved", { count: n, where }));
       setSelected(new Set());
     } catch (err) {
-      toast.error(err?.message || "Could not move.");
+      toast.error(err?.message || t("media.toasts.moveFailed"));
     } finally {
       setWorking(false);
     }
   };
 
   const deleteKeys = async (keys) => {
-    if (!canDelete) return toast.error("You don't have permission to delete media.");
+    if (!canDelete) return toast.error(t("media.toasts.noDelete"));
     const parsed = keys.map(parseSelectionKey);
     const plan = planDelete({ fileIds: parsed.filter((x) => x.kind === "file").map((x) => x.id), folderIds: parsed.filter((x) => x.kind === "folder").map((x) => x.id), files, folders });
     const nFolders = plan.folders.length;
     const nFiles = plan.files.length;
     if (!nFolders && !nFiles) return null;
     const single = keys.length === 1 ? (parsed[0].kind === "folder" ? folders.find((f) => f.id === parsed[0].id)?.name : files.find((f) => f.id === parsed[0].id)?.name) : null;
-    const what = [nFiles ? `${nFiles} file${nFiles === 1 ? "" : "s"} (${formatBytes(plan.bytes)})` : "", nFolders ? `${nFolders} folder${nFolders === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    const what = [nFiles ? t("media.del.files", { count: nFiles, size: formatBytes(plan.bytes) }) : "", nFolders ? t("media.del.folders", { count: nFolders }) : ""].filter(Boolean).join(t("media.del.and"));
     const ok = await confirmAction({
-      title: single ? `Delete "${single}"?` : `Delete ${keys.length} items?`,
+      title: single ? t("media.del.titleOne", { name: single }) : t("media.del.titleMany", { count: keys.length }),
       description: nFiles
-        ? `This permanently deletes ${what}${nFolders ? ", including everything inside the folders" : ""}. Emails, pages and funnels that use them will show broken images or links. This can't be undone.`
-        : `The empty folder${nFolders === 1 ? " is" : "s are"} deleted.`,
-      confirmText: nFiles ? `Delete ${nFiles} File${nFiles === 1 ? "" : "s"}` : `Delete Folder${nFolders === 1 ? "" : "s"}`,
+        ? (nFolders ? t("media.del.bodyWithFolders", { what }) : t("media.del.body", { what }))
+        : t("media.del.emptyFolders", { count: nFolders }),
+      confirmText: nFiles ? t("media.del.confirmFiles", { count: nFiles }) : t("media.del.confirmFolders", { count: nFolders }),
       tone: "danger",
     });
     if (!ok) return null;
     setWorking(true);
-    const toastId = nFiles > 3 ? toast.loading(`Deleting ${nFiles} files…`) : null;
+    const toastId = nFiles > 3 ? toast.loading(t("media.toasts.deleting", { count: nFiles })) : null;
     let failed = 0;
     try {
       await inBatches(plan.files, 4, (f) => deleteMediaFile(f).catch(() => { failed += 1; }));
       if (!failed) for (const id of plan.folders) await deleteMediaFolderDoc(id);
       if (details && plan.files.some((f) => f.id === details.id)) setDetails(null);
       setSelected(new Set());
-      if (failed) toast.error(`${failed} file${failed === 1 ? "" : "s"} could not be deleted; the folders were kept.`);
-      else toast.success(`Deleted ${what}.`);
+      if (failed) toast.error(t("media.toasts.deleteSomeFailed", { count: failed }));
+      else toast.success(t("media.toasts.deleted", { what }));
     } catch (err) {
-      toast.error(err?.message || "Could not delete.");
+      toast.error(err?.message || t("media.toasts.deleteFailed"));
     } finally {
       if (toastId) toast.dismiss(toastId);
       setWorking(false);
@@ -277,27 +279,27 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
         startDownload(res.url, res.file_name);
         return;
       }
-      const toastId = toast.loading("Preparing the zip…");
+      const toastId = toast.loading(t("media.toasts.zipping"));
       try {
         const res = await zipMedia(accountId, { fileIds, folderIds: fIds });
         toast.dismiss(toastId);
         startDownload(res.url, res.file_name);
-        toast.success(`Downloading ${res.files} file${res.files === 1 ? "" : "s"} (${formatBytes(res.size_bytes)}).${res.missing?.length ? ` ${res.missing.length} could not be found.` : ""}`);
+        toast.success(res.missing?.length ? t("media.toasts.downloadingMissing", { count: res.files, size: formatBytes(res.size_bytes), missing: res.missing.length }) : t("media.toasts.downloading", { count: res.files, size: formatBytes(res.size_bytes) }));
       } catch (err) {
         toast.dismiss(toastId);
         throw err;
       }
     } catch (err) {
-      toast.error(err?.message || "Could not prepare the download.");
+      toast.error(err?.message || t("media.toasts.zipFailed"));
     }
   };
 
   const copyLink = async (f) => {
     try {
       await navigator.clipboard.writeText(f.url);
-      toast.success("Link copied.");
+      toast.success(t("media.toasts.linkCopied"));
     } catch {
-      toast.error("Could not copy. Open the file and copy the address instead.");
+      toast.error(t("media.toasts.copyFailed"));
     }
   };
 
@@ -309,17 +311,17 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     const target = replacing.current;
     replacing.current = null;
     if (!file || !target) return;
-    const ok = await confirmAction({ title: `Replace "${target.name}"?`, description: `"${file.name}" takes its place under the same link, so every email, page and funnel that uses it shows the new file. The old version is gone for good.`, confirmText: "Replace File" });
+    const ok = await confirmAction({ title: t("media.replace.title", { name: target.name }), description: t("media.replace.body", { name: file.name }), confirmText: t("media.replace.confirm") });
     if (!ok) return;
-    const toastId = toast.loading(`Replacing ${target.name}…`);
+    const toastId = toast.loading(t("media.replace.working", { name: target.name }));
     try {
       const updated = await replaceMediaFile({ accountId, target, file });
       toast.dismiss(toastId);
-      toast.success("File replaced. Its link stays the same.");
+      toast.success(t("media.replace.done"));
       if (details?.id === target.id) setDetails({ ...target, ...updated });
     } catch (err) {
       toast.dismiss(toastId);
-      toast.error(err?.message || "Could not replace the file.");
+      toast.error(err?.message || t("media.replace.failed"));
     }
   };
 
@@ -328,7 +330,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       const tags = await setMediaTags(f.id, list);
       if (details?.id === f.id) setDetails((d) => ({ ...d, tags }));
     } catch (err) {
-      toast.error(err?.message || "Could not save the tags.");
+      toast.error(err?.message || t("media.toasts.tagsFailed"));
     }
   };
 
@@ -359,7 +361,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       }
       await importWithDrivePicker({ accountId, folder, accept, onImported });
     } catch (err) {
-      toast.error(err?.message || "Could not import from Google Drive.");
+      toast.error(err?.message || t("media.toasts.driveFailed"));
       lib.refreshStatus();
     }
     return null;
@@ -372,7 +374,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       try {
         await connectSource(accountId, "canva");
       } catch (err) {
-        toast.error(err?.message || "The connection failed.");
+        toast.error(err?.message || t("media.toasts.connectFailed"));
       }
       await lib.refreshStatus();
     }
@@ -417,7 +419,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     }
     if (!isPage) {
       // Picker: a click chooses, a second file replaces it (or adds, when several may be chosen).
-      if (!matchesAccept(item.data, accept)) return toast.error(`Choose ${accept === "image" ? "an image" : `a ${accept} file`} here.`);
+      if (!matchesAccept(item.data, accept)) return toast.error(t(`media.chooseHere.${["image", "video", "audio", "document"].includes(accept) ? accept : "any"}`));
       setSelected((s) => {
         if (!multiple) return new Set([item.key]);
         const n = new Set(s);
@@ -482,33 +484,33 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className={cn("h-7 w-7", className)} aria-label={`Actions for ${f.name}`} onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" size="icon" className={cn("h-7 w-7", className)} aria-label={t("media.item.actionsFor", { name: f.name })} onClick={(e) => e.stopPropagation()}>
             <MoreHorizontal aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
           {isFolder ? (
-            <DropdownMenuItem onSelect={() => { setSearch(""); setFolder(f.id); }}><FolderGlyph className="mr-2 h-4 w-4" />Open</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { setSearch(""); setFolder(f.id); }}><FolderGlyph className="mr-2 h-4 w-4" />{t("common:actions.open")}</DropdownMenuItem>
           ) : (
             <>
-              <DropdownMenuItem onSelect={() => setDetails(f)}><Info aria-hidden="true" className="mr-2 h-4 w-4" />Preview and Details</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => copyLink(f)}><Copy aria-hidden="true" className="mr-2 h-4 w-4" />Copy Link</DropdownMenuItem>
-              <DropdownMenuItem asChild><a href={f.url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />Open in New Tab</a></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDetails(f)}><Info aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.item.details")}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => copyLink(f)}><Copy aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.item.copyLink")}</DropdownMenuItem>
+              <DropdownMenuItem asChild><a href={f.url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.item.newTab")}</a></DropdownMenuItem>
             </>
           )}
-          <DropdownMenuItem onSelect={() => downloadKeys([item.key])}><Download aria-hidden="true" className="mr-2 h-4 w-4" />{isFolder ? "Download as Zip" : "Download"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => downloadKeys([item.key])}><Download aria-hidden="true" className="mr-2 h-4 w-4" />{isFolder ? t("media.item.zip") : t("common:actions.download")}</DropdownMenuItem>
           {canEdit ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => renameItem(item)}><Pencil aria-hidden="true" className="mr-2 h-4 w-4" />Rename</DropdownMenuItem>
-              {!isFolder ? <DropdownMenuItem onSelect={() => startReplace(f)}><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />Replace</DropdownMenuItem> : null}
-              <DropdownMenuItem onSelect={() => setMoving({ keys: [item.key], label: f.name })}><FolderInput aria-hidden="true" className="mr-2 h-4 w-4" />Move to…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => renameItem(item)}><Pencil aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.rename.confirm")}</DropdownMenuItem>
+              {!isFolder ? <DropdownMenuItem onSelect={() => startReplace(f)}><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.item.replace")}</DropdownMenuItem> : null}
+              <DropdownMenuItem onSelect={() => setMoving({ keys: [item.key], label: f.name })}><FolderInput aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.item.moveTo")}</DropdownMenuItem>
             </>
           ) : null}
           {canDelete ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => deleteKeys([item.key])} className="text-red-300 focus:text-red-200"><Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => deleteKeys([item.key])} className="text-red-300 focus:text-red-200"><Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />{t("common:actions.delete")}</DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
@@ -520,18 +522,18 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     <div className="flex">
       <Button size={isPage ? "default" : "sm"} className="rounded-r-none" onClick={() => fileRef.current?.click()} disabled={!canEdit}>
         {uploading ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Upload aria-hidden="true" />}
-        Upload
+        {t("common:actions.upload")}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size={isPage ? "default" : "sm"} className="rounded-l-none border-l border-white/25 px-2" aria-label="More upload options" disabled={!canEdit}>
+          <Button size={isPage ? "default" : "sm"} className="rounded-l-none border-l border-white/25 px-2" aria-label={t("media.upload.more")} disabled={!canEdit}>
             <ChevronDown aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => fileRef.current?.click()}><Upload aria-hidden="true" className="mr-2 h-4 w-4" />Upload Files</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => folderRef.current?.click()}><FolderUp aria-hidden="true" className="mr-2 h-4 w-4" />Upload Folder</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog("url")}><Link2 aria-hidden="true" className="mr-2 h-4 w-4" />Import from URL</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => fileRef.current?.click()}><Upload aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.upload.files")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => folderRef.current?.click()}><FolderUp aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.upload.folder")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog("url")}><Link2 aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.upload.url")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -543,35 +545,35 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     <>
       <Button variant="outline" size={isPage ? "default" : "sm"} onClick={canvaAction} disabled={!status}>
         <CanvaMark />
-        {canvaConnected ? "Canva" : "Connect Canva"}
+        {canvaConnected ? "Canva" /* i18n-ignore */ : t("media.connectCanva")}
       </Button>
       <Button variant="outline" size={isPage ? "default" : "sm"} onClick={driveAction} disabled={!status}>
         <DriveMark />
-        {driveConnected ? "Google Drive" : "Connect Drive"}
+        {driveConnected ? "Google Drive" /* i18n-ignore */ : t("media.connectDrive")}
       </Button>
       {canEdit ? (
-        <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} onClick={aiAction} disabled={!status} aria-label="Create an image with AI" title="Create an image with AI">
+        <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} onClick={aiAction} disabled={!status} aria-label={t("media.aiImage")} title={t("media.aiImage")}>
           <Sparkles aria-hidden="true" className="text-violet-400" />
         </Button>
       ) : null}
       {canEdit ? (
-        <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} onClick={addFolder} aria-label="New folder" title="New folder">
+        <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} onClick={addFolder} aria-label={t("media.newFolderShort")} title={t("media.newFolderShort")}>
           <FolderPlus aria-hidden="true" />
         </Button>
       ) : null}
       {uploadButton}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} aria-label="More actions">
+          <Button variant="outline" size="icon" className={isPage ? undefined : "h-8 w-8"} aria-label={t("media.moreActions")}>
             <MoreVertical aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => { setSource("my"); selectAll(); }} disabled={!orderKeys.length}><CheckSquare aria-hidden="true" className="mr-2 h-4 w-4" />Select All</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => downloadKeys([selectionKey("folder", folder)])} disabled={!files.length}><Download aria-hidden="true" className="mr-2 h-4 w-4" />Download All in This Folder</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog("usage")}><HardDrive aria-hidden="true" className="mr-2 h-4 w-4" />Storage Usage</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => { setSource("my"); selectAll(); }} disabled={!orderKeys.length}><CheckSquare aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.selectAll")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => downloadKeys([selectionKey("folder", folder)])} disabled={!files.length}><Download aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.downloadAll")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog("usage")}><HardDrive aria-hidden="true" className="mr-2 h-4 w-4" />{t("media.storageUsage")}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => { lib.reload(); lib.refreshStatus(); }}><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />Refresh</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => { lib.reload(); lib.refreshStatus(); }}><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />{t("common:actions.refresh")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -590,7 +592,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
         type="button"
         role="checkbox"
         aria-checked={on}
-        aria-label={`Select ${item.data.name}`}
+        aria-label={t("media.item.select", { name: item.data.name })}
         onClick={(e) => {
           e.stopPropagation();
           if (!isPage && !multiple) setSelected(on ? new Set() : new Set([item.key]));
@@ -608,7 +610,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   };
 
   const gridView = (
-    <ul className={cn("grid gap-3 p-5", isPage ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4")} aria-label="Media">
+    <ul className={cn("grid gap-3 p-5", isPage ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4")} aria-label={t("media.listLabel")}>
       {paged.map((item) => {
         const f = item.data;
         const on = selected.has(item.key);
@@ -621,7 +623,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
             {...dragProps(item)}
             {...(isFolder ? dropProps(f.id) : {})}
           >
-            <button type="button" onClick={(e) => openItem(item, e)} onDoubleClick={() => { if (!isPage && !isFolder && matchesAccept(f, accept)) onPick?.([f]); }} className="block w-full text-left" aria-label={isFolder ? `Open folder ${f.name}` : isPage ? `Preview ${f.name}` : `Choose ${f.name}`}>
+            <button type="button" onClick={(e) => openItem(item, e)} onDoubleClick={() => { if (!isPage && !isFolder && matchesAccept(f, accept)) onPick?.([f]); }} className="block w-full text-left" aria-label={isFolder ? t("media.item.openFolder", { name: f.name }) : isPage ? t("media.item.preview", { name: f.name }) : t("media.item.choose", { name: f.name })}>
               <span className="grid aspect-[4/3] w-full place-items-center overflow-hidden bg-surface-2">
                 {isFolder ? <FolderGlyph className="h-14 w-14" /> : <MediaThumb file={f} />}
               </span>
@@ -645,17 +647,17 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
 
   const listView = (
     <div className="min-w-0 overflow-x-auto">
-      <table className="w-full min-w-[860px] text-left" aria-label="Media">
+      <table className="w-full min-w-[860px] text-left" aria-label={t("media.listLabel")}>
         <thead>
           <tr className="border-b border-line text-[12px] font-medium text-ink-3">
-            <th scope="col" className="w-10 py-2 pl-5"><span className="sr-only">Select</span></th>
-            <th scope="col" className="py-2 pr-3 font-medium">Name</th>
-            <th scope="col" className="w-24 py-2 pr-3 font-medium">Type</th>
-            <th scope="col" className="w-24 py-2 pr-3 text-right font-medium">Size</th>
-            <th scope="col" className="w-28 py-2 pr-3 font-medium">Dimensions</th>
-            <th scope="col" className="w-32 py-2 pr-3 font-medium">Modified</th>
-            <th scope="col" className="w-36 py-2 pr-3 font-medium">Uploaded by</th>
-            <th scope="col" className="w-12 py-2 pr-5"><span className="sr-only">Actions</span></th>
+            <th scope="col" className="w-10 py-2 pl-5"><span className="sr-only">{t("common:actions.select")}</span></th>
+            <th scope="col" className="py-2 pr-3 font-medium">{t("media.columns.name")}</th>
+            <th scope="col" className="w-24 py-2 pr-3 font-medium">{t("media.columns.type")}</th>
+            <th scope="col" className="w-24 py-2 pr-3 text-right font-medium">{t("media.columns.size")}</th>
+            <th scope="col" className="w-28 py-2 pr-3 font-medium">{t("media.columns.dimensions")}</th>
+            <th scope="col" className="w-32 py-2 pr-3 font-medium">{t("media.columns.modified")}</th>
+            <th scope="col" className="w-36 py-2 pr-3 font-medium">{t("media.columns.uploadedBy")}</th>
+            <th scope="col" className="w-12 py-2 pr-5"><span className="sr-only">{t("media.columns.actions")}</span></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -680,7 +682,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
                     </span>
                   </button>
                 </td>
-                <td className="py-2 pr-3 text-[13px] text-ink-3">{isFolder ? "Folder" : typeLabel(f)}</td>
+                <td className="py-2 pr-3 text-[13px] text-ink-3">{isFolder ? t("media.types.folder") : t(`media.typeLabels.${fileType(f)}`, { defaultValue: typeLabel(f) })}</td>
                 <td className="py-2 pr-3 text-right text-[13px] tabular-nums text-ink-3">{isFolder ? `${s?.files || 0} file${s?.files === 1 ? "" : "s"}` : formatBytes(sizeOf(f))}</td>
                 <td className="py-2 pr-3 text-[13px] tabular-nums text-ink-3">{isFolder ? "" : formatDimensions(f) || "—"}</td>
                 <td className="py-2 pr-3 text-[13px] tabular-nums text-ink-3">{fmtDate(modifiedAt(f))}</td>
@@ -695,26 +697,26 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   );
 
   const myMedia = lib.loading ? (
-    <p className="px-5 py-16 text-center text-[13px] text-ink-3">Loading…</p>
+    <p className="px-5 py-16 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>
   ) : lib.error ? (
     <div className="flex flex-col items-center gap-3 px-5 py-16 text-center">
       <p className="text-[13px] text-red-300">{lib.error}</p>
-      <Button size="sm" variant="outline" onClick={lib.reload}>Try Again</Button>
+      <Button size="sm" variant="outline" onClick={lib.reload}>{t("common:actions.try_again")}</Button>
     </div>
   ) : !items.length ? (
     <div className="flex flex-col items-center gap-3 px-5 py-16 text-center">
       <EmptyArt />
-      <p className="text-[15px] text-ink-2">No media files found</p>
+      <p className="text-[15px] text-ink-2">{t("media.empty.title")}</p>
       <p className="max-w-md text-[13px] text-ink-3">
         {searching
-          ? `Nothing in any folder matches “${search.trim()}”.`
+          ? t("media.empty.noMatch", { q: search.trim() })
           : type !== "all"
-            ? "No files of this type here. Change the type filter, or upload some."
-            : canEdit ? "Upload files or a folder, drop them anywhere on this page, or import from a link, Google Drive, Canva or stock photos." : "Nothing has been uploaded here yet."}
+            ? t("media.empty.noType")
+            : canEdit ? t("media.empty.canUpload") : t("media.empty.nothing")}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        {searching && configured("stock") ? <Button size="sm" variant="outline" onClick={() => setSource("stock")}>Search Stock Images for “{search.trim()}”</Button> : null}
-        {canEdit && !searching ? <Button size="sm" onClick={() => fileRef.current?.click()}><Upload aria-hidden="true" />Upload Files</Button> : null}
+        {searching && configured("stock") ? <Button size="sm" variant="outline" onClick={() => setSource("stock")}>{t("media.empty.searchStock", { q: search.trim() })}</Button> : null}
+        {canEdit && !searching ? <Button size="sm" onClick={() => fileRef.current?.click()}><Upload aria-hidden="true" />{t("media.upload.files")}</Button> : null}
       </div>
     </div>
   ) : (
@@ -737,7 +739,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   return (
     <div ref={rootRef} className={cn("relative flex flex-col", isPage ? "gap-5" : "gap-3")}>
       {isPage ? (
-        <PageHeader title="Media Storage" actions={actions} />
+        <PageHeader title={t("media.title")} actions={actions} />
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       )}
@@ -747,28 +749,28 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       <input ref={replaceRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { doReplace(e.target.files?.[0]); e.target.value = ""; }} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <NativeSelect aria-label="Media source" value={source} onChange={(e) => onSourceChange(e.target.value)} className="w-full sm:w-52">
-          {SOURCES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        <NativeSelect aria-label={t("media.source")} value={source} onChange={(e) => onSourceChange(e.target.value)} className="w-full sm:w-52">
+          {SOURCES.map((s) => <option key={s.key} value={s.key}>{t(`media.sources.${s.key}`, { defaultValue: s.label })}</option>)}
         </NativeSelect>
         <SearchInput
           size="md"
           value={search}
           onChange={setSearch}
-          placeholder={source === "canva" ? "Search your Canva designs…" : "Search the entire media library or explore stock images."}
-          aria-label={source === "stock" ? "Search stock images" : source === "canva" ? "Search Canva designs" : "Search all media"}
+          placeholder={source === "canva" ? t("media.search.canvaPlaceholder") : t("media.search.placeholder")}
+          aria-label={source === "stock" ? t("media.search.stock") : source === "canva" ? t("media.search.canva") : t("media.search.all")}
           className="min-w-[220px] flex-1"
         />
         {source === "my" ? (
           <>
-            <NativeSelect aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)} className="w-full sm:w-56">
-              {SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            <NativeSelect aria-label={t("media.sort")} value={sort} onChange={(e) => setSort(e.target.value)} className="w-full sm:w-56">
+              {SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{t(`media.sortOptions.${o.key}`, { defaultValue: o.label })}</option>)}
             </NativeSelect>
-            <NativeSelect aria-label="File type" value={type} onChange={(e) => setType(e.target.value)} className="w-full sm:w-40">
-              {TYPE_FILTERS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            <NativeSelect aria-label={t("media.fileType")} value={type} onChange={(e) => setType(e.target.value)} className="w-full sm:w-40">
+              {TYPE_FILTERS.map((o) => <option key={o.key} value={o.key}>{t(`media.types.${o.key}`, { defaultValue: o.label })}</option>)}
             </NativeSelect>
-            <div className="inline-flex overflow-hidden rounded-lg border border-line-2" role="group" aria-label="View">
-              <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")} className={cn("grid h-9 w-10 place-items-center", view === "grid" ? "bg-surface-3 text-ink" : "bg-surface-1 text-ink-3 hover:text-ink")}><LayoutGrid aria-hidden="true" className="h-4 w-4" /></button>
-              <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")} className={cn("grid h-9 w-10 place-items-center border-l border-line-2", view === "list" ? "bg-surface-3 text-ink" : "bg-surface-1 text-ink-3 hover:text-ink")}><List aria-hidden="true" className="h-4 w-4" /></button>
+            <div className="inline-flex overflow-hidden rounded-lg border border-line-2" role="group" aria-label={t("media.view.label")}>
+              <button type="button" aria-pressed={view === "grid"} aria-label={t("media.view.grid")} onClick={() => setView("grid")} className={cn("grid h-9 w-10 place-items-center", view === "grid" ? "bg-surface-3 text-ink" : "bg-surface-1 text-ink-3 hover:text-ink")}><LayoutGrid aria-hidden="true" className="h-4 w-4" /></button>
+              <button type="button" aria-pressed={view === "list"} aria-label={t("media.view.list")} onClick={() => setView("list")} className={cn("grid h-9 w-10 place-items-center border-l border-line-2", view === "list" ? "bg-surface-3 text-ink" : "bg-surface-1 text-ink-3 hover:text-ink")}><List aria-hidden="true" className="h-4 w-4" /></button>
             </div>
           </>
         ) : null}
@@ -777,9 +779,9 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
       {source === "my" ? (
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
           {searching ? (
-            <p className="text-[13.5px] text-ink-2">Results for “{search.trim()}” in all folders <button type="button" className="ml-2 text-[12.5px] text-blue-300 hover:underline" onClick={() => setSearch("")}>Clear search</button></p>
+            <p className="text-[13.5px] text-ink-2">{t("media.search.results", { q: search.trim() })} <button type="button" className="ml-2 text-[12.5px] text-blue-300 hover:underline" onClick={() => setSearch("")}>{t("common:search.clear")}</button></p>
           ) : (
-            <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-1 text-[14px]">
+            <nav aria-label={t("media.folderPath")} className="flex min-w-0 flex-wrap items-center gap-1 text-[14px]">
               {trail.map((c, i) => (
                 <span key={c.id} className="flex items-center gap-1">
                   <button
@@ -797,12 +799,12 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
             </nav>
           )}
           {selCount && isPage ? (
-            <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Selected items">
-              <span className="text-[13px] text-ink-2">{selCount} selected</span>
-              {canEdit ? <Button size="sm" variant="outline" disabled={working} onClick={() => setMoving({ keys: [...selected] })}><FolderInput aria-hidden="true" />Move to…</Button> : null}
-              <Button size="sm" variant="outline" disabled={working} onClick={() => downloadKeys([...selected])}><Download aria-hidden="true" />Download</Button>
-              {canDelete ? <Button size="sm" variant="outline" disabled={working} className="text-red-300 hover:text-red-200" onClick={() => deleteKeys([...selected])}><Trash2 aria-hidden="true" />Delete</Button> : null}
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}><X aria-hidden="true" />Clear</Button>
+            <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t("media.selection.label")}>
+              <span className="text-[13px] text-ink-2">{t("media.selection.count", { count: selCount })}</span>
+              {canEdit ? <Button size="sm" variant="outline" disabled={working} onClick={() => setMoving({ keys: [...selected] })}><FolderInput aria-hidden="true" />{t("media.item.moveTo")}</Button> : null}
+              <Button size="sm" variant="outline" disabled={working} onClick={() => downloadKeys([...selected])}><Download aria-hidden="true" />{t("common:actions.download")}</Button>
+              {canDelete ? <Button size="sm" variant="outline" disabled={working} className="text-red-300 hover:text-red-200" onClick={() => deleteKeys([...selected])}><Trash2 aria-hidden="true" />{t("common:actions.delete")}</Button> : null}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}><X aria-hidden="true" />{t("common:actions.clear")}</Button>
             </div>
           ) : isPage ? (
             <UsageMeter usedBytes={usedBytes} limitBytes={status?.limitBytes} />
@@ -812,10 +814,10 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
 
       <UploadList uploads={uploads} onClear={clearFinished} />
 
-      <section aria-label={source === "my" ? folderLabel : SOURCES.find((s) => s.key === source)?.label} className={cn("panel relative min-h-[320px]", dragOver ? "border-primary/70" : "")}>
+      <section aria-label={source === "my" ? folderLabel : t(`media.sources.${source}`, { defaultValue: SOURCES.find((s) => s.key === source)?.label })} className={cn("panel relative min-h-[320px]", dragOver ? "border-primary/70" : "")}>
         {dragOver && canEdit ? (
           <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-xl bg-canvas/85">
-            <p className="flex items-center gap-2 text-[14px] font-medium text-ink"><Upload aria-hidden="true" className="h-4 w-4" />Drop to upload to {folderLabel}</p>
+            <p className="flex items-center gap-2 text-[14px] font-medium text-ink"><Upload aria-hidden="true" className="h-4 w-4" />{t("media.dropTo", { folder: folderLabel })}</p>
           </div>
         ) : null}
         {content}
@@ -852,7 +854,7 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
         folderLabel={folderLabel}
         onImport={async (url, name) => {
           const res = await importFromUrl(accountId, url, folder, name);
-          toast.success(`"${res.file.name}" imported.`);
+          toast.success(t("media.toasts.imported", { name: res.file.name }));
           if (source !== "my") setSource("my");
           afterAdded([res.file]);
         }}
