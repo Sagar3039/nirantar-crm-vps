@@ -16,8 +16,10 @@ import AuditUserSelect from "./AuditUserSelect";
 import AuditLogDrawer from "./AuditLogDrawer";
 import AuditExportsTab from "./AuditExportsTab";
 import { AVATAR_TONE, actionLook, moduleIcon } from "./auditIcons";
+import { useTranslation } from "@/i18n/react";
 
-const TABS = [{ key: "logs", label: "Audit Logs" }, { key: "exports", label: "Exports" }];
+// Labels: audit:logs.tabs.<key>.
+const TAB_KEYS = ["logs", "exports"];
 
 /**
  * Settings > Audit Logs, GoHighLevel style: who did what to which record. Shared by the sub-account settings
@@ -26,7 +28,11 @@ const TABS = [{ key: "logs", label: "Audit Logs" }, { key: "exports", label: "Ex
  * sub-account (or the agency owner / platform admins) get anything, everyone else sees a plain note.
  * Times are shown in `timeZone` (the account's, else the viewer's) as "Nov 21, 2026 at 8:48 PM IST".
  */
-export default function AuditLogsView({ scope = "sub_account", accountId, agencyId, timeZone, title = "Audit Logs", description = "Track and monitor all system activities, user actions, and data changes across your account" }) {
+export default function AuditLogsView({ scope = "sub_account", accountId, agencyId, timeZone, title: titleProp, description: descriptionProp }) {
+  const { t } = useTranslation("audit");
+  const title = titleProp ?? t("logs.title");
+  const description = descriptionProp ?? t("logs.description");
+  const TABS = TAB_KEYS.map((key) => ({ key, label: t(`logs.tabs.${key}`) }));
   const tz = resolveTimeZone(timeZone);
   const target = useMemo(() => (scope === "agency" ? { scope: "agency", agencyId } : { scope: "sub_account", accountId }), [scope, agencyId, accountId]);
   const ready = scope === "agency" ? Boolean(agencyId) : Boolean(accountId);
@@ -75,11 +81,11 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
     } catch (err) {
       setData({ items: [], nextCursor: null });
       if (isPermissionDenied(err)) setDenied(true);
-      else setError(err?.message || "Could not load the audit log.");
+      else setError(err?.message || t("logs.load_failed"));
     } finally {
       setLoading(false);
     }
-  }, [ready, target, filters, tz]);
+  }, [ready, target, filters, tz, t]);
 
   // Filters changed: back to page 1.
   useEffect(() => {
@@ -134,11 +140,11 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
     setExporting(true);
     try {
       await createAuditExport(target, { filters: request, timeZone: tz });
-      toast.success("Export started. It will be ready on the Exports tab in a moment.");
+      toast.success(t("logs.toast.export_started"));
       setTab("exports");
       setExportsKey((k) => k + 1);
     } catch (err) {
-      toast.error(isPermissionDenied(err) ? "Only admins can export the audit log." : err?.message || "Could not start the export.");
+      toast.error(isPermissionDenied(err) ? t("logs.toast.export_admins_only") : err?.message || t("logs.toast.export_failed"));
     } finally {
       setExporting(false);
     }
@@ -158,10 +164,10 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
         actions={!denied && (
           <>
             <Button variant="outline" size="sm" onClick={startExport} disabled={exporting || !ready}>
-              <Download aria-hidden="true" /> {exporting ? "Exporting…" : "Export"}
+              <Download aria-hidden="true" /> {exporting ? t("logs.actions.exporting") : t("logs.actions.export")}
             </Button>
             <Button size="sm" onClick={refresh} disabled={!ready}>
-              <RefreshCw aria-hidden="true" className={loading && tab === "logs" ? "animate-spin" : undefined} /> Refresh
+              <RefreshCw aria-hidden="true" className={loading && tab === "logs" ? "animate-spin" : undefined} /> {t("common:actions.refresh")}
             </Button>
           </>
         )}
@@ -171,37 +177,37 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
 
       {denied ? (
         <Section>
-          <EmptyState icon={Lock} title="Only admins can see the audit log" body="Ask an admin of this account if you need something looked up." />
+          <EmptyState icon={Lock} title={t("logs.denied.title")} body={t("logs.denied.body")} />
         </Section>
       ) : tab === "exports" ? (
         <AuditExportsTab target={target} timeZone={tz} refreshKey={exportsKey} />
       ) : (
         <Section flush>
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-            <SearchInput size="sm" value={docInput} onChange={setDocInput} placeholder="Search by Document ID" className="w-full sm:w-56" />
+            <SearchInput size="sm" value={docInput} onChange={setDocInput} placeholder={t("logs.filters.search_document")} className="w-full sm:w-56" />
             <AuditUserSelect options={actors} value={filters.actors} onChange={(v) => set({ actors: v })} loading={actorsLoading} className="w-full sm:w-52" />
-            <NativeSelect size="sm" aria-label="Module" className="w-full sm:w-48" value={filters.module} onChange={(e) => setFilters((f) => withModule(f, e.target.value, catalog))}>
+            <NativeSelect size="sm" aria-label={t("logs.filters.module")} className="w-full sm:w-48" value={filters.module} onChange={(e) => setFilters((f) => withModule(f, e.target.value, catalog))}>
               {modules.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </NativeSelect>
-            <NativeSelect size="sm" aria-label="Action" className="w-full sm:w-52" value={filters.action} onChange={(e) => set({ action: e.target.value })}>
+            <NativeSelect size="sm" aria-label={t("logs.filters.action")} className="w-full sm:w-52" value={filters.action} onChange={(e) => set({ action: e.target.value })}>
               {actions.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
             </NativeSelect>
             {scope === "agency" && (
-              <NativeSelect size="sm" aria-label="Sub-account" className="w-full sm:w-48" value={filters.subAccountId} onChange={(e) => set({ subAccountId: e.target.value })}>
-                <option value="">All sub-accounts</option>
+              <NativeSelect size="sm" aria-label={t("logs.filters.sub_account")} className="w-full sm:w-48" value={filters.subAccountId} onChange={(e) => set({ subAccountId: e.target.value })}>
+                <option value="">{t("logs.filters.all_sub_accounts")}</option>
                 {subAccounts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </NativeSelect>
             )}
             <div className="flex items-center gap-1">
-              <input type="date" aria-label="From date" value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} className={cn(fieldClass, "h-8 w-[150px] tabular-nums")} />
-              <input type="date" aria-label="To date" value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} className={cn(fieldClass, "h-8 w-[150px] tabular-nums")} />
+              <input type="date" aria-label={t("logs.filters.from")} value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} className={cn(fieldClass, "h-8 w-[150px] tabular-nums")} />
+              <input type="date" aria-label={t("logs.filters.to")} value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} className={cn(fieldClass, "h-8 w-[150px] tabular-nums")} />
             </div>
-            {active && <Button variant="ghost" size="sm" onClick={clearAll}>Clear filters</Button>}
-            <span className="ml-auto text-[11.5px] text-ink-4">Times in {zoneAbbr(tz)}</span>
+            {active && <Button variant="ghost" size="sm" onClick={clearAll}>{t("logs.filters.clear")}</Button>}
+            <span className="ml-auto text-[11.5px] text-ink-4">{t("logs.filters.times_in", { zone: zoneAbbr(tz) })}</span>
           </div>
 
           {error ? (
-            <EmptyState compact icon={ScrollText} title="Could not load the audit log" body={error} action={<Button size="sm" variant="outline" onClick={() => load(cursors[pageIndex])}>Try Again</Button>} />
+            <EmptyState compact icon={ScrollText} title={t("logs.error_title")} body={error} action={<Button size="sm" variant="outline" onClick={() => load(cursors[pageIndex])}>{t("logs.actions.try_again")}</Button>} />
           ) : loading ? (
             <div>
               {[0, 1, 2, 3, 4].map((i) => (
@@ -211,27 +217,27 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
                   <div className="ml-auto h-3 w-28 animate-pulse rounded bg-surface-3" />
                 </div>
               ))}
-              <span className="sr-only">Loading audit log…</span>
+              <span className="sr-only">{t("logs.loading")}</span>
             </div>
           ) : data.items.length === 0 ? (
             <EmptyState
               compact
               icon={ScrollText}
-              title={active ? "No entries match these filters" : "Nothing recorded in this period"}
-              body={active ? "Widen the date range or clear a filter." : "Changes to contacts, opportunities, workflows, settings and more are listed here as they happen."}
-              action={active ? <Button size="sm" variant="outline" onClick={clearAll}>Clear filters</Button> : null}
+              title={active ? t("logs.empty.filtered_title") : t("logs.empty.none_title")}
+              body={active ? t("logs.empty.filtered_body") : t("logs.empty.none_body")}
+              action={active ? <Button size="sm" variant="outline" onClick={clearAll}>{t("logs.filters.clear")}</Button> : null}
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left" aria-label="Audit log">
+              <table className="w-full text-left" aria-label={t("logs.table.label")}>
                 <thead>
                   <tr className="border-b border-line text-[12.5px] text-ink-2">
-                    <th scope="col" className="px-5 py-2.5 font-semibold">Name</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Module</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Action</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Done By</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Date &amp; Time</th>
-                    <th scope="col" className="w-12 px-3 py-2.5"><span className="sr-only">Details</span></th>
+                    <th scope="col" className="px-5 py-2.5 font-semibold">{t("logs.table.name")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">{t("logs.table.module")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">{t("logs.table.action")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">{t("logs.table.done_by")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">{t("logs.table.date_time")}</th>
+                    <th scope="col" className="w-12 px-3 py-2.5"><span className="sr-only">{t("logs.table.details")}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -242,12 +248,12 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
           )}
 
           <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
-            <span className="tabular-nums">Page {pageIndex + 1}{data.items.length ? ` · ${data.items.length} entries` : ""}</span>
+            <span className="tabular-nums">{data.items.length ? t("logs.page_entries", { page: pageIndex + 1, count: data.items.length }) : t("logs.page", { page: pageIndex + 1 })}</span>
             <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Previous page" disabled={loading || pageIndex === 0} onClick={goPrev}>
+              <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t("common:pagination.previous_page_short")} disabled={loading || pageIndex === 0} onClick={goPrev}>
                 <ChevronLeft aria-hidden="true" />
               </Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Next page" disabled={loading || !data.nextCursor} onClick={goNext}>
+              <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t("common:pagination.next_page_short")} disabled={loading || !data.nextCursor} onClick={goNext}>
                 <ChevronRight aria-hidden="true" />
               </Button>
             </div>
@@ -261,6 +267,7 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
 }
 
 function EntryRow({ entry, timeZone, onOpen }) {
+  const { t } = useTranslation("audit");
   const ModuleIcon = moduleIcon(entry.module);
   const look = actionLook(entry.action_kind);
   const ActionIcon = look.icon;
@@ -292,7 +299,7 @@ function EntryRow({ entry, timeZone, onOpen }) {
         <span className="block text-[11.5px] tabular-nums text-ink-3">{when.time}</span>
       </td>
       <td className="px-3 py-2.5 text-right align-middle">
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`View details: ${entry.action_label} ${entry.document_name || ""}`.trim()} onClick={onOpen}>
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("logs.view_details", { action: entry.action_label, name: entry.document_name || "" }).trim()} onClick={onOpen}>
           <Eye aria-hidden="true" />
         </Button>
       </td>

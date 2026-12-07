@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 701 | 337 | 6168 | 14112 | 69.6% |
+| 868 | 705 | 341 | 6089 | 14202 | 70% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14627 | 14627 | 100% | 203 | 0 | 0 |
+| es | 14710 | 14710 | 100% | 204 | 0 | 0 |
 
 ## Modules
 
@@ -37,7 +37,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | recordings | 5 | 0 | 97 | 0 | 0% |
 | account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
 | bulk | 6 | 1 | 81 | 0 | 0% |
-| audit | 5 | 1 | 79 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
 | portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
@@ -75,6 +74,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | ai | 8 | 8 | 0 | 99 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
+| audit | 5 | 5 | 0 | 90 | 100% |
 | auth | 8 | 8 | 0 | 153 | 100% |
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
@@ -322,17 +322,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/bulk/BulkDialogParts.jsx | 17 | 0 | baseline |
 | src/components/bulk/MergeFieldPicker.jsx | 11 | 0 | baseline |
 | src/components/bulk/RunningBulkIndicator.jsx | 4 | 0 | baseline |
-
-</details>
-
-<details><summary>audit: 79 in 4 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/audit/AuditLogsView.jsx | 35 | 0 | baseline |
-| src/components/audit/AuditLogDrawer.jsx | 20 | 0 | baseline |
-| src/components/audit/AuditExportsTab.jsx | 17 | 0 | baseline |
-| src/components/audit/AuditUserSelect.jsx | 7 | 0 | baseline |
 
 </details>
 

@@ -1,0 +1,109 @@
+{
+  "title": "Registros de auditoría",
+  "description": "Supervisa toda la actividad del sistema, las acciones de los usuarios y los cambios de datos en tu cuenta",
+  "tabs": {
+    "logs": "Registros de auditoría",
+    "exports": "Exportaciones"
+  },
+  "load_failed": "No se pudo cargar el registro de auditoría.",
+  "toast": {
+    "export_started": "Exportación iniciada. Estará lista en la pestaña Exportaciones en un momento.",
+    "export_admins_only": "Solo los administradores pueden exportar el registro de auditoría.",
+    "export_failed": "No se pudo iniciar la exportación."
+  },
+  "actions": {
+    "exporting": "Exportando…",
+    "export": "Exportar",
+    "try_again": "Reintentar"
+  },
+  "denied": {
+    "title": "Solo los administradores pueden ver el registro de auditoría",
+    "body": "Pide a un administrador de esta cuenta que lo consulte si necesitas algo."
+  },
+  "filters": {
+    "search_document": "Buscar por ID de documento",
+    "module": "Módulo",
+    "action": "Acción",
+    "sub_account": "Subcuenta",
+    "all_sub_accounts": "Todas las subcuentas",
+    "from": "Fecha de inicio",
+    "to": "Fecha de fin",
+    "clear": "Borrar filtros",
+    "times_in": "Horas en {{zone}}"
+  },
+  "error_title": "No se pudo cargar el registro de auditoría",
+  "loading": "Cargando el registro de auditoría…",
+  "empty": {
+    "filtered_title": "Ninguna entrada coincide con estos filtros",
+    "filtered_body": "Amplía el rango de fechas o quita un filtro.",
+    "none_title": "No hay nada registrado en este periodo",
+    "none_body": "Aquí aparecen, a medida que ocurren, los cambios en contactos, oportunidades, flujos de trabajo, configuración y más."
+  },
+  "table": {
+    "label": "Registro de auditoría",
+    "name": "Nombre",
+    "module": "Módulo",
+    "action": "Acción",
+    "done_by": "Realizado por",
+    "date_time": "Fecha y hora",
+    "details": "Detalles"
+  },
+  "page": "Página {{page}}",
+  "page_entries_one": "Página {{page}} · {{count}} entrada",
+  "page_entries_many": "Página {{page}} · {{count}} entradas",
+  "page_entries_other": "Página {{page}} · {{count}} entradas",
+  "view_details": "Ver detalles: {{action}} {{name}}",
+  "drawer": {
+    "copied": "Copiado",
+    "no_summary": "No se registró un resumen.",
+    "module": "Módulo",
+    "action": "Acción",
+    "document_id": "ID de documento",
+    "copy_document_id": "Copiar ID de documento",
+    "done_by": "Realizado por",
+    "impersonated": "Un administrador de la plataforma hizo este cambio mientras veía esta agencia.",
+    "date_time": "Fecha y hora",
+    "sub_account": "Subcuenta",
+    "ip_address": "Dirección IP",
+    "browser": "Navegador",
+    "changes": "Cambios",
+    "no_changes": "No se registraron cambios de campos para esta acción.",
+    "field": "Campo",
+    "before": "Antes",
+    "after": "Después",
+    "hide_raw": "Ocultar JSON sin procesar",
+    "show_raw": "Mostrar JSON sin procesar"
+  },
+  "exports": {
+    "title": "Exportaciones",
+    "description": "Archivos CSV del registro de auditoría. Los archivos se conservan 7 días; los enlaces de descarga funcionan durante 15 minutos.",
+    "refresh": "Actualizar exportaciones",
+    "load_failed": "No se pudieron cargar las exportaciones.",
+    "download_failed": "No se pudo obtener el enlace de descarga.",
+    "error_title": "No se pudieron cargar las exportaciones",
+    "empty_title": "Todavía no hay exportaciones",
+    "empty_body": "Usa Exportar en la pestaña Registros de auditoría para crear un CSV con las entradas que muestran tus filtros.",
+    "table_label": "Exportaciones del registro de auditoría",
+    "created": "Creada",
+    "created_by": "Creada por",
+    "covers": "Incluye",
+    "rows": "Filas",
+    "status": "Estado",
+    "download_from": "Descargar la exportación del {{when}}",
+    "covers_range": "{{from}} – {{to}}",
+    "covers_start": "inicio",
+    "covers_now": "ahora",
+    "covers_users_one": "{{count}} usuario",
+    "covers_users_many": "{{count}} usuarios",
+    "covers_users_other": "{{count}} usuarios",
+    "covers_id": "ID {{id}}",
+    "covers_everything": "Todo"
+  },
+  "users": {
+    "select": "Seleccionar usuarios",
+    "search": "Buscar usuarios y flujos de trabajo",
+    "list": "Usuarios",
+    "no_match": "Nadie coincide.",
+    "clear": "Borrar selección"
+  }
+}

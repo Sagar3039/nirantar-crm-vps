@@ -3,12 +3,14 @@ import { ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/app/kit";
 import { actorsSummary } from "@/lib/auditLogModel";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * "Select users": a multi-select of team members, workflows and the non-person actors (System, Public visitor).
  * options: [{ key, name, email, label }]. value: keys. A plain dropdown (no portal) so it works the same everywhere.
  */
 export default function AuditUserSelect({ options = [], value = [], onChange, className, loading = false }) {
+  const { t } = useTranslation("audit");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const box = useRef(null);
@@ -35,7 +37,7 @@ export default function AuditUserSelect({ options = [], value = [], onChange, cl
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="Select users"
+        aria-label={t("logs.users.select")}
         onClick={() => setOpen((v) => !v)}
         className={cn(fieldClass, "flex h-8 items-center justify-between gap-2 text-left", !value.length && "text-ink-4")}
       >
@@ -48,13 +50,13 @@ export default function AuditUserSelect({ options = [], value = [], onChange, cl
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search users and workflows"
-            aria-label="Search users and workflows"
+            placeholder={t("logs.users.search")}
+            aria-label={t("logs.users.search")}
             className={cn(fieldClass, "mb-1 h-8")}
           />
-          <ul role="listbox" aria-multiselectable="true" aria-label="Users" className="max-h-64 overflow-y-auto">
-            {loading && !options.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">Loading…</li>}
-            {!loading && !shown.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">No one matches.</li>}
+          <ul role="listbox" aria-multiselectable="true" aria-label={t("logs.users.list")} className="max-h-64 overflow-y-auto">
+            {loading && !options.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</li>}
+            {!loading && !shown.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">{t("logs.users.no_match")}</li>}
             {shown.map((o) => {
               const on = value.includes(o.key);
               return (
@@ -74,7 +76,7 @@ export default function AuditUserSelect({ options = [], value = [], onChange, cl
           </ul>
           {value.length > 0 && (
             <div className="mt-1 flex justify-end border-t border-line pt-1">
-              <button type="button" onClick={() => onChange([])} className="rounded px-2 py-1 text-[12px] text-blue-400 hover:bg-surface-3">Clear selection</button>
+              <button type="button" onClick={() => onChange([])} className="rounded px-2 py-1 text-[12px] text-blue-400 hover:bg-surface-3">{t("logs.users.clear")}</button>
             </div>
           )}
         </div>

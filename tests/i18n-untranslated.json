@@ -2,10 +2,6 @@
   "about": "Files not translated yet (tests/i18n-gates.test.js). Every file NOT listed here must have no hard-coded user-facing strings. Translate a file, then run `node scripts/i18n-audit.mjs --update-baseline` to drop it. The list only shrinks: a file that uses t() is never added back.",
   "files": [
     "src/components/agency/CrossAccountList.jsx",
-    "src/components/audit/AuditExportsTab.jsx",
-    "src/components/audit/AuditLogDrawer.jsx",
-    "src/components/audit/AuditLogsView.jsx",
-    "src/components/audit/AuditUserSelect.jsx",
     "src/components/automation/BuilderExtras.jsx",
     "src/components/automation/Canvas.jsx",
     "src/components/automation/CanvasSurface.jsx",

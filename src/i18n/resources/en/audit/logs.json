@@ -1,0 +1,107 @@
+{
+  "title": "Audit Logs",
+  "description": "Track and monitor all system activities, user actions, and data changes across your account",
+  "tabs": {
+    "logs": "Audit Logs",
+    "exports": "Exports"
+  },
+  "load_failed": "Could not load the audit log.",
+  "toast": {
+    "export_started": "Export started. It will be ready on the Exports tab in a moment.",
+    "export_admins_only": "Only admins can export the audit log.",
+    "export_failed": "Could not start the export."
+  },
+  "actions": {
+    "exporting": "Exporting…",
+    "export": "Export",
+    "try_again": "Try Again"
+  },
+  "denied": {
+    "title": "Only admins can see the audit log",
+    "body": "Ask an admin of this account if you need something looked up."
+  },
+  "filters": {
+    "search_document": "Search by Document ID",
+    "module": "Module",
+    "action": "Action",
+    "sub_account": "Sub-account",
+    "all_sub_accounts": "All sub-accounts",
+    "from": "From date",
+    "to": "To date",
+    "clear": "Clear filters",
+    "times_in": "Times in {{zone}}"
+  },
+  "error_title": "Could not load the audit log",
+  "loading": "Loading audit log…",
+  "empty": {
+    "filtered_title": "No entries match these filters",
+    "filtered_body": "Widen the date range or clear a filter.",
+    "none_title": "Nothing recorded in this period",
+    "none_body": "Changes to contacts, opportunities, workflows, settings and more are listed here as they happen."
+  },
+  "table": {
+    "label": "Audit log",
+    "name": "Name",
+    "module": "Module",
+    "action": "Action",
+    "done_by": "Done By",
+    "date_time": "Date & Time",
+    "details": "Details"
+  },
+  "page": "Page {{page}}",
+  "page_entries_one": "Page {{page}} · {{count}} entry",
+  "page_entries_other": "Page {{page}} · {{count}} entries",
+  "view_details": "View details: {{action}} {{name}}",
+  "drawer": {
+    "copied": "Copied",
+    "no_summary": "No summary recorded.",
+    "module": "Module",
+    "action": "Action",
+    "document_id": "Document ID",
+    "copy_document_id": "Copy document ID",
+    "done_by": "Done by",
+    "impersonated": "A platform admin made this change while viewing this agency.",
+    "date_time": "Date & time",
+    "sub_account": "Sub-account",
+    "ip_address": "IP address",
+    "browser": "Browser",
+    "changes": "Changes",
+    "no_changes": "No field changes were recorded for this action.",
+    "field": "Field",
+    "before": "Before",
+    "after": "After",
+    "hide_raw": "Hide raw JSON",
+    "show_raw": "Show raw JSON"
+  },
+  "exports": {
+    "title": "Exports",
+    "description": "CSV files of the audit log. Files are kept for 7 days; download links work for 15 minutes.",
+    "refresh": "Refresh exports",
+    "load_failed": "Could not load exports.",
+    "download_failed": "Could not get the download link.",
+    "error_title": "Could not load exports",
+    "empty_title": "No exports yet",
+    "empty_body": "Use Export on the Audit Logs tab to make a CSV of the entries your filters show.",
+    "table_label": "Audit log exports",
+    "created": "Created",
+    "created_by": "Created by",
+    "covers": "Covers",
+    "rows": "Rows",
+    "status": "Status",
+    "download_from": "Download export from {{when}}",
+    "covers_range": "{{from}} – {{to}}",
+    "covers_start": "start",
+    "covers_now": "now",
+    "covers_users_one": "{{count}} user",
+    "covers_users_other": "{{count}} users",
+    "covers_id": "ID {{id}}",
+    "covers_everything": "Everything"
+  },
+  "users": {
+    "select": "Select users",
+    "search": "Search users and workflows",
+    "list": "Users",
+    "no_match": "No one matches.",
+    "clear": "Clear selection"
+  }
+}
