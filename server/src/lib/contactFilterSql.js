@@ -176,15 +176,30 @@ export function cleanTimeZone(tz) {
 /* ---- one condition -------------------------------------------------------------------------------------------- */
 
 /** Text-like comparisons on a SQL text expression (lowercase, trimmed, NULL = ""). */
-function textCond(expr, op, value, p, { phone = false, email = false, aliases = [] } = {}) {
+/**
+ * The index tokens of custom-field values (migration 999zzq_perf_custom_field_tokens.sql, crm_cf_tokens): field key,
+ * U+001F, the first 64 characters (code points, like PostgreSQL's left()) of the lower-cased trimmed value. `v` is the
+ * value exactly as the condition compares it, so every row that matches has one of these tokens.
+ */
+export function customTokens(keys, values) {
+  return keys.flatMap((k) => values.map((v) => `${k}\u001f${Array.from(v).slice(0, 64).join("")}`));
+}
+
+function textCond(expr, op, value, p, { phone = false, email = false, aliases = [], cfKeys = null } = {}) {
   const e = `lower(btrim(coalesce(${expr}, '')))`;
+  // A custom field "is" / "is any of": narrow with the token index (contacts_cf_tokens) first; the comparison decides.
+  // coalesce(..., false) is for the planner only (the comparison is never null): a plain "expression = value" is
+  // guessed at 0.5% of the rows on top of the token estimate, so a common value ("status is Won", a third of the
+  // account) looked rare and page 1 read every match through the index and sorted them (0.65 s) instead of walking
+  // contacts_list until 51 rows matched. An opaque boolean is guessed at 50%.
+  const narrow = (vals, sql) => (cfKeys ? `(crm_cf_tokens(c.custom_fields) && ${p.add(customTokens(cfKeys, vals))}::text[] AND coalesce(${sql}, false))` : sql);
   if (op === "is_empty") return `${e} = ''`;
   if (op === "is_not_empty") return `${e} <> ''`;
   if (op === "is_any_of" || op === "is_none_of") {
     const vals = list(value).map((v) => v.toLowerCase());
     if (!vals.length) return null;
     const any = `${e} = ANY (${p.add(vals)}::text[])`;
-    return op === "is_any_of" ? any : `NOT (${any})`;
+    return op === "is_any_of" ? narrow(vals, any) : `NOT (${any})`;
   }
   const v = text(value).toLowerCase();
   if (!v) return null;
@@ -203,7 +218,7 @@ function textCond(expr, op, value, p, { phone = false, email = false, aliases = 
     const forms = [...new Set([v, ...aliases.map((a) => text(a).toLowerCase()).filter(Boolean)])];
     const eq = email && op === "is" ? `c.email_key = ${p.add(v)}` // contacts_email index
       : forms.length > 1 ? `${e} = ANY (${p.add(forms)}::text[])` : `${e} = ${p.add(v)}`;
-    return op === "is" ? eq : `NOT (${eq})`;
+    return op === "is" ? narrow(forms, eq) : `NOT (${eq})`;
   }
   if (op === "contains") return `${e} LIKE ${p.add(`%${likeEscape(v)}%`)}`;
   if (op === "not_contains") return `${e} NOT LIKE ${p.add(`%${likeEscape(v)}%`)}`;
@@ -350,7 +365,7 @@ function customCond(key, def, op, value, p, ctx) {
       if (op === "has_all") return `(${vals.map((v) => one([v])).join(" AND ")} AND crm_jsonb_texts(${json}) @> ${lowered})`;
       return null;
     }
-    default: return textCond(asText, op, value, p);
+    default: return textCond(asText, op, value, p, { cfKeys: keys });
   }
 }
 
