@@ -113,6 +113,13 @@ from the platform sender as before. Two more checks on the existing send key / a
 
 Code: `server/src/email/identities.js`, tests `server/test/email-domain-identity.test.js`.
 
+- **Read-only fallback (2026-12-07).** The VPS has no AWS role: role `nirantar-ses-sender` trusts a Google (Cloud Run)
+  identity, not this server. So with neither `SES_IDENTITY_*` nor `AWS_ROLE_ARN`, domain status is read with the
+  send-only IAM user's keys (read only: never create or delete). That user needs one more action, which the owner adds
+  to the `ReadSendingLimits` statement of `nirantar-vps-ses-sender` (policy `ses-send-frannest-only`):
+  `"Action": ["ses:GetAccount", "ses:GetSendQuota", "ses:GetEmailIdentity"]`.
+  Until it is added, Platform Settings > Email > Sending domain shows "Status unknown" and names the missing permission,
+  instead of "Not added". "Check Again" on a sub-account never un-verifies a domain because SES could not be asked.
 - **Credentials.** With no `SES_IDENTITY_*` settings, the identity calls use the platform's keyless role
   (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`, the role platform email uses), never the send-only user's keys.
   No new key is needed.

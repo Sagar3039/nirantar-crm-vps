@@ -154,7 +154,7 @@ export default function PlatformEmailSettings() {
     const c = await readCheck();
     if (!c.valid) throw new Error(c.error || "AWS could not be reached. Try again.");
     if (c.identity?.verified) return `${c.identity.name} is verified.`;
-    throw new Error(c.identity ? domainPending(c.identity) : c.error || "AWS does not have this domain yet.");
+    throw new Error(c.identity ? domainPending(c.identity) : c.identity_error || c.error || "AWS does not have this domain yet.");
   });
 
   const setUp = (action, area, payload, done) => run(action, area, async () => {
@@ -202,7 +202,8 @@ export default function PlatformEmailSettings() {
   const fromDomain = domainOf(config.from_email);
   const identity = check?.identity || null;
   const singleAddress = identity?.type === "EMAIL_ADDRESS";
-  const toAdd = needsAdding(identity) || singleAddress;
+  const unknown = !identity && Boolean(check?.identity_error); // SES could not be asked: neither "Not added" nor Get DNS Records
+  const toAdd = !unknown && (needsAdding(identity) || singleAddress);
   const role = form.auth_mode === "role";
   const locked = Boolean(busy);
   const spinner = (action, Icon) => (busy === action ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Icon aria-hidden="true" />);
@@ -310,16 +311,17 @@ export default function PlatformEmailSettings() {
           <Block
             title="Sending domain"
             text="AWS only sends from a domain you have shown is yours. Add the DNS records once, where your domain is managed."
-            actions={check?.valid && fromDomain ? <DomainPill domain={toAdd ? null : identity} /> : null}
+            actions={check?.valid && fromDomain ? (unknown ? <StatusPill tone="amber">Status unknown</StatusPill> : <DomainPill domain={toAdd ? null : identity} />) : null}
           >
             {!fromDomain ? <p className="text-[12.5px] text-ink-3">Save a from address first.</p> : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 break-all text-[13px] font-medium text-ink">{toAdd ? fromDomain : identity.name}</p>
+                  <p className="min-w-0 break-all text-[13px] font-medium text-ink">{toAdd || !identity ? fromDomain : identity.name}</p>
                   {!toAdd
                     ? <Button type="button" size="sm" variant="outline" onClick={checkDomain} disabled={locked}>{spinner("domain", RefreshCw)} Check Again</Button>
                     : <Button type="button" size="sm" variant="outline" onClick={() => addDomain(fromDomain)} disabled={locked || !check?.valid}>{busy === "domain" && <Loader2 aria-hidden="true" className="animate-spin" />} Get DNS Records</Button>}
                 </div>
+                {unknown && <p role="status" className="text-[12.5px] leading-5 text-amber-300">{check.identity_error}</p>}
                 {singleAddress && <p className="text-[12.5px] leading-5 text-ink-3">Only the address {identity.name} is verified. Verify the whole domain so emails reach the inbox and every address on it can be used.</p>}
                 {identity?.verified && identity.records.length > 0 ? (
                   <details className="text-[12.5px] text-ink-3">

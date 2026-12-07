@@ -19,7 +19,7 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { createEmailService } from "../src/email/service.js";
 import { createFakeTransport } from "../src/email/transport.js";
-import { CREATE_PERMISSION_MESSAGE, allowedSendingDomains, createSesIdentityClient, identityCredentials } from "../src/email/identities.js";
+import { CREATE_PERMISSION_MESSAGE, READ_PERMISSION_MESSAGE, IdentityError, allowedSendingDomains, createSesIdentityClient, identityCredentials } from "../src/email/identities.js";
 
 const ses = { identities: {}, creates: [] };
 const sesIdentityClient = {
@@ -29,7 +29,10 @@ const sesIdentityClient = {
     ses.identities[d] ||= { verified: false, dkim_status: "PENDING", dkim_tokens: ["n1", "n2", "n3"] };
     return ses.identities[d];
   },
-  async getIdentity(d) { return ses.identities[d] || null; },
+  async getIdentity(d) {
+    if (ses.readFails) throw new IdentityError("failed-precondition", READ_PERMISSION_MESSAGE);
+    return ses.identities[d] || null;
+  },
 };
 const verifiedInSes = (d) => { ses.identities[d] = { verified: true, dkim_status: "SUCCESS", dkim_tokens: ["v1", "v2", "v3"] }; };
 const txt = {};
@@ -62,7 +65,9 @@ const ownTxt = (view) => view.records.find((r) => r.name.startsWith("_nirantar."
 
 describe("credentials and the AWS client", () => {
   test("identity key or role first, else the platform's keyless role; the send-only keys are never used", () => {
-    assert.equal(identityCredentials({ AWS_ACCESS_KEY_ID: "AKIAsend", AWS_SECRET_ACCESS_KEY: "x" }), null, "send-only keys alone: no identity client");
+    // send-only keys alone (the VPS today): a READ-ONLY client, so the platform's own domain status can be read
+    const sender = identityCredentials({ AWS_ACCESS_KEY_ID: "AKIAsend", AWS_SECRET_ACCESS_KEY: "x" });
+    assert.deepEqual([sender.source, sender.readOnly], ["platform_sender", true]);
     assert.equal(identityCredentials({ AWS_ACCESS_KEY_ID: "AKIAsend", AWS_SECRET_ACCESS_KEY: "x", AWS_ROLE_ARN: "arn:aws:iam::1:role/r", AWS_WEB_IDENTITY_TOKEN_FILE: "/t" }).source, "platform_role");
     assert.equal(identityCredentials({ SES_IDENTITY_ACCESS_KEY_ID: "AKIAid", SES_IDENTITY_SECRET_ACCESS_KEY: "y", AWS_ROLE_ARN: "arn:aws:iam::1:role/r", AWS_WEB_IDENTITY_TOKEN_FILE: "/t" }).source, "identity");
     assert.equal(createSesIdentityClient({ AWS_ROLE_ARN: "arn:aws:iam::1:role/r", AWS_WEB_IDENTITY_TOKEN_FILE: "/t" }).source, "platform_role");
@@ -160,5 +165,35 @@ describe("Platform Settings > Email > Sending domain", () => {
     assert.equal(v.verified, true);
     assert.equal(ses.creates.length, before, "SES already has it: no CreateEmailIdentity");
     assert.equal((await call("POST", "/v1/callables/platformEmail", "agencyOwner", { action: "check" })).statusCode, 403);
+  });
+});
+
+describe("the server's AWS user cannot read identities yet (no ses:GetEmailIdentity)", () => {
+  test("a send-only client never creates or deletes; a 403 on read says which permission is missing", async () => {
+    let calls = 0;
+    const fetchImpl = async () => { calls += 1; return new Response(JSON.stringify({ message: "not authorized to perform ses:GetEmailIdentity" }), { status: 403 }); };
+    const client = createSesIdentityClient({ AWS_ACCESS_KEY_ID: "AKIAsend", AWS_SECRET_ACCESS_KEY: "x" }, { fetchImpl });
+    assert.equal(client.readOnly, true);
+    await assert.rejects(client.createIdentity("x.test"), (e) => e.message === CREATE_PERMISSION_MESSAGE);
+    await assert.rejects(client.deleteIdentity("x.test"), (e) => e.message === CREATE_PERMISSION_MESSAGE);
+    assert.equal(calls, 0, "no create / delete request went to AWS");
+    await assert.rejects(client.getIdentity("x.test"), (e) => e.message === READ_PERMISSION_MESSAGE);
+  });
+
+  test("Platform Settings > Email says why it can't tell (not 'Not added'); Check Again keeps a verified domain verified", async () => {
+    ses.readFails = true;
+    try {
+      const c = await ok("/v1/callables/platformEmail", { action: "check" }, "platform");
+      assert.equal(c.valid, true);
+      assert.equal(c.identity, null);
+      assert.equal(c.identity_error, READ_PERMISSION_MESSAGE);
+      // the sub-account page: a failed lookup never drops a verified domain
+      const again = await ok("/v1/callables/getEmailIdentityStatus", { subAccountId: "S1", domainOrEmail: "mapped.test" });
+      assert.equal(again.verified, true);
+      assert.equal(again.error, READ_PERMISSION_MESSAGE);
+      assert.equal((await rowOf("mapped.test")).verified, true);
+    } finally {
+      ses.readFails = false;
+    }
   });
 });

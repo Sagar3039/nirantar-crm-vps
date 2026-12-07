@@ -68,7 +68,11 @@ export function dnsRecords(domain, dkimTokens = [], token = null) {
   ];
 }
 
-/** The identity credentials: the identity key / role, else the platform's keyless role (never the send-only keys). */
+/**
+ * The identity credentials, first found: the identity key / role, the platform's keyless role, else - READ ONLY - the
+ * platform's send credentials (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY: the VPS's send-only IAM user). With those
+ * the client only reads a domain's status (ses:GetEmailIdentity, which that user needs); it never creates or deletes.
+ */
 export function identityCredentials(env = process.env, { fetchImpl = fetch } = {}) {
   const own = envCredentials({
     AWS_ACCESS_KEY_ID: env.SES_IDENTITY_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY: env.SES_IDENTITY_SECRET_ACCESS_KEY,
@@ -76,8 +80,15 @@ export function identityCredentials(env = process.env, { fetchImpl = fetch } = {
   }, { fetchImpl });
   if (own) return { creds: own, source: "identity" };
   const role = envCredentials({ AWS_ROLE_ARN: env.AWS_ROLE_ARN, AWS_WEB_IDENTITY_TOKEN_FILE: env.AWS_WEB_IDENTITY_TOKEN_FILE }, { fetchImpl });
-  return role ? { creds: role, source: "platform_role" } : null;
+  if (role) return { creds: role, source: "platform_role" };
+  const sender = env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY
+    ? envCredentials({ AWS_ACCESS_KEY_ID: env.AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY: env.AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN: env.AWS_SESSION_TOKEN }, { fetchImpl })
+    : null;
+  return sender ? { creds: sender, source: "platform_sender", readOnly: true } : null;
 }
+
+export const READ_PERMISSION_MESSAGE = "The server can't read this domain's status in Amazon SES: its AWS user needs the ses:GetEmailIdentity permission "
+  + "(the platform admin adds it in AWS IAM). Sending is not affected.";
 
 /** "a.com, B.com" -> Set(["a.com", "b.com"]), or null when unset (not checked). */
 export function allowedSendingDomains(env = process.env) {
@@ -116,7 +127,9 @@ export function createSesIdentityClient(env = process.env, { fetchImpl = fetch, 
   return {
     region,
     source: found.source,
+    readOnly: found.readOnly === true,
     async createIdentity(domain) {
+      if (found.readOnly) throw new IdentityError("failed-precondition", CREATE_PERMISSION_MESSAGE);
       const r = await call("POST", "/v2/email/identities", JSON.stringify({ EmailIdentity: domain }));
       if (r.status === 403) throw new IdentityError("failed-precondition", CREATE_PERMISSION_MESSAGE);
       if (!r.ok && !(r.status === 400 && /AlreadyExists/i.test(String(r.json?.__type || r.json?.code || r.json?.message || ""))) && r.status !== 409) throw fail(r, "create the domain");
@@ -125,11 +138,13 @@ export function createSesIdentityClient(env = process.env, { fetchImpl = fetch, 
     async getIdentity(domain) {
       const r = await call("GET", `/v2/email/identities/${encodeURIComponent(domain)}`);
       if (r.status === 404) return null;
+      if (r.status === 403) throw new IdentityError("failed-precondition", READ_PERMISSION_MESSAGE);
       if (!r.ok) throw fail(r, "check the domain");
       const dk = r.json?.DkimAttributes || {};
       return { verified: r.json?.VerifiedForSendingStatus === true, dkim_status: dk.Status || null, dkim_tokens: Array.isArray(dk.Tokens) ? dk.Tokens : [] };
     },
     async deleteIdentity(domain) {
+      if (found.readOnly) throw new IdentityError("failed-precondition", CREATE_PERMISSION_MESSAGE);
       const r = await call("DELETE", `/v2/email/identities/${encodeURIComponent(domain)}`);
       if (!r.ok && r.status !== 404) throw fail(r, "remove the domain");
       return true;
@@ -236,6 +251,11 @@ export function emailIdentityRoutes(api, { pool, HttpError, guard, email, identi
   async function check(row) {
     if (!identityClient) return row;
     const ses = await identityClient.getIdentity(row.domain).catch((err) => ({ error: err.message }));
+    if (ses?.error) {
+      // SES could not be asked (a missing permission, a network error): say so, but never drop a verified domain for it
+      const { rows } = await pool.query("UPDATE email_domains SET checked_at = now(), last_error = $2, updated_at = now() WHERE domain = $1 RETURNING *", [row.domain, String(ses.error).slice(0, 500)]);
+      return rows[0] || row;
+    }
     const owned = await ownershipOk(row.domain, row.token, resolver);
     const sesVerified = Boolean(ses && !ses.error && ses.verified);
     // a verified row (an admin's, or one verified before) stays verified while SES says so: no TXT needed again
