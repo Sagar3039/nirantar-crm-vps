@@ -1,0 +1,44 @@
+{
+  "title": "Cupones",
+  "desc": "Códigos de descuento para enlaces de pago (los clientes los escriben al pagar), facturas y presupuestos.",
+  "new": "Nuevo cupón",
+  "admin_label": "Administrar cupones",
+  "admin_only": "Solo los administradores de esta cuenta pueden crear o cambiar cupones.",
+  "empty": {
+    "none": "Aún no hay cupones",
+    "none_body": "Crea un código de porcentaje o de importe fijo con fecha de caducidad y límite de usos opcionales."
+  },
+  "table": {
+    "code": "Código",
+    "discount": "Descuento",
+    "used": "Usos",
+    "expires": "Caduca"
+  },
+  "row": {
+    "percent_off": "{{value}} % de descuento",
+    "amount_off": "{{amount}} de descuento",
+    "never": "Nunca"
+  },
+  "toasts": {
+    "saved": "Cupón guardado",
+    "deleted": "Cupón eliminado"
+  },
+  "delete": {
+    "title": "¿Eliminar el cupón {{code}}?",
+    "desc": "Los clientes ya no podrán usar este código. Los descuentos anteriores no cambian.",
+    "confirm": "Eliminar cupón"
+  },
+  "form": {
+    "desc": "Los códigos no distinguen mayúsculas y minúsculas para los clientes.",
+    "save": "Guardar cupón",
+    "name": "Nombre",
+    "type": "Tipo",
+    "percent_off": "Porcentaje de descuento",
+    "amount_off": "Importe de descuento ({{symbol}})",
+    "percent": "Porcentaje",
+    "expires_on": "Caduca el",
+    "max_uses": "Usos máximos",
+    "max_uses_hint": "Vacío = ilimitado",
+    "active": "Activo"
+  }
+}

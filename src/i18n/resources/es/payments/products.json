@@ -1,0 +1,49 @@
+{
+  "title": "Productos",
+  "desc": "Artículos reutilizables para facturas, presupuestos y enlaces de pago. Los productos recurrentes inician suscripciones.",
+  "new": "Nuevo producto",
+  "search": "Buscar productos…",
+  "empty": {
+    "no_match": "Ningún producto coincide",
+    "none": "Aún no hay productos",
+    "none_body": "Agrega los servicios o artículos que vendes para reutilizarlos."
+  },
+  "table": {
+    "product": "Producto",
+    "price": "Precio",
+    "billing": "Facturación"
+  },
+  "trial_one": "{{count}} día de prueba",
+  "trial_many": "{{count}} días de prueba",
+  "trial_other": "{{count}} días de prueba",
+  "toasts": {
+    "saved": "Producto guardado",
+    "deleted": "Producto eliminado"
+  },
+  "delete": {
+    "desc": "El producto se elimina de forma permanente. Las facturas y suscripciones existentes conservan su copia.",
+    "confirm": "Eliminar producto"
+  },
+  "form": {
+    "edit_title": "Editar producto",
+    "desc": "Define un precio y si se cobra una vez o se repite.",
+    "save": "Guardar producto",
+    "name": "Nombre",
+    "price": "Precio ({{symbol}})",
+    "price_gst_hint": "Sin GST.",
+    "hsn": "Código HSN / SAC",
+    "hsn_hint": "Si lo dejas vacío, se usa {{code}} de Configuración.",
+    "hsn_hint_default": "Si lo dejas vacío, se usa tu valor predeterminado de Configuración.",
+    "gst_rate": "Tasa de GST",
+    "gst_rate_default": "Predeterminada ({{rate}} %)",
+    "bill_every": "Cobrar cada",
+    "every_hint": {
+      "day": "{{n}} día(s)",
+      "week": "{{n}} semana(s)",
+      "month": "{{n}} mes(es)",
+      "year": "{{n}} año(s)"
+    },
+    "trial_days": "Prueba gratis (días)",
+    "available": "Disponible para la venta"
+  }
+}

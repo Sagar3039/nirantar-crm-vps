@@ -1,0 +1,41 @@
+{
+  "title": "Presupuestos",
+  "desc": "Envía un presupuesto que el cliente puede aceptar en línea y luego conviértelo en factura.",
+  "new": "Nuevo presupuesto",
+  "search": "Buscar presupuestos…",
+  "empty": {
+    "no_match": "Ningún presupuesto coincide",
+    "none": "Aún no hay presupuestos",
+    "none_body": "Crea un presupuesto, envíalo y conviértelo en factura cuando el cliente lo acepte."
+  },
+  "row": {
+    "accepted_by": "Aceptado por {{name}}",
+    "declined": "Rechazado: {{reason}}"
+  },
+  "actions": {
+    "invoice": "Facturar",
+    "edit": "Editar presupuesto",
+    "mark_accepted": "Marcar como aceptado",
+    "copy_link": "Copiar enlace del presupuesto",
+    "void": "Anular presupuesto",
+    "delete": "Eliminar presupuesto"
+  },
+  "toasts": {
+    "marked_sent_copied": "Marcado como enviado. Enlace del presupuesto copiado",
+    "converted": "Factura {{number}} creada. Encuéntrala en la pestaña Facturas.",
+    "converted_draft": "Borrador de factura fiscal creado en la pestaña Facturas. Recibe su número cuando la envías.",
+    "deleted": "Presupuesto eliminado",
+    "marked_accepted": "Marcado como aceptado",
+    "voided": "Presupuesto anulado"
+  },
+  "convert": {
+    "title": "¿Convertir {{number}} en factura?",
+    "desc": "Crea un borrador de factura con los mismos artículos y totales. Puedes revisarlo antes de enviarlo.",
+    "confirm": "Crear factura"
+  },
+  "delete": {
+    "title": "¿Eliminar el presupuesto {{number}}?",
+    "desc": "Se elimina de forma permanente y su enlace deja de funcionar.",
+    "confirm": "Eliminar presupuesto"
+  }
+}

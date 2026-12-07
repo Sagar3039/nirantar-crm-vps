@@ -1,0 +1,38 @@
+{
+  "title": "Subscriptions",
+  "desc": "Recurring billing started from payment links. Failed renewals are retried on the schedule in Settings.",
+  "filter_label": "Filter subscriptions",
+  "filter": {
+    "live": "Active, trial, past due",
+    "all": "All"
+  },
+  "empty": {
+    "no_match": "No subscriptions in this view",
+    "none": "No subscriptions yet",
+    "no_match_body": "Pick another filter.",
+    "none_body": "Sell a recurring product through a payment link to start one."
+  },
+  "table": {
+    "next_billing": "Next billing"
+  },
+  "row": {
+    "ends": "Ends {{date}}",
+    "retry": "Retry {{date}}",
+    "retrying": "Retrying",
+    "resume": "Resume",
+    "cancel_now": "Cancel now"
+  },
+  "cancel": {
+    "title": "Cancel {{name}}'s subscription?",
+    "desc_period_end": "They keep {{product}} until {{date}} and are not charged again.",
+    "desc_now": "{{product}} ends now and they are not charged again. This cannot be undone.",
+    "at_period_end": "Cancel at Period End",
+    "now": "Cancel Now",
+    "keep": "Keep Subscription"
+  },
+  "toasts": {
+    "cancel_scheduled": "Subscription will cancel at period end",
+    "canceled": "Subscription canceled",
+    "resumed": "Subscription resumed"
+  }
+}

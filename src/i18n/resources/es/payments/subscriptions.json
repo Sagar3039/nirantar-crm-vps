@@ -1,0 +1,38 @@
+{
+  "title": "Suscripciones",
+  "desc": "Cobros recurrentes iniciados desde enlaces de pago. Las renovaciones fallidas se reintentan según la programación de Configuración.",
+  "filter_label": "Filtrar suscripciones",
+  "filter": {
+    "live": "Activas, de prueba, vencidas",
+    "all": "Todas"
+  },
+  "empty": {
+    "no_match": "No hay suscripciones en esta vista",
+    "none": "Aún no hay suscripciones",
+    "no_match_body": "Elige otro filtro.",
+    "none_body": "Vende un producto recurrente con un enlace de pago para iniciar una."
+  },
+  "table": {
+    "next_billing": "Próximo cobro"
+  },
+  "row": {
+    "ends": "Termina el {{date}}",
+    "retry": "Reintento el {{date}}",
+    "retrying": "Reintentando",
+    "resume": "Reanudar",
+    "cancel_now": "Cancelar ahora"
+  },
+  "cancel": {
+    "title": "¿Cancelar la suscripción de {{name}}?",
+    "desc_period_end": "Conserva {{product}} hasta el {{date}} y no se le vuelve a cobrar.",
+    "desc_now": "{{product}} termina ahora y no se le vuelve a cobrar. No se puede deshacer.",
+    "at_period_end": "Cancelar al final del período",
+    "now": "Cancelar ahora",
+    "keep": "Mantener suscripción"
+  },
+  "toasts": {
+    "cancel_scheduled": "La suscripción se cancelará al final del período",
+    "canceled": "Suscripción cancelada",
+    "resumed": "Suscripción reanudada"
+  }
+}

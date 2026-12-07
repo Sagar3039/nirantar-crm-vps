@@ -1,0 +1,19 @@
+{
+  "title": "Notas de crédito",
+  "desc": "Todas las notas de crédito emitidas sobre tus facturas: a mano, por reembolsos y al anular una factura fiscal emitida. Cada una tiene su propio número y no se puede eliminar.",
+  "search": "Buscar notas de crédito…",
+  "empty": {
+    "no_match": "Ninguna nota de crédito coincide",
+    "none": "Aún no hay notas de crédito",
+    "none_body": "Emite una desde las acciones de una factura o reembolsa un pago en Transacciones."
+  },
+  "table": {
+    "invoice": "Factura"
+  },
+  "source": {
+    "manual": "Emitida a mano",
+    "refund": "Reembolso",
+    "void": "Factura anulada"
+  },
+  "download": "Descargar la nota de crédito {{number}}"
+}

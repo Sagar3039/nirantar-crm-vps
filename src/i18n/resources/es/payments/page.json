@@ -1,0 +1,33 @@
+{
+  "title": "Pagos",
+  "desc": "Facturas, presupuestos, enlaces de pago, suscripciones y cupones de esta cuenta.",
+  "loading": "Cargando…",
+  "stripe": {
+    "connected": "Stripe conectado. Tus clientes ya pueden pagar en línea.",
+    "canceled": "Se canceló la conexión con Stripe.",
+    "failed": "No se pudo conectar Stripe. Inténtalo de nuevo."
+  },
+  "stats": {
+    "collected": "Cobrado",
+    "this_month": "{{amount}} este mes",
+    "this_month_with_test": "{{amount}} este mes · {{test}} en pagos de prueba no contados",
+    "outstanding": "Pendiente",
+    "overdue_one": "{{count}} factura vencida",
+    "overdue_many": "{{count}} facturas vencidas",
+    "overdue_other": "{{count}} facturas vencidas",
+    "nothing_overdue": "Nada vencido",
+    "mrr": "Recurrente mensual",
+    "active_subscriptions_one": "{{count}} suscripción activa",
+    "active_subscriptions_many": "{{count}} suscripciones activas",
+    "active_subscriptions_other": "{{count}} suscripciones activas",
+    "gateway": "Pasarela"
+  },
+  "gateway": {
+    "connected": "Conectada",
+    "not_connected": "No conectada",
+    "live": "Pagos reales",
+    "test_keys": "Claves de prueba",
+    "no_real_money": "No se mueve dinero real",
+    "connect": "Conéctala en Configuración"
+  }
+}

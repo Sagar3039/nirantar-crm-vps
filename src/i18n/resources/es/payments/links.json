@@ -1,0 +1,38 @@
+{
+  "title": "Enlaces de pago",
+  "desc": "Comparte un enlace en cualquier lugar (SMS, correo, redes sociales, tu sitio) y cobra. Los productos recurrentes inician una suscripción.",
+  "new": "Nuevo enlace",
+  "not_connected": "Conecta tu pasarela de pago (o activa el modo de prueba) en Configuración antes de compartir enlaces de pago.",
+  "empty": {
+    "none": "Aún no hay enlaces de pago",
+    "none_body": "Crea un enlace para un producto o un importe personalizado y compártelo con tus clientes."
+  },
+  "row": {
+    "coupons_on": " · cupones activados",
+    "turn_off": "Desactivar {{name}}",
+    "turn_on": "Activar {{name}}",
+    "copy": "Copiar enlace",
+    "open": "Abrir enlace de pago",
+    "edit": "Editar enlace de pago",
+    "delete": "Eliminar enlace de pago"
+  },
+  "toasts": {
+    "saved": "Enlace de pago guardado",
+    "deleted": "Enlace de pago eliminado"
+  },
+  "delete": {
+    "desc": "El enlace de pago se elimina y deja de funcionar.",
+    "confirm": "Eliminar enlace"
+  },
+  "form": {
+    "edit_title": "Editar enlace de pago",
+    "new_title": "Nuevo enlace de pago",
+    "desc": "Ponle nombre al enlace y agrega lo que paga el cliente.",
+    "save": "Guardar enlace",
+    "name": "Nombre del enlace",
+    "tax_gst_hint": "GST por línea. Cada pago emite una factura fiscal pagada.",
+    "desc_hint": "Se muestra en la página de pago.",
+    "allow_coupons": "Aceptar códigos de cupón",
+    "collect_phone": "Pedir el número de teléfono"
+  }
+}

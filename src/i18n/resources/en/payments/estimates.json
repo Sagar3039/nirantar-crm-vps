@@ -1,0 +1,41 @@
+{
+  "title": "Estimates",
+  "desc": "Send a quote the customer can accept online, then turn it into an invoice.",
+  "new": "New Estimate",
+  "search": "Search estimates…",
+  "empty": {
+    "no_match": "No estimates match",
+    "none": "No estimates yet",
+    "none_body": "Create an estimate, send it, and convert it to an invoice once the customer accepts."
+  },
+  "row": {
+    "accepted_by": "Accepted by {{name}}",
+    "declined": "Declined: {{reason}}"
+  },
+  "actions": {
+    "invoice": "Invoice",
+    "edit": "Edit estimate",
+    "mark_accepted": "Mark accepted",
+    "copy_link": "Copy estimate link",
+    "void": "Void estimate",
+    "delete": "Delete estimate"
+  },
+  "toasts": {
+    "marked_sent_copied": "Marked as sent. Estimate link copied",
+    "converted": "Invoice {{number}} created. Find it in the Invoices tab.",
+    "converted_draft": "Draft tax invoice created in the Invoices tab. It gets its number when you send it.",
+    "deleted": "Estimate deleted",
+    "marked_accepted": "Marked as accepted",
+    "voided": "Estimate voided"
+  },
+  "convert": {
+    "title": "Turn {{number}} into an invoice?",
+    "desc": "Creates a draft invoice with the same items and totals. You can review it before sending.",
+    "confirm": "Create Invoice"
+  },
+  "delete": {
+    "title": "Delete estimate {{number}}?",
+    "desc": "It is deleted permanently and its link stops working.",
+    "confirm": "Delete Estimate"
+  }
+}

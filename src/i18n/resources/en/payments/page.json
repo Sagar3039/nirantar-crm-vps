@@ -1,0 +1,31 @@
+{
+  "title": "Payments",
+  "desc": "Invoices, estimates, payment links, subscriptions and coupons for this account.",
+  "loading": "Loading…",
+  "stripe": {
+    "connected": "Stripe connected. Customers can now pay online.",
+    "canceled": "Stripe connection was canceled.",
+    "failed": "Stripe could not be connected. Please try again."
+  },
+  "stats": {
+    "collected": "Collected",
+    "this_month": "{{amount}} this month",
+    "this_month_with_test": "{{amount}} this month · {{test}} in test payments not counted",
+    "outstanding": "Outstanding",
+    "overdue_one": "{{count}} overdue invoice",
+    "overdue_other": "{{count}} overdue invoices",
+    "nothing_overdue": "Nothing overdue",
+    "mrr": "Monthly Recurring",
+    "active_subscriptions_one": "{{count}} active subscription",
+    "active_subscriptions_other": "{{count}} active subscriptions",
+    "gateway": "Gateway"
+  },
+  "gateway": {
+    "connected": "Connected",
+    "not_connected": "Not connected",
+    "live": "Live payments",
+    "test_keys": "Test keys",
+    "no_real_money": "No real money moves",
+    "connect": "Connect in Settings"
+  }
+}
