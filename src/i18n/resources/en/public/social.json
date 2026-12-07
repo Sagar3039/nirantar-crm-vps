@@ -1,0 +1,18 @@
+{
+  "title": "Connect your social accounts",
+  "invalid": "This invite link isn't valid.",
+  "unusable": "This link can’t be used",
+  "loading": "Loading…",
+  "intro": "{{business}} would like to post to your social media for you. Connect the accounts you want them to use; you can disconnect them here at any time.",
+  "passwords": "You sign in on each network’s own page; your passwords are never shared.",
+  "valid_until": "Link valid until {{date}}",
+  "networks": "Networks",
+  "add_another": "Add Another",
+  "connect": "Connect",
+  "no_networks": "No networks are available to connect right now.",
+  "connected_accounts": "Connected accounts",
+  "needs_reconnect": "Needs to be connected again",
+  "connected": "Connected",
+  "disconnect": "Disconnect",
+  "nothing_connected": "Nothing connected yet."
+}

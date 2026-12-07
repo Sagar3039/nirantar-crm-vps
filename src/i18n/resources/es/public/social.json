@@ -1,0 +1,18 @@
+{
+  "title": "Conecta tus cuentas sociales",
+  "invalid": "Este enlace de invitación no es válido.",
+  "unusable": "No se puede usar este enlace",
+  "loading": "Cargando…",
+  "intro": "{{business}} quiere publicar en tus redes sociales por ti. Conecta las cuentas que quieres que use; puedes desconectarlas aquí en cualquier momento.",
+  "passwords": "Inicias sesión en la página de cada red; tus contraseñas nunca se comparten.",
+  "valid_until": "Enlace válido hasta el {{date}}",
+  "networks": "Redes",
+  "add_another": "Agregar otra",
+  "connect": "Conectar",
+  "no_networks": "No hay redes disponibles para conectar en este momento.",
+  "connected_accounts": "Cuentas conectadas",
+  "needs_reconnect": "Hay que conectarla de nuevo",
+  "connected": "Conectada",
+  "disconnect": "Desconectar",
+  "nothing_connected": "Todavía no hay nada conectado."
+}

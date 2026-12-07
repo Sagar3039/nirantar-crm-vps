@@ -19,6 +19,7 @@ import {
   safeUrl, signingState, validateValues,
 } from "@/components/documents/render/renderModel";
 import { useNoIndex } from "@/hooks/usePageHead";
+import { usePublicTranslation } from "@/i18n/usePublicTranslation";
 
 async function api(path, { method = "GET", body, signal } = {}) {
   const res = await fetch(`${documentsApiBase()}${path}`, {
@@ -30,7 +31,8 @@ async function api(path, { method = "GET", body, signal } = {}) {
   let data = null;
   try { data = await res.json(); } catch { data = null; }
   if (!res.ok) {
-    const err = new Error(data?.error || data?.message || "Something went wrong. Try again.");
+    // The server's message when it sends one; the screens show their own (translated) text otherwise.
+    const err = new Error(data?.error || data?.message || "");
     err.status = res.status;
     err.code = data?.code || data?.reason || "";
     throw err;
@@ -42,6 +44,7 @@ const finalEvents = (f) => f?.events || f?.audit?.events || (Array.isArray(f?.au
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 function Shell({ company, children, bottomPad = false }) {
+  const { t } = usePublicTranslation();
   const name = company?.name || company?.business_name || "";
   const logo = safeUrl(company?.logo_url || company?.logoUrl || company?.logo || "", { image: true });
   const [logoOk, setLogoOk] = useState(true);
@@ -51,7 +54,7 @@ function Shell({ company, children, bottomPad = false }) {
         <header className="border-b border-line bg-surface-1">
           <div className="mx-auto flex h-14 w-full max-w-[880px] items-center gap-3 px-4">
             {logo && logoOk ? (
-              <img src={logo} alt={name ? `${name} logo` : "Logo"} onError={() => setLogoOk(false)} className="h-8 w-auto max-w-[140px] rounded object-contain" />
+              <img src={logo} alt={name ? t("sign.logo_named", { name }) : t("sign.logo")} onError={() => setLogoOk(false)} className="h-8 w-auto max-w-[140px] rounded object-contain" />
             ) : null}
             {name ? <span className="truncate text-[14px] font-semibold text-ink">{name}</span> : null}
           </div>
@@ -82,6 +85,7 @@ function StatusCard({ icon: Icon, tone = "neutral", title, children, actions }) 
 
 export default function SignDocument() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
+  const { t } = usePublicTranslation();
   const { token } = useParams();
   const [phase, setPhase] = useState({ name: "loading" }); // loading | ready | error {state, message}
   const [res, setRes] = useState(null);
@@ -130,14 +134,14 @@ export default function SignDocument() {
     setFinalError("");
     api(`/final?t=${encodeURIComponent(token || "")}`, { signal: ctrl.signal })
       .then((f) => { setFinalRes(f); if (f?.payUrl) setPayUrl(f.payUrl); })
-      .catch((err) => { if (err?.name !== "AbortError") setFinalError("We couldn't load the signed copy. Refresh the page to try again."); });
+      .catch((err) => { if (err?.name !== "AbortError") setFinalError(t("sign.errors.final_failed")); });
     return () => ctrl.abort();
-  }, [view, token, finalRes]);
+  }, [view, token, finalRes, t]);
 
   const docData = res?.document || null;
   useEffect(() => {
-    if (docData?.name) document.title = `${docData.name} · Review and sign`;
-  }, [docData?.name]);
+    if (docData?.name) document.title = t("sign.page_title", { name: docData.name });
+  }, [docData?.name, t]);
 
   const recipients = useMemo(() => res?.recipients || [], [res?.recipients]);
   const myId = res?.me?.recipient_id || null;
@@ -147,7 +151,7 @@ export default function SignDocument() {
   const values = useMemo(() => ({ ...(res?.values || {}), ...mine }), [res?.values, mine]);
   const progress = useMemo(() => requiredProgress(blocks, myRoleId, values), [blocks, myRoleId, values]);
   const company = res?.company || docData?.company || res?.sender || null;
-  const senderName = company?.name || company?.business_name || res?.sender?.name || "The sender";
+  const senderName = company?.name || company?.business_name || res?.sender?.name || t("sign.sender_fallback");
   const safePay = safeUrl(payUrl);
 
   const onValueChange = useCallback((id, v) => {
@@ -172,7 +176,7 @@ export default function SignDocument() {
     const active = document.activeElement?.closest?.("[data-field-id]")?.getAttribute("data-field-id");
     const next = nextFieldAfter(blocks, myRoleId, values, active || lastFieldRef.current);
     if (next) jumpTo(next);
-    else setNotice({ tone: "info", text: "All required fields are done. Tick the box and select Finish and sign." });
+    else setNotice({ tone: "info", text: t("sign.notices.all_done") });
   };
 
   const submit = async () => {
@@ -181,12 +185,12 @@ export default function SignDocument() {
     const bad = myFields.filter((f) => errs[f.id]);
     if (bad.length) {
       setErrors(errs);
-      setNotice({ tone: "error", text: bad.length === 1 ? "One field still needs your attention." : `${bad.length} fields still need your attention.` });
+      setNotice({ tone: "error", text: t("sign.notices.fields_attention", { count: bad.length }) });
       jumpTo(bad[0].id);
       return;
     }
     if (!consent) {
-      setNotice({ tone: "error", text: "Tick the box to agree to sign electronically." });
+      setNotice({ tone: "error", text: t("sign.notices.consent_needed") });
       consentRef.current?.focus();
       return;
     }
@@ -209,7 +213,7 @@ export default function SignDocument() {
     } catch (err) {
       const st = errorState(err);
       if (st === "expired" || st === "voided" || st === "declined") setView(st);
-      else setNotice({ tone: "error", text: err?.status ? err.message : "We couldn't reach the server. Check your connection and try again." });
+      else setNotice({ tone: "error", text: err?.status ? err.message || t("sign.errors.generic") : t("sign.errors.network") });
     } finally {
       setSubmitting(false);
     }
@@ -219,7 +223,7 @@ export default function SignDocument() {
     e.preventDefault();
     const reason = declineReason.trim();
     if (reason.length < 2) {
-      setDeclineError("Tell the sender briefly why you're declining.");
+      setDeclineError(t("sign.decline.reason_needed"));
       return;
     }
     setDeclining(true);
@@ -230,7 +234,7 @@ export default function SignDocument() {
       setView("declined_by_me");
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setDeclineError(err?.status ? err.message : "We couldn't reach the server. Check your connection and try again.");
+      setDeclineError(err?.status ? err.message || t("sign.errors.generic") : t("sign.errors.network"));
     } finally {
       setDeclining(false);
     }
@@ -248,7 +252,7 @@ export default function SignDocument() {
       await exportDocumentPdf({ ...fdoc, recipients: people }, { values: src.values || values, events: finalEvents(src), recipients: people });
     } catch (err) {
       console.error("PDF export failed:", err);
-      setDownloadError("We couldn't create the PDF. Try again in a moment.");
+      setDownloadError(t("sign.errors.pdf_failed"));
     } finally {
       setDownloading(false);
     }
@@ -261,7 +265,7 @@ export default function SignDocument() {
       <Shell>
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-ink-3" role="status">
           <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" />
-          <p className="text-[13.5px]">Opening your document…</p>
+          <p className="text-[13.5px]">{t("sign.opening")}</p>
         </div>
       </Shell>
     );
@@ -269,14 +273,8 @@ export default function SignDocument() {
 
   if (phase.name === "error") {
     const st = phase.state;
-    const copy = {
-      invalid: ["This link isn't valid", "It may have been replaced by a newer link. Check your most recent email or text, or ask the sender to send it again."],
-      expired: ["This document has expired", "The signing deadline has passed. Ask the sender to send you a new copy."],
-      voided: ["This document was cancelled", "The sender cancelled this document, so it can no longer be signed."],
-      declined: ["This document was declined", "Someone declined to sign, so it can no longer be completed."],
-      network: ["We couldn't reach the server", "Check your internet connection and try again."],
-      error: ["Something went wrong", "We couldn't open this document. Try again in a moment."],
-    }[st] || ["Something went wrong", "We couldn't open this document. Try again in a moment."];
+    const kind = ["invalid", "expired", "voided", "declined", "network", "error"].includes(st) ? st : "error";
+    const copy = [t(`sign.load_errors.${kind}.title`), t(`sign.load_errors.${kind}.body`)];
     const retry = st === "network" || st === "error";
     return (
       <Shell>
@@ -285,7 +283,7 @@ export default function SignDocument() {
             icon={retry ? AlertCircle : FileX2}
             tone={retry ? "amber" : "red"}
             title={copy[0]}
-            actions={retry ? <Button variant="outline" onClick={() => load()}><RefreshCw aria-hidden="true" /> Try again</Button> : null}
+            actions={retry ? <Button variant="outline" onClick={() => load()}><RefreshCw aria-hidden="true" /> {t("sign.try_again")}</Button> : null}
           >
             {copy[1]}
           </StatusCard>
@@ -297,20 +295,20 @@ export default function SignDocument() {
   const expires = docData?.expires_at ? formatDate(docData.expires_at) : "";
   const heading = (
     <div className="mb-4 space-y-1 px-1 sm:mb-6">
-      <p className="text-[12.5px] text-ink-3">{senderName} sent you a document</p>
-      <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[26px]">{docData?.name || "Document"}</h1>
-      {view === "sign" && expires ? <p className="text-[12.5px] text-ink-3">Please sign by {expires}.</p> : null}
+      <p className="text-[12.5px] text-ink-3">{t("sign.sent_you", { name: senderName })}</p>
+      <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[26px]">{docData?.name || t("sign.document_fallback")}</h1>
+      {view === "sign" && expires ? <p className="text-[12.5px] text-ink-3">{t("sign.sign_by", { date: expires })}</p> : null}
     </div>
   );
 
   // Blocked states: nothing to sign here.
   if (["voided", "expired", "declined", "declined_by_me", "unavailable"].includes(view)) {
     const copy = {
-      voided: [FileX2, "red", "This document was cancelled", docData?.void_reason ? `${senderName} cancelled it: “${docData.void_reason}”` : `${senderName} cancelled this document, so it can no longer be signed.`],
-      expired: [Clock, "amber", "This document has expired", `The signing deadline has passed. Ask ${senderName} to send you a new copy.`],
-      declined: [XCircle, "red", "This document was declined", "Someone declined to sign, so it can no longer be completed."],
-      declined_by_me: [XCircle, "neutral", "You declined to sign", `We let ${senderName} know. If that was a mistake, ask them to send the document again.`],
-      unavailable: [AlertCircle, "amber", "This document isn't available to sign", `Contact ${senderName} if you think this is a mistake.`],
+      voided: [FileX2, "red", t("sign.blocked.voided.title"), docData?.void_reason ? t("sign.blocked.voided.body_reason", { name: senderName, reason: docData.void_reason }) : t("sign.blocked.voided.body", { name: senderName })],
+      expired: [Clock, "amber", t("sign.blocked.expired.title"), t("sign.blocked.expired.body", { name: senderName })],
+      declined: [XCircle, "red", t("sign.blocked.declined.title"), t("sign.blocked.declined.body")],
+      declined_by_me: [XCircle, "neutral", t("sign.blocked.declined_by_me.title"), t("sign.blocked.declined_by_me.body", { name: senderName })],
+      unavailable: [AlertCircle, "amber", t("sign.blocked.unavailable.title"), t("sign.blocked.unavailable.body", { name: senderName })],
     }[view];
     return (
       <Shell company={company}>
@@ -330,22 +328,22 @@ export default function SignDocument() {
           <StatusCard
             icon={CheckCircle2}
             tone="green"
-            title="This document is complete"
+            title={t("sign.completed.title")}
             actions={
               <>
                 {safePay ? (
                   <Button asChild>
-                    <a href={safePay}><CreditCard aria-hidden="true" /> Pay now</a>
+                    <a href={safePay}><CreditCard aria-hidden="true" /> {t("sign.completed.pay_now")}</a>
                   </Button>
                 ) : null}
                 <Button variant={safePay ? "outline" : "default"} onClick={downloadPdf} disabled={downloading}>
                   {downloading ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}
-                  {downloading ? "Preparing PDF…" : "Download PDF"}
+                  {downloading ? t("sign.completed.preparing_pdf") : t("sign.completed.download_pdf")}
                 </Button>
               </>
             }
           >
-            Everyone has signed. {safePay ? "You can pay now, and download" : "Download"} a signed copy for your records.
+            {safePay ? t("sign.completed.body_pay") : t("sign.completed.body")}
             {downloadError ? <p role="alert" className="mt-2 text-red-400">{downloadError}</p> : null}
             {finalError ? <p role="alert" className="mt-2 text-amber-400">{finalError}</p> : null}
           </StatusCard>
@@ -357,18 +355,18 @@ export default function SignDocument() {
 
   if (view === "signed" || view === "waiting") {
     const others = pendingSigners(res);
-    const list = others.length ? others.join(", ") : "the other signers";
+    const list = others.length ? others.join(", ") : t("sign.waiting.others_fallback");
     return (
       <Shell company={company}>
         {heading}
         <div className="mb-5">
           {view === "signed" ? (
-            <StatusCard icon={CheckCircle2} tone="green" title="Thanks, you've signed">
-              We're waiting for {list}. Everyone gets a copy by email once all parties have signed.
+            <StatusCard icon={CheckCircle2} tone="green" title={t("sign.waiting.signed_title")}>
+              {t("sign.waiting.signed_body", { list })}
             </StatusCard>
           ) : (
-            <StatusCard icon={Clock} tone="blue" title="It's not your turn yet">
-              {list} need{others.length === 1 ? "s" : ""} to sign first. We'll email you when it's your turn.
+            <StatusCard icon={Clock} tone="blue" title={t("sign.waiting.not_turn_title")}>
+              {t("sign.waiting.not_turn_body", { list, count: others.length })}
             </StatusCard>
           )}
         </div>
@@ -399,7 +397,7 @@ export default function SignDocument() {
 
       <div
         role="region"
-        aria-label="Signing"
+        aria-label={t("sign.bar.label")}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line-2 bg-surface-1/95 px-3 pt-3 backdrop-blur supports-[backdrop-filter]:bg-surface-1/85 sm:px-4"
         style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
       >
@@ -408,8 +406,8 @@ export default function SignDocument() {
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-ink" aria-live="polite">
                 {progress.total
-                  ? `${progress.done} of ${progress.total} required field${progress.total === 1 ? "" : "s"} done`
-                  : "No required fields for you"}
+                  ? t("sign.bar.progress", { done: progress.done, count: progress.total })
+                  : t("sign.bar.no_required")}
               </p>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
                 <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
@@ -417,7 +415,7 @@ export default function SignDocument() {
             </div>
             {!allDone ? (
               <Button type="button" variant="outline" size="sm" onClick={jumpNext}>
-                Next field <ArrowDown aria-hidden="true" />
+                {t("sign.bar.next_field")} <ArrowDown aria-hidden="true" />
               </Button>
             ) : null}
           </div>
@@ -430,7 +428,7 @@ export default function SignDocument() {
               onChange={(e) => { setConsent(e.target.checked); if (e.target.checked) setNotice(null); }}
               className="mt-0.5 h-4 w-4 shrink-0 accent-[#2563eb]"
             />
-            <span>I agree to sign electronically, and that my electronic signature is as legally binding as a handwritten one.</span>
+            <span>{t("sign.bar.consent")}</span>
           </label>
 
           {notice ? (
@@ -441,11 +439,11 @@ export default function SignDocument() {
 
           <div className="flex items-center justify-between gap-2">
             <Button type="button" variant="ghost" onClick={() => { setDeclineError(""); setDeclineOpen(true); }}>
-              Decline
+              {t("sign.decline.action")}
             </Button>
             <Button type="button" onClick={submit} disabled={submitting} className="min-w-[150px]">
               {submitting ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-              {submitting ? "Signing…" : "Finish and sign"}
+              {submitting ? t("sign.bar.signing") : t("sign.bar.finish")}
             </Button>
           </div>
         </div>
@@ -454,14 +452,14 @@ export default function SignDocument() {
       <Dialog open={declineOpen} onOpenChange={(o) => { if (!declining) setDeclineOpen(o); }}>
         <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md rounded-xl p-5 sm:p-6">
           <div className="space-y-1 pr-6">
-            <DialogTitle>Decline to sign?</DialogTitle>
+            <DialogTitle>{t("sign.decline.title")}</DialogTitle>
             <DialogDescription>
-              We'll let {senderName} know, with your reason. You won't be able to sign this copy afterwards.
+              {t("sign.decline.description", { name: senderName })}
             </DialogDescription>
           </div>
           <form onSubmit={decline} className="space-y-3">
             <div className="space-y-1.5">
-              <label htmlFor="decline-reason" className="block text-[12.5px] font-medium text-ink-2">Reason</label>
+              <label htmlFor="decline-reason" className="block text-[12.5px] font-medium text-ink-2">{t("sign.decline.reason")}</label>
               <textarea
                 id="decline-reason"
                 rows={4}
@@ -471,15 +469,15 @@ export default function SignDocument() {
                 aria-invalid={declineError ? true : undefined}
                 aria-describedby={declineError ? "decline-error" : undefined}
                 className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[16px] text-ink placeholder:text-ink-4 focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 sm:text-[14px]"
-                placeholder="e.g. The start date is wrong"
+                placeholder={t("sign.decline.reason_placeholder")}
               />
               {declineError ? <p id="decline-error" role="alert" className="text-[12.5px] text-red-400">{declineError}</p> : null}
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="ghost" onClick={() => setDeclineOpen(false)} disabled={declining}>Cancel</Button>
+              <Button type="button" variant="ghost" onClick={() => setDeclineOpen(false)} disabled={declining}>{t("sign.decline.cancel")}</Button>
               <Button type="submit" variant="destructive" disabled={declining}>
                 {declining ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-                Decline
+                {t("sign.decline.action")}
               </Button>
             </div>
           </form>

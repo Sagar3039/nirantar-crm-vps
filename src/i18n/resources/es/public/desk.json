@@ -1,0 +1,37 @@
+{
+  "contact": {
+    "title": "Contactar al soporte de {{brand}}",
+    "missing": "Escribe tu correo, un asunto y lo que pasó.",
+    "sent_title": "Recibimos tu solicitud",
+    "sent_body": "Tu caso #{{number}} está con nuestro equipo. Te enviamos los detalles por correo; responde a ese correo para agregar algo.",
+    "thanks_title": "Gracias",
+    "thanks_body": "Recibimos tu mensaje.",
+    "upgrade_title": "Los casos de soporte vienen con Gold y Platinum",
+    "upgrade_body": "No encontramos un plan con casos de soporte para este correo. Usa el correo con el que inicias sesión en {{brand}}, pregunta a tu agencia por su plan o busca respuestas en nuestros artículos de ayuda.",
+    "browse": "Ver artículos de ayuda",
+    "try_another": "Probar otro correo",
+    "form_label": "Contactar a soporte",
+    "intro": "¿Puedes iniciar sesión? Entonces usa Atención al cliente dentro de la app: es más rápido y nos muestra tu cuenta. Este formulario es para cuando no puedes entrar.",
+    "name": "Tu nombre",
+    "email": "Correo con el que inicias sesión",
+    "subject": "Asunto",
+    "optional": "(opcional)",
+    "module": "¿Qué parte de {{brand}}?",
+    "module_unsure": "No estoy seguro",
+    "severity": "¿Cuánto te bloquea?",
+    "severity_unsure": "Que decida el equipo",
+    "message": "¿Qué pasó?",
+    "environment": "Navegador y dispositivo",
+    "environment_placeholder": "Por ejemplo, Chrome en Windows",
+    "website": "Sitio web",
+    "submit": "Enviar a soporte"
+  },
+  "feedback": {
+    "title": "Califica el soporte de {{brand}}",
+    "unusable": "No se puede usar este enlace",
+    "loading": "Cargando…",
+    "heading": "¿Cómo lo hicimos?",
+    "case": "Caso #{{number}}: {{subject}}",
+    "already_rated": "Ya calificaste este caso con {{score}}/5. Gracias."
+  }
+}

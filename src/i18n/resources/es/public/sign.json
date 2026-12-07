@@ -1,0 +1,80 @@
+{
+  "logo": "Logotipo",
+  "logo_named": "Logotipo de {{name}}",
+  "page_title": "{{name}} · Revisar y firmar",
+  "sender_fallback": "El remitente",
+  "document_fallback": "Documento",
+  "opening": "Abriendo tu documento…",
+  "try_again": "Intentar de nuevo",
+  "sent_you": "{{name}} te envió un documento",
+  "sign_by": "Fírmalo antes del {{date}}.",
+  "errors": {
+    "generic": "Algo salió mal. Inténtalo de nuevo.",
+    "network": "No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+    "final_failed": "No pudimos cargar la copia firmada. Actualiza la página para intentarlo de nuevo.",
+    "pdf_failed": "No pudimos crear el PDF. Inténtalo de nuevo en un momento."
+  },
+  "notices": {
+    "all_done": "Completaste todos los campos obligatorios. Marca la casilla y selecciona Terminar y firmar.",
+    "fields_attention_one": "Un campo todavía necesita tu atención.",
+    "fields_attention_many": "{{count}} campos todavía necesitan tu atención.",
+    "fields_attention_other": "{{count}} campos todavía necesitan tu atención.",
+    "consent_needed": "Marca la casilla para aceptar la firma electrónica."
+  },
+  "load_errors": {
+    "invalid": { "title": "Este enlace no es válido", "body": "Puede que lo haya reemplazado un enlace más reciente. Revisa tu correo o mensaje más reciente, o pide al remitente que te lo envíe de nuevo." },
+    "expired": { "title": "Este documento venció", "body": "Ya pasó la fecha límite para firmar. Pide al remitente que te envíe una copia nueva." },
+    "voided": { "title": "Este documento se canceló", "body": "El remitente canceló este documento, así que ya no se puede firmar." },
+    "declined": { "title": "Este documento se rechazó", "body": "Alguien se negó a firmar, así que ya no se puede completar." },
+    "network": { "title": "No pudimos conectar con el servidor", "body": "Revisa tu conexión a internet e inténtalo de nuevo." },
+    "error": { "title": "Algo salió mal", "body": "No pudimos abrir este documento. Inténtalo de nuevo en un momento." }
+  },
+  "blocked": {
+    "voided": {
+      "title": "Este documento se canceló",
+      "body": "{{name}} canceló este documento, así que ya no se puede firmar.",
+      "body_reason": "{{name}} lo canceló: “{{reason}}”"
+    },
+    "expired": { "title": "Este documento venció", "body": "Ya pasó la fecha límite para firmar. Pide a {{name}} que te envíe una copia nueva." },
+    "declined": { "title": "Este documento se rechazó", "body": "Alguien se negó a firmar, así que ya no se puede completar." },
+    "declined_by_me": { "title": "Te negaste a firmar", "body": "Se lo informamos a {{name}}. Si fue un error, pídele que te envíe el documento de nuevo." },
+    "unavailable": { "title": "Este documento no está disponible para firmar", "body": "Contacta a {{name}} si crees que es un error." }
+  },
+  "completed": {
+    "title": "Este documento está completo",
+    "pay_now": "Pagar ahora",
+    "preparing_pdf": "Preparando el PDF…",
+    "download_pdf": "Descargar PDF",
+    "body": "Todos firmaron. Descarga una copia firmada para tus registros.",
+    "body_pay": "Todos firmaron. Puedes pagar ahora y descargar una copia firmada para tus registros."
+  },
+  "waiting": {
+    "others_fallback": "los demás firmantes",
+    "signed_title": "Gracias, ya firmaste",
+    "signed_body": "Estamos esperando a {{list}}. Todos recibirán una copia por correo cuando todas las partes hayan firmado.",
+    "not_turn_title": "Todavía no es tu turno",
+    "not_turn_body_one": "{{list}} debe firmar primero. Te avisaremos por correo cuando sea tu turno.",
+    "not_turn_body_many": "{{list}} deben firmar primero. Te avisaremos por correo cuando sea tu turno.",
+    "not_turn_body_other": "{{list}} deben firmar primero. Te avisaremos por correo cuando sea tu turno."
+  },
+  "bar": {
+    "label": "Firma",
+    "progress_one": "{{done}} de {{count}} campo obligatorio completado",
+    "progress_many": "{{done}} de {{count}} campos obligatorios completados",
+    "progress_other": "{{done}} de {{count}} campos obligatorios completados",
+    "no_required": "No tienes campos obligatorios",
+    "next_field": "Siguiente campo",
+    "consent": "Acepto firmar electrónicamente y que mi firma electrónica tiene la misma validez legal que una firma a mano.",
+    "signing": "Firmando…",
+    "finish": "Terminar y firmar"
+  },
+  "decline": {
+    "action": "Rechazar",
+    "title": "¿Rechazar la firma?",
+    "description": "Se lo informaremos a {{name}}, con tu motivo. Después no podrás firmar esta copia.",
+    "reason": "Motivo",
+    "reason_placeholder": "p. ej., La fecha de inicio es incorrecta",
+    "reason_needed": "Explica brevemente al remitente por qué rechazas.",
+    "cancel": "Cancelar"
+  }
+}

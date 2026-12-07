@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 653 | 289 | 7211 | 12901 | 64.1% |
+| 868 | 661 | 297 | 7039 | 13096 | 65% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13409 | 13409 | 100% | 184 | 0 | 0 |
+| es | 13604 | 13604 | 100% | 184 | 0 | 0 |
 
 ## Modules
 
@@ -29,7 +29,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | support | 20 | 2 | 532 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
-| public | 9 | 1 | 172 | 0 | 0% |
 | snippets | 5 | 0 | 169 | 0 | 0% |
 | account:AccountAutomation | 1 | 0 | 154 | 0 | 0% |
 | account:AccountWorkflowBuilder | 1 | 0 | 127 | 0 | 0% |
@@ -87,6 +86,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
+| public | 9 | 9 | 0 | 195 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
@@ -254,21 +254,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/suggestions/parts.jsx | 13 | 0 | baseline |
 | src/components/suggestions/team/MergeDialog.jsx | 9 | 0 | baseline |
 | src/components/suggestions/TagInput.jsx | 4 | 0 | baseline |
-
-</details>
-
-<details><summary>public: 172 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/public/helpdesk/HelpCenter.jsx | 48 | 0 | baseline |
-| src/pages/public/AppointmentManage.jsx | 35 | 0 | baseline |
-| src/pages/public/SignDocument.jsx | 35 | 0 | baseline |
-| src/pages/public/helpdesk/HelpDeskContact.jsx | 29 | 0 | baseline |
-| src/pages/public/SocialConnectInvite.jsx | 16 | 0 | baseline |
-| src/pages/public/helpdesk/HelpDeskFeedback.jsx | 5 | 0 | baseline |
-| src/pages/public/sites/PublicForm.jsx | 2 | 0 | baseline |
-| src/pages/public/sites/PublicSitePage.jsx | 2 | 0 | baseline |
 
 </details>
 

@@ -1,0 +1,56 @@
+{
+  "status": {
+    "confirmed": "Confirmada",
+    "rescheduled": "Reprogramada",
+    "cancelled": "Cancelada",
+    "completed": "Completada",
+    "missed": "No asistió"
+  },
+  "loading": "Cargando tu cita…",
+  "not_found": {
+    "title": "No encontramos la cita",
+    "body": "Este enlace no es válido o venció. Usa el enlace de tu correo de confirmación más reciente.",
+    "home": "Ir al inicio"
+  },
+  "errors": {
+    "unavailable": "Este enlace de la cita no está disponible.",
+    "move_failed": "No pudimos cambiar tu cita. Inténtalo de nuevo.",
+    "cancel_failed": "No pudimos cancelar tu cita. Inténtalo de nuevo."
+  },
+  "notices": {
+    "moved_emailed": "Cambiamos tu cita. Te enviamos una confirmación actualizada.",
+    "moved_not_emailed": "Cambiamos tu cita. No pudimos enviarte una confirmación actualizada por correo, así que guarda estos datos o agrega el evento a tu calendario abajo.",
+    "cancelled": "Cancelamos tu cita."
+  },
+  "details": {
+    "when": "Cuándo",
+    "join_link": "Enlace para unirte",
+    "location": "Ubicación",
+    "with": "Con",
+    "with_host": "Con {{name}}",
+    "reason": "Motivo",
+    "reason_value": "Motivo: {{reason}}"
+  },
+  "actions": {
+    "reschedule": "Reprogramar",
+    "cancel": "Cancelar cita",
+    "add_google": "Agregar a Google Calendar",
+    "add_outlook": "Agregar a Outlook",
+    "download_ics": "Descargar .ics"
+  },
+  "locked": "Esta cita ya no se puede cambiar en línea. Si necesitas ayuda, contacta al negocio.",
+  "locked_named": "Esta cita ya no se puede cambiar en línea. Si necesitas ayuda, contacta a {{business}}.",
+  "cancel": {
+    "title": "¿Cancelar esta cita?",
+    "reason": "Motivo",
+    "reason_hint": "Opcional. Se comparte con el negocio.",
+    "cancelling": "Cancelando…",
+    "keep": "Mantener cita"
+  },
+  "reschedule": {
+    "title": "Elige un nuevo horario",
+    "back": "Volver",
+    "moving": "Cambiando tu cita…",
+    "confirm": "Confirmar"
+  }
+}

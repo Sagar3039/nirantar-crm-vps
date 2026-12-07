@@ -1,0 +1,37 @@
+{
+  "contact": {
+    "title": "Contact {{brand}} Support",
+    "missing": "Fill in your e-mail, a subject and what happened.",
+    "sent_title": "We got your request",
+    "sent_body": "Your case #{{number}} is with our team. We e-mailed you the details; reply to that e-mail to add anything.",
+    "thanks_title": "Thank you",
+    "thanks_body": "We received your message.",
+    "upgrade_title": "Support cases come with Gold and Platinum",
+    "upgrade_body": "We could not find a plan with support cases for this e-mail. Use the e-mail of your {{brand}} login, ask your agency about its plan, or find answers in our help articles.",
+    "browse": "Browse Help Articles",
+    "try_another": "Try Another E-mail",
+    "form_label": "Contact support",
+    "intro": "Can you sign in? Then use Customer Support inside the app: it is faster and shows us your account. This form is for when you cannot get in.",
+    "name": "Your name",
+    "email": "E-mail of your login",
+    "subject": "Subject",
+    "optional": "(optional)",
+    "module": "Which part of {{brand}}?",
+    "module_unsure": "Not sure",
+    "severity": "How much does it block you?",
+    "severity_unsure": "Let the team decide",
+    "message": "What happened?",
+    "environment": "Browser and device",
+    "environment_placeholder": "For example Chrome on Windows",
+    "website": "Website",
+    "submit": "Send to Support"
+  },
+  "feedback": {
+    "title": "Rate {{brand}} Support",
+    "unusable": "This link can’t be used",
+    "loading": "Loading…",
+    "heading": "How did we do?",
+    "case": "Case #{{number}}: {{subject}}",
+    "already_rated": "You already rated this case {{score}}/5. Thank you."
+  }
+}

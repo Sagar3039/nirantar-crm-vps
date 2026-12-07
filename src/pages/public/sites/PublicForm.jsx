@@ -9,9 +9,11 @@ import FormRenderer from "@/components/sites/FormRenderer";
 import { fetchPublicForm } from "@/components/sites/publicApi";
 import { applySeo, paintPageGround } from "./publicDocument";
 import { useNoIndex } from "@/hooks/usePageHead";
+import { usePublicTranslation } from "@/i18n/usePublicTranslation";
 
 export default function PublicForm() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
+  const { t } = usePublicTranslation();
   const { accountId, formId } = useParams();
   const [params] = useSearchParams();
   const embed = params.get("embed") === "1";
@@ -57,11 +59,11 @@ export default function PublicForm() {
       <div ref={boxRef} className={embed ? "p-1" : "mx-auto w-full max-w-xl"}>
         {error ? (
           <div className="rounded-xl bg-white p-8 text-center text-[15px] text-slate-700 shadow-sm">
-            <p className="font-semibold text-slate-900">This form is not available</p>
+            <p className="font-semibold text-slate-900">{t("sites.form_unavailable")}</p>
             <p className="mt-1">{error}</p>
           </div>
         ) : !form ? (
-          <div className="h-80 animate-pulse rounded-xl bg-slate-200/60" aria-label="Loading form…" />
+          <div className="h-80 animate-pulse rounded-xl bg-slate-200/60" aria-label={t("sites.form_loading")} />
         ) : (
           <>
             {!embed && form.name ? <h1 className="mb-4 text-[22px] font-semibold text-slate-900">{form.name}</h1> : null}
