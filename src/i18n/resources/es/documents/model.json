@@ -1,0 +1,62 @@
+{
+  "kind": {
+    "contract": "Contrato",
+    "proposal": "Propuesta",
+    "agreement": "Acuerdo",
+    "other": "Otro"
+  },
+  "status": {
+    "draft": "Borrador",
+    "sent": "Enviado",
+    "viewed": "Visto",
+    "partially_signed": "Firmado parcialmente",
+    "completed": "Completado",
+    "declined": "Rechazado",
+    "voided": "Anulado",
+    "expired": "Vencido"
+  },
+  "recipientStatus": {
+    "pending": "Aún no enviado",
+    "sent": "Enviado",
+    "viewed": "Visto",
+    "signed": "Firmado",
+    "declined": "Rechazado",
+    "undelivered": "No entregado"
+  },
+  "bucket": {
+    "all": "Todos",
+    "drafts": "Borradores",
+    "waiting": "Esperando a otros",
+    "completed": "Completados",
+    "closed": "Rechazados / Anulados / Vencidos"
+  },
+  "fieldKind": {
+    "signature": "Firma",
+    "initials": "Iniciales",
+    "date_signed": "Fecha de firma",
+    "text": "Texto",
+    "date": "Fecha",
+    "checkbox": "Casilla"
+  },
+  "role": {
+    "client": "Cliente",
+    "company": "Empresa"
+  },
+  "progress": "{{signed}}/{{total}} firmados",
+  "noRecipients": "Sin destinatarios",
+  "event": {
+    "created": "Creado",
+    "sent": "Enviado",
+    "viewed": "Visto",
+    "signed": "Firmado",
+    "declined": "Rechazado",
+    "completed": "Completado",
+    "voided": "Anulado",
+    "expired": "Vencido",
+    "reminder": "Recordatorio enviado",
+    "resent": "Enviado de nuevo",
+    "downloaded": "Descargado",
+    "paid": "Pagado",
+    "paidAmount": "Pagado {{amount}}"
+  }
+}

@@ -77,9 +77,9 @@ export function starterTemplates({ currency = "USD" } = {}) {
           show_total: true,
           tax_percent: 0,
           items: [
-            { id: "itm_strategy", name: "Strategy and planning", description: "Discovery workshop, goals and a written plan", quantity: 1, unit_price: 1500 },
-            { id: "itm_delivery", name: "Implementation", description: "Set-up, delivery and launch", quantity: 1, unit_price: 3500 },
-            { id: "itm_support", name: "Monthly support", description: "Updates, reporting and support (optional)", quantity: 1, unit_price: 500, optional: true, selected: false },
+            { id: "itm_strategy", name: "Strategy and planning", description: "Discovery workshop, goals and a written plan", quantity: 1, unit_price: 1500 }, // i18n-ignore: starter template sample content
+            { id: "itm_delivery", name: "Implementation", description: "Set-up, delivery and launch", quantity: 1, unit_price: 3500 }, // i18n-ignore: starter template sample content
+            { id: "itm_support", name: "Monthly support", description: "Updates, reporting and support (optional)", quantity: 1, unit_price: 500, optional: true, selected: false }, // i18n-ignore: starter template sample content
           ],
         }),
         h("Next steps"),

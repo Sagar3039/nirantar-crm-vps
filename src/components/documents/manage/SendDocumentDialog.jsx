@@ -20,13 +20,10 @@ import {
   initialSendForm, sendPatch, sendFormIssues, pricingSummary, moveItem, blankRow, contactLabel, formatMoney, dayKey,
 } from "./manageModel";
 import { updateDocument, sendDocument, errorMessage, useContactsById, rememberContactName } from "./documentsData";
-import { RoleDot } from "./ui";
+import { RoleDot, roleLabel } from "./ui";
+import { useTranslation, Trans } from "@/i18n/react";
 
-const CHANNELS = [
-  { value: "email", label: "Email" },
-  { value: "sms", label: "Text message" },
-  { value: "both", label: "Email and text" },
-];
+const CHANNELS = ["email", "sms", "both"]; // labels: documents:manage.send.channel.<value>
 
 function useTeam(accountId, enabled) {
   const [team, setTeam] = useState({ list: [], loading: false, loaded: false });
@@ -41,6 +38,7 @@ function useTeam(accountId, enabled) {
 }
 
 export default function SendDocumentDialog({ open, onOpenChange, accountId, doc, info, onSent }) {
+  const { t } = useTranslation("documents");
   const currency = info?.currency || "USD";
   const contacts = useContactsById(accountId, open && doc?.contact_id ? [doc.contact_id] : []);
   const contact = doc?.contact_id ? contacts[doc.contact_id] || null : null;
@@ -85,7 +83,7 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
     if (!form || to < 0 || to >= form.recipients.length) return;
     const moved = form.recipients[from];
     set({ recipients: moveItem(form.recipients, from, to) });
-    setAnnounce(`${moved.name || roleById[moved.role_id]?.label || "Recipient"} moved to position ${to + 1} of ${form.recipients.length}.`);
+    setAnnounce(t("manage.send.moved", { name: moved.name || roleLabel(roleById[moved.role_id], t("manage.send.recipient")), position: to + 1, total: form.recipients.length }));
   };
 
   const persist = async () => {
@@ -98,10 +96,10 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
     setBusy("save");
     try {
       await persist();
-      toast.success("Recipients and settings saved");
+      toast.success(t("manage.send.saved"));
       onOpenChange?.(false);
     } catch (err) {
-      toast.error(errorMessage(err, "Could not save. Please try again."));
+      toast.error(errorMessage(err, t("manage.send.saveFailed")));
     } finally {
       setBusy(null);
     }
@@ -120,17 +118,17 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
       const failed = Array.isArray(res?.failed) ? res.failed : [];
       if (failed.length) {
         // The links exist, but the email / text to these people didn't go out: say so (and why) instead of "sent".
-        const who = failed.map((f) => f.name || "A recipient").join(", ");
-        toast.warning(`Not delivered to ${who}. ${failed[0].error || ""} The document is open: copy the signing link from its details, or press Remind once fixed.`.replace(/\s+/g, " ").trim(), { duration: 12000 });
+        const who = failed.map((f) => f.name || t("manage.send.aRecipient")).join(", ");
+        toast.warning(t("manage.send.notDelivered", { who, error: failed[0].error || "" }).replace(/\s+/g, " ").trim(), { duration: 12000 });
       } else {
         const n = Number.isFinite(Number(res?.sent)) ? Number(res.sent) : patch.recipients.filter((r) => fieldsForRole(doc.blocks, r.role_id).length).length || patch.recipients.length;
-        toast.success(patch.signing_order === "sequential" ? "Document sent. The first signer has been notified." : `Document sent to ${n} recipient${n === 1 ? "" : "s"}.`);
+        toast.success(patch.signing_order === "sequential" ? t("manage.send.sentSequential") : t("manage.send.sentN", { count: n }));
       }
       onSent?.(res);
       onOpenChange?.(false);
     } catch (err) {
       console.error("Send failed:", err);
-      toast.error(errorMessage(err, "Could not send the document. Your recipients are saved, so you can try again."));
+      toast.error(errorMessage(err, t("manage.send.sendFailed")));
     } finally {
       setBusy(null);
     }
@@ -143,13 +141,13 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
       open={open}
       onOpenChange={(v) => { if (!busy) onOpenChange?.(v); }}
       size="xl"
-      title={`Send "${doc.name || "Untitled document"}"`}
-      description="Choose who signs, how they get it, and what happens next."
+      title={t("manage.send.title", { name: doc.name || t("manage.untitled") })}
+      description={t("manage.send.body")}
       onSubmit={send}
       submitting={busy === "send"}
       submitDisabled={Boolean(busy)}
-      submitText="Send document"
-      footerStart={<Button type="button" variant="ghost" onClick={saveForLater} disabled={Boolean(busy) || !form}>{busy === "save" ? "Saving…" : "Save for later"}</Button>}
+      submitText={t("manage.send.submit")}
+      footerStart={<Button type="button" variant="ghost" onClick={saveForLater} disabled={Boolean(busy) || !form}>{busy === "save" ? t("manage.save.saving") : t("manage.send.later")}</Button>}
     >
       {!form ? null : (
         <div className="space-y-6">
@@ -159,17 +157,17 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
           <section aria-labelledby="send-recipients" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 id="send-recipients" className="text-[13.5px] font-semibold text-ink">Recipients</h3>
-                <p className="text-[12.5px] text-ink-3">One person per role. Roles with fields to fill must sign.</p>
+                <h3 id="send-recipients" className="text-[13.5px] font-semibold text-ink">{t("manage.list.col.recipients")}</h3>
+                <p className="text-[12.5px] text-ink-3">{t("manage.send.perRole")}</p>
               </div>
               <Segmented
-                aria-label="Signing order"
+                aria-label={t("manage.send.order")}
                 value={form.signing_order}
                 onChange={(v) => set({ signing_order: v })}
-                items={[{ key: "parallel", label: "Everyone at once" }, { key: "sequential", label: "One after another" }]}
+                items={[{ key: "parallel", label: t("manage.send.parallel") }, { key: "sequential", label: t("manage.send.sequential") }]}
               />
             </div>
-            {sequential && <p className="text-[12.5px] text-ink-3">Drag the cards (or use the arrows) to set the order. Each person gets the document when the one before has signed.</p>}
+            {sequential && <p className="text-[12.5px] text-ink-3">{t("manage.send.dragHint")}</p>}
 
             <ol className="space-y-2.5">
               {form.recipients.map((r, i) => {
@@ -193,7 +191,7 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
                       {sequential && (
                         <button
                           type="button"
-                          aria-label={`Drag to reorder ${r.name || role?.label || "recipient"}`}
+                          aria-label={t("manage.send.drag", { name: r.name || roleLabel(role, t("manage.actions.recipient")) })}
                           onMouseDown={() => setArmed(r.id)}
                           onMouseUp={() => setArmed(null)}
                           onTouchStart={() => setArmed(r.id)}
@@ -204,21 +202,21 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
                       )}
                       {sequential && (
                         <span className="grid h-5 w-5 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold tabular-nums text-ink-2">
-                          <span aria-hidden="true">{i + 1}</span><span className="sr-only">{`Signs ${ordinal(i + 1)}:`}</span>
+                          <span aria-hidden="true">{i + 1}</span><span className="sr-only">{t("manage.send.position", { n: i + 1 })}</span>
                         </span>
                       )}
                       <RoleDot color={role?.color} />
-                      <span className="text-[13px] font-medium text-ink">{role?.label || r.role_id}</span>
-                      <span className="text-[12px] text-ink-3">{signs ? "Signs" : "Gets a copy"}</span>
+                      <span className="text-[13px] font-medium text-ink">{roleLabel(role, r.role_id)}</span>
+                      <span className="text-[12px] text-ink-3">{signs ? t("manage.send.signs") : t("manage.send.copy")}</span>
                       <div className="ml-auto flex items-center gap-0.5">
                         {sequential && (
                           <>
-                            <IconBtn label={`Move ${r.name || role?.label || "recipient"} up`} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
-                            <IconBtn label={`Move ${r.name || role?.label || "recipient"} down`} disabled={i === form.recipients.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                            <IconBtn label={t("manage.send.up", { name: r.name || roleLabel(role, t("manage.actions.recipient")) })} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                            <IconBtn label={t("manage.send.down", { name: r.name || roleLabel(role, t("manage.actions.recipient")) })} disabled={i === form.recipients.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
                           </>
                         )}
                         {!signs && (
-                          <IconBtn label={`Remove ${r.name || role?.label || "recipient"}`} onClick={() => set({ recipients: form.recipients.filter((_, k) => k !== i) })}><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                          <IconBtn label={t("manage.send.remove", { name: r.name || roleLabel(role, t("manage.actions.recipient")) })} onClick={() => set({ recipients: form.recipients.filter((_, k) => k !== i) })}><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
                         )}
                       </div>
                     </div>
@@ -237,7 +235,7 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
               <div className="flex flex-wrap items-center gap-2">
                 {unusedRoles.map((role) => (
                   <Button key={role.id} type="button" variant="outline" size="sm" onClick={() => set({ recipients: [...form.recipients, blankRow(role.id)] })}>
-                    <Plus aria-hidden="true" /> Add {role.label}
+                    <Plus aria-hidden="true" /> {t("manage.send.add", { role: roleLabel(role, role.id) })}
                   </Button>
                 ))}
               </div>
@@ -245,18 +243,18 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
           </section>
 
           {/* message */}
-          <Field label="Message to recipients" hint="Optional. Shown in the email and above the document.">
-            <Textarea rows={3} maxLength={2000} value={form.message} onChange={(e) => set({ message: e.target.value })} placeholder={`Hi, please review and sign "${doc.name || "the document"}". Let me know if you have any questions.`} />
+          <Field label={t("manage.send.message")} hint={t("manage.send.messageHint")}>
+            <Textarea rows={3} maxLength={2000} value={form.message} onChange={(e) => set({ message: e.target.value })} placeholder={t("manage.send.messagePlaceholder", { name: doc.name || t("manage.send.theDocument") })} />
           </Field>
 
           <div className="grid gap-4 md:grid-cols-2">
             {/* expiry */}
             <div className="space-y-2 rounded-xl border border-line p-3">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-ink"><CalendarClock aria-hidden="true" className="h-4 w-4 text-ink-3" /> Expiry</div>
-              <Field label="Expires on" hint={form.expires_on ? "After this day the link stops working." : "No expiry. The link works until it is signed or voided."}>
+              <div className="flex items-center gap-2 text-[13px] font-medium text-ink"><CalendarClock aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("manage.send.expiry")}</div>
+              <Field label={t("manage.send.expiresOn")} hint={form.expires_on ? t("manage.send.expiresHint") : t("manage.send.noExpiry")}>
                 <div className="flex items-center gap-2">
                   <Input type="date" min={tomorrow} value={form.expires_on} onChange={(e) => set({ expires_on: e.target.value })} className="max-w-[200px]" />
-                  {form.expires_on && <Button type="button" variant="ghost" size="sm" onClick={() => set({ expires_on: "" })}><X aria-hidden="true" /> Clear</Button>}
+                  {form.expires_on && <Button type="button" variant="ghost" size="sm" onClick={() => set({ expires_on: "" })}><X aria-hidden="true" /> {t("common:actions.clear")}</Button>}
                 </div>
               </Field>
             </div>
@@ -264,19 +262,19 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
             {/* reminders */}
             <div className="space-y-2 rounded-xl border border-line p-3">
               <label className="flex items-center justify-between gap-3 text-[13px] font-medium text-ink">
-                <span className="flex items-center gap-2"><BellRing aria-hidden="true" className="h-4 w-4 text-ink-3" /> Automatic reminders</span>
-                <Switch checked={form.reminders.enabled} onCheckedChange={(v) => set({ reminders: { ...form.reminders, enabled: v } })} aria-label="Send automatic reminders" />
+                <span className="flex items-center gap-2"><BellRing aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("manage.send.autoReminders")}</span>
+                <Switch checked={form.reminders.enabled} onCheckedChange={(v) => set({ reminders: { ...form.reminders, enabled: v } })} aria-label={t("manage.send.autoRemindersAria")} />
               </label>
               {form.reminders.enabled ? (
                 <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
-                  <span>Every</span>
-                  <Input type="number" inputMode="numeric" min={1} max={30} aria-label="Days between reminders" className="h-8 w-16" value={form.reminders.every_days} onChange={(e) => set({ reminders: { ...form.reminders, every_days: e.target.value === "" ? "" : Number(e.target.value) } })} />
-                  <span>days, up to</span>
-                  <Input type="number" inputMode="numeric" min={1} max={10} aria-label="Most reminders to send" className="h-8 w-16" value={form.reminders.max} onChange={(e) => set({ reminders: { ...form.reminders, max: e.target.value === "" ? "" : Number(e.target.value) } })} />
-                  <span>times</span>
+                  <span>{t("manage.send.every")}</span>
+                  <Input type="number" inputMode="numeric" min={1} max={30} aria-label={t("manage.send.daysBetween")} className="h-8 w-16" value={form.reminders.every_days} onChange={(e) => set({ reminders: { ...form.reminders, every_days: e.target.value === "" ? "" : Number(e.target.value) } })} />
+                  <span>{t("manage.send.daysUpTo")}</span>
+                  <Input type="number" inputMode="numeric" min={1} max={10} aria-label={t("manage.send.maxReminders")} className="h-8 w-16" value={form.reminders.max} onChange={(e) => set({ reminders: { ...form.reminders, max: e.target.value === "" ? "" : Number(e.target.value) } })} />
+                  <span>{t("manage.send.times")}</span>
                 </div>
               ) : (
-                <p className="text-[12.5px] text-ink-3">Off. You can still send a reminder yourself at any time.</p>
+                <p className="text-[12.5px] text-ink-3">{t("manage.send.remindersOff")}</p>
               )}
             </div>
           </div>
@@ -284,30 +282,30 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
           {/* payment */}
           <div className="space-y-2 rounded-xl border border-line p-3">
             <label className="flex items-center justify-between gap-3 text-[13px] font-medium text-ink">
-              <span className="flex items-center gap-2"><CreditCard aria-hidden="true" className="h-4 w-4 text-ink-3" /> Collect payment after signing</span>
+              <span className="flex items-center gap-2"><CreditCard aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("manage.send.collect")}</span>
               <Switch
                 checked={form.payment_enabled}
                 disabled={!pay.hasPricing || pay.total <= 0}
                 onCheckedChange={(v) => set({ payment_enabled: v })}
-                aria-label="Collect payment after signing"
+                aria-label={t("manage.send.collect")}
               />
             </label>
             {!pay.hasPricing ? (
-              <p className="text-[12.5px] text-ink-3">Add a pricing table to the document to collect payment when it is signed.</p>
+              <p className="text-[12.5px] text-ink-3">{t("manage.send.noPricing")}</p>
             ) : pay.total <= 0 ? (
-              <p className="text-[12.5px] text-ink-3">The pricing table total is zero, so there is nothing to collect.</p>
+              <p className="text-[12.5px] text-ink-3">{t("manage.send.zeroTotal")}</p>
             ) : (
               <p className="text-[12.5px] text-ink-3">
                 {form.payment_enabled
-                  ? <>After the last signature, an invoice for <span className="font-medium text-ink">{formatMoney(pay.total, pay.currency)}</span> is created and the signer goes straight to the payment page.</>
-                  : <>The pricing total is <span className="font-medium text-ink-2">{formatMoney(pay.total, pay.currency)}</span>. Turn this on to take payment right after signing.</>}
+                  ? <Trans t={t} i18nKey="manage.send.payOn" values={{ amount: formatMoney(pay.total, pay.currency) }} components={{ b: <span className="font-medium text-ink" /> }} />
+                  : <Trans t={t} i18nKey="manage.send.payOff" values={{ amount: formatMoney(pay.total, pay.currency) }} components={{ b: <span className="font-medium text-ink-2" /> }} />}
               </p>
             )}
           </div>
 
           {showIssues && issues.length > 0 && (
             <div ref={issuesRef} tabIndex={-1} role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[12.5px] text-amber-200 focus:outline-none">
-              <p className="mb-1 flex items-center gap-1.5 font-medium"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> Fix {issues.length === 1 ? "this" : "these"} before sending</p>
+              <p className="mb-1 flex items-center gap-1.5 font-medium"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> {t("manage.send.fixFirst", { count: issues.length })}</p>
               <ul className="list-disc space-y-0.5 pl-5">{issues.map((m) => <li key={m}>{m}</li>)}</ul>
             </div>
           )}
@@ -315,12 +313,6 @@ export default function SendDocumentDialog({ open, onOpenChange, accountId, doc,
       )}
     </FormDialog>
   );
-}
-
-function ordinal(n) {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 }
 
 function IconBtn({ label, children, ...props }) {
@@ -333,6 +325,7 @@ function IconBtn({ label, children, ...props }) {
 
 /** Who the recipient is (contact search or team member) and how to reach them. */
 function RecipientFields({ row, index, accountId, team, onChange }) {
+  const { t } = useTranslation("documents");
   const [term, setTerm] = useState("");
   const [searching, setSearching] = useState(!row.contact_id && !row.name && row.source === "contact");
   const base = `rcp-${index}`;
@@ -340,20 +333,20 @@ function RecipientFields({ row, index, accountId, team, onChange }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <Segmented
-          aria-label="Recipient type"
+          aria-label={t("manage.send.recipientType")}
           value={row.source}
           onChange={(v) => { if (v !== row.source) { onChange({ source: v, contact_id: null, user_id: null, name: "", email: "", phone: "" }); setSearching(v === "contact"); } }}
-          items={[{ key: "contact", label: "Contact" }, { key: "team", label: "Team member" }]}
+          items={[{ key: "contact", label: t("manage.new.contact") }, { key: "team", label: t("manage.send.teamMember") }]}
         />
         {row.source === "contact" && !searching && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(true)}><User aria-hidden="true" /> {row.contact_id ? "Change contact" : "Find a contact"}</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(true)}><User aria-hidden="true" /> {row.contact_id ? t("manage.new.changeContact") : t("manage.send.findContact")}</Button>
         )}
       </div>
 
       {row.source === "contact" && searching && (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <label htmlFor={`${base}-search`} className="sr-only">Search contacts</label>
+            <label htmlFor={`${base}-search`} className="sr-only">{t("manage.send.searchContacts")}</label>
             <ContactPicker
               id={`${base}-search`}
               accountId={accountId}
@@ -367,12 +360,12 @@ function RecipientFields({ row, index, accountId, team, onChange }) {
               }}
             />
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(false)}>Type details</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(false)}>{t("manage.send.typeDetails")}</Button>
         </div>
       )}
 
       {row.source === "team" && (
-        <Field label="Team member" hint={team.loading ? "Loading your team…" : team.list.length ? undefined : "No team members found. Type the details below."}>
+        <Field label={t("manage.send.teamMember")} hint={team.loading ? t("manage.send.teamLoading") : team.list.length ? undefined : t("manage.send.noTeam")}>
           <NativeSelect
             value={row.user_id || ""}
             disabled={team.loading || !team.list.length}
@@ -381,30 +374,30 @@ function RecipientFields({ row, index, accountId, team, onChange }) {
               onChange(m ? { user_id: m.id, name: m.name || "", email: m.email || "" } : { user_id: null });
             }}
           >
-            <option value="">Choose a team member…</option>
+            <option value="">{t("manage.send.pickMember")}</option>
             {team.list.map((m) => <option key={m.id} value={m.id}>{m.name}{m.email ? ` (${m.email})` : ""}</option>)}
           </NativeSelect>
         </Field>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Name" required>
+        <Field label={t("manage.list.col.name")} required>
           <Input autoComplete="off" value={row.name} onChange={(e) => onChange({ name: e.target.value })} />
         </Field>
-        <Field label="Email" required={row.channel !== "sms"}>
+        <Field label={t("manage.send.email")} required={row.channel !== "sms"}>
           <Input type="email" inputMode="email" autoComplete="off" spellCheck={false} value={row.email} onChange={(e) => onChange({ email: e.target.value })} />
         </Field>
-        <Field label="Phone" required={row.channel !== "email"}>
+        <Field label={t("manage.send.phone")} required={row.channel !== "email"}>
           <Input type="tel" inputMode="tel" autoComplete="off" value={row.phone} onChange={(e) => onChange({ phone: e.target.value })} />
         </Field>
-        <Field label="Send by">
+        <Field label={t("manage.send.sendBy")}>
           <NativeSelect value={row.channel} onChange={(e) => onChange({ channel: e.target.value })}>
-            {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {CHANNELS.map((c) => <option key={c} value={c}>{t(`manage.send.channel.${c}`)}</option>)}
           </NativeSelect>
         </Field>
       </div>
       {row.source === "team" && !row.user_id && team.list.length > 0 ? (
-        <p className="flex items-center gap-1.5 text-[12px] text-ink-3"><Users aria-hidden="true" className="h-3.5 w-3.5" /> Pick a team member above, or type someone's details.</p>
+        <p className="flex items-center gap-1.5 text-[12px] text-ink-3"><Users aria-hidden="true" className="h-3.5 w-3.5" /> {t("manage.send.teamHint")}</p>
       ) : null}
     </div>
   );

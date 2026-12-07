@@ -36,10 +36,10 @@
  */
 
 export const DOCUMENT_KINDS = [
-  { value: "contract", label: "Contract" },
-  { value: "proposal", label: "Proposal" },
-  { value: "agreement", label: "Agreement" },
-  { value: "other", label: "Other" },
+  { value: "contract", label: "Contract" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "proposal", label: "Proposal" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "agreement", label: "Agreement" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "other", label: "Other" }, // i18n-ignore: English fallback; shown translated through documents:model.*
 ];
 
 export const STATUSES = ["draft", "sent", "viewed", "partially_signed", "completed", "declined", "voided", "expired"];
@@ -52,17 +52,17 @@ export const EVENTS = ["created", "sent", "viewed", "signed", "declined", "compl
 
 export const BLOCK_TYPES = ["heading", "text", "image", "table", "pricing", "field", "divider", "page_break"];
 export const FIELD_KINDS = [
-  { value: "signature", label: "Signature" },
-  { value: "initials", label: "Initials" },
-  { value: "date_signed", label: "Date signed" },
-  { value: "text", label: "Text" },
-  { value: "date", label: "Date" },
-  { value: "checkbox", label: "Checkbox" },
+  { value: "signature", label: "Signature" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "initials", label: "Initials" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "date_signed", label: "Date signed" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "text", label: "Text" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "date", label: "Date" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { value: "checkbox", label: "Checkbox" }, // i18n-ignore: English fallback; shown translated through documents:model.*
 ];
 
 export const DEFAULT_ROLES = [
-  { id: "client", label: "Client", color: "#3b82f6" },
-  { id: "company", label: "Company", color: "#a855f7" },
+  { id: "client", label: "Client", color: "#3b82f6" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { id: "company", label: "Company", color: "#a855f7" }, // i18n-ignore: English fallback; shown translated through documents:model.*
 ];
 
 const rid = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -76,7 +76,7 @@ export function newBlock(type, extra = {}) {
     case "image": return { id, type, url: "", alt: "", width: "full", ...extra };
     case "table": return { id, type, header: true, rows: [["Item", "Detail"], ["", ""]], ...extra };
     case "pricing": return { id, type, currency: "USD", show_total: true, tax_percent: 0, items: [], ...extra };
-    case "field": return { id, type, field: { id: rid("fld"), kind: "signature", label: "Signature", required: true, role_id: "client", ...(extra.field || {}) } };
+    case "field": return { id, type, field: { id: rid("fld"), kind: "signature", label: "Signature", required: true, role_id: "client", ...(extra.field || {}) } }; // i18n-ignore: default label stored in the document (customer data once saved)
     default: return { id, type, ...extra };
   }
 }

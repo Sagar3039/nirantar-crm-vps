@@ -15,11 +15,13 @@ import { DOCUMENT_KINDS } from "../documentModel";
 import { buildDocumentDraft, contactLabel, templateStats } from "./manageModel";
 import { createDocument, errorMessage, rememberContactName } from "./documentsData";
 import { KIND_LABEL, TemplateThumb, PreviewDialog } from "./ui";
+import { useTranslation } from "@/i18n/react";
 
 export default function NewDocumentDialog({
   open, onOpenChange, accountId, templates = [], templatesLoading = false, info, uid, initialTemplateId = null,
   initialContact = null, onCreated,
 }) {
+  const { t } = useTranslation("documents");
   const [choice, setChoice] = useState("blank");
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -33,18 +35,18 @@ export default function NewDocumentDialog({
   const [preview, setPreview] = useState(null);
   const access = useDealAccess(accountId);
 
-  const live = useMemo(() => templates.filter((t) => !t.deleted_at), [templates]);
-  const template = choice === "blank" ? null : live.find((t) => t.id === choice) || null;
+  const live = useMemo(() => templates.filter((tpl) => !tpl.deleted_at), [templates]);
+  const template = choice === "blank" ? null : live.find((tpl) => tpl.id === choice) || null;
 
   // Fresh form each time it opens.
   useEffect(() => {
     if (!open) return;
-    const first = initialTemplateId && live.some((t) => t.id === initialTemplateId) ? initialTemplateId : "blank";
+    const first = initialTemplateId && live.some((tpl) => tpl.id === initialTemplateId) ? initialTemplateId : "blank";
     setChoice(first);
-    const t = live.find((x) => x.id === first);
-    setName(t?.name || "");
+    const tpl = live.find((x) => x.id === first);
+    setName(tpl?.name || "");
     setNameTouched(false);
-    setKind(t?.kind || "contract");
+    setKind(tpl?.kind || "contract");
     setContact(initialContact || null);
     setTerm("");
     setOpportunityId("");
@@ -54,9 +56,9 @@ export default function NewDocumentDialog({
 
   const pick = (id) => {
     setChoice(id);
-    const t = live.find((x) => x.id === id);
-    if (!nameTouched) setName(t?.name || "");
-    setKind(t?.kind || "contract");
+    const tpl = live.find((x) => x.id === id);
+    if (!nameTouched) setName(tpl?.name || "");
+    setKind(tpl?.kind || "contract");
   };
 
   // The picked contact's opportunities (optional link).
@@ -72,8 +74,8 @@ export default function NewDocumentDialog({
 
   const submit = async () => {
     const errs = {};
-    if (!contact?.id) errs.contact = "Choose who this document is for.";
-    if (!String(name).trim() && !template) errs.name = "Give the document a name.";
+    if (!contact?.id) errs.contact = t("manage.new.needContact");
+    if (!String(name).trim() && !template) errs.name = t("manage.new.needName");
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setBusy(true);
@@ -84,16 +86,16 @@ export default function NewDocumentDialog({
       });
       const id = await createDocument(data);
       rememberContactName(accountId, contact);
-      toast.success("Draft created");
+      toast.success(t("manage.new.created"));
       onCreated?.(id);
     } catch (err) {
       console.error("Could not create the document:", err);
-      toast.error(errorMessage(err, "Could not create the document. Please try again."));
+      toast.error(errorMessage(err, t("manage.new.failed")));
       setBusy(false);
     }
   };
 
-  const options = [{ id: "blank", name: "Blank document", kind: null, blocks: [] }, ...live];
+  const options = [{ id: "blank", name: t("manage.new.blank"), kind: null, blocks: [] }, ...live];
 
   return (
     <>
@@ -101,53 +103,53 @@ export default function NewDocumentDialog({
         open={open}
         onOpenChange={(v) => { if (!busy) onOpenChange?.(v); }}
         size="xl"
-        title="New document"
-        description="Start from a template or a blank page, then choose who it is for."
+        title={t("manage.new.title")}
+        description={t("manage.new.body")}
         onSubmit={submit}
         submitting={busy}
-        submitText="Create document"
+        submitText={t("manage.new.submit")}
       >
         <div className="space-y-5">
           <fieldset>
-            <legend className="mb-2 text-[12.5px] font-medium text-ink-2">Start from</legend>
+            <legend className="mb-2 text-[12.5px] font-medium text-ink-2">{t("manage.new.startFrom")}</legend>
             {templatesLoading && !live.length ? (
-              <p className="text-[12.5px] text-ink-3" role="status">Loading templates…</p>
+              <p className="text-[12.5px] text-ink-3" role="status">{t("manage.templates.loading")}…</p>
             ) : null}
-            <div role="radiogroup" aria-label="Start from" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {options.map((t) => {
-                const active = choice === t.id;
-                const stats = t.id === "blank" ? null : templateStats(t);
+            <div role="radiogroup" aria-label={t("manage.new.startFrom")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {options.map((tpl) => {
+                const active = choice === tpl.id;
+                const stats = tpl.id === "blank" ? null : templateStats(tpl);
                 return (
-                  <div key={t.id} className={cn("group relative flex flex-col overflow-hidden rounded-xl border bg-surface-1 transition-colors", active ? "border-primary ring-2 ring-primary/30" : "border-line hover:border-line-2")}>
+                  <div key={tpl.id} className={cn("group relative flex flex-col overflow-hidden rounded-xl border bg-surface-1 transition-colors", active ? "border-primary ring-2 ring-primary/30" : "border-line hover:border-line-2")}>
                     <button
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      onClick={() => pick(t.id)}
+                      onClick={() => pick(tpl.id)}
                       className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
                     >
                       <div className="h-32 bg-surface-2 p-2.5">
-                        {t.id === "blank" ? (
+                        {tpl.id === "blank" ? (
                           <div className="grid h-full place-items-center rounded-md border border-dashed border-line-2 text-ink-3">
                             <FilePlus2 aria-hidden="true" className="h-6 w-6" />
                           </div>
                         ) : (
-                          <TemplateThumb blocks={t.blocks} lines={7} />
+                          <TemplateThumb blocks={tpl.blocks} lines={7} />
                         )}
                       </div>
                       <div className="min-w-0 px-3 py-2">
-                        <p className="truncate text-[13px] font-medium text-ink">{t.name || "Untitled template"}</p>
+                        <p className="truncate text-[13px] font-medium text-ink">{tpl.name || t("manage.templates.untitled")}</p>
                         <p className="truncate text-[11.5px] text-ink-3">
-                          {t.id === "blank" ? "Start from scratch" : `${KIND_LABEL[t.kind] || "Other"} · ${stats.fields} field${stats.fields === 1 ? "" : "s"}`}
+                          {tpl.id === "blank" ? t("manage.new.scratch") : `${KIND_LABEL[tpl.kind] || KIND_LABEL.other} · ${t("manage.templates.fields", { count: stats.fields })}`}
                         </p>
                       </div>
                     </button>
                     {active && <span aria-hidden="true" className="absolute left-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-primary text-white"><Check className="h-3 w-3" /></span>}
-                    {t.id !== "blank" && (
+                    {tpl.id !== "blank" && (
                       <button
                         type="button"
-                        onClick={() => setPreview(t)}
-                        aria-label={`Preview ${t.name || "template"}`}
+                        onClick={() => setPreview(tpl)}
+                        aria-label={t("manage.templates.previewOf", { name: tpl.name || t("manage.templates.template") })}
                         className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-md border border-line bg-surface-1/90 text-ink-3 opacity-90 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                       >
                         <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -160,23 +162,23 @@ export default function NewDocumentDialog({
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
-            <Field label="Document name" required={!template} error={errors.name}>
+            <Field label={t("manage.new.name")} required={!template} error={errors.name}>
               <Input
                 value={name}
                 maxLength={160}
                 autoComplete="off"
-                placeholder={template?.name || "e.g. Website design agreement"}
+                placeholder={template?.name || t("manage.new.namePlaceholder")}
                 onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
               />
             </Field>
-            <Field label="Type">
+            <Field label={t("manage.new.type")}>
               <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
-                {DOCUMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                {DOCUMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{KIND_LABEL[k.value]}</option>)}
               </NativeSelect>
             </Field>
           </div>
 
-          <Field label="Contact" required error={errors.contact} hint="They are added as the Client recipient. You can change recipients before sending." id="new-doc-contact">
+          <Field label={t("manage.new.contact")} required error={errors.contact} hint={t("manage.new.contactHint")} id="new-doc-contact">
             {contact ? (
               <div className="flex h-9 items-center justify-between gap-2 rounded-lg border border-line-2 bg-surface-2 pl-3 pr-1">
                 <span className="min-w-0 truncate text-[13px] text-ink">
@@ -184,8 +186,8 @@ export default function NewDocumentDialog({
                   {contact.email ? <span className="ml-2 text-ink-3">{contact.email}</span> : null}
                 </span>
                 {!initialContact && (
-                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => { setContact(null); setOpportunityId(""); }} aria-label="Change contact">
-                    <X aria-hidden="true" className="h-3.5 w-3.5" /> Change
+                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => { setContact(null); setOpportunityId(""); }} aria-label={t("manage.new.changeContact")}>
+                    <X aria-hidden="true" className="h-3.5 w-3.5" /> {t("manage.new.change")}
                   </Button>
                 )}
               </div>
@@ -202,10 +204,10 @@ export default function NewDocumentDialog({
           </Field>
 
           {contact && (
-            <Field label="Opportunity" hint={deals.loading ? "Loading this contact's opportunities…" : deals.list.length ? "Optional. Link the deal this document is for." : "This contact has no opportunities."}>
+            <Field label={t("manage.new.opportunity")} hint={deals.loading ? t("manage.new.oppLoading") : deals.list.length ? t("manage.new.oppHint") : t("manage.new.oppNone")}>
               <NativeSelect value={opportunityId} onChange={(e) => setOpportunityId(e.target.value)} disabled={deals.loading || !deals.list.length}>
-                <option value="">None</option>
-                {deals.list.map((d) => <option key={d.id} value={d.id}>{d.title || d.name || "Untitled opportunity"}{d.status && d.status !== "open" ? ` (${d.status})` : ""}</option>)}
+                <option value="">{t("manage.new.none")}</option>
+                {deals.list.map((d) => <option key={d.id} value={d.id}>{d.title || d.name || t("manage.new.untitledOpp")}{d.status && d.status !== "open" ? ` (${d.status})` : ""}</option>)}
               </NativeSelect>
             </Field>
           )}
@@ -214,8 +216,8 @@ export default function NewDocumentDialog({
       <PreviewDialog
         open={Boolean(preview)}
         onOpenChange={(v) => { if (!v) setPreview(null); }}
-        title={preview?.name || "Template preview"}
-        description="Merge tags like {{contact.name}} are filled in when the document is sent."
+        title={preview?.name || t("manage.templates.previewTitle")}
+        description={t("manage.templates.previewBody", { tag: "{{contact.name}}" })}
         doc={preview ? { ...preview, status: "draft", recipients: [] } : null}
       />
     </>
