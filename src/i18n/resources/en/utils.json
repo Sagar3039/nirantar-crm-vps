@@ -1,0 +1,13 @@
+{
+  "onboarding": {
+    "industries": {
+      "marketing_agency": "Digital Marketing Agency",
+      "real_estate": "Real Estate & Property",
+      "healthcare": "Healthcare & Clinics",
+      "legal_finance": "Legal & Financial",
+      "local_services": "Home & Local Services",
+      "ecommerce": "E-Commerce & Retail",
+      "general_sales": "General B2B / B2C Sales"
+    }
+  }
+}
