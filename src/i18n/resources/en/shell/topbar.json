@@ -1,0 +1,21 @@
+{
+  "theme": {
+    "title": "Theme",
+    "button": "Theme: {{name}}. Change theme",
+    "names": {
+      "dark": "Dark",
+      "light": "Light",
+      "dark-nav": "Dark navigation, light content",
+      "light-nav": "Light navigation, dark content"
+    }
+  },
+  "help": {
+    "title": "Help",
+    "docs": "Help Center",
+    "docs_hint": "Guides for every part of the app",
+    "support": "Customer Support",
+    "support_hint": "Get help from our team",
+    "suggest": "Suggest an Improvement",
+    "suggest_hint": "Post an idea, see and vote on others"
+  }
+}

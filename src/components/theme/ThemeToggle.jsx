@@ -10,7 +10,8 @@ import {
 import { auth } from "@/lib/firebase";
 import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { pickTheme, useTheme } from "@/lib/theme";
-import { THEMES, THEME_LABELS, THEME_PARTS, THEME_PROFILE_FIELD, isTheme } from "@/lib/themeModel";
+import { THEMES, THEME_PARTS, THEME_PROFILE_FIELD, isTheme } from "@/lib/themeModel";
+import { useTranslation } from "@/i18n/react";
 
 /** Saved on the person's profile too, so their other devices open in the same theme. This device already has it. */
 function saveToProfile(next) {
@@ -55,7 +56,9 @@ const ICON = { dark: Moon, light: Sun, "dark-nav": SunMoon, "light-nav": SunMoon
  */
 export default function ThemeToggle() {
   const theme = useTheme();
-  const label = `Theme: ${THEME_LABELS[theme] || THEME_LABELS.dark}. Change theme`;
+  const { t: tx } = useTranslation("shell"); // `t` is the theme in the list below
+  const nameOf = (id) => tx(`topbar.theme.names.${isTheme(id) ? id : "dark"}`);
+  const label = tx("topbar.theme.button", { name: nameOf(theme) });
   const Icon = ICON[theme] || Moon;
   return (
     <DropdownMenu>
@@ -63,7 +66,7 @@ export default function ThemeToggle() {
         <button
           type="button"
           aria-label={label}
-          title="Theme"
+          title={tx("topbar.theme.title")}
           data-theme-menu=""
           className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
         >
@@ -71,7 +74,7 @@ export default function ThemeToggle() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72 p-1">
-        <DropdownMenuLabel className="eyebrow px-2 py-1.5">Theme</DropdownMenuLabel>
+        <DropdownMenuLabel className="eyebrow px-2 py-1.5">{tx("topbar.theme.title")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={theme}
           onValueChange={(next) => {
@@ -83,7 +86,7 @@ export default function ThemeToggle() {
           {THEMES.map((t) => (
             <DropdownMenuRadioItem key={t} value={t} className="cursor-pointer gap-3 py-2 text-[13px]">
               <ThemePreview theme={t} />
-              <span className="text-ink">{THEME_LABELS[t]}</span>
+              <span className="text-ink">{nameOf(t)}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
