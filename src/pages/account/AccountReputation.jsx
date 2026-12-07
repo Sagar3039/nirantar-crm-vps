@@ -19,6 +19,9 @@ import ContactMultiPicker from "@/components/marketing/reputation/ContactMultiPi
 import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
 import { loadReviews, loadReviewRequests, loadReputationSettings, createReview, updateReview, deleteReview } from "@/lib/appsLists";
 import { useLiveReload } from "@/lib/liveUpdates";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDate, formatNumber, formatPercent } from "@/i18n/format";
 
 /** Review writes: the VPS routes (server/src/reputation). */
 function reviewWrites(accountId) {
@@ -29,23 +32,26 @@ function reviewWrites(accountId) {
   };
 }
 
-const DEFAULT_SMS = "Hi {{first_name}}, thanks for choosing {{location.name}}! Would you leave us a quick review? {{review_link}}";
-const DEFAULT_SUBJECT = "How did we do, {{first_name}}?";
+// Default message templates: content the person edits and sends to customers (saved as typed), kept as written.
+const DEFAULT_SMS = "Hi {{first_name}}, thanks for choosing {{location.name}}! Would you leave us a quick review? {{review_link}}"; // i18n-ignore
+const DEFAULT_SUBJECT = "How did we do, {{first_name}}?"; // i18n-ignore
+// i18n-ignore
 const DEFAULT_EMAIL = "Hi {{first_name}},\n\nThank you for choosing {{location.name}}. Your feedback helps us and others - would you take a minute to leave a review?\n\n{{review_link}}\n\nThank you!";
 
-const PLATFORMS = [
-  { value: "google", label: "Google" },
-  { value: "facebook", label: "Facebook" },
-  { value: "yelp", label: "Yelp" },
-  { value: "other", label: "Other" },
-];
+/** Review platforms (values saved on the review); brand names stay as they are, "other" is translated. */
+const PLATFORMS = ["google", "facebook", "yelp", "other"];
+const BRANDS = { google: "Google", facebook: "Facebook", yelp: "Yelp" }; // i18n-ignore
+const platformLabel = (p) => BRANDS[p] || (p === "other" ? tr("reputation:reviews.other_platform") : p);
+/** Review status -> label key and pill tone (approved and responded both show on the widget). */
 const STATUS_META = {
-  pending: { label: "Needs review", tone: "amber" },
-  approved: { label: "On widget", tone: "green" },
-  responded: { label: "On widget", tone: "green" },
-  hidden: { label: "Hidden", tone: "neutral" },
+  pending: { key: "pending", tone: "amber" },
+  approved: { key: "on_widget", tone: "green" },
+  responded: { key: "on_widget", tone: "green" },
+  hidden: { key: "hidden", tone: "neutral" },
 };
 const REQUEST_TONE = { sent: "green", failed: "red", skipped: "amber" };
+/** The merge tags the templates understand (typed literally into the templates). */
+const MERGE_TAGS = "{{first_name}}, {{name}}, {{location.name}}, {{user.name}}, {{review_link}}"; // i18n-ignore
 
 /** Public embed URL of the review widget: GET /v1/public/reviews/:accountId/:token.js on the VPS API (server/src/reputation). */
 function reviewWidgetUrl(accountId, token) {
@@ -56,12 +62,13 @@ const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_n
 // review_date is a calendar day ("YYYY-MM-DD"): shown as that day, not UTC midnight (the day before, west of UTC).
 const fmtDate = (v) => {
   const d = parseCalendarDay(v);
-  return d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+  return d ? formatDate(d) : "—";
 };
 
 function Stars({ rating }) {
+  const { t } = useTranslation("reputation");
   return (
-    <span className="flex" role="img" aria-label={`${rating} out of 5 stars`}>
+    <span className="flex" role="img" aria-label={t("reviews.stars_label", { rating })}>
       {[0, 1, 2, 3, 4].map((i) => (
         <Star aria-hidden="true" key={i} className={cn("h-3.5 w-3.5", i < rating ? "fill-amber-400 text-amber-400" : "text-ink-4")} />
       ))}
@@ -70,10 +77,11 @@ function Stars({ rating }) {
 }
 
 export default function AccountReputation() {
+  const { t } = useTranslation("reputation");
   const { accountId } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = ["reviews", "requests", "settings"].includes(params.get("tab")) ? params.get("tab") : "reviews";
-  const setTab = (t) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; }, { replace: true });
+  const setTab = (key) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", key); return n; }, { replace: true });
 
   const [reviews, setReviews] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -91,7 +99,7 @@ export default function AccountReputation() {
       setSettings(st);
     } catch (err) {
       console.warn("Reputation load failed:", err);
-      toast.error("Could not load reputation data. Check your connection and reload.");
+      toast.error(t("page.load_failed"));
       setSettings((s) => s || {});
     } finally {
       setLoading(false);
@@ -104,14 +112,14 @@ export default function AccountReputation() {
 
   const stats = useMemo(() => {
     const rated = reviews.filter((r) => Number(r.rating) > 0);
-    const avg = rated.length ? (rated.reduce((s, r) => s + Number(r.rating), 0) / rated.length).toFixed(1) : "—";
+    const avg = rated.length ? formatNumber(rated.reduce((s, r) => s + Number(r.rating), 0) / rated.length, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—";
     const replied = reviews.filter((r) => r.reply || r.status === "responded").length;
     return {
       avg,
       count: reviews.length,
       sent: requests.filter((r) => r.status === "sent").length,
       failed: requests.filter((r) => r.status !== "sent").length,
-      responseRate: reviews.length ? `${Math.round((replied / reviews.length) * 100)}%` : "—",
+      responseRate: reviews.length ? formatPercent(replied / reviews.length, { maximumFractionDigits: 0 }) : "—",
       replied,
     };
   }, [reviews, requests]);
@@ -132,7 +140,7 @@ export default function AccountReputation() {
     setReviewOpen(true);
   };
   const saveReview = async () => {
-    if (!form.reviewer_name.trim() || !form.review_text.trim()) { setFormError("Enter the reviewer's name and the review text."); return; }
+    if (!form.reviewer_name.trim() || !form.review_text.trim()) { setFormError(t("reviews.form.required")); return; }
     const rating = Math.min(Math.max(Math.round(Number(form.rating) || 0), 1), 5);
     const now = new Date().toISOString();
     const replyChanged = (form.reply || "").trim() !== (editing?.reply || "");
@@ -147,11 +155,11 @@ export default function AccountReputation() {
     try {
       if (editing) await writes.update(editing.id, payload);
       else await writes.create({ ...payload, created_at: now });
-      toast.success(editing ? "Review updated" : "Review added");
+      toast.success(editing ? t("reviews.toasts.updated") : t("reviews.toasts.added"));
       setReviewOpen(false);
       load();
     } catch (err) {
-      setFormError(err?.code === "permission-denied" ? "You don't have permission to edit reviews here." : "Could not save the review. Try again.");
+      setFormError(err?.code === "permission-denied" ? t("reviews.form.no_permission") : t("reviews.form.save_failed"));
     } finally {
       setSavingReview(false);
     }
@@ -161,17 +169,17 @@ export default function AccountReputation() {
       await writes.update(r.id, { status, updated_at: new Date().toISOString() });
       setReviews((list) => list.map((x) => (x.id === r.id ? { ...x, status } : x)));
     } catch {
-      toast.error("Could not update the review.");
+      toast.error(t("reviews.toasts.update_failed"));
     }
   };
   const removeReview = async (r) => {
-    if (!(await confirmAction({ title: `Delete the review from ${r.reviewer_name}?`, description: "The review is removed from this account and from your review widget. This cannot be undone.", confirmText: "Delete Review", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("reviews.delete.title", { name: r.reviewer_name }), description: t("reviews.delete.desc"), confirmText: t("reviews.delete.confirm"), tone: "danger" }))) return;
     try {
       await writes.remove(r.id);
-      toast.success("Review deleted");
+      toast.success(t("reviews.toasts.deleted"));
       load();
     } catch {
-      toast.error("Could not delete the review.");
+      toast.error(t("reviews.toasts.delete_failed"));
     }
   };
 
@@ -184,11 +192,11 @@ export default function AccountReputation() {
     try {
       const reply = replyText.trim();
       await writes.update(replyFor.id, { reply, replied_at: reply ? new Date().toISOString() : null, updated_at: new Date().toISOString() });
-      toast.success(reply ? "Reply saved" : "Reply removed");
+      toast.success(reply ? t("reviews.reply.saved") : t("reviews.reply.removed"));
       setReplyFor(null);
       load();
     } catch {
-      toast.error("Could not save the reply.");
+      toast.error(t("reviews.reply.save_failed"));
     } finally {
       setSavingReply(false);
     }
@@ -200,21 +208,21 @@ export default function AccountReputation() {
   const [picked, setPicked] = useState([]);
   const [sending, setSending] = useState(false);
   const sendRequests = async () => {
-    if (!picked.length) { toast.error("Select at least one contact."); return; }
+    if (!picked.length) { toast.error(t("requests.send.need_contact")); return; }
     setSending(true);
     try {
       const { data } = await httpsCallable(functions, "sendReviewRequest")({ accountId, contactIds: picked.map((c) => c.id), channel });
-      const parts = [`${data.sent} sent`];
-      if (data.skipped) parts.push(`${data.skipped} skipped`);
-      if (data.failed) parts.push(`${data.failed} failed`);
-      (data.sent ? toast.success : toast.error)(`Review requests: ${parts.join(", ")}.`, {
+      const parts = [t("requests.send.result_sent", { n: data.sent })];
+      if (data.skipped) parts.push(t("requests.send.result_skipped", { n: data.skipped }));
+      if (data.failed) parts.push(t("requests.send.result_failed", { n: data.failed }));
+      (data.sent ? toast.success : toast.error)(t("requests.send.result", { parts: parts.join(", ") }), {
         description: data.failed || data.skipped ? (data.results || []).find((r) => !r.ok)?.reason : undefined,
       });
       setSendOpen(false);
       setPicked([]);
       load();
     } catch (err) {
-      toast.error(err?.message || "Could not send review requests.");
+      toast.error(err?.message || t("requests.send.failed"));
     } finally {
       setSending(false);
     }
@@ -231,20 +239,20 @@ export default function AccountReputation() {
   });
 
   const tabs = [
-    { key: "reviews", label: "Reviews", count: reviews.length },
-    { key: "requests", label: "Requests", count: requests.length },
-    { key: "settings", label: "Settings & Widget" },
+    { key: "reviews", label: t("page.tabs.reviews"), count: reviews.length },
+    { key: "requests", label: t("page.tabs.requests"), count: requests.length },
+    { key: "settings", label: t("page.tabs.settings") },
   ];
 
   return (
     <Page>
       <PageHeader
-        title="Reputation"
-        description="Ask customers for reviews, record the reviews you get and show the best ones on your website."
+        title={t("page.title")}
+        description={t("page.desc")}
         actions={
           <>
-            <Button size="sm" variant="outline" onClick={openAdd}><Plus aria-hidden="true" />Add Review</Button>
-            <Button size="sm" onClick={() => setSendOpen(true)}><Send aria-hidden="true" />Send Review Request</Button>
+            <Button size="sm" variant="outline" onClick={openAdd}><Plus aria-hidden="true" />{t("reviews.add")}</Button>
+            <Button size="sm" onClick={() => setSendOpen(true)}><Send aria-hidden="true" />{t("requests.send.title")}</Button>
           </>
         }
       >
@@ -252,27 +260,27 @@ export default function AccountReputation() {
       </PageHeader>
 
       <StatGrid>
-        <StatCard label="Average Rating" icon={Star} value={stats.avg} hint={stats.count ? "out of 5" : "No reviews yet"} />
-        <StatCard label="Reviews" icon={MessageSquare} value={stats.count.toLocaleString()} hint={`${stats.replied} replied`} />
-        <StatCard label="Requests Sent" icon={Send} value={stats.sent.toLocaleString()} hint={stats.failed ? `${stats.failed} not sent` : "All delivered to provider"} />
-        <StatCard label="Response Rate" icon={Percent} value={stats.responseRate} hint="Reviews you replied to" />
+        <StatCard label={t("page.stats.average")} icon={Star} value={stats.avg} hint={stats.count ? t("page.stats.out_of_5") : t("reviews.empty.none")} />
+        <StatCard label={t("page.stats.reviews")} icon={MessageSquare} value={formatNumber(stats.count)} hint={t("page.stats.replied", { n: formatNumber(stats.replied) })} />
+        <StatCard label={t("page.stats.sent")} icon={Send} value={formatNumber(stats.sent)} hint={stats.failed ? t("page.stats.not_sent", { n: formatNumber(stats.failed) }) : t("page.stats.all_delivered")} />
+        <StatCard label={t("page.stats.response_rate")} icon={Percent} value={stats.responseRate} hint={t("page.stats.response_rate_hint")} />
       </StatGrid>
 
       {!loading && !reviewLink && tab !== "settings" ? (
-        <Section title="Add your review link" description="Review requests need a link where customers can leave their review, such as your Google review URL.">
-          <Button size="sm" variant="outline" onClick={() => setTab("settings")}>Open Settings</Button>
+        <Section title={t("page.link_banner.title")} description={t("page.link_banner.desc")}>
+          <Button size="sm" variant="outline" onClick={() => setTab("settings")}>{t("page.link_banner.open")}</Button>
         </Section>
       ) : null}
 
       {tab === "reviews" ? (
-        <Section flush title="Reviews" description={loading ? "Loading…" : `${visibleReviews.length} of ${reviews.length}`}>
+        <Section flush title={t("page.tabs.reviews")} description={loading ? t("page.loading") : t("reviews.shown", { shown: formatNumber(visibleReviews.length), total: formatNumber(reviews.length) })}>
           <Toolbar className="border-b border-line px-5 py-3">
-            <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search reviews…" className="max-w-xs" />
-            <NativeSelect size="sm" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-40">
-              <option value="all">All statuses</option>
-              <option value="pending">Needs review</option>
-              <option value="approved">On widget</option>
-              <option value="hidden">Hidden</option>
+            <SearchInput size="sm" value={search} onChange={setSearch} placeholder={t("reviews.search")} className="max-w-xs" />
+            <NativeSelect size="sm" aria-label={t("reviews.filter_label")} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-40">
+              <option value="all">{t("reviews.filter_all")}</option>
+              <option value="pending">{t("reviews.status.pending")}</option>
+              <option value="approved">{t("reviews.status.on_widget")}</option>
+              <option value="hidden">{t("reviews.status.hidden")}</option>
             </NativeSelect>
           </Toolbar>
           {loading ? (
@@ -287,9 +295,9 @@ export default function AccountReputation() {
           ) : visibleReviews.length === 0 ? (
             <EmptyState
               icon={Star}
-              title={reviews.length ? "No reviews match" : "No reviews yet"}
-              body={reviews.length ? "Change the search or status filter." : "Send a review request, or add a review you received on another platform."}
-              action={reviews.length ? null : <Button variant="outline" size="sm" onClick={openAdd}><Plus aria-hidden="true" />Add Review</Button>}
+              title={reviews.length ? t("reviews.empty.no_match") : t("reviews.empty.none")}
+              body={reviews.length ? t("reviews.empty.no_match_body") : t("reviews.empty.none_body")}
+              action={reviews.length ? null : <Button variant="outline" size="sm" onClick={openAdd}><Plus aria-hidden="true" />{t("reviews.add")}</Button>}
             />
           ) : (
             <ul className="divide-y divide-line">
@@ -305,28 +313,28 @@ export default function AccountReputation() {
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                         <h3 className="text-[13.5px] font-medium text-ink">{review.reviewer_name}</h3>
                         <Stars rating={Number(review.rating) || 0} />
-                        <span className="text-[12px] capitalize text-ink-3">{review.platform}</span>
+                        <span className="text-[12px] capitalize text-ink-3">{platformLabel(review.platform)}</span>
                         <span className="text-[12px] text-ink-4">{fmtDate(review.review_date || review.created_at)}</span>
-                        <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
+                        <StatusPill tone={meta.tone}>{t(`reviews.status.${meta.key}`)}</StatusPill>
                       </div>
                       <p className="mt-1.5 text-[13.5px] leading-6 text-ink-2">{review.review_text}</p>
                       {review.reply ? (
                         <p className="mt-2 border-l-2 border-line-2 pl-3 text-[13px] leading-6 text-ink-3">
-                          <span className="font-medium text-ink-2">Your reply: </span>{review.reply}
+                          <span className="font-medium text-ink-2">{t("reviews.your_reply_prefix")}</span>{review.reply}
                         </p>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-start gap-1">
                       <Button variant="outline" size="sm" onClick={() => setStatus(review, onWidget ? "hidden" : "approved")}>
-                        {onWidget ? "Hide" : "Approve"}
+                        {onWidget ? t("reviews.actions.hide") : t("reviews.actions.approve")}
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Reply to review" onClick={() => { setReplyFor(review); setReplyText(review.reply || ""); }}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("reviews.actions.reply")} onClick={() => { setReplyFor(review); setReplyText(review.reply || ""); }}>
                         <Reply aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit review" onClick={() => openEdit(review)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("reviews.actions.edit")} onClick={() => openEdit(review)}>
                         <Edit2 aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label="Delete review" onClick={() => removeReview(review)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label={t("reviews.actions.delete")} onClick={() => removeReview(review)}>
                         <Trash2 aria-hidden="true" />
                       </Button>
                     </div>
@@ -339,34 +347,34 @@ export default function AccountReputation() {
       ) : null}
 
       {tab === "requests" ? (
-        <Section flush title="Review Requests" description="Every request sent from this page or by a workflow.">
+        <Section flush title={t("requests.title")} description={t("requests.desc")}>
           {loading ? (
-            <p className="border-t border-line px-5 py-4 text-[13px] text-ink-3">Loading…</p>
+            <p className="border-t border-line px-5 py-4 text-[13px] text-ink-3">{t("page.loading")}</p>
           ) : requests.length === 0 ? (
-            <EmptyState className="border-t border-line" icon={Inbox} title="No review requests yet" body="Send one to a happy customer, or add the “Send review request” action to a workflow."
-              action={<Button size="sm" variant="outline" onClick={() => setSendOpen(true)}><Send aria-hidden="true" />Send Review Request</Button>} />
+            <EmptyState className="border-t border-line" icon={Inbox} title={t("requests.empty.none")} body={t("requests.empty.none_body")}
+              action={<Button size="sm" variant="outline" onClick={() => setSendOpen(true)}><Send aria-hidden="true" />{t("requests.send.title")}</Button>} />
           ) : (
             <div className="overflow-x-auto border-t border-line">
               <table className="w-full text-left text-[13px]">
                 <thead className="text-[12px] text-ink-3">
                   <tr className="border-b border-line">
-                    <th className="px-5 py-2.5 font-medium">Contact</th>
-                    <th className="px-3 py-2.5 font-medium">Channel</th>
-                    <th className="px-3 py-2.5 font-medium">Status</th>
-                    <th className="px-3 py-2.5 font-medium">Source</th>
-                    <th className="px-5 py-2.5 font-medium">Sent</th>
+                    <th className="px-5 py-2.5 font-medium">{t("requests.table.contact")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("requests.table.channel")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("requests.table.status")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("requests.table.source")}</th>
+                    <th className="px-5 py-2.5 font-medium">{t("requests.table.sent")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {requests.slice(0, 200).map((r) => (
                     <tr key={r.id} className="hover:bg-surface-2">
-                      <td className="px-5 py-2.5 text-ink">{r.contact_name || "Contact"}</td>
+                      <td className="px-5 py-2.5 text-ink">{r.contact_name || t("requests.table.contact")}</td>
                       <td className="px-3 py-2.5 uppercase text-ink-3">{r.channel}</td>
                       <td className="px-3 py-2.5">
-                        <StatusPill tone={REQUEST_TONE[r.status] || "neutral"} className="capitalize">{r.status}</StatusPill>
+                        <StatusPill tone={REQUEST_TONE[r.status] || "neutral"} className="capitalize">{t(`requests.status.${r.status}`, { defaultValue: r.status })}</StatusPill>
                         {r.reason ? <span className="ml-2 text-[12px] text-ink-3">{r.reason}</span> : null}
                       </td>
-                      <td className="px-3 py-2.5 capitalize text-ink-3">{r.source || "manual"}</td>
+                      <td className="px-3 py-2.5 capitalize text-ink-3">{t(`requests.source.${r.source || "manual"}`, { defaultValue: r.source || "manual" })}</td>
                       <td className="px-5 py-2.5 tabular-nums text-ink-3">{fmtDate(r.created_at)}</td>
                     </tr>
                   ))}
@@ -380,71 +388,71 @@ export default function AccountReputation() {
       {tab === "settings" && settings ? <SettingsPanel accountId={accountId} settings={settings} onSaved={(s) => setSettings(s)} /> : null}
 
       <FormDialog
-        open={reviewOpen} onOpenChange={setReviewOpen} title={editing ? "Edit Review" : "Add Review"}
-        description="Record a review you received on Google, Facebook, Yelp or elsewhere." onSubmit={saveReview}
-        submitText="Save Review" submitting={savingReview}
+        open={reviewOpen} onOpenChange={setReviewOpen} title={editing ? t("reviews.form.edit_title") : t("reviews.add")}
+        description={t("reviews.form.desc")} onSubmit={saveReview}
+        submitText={t("reviews.form.save")} submitting={savingReview}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Reviewer Name" required>
-            <Input type="text" autoComplete="off" value={form.reviewer_name} onChange={(e) => setForm({ ...form, reviewer_name: e.target.value })} placeholder="Jane Doe" />
+          <Field label={t("reviews.form.name")} required>
+            <Input type="text" autoComplete="off" value={form.reviewer_name} onChange={(e) => setForm({ ...form, reviewer_name: e.target.value })} placeholder={t("reviews.form.name_placeholder")} />
           </Field>
-          <Field label="Reviewer Email" hint="Optional. Links the review to the contact so review workflows can run.">
+          <Field label={t("reviews.form.email")} hint={t("reviews.form.email_hint")}>
             <Input type="email" autoComplete="off" value={form.reviewer_email || ""} onChange={(e) => setForm({ ...form, reviewer_email: e.target.value })} placeholder="jane@example.com" />
           </Field>
-          <Field label="Platform">
+          <Field label={t("reviews.form.platform")}>
             <NativeSelect value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })}>
-              {PLATFORMS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              {PLATFORMS.map((p) => <option key={p} value={p}>{platformLabel(p)}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Rating (1–5)">
+          <Field label={t("reviews.form.rating")}>
             <Input type="number" inputMode="numeric" min="1" max="5" value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })} />
           </Field>
-          <Field label="Review Date">
+          <Field label={t("reviews.form.date")}>
             <Input type="date" value={form.review_date} onChange={(e) => setForm({ ...form, review_date: e.target.value })} />
           </Field>
-          <Field label="Status" className="sm:col-span-2" hint="Only approved reviews at or above the widget's minimum rating appear on your website.">
+          <Field label={t("requests.table.status")} className="sm:col-span-2" hint={t("reviews.form.status_hint")}>
             <NativeSelect value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option value="pending">Needs review</option>
-              <option value="approved">Approved (show on widget)</option>
-              <option value="hidden">Hidden</option>
+              <option value="pending">{t("reviews.status.pending")}</option>
+              <option value="approved">{t("reviews.form.status_approved")}</option>
+              <option value="hidden">{t("reviews.status.hidden")}</option>
             </NativeSelect>
           </Field>
         </div>
-        <Field label="Review" required className="mt-3" error={formError || undefined}>
-          <Textarea value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} className="min-h-[100px]" placeholder="Paste the review text…" />
+        <Field label={t("reviews.form.text")} required className="mt-3" error={formError || undefined}>
+          <Textarea value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} className="min-h-[100px]" placeholder={t("reviews.form.text_placeholder")} />
         </Field>
-        <Field label="Your Reply" className="mt-3" hint="Optional. Shown under the review on your widget.">
+        <Field label={t("reviews.form.reply")} className="mt-3" hint={t("reviews.form.reply_hint")}>
           <div className="space-y-1">
-            <div className="flex justify-end"><AiAssistMenu value={form.reply || ""} onChange={(v) => setForm((f) => ({ ...f, reply: v }))} surface="reputation" channel="general" label="AI" draftAction={reviewDraft(form)} /></div>
+            <div className="flex justify-end"><AiAssistMenu value={form.reply || ""} onChange={(v) => setForm((f) => ({ ...f, reply: v }))} surface="reputation" channel="general" label={t("reviews.ai")} draftAction={reviewDraft(form)} /></div>
             <Textarea value={form.reply} onChange={(e) => setForm({ ...form, reply: e.target.value })} className="min-h-[72px]" />
           </div>
         </Field>
       </FormDialog>
 
       <FormDialog
-        open={Boolean(replyFor)} onOpenChange={(o) => !o && setReplyFor(null)} title={`Reply to ${replyFor?.reviewer_name || "review"}`}
-        description="Saved with the review and shown on your widget. Post the same reply on the review platform yourself; this app cannot post to Google or Facebook."
-        onSubmit={saveReply} submitText="Save Reply" submitting={savingReply}
+        open={Boolean(replyFor)} onOpenChange={(o) => !o && setReplyFor(null)} title={replyFor?.reviewer_name ? t("reviews.reply.title", { name: replyFor.reviewer_name }) : t("reviews.reply.title_generic")}
+        description={t("reviews.reply.desc")}
+        onSubmit={saveReply} submitText={t("reviews.reply.save")} submitting={savingReply}
       >
-        <Field label="Reply">
+        <Field label={t("reviews.reply.label")}>
           <div className="space-y-1">
-            <div className="flex justify-end"><AiAssistMenu value={replyText} onChange={setReplyText} surface="reputation" channel="general" label="AI" draftAction={reviewDraft(replyFor)} /></div>
+            <div className="flex justify-end"><AiAssistMenu value={replyText} onChange={setReplyText} surface="reputation" channel="general" label={t("reviews.ai")} draftAction={reviewDraft(replyFor)} /></div>
             <Textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} className="min-h-[120px]" />
           </div>
         </Field>
       </FormDialog>
 
       <FormDialog
-        open={sendOpen} onOpenChange={setSendOpen} title="Send Review Request"
-        description={reviewLink ? `Contacts get your template with the link ${reviewLink}.` : "Add your review link in Settings before sending."}
-        onSubmit={sendRequests} submitText={picked.length ? `Send to ${picked.length} Contact${picked.length === 1 ? "" : "s"}` : "Send Requests"}
+        open={sendOpen} onOpenChange={setSendOpen} title={t("requests.send.title")}
+        description={reviewLink ? t("requests.send.desc", { link: reviewLink }) : t("requests.send.desc_no_link")}
+        onSubmit={sendRequests} submitText={picked.length ? t("requests.send.submit_to", { count: picked.length }) : t("requests.send.submit")}
         submitting={sending} submitDisabled={!reviewLink || !picked.length}
       >
         <div className="space-y-4">
-          <Field label="Channel">
-            <Segmented items={[{ key: "sms", label: "SMS" }, { key: "email", label: "Email" }]} value={channel} onChange={setChannel} aria-label="Channel" />
+          <Field label={t("requests.table.channel")}>
+            <Segmented items={[{ key: "sms", label: "SMS" }, { key: "email", label: t("requests.send.email") }]} value={channel} onChange={setChannel} aria-label={t("requests.table.channel")} />
           </Field>
-          <Field label="Contacts" hint="Contacts with Do Not Disturb on for this channel, or without a phone / email, are skipped.">
+          <Field label={t("requests.send.contacts")} hint={t("requests.send.contacts_hint")}>
             <ContactMultiPicker accountId={accountId} value={picked} onChange={setPicked} channel={channel} />
           </Field>
         </div>
@@ -454,6 +462,7 @@ export default function AccountReputation() {
 }
 
 function SettingsPanel({ accountId, settings, onSaved }) {
+  const { t } = useTranslation("reputation");
   const [s, setS] = useState(() => ({
     google_review_url: settings.google_review_url || "",
     review_link: settings.review_link || "",
@@ -470,96 +479,97 @@ function SettingsPanel({ accountId, settings, onSaved }) {
   const save = async (rotateToken = false) => {
     setError("");
     for (const k of ["google_review_url", "review_link"]) {
-      if (s[k] && !/^https?:\/\//i.test(s[k].trim())) { setError("Review links must start with https://."); return; }
+      if (s[k] && !/^https?:\/\//i.test(s[k].trim())) { setError(t("settings.errors.https")); return; }
     }
     setSaving(true);
     try {
       const { data } = await httpsCallable(functions, "saveReputationSettings")({ accountId, settings: s, rotateToken });
       onSaved(data.settings);
-      toast.success(rotateToken ? "Widget link rotated. Update the snippet on your website." : "Settings saved");
+      toast.success(rotateToken ? t("settings.toasts.rotated") : t("settings.toasts.saved"));
     } catch (err) {
-      setError(err?.message || "Could not save settings.");
+      setError(err?.message || t("settings.errors.save_failed"));
     } finally {
       setSaving(false);
     }
   };
   const rotate = async () => {
-    if (!(await confirmAction({ title: "Rotate the widget link?", description: "The current embed snippet stops working. You will need to paste the new snippet on your website.", confirmText: "Rotate Link" }))) return;
+    if (!(await confirmAction({ title: t("settings.rotate.title"), description: t("settings.rotate.desc"), confirmText: t("settings.rotate.confirm") }))) return;
     save(true);
   };
 
   const scriptUrl = token ? reviewWidgetUrl(accountId, token) : "";
   const snippet = scriptUrl ? `<div data-nirantar-reviews></div>\n<script src="${scriptUrl}" async></script>` : "";
   const copy = async (text) => {
-    try { await navigator.clipboard.writeText(text); toast.success("Copied"); } catch { toast.error("Copy failed. Select the text and copy it manually."); }
+    try { await navigator.clipboard.writeText(text); toast.success(t("settings.toasts.copied")); } catch { toast.error(t("settings.toasts.copy_failed")); }
   };
 
   return (
     <>
-      <Section title="Review Link" description="Where customers go to leave a review. {{review_link}} in your templates becomes this link.">
+      <Section title={t("settings.link.title")} description={t("settings.link.desc", { tag: "{{review_link}}" })}>
         <div className="space-y-3">
-          <Field label="Google Review URL" layout="row" hint="In Google Business Profile: Ask for reviews → copy the link.">
+          <Field label={t("settings.link.google")} layout="row" hint={t("settings.link.google_hint")}>
             <Input type="url" value={s.google_review_url} onChange={(e) => setS({ ...s, google_review_url: e.target.value })} placeholder="https://g.page/r/…/review" />
           </Field>
-          <Field label="Custom Review Link" layout="row" hint="Optional. Used instead of the Google link, e.g. a Facebook or Yelp page.">
+          <Field label={t("settings.link.custom")} layout="row" hint={t("settings.link.custom_hint")}>
             <Input type="url" value={s.review_link} onChange={(e) => setS({ ...s, review_link: e.target.value })} placeholder="https://" />
           </Field>
         </div>
       </Section>
 
-      <Section title="Message Templates" description="Merge tags: {{first_name}}, {{name}}, {{location.name}}, {{user.name}}, {{review_link}}.">
+      <Section title={t("settings.templates.title")} description={t("settings.templates.desc", { tags: MERGE_TAGS })}>
         <div className="space-y-3">
-          <Field label="SMS Message" layout="row">
+          <Field label={t("settings.templates.sms")} layout="row">
             <Textarea value={s.sms_template} onChange={(e) => setS({ ...s, sms_template: e.target.value })} className="min-h-[80px]" maxLength={1000} />
           </Field>
-          <Field label="Email Subject" layout="row">
+          <Field label={t("settings.templates.subject")} layout="row">
             <Input value={s.email_subject} onChange={(e) => setS({ ...s, email_subject: e.target.value })} maxLength={200} />
           </Field>
-          <Field label="Email Message" layout="row">
+          <Field label={t("settings.templates.email")} layout="row">
             <Textarea value={s.email_template} onChange={(e) => setS({ ...s, email_template: e.target.value })} className="min-h-[160px]" maxLength={5000} />
           </Field>
         </div>
       </Section>
 
-      <Section title="Review Widget" description="Show your approved reviews on any website with a small embed snippet.">
+      <Section title={t("settings.widget.title")} description={t("settings.widget.desc")}>
         <div className="space-y-3">
-          <Field label="Widget" layout="row" hint="When off, the embed shows nothing.">
+          <Field label={t("settings.widget.label")} layout="row" hint={t("settings.widget.hint")}>
             <div className="flex h-9 items-center gap-2">
-              <Switch checked={s.widget_enabled} onCheckedChange={(v) => setS({ ...s, widget_enabled: v })} aria-label="Enable review widget" />
-              <span className="text-[13px] text-ink-2">{s.widget_enabled ? "On" : "Off"}</span>
+              <Switch checked={s.widget_enabled} onCheckedChange={(v) => setS({ ...s, widget_enabled: v })} aria-label={t("settings.widget.enable")} />
+              <span className="text-[13px] text-ink-2">{s.widget_enabled ? t("settings.widget.on") : t("settings.widget.off")}</span>
             </div>
           </Field>
-          <Field label="Minimum Rating" layout="row">
+          <Field label={t("settings.widget.min_rating")} layout="row">
             <NativeSelect value={s.widget_min_rating} onChange={(e) => setS({ ...s, widget_min_rating: Number(e.target.value) })} className="w-40">
-              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} star{n > 1 ? "s" : ""} and up</option>)}
+              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{t("settings.widget.stars_and_up", { count: n })}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Embed Snippet" layout="row" hint={snippet ? "Paste this where the reviews should appear. Save after changes; the widget refreshes within 5 minutes." : "Save settings once to create your widget link."}>
+          <Field label={t("settings.widget.snippet")} layout="row" hint={snippet ? t("settings.widget.snippet_hint") : t("settings.widget.snippet_hint_none")}>
             {snippet ? (
               <div className="space-y-2">
                 <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-surface-3 p-3 font-mono text-[12px] text-ink-2">{snippet}</pre>
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => copy(snippet)}><Copy aria-hidden="true" />Copy Snippet</Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={rotate} disabled={saving}><RefreshCw aria-hidden="true" />Rotate Link</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => copy(snippet)}><Copy aria-hidden="true" />{t("settings.widget.copy")}</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={rotate} disabled={saving}><RefreshCw aria-hidden="true" />{t("settings.rotate.confirm")}</Button>
                 </div>
               </div>
-            ) : <p className="pt-2 text-[13px] text-ink-3">No widget link yet.</p>}
+            ) : <p className="pt-2 text-[13px] text-ink-3">{t("settings.widget.none")}</p>}
           </Field>
         </div>
       </Section>
 
-      <Section title="Google Business Profile" description="Import Google reviews and reply to them from here.">
+      {/* i18n-ignore: product name */}
+      <Section title="Google Business Profile" description={t("settings.gbp.desc")}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-xl text-[13px] leading-6 text-ink-3">
-            Not connected. Importing and replying to Google reviews needs a Google Cloud OAuth app approved for the Business Profile API, which this workspace does not have yet. Until then, add Google reviews with Add Review and reply on Google directly.
+            {t("settings.gbp.body")}
           </p>
-          <Button type="button" variant="outline" size="sm" disabled title="Needs Google Business Profile API access">Connect Google Business Profile</Button>
+          <Button type="button" variant="outline" size="sm" disabled title={t("settings.gbp.needs_access")}>{t("settings.gbp.connect")}</Button>
         </div>
       </Section>
 
       <div className="flex items-center justify-end gap-3">
         {error ? <p role="alert" className="text-[12.5px] text-red-300">{error}</p> : null}
-        <Button onClick={() => save(false)} disabled={saving}>{saving ? "Saving…" : "Save Settings"}</Button>
+        <Button onClick={() => save(false)} disabled={saving}>{saving ? t("settings.saving") : t("settings.save")}</Button>
       </div>
     </>
   );
@@ -569,5 +579,5 @@ function SettingsPanel({ accountId, settings, onSaved }) {
 function reviewDraft(review) {
   const text = String(review?.review_text || review?.text || "").trim();
   if (!review || (!text && !review.rating)) return null;
-  return { action: "review_reply", label: "Write a Reply", records: { review: { reviewer: review.reviewer_name || "", rating: review.rating ?? null, platform: review.platform || review.source || "", text: text.slice(0, 4000) } } };
+  return { action: "review_reply", label: tr("reputation:reviews.write_reply"), records: { review: { reviewer: review.reviewer_name || "", rating: review.rating ?? null, platform: review.platform || review.source || "", text: text.slice(0, 4000) } } };
 }

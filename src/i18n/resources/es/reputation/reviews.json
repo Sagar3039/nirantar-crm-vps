@@ -1,0 +1,73 @@
+{
+  "add": "Agregar reseña",
+  "search": "Buscar reseñas…",
+  "filter_label": "Filtrar por estado",
+  "filter_all": "Todos los estados",
+  "shown": "{{shown}} de {{total}}",
+  "status": {
+    "pending": "Por revisar",
+    "on_widget": "En el widget",
+    "hidden": "Oculta"
+  },
+  "other_platform": "Otra",
+  "stars_label": "{{rating}} de 5 estrellas",
+  "your_reply_prefix": "Tu respuesta: ",
+  "empty": {
+    "no_match": "Ninguna reseña coincide",
+    "none": "Aún no hay reseñas",
+    "no_match_body": "Cambia la búsqueda o el filtro de estado.",
+    "none_body": "Envía una solicitud de reseña o agrega una reseña que recibiste en otra plataforma."
+  },
+  "actions": {
+    "hide": "Ocultar",
+    "approve": "Aprobar",
+    "reply": "Responder a la reseña",
+    "edit": "Editar reseña",
+    "delete": "Eliminar reseña"
+  },
+  "toasts": {
+    "updated": "Reseña actualizada",
+    "added": "Reseña agregada",
+    "update_failed": "No se pudo actualizar la reseña.",
+    "deleted": "Reseña eliminada",
+    "delete_failed": "No se pudo eliminar la reseña."
+  },
+  "delete": {
+    "title": "¿Eliminar la reseña de {{name}}?",
+    "desc": "La reseña se quita de esta cuenta y de tu widget de reseñas. No se puede deshacer.",
+    "confirm": "Eliminar reseña"
+  },
+  "form": {
+    "edit_title": "Editar reseña",
+    "desc": "Registra una reseña que recibiste en Google, Facebook, Yelp u otro sitio.",
+    "save": "Guardar reseña",
+    "required": "Escribe el nombre de quien hizo la reseña y el texto de la reseña.",
+    "no_permission": "No tienes permiso para editar reseñas aquí.",
+    "save_failed": "No se pudo guardar la reseña. Inténtalo de nuevo.",
+    "name": "Nombre del autor",
+    "name_placeholder": "Ana García",
+    "email": "Correo del autor",
+    "email_hint": "Opcional. Vincula la reseña al contacto para que se ejecuten los flujos de trabajo de reseñas.",
+    "platform": "Plataforma",
+    "rating": "Calificación (1–5)",
+    "date": "Fecha de la reseña",
+    "status_hint": "Solo las reseñas aprobadas con la calificación mínima del widget o más aparecen en tu sitio web.",
+    "status_approved": "Aprobada (mostrar en el widget)",
+    "text": "Reseña",
+    "text_placeholder": "Pega el texto de la reseña…",
+    "reply": "Tu respuesta",
+    "reply_hint": "Opcional. Se muestra debajo de la reseña en tu widget."
+  },
+  "reply": {
+    "title": "Responder a {{name}}",
+    "title_generic": "Responder a la reseña",
+    "desc": "Se guarda con la reseña y se muestra en tu widget. Publica tú la misma respuesta en la plataforma de reseñas; esta app no puede publicar en Google ni en Facebook.",
+    "save": "Guardar respuesta",
+    "label": "Respuesta",
+    "saved": "Respuesta guardada",
+    "removed": "Respuesta quitada",
+    "save_failed": "No se pudo guardar la respuesta."
+  },
+  "ai": "IA",
+  "write_reply": "Escribir una respuesta"
+}

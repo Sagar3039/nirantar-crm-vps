@@ -1,0 +1,41 @@
+{
+  "title": "Review Requests",
+  "desc": "Every request sent from this page or by a workflow.",
+  "empty": {
+    "none": "No review requests yet",
+    "none_body": "Send one to a happy customer, or add the “Send review request” action to a workflow."
+  },
+  "table": {
+    "contact": "Contact",
+    "channel": "Channel",
+    "status": "Status",
+    "source": "Source",
+    "sent": "Sent"
+  },
+  "status": {
+    "sent": "sent",
+    "failed": "failed",
+    "skipped": "skipped"
+  },
+  "source": {
+    "manual": "manual",
+    "workflow": "workflow"
+  },
+  "send": {
+    "title": "Send Review Request",
+    "desc": "Contacts get your template with the link {{link}}.",
+    "desc_no_link": "Add your review link in Settings before sending.",
+    "submit": "Send Requests",
+    "submit_to_one": "Send to {{count}} Contact",
+    "submit_to_other": "Send to {{count}} Contacts",
+    "email": "Email",
+    "contacts": "Contacts",
+    "contacts_hint": "Contacts with Do Not Disturb on for this channel, or without a phone / email, are skipped.",
+    "need_contact": "Select at least one contact.",
+    "failed": "Could not send review requests.",
+    "result": "Review requests: {{parts}}.",
+    "result_sent": "{{n}} sent",
+    "result_skipped": "{{n}} skipped",
+    "result_failed": "{{n}} failed"
+  }
+}

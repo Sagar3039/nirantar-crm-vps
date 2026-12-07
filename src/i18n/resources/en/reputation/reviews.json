@@ -1,0 +1,73 @@
+{
+  "add": "Add Review",
+  "search": "Search reviews…",
+  "filter_label": "Filter by status",
+  "filter_all": "All statuses",
+  "shown": "{{shown}} of {{total}}",
+  "status": {
+    "pending": "Needs review",
+    "on_widget": "On widget",
+    "hidden": "Hidden"
+  },
+  "other_platform": "Other",
+  "stars_label": "{{rating}} out of 5 stars",
+  "your_reply_prefix": "Your reply: ",
+  "empty": {
+    "no_match": "No reviews match",
+    "none": "No reviews yet",
+    "no_match_body": "Change the search or status filter.",
+    "none_body": "Send a review request, or add a review you received on another platform."
+  },
+  "actions": {
+    "hide": "Hide",
+    "approve": "Approve",
+    "reply": "Reply to review",
+    "edit": "Edit review",
+    "delete": "Delete review"
+  },
+  "toasts": {
+    "updated": "Review updated",
+    "added": "Review added",
+    "update_failed": "Could not update the review.",
+    "deleted": "Review deleted",
+    "delete_failed": "Could not delete the review."
+  },
+  "delete": {
+    "title": "Delete the review from {{name}}?",
+    "desc": "The review is removed from this account and from your review widget. This cannot be undone.",
+    "confirm": "Delete Review"
+  },
+  "form": {
+    "edit_title": "Edit Review",
+    "desc": "Record a review you received on Google, Facebook, Yelp or elsewhere.",
+    "save": "Save Review",
+    "required": "Enter the reviewer's name and the review text.",
+    "no_permission": "You don't have permission to edit reviews here.",
+    "save_failed": "Could not save the review. Try again.",
+    "name": "Reviewer Name",
+    "name_placeholder": "Jane Doe",
+    "email": "Reviewer Email",
+    "email_hint": "Optional. Links the review to the contact so review workflows can run.",
+    "platform": "Platform",
+    "rating": "Rating (1–5)",
+    "date": "Review Date",
+    "status_hint": "Only approved reviews at or above the widget's minimum rating appear on your website.",
+    "status_approved": "Approved (show on widget)",
+    "text": "Review",
+    "text_placeholder": "Paste the review text…",
+    "reply": "Your Reply",
+    "reply_hint": "Optional. Shown under the review on your widget."
+  },
+  "reply": {
+    "title": "Reply to {{name}}",
+    "title_generic": "Reply to review",
+    "desc": "Saved with the review and shown on your widget. Post the same reply on the review platform yourself; this app cannot post to Google or Facebook.",
+    "save": "Save Reply",
+    "label": "Reply",
+    "saved": "Reply saved",
+    "removed": "Reply removed",
+    "save_failed": "Could not save the reply."
+  },
+  "ai": "AI",
+  "write_reply": "Write a Reply"
+}

@@ -1,0 +1,42 @@
+{
+  "title": "Solicitudes de reseña",
+  "desc": "Todas las solicitudes enviadas desde esta página o por un flujo de trabajo.",
+  "empty": {
+    "none": "Aún no hay solicitudes de reseña",
+    "none_body": "Envía una a un cliente satisfecho o agrega la acción “Enviar solicitud de reseña” a un flujo de trabajo."
+  },
+  "table": {
+    "contact": "Contacto",
+    "channel": "Canal",
+    "status": "Estado",
+    "source": "Origen",
+    "sent": "Enviada"
+  },
+  "status": {
+    "sent": "enviada",
+    "failed": "fallida",
+    "skipped": "omitida"
+  },
+  "source": {
+    "manual": "manual",
+    "workflow": "flujo de trabajo"
+  },
+  "send": {
+    "title": "Enviar solicitud de reseña",
+    "desc": "Los contactos reciben tu plantilla con el enlace {{link}}.",
+    "desc_no_link": "Agrega tu enlace de reseñas en Configuración antes de enviar.",
+    "submit": "Enviar solicitudes",
+    "submit_to_one": "Enviar a {{count}} contacto",
+    "submit_to_many": "Enviar a {{count}} contactos",
+    "submit_to_other": "Enviar a {{count}} contactos",
+    "email": "Correo",
+    "contacts": "Contactos",
+    "contacts_hint": "Se omiten los contactos con No molestar (DND) activado para este canal o sin teléfono / correo.",
+    "need_contact": "Selecciona al menos un contacto.",
+    "failed": "No se pudieron enviar las solicitudes de reseña.",
+    "result": "Solicitudes de reseña: {{parts}}.",
+    "result_sent": "enviadas: {{n}}",
+    "result_skipped": "omitidas: {{n}}",
+    "result_failed": "fallidas: {{n}}"
+  }
+}
