@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { MAX_SIGNATURE_BYTES, SIGNATURE_FONTS, dataUrlBytes, fitScale, fontStack, initialsOf, strokeBounds } from "./renderModel";
 
 const INK = "#0f172a";
@@ -95,7 +96,8 @@ function typedImage(text, fontId) {
   return null;
 }
 
-function DrawCanvas({ strokesRef, onChange, height, kindLabel }) {
+function DrawCanvas({ strokesRef, onChange, height, isInitials }) {
+  const { t } = useTranslation("documents");
   const canvasRef = useRef(null);
   const current = useRef(null);
   const frame = useRef(0);
@@ -170,7 +172,7 @@ function DrawCanvas({ strokesRef, onChange, height, kindLabel }) {
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={`Drawing area for your ${kindLabel}. Draw with a mouse, finger or pen. To use the keyboard, choose the Type tab.`}
+        aria-label={isInitials ? t("render.pad.areaInitials") : t("render.pad.areaSignature")}
         className="absolute inset-0 h-full w-full cursor-crosshair touch-none select-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -185,8 +187,8 @@ function DrawCanvas({ strokesRef, onChange, height, kindLabel }) {
 }
 
 export default function SignaturePad({ open, onOpenChange, kind = "signature", defaultName = "", onAdopt }) {
+  const { t } = useTranslation("documents");
   const isInitials = kind === "initials";
-  const kindLabel = isInitials ? "initials" : "signature";
   const [tab, setTab] = useState("draw");
   const strokesRef = useRef([]);
   const [strokeCount, setStrokeCount] = useState(0);
@@ -219,45 +221,45 @@ export default function SignaturePad({ open, onOpenChange, kind = "signature", d
   const adopt = () => {
     setError("");
     if (tab === "draw") {
-      if (!strokesRef.current.length) return setError(`Draw your ${kindLabel} in the box first.`);
+      if (!strokesRef.current.length) return setError(isInitials ? t("render.pad.drawInitialsFirst") : t("render.pad.drawSignatureFirst"));
       const data = exportStrokes(strokesRef.current);
-      if (!data) return setError("We couldn't save that drawing. Clear it and try again.");
+      if (!data) return setError(t("render.pad.saveFailed"));
       onAdopt?.({ type: "draw", data });
     } else {
       const value = text.trim();
-      if (!value) return setError(isInitials ? "Type your initials first." : "Type your full name first.");
+      if (!value) return setError(isInitials ? t("render.pad.typeInitialsFirst") : t("render.pad.typeNameFirst"));
       const data = typedImage(value, font);
       onAdopt?.({ type: "type", text: value, font, ...(data ? { data } : {}) });
     }
     onOpenChange?.(false);
   };
 
-  const sample = text.trim() || (isInitials ? "AB" : "Your name");
+  const sample = text.trim() || (isInitials ? "AB" : t("render.pad.sampleName")); // i18n-ignore: sample initials
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[calc(100vw-1.5rem)] max-w-lg rounded-xl p-5 sm:p-6">
         <div className="space-y-1 pr-6">
-          <DialogTitle>{isInitials ? "Add your initials" : "Add your signature"}</DialogTitle>
-          <DialogDescription>Draw it or type it. You can change it before you finish.</DialogDescription>
+          <DialogTitle>{isInitials ? t("render.pad.titleInitials") : t("render.pad.titleSignature")}</DialogTitle>
+          <DialogDescription>{t("render.pad.intro")}</DialogDescription>
         </div>
 
         <Tabs value={tab} onValueChange={(v) => { setTab(v); setError(""); }} className="space-y-3">
-          <TabsList className="w-full" aria-label="How to sign">
-            <TabsTrigger value="draw" className="flex-1">Draw</TabsTrigger>
-            <TabsTrigger value="type" className="flex-1">Type</TabsTrigger>
+          <TabsList className="w-full" aria-label={t("render.pad.how")}>
+            <TabsTrigger value="draw" className="flex-1">{t("render.pad.draw")}</TabsTrigger>
+            <TabsTrigger value="type" className="flex-1">{t("render.pad.type")}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="draw" className="mt-0 space-y-2">
-            <DrawCanvas strokesRef={strokesRef} onChange={setStrokeCount} height={isInitials ? 150 : 190} kindLabel={kindLabel} />
+            <DrawCanvas strokesRef={strokesRef} onChange={setStrokeCount} height={isInitials ? 150 : 190} isInitials={isInitials} />
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12px] text-ink-3">Use your mouse, finger or a pen.</p>
+              <p className="text-[12px] text-ink-3">{t("render.pad.useMouse")}</p>
               <div className="flex gap-1">
                 <Button type="button" variant="ghost" size="sm" onClick={undo} disabled={!strokeCount}>
-                  <Undo2 aria-hidden="true" /> Undo
+                  <Undo2 aria-hidden="true" /> {t("editor.doc.undo")}
                 </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={clear} disabled={!strokeCount}>
-                  <Eraser aria-hidden="true" /> Clear
+                  <Eraser aria-hidden="true" /> {t("common:actions.clear")}
                 </Button>
               </div>
             </div>
@@ -266,7 +268,7 @@ export default function SignaturePad({ open, onOpenChange, kind = "signature", d
           <TabsContent value="type" className="mt-0 space-y-3">
             <div className="space-y-1.5">
               <label htmlFor={inputId} className="block text-[12.5px] font-medium text-ink-2">
-                {isInitials ? "Your initials" : "Your full name"}
+                {isInitials ? t("render.pad.yourInitials") : t("render.pad.yourName")}
               </label>
               <input
                 id={inputId}
@@ -278,11 +280,11 @@ export default function SignaturePad({ open, onOpenChange, kind = "signature", d
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? errorId : undefined}
                 className="h-10 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[16px] text-ink placeholder:text-ink-4 focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
-                placeholder={isInitials ? "e.g. JD" : "e.g. Jane Doe"}
+                placeholder={isInitials ? t("render.pad.initialsPh") : t("render.pad.namePh")}
               />
             </div>
             <fieldset className="space-y-2">
-              <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">Style</legend>
+              <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">{t("render.pad.style")}</legend>
               {SIGNATURE_FONTS.map((f) => (
                 <label
                   key={f.id}
@@ -298,7 +300,7 @@ export default function SignaturePad({ open, onOpenChange, kind = "signature", d
                     checked={font === f.id}
                     onChange={() => setFont(f.id)}
                     className="h-4 w-4 shrink-0 accent-[#2563eb]"
-                    aria-label={`${f.label} style`}
+                    aria-label={t("render.pad.styleOf", { name: f.label })}
                   />
                   <span className="min-w-0 truncate text-[30px] leading-[1.3] text-slate-900" style={{ fontFamily: f.stack }} aria-hidden="true">
                     {sample}
@@ -312,11 +314,11 @@ export default function SignaturePad({ open, onOpenChange, kind = "signature", d
         {error ? <p id={errorId} role="alert" className="text-[12.5px] text-red-400">{error}</p> : null}
 
         <p className="text-[12px] text-ink-3">
-          By selecting “Adopt and sign”, I agree this {kindLabel} is the electronic representation of my {kindLabel} for this document.
+          {isInitials ? t("render.pad.consentInitials") : t("render.pad.consentSignature")}
         </p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="ghost" onClick={() => onOpenChange?.(false)}>Cancel</Button>
-          <Button type="button" onClick={adopt}>Adopt and sign</Button>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange?.(false)}>{t("common:actions.cancel")}</Button>
+          <Button type="button" onClick={adopt}>{t("render.pad.adopt")}</Button>
         </div>
       </DialogContent>
     </Dialog>

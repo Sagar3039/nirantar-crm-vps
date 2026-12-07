@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import DocumentView from "./DocumentView";
 import { certificateHtml, certificateModel, chunkPages, pdfFileName, pdfGeometry, planPdfPages } from "./renderModel";
+import { tr } from "../editor/docText";
 
 const SCALE = 2;
 const BREAK_SELECTOR = "[data-doc-block], [data-pdf-row], [data-field-id], p, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, table, dl, dl > div";
@@ -123,7 +124,7 @@ export async function exportDocumentPdf(doc, { values = {}, events = [], recipie
     await settle(host);
 
     const pdf = new jsPDF({ unit: "mm", format: geo.format, orientation: "portrait", compress: true });
-    pdf.setProperties({ title: String(doc?.name || "Document"), subject: "Signed document", creator: BRAND.name });
+    pdf.setProperties({ title: String(doc?.name || tr("documents:render.model.fileName", {}, "Document")), subject: tr("documents:render.signedDoc", {}, "Signed document"), creator: BRAND.name });
     const sheet = docHost.firstElementChild;
     const added = sheet ? await addSection(pdf, html2canvas, sheet, geo, true) : 0;
     const cert = certHost.firstElementChild;

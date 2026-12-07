@@ -11,6 +11,7 @@
  *   documentsApiBase / signingState   the public documentsPublic endpoint and what the signing page should show
  */
 import { fieldsForRole, pricingTotals } from "../documentModel.js";
+import { tr } from "../editor/docText.js";
 
 /* ------------------------------------------------------------------------------------------------ html */
 
@@ -292,25 +293,25 @@ export function validateFieldValue(field, raw) {
   const filled = isFieldFilled(field, value);
   if (!filled) {
     if (!field?.required) return "";
-    if (field.kind === "checkbox") return "Tick this box to continue.";
-    if (SIGNATURE_KINDS.has(field.kind)) return field.kind === "initials" ? "Add your initials." : "Add your signature.";
-    return "This field is required.";
+    if (field.kind === "checkbox") return tr("documents:render.model.v.tick", {}, "Tick this box to continue.");
+    if (SIGNATURE_KINDS.has(field.kind)) return field.kind === "initials" ? tr("documents:render.model.v.initials", {}, "Add your initials.") : tr("documents:render.model.v.signature", {}, "Add your signature.");
+    return tr("documents:render.model.v.required", {}, "This field is required.");
   }
   switch (field.kind) {
     case "text":
-      return String(value).length > MAX_TEXT_LENGTH ? `Keep this under ${MAX_TEXT_LENGTH} characters.` : "";
+      return String(value).length > MAX_TEXT_LENGTH ? tr("documents:render.model.v.tooLong", { n: MAX_TEXT_LENGTH }, "Keep this under {{n}} characters.") : "";
     case "date":
     case "date_signed":
-      return isIsoDate(value) ? "" : "Enter a valid date.";
+      return isIsoDate(value) ? "" : tr("documents:render.model.v.date", {}, "Enter a valid date.");
     case "checkbox":
       return "";
     case "signature":
     case "initials": {
       if (isPlainObject(value) && value.type === "draw") {
-        if (!/^data:image\/png;base64,/i.test(String(value.data || ""))) return "Draw your signature again.";
-        if (dataUrlBytes(value.data) > MAX_SIGNATURE_BYTES) return "That drawing is too large. Clear it and try again.";
+        if (!/^data:image\/png;base64,/i.test(String(value.data || ""))) return tr("documents:render.model.v.redraw", {}, "Draw your signature again.");
+        if (dataUrlBytes(value.data) > MAX_SIGNATURE_BYTES) return tr("documents:render.model.v.tooLarge", {}, "That drawing is too large. Clear it and try again.");
       }
-      if (isPlainObject(value) && value.type === "type" && String(value.text || "").trim().length > 100) return "Keep the typed name under 100 characters.";
+      if (isPlainObject(value) && value.type === "type" && String(value.text || "").trim().length > 100) return tr("documents:render.model.v.typedLong", {}, "Keep the typed name under 100 characters.");
       return "";
     }
     default:
@@ -441,9 +442,9 @@ export function formatDateTime(v) {
 
 /** Script-looking font stacks (system fonts only, no downloads). The id is what the server stores as `font`. */
 export const SIGNATURE_FONTS = [
-  { id: "flowing", label: "Flowing", stack: '"Segoe Script", "Snell Roundhand", "Apple Chancery", "Brush Script MT", cursive' },
-  { id: "brush", label: "Brush", stack: '"Brush Script MT", "Brush Script Std", "Lucida Handwriting", "URW Chancery L", cursive' },
-  { id: "casual", label: "Casual", stack: '"Segoe Print", "Bradley Hand", "Noteworthy", "Comic Sans MS", cursive' },
+  { id: "flowing", get label() { return tr("documents:render.model.font.flowing", {}, "Flowing"); }, stack: '"Segoe Script", "Snell Roundhand", "Apple Chancery", "Brush Script MT", cursive' },
+  { id: "brush", get label() { return tr("documents:render.model.font.brush", {}, "Brush"); }, stack: '"Brush Script MT", "Brush Script Std", "Lucida Handwriting", "URW Chancery L", cursive' },
+  { id: "casual", get label() { return tr("documents:render.model.font.casual", {}, "Casual"); }, stack: '"Segoe Print", "Bradley Hand", "Noteworthy", "Comic Sans MS", cursive' },
 ];
 
 export function fontStack(id) {
@@ -572,7 +573,7 @@ export function pdfFileName(name) {
     .replace(/^\.+/, "")
     .slice(0, 120)
     .trim();
-  return `${base || "Document"}.pdf`;
+  return `${base || tr("documents:render.model.fileName", {}, "Document")}.pdf`;
 }
 
 /** "ja***@example.com" (first character, stars, last character when long enough, then the domain). */
@@ -587,18 +588,18 @@ export function maskEmail(email) {
 }
 
 const EVENT_TEXT = {
-  created: "Document created",
-  sent: "Sent",
-  viewed: "Viewed",
-  signed: "Signed",
-  declined: "Declined",
-  completed: "Completed by all parties",
-  voided: "Voided",
-  expired: "Expired",
-  reminder: "Reminder sent",
-  resent: "Sent again",
-  downloaded: "Downloaded",
-  paid: "Payment received",
+  created: () => tr("documents:render.model.ev.created", {}, "Document created"),
+  sent: () => tr("documents:render.model.ev.sent", {}, "Sent"),
+  viewed: () => tr("documents:render.model.ev.viewed", {}, "Viewed"),
+  signed: () => tr("documents:render.model.ev.signed", {}, "Signed"),
+  declined: () => tr("documents:render.model.ev.declined", {}, "Declined"),
+  completed: () => tr("documents:render.model.ev.completed", {}, "Completed by all parties"),
+  voided: () => tr("documents:render.model.ev.voided", {}, "Voided"),
+  expired: () => tr("documents:render.model.ev.expired", {}, "Expired"),
+  reminder: () => tr("documents:render.model.ev.reminder", {}, "Reminder sent"),
+  resent: () => tr("documents:render.model.ev.resent", {}, "Sent again"),
+  downloaded: () => tr("documents:render.model.ev.downloaded", {}, "Downloaded"),
+  paid: () => tr("documents:render.model.ev.paid", {}, "Payment received"),
 };
 
 /** Plain data for the "Certificate of completion" page. */
@@ -610,9 +611,9 @@ export function certificateModel(doc, { events = [], recipients } = {}) {
   const signedEvent = (rid) => list.filter((e) => e?.type === "signed" && e.recipient_id === rid).pop();
   const completedAt = doc?.completed_at || list.filter((e) => e?.type === "completed").pop()?.at;
   return {
-    title: "Certificate of completion",
+    title: tr("documents:render.model.cert.title", {}, "Certificate of completion"),
     document: {
-      name: String(doc?.name || "Untitled document"),
+      name: String(doc?.name || tr("documents:render.model.cert.untitled", {}, "Untitled document")),
       id: String(doc?.id || ""),
       hash: String(doc?.final_hash || ""),
       status: String(doc?.status || ""),
@@ -622,7 +623,7 @@ export function certificateModel(doc, { events = [], recipients } = {}) {
     signers: people.map((r) => {
       const ev = signedEvent(r.id);
       return {
-        name: String(r.name || "Signer"),
+        name: String(r.name || tr("documents:render.model.cert.signer", {}, "Signer")),
         email: maskEmail(r.email),
         role: roles.find((x) => x.id === r.role_id)?.label || "",
         status: String(r.status || ""),
@@ -632,7 +633,7 @@ export function certificateModel(doc, { events = [], recipients } = {}) {
     }),
     events: list.map((e) => {
       const who = e?.recipient_id ? byId.get(e.recipient_id)?.name : "";
-      const base = EVENT_TEXT[e?.type] || String(e?.type || "Event");
+      const base = EVENT_TEXT[e?.type]?.() || String(e?.type || tr("documents:render.model.cert.event", {}, "Event"));
       return {
         at: formatDateTime(e?.at),
         label: who ? `${base} (${who})` : base,
@@ -652,24 +653,24 @@ export function certificateHtml(model, { width = 794 } = {}) {
     : "";
   const signers = model.signers.map((s) => `<tr data-pdf-row>
       <td style="${cell}"><div style="font-weight:600;color:#111827;">${e(s.name)}</div><div style="color:#6b7280;">${e(s.email)}</div>${s.role ? `<div style="color:#6b7280;">${e(s.role)}</div>` : ""}</td>
-      <td style="${cell}">${e(s.signedAt || (s.status === "declined" ? "Declined" : "Not signed"))}</td>
+      <td style="${cell}">${e(s.signedAt || (s.status === "declined" ? tr("documents:render.model.ev.declined", {}, "Declined") : tr("documents:render.model.cert.notSigned", {}, "Not signed")))}</td>
       <td style="${cell}">${e(s.ip || "-")}</td></tr>`).join("");
   const events = model.events.map((ev) => `<tr data-pdf-row>
       <td style="${cell}white-space:nowrap;">${e(ev.at)}</td><td style="${cell}">${e(ev.label)}</td><td style="${cell}">${e(ev.ip || "-")}</td></tr>`).join("");
   return `<div data-certificate style="width:${Number(width) || 794}px;box-sizing:border-box;padding:0 56px;background:#fff;color:#1f2937;font:13px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;">
   <h1 data-pdf-row style="margin:0 0 4px;font-size:22px;font-weight:700;color:#111827;">${e(model.title)}</h1>
-  <p data-pdf-row style="margin:0 0 20px;color:#6b7280;">Electronic signature record for this document.</p>
+  <p data-pdf-row style="margin:0 0 20px;color:#6b7280;">${e(tr("documents:render.model.cert.intro", {}, "Electronic signature record for this document."))}</p>
   <table style="width:100%;border-collapse:collapse;margin-bottom:24px;">
-    ${row("Document", model.document.name)}${row("Document ID", model.document.id)}${row("Sent", model.document.sentAt)}${row("Completed", model.document.completedAt)}${row("Fingerprint (SHA-256)", model.document.hash)}
+    ${row(tr("documents:render.model.cert.document", {}, "Document"), model.document.name)}${row(tr("documents:render.model.cert.documentId", {}, "Document ID"), model.document.id)}${row(tr("documents:render.model.cert.sent", {}, "Sent"), model.document.sentAt)}${row(tr("documents:render.model.cert.completed", {}, "Completed"), model.document.completedAt)}${row(tr("documents:render.model.cert.hash", {}, "Fingerprint (SHA-256)"), model.document.hash)}
   </table>
-  <h2 data-pdf-row style="margin:0 0 8px;font-size:15px;font-weight:600;color:#111827;">Signers</h2>
+  <h2 data-pdf-row style="margin:0 0 8px;font-size:15px;font-weight:600;color:#111827;">${e(tr("documents:render.model.cert.signers", {}, "Signers"))}</h2>
   <table style="width:100%;border-collapse:collapse;margin-bottom:24px;">
-    <tr data-pdf-row><th style="${head}">Signer</th><th style="${head}">Signed</th><th style="${head}">IP address</th></tr>
-    ${signers || `<tr data-pdf-row><td style="${cell}" colspan="3">No signers.</td></tr>`}
+    <tr data-pdf-row><th style="${head}">${e(tr("documents:render.model.cert.signer", {}, "Signer"))}</th><th style="${head}">${e(tr("documents:render.model.cert.signed", {}, "Signed"))}</th><th style="${head}">${e(tr("documents:render.model.cert.ip", {}, "IP address"))}</th></tr>
+    ${signers || `<tr data-pdf-row><td style="${cell}" colspan="3">${e(tr("documents:render.model.cert.noSigners", {}, "No signers."))}</td></tr>`}
   </table>
-  ${events ? `<h2 data-pdf-row style="margin:0 0 8px;font-size:15px;font-weight:600;color:#111827;">History</h2>
+  ${events ? `<h2 data-pdf-row style="margin:0 0 8px;font-size:15px;font-weight:600;color:#111827;">${e(tr("documents:render.model.cert.history", {}, "History"))}</h2>
   <table style="width:100%;border-collapse:collapse;">
-    <tr data-pdf-row><th style="${head}">When</th><th style="${head}">What</th><th style="${head}">IP address</th></tr>
+    <tr data-pdf-row><th style="${head}">${e(tr("documents:render.model.cert.when", {}, "When"))}</th><th style="${head}">${e(tr("documents:render.model.cert.what", {}, "What"))}</th><th style="${head}">${e(tr("documents:render.model.cert.ip", {}, "IP address"))}</th></tr>
     ${events}
   </table>` : ""}
 </div>`;
