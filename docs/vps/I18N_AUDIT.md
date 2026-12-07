@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 865 | 514 | 169 | 12149 | 7805 | 39.1% |
+| 865 | 518 | 173 | 11909 | 8088 | 40.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 7930 | 7930 | 100% | 117 | 0 | 0 |
+| es | 8259 | 8259 | 100% | 122 | 0 | 0 |
 
 ## Modules
 
@@ -32,7 +32,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | support | 20 | 2 | 510 | 0 | 0% |
 | sites | 9 | 1 | 486 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
-| platform | 21 | 17 | 240 | 508 | 67.9% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | public | 9 | 1 | 172 | 0 | 0% |
@@ -88,6 +87,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| platform | 21 | 21 | 0 | 791 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
@@ -398,17 +398,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountPayments.jsx | 457 | 0 | baseline |
-
-</details>
-
-<details><summary>platform: 240 in 4 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/platform/settings/BroadcastsSection.jsx | 86 | 0 | baseline |
-| src/components/platform/settings/SystemWorkflowsSection.jsx | 77 | 0 | baseline |
-| src/pages/platform/SupportDesk.jsx | 58 | 0 | baseline |
-| src/components/platform/settings/DeliveryLogSection.jsx | 19 | 0 | baseline |
 
 </details>
 

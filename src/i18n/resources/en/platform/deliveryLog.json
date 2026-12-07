@@ -1,0 +1,47 @@
+{
+  "title": "Delivery Log",
+  "description": "Who got which platform message, on which channel, and what happened to it.",
+  "load_failed": "Could not load the delivery log.",
+  "search_placeholder": "Search email, name or title",
+  "search_label": "Search the delivery log",
+  "filters": {
+    "status": "Status",
+    "any_status": "Any status",
+    "channel": "Channel",
+    "any_channel": "Any channel",
+    "source": "Source",
+    "any_source": "Any source"
+  },
+  "sources": {
+    "rule": "System workflow",
+    "broadcast": "Broadcast",
+    "test": "Test"
+  },
+  "statuses": {
+    "queued": "Queued",
+    "sent": "Sent",
+    "failed": "Failed",
+    "skipped": "Skipped",
+    "read": "Read"
+  },
+  "channels": {
+    "email": "Email",
+    "in_app": "In-app notification",
+    "popup": "In-app pop-up",
+    "highlight": "In-app highlight"
+  },
+  "empty": {
+    "title": "Nothing here yet",
+    "body": "Messages from System workflows and broadcasts show here as they are queued and sent."
+  },
+  "table_label": "Delivery log",
+  "cols": {
+    "when": "When",
+    "to": "To",
+    "channel": "Channel",
+    "message": "Message",
+    "from": "From",
+    "status": "Status"
+  },
+  "load_more": "Load More"
+}

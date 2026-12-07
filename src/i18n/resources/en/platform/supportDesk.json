@@ -1,0 +1,88 @@
+{
+  "title": "Support Desk",
+  "description": "Cases from the in-app widget, the assistant, e-mail and the web form, with SLA clocks, routing and escalation, and the help center's articles.",
+  "old_inbox": "Old Inbox",
+  "tabs": {
+    "queue": "Queue",
+    "kb": "Knowledge Base",
+    "reports": "Reports",
+    "settings": "Settings"
+  },
+  "none": "None",
+  "nobody": "Nobody",
+  "no_name": "No name",
+  "refresh": "Refresh",
+  "loading": "Loading cases…",
+  "load_failed": "Could not load cases",
+  "try_again": "Try Again",
+  "load_more": "Load More",
+  "bulk": {
+    "region": "Bulk actions",
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "partial": "{{done}} changed, {{failed}} not: {{message}}",
+    "changed_one": "{{count}} case changed.",
+    "changed_other": "{{count}} cases changed.",
+    "assign_label": "Assign selected",
+    "assign_to": "Assign to…",
+    "move_label": "Move selected",
+    "move_to": "Move to…",
+    "severity_label": "Set severity of selected",
+    "severity": "Severity…",
+    "close_label": "Close selected",
+    "close_as": "Close as…",
+    "clear": "Clear"
+  },
+  "close_reasons": {
+    "merged": "Merged",
+    "duplicate": "Duplicate",
+    "spam": "Spam",
+    "no_response": "No response",
+    "confirmed": "Customer confirmed",
+    "auto": "Auto"
+  },
+  "presence": {
+    "label": "My presence",
+    "not_on_team": "Not on the team",
+    "online": "Online",
+    "away": "Away",
+    "offline": "Offline",
+    "you_are_online": "You are online.",
+    "you_are_away": "You are away.",
+    "you_are_offline": "You are offline.",
+    "you_are_none": "You are not on the team."
+  },
+  "filters": {
+    "search_placeholder": "Search #case, subject or requester…",
+    "severity": "Severity",
+    "any_severity": "Any severity",
+    "plan": "Plan",
+    "any_plan": "Any plan",
+    "module": "Product module",
+    "any_module": "Any module",
+    "assignee": "Assignee",
+    "anyone": "Anyone",
+    "nobody_yet": "Nobody yet"
+  },
+  "empty": {
+    "no_match": "No cases match",
+    "no_match_body": "Change or clear the filters.",
+    "none_here": "No cases here",
+    "none_here_body": "Cases customers open show up here.",
+    "clear_filters": "Clear Filters"
+  },
+  "table": {
+    "caption": "Support cases",
+    "select_all": "Select all cases",
+    "select_case": "Select case #{{number}}",
+    "case": "Case",
+    "customer": "Customer",
+    "severity": "Severity",
+    "status": "Status",
+    "sla": "SLA",
+    "assignee": "Assignee",
+    "updated": "Updated",
+    "war_room": "War room",
+    "from_old_inbox": "from the old inbox"
+  }
+}

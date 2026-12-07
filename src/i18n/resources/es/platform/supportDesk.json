@@ -1,0 +1,90 @@
+{
+  "title": "Mesa de soporte",
+  "description": "Casos del widget en la aplicación, el asistente, el correo electrónico y el formulario web, con relojes de SLA, enrutamiento y escalamiento, y los artículos del centro de ayuda.",
+  "old_inbox": "Bandeja anterior",
+  "tabs": {
+    "queue": "Cola",
+    "kb": "Base de conocimiento",
+    "reports": "Informes",
+    "settings": "Configuración"
+  },
+  "none": "Ninguno",
+  "nobody": "Nadie",
+  "no_name": "Sin nombre",
+  "refresh": "Actualizar",
+  "loading": "Cargando casos…",
+  "load_failed": "No se pudieron cargar los casos",
+  "try_again": "Intentar de nuevo",
+  "load_more": "Cargar más",
+  "bulk": {
+    "region": "Acciones masivas",
+    "selected_one": "{{count}} seleccionado",
+    "selected_many": "{{count}} seleccionados",
+    "selected_other": "{{count}} seleccionados",
+    "partial": "{{done}} cambiados, {{failed}} sin cambiar: {{message}}",
+    "changed_one": "{{count}} caso cambiado.",
+    "changed_many": "{{count}} casos cambiados.",
+    "changed_other": "{{count}} casos cambiados.",
+    "assign_label": "Asignar seleccionados",
+    "assign_to": "Asignar a…",
+    "move_label": "Mover seleccionados",
+    "move_to": "Mover a…",
+    "severity_label": "Definir la gravedad de los seleccionados",
+    "severity": "Gravedad…",
+    "close_label": "Cerrar seleccionados",
+    "close_as": "Cerrar como…",
+    "clear": "Borrar"
+  },
+  "close_reasons": {
+    "merged": "Combinado",
+    "duplicate": "Duplicado",
+    "spam": "Spam",
+    "no_response": "Sin respuesta",
+    "confirmed": "Confirmado por el cliente",
+    "auto": "Automático"
+  },
+  "presence": {
+    "label": "Mi disponibilidad",
+    "not_on_team": "No estás en el equipo",
+    "online": "En línea",
+    "away": "Ausente",
+    "offline": "Desconectado",
+    "you_are_online": "Estás en línea.",
+    "you_are_away": "Estás ausente.",
+    "you_are_offline": "Estás desconectado.",
+    "you_are_none": "No estás en el equipo."
+  },
+  "filters": {
+    "search_placeholder": "Buscar por #caso, asunto o solicitante…",
+    "severity": "Gravedad",
+    "any_severity": "Cualquier gravedad",
+    "plan": "Plan",
+    "any_plan": "Cualquier plan",
+    "module": "Módulo del producto",
+    "any_module": "Cualquier módulo",
+    "assignee": "Asignado a",
+    "anyone": "Cualquiera",
+    "nobody_yet": "Nadie todavía"
+  },
+  "empty": {
+    "no_match": "Ningún caso coincide",
+    "no_match_body": "Cambia o borra los filtros.",
+    "none_here": "No hay casos aquí",
+    "none_here_body": "Aquí aparecen los casos que abren los clientes.",
+    "clear_filters": "Borrar filtros"
+  },
+  "table": {
+    "caption": "Casos de soporte",
+    "select_all": "Seleccionar todos los casos",
+    "select_case": "Seleccionar el caso #{{number}}",
+    "case": "Caso",
+    "customer": "Cliente",
+    "severity": "Gravedad",
+    "status": "Estado",
+    "sla": "SLA",
+    "assignee": "Asignado a",
+    "updated": "Actualizado",
+    "war_room": "Sala de crisis",
+    "from_old_inbox": "de la bandeja anterior"
+  }
+}

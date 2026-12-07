@@ -13,8 +13,10 @@ import {
   joinDelay, ruleErrors, ruleToForm, splitDelay,
 } from "@/lib/platformEventsModel";
 import { createRule, deleteRule, getCatalogue, listRules, restoreRule, setRuleEnabled, testRule, updateRule } from "@/lib/platformEventsApi";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
 
-const errText = (err) => err?.details?.errors?.join(" ") || err?.message || "Something went wrong. Try again.";
+const errText = (err) => err?.details?.errors?.join(" ") || err?.message || tr("platform:systemWorkflows.error_generic");
 
 /**
  * Platform Settings > System Workflows: WHEN a platform event happens (+ conditions) THEN email / in-app notification /
@@ -22,6 +24,7 @@ const errText = (err) => err?.details?.errors?.join(" ") || err?.message || "Som
  * your own can be deleted. "Send me a test" runs every action for you with sample data.
  */
 export default function SystemWorkflowsSection({ api = null }) {
+  const { t } = useTranslation("platform");
   const io = useMemo(() => api || { getCatalogue, listRules, createRule, updateRule, setRuleEnabled, restoreRule, testRule, deleteRule }, [api]);
   const [catalogue, setCatalogue] = useState(null);
   const [rules, setRules] = useState(null);
@@ -48,7 +51,7 @@ export default function SystemWorkflowsSection({ api = null }) {
     replace({ ...rule, enabled: on });
     try {
       replace((await io.setRuleEnabled(rule.id, on)).rule);
-      toast.success(on ? `"${rule.name}" is on.` : `"${rule.name}" is off.`);
+      toast.success(on ? t("systemWorkflows.toast.on", { name: rule.name }) : t("systemWorkflows.toast.off", { name: rule.name }));
     } catch (err) {
       replace(rule);
       toast.error(errText(err));
@@ -59,8 +62,8 @@ export default function SystemWorkflowsSection({ api = null }) {
     try {
       const r = await io.testRule(rule.id);
       const failed = (r.sent || []).filter((x) => x.status !== "sent");
-      if (failed.length) toast.error(`Test: ${failed.map((x) => `${CHANNEL_LABELS[x.channel]} ${x.status}${x.error ? ` (${x.error})` : ""}`).join("; ")}`);
-      else toast.success(`Test sent to you: ${(r.sent || []).map((x) => CHANNEL_LABELS[x.channel]).join(", ")}. Pop-ups and banners show on your next page load.`);
+      if (failed.length) toast.error(t("systemWorkflows.toast.test_failed", { list: failed.map((x) => `${CHANNEL_LABELS[x.channel]} ${x.status}${x.error ? ` (${x.error})` : ""}`).join("; ") }));
+      else toast.success(t("systemWorkflows.toast.test_sent", { list: (r.sent || []).map((x) => CHANNEL_LABELS[x.channel]).join(", ") }));
     } catch (err) {
       toast.error(errText(err));
     } finally {
@@ -68,17 +71,17 @@ export default function SystemWorkflowsSection({ api = null }) {
     }
   };
   const restore = async (rule) => {
-    if (!(await confirmAction({ title: "Restore this workflow?", description: `"${rule.name}" goes back to how it shipped, and is turned on. Your changes to it are lost.`, confirmText: "Restore" }))) return;
-    try { replace((await io.restoreRule(rule.id)).rule); toast.success("Workflow restored."); } catch (err) { toast.error(errText(err)); }
+    if (!(await confirmAction({ title: t("systemWorkflows.restore.title"), description: t("systemWorkflows.restore.description", { name: rule.name }), confirmText: t("systemWorkflows.restore.confirm") }))) return;
+    try { replace((await io.restoreRule(rule.id)).rule); toast.success(t("systemWorkflows.toast.restored")); } catch (err) { toast.error(errText(err)); }
   };
   const remove = async (rule) => {
-    if (!(await confirmAction({ title: "Delete this workflow?", description: `"${rule.name}" stops right away. Messages it already sent stay in the delivery log.`, confirmText: "Delete Workflow", tone: "danger" }))) return;
-    try { await io.deleteRule(rule.id); setRules((l) => l.filter((r) => r.id !== rule.id)); toast.success("Workflow deleted."); } catch (err) { toast.error(errText(err)); }
+    if (!(await confirmAction({ title: t("systemWorkflows.delete.title"), description: t("systemWorkflows.delete.description", { name: rule.name }), confirmText: t("systemWorkflows.delete.confirm"), tone: "danger" }))) return;
+    try { await io.deleteRule(rule.id); setRules((l) => l.filter((r) => r.id !== rule.id)); toast.success(t("systemWorkflows.toast.deleted")); } catch (err) { toast.error(errText(err)); }
   };
   const saved = (rule, isNew) => {
     setRules((list) => (isNew ? [...(list || []), rule] : (list || []).map((r) => (r.id === rule.id ? { ...r, ...rule } : r))));
     setEditing(null);
-    toast.success(isNew ? "Workflow created." : "Workflow saved.");
+    toast.success(isNew ? t("systemWorkflows.toast.created") : t("systemWorkflows.toast.saved"));
   };
 
   if (error) return <div className="panel"><LoadError message={error} onRetry={load} /></div>;
@@ -87,35 +90,35 @@ export default function SystemWorkflowsSection({ api = null }) {
   return (
     <div className="space-y-4">
       <Section
-        title="System Workflows"
-        description="Automatic messages when something happens on the platform: invitations, disabled accounts, trials, support tickets. They run for every agency and sub-account."
-        actions={<Button type="button" onClick={() => setEditing({ form: emptyRule() })}><Plus aria-hidden="true" /> New Workflow</Button>}
+        title={t("systemWorkflows.title")}
+        description={t("systemWorkflows.description")}
+        actions={<Button type="button" onClick={() => setEditing({ form: emptyRule() })}><Plus aria-hidden="true" /> {t("systemWorkflows.new")}</Button>}
         flush
       >
         {rules.length === 0 ? (
-          <EmptyState icon={Workflow} title="No workflows yet" body="Create one to send a message when a platform event happens." compact />
+          <EmptyState icon={Workflow} title={t("systemWorkflows.empty.title")} body={t("systemWorkflows.empty.body")} compact />
         ) : (
-          <ul className="divide-y divide-line border-t border-line" aria-label="System workflows">
+          <ul className="divide-y divide-line border-t border-line" aria-label={t("systemWorkflows.list.label")}>
             {rules.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3" data-rule={r.id}>
-                <Switch checked={r.enabled} onCheckedChange={(v) => toggle(r, v)} aria-label={`${r.enabled ? "Turn off" : "Turn on"} ${r.name}`} />
+                <Switch checked={r.enabled} onCheckedChange={(v) => toggle(r, v)} aria-label={r.enabled ? t("systemWorkflows.list.turn_off", { name: r.name }) : t("systemWorkflows.list.turn_on", { name: r.name })} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-ink">
                     {r.name}
-                    {r.is_default && <StatusPill tone="neutral" dot={false}>Built-in</StatusPill>}
-                    {!r.enabled && <StatusPill tone="neutral">Off</StatusPill>}
+                    {r.is_default && <StatusPill tone="neutral" dot={false}>{t("systemWorkflows.list.built_in")}</StatusPill>}
+                    {!r.enabled && <StatusPill tone="neutral">{t("systemWorkflows.list.off")}</StatusPill>}
                   </p>
                   <p className="mt-0.5 text-[12.5px] text-ink-3">
-                    When <span className="text-ink-2">{eventLabel(r.event_type)}</span> · {delayLabel(r.delay_minutes)} · {(r.actions || []).map((a) => CHANNEL_LABELS[a.channel]).join(", ")}
-                    {r.stats ? ` · ${r.stats.sent_30d} sent in 30 days${r.stats.failed_30d ? `, ${r.stats.failed_30d} failed` : ""}` : ""}
+                    {t("systemWorkflows.list.when")} <span className="text-ink-2">{eventLabel(r.event_type)}</span> · {delayLabel(r.delay_minutes)} · {(r.actions || []).map((a) => CHANNEL_LABELS[a.channel]).join(", ")}
+                    {r.stats ? ` · ${t("systemWorkflows.list.sent_30d", { count: r.stats.sent_30d })}${r.stats.failed_30d ? `, ${t("systemWorkflows.list.failed_30d", { count: r.stats.failed_30d })}` : ""}` : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditing({ id: r.id, form: ruleToForm(r), isDefault: r.is_default })}><Pencil aria-hidden="true" /> Edit</Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={busy === r.id} onClick={() => test(r)}><Send aria-hidden="true" /> Send me a test</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditing({ id: r.id, form: ruleToForm(r), isDefault: r.is_default })}><Pencil aria-hidden="true" /> {t("systemWorkflows.list.edit")}</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy === r.id} onClick={() => test(r)}><Send aria-hidden="true" /> {t("systemWorkflows.list.send_test")}</Button>
                   {r.is_default
-                    ? <Button type="button" size="sm" variant="ghost" onClick={() => restore(r)} aria-label={`Restore ${r.name}`}><RotateCcw aria-hidden="true" /></Button>
-                    : <Button type="button" size="sm" variant="ghost" onClick={() => remove(r)} aria-label={`Delete ${r.name}`}><Trash2 aria-hidden="true" /></Button>}
+                    ? <Button type="button" size="sm" variant="ghost" onClick={() => restore(r)} aria-label={t("systemWorkflows.list.restore_label", { name: r.name })}><RotateCcw aria-hidden="true" /></Button>
+                    : <Button type="button" size="sm" variant="ghost" onClick={() => remove(r)} aria-label={t("systemWorkflows.list.delete_label", { name: r.name })}><Trash2 aria-hidden="true" /></Button>}
                 </div>
               </li>
             ))}
@@ -128,6 +131,7 @@ export default function SystemWorkflowsSection({ api = null }) {
 }
 
 function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
+  const { t } = useTranslation("platform");
   const [form, setForm] = useState(editing.form);
   const [errors, setErrors] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -148,7 +152,7 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
   });
   const insert = (field) => {
     const at = lastField.current;
-    if (!at) { toast.message("Click into a title or message first, then pick the field."); return; }
+    if (!at) { toast.message(t("systemWorkflows.editor.pick_target_first")); return; }
     const cur = form.actions[at.index]?.[at.key] || "";
     const { text, caret } = insertField(cur, field, at.el?.selectionStart ?? null);
     setAction(at.index, { [at.key]: text });
@@ -172,8 +176,8 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
   };
 
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} size="xl" title={editing.id ? "Edit System Workflow" : "New System Workflow"}
-      description="When the event happens and the conditions match, every action runs for each person it goes to." onSubmit={submit} submitting={saving} submitText="Save Workflow">
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} size="xl" title={editing.id ? t("systemWorkflows.editor.edit_title") : t("systemWorkflows.editor.new_title")}
+      description={t("systemWorkflows.editor.description")} onSubmit={submit} submitting={saving} submitText={t("systemWorkflows.editor.save")}>
       <div className="space-y-5">
         {errors.length > 0 && (
           <div role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
@@ -181,12 +185,12 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
           </div>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" required><Input value={form.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} /></Field>
-          <Field label="When this happens" required>
+          <Field label={t("systemWorkflows.editor.name")} required><Input value={form.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} /></Field>
+          <Field label={t("systemWorkflows.editor.event")} required>
             <NativeSelect value={form.event_type} onChange={(e) => set({ event_type: e.target.value })}>
               {groups.map((g) => (
                 <optgroup key={g.id} label={g.label}>
-                  {catalogue.events.filter((e) => e.group === g.id).map((e) => <option key={e.type} value={e.type}>{e.label}{e.emitted ? "" : " (not sent yet)"}</option>)}
+                  {catalogue.events.filter((e) => e.group === g.id).map((e) => <option key={e.type} value={e.type}>{e.label}{e.emitted ? "" : ` ${t("systemWorkflows.editor.not_sent_yet")}`}</option>)}
                 </optgroup>
               ))}
             </NativeSelect>
@@ -195,9 +199,9 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
         <EventHint event={catalogue.events.find((e) => e.type === form.event_type)} />
 
         <fieldset className="space-y-3 rounded-lg border border-line p-4">
-          <legend className="px-1 text-[12.5px] font-medium text-ink-2">Conditions (optional)</legend>
+          <legend className="px-1 text-[12.5px] font-medium text-ink-2">{t("systemWorkflows.editor.conditions")}</legend>
           <div>
-            <p className="text-[12.5px] text-ink-3">Only send to these roles</p>
+            <p className="text-[12.5px] text-ink-3">{t("systemWorkflows.editor.only_roles")}</p>
             <div className="mt-1.5 flex flex-wrap gap-3">
               {ROLE_OPTIONS.map((r) => (
                 <label key={r.id} className="flex items-center gap-1.5 text-[13px] text-ink-2">
@@ -207,37 +211,37 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
               ))}
             </div>
           </div>
-          <Field label="Only for these agencies" hint="Agency IDs, separated by commas. Empty = every agency.">
-            <Input value={(form.conditions.agency_ids || []).join(", ")} onChange={(e) => setCond({ agency_ids: idList(e.target.value) })} placeholder="All agencies" />
+          <Field label={t("systemWorkflows.editor.only_agencies")} hint={t("systemWorkflows.editor.only_agencies_hint")}>
+            <Input value={(form.conditions.agency_ids || []).join(", ")} onChange={(e) => setCond({ agency_ids: idList(e.target.value) })} placeholder={t("systemWorkflows.editor.all_agencies")} />
           </Field>
           <label className="flex items-center gap-2 text-[13px] text-ink-2">
             <input type="checkbox" checked={Boolean(form.conditions.exclude_actor)} onChange={(e) => setCond({ exclude_actor: e.target.checked })} />
-            Don&apos;t send it to the person who did it
+            {t("systemWorkflows.editor.exclude_actor")}
           </label>
           {form.conditions.match.map((m, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-[1fr_140px_1fr_auto]">
-              <NativeSelect aria-label={`Condition ${i + 1} field`} value={m.field} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)) })}>
+              <NativeSelect aria-label={t("systemWorkflows.editor.condition_field", { n: i + 1 })} value={m.field} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)) })}>
                 {fields.filter((f) => !/^(recipient|brand|app_url)/.test(f)).map((f) => <option key={f} value={f}>{f}</option>)}
               </NativeSelect>
-              <NativeSelect aria-label={`Condition ${i + 1} operator`} value={m.op} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)) })}>
+              <NativeSelect aria-label={t("systemWorkflows.editor.condition_operator", { n: i + 1 })} value={m.op} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)) })}>
                 {MATCH_OPS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </NativeSelect>
-              <Input aria-label={`Condition ${i + 1} value`} disabled={m.op === "exists"} value={m.value ?? ""} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
-              <Button type="button" variant="ghost" size="icon" aria-label={`Remove condition ${i + 1}`} onClick={() => setCond({ match: form.conditions.match.filter((_, j) => j !== i) })}><Trash2 aria-hidden="true" /></Button>
+              <Input aria-label={t("systemWorkflows.editor.condition_value", { n: i + 1 })} disabled={m.op === "exists"} value={m.value ?? ""} onChange={(e) => setCond({ match: form.conditions.match.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
+              <Button type="button" variant="ghost" size="icon" aria-label={t("systemWorkflows.editor.remove_condition", { n: i + 1 })} onClick={() => setCond({ match: form.conditions.match.filter((_, j) => j !== i) })}><Trash2 aria-hidden="true" /></Button>
             </div>
           ))}
           {form.conditions.match.length < 5 && (
             <Button type="button" variant="outline" size="sm" onClick={() => setCond({ match: [...form.conditions.match, { field: fields.find((f) => !/^(recipient|brand|app_url)/.test(f)) || "agency.name", op: "eq", value: "" }] })}>
-              <Plus aria-hidden="true" /> Add Condition
+              <Plus aria-hidden="true" /> {t("systemWorkflows.editor.add_condition")}
             </Button>
           )}
         </fieldset>
 
         <div className="grid gap-3 sm:grid-cols-[160px_160px_1fr] sm:items-end">
-          <Field label="Wait before sending"><Input type="number" min={0} value={delayValue} onChange={(e) => setDelayValue(e.target.value)} /></Field>
-          <Field label="Unit">
+          <Field label={t("systemWorkflows.editor.wait")}><Input type="number" min={0} value={delayValue} onChange={(e) => setDelayValue(e.target.value)} /></Field>
+          <Field label={t("systemWorkflows.editor.unit")}>
             <NativeSelect value={delayUnit} onChange={(e) => setDelayUnit(e.target.value)}>
-              <option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option>
+              <option value="minutes">{t("systemWorkflows.editor.units.minutes")}</option><option value="hours">{t("systemWorkflows.editor.units.hours")}</option><option value="days">{t("systemWorkflows.editor.units.days")}</option>
             </NativeSelect>
           </Field>
           <p className="pb-2 text-[12.5px] text-ink-3">{delayLabel(joinDelay(delayValue, delayUnit))}</p>
@@ -245,17 +249,17 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-[13.5px] font-semibold text-ink">Actions</h3>
-            <span className="ml-auto text-[12px] text-ink-3">Insert field:</span>
-            <NativeSelect aria-label="Insert a merge field" size="sm" value="" onChange={(e) => { if (e.target.value) insert(e.target.value); }} className="w-56">
-              <option value="">Choose a field…</option>
+            <h3 className="text-[13.5px] font-semibold text-ink">{t("systemWorkflows.editor.actions")}</h3>
+            <span className="ml-auto text-[12px] text-ink-3">{t("systemWorkflows.editor.insert_field")}</span>
+            <NativeSelect aria-label={t("systemWorkflows.editor.insert_merge_field")} size="sm" value="" onChange={(e) => { if (e.target.value) insert(e.target.value); }} className="w-56">
+              <option value="">{t("systemWorkflows.editor.choose_field")}</option>
               {fields.map((f) => <option key={f} value={f}>{`{{${f}}}`}</option>)}
             </NativeSelect>
           </div>
           {form.actions.map((a, i) => (
-            <fieldset key={a.id} className="space-y-3 rounded-lg border border-line p-4" aria-label={`Action ${i + 1}`}>
+            <fieldset key={a.id} className="space-y-3 rounded-lg border border-line p-4" aria-label={t("systemWorkflows.editor.action", { n: i + 1 })}>
               <div className="flex flex-wrap items-center gap-3">
-                <NativeSelect aria-label={`Action ${i + 1} channel`} value={a.channel} onChange={(e) => setAction(i, { channel: e.target.value })} className="w-56">
+                <NativeSelect aria-label={t("systemWorkflows.editor.action_channel", { n: i + 1 })} value={a.channel} onChange={(e) => setAction(i, { channel: e.target.value })} className="w-56">
                   {CHANNEL_ORDER.map((c) => <option key={c} value={c}>{CHANNEL_LABELS[c]}</option>)}
                 </NativeSelect>
                 <div className="flex flex-wrap gap-3">
@@ -267,40 +271,40 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
                   ))}
                 </div>
                 {form.actions.length > 1 && (
-                  <Button type="button" variant="ghost" size="icon" className="ml-auto" aria-label={`Remove action ${i + 1}`} onClick={() => set({ actions: form.actions.filter((_, j) => j !== i) })}><Trash2 aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" className="ml-auto" aria-label={t("systemWorkflows.editor.remove_action", { n: i + 1 })} onClick={() => set({ actions: form.actions.filter((_, j) => j !== i) })}><Trash2 aria-hidden="true" /></Button>
                 )}
               </div>
-              {a.channel === "email" && <Field label="Subject"><Input {...textProps(i, "subject")} placeholder="Same as the title" /></Field>}
-              <Field label={a.channel === "highlight" ? "Banner text" : "Title"} required><Input {...textProps(i, "title")} /></Field>
-              <Field label="Message" required={a.channel === "email" || a.channel === "popup"}><Textarea rows={3} {...textProps(i, "body")} /></Field>
+              {a.channel === "email" && <Field label={t("systemWorkflows.editor.subject")}><Input {...textProps(i, "subject")} placeholder={t("systemWorkflows.editor.subject_placeholder")} /></Field>}
+              <Field label={a.channel === "highlight" ? t("systemWorkflows.editor.banner_text") : t("systemWorkflows.editor.title_label")} required><Input {...textProps(i, "title")} /></Field>
+              <Field label={t("systemWorkflows.editor.message")} required={a.channel === "email" || a.channel === "popup"}><Textarea rows={3} {...textProps(i, "body")} /></Field>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Link" hint="An app path like /settings?tab=billing, an https:// address, or a field like {{ticket.link}}."><Input {...textProps(i, "link")} /></Field>
-                <Field label="Button text"><Input {...textProps(i, "cta_label")} placeholder="Open" /></Field>
+                <Field label={t("systemWorkflows.editor.link")} hint={t("systemWorkflows.editor.link_hint", { example: "{{ticket.link}}" })}><Input {...textProps(i, "link")} /></Field>
+                <Field label={t("systemWorkflows.editor.button_text")}><Input {...textProps(i, "cta_label")} placeholder={t("systemWorkflows.editor.button_placeholder")} /></Field>
               </div>
               {a.channel === "popup" && (
-                <Field label="Show the pop-up">
+                <Field label={t("systemWorkflows.editor.popup_mode")}>
                   <NativeSelect value={a.popup_mode} onChange={(e) => setAction(i, { popup_mode: e.target.value })}>
-                    <option value="once">Once</option><option value="until_dismissed">On every page load until dismissed</option>
+                    <option value="once">{t("systemWorkflows.editor.popup_once")}</option><option value="until_dismissed">{t("systemWorkflows.editor.popup_until_dismissed")}</option>
                   </NativeSelect>
                 </Field>
               )}
               {a.channel === "highlight" && (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Show as">
+                  <Field label={t("systemWorkflows.editor.show_as")}>
                     <NativeSelect value={a.highlight_style} onChange={(e) => setAction(i, { highlight_style: e.target.value })}>
-                      <option value="banner">A banner at the top of the app</option><option value="menu">A highlighted menu item</option>
+                      <option value="banner">{t("systemWorkflows.editor.style_banner")}</option><option value="menu">{t("systemWorkflows.editor.style_menu")}</option>
                     </NativeSelect>
                   </Field>
-                  {a.highlight_style === "menu" && <Field label="Menu path" hint="The menu link to mark “New”, e.g. /settings or /conversations."><Input {...textProps(i, "menu_path")} /></Field>}
+                  {a.highlight_style === "menu" && <Field label={t("systemWorkflows.editor.menu_path")} hint={t("systemWorkflows.editor.menu_path_hint")}><Input {...textProps(i, "menu_path")} /></Field>}
                 </div>
               )}
               {(a.channel === "popup" || a.channel === "highlight") && (
-                <Field label="Hide it after (hours)" hint="0 = until dismissed."><Input type="number" min={0} value={a.expires_hours || 0} onChange={(e) => setAction(i, { expires_hours: Number(e.target.value) || 0 })} /></Field>
+                <Field label={t("systemWorkflows.editor.hide_after")} hint={t("systemWorkflows.editor.hide_after_hint")}><Input type="number" min={0} value={a.expires_hours || 0} onChange={(e) => setAction(i, { expires_hours: Number(e.target.value) || 0 })} /></Field>
               )}
             </fieldset>
           ))}
           {form.actions.length < 6 && (
-            <Button type="button" variant="outline" size="sm" onClick={() => set({ actions: [...form.actions, emptyAction("email")] })}><Plus aria-hidden="true" /> Add Action</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => set({ actions: [...form.actions, emptyAction("email")] })}><Plus aria-hidden="true" /> {t("systemWorkflows.editor.add_action")}</Button>
           )}
         </div>
       </div>
@@ -309,11 +313,12 @@ function RuleEditor({ catalogue, editing, io, onClose, onSaved }) {
 }
 
 function EventHint({ event }) {
+  const { t } = useTranslation("platform");
   if (!event) return null;
   return (
     <p className="-mt-2 text-[12.5px] text-ink-3">
-      {event.description} Goes to “The person it is about” = {event.subject.toLowerCase()}.
-      {event.emitted ? "" : ` ${event.note || "Not sent by the platform yet."}`}
+      {event.description} {t("systemWorkflows.editor.goes_to", { who: event.subject.toLowerCase() })}
+      {event.emitted ? "" : ` ${event.note || t("systemWorkflows.editor.not_sent_by_platform")}`}
     </p>
   );
 }

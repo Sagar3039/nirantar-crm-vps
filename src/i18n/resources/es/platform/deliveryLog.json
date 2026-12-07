@@ -1,0 +1,47 @@
+{
+  "title": "Registro de entregas",
+  "description": "Quién recibió cada mensaje de la plataforma, por qué canal y qué pasó con él.",
+  "load_failed": "No se pudo cargar el registro de entregas.",
+  "search_placeholder": "Buscar por correo electrónico, nombre o título",
+  "search_label": "Buscar en el registro de entregas",
+  "filters": {
+    "status": "Estado",
+    "any_status": "Cualquier estado",
+    "channel": "Canal",
+    "any_channel": "Cualquier canal",
+    "source": "Origen",
+    "any_source": "Cualquier origen"
+  },
+  "sources": {
+    "rule": "Flujo de trabajo del sistema",
+    "broadcast": "Difusión",
+    "test": "Prueba"
+  },
+  "statuses": {
+    "queued": "En cola",
+    "sent": "Enviado",
+    "failed": "Fallido",
+    "skipped": "Omitido",
+    "read": "Leído"
+  },
+  "channels": {
+    "email": "Correo electrónico",
+    "in_app": "Notificación en la app",
+    "popup": "Ventana emergente en la app",
+    "highlight": "Destacado en la app"
+  },
+  "empty": {
+    "title": "Aún no hay nada aquí",
+    "body": "Los mensajes de los flujos de trabajo del sistema y de las difusiones aparecen aquí cuando se ponen en cola y se envían."
+  },
+  "table_label": "Registro de entregas",
+  "cols": {
+    "when": "Cuándo",
+    "to": "Para",
+    "channel": "Canal",
+    "message": "Mensaje",
+    "from": "De",
+    "status": "Estado"
+  },
+  "load_more": "Cargar más"
+}

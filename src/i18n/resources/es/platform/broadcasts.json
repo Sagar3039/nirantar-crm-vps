@@ -1,0 +1,191 @@
+{
+  "error_generic": "Algo salió mal. Inténtalo de nuevo.",
+  "title": "Difusiones",
+  "description": "Anuncia mantenimientos, ofertas, funciones nuevas y boletines a tus usuarios por correo electrónico, notificación en la app, ventana emergente o banner.",
+  "new": "Nueva difusión",
+  "empty": {
+    "title": "Aún no hay difusiones",
+    "body": "Crea una para avisar a tus usuarios de un mantenimiento, una oferta o una función nueva."
+  },
+  "list_label": "Difusiones",
+  "banner_only": "Solo banner",
+  "banner_only_lower": "solo banner",
+  "sends_at": " · Se envía el {{date}}",
+  "sent_at": " · Enviada el {{date}} · {{stats}}",
+  "window": " · Ventana {{start}} – {{end}}",
+  "actions": {
+    "edit": "Editar",
+    "statistics": "Estadísticas",
+    "end": "Finalizar",
+    "cancel": "Cancelar",
+    "delete_label": "Eliminar {{title}}"
+  },
+  "cancel_confirm": {
+    "end_title": "¿Finalizar este aviso de mantenimiento?",
+    "cancel_title": "¿Cancelar esta difusión?",
+    "end_description": "El banner desaparece para todos, y se retiran las ventanas emergentes y los banners que aún no se han visto.",
+    "cancel_description": "No se envía nada. No puedes deshacerlo.",
+    "end_confirm": "Finalizar aviso",
+    "cancel_confirm": "Cancelar difusión",
+    "ended": "Aviso de mantenimiento finalizado.",
+    "cancelled": "Difusión cancelada."
+  },
+  "delete_confirm": {
+    "title": "¿Eliminar este borrador?",
+    "description": "Se elimina «{{title}}».",
+    "confirm": "Eliminar borrador"
+  },
+  "status": {
+    "draft": "Borrador",
+    "scheduled": "Programada",
+    "sending": "Enviando",
+    "sent": "Enviada",
+    "cancelled": "Cancelada"
+  },
+  "types": {
+    "maintenance": { "label": "Aviso de mantenimiento", "hint": "Se muestra a todos como banner durante la ventana. No se puede cancelar la suscripción." },
+    "offer": { "label": "Oferta", "hint": "Un descuento o una promoción. Las personas pueden desactivar las ofertas." },
+    "feature": { "label": "Función nueva", "hint": "Anuncia algo nuevo. Las personas pueden desactivar estos avisos." },
+    "newsletter": { "label": "Boletín", "hint": "Noticias periódicas. Cada correo electrónico incluye un enlace para cancelar la suscripción." }
+  },
+  "unsubscribe_note": {
+    "maintenance": "Cada correo electrónico incluye un enlace para cancelar la suscripción a los avisos de mantenimiento.",
+    "offer": "Cada correo electrónico incluye un enlace para cancelar la suscripción a las ofertas.",
+    "feature": "Cada correo electrónico incluye un enlace para cancelar la suscripción a las funciones nuevas.",
+    "newsletter": "Cada correo electrónico incluye un enlace para cancelar la suscripción a los boletines."
+  },
+  "channels": {
+    "email": "Correo electrónico",
+    "in_app": "Notificación en la app",
+    "popup": "Ventana emergente en la app",
+    "highlight": "Destacado en la app"
+  },
+  "roles": {
+    "platform_admin": "Administradores de la plataforma",
+    "agency_admin": "Propietarios y administradores de agencias",
+    "sub_account_admin": "Administradores de subcuentas",
+    "staff": "Personal y lectores"
+  },
+  "plan_status": {
+    "any": "Cualquier estado de plan",
+    "trialing": "En prueba gratuita",
+    "paying": "En un plan de pago",
+    "no_plan": "Aún sin plan"
+  },
+  "audience_label": {
+    "everyone": "Todos",
+    "agencies_one": "{{count}} agencia",
+    "agencies_many": "{{count}} agencias",
+    "agencies_other": "{{count}} agencias",
+    "sub_accounts_one": "{{count}} subcuenta",
+    "sub_accounts_many": "{{count}} subcuentas",
+    "sub_accounts_other": "{{count}} subcuentas"
+  },
+  "stats_line": {
+    "nothing": "Aún no se ha enviado nada",
+    "summary": "{{sent}} enviados · {{read}} leídos",
+    "summary_pct": "{{sent}} enviados · {{read}} leídos ({{pct}} %)",
+    "failed": " · {{failed}} fallidos"
+  },
+  "toasts": {
+    "draft_saved": "Borrador guardado.",
+    "test_failed": "Prueba: {{details}}",
+    "test_item": "{{channel}} {{status}}",
+    "test_item_error": "{{channel}} {{status}} ({{error}})",
+    "test_sent": "Prueba enviada a ti. Las ventanas emergentes y los banners se muestran la próxima vez que cargues una página.",
+    "scheduled": "Difusión programada.",
+    "sent_one": "Difusión enviada a {{count}} persona.",
+    "sent_many": "Difusión enviada a {{count}} personas.",
+    "sent_other": "Difusión enviada a {{count}} personas.",
+    "test_status": {
+      "queued": "en cola",
+      "sent": "enviado",
+      "failed": "fallido",
+      "skipped": "omitido",
+      "read": "leído"
+    }
+  },
+  "send_confirm": {
+    "schedule_title": "¿Programar esta difusión?",
+    "send_title": "¿Enviar esta difusión ahora?",
+    "now_one": "Llega a {{count}} persona ({{audience}}) por {{channels}}.",
+    "now_many": "Llega a {{count}} personas ({{audience}}) por {{channels}}.",
+    "now_other": "Llega a {{count}} personas ({{audience}}) por {{channels}}.",
+    "later_one": "El {{date}}, llega a {{count}} persona ({{audience}}) por {{channels}}.",
+    "later_many": "El {{date}}, llega a {{count}} personas ({{audience}}) por {{channels}}.",
+    "later_other": "El {{date}}, llega a {{count}} personas ({{audience}}) por {{channels}}.",
+    "schedule": "Programar",
+    "send_now": "Enviar ahora"
+  },
+  "composer": {
+    "edit_title": "Editar difusión",
+    "new_title": "Nueva difusión",
+    "description": "Escríbela, elige quién la recibe y cómo, y envíate una prueba antes de enviarla.",
+    "type": "Tipo",
+    "title": "Título",
+    "message": "Mensaje",
+    "button_text": "Texto del botón",
+    "button_text_placeholder": "Más información",
+    "button_link": "Enlace del botón",
+    "button_link_hint": "Una ruta de la app (/...) o una dirección https://.",
+    "maintenance_starts": "Inicio del mantenimiento",
+    "maintenance_ends": "Fin del mantenimiento",
+    "maintenance_note": "Todos ven un banner desde el momento en que se envía hasta que termina el mantenimiento, también en la página de inicio de sesión.",
+    "audience": "Audiencia",
+    "no_role": "Ningún rol marcado = todos.",
+    "agencies": "Agencias",
+    "agencies_hint": "ID de agencias, separados por comas. Vacío = todas.",
+    "sub_accounts": "Subcuentas",
+    "sub_accounts_hint": "ID de subcuentas, separados por comas. Vacío = todas.",
+    "plan_status": "Estado del plan",
+    "check_audience": "Comprobar audiencia",
+    "reach_one": "{{count}} persona la recibirá.",
+    "reach_many": "{{count}} personas la recibirán.",
+    "reach_other": "{{count}} personas la recibirán.",
+    "reach_sample_one": "{{count}} persona la recibirá, p. ej., {{sample}}.",
+    "reach_sample_many": "{{count}} personas la recibirán, p. ej., {{sample}}.",
+    "reach_sample_other": "{{count}} personas la recibirán, p. ej., {{sample}}.",
+    "channels": "Canales",
+    "email_subject": "Asunto del correo electrónico",
+    "email_subject_placeholder": "Igual que el título",
+    "popup_mode": "Mostrar la ventana emergente",
+    "popup_once": "Una vez",
+    "popup_until_dismissed": "En cada carga de página hasta que se cierre",
+    "highlight_as": "Destacar como",
+    "highlight_banner": "Un banner en la parte superior de la app",
+    "highlight_menu": "Un elemento de menú destacado",
+    "menu_path": "Ruta del menú",
+    "menu_path_hint": "p. ej., /conversations",
+    "when": "Cuándo",
+    "send_now": "Enviar ahora",
+    "schedule_later": "Programar para más tarde",
+    "send_at": "Enviar el",
+    "close": "Cerrar",
+    "save_draft": "Guardar borrador",
+    "send_test": "Enviarme una prueba",
+    "schedule": "Programar",
+    "send_now_button": "Enviar ahora"
+  },
+  "preview": {
+    "label": "Vista previa",
+    "maintenance": "Mantenimiento programado: {{title}}.",
+    "title": "Título",
+    "message": "Tu mensaje",
+    "subject": "Asunto",
+    "unsubscribe": "Cancelar suscripción"
+  },
+  "stats": {
+    "title": "Estadísticas: {{title}}",
+    "channel": "Canal",
+    "cols": {
+      "total": "Personas",
+      "queued": "En cola",
+      "sent": "Enviados",
+      "read": "Leídos",
+      "failed": "Fallidos",
+      "skipped": "Omitidos",
+      "clicked": "Con clic"
+    },
+    "note": "Leídos: correos electrónicos abiertos, elementos de la campana leídos, ventanas emergentes y banners vistos. Omitidos: desactivado en las preferencias de la persona, suscripción cancelada o cancelado."
+  }
+}
