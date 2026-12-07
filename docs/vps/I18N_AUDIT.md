@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 867 | 767 | 397 | 3448 | 16539 | 82.7% |
+| 867 | 770 | 400 | 3323 | 16685 | 83.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 18332 | 18332 | 100% | 225 | 0 | 0 |
+| es | 18508 | 18508 | 100% | 227 | 0 | 0 |
 
 ## Modules
 
@@ -27,7 +27,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | pipeline | 53 | 43 | 584 | 474 | 44.8% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
-| subaccounts | 3 | 0 | 125 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
@@ -88,6 +87,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
+| subaccounts | 3 | 3 | 0 | 146 | 100% |
 | support | 20 | 20 | 0 | 606 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 | utils | 9 | 9 | 0 | 7 | 100% |
@@ -197,16 +197,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/suggestions/parts.jsx | 13 | 0 | baseline |
 | src/components/suggestions/team/MergeDialog.jsx | 9 | 0 | baseline |
 | src/components/suggestions/TagInput.jsx | 4 | 0 | baseline |
-
-</details>
-
-<details><summary>subaccounts: 125 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/subaccounts/CreateSubAccountWizard.jsx | 72 | 0 | baseline |
-| src/components/subaccounts/ChangeMainContactDialog.jsx | 33 | 0 | baseline |
-| src/components/subaccounts/SubAccountForm.jsx | 20 | 0 | baseline |
 
 </details>
 

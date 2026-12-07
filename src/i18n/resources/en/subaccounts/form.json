@@ -1,0 +1,48 @@
+{
+  "sections": {
+    "account": "Account",
+    "owner": "Owner",
+    "address": "Address",
+    "social": "Social Links"
+  },
+  "fields": {
+    "agency": "Agency *",
+    "select_agency": "Select an agency",
+    "name": "Account name *",
+    "business_type": "Business type",
+    "select_business_type": "Select business type",
+    "website": "Website",
+    "status": "Status",
+    "plan": "Plan",
+    "first_name": "First name",
+    "last_name": "Last name",
+    "owner_email": "Owner email *",
+    "owner_phone": "Owner phone",
+    "street": "Street address",
+    "city": "City",
+    "state": "State / region",
+    "country": "Country",
+    "select_country": "Select country",
+    "postal_code": "Postal code",
+    "timezone": "Timezone",
+    "select_timezone": "Select timezone"
+  },
+  "statuses": {
+    "active": "Active",
+    "trial": "Trial",
+    "suspended": "Suspended"
+  },
+  "business_types": {
+    "sole_proprietorship": "Sole Proprietorship",
+    "partnership": "Partnership",
+    "llc": "Limited Liability Company (LLC)",
+    "c_corp": "Corporation (C-Corp)",
+    "s_corp": "S-Corporation",
+    "non_profit": "Non-Profit Corporation",
+    "cooperative": "Cooperative",
+    "other": "Other"
+  },
+  "change": "Change",
+  "email_hint_edit": "The owner email is the sub-account's admin. Changing it needs a code sent to the current email or phone (or an agency override).",
+  "email_hint_new": "We create a sign-in for this email and send the owner their login details."
+}

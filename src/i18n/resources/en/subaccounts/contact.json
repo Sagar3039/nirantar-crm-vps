@@ -1,0 +1,39 @@
+{
+  "email": {
+    "title": "Change the main email",
+    "current": "Current main email: <b>{{value}}</b>",
+    "new": "New main email",
+    "cant_receive": "The current main email can't receive a code. Change it without one (agency override; logged, and the current email is told).",
+    "now": "The main email is now <b>{{value}}</b>.",
+    "changed": "Main email changed",
+    "owns": "The main email owns this sub-account: its person becomes the sub-account's admin, and the current owner stays on as staff. "
+  },
+  "phone": {
+    "title": "Change the main phone",
+    "current": "Current main phone: <b>{{value}}</b>",
+    "new": "New main phone",
+    "cant_receive": "The current main phone can't receive a code. Change it without one (agency override; logged, and the current email is told).",
+    "now": "The main phone is now <b>{{value}}</b>.",
+    "changed": "Main phone changed",
+    "country_code": "Include the country code."
+  },
+  "protect": "To protect the account, a code goes to the current email or phone first.",
+  "none": "none",
+  "load_failed": "Could not load the sub-account's contact details.",
+  "failed": "Something went wrong. Try again.",
+  "how_label": "How to confirm",
+  "how_intro": "Confirm with a code sent to the current contact:",
+  "email_code": "Email a code to {{to}}",
+  "the_main_email": "the main email",
+  "text_code": "Text a code to {{to}}",
+  "the_main_phone": "the main phone",
+  "reason": "Reason",
+  "reason_placeholder": "e.g. the old address no longer exists",
+  "code_sent": "Enter the 6-digit code sent to <b>{{to}}</b>.",
+  "code_label": "6-digit code",
+  "resend": "Send a new code",
+  "login_created": "A login was created for it, and its person got an email to set a password.",
+  "previous_kept": "The previous owner stays in this sub-account as staff.",
+  "without_code": "Change without a code",
+  "confirm_change": "Confirm and change"
+}
