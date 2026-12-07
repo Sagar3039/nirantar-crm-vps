@@ -1,0 +1,20 @@
+{
+  "categories": {
+    "transactional": {
+      "label": "Transaccional",
+      "hint": "Contraseñas de un solo uso y alertas enviadas por bancos. Se envía a cualquier hora."
+    },
+    "service_implicit": {
+      "label": "Servicio (implícito)",
+      "hint": "Novedades sobre algo que el cliente compró, reservó o pidió: pedidos, citas, pagos. Se envía a cualquier hora."
+    },
+    "service_explicit": {
+      "label": "Servicio (consentimiento explícito)",
+      "hint": "Mensajes a personas que te dieron su consentimiento registrado en DLT. Se envía a cualquier hora."
+    },
+    "promotional": {
+      "label": "Promocional",
+      "hint": "Ofertas y marketing. Solo se envía entre las 10:00 y las 21:00 IST; fuera de ese horario, los mensajes esperan hasta las 10:00."
+    }
+  }
+}

@@ -13,10 +13,11 @@ import { CheckCircle2, AlertTriangle, Clock, FileText, Search } from "lucide-rea
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
-import { CATEGORIES, findTemplate, normalizeCategory, sendTiming } from "@/lib/smsDlt";
+import { findTemplate, sendTiming } from "@/lib/smsDlt";
+import { dltCategoryLabel } from "@/lib/smsDltText";
 import { useSmsProvider } from "@/lib/smsProviderApi";
 
-const categoryLabel = (c) => CATEGORIES[normalizeCategory(c)]?.label || "No category";
+const categoryLabel = (c) => dltCategoryLabel(c) || "No category";
 
 function TemplateList({ templates, onPick }) {
   const [q, setQ] = useState("");

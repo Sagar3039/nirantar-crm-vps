@@ -8,18 +8,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { Section, Field, NativeSelect, StatusPill, Toolbar, SearchInput, Pagination, EmptyState, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import {
-  CATEGORIES, CATEGORY_KEYS, countVariables, entityIdProblem, findTemplate, headerProblem, normalizeCategory, parseDltCsv,
+  CATEGORY_KEYS, countVariables, entityIdProblem, findTemplate, headerProblem, normalizeCategory, parseDltCsv,
   sendTiming, splitHeaders, validateTemplate,
 } from "@/lib/smsDlt";
 import {
   getSmsSettings, listDltTemplates, saveDltRegistry, saveDltTemplate, deleteDltTemplate, importDltCsv, refreshSmsProvider,
 } from "@/lib/smsProviderApi";
+import { dltCategoryHint, dltCategoryLabel } from "@/lib/smsDltText";
 import { errorText } from "./api";
 import { useTranslation } from "@/i18n/react";
 
 const PAGE_SIZE = 20;
 const MAX_CSV_BYTES = 2 * 1024 * 1024;
-const categoryLabel = (c, t) => CATEGORIES[normalizeCategory(c)]?.label || t("dlt.no_category");
+const categoryLabel = (c, t) => dltCategoryLabel(c) || t("dlt.no_category");
 const EMPTY_TEMPLATE = { id: null, name: "", template_id: "", category: "", content: "", headers: "", msg91_template_id: "", msg91_vars: "", active: true };
 
 function TemplateDialog({ open, onOpenChange, initial, onSaved, accountId }) {
@@ -73,10 +74,10 @@ function TemplateDialog({ open, onOpenChange, initial, onSaved, accountId }) {
         <Field label={t("dlt.template.template_id")} required error={errors.template_id}>
           <Input value={form.template_id} onChange={set("template_id")} inputMode="numeric" className="font-mono" placeholder="1107…" />
         </Field>
-        <Field label={t("dlt.template.category")} required error={errors.category} hint={CATEGORIES[normalizeCategory(form.category)]?.hint} className="sm:col-span-2">
+        <Field label={t("dlt.template.category")} required error={errors.category} hint={dltCategoryHint(form.category) || undefined} className="sm:col-span-2">
           <NativeSelect value={normalizeCategory(form.category) || ""} onChange={set("category")}>
             <option value="">{t("dlt.template.choose")}</option>
-            {CATEGORY_KEYS.map((k) => <option key={k} value={k}>{CATEGORIES[k].label}</option>)}
+            {CATEGORY_KEYS.map((k) => <option key={k} value={k}>{dltCategoryLabel(k)}</option>)}
           </NativeSelect>
         </Field>
         <Field label={t("dlt.template.content")} required error={errors.content} className="sm:col-span-2" hint={t("dlt.template.content_hint", { count: vars })}>

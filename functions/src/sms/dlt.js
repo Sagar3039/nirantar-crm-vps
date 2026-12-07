@@ -22,23 +22,23 @@
 
 const CATEGORIES = Object.freeze({
   transactional: Object.freeze({
-    label: "Transactional",
-    hint: "One-time passwords and alerts sent by banks. Sent at any time.",
+    label: "Transactional", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
+    hint: "One-time passwords and alerts sent by banks. Sent at any time.", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
     window: false,
   }),
   service_implicit: Object.freeze({
-    label: "Service (implicit)",
-    hint: "Updates about something the customer bought, booked or asked for: orders, appointments, payments. Sent at any time.",
+    label: "Service (implicit)", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
+    hint: "Updates about something the customer bought, booked or asked for: orders, appointments, payments. Sent at any time.", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
     window: false,
   }),
   service_explicit: Object.freeze({
-    label: "Service (explicit consent)",
-    hint: "Messages to people who gave you recorded consent on DLT. Sent at any time.",
+    label: "Service (explicit consent)", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
+    hint: "Messages to people who gave you recorded consent on DLT. Sent at any time.", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
     window: false,
   }),
   promotional: Object.freeze({
-    label: "Promotional",
-    hint: "Offers and marketing. Only sent between 10:00 and 21:00 IST; outside those hours messages wait until 10:00.",
+    label: "Promotional", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
+    hint: "Offers and marketing. Only sent between 10:00 and 21:00 IST; outside those hours messages wait until 10:00.", // i18n-ignore: server copy too; shown via src/lib/smsDltText.js
     window: true,
   }),
 });
@@ -60,13 +60,13 @@ function normalizeCategory(raw) {
 
 /** DLT placeholders: {#var#} plus the typed ones the operators added later. Anything else in {# #} counts as {#var#}. */
 const VAR_KINDS = Object.freeze({
-  var: { max: 30, test: null, label: "any text" },
-  numeric: { max: 30, test: /^[0-9][0-9.,]*$/, label: "numbers only" },
-  alphanumeric: { max: 30, test: /^[A-Za-z0-9]+$/, label: "letters and numbers only" },
-  url: { max: null, test: /^\S+$/, label: "a web link with no spaces" },
-  urlott: { max: null, test: /^\S+$/, label: "a web link with no spaces" },
-  cbn: { max: 30, test: /^\+?[0-9][0-9 -]{4,}$/, label: "a phone number" },
-  email: { max: null, test: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, label: "an email address" },
+  var: { max: 30, test: null, label: "any text" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  numeric: { max: 30, test: /^[0-9][0-9.,]*$/, label: "numbers only" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  alphanumeric: { max: 30, test: /^[A-Za-z0-9]+$/, label: "letters and numbers only" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  url: { max: null, test: /^\S+$/, label: "a web link with no spaces" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  urlott: { max: null, test: /^\S+$/, label: "a web link with no spaces" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  cbn: { max: 30, test: /^\+?[0-9][0-9 -]{4,}$/, label: "a phone number" }, // i18n-ignore: server copy too; only inside the English send-check reasons
+  email: { max: null, test: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, label: "an email address" }, // i18n-ignore: server copy too; only inside the English send-check reasons
 });
 const DLT_VAR_MAX = 30;
 const PLACEHOLDER_RE = /\{#\s*([A-Za-z]+)\s*#\}/g;

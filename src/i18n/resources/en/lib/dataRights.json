@@ -10,5 +10,36 @@
     "when_who": "Placed {{when}} by {{who}}",
     "when": "Placed {{when}}",
     "who": "Placed by {{who}}"
+  },
+  "export_status": {
+    "running_step_one": "Exporting {{step}}. {{n}} record so far.",
+    "running_step_other": "Exporting {{step}}. {{n}} records so far.",
+    "running_one": "Exporting. {{n}} record so far.",
+    "running_other": "Exporting. {{n}} records so far.",
+    "finalizing_one": "Putting {{n}} record into one file.",
+    "finalizing_other": "Putting {{n}} records into one file.",
+    "ready_one": "Ready: {{n}} record, {{size}}. The file is deleted {{left}}.",
+    "ready_other": "Ready: {{n}} records, {{size}}. The file is deleted {{left}}.",
+    "failed": "The export stopped. Start it again.",
+    "expired": "The last export was deleted after 24 hours. Start a new one to download your data."
+  },
+  "time_left": {
+    "now": "now",
+    "under_hour": "in less than an hour",
+    "hours_one": "in {{count}} hour",
+    "hours_other": "in {{count}} hours",
+    "days_one": "in {{count}} day",
+    "days_other": "in {{count}} days"
+  },
+  "deletion_banner": {
+    "default_name": "Sub-account",
+    "scheduled": "{{who}} will be permanently deleted on {{when}} ({{left}}).",
+    "in_progress": "{{who}} is being permanently deleted (scheduled for {{when}}).",
+    "after_request": "{{who}} will be permanently deleted 24 hours after {{asked}}.",
+    "after_request_unknown": "{{who}} will be permanently deleted 24 hours after the deletion was requested."
+  },
+  "window": {
+    "days": "{{n}} days",
+    "hours": "{{n}} hours"
   }
 }
