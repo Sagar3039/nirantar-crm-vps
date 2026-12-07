@@ -185,5 +185,26 @@
     "untitled_opportunity": "Oportunidad sin título",
     "unknown_pipeline": "Embudo desconocido",
     "reason": "Motivo: {{reason}}"
+  },
+  "quick_contact": {
+    "need_first": "Escribe un nombre",
+    "bad_email": "Ese correo electrónico no parece correcto.",
+    "existing": "Se usa el contacto existente {{name}}",
+    "existing_body": "Ya hay un contacto con este correo o teléfono en esta cuenta.",
+    "created": "Contacto creado: {{name}}",
+    "no_permission": "No tienes permiso para agregar contactos.",
+    "failed": "No se pudo crear el contacto",
+    "title": "Crear contacto",
+    "description": "Agrega un contacto y vincúlalo a esta oportunidad.",
+    "creating": "Creando…",
+    "save": "Guardar contacto",
+    "first": "Nombre",
+    "first_ph": "Ana",
+    "last": "Apellido",
+    "last_ph": "García",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "company": "Empresa",
+    "company_ph": "Acme S.A."
   }
 }

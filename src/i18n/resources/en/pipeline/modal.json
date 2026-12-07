@@ -183,5 +183,26 @@
     "untitled_opportunity": "Untitled opportunity",
     "unknown_pipeline": "Unknown pipeline",
     "reason": "Reason: {{reason}}"
+  },
+  "quick_contact": {
+    "need_first": "Please enter a first name",
+    "bad_email": "That email address doesn't look right.",
+    "existing": "Using the existing contact {{name}}",
+    "existing_body": "A contact with this email or phone is already in this account.",
+    "created": "Contact created: {{name}}",
+    "no_permission": "You do not have permission to add contacts.",
+    "failed": "Failed to create contact",
+    "title": "Create Contact",
+    "description": "Add a contact and attach it to this opportunity.",
+    "creating": "Creating…",
+    "save": "Save Contact",
+    "first": "First Name",
+    "first_ph": "Jane",
+    "last": "Last Name",
+    "last_ph": "Doe",
+    "email": "Email",
+    "phone": "Phone",
+    "company": "Company",
+    "company_ph": "Acme Inc."
   }
 }

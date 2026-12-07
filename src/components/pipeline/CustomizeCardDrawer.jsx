@@ -25,6 +25,7 @@ import { forgetAccountTags, loadAccountTags } from "@/hooks/useAccountTags";
 import { cleanTagName, existingTag } from "@/lib/tagNames";
 import { vpsRequest } from "@/lib/vpsRecords";
 import { promptText } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
 import {
   FIELD_DEFINITIONS,
   DEFAULT_CUSTOMIZE_CARD_CONFIG,
@@ -41,7 +42,6 @@ import {
   toggleCardField
 } from "./card/cardConfig";
 
-const FULL_MESSAGE = `A card shows up to ${MAX_CARD_FIELDS} fields. Remove one to add another.`;
 
 export default function CustomizeCardDrawer({
   open,
@@ -52,6 +52,8 @@ export default function CustomizeCardDrawer({
   accountId = null,
   agencyId = null
 }) {
+  const { t } = useTranslation("pipeline");
+  const FULL_MESSAGE = t("card.customize.full", { n: MAX_CARD_FIELDS });
   // Normalize incoming props (supports both cardConfig and legacy selectedFields): supported fields only, max 8.
   const initialConfig = useMemo(
     () => sanitizeCardConfig(cardConfig && Array.isArray(cardConfig.enabledFields) ? cardConfig : selectedFields ? migrateOldCardFields(selectedFields) : null),
@@ -101,15 +103,15 @@ export default function CustomizeCardDrawer({
   // Saves a tag to this sub-account's tag list (the Tag collection the workflow builder also reads).
   async function handleCreateTag() {
     if (!accountId) {
-      toast.error("Open a sub-account to create tags.");
+      toast.error(t("card.customize.no_account"));
       return;
     }
     const name = await promptText({
-      title: "Create Tag",
-      label: "Tag Name",
-      description: "The tag is added to this sub-account's tag list so you can apply it to contacts and opportunities.",
-      placeholder: "e.g. hot-lead",
-      confirmText: "Create Tag"
+      title: t("card.customize.tag_title"),
+      label: t("card.customize.tag_label"),
+      description: t("card.customize.tag_body"),
+      placeholder: t("card.customize.tag_ph"),
+      confirmText: t("card.customize.tag_title")
     });
     const clean = cleanTagName(name);
     if (!clean) return;
@@ -117,16 +119,16 @@ export default function CustomizeCardDrawer({
       // Already there in any case or spacing ("Lead" for "lead "): the saved tag list and the Tag collection.
       const known = existingTag(await loadAccountTags(accountId, { fresh: true }), clean);
       if (known) {
-        toast.info(`The tag "${known}" already exists.`);
+        toast.info(t("card.customize.tag_exists", { name: known }));
         return;
       }
       // VPS: the sub-account tag list (account_tags) through POST .../tag-list
       await vpsRequest("POST", `/v1/accounts/${encodeURIComponent(accountId)}/tag-list`, { body: { name: clean } });
       forgetAccountTags(accountId);
-      toast.success(`Tag "${clean}" created`);
+      toast.success(t("card.customize.tag_created", { name: clean }));
     } catch (err) {
       console.error("Create tag failed:", err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to create tags." : "Could not create the tag. Try again.");
+      toast.error(err?.code === "permission-denied" ? t("card.customize.tag_no_permission") : t("card.customize.tag_failed"));
     }
   }
 
@@ -178,7 +180,7 @@ export default function CustomizeCardDrawer({
 
   const handleApply = () => {
     onApply?.(sanitizeCardConfig({ layout, enabledFields, quickActions }));
-    toast.success("Card customization applied");
+    toast.success(t("card.customize.applied"));
     onClose?.();
   };
 
@@ -189,14 +191,14 @@ export default function CustomizeCardDrawer({
   const filteredEnabledFields = enabledFields.filter((id) => {
     if (!isCardField(id)) return false;
     if (!q) return true;
-    return cardFieldLabel(id).toLowerCase().includes(q);
+    return cardFieldLabel(id, t).toLowerCase().includes(q);
   });
 
   // Filtered add field groups
   const filteredGroups = CARD_FIELD_GROUPS.map((group) => {
     const filteredKeys = group.fieldKeys.filter((key) => {
       if (!q) return true;
-      return cardFieldLabel(key).toLowerCase().includes(q) || group.title.toLowerCase().includes(q);
+      return cardFieldLabel(key, t).toLowerCase().includes(q) || t(`card.groups.${group.id}`, { defaultValue: group.title }).toLowerCase().includes(q);
     });
     return {
       ...group,
@@ -216,13 +218,13 @@ export default function CustomizeCardDrawer({
   const previewBodyFields = enabledFields.filter((id) => !FIXED.has(id) && isCardField(id));
 
   const quickActionItems = [
-    { key: "call", title: "Call", desc: "Call the contact's phone with the dialer", icon: Phone },
-    { key: "chat", title: "SMS & Email", desc: "Open the contact's conversation; shows unread messages", icon: MessageSquare },
-    { key: "notes", title: "Notes", desc: "Add a note; shows how many the contact has", icon: StickyNote },
-    { key: "tasks", title: "Tasks", desc: "Add a task; shows open tasks (red when one is overdue)", icon: CheckSquare },
-    { key: "appointment", title: "Appointments", desc: "Book an appointment; shows the next one", icon: Calendar },
-    { key: "tags", title: "Tag Count", desc: "Show how many tags the opportunity has", icon: Tag }
-  ];
+    { key: "call", icon: Phone },
+    { key: "chat", icon: MessageSquare },
+    { key: "notes", icon: StickyNote },
+    { key: "tasks", icon: CheckSquare },
+    { key: "appointment", icon: Calendar },
+    { key: "tags", icon: Tag }
+  ].map((item) => ({ ...item, title: t(`card.customize.qa.${item.key}`), desc: t(`card.customize.qa.${item.key}_desc`) }));
 
   const checkboxClass = "h-4 w-4 shrink-0 cursor-pointer rounded border-line-2 accent-[#2563eb] disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -230,23 +232,23 @@ export default function CustomizeCardDrawer({
     <Sheet open={open} onOpenChange={(o) => !o && onClose?.()}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
         <div className="border-b border-line px-5 py-4 pr-12">
-          <SheetTitle className="text-[15px] font-semibold text-ink">Customize Card</SheetTitle>
+          <SheetTitle className="text-[15px] font-semibold text-ink">{t("card.customize.title")}</SheetTitle>
           <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Choose the fields and quick actions shown on opportunity cards.
+            {t("card.customize.description")}
           </SheetDescription>
         </div>
 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
           {/* Card preview */}
           <section className="space-y-2" aria-labelledby="card-preview-title">
-            <h3 id="card-preview-title" className="text-[12.5px] font-medium text-ink-2">Preview</h3>
+            <h3 id="card-preview-title" className="text-[12.5px] font-medium text-ink-2">{t("card.customize.preview")}</h3>
             <div className="rounded-xl border border-line bg-canvas p-4" aria-hidden="true">
               <div className={cn("relative overflow-hidden rounded-lg border border-line bg-surface-2 pl-3.5 pr-2.5", layout === "compact" ? "py-2" : "py-2.5")}>
                 <span className="absolute inset-y-0 left-0 w-[3px] bg-[#f59e0b]" />
                 <div className="flex items-start gap-1.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium leading-5 text-ink">Opportunity name</p>
-                    <p className="truncate text-[12px] leading-4 text-ink-3">Jane Smith · Tech Innovators Inc.</p>
+                    <p className="truncate text-[13px] font-medium leading-5 text-ink">{t("card.customize.preview_name")}</p>
+                    <p className="truncate text-[12px] leading-4 text-ink-3">Jane Smith · Tech Innovators Inc.</p>{/* i18n-ignore: sample data */}
                   </div>
                   {enabledFields.includes("opportunity_owner") && (
                     <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[9.5px] font-semibold text-ink-2">
@@ -257,14 +259,14 @@ export default function CustomizeCardDrawer({
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                   {enabledFields.includes("value") && <span className="text-[13px] font-medium tabular-nums text-ink">$50,000</span>}
-                  {enabledFields.includes("status") && <StatusPill tone="blue" className="py-0 text-[11px]">Open</StatusPill>}
-                  <span className="text-[11.5px] tabular-nums text-ink-4">3d in stage</span>
+                  {enabledFields.includes("status") && <StatusPill tone="blue" className="py-0 text-[11px]">{t("card.customize.preview_status")}</StatusPill>}
+                  <span className="text-[11.5px] tabular-nums text-ink-4">{t("card.customize.preview_days")}</span>
                 </div>
 
                 {enabledFields.includes("smart_tags") && (
                   <div className="mt-2 flex flex-wrap gap-1">
-                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">vip</span>
-                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">referral</span>
+                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">vip</span>{/* i18n-ignore: sample tag */}
+                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">referral</span>{/* i18n-ignore: sample tag */}
                   </div>
                 )}
 
@@ -283,7 +285,7 @@ export default function CustomizeCardDrawer({
                       }
                       return (
                         <React.Fragment key={fieldId}>
-                          <span className="max-w-[110px] truncate text-ink-4">{cardFieldLabel(fieldId)}</span>
+                          <span className="max-w-[110px] truncate text-ink-4">{cardFieldLabel(fieldId, t)}</span>
                           <span className="truncate text-ink-2">{sample}</span>
                         </React.Fragment>
                       );
@@ -318,7 +320,7 @@ export default function CustomizeCardDrawer({
                     {quickActions.appointment && (
                       <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-blue-300">
                         <Calendar className="h-3 w-3" />
-                        Tomorrow 3:00 PM
+                        {t("card.customize.preview_appt")}
                       </span>
                     )}
                   </div>
@@ -329,15 +331,15 @@ export default function CustomizeCardDrawer({
 
           {/* Layout */}
           <section className="flex items-center justify-between gap-3">
-            <h3 id="card-layout-title" className="text-[12.5px] font-medium text-ink-2">Layout</h3>
+            <h3 id="card-layout-title" className="text-[12.5px] font-medium text-ink-2">{t("card.customize.layout")}</h3>
             <Segmented
-              aria-label="Card layout"
+              aria-label={t("card.customize.layout_label")}
               value={layout}
               onChange={setLayout}
               items={[
-                { key: "default", label: "Default" },
-                { key: "compact", label: "Compact" },
-                { key: "unlabeled", label: "Unlabeled" }
+                { key: "default", label: t("card.customize.layout_default") },
+                { key: "compact", label: t("card.customize.layout_compact") },
+                { key: "unlabeled", label: t("card.customize.layout_unlabeled") }
               ]}
             />
           </section>
@@ -348,8 +350,8 @@ export default function CustomizeCardDrawer({
               value={activeTab}
               onChange={setActiveTab}
               items={[
-                { key: "fields", label: "Fields", count: `${enabledFields.length}/${MAX_CARD_FIELDS}` },
-                { key: "quick_actions", label: "Quick Actions" }
+                { key: "fields", label: t("card.customize.fields"), count: `${enabledFields.length}/${MAX_CARD_FIELDS}` },
+                { key: "quick_actions", label: t("card.customize.quick_actions") }
               ]}
             />
 
@@ -358,27 +360,27 @@ export default function CustomizeCardDrawer({
                 <SearchInput
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  placeholder="Search fields…"
+                  placeholder={t("card.customize.search")}
                   size="md"
                 />
 
                 {/* Enabled, reorderable fields */}
                 <div className="space-y-1.5">
                   <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-[12.5px] font-medium text-ink-2">Shown on Card</h3>
+                    <h3 className="text-[12.5px] font-medium text-ink-2">{t("card.customize.shown")}</h3>
                     <p className={cn("text-[12px] tabular-nums", isFull ? "text-amber-300" : "text-ink-4")} aria-live="polite">
-                      {isFull ? `All ${MAX_CARD_FIELDS} fields used` : `${MAX_CARD_FIELDS - enabledFields.length} more can be added`}
+                      {isFull ? t("card.customize.all_used", { n: MAX_CARD_FIELDS }) : t("card.customize.can_add", { n: MAX_CARD_FIELDS - enabledFields.length })}
                     </p>
                   </div>
                   {filteredEnabledFields.length === 0 ? (
-                    <EmptyState compact title="No shown fields match" body="Try a different search term." />
+                    <EmptyState compact title={t("card.customize.no_match")} body={t("card.customize.retry_hint")} />
                   ) : (
                     <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
                       {filteredEnabledFields.map((fieldId, index) => {
                         const def = FIELD_DEFINITIONS[fieldId];
                         const isLocked = fieldId === LOCKED_FIELD;
                         const inputId = `card-field-${fieldId}`;
-                        const label = cardFieldLabel(fieldId);
+                        const label = cardFieldLabel(fieldId, t);
                         // Neighbours in the list as shown (search may hide some): moving swaps with the visible one.
                         const prevId = filteredEnabledFields[index - 1];
                         const nextId = filteredEnabledFields[index + 1];
@@ -411,18 +413,18 @@ export default function CustomizeCardDrawer({
                             <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer truncate text-[13px] text-ink">
                               {label}
                             </label>
-                            {def?.isNew && <StatusPill tone="blue" dot={false}>New</StatusPill>}
+                            {def?.isNew && <StatusPill tone="blue" dot={false}>{t("card.customize.new")}</StatusPill>}
 
                             <div className="flex shrink-0 items-center gap-1">
                               {isLocked ? (
-                                <Lock aria-label="Required field" className="h-3.5 w-3.5 text-ink-4" />
+                                <Lock aria-label={t("card.customize.required")} className="h-3.5 w-3.5 text-ink-4" />
                               ) : def?.hasCreateLink ? (
                                 <button
                                   type="button"
                                   onClick={handleCreateTag}
                                   className="inline-flex items-center gap-1 rounded px-1 text-[12px] font-medium text-blue-300 transition-colors hover:text-blue-400"
                                 >
-                                  Create Tag
+                                  {t("card.customize.create_tag")}
                                   <ExternalLink aria-hidden="true" className="h-3 w-3" />
                                 </button>
                               ) : null}
@@ -431,8 +433,8 @@ export default function CustomizeCardDrawer({
                                 <div className="flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                   <button
                                     type="button"
-                                    aria-label={`Move ${label} up`}
-                                    title="Move up"
+                                    aria-label={t("card.customize.up", { label })}
+                                    title={t("card.customize.up_title")}
                                     disabled={!canMoveUp} // never above the locked opportunity name
                                     onClick={() => moveField(fieldId, prevId)}
                                     className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30"
@@ -441,8 +443,8 @@ export default function CustomizeCardDrawer({
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`Move ${label} down`}
-                                    title="Move down"
+                                    aria-label={t("card.customize.down", { label })}
+                                    title={t("card.customize.down_title")}
                                     disabled={!nextId}
                                     onClick={() => moveField(fieldId, nextId)}
                                     className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30"
@@ -461,9 +463,9 @@ export default function CustomizeCardDrawer({
 
                 {/* Add fields */}
                 <div className="space-y-1.5">
-                  <h3 className="text-[12.5px] font-medium text-ink-2">Add Fields</h3>
+                  <h3 className="text-[12.5px] font-medium text-ink-2">{t("card.customize.add_fields")}</h3>
                   {filteredGroups.length === 0 ? (
-                    <EmptyState compact icon={Search} title="No fields found" body="Try a different search term." />
+                    <EmptyState compact icon={Search} title={t("card.customize.none_found")} body={t("card.customize.retry_hint")} />
                   ) : (
                     <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
                       {filteredGroups.map((group) => {
@@ -482,7 +484,7 @@ export default function CustomizeCardDrawer({
                                 aria-hidden="true"
                                 className={cn("h-4 w-4 text-ink-4 transition-transform duration-150", !expanded && "-rotate-90")}
                               />
-                              <span className="flex-1">{group.title}</span>
+                              <span className="flex-1">{t(`card.groups.${group.id}`, { defaultValue: group.title })}</span>
                               <span className="text-[12px] tabular-nums text-ink-4">{group.fieldKeys.length}</span>
                             </button>
                             {expanded && (
@@ -506,7 +508,7 @@ export default function CustomizeCardDrawer({
                                           onChange={() => toggleField(key)}
                                           className={checkboxClass}
                                         />
-                                        <span className="truncate">{cardFieldLabel(key)}</span>
+                                        <span className="truncate">{cardFieldLabel(key, t)}</span>
                                       </label>
                                     </li>
                                   );
@@ -524,7 +526,7 @@ export default function CustomizeCardDrawer({
 
             {activeTab === "quick_actions" && (
               <div className="space-y-3 pt-4">
-                <p className="text-[12.5px] text-ink-3">Choose which quick action buttons appear on opportunity cards.</p>
+                <p className="text-[12.5px] text-ink-3">{t("card.customize.qa_intro")}</p>
                 <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
                   {quickActionItems.map((item) => {
                     const Icon = item.icon;
@@ -554,10 +556,10 @@ export default function CustomizeCardDrawer({
 
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button type="button" onClick={handleApply}>
-            Apply Changes
+            {t("card.customize.apply")}
           </Button>
         </div>
       </SheetContent>

@@ -9,6 +9,7 @@
  *   the board's tools: list view, sort menu, status and filter buttons, filter chips, saved views, bulk action bar,
  *     status drop dock
  *   managing pipelines: the Pipelines list, the edit window (stages, lost reasons), the delete dialog
+ *   the opportunity card (fields, smart tags, quick actions), Customize Card, the quick Create Contact dialog
  * Run: node tests/integration/pipeline-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -36,6 +37,9 @@ const { default: FilterBar, StatusFilterMenu, ActiveFilterChips } = await t.serv
 const PipelineManagerModal = await load('/src/components/pipeline/PipelineManagerModal.jsx');
 const PipelinesTab = await load('/src/components/pipeline/PipelinesTab.jsx');
 const { DeletePipelineDialog } = await t.server.ssrLoadModule('/src/components/pipeline/manage/DeletePipelineDialog.jsx');
+const OpportunityCard = await load('/src/components/pipeline/OpportunityCard.jsx');
+const CustomizeCardDrawer = await load('/src/components/pipeline/CustomizeCardDrawer.jsx');
+const QuickContactModal = await load('/src/components/pipeline/QuickContactModal.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { MemoryRouter, Routes, Route } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
@@ -145,6 +149,21 @@ noEnglish('pipeline window', lostDefaults);
 await show(h(DeletePipelineDialog, { open: true, onOpenChange: () => {}, pipeline: other, count: 3, others: [P], onConfirm: async () => {} }));
 check('delete pipeline dialog: Spanish plural and button', text().includes('Hay 3 oportunidades en este embudo') && text().includes('Mover 3 oportunidades y eliminar'), text().slice(0, 400));
 noEnglish('delete pipeline dialog');
+
+/* ---- the opportunity card, Customize Card, Create Contact ---- */
+const cardConfig = { layout: 'default', enabledFields: ['opportunity_name', 'smart_tags', 'opportunity_owner', 'value', 'contact', 'status', 'source', 'created_on', 'days_since_stage_change', 'stage'], quickActions: { call: true, chat: true, notes: true, tasks: true, appointment: true, tags: true } };
+const cardDeal = { ...deal, contact_name: 'Jane Doe', contact_email: 'jane@example.com', contact_phone: '+15551230009', owner_name: 'Test Owner', source: 'Website', tags: ['vip'], created_at: new Date().toISOString(), last_stage_change: new Date(Date.now() - 3 * 86400000).toISOString() };
+await show(h(OpportunityCard, { deal: cardDeal, stages: P.stages, cardConfig, accountId: ACCOUNT, currency: 'USD', pipelineName: P.name, onEdit: () => {}, onStatusChange: () => {}, onMoveToStage: () => {}, onDelete: () => {} }));
+check('opportunity card in Spanish: smart tag, field labels, days in stage', ['Prospecto nuevo', 'Origen', 'Creada el', 'en la etapa', 'Implant plan'].every((x) => text().includes(x)), text().slice(0, 500));
+noEnglish('opportunity card', ['Website', 'vip']);
+
+await show(h(CustomizeCardDrawer, { open: true, onClose: () => {}, onApply: () => {}, cardConfig, accountId: ACCOUNT }));
+check('Customize Card in Spanish', ['Personalizar tarjeta', 'Vista previa', 'Diseño', 'Campos', 'Acciones rápidas', 'Mostrados en la tarjeta', 'Agregar campos', 'Aplicar cambios'].every((x) => text().includes(x)), text().slice(0, 600));
+noEnglish('Customize Card');
+
+await show(h(QuickContactModal, { open: true, onOpenChange: () => {}, accountId: ACCOUNT, onContactCreated: () => {} }));
+check('Create Contact dialog in Spanish', ['Crear contacto', 'Nombre', 'Apellido', 'Correo electrónico', 'Teléfono', 'Empresa', 'Guardar contacto'].every((x) => text().includes(x)), text().slice(0, 400));
+noEnglish('Create Contact dialog', ['Acme']);
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();
