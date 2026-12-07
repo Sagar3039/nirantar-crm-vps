@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { Segmented } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import MergeTagPicker from "../MergeTagPicker";
 import { AutoGrowTextarea, SettingsBar } from "../editorUi";
 
@@ -12,6 +13,7 @@ const HEADING_SIZE = {
 };
 
 export function HeadingBlock({ block, selected, readOnly, onChange }) {
+  const { t } = useTranslation("documents");
   const ref = useRef(null);
   const level = [1, 2, 3].includes(Number(block.level)) ? Number(block.level) : 2;
   const Tag = `h${level}`;
@@ -33,7 +35,7 @@ export function HeadingBlock({ block, selected, readOnly, onChange }) {
   if (readOnly) {
     return (
       <div data-block-content>
-        <Tag className={cn("text-zinc-900", HEADING_SIZE[level])}>{block.text || <span className="text-zinc-400">Untitled heading</span>}</Tag>
+        <Tag className={cn("text-zinc-900", HEADING_SIZE[level])}>{block.text || <span className="text-zinc-400">{t("editor.heading.untitled")}</span>}</Tag>
       </div>
     );
   }
@@ -43,8 +45,8 @@ export function HeadingBlock({ block, selected, readOnly, onChange }) {
         <AutoGrowTextarea
           ref={ref}
           value={block.text || ""}
-          aria-label={`Heading, level ${level}`}
-          placeholder="Heading"
+          aria-label={t("editor.heading.level", { level })}
+          placeholder={t("editor.model.menu.heading")}
           spellCheck
           onChange={(e) => onChange({ text: e.target.value.replace(/\r?\n/g, " ") }, { typing: true })}
           onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
@@ -52,10 +54,10 @@ export function HeadingBlock({ block, selected, readOnly, onChange }) {
         />
       </div>
       {selected ? (
-        <SettingsBar label="Heading options" className="flex flex-wrap items-center gap-3">
-          <span className="text-[12.5px] font-medium text-ink-2">Size</span>
+        <SettingsBar label={t("editor.heading.options")} className="flex flex-wrap items-center gap-3">
+          <span className="text-[12.5px] font-medium text-ink-2">{t("editor.heading.size")}</span>
           <Segmented
-            aria-label="Heading level"
+            aria-label={t("editor.heading.levelLabel")}
             items={[{ key: "1", label: "H1" }, { key: "2", label: "H2" }, { key: "3", label: "H3" }]}
             value={String(level)}
             onChange={(k) => onChange({ level: Number(k) })}
@@ -76,10 +78,11 @@ export function DividerBlock() {
 }
 
 export function PageBreakBlock() {
+  const { t } = useTranslation("documents");
   return (
     <div data-block-content className="flex items-center gap-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
       <span aria-hidden="true" className="h-0 flex-1 border-t-2 border-dashed border-zinc-300" />
-      Page break
+      {t("editor.model.menu.page_break")}
       <span aria-hidden="true" className="h-0 flex-1 border-t-2 border-dashed border-zinc-300" />
     </div>
   );

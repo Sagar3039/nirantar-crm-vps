@@ -6,12 +6,14 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { addTableColumn, addTableRow, normalizeRows, removeTableColumn, removeTableRow, setTableCell } from "../editorModel";
 import { AutoGrowTextarea, SettingsBar } from "../editorUi";
 
 const cellInput = "w-full bg-transparent px-2.5 py-1.5 text-[14px] leading-[1.45] text-zinc-800 placeholder:text-zinc-300 focus:bg-blue-50/60 focus-visible:outline-none";
 
 export default function TableBlock({ block, selected, readOnly, onChange }) {
+  const { t } = useTranslation("documents");
   const rows = normalizeRows(block.rows);
   const header = Boolean(block.header);
   const width = rows[0].length;
@@ -21,7 +23,7 @@ export default function TableBlock({ block, selected, readOnly, onChange }) {
   const head = header ? rows[0] : null;
   const body = header ? rows.slice(1) : rows;
   const colName = (c) => (head && String(head[c] || "").trim() ? `"${String(head[c]).trim()}"` : `${c + 1}`);
-  const rowLabel = (r) => (header ? (r === 0 ? "Header row" : `Row ${r}`) : `Row ${r + 1}`);
+  const rowLabel = (r) => (header ? (r === 0 ? t("editor.table.header") : t("editor.table.row", { n: r })) : t("editor.table.row", { n: r + 1 }));
 
   const cell = (r, c, value, isHead) => {
     const Cell = isHead ? "th" : "td";
@@ -36,7 +38,7 @@ export default function TableBlock({ block, selected, readOnly, onChange }) {
         ) : (
           <AutoGrowTextarea
             value={value}
-            aria-label={`${rowLabel(r)}, column ${c + 1}`}
+            aria-label={t("editor.table.cell", { row: rowLabel(r), n: c + 1 })}
             className={cn(cellInput, isHead && "font-semibold text-zinc-900")}
             onChange={(e) => set(setTableCell(rows, r, c, e.target.value), true)}
           />
@@ -49,7 +51,7 @@ export default function TableBlock({ block, selected, readOnly, onChange }) {
     <td className="w-8 border-0 pl-1 align-middle">
       <button
         type="button"
-        aria-label={`Remove ${rowLabel(r).toLowerCase()}`}
+        aria-label={t("editor.table.removeRow", { row: rowLabel(r).toLowerCase() })}
         disabled={rows.length <= 1}
         onClick={() => set(removeTableRow(rows, r))}
         className="grid h-6 w-6 place-items-center rounded text-zinc-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
@@ -85,30 +87,30 @@ export default function TableBlock({ block, selected, readOnly, onChange }) {
         </table>
       </div>
       {editing ? (
-        <SettingsBar label="Table options" className="flex flex-wrap items-center gap-2">
+        <SettingsBar label={t("editor.table.options")} className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => set(addTableRow(rows))}>
-            <Rows3 aria-hidden="true" /> Add row
+            <Rows3 aria-hidden="true" /> {t("editor.table.addRow")}
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => set(addTableColumn(rows))}>
-            <Columns3 aria-hidden="true" /> Add column
+            <Columns3 aria-hidden="true" /> {t("editor.table.addColumn")}
           </Button>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="sm" variant="outline" disabled={width <= 1}>
-                <Trash2 aria-hidden="true" /> Remove column
+                <Trash2 aria-hidden="true" /> {t("editor.table.removeColumn")}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
               {rows[0].map((_, c) => (
                 <DropdownMenuItem key={c} onSelect={() => set(removeTableColumn(rows, c))} className="text-[13px]">
-                  Column {colName(c)}
+                  {t("editor.table.column", { name: colName(c) })}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
           <label className="ml-auto flex items-center gap-2 text-[12.5px] font-medium text-ink-2">
-            <Switch checked={header} onCheckedChange={(v) => onChange({ header: Boolean(v) })} aria-label="Header row" />
-            Header row
+            <Switch checked={header} onCheckedChange={(v) => onChange({ header: Boolean(v) })} aria-label={t("editor.table.header")} />
+            {t("editor.table.header")}
           </label>
           <p className="w-full text-[11.5px] tabular-nums text-ink-3" aria-live="polite">
             {rows.length} {rows.length === 1 ? "row" : "rows"} × {width} {width === 1 ? "column" : "columns"}

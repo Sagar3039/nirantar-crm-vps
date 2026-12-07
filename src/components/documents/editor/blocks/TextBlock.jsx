@@ -13,6 +13,7 @@ import "react-quill-new/dist/quill.snow.css";
 import { editorValue, plainSpaces } from "../quillHtml";
 import "../documentEditor.css";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { applyToRichText, richTextToPlain } from "@/lib/aiAssistModel";
 import { sanitizeHtml } from "../../render/renderModel";
 import MergeTagPicker from "../MergeTagPicker";
@@ -27,6 +28,7 @@ if (Quill && !Quill.__docAlignStyle) {
 const FORMATS = ["bold", "italic", "underline", "list", "link", "align"];
 
 export default function TextBlock({ block, selected, readOnly, onChange }) {
+  const { t } = useTranslation("documents");
   const quillRef = useRef(null);
   const rangeRef = useRef(null);
   // Quill re-writes some stored html when it loads it ("<p></p>" -> "<p><br></p>"). Show its version for that stored
@@ -86,7 +88,7 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
           readOnly={readOnly}
           modules={modules}
           formats={FORMATS}
-          placeholder={readOnly ? "" : "Write something, or insert a merge tag like {{contact.first_name}}"}
+          placeholder={readOnly ? "" : t("editor.text.placeholder", { tag: "{{contact.first_name}}" })}
           onChange={(next, _delta, source) => {
             if (source === "user") {
               const clean = plainSpaces(next);
@@ -104,27 +106,27 @@ export default function TextBlock({ block, selected, readOnly, onChange }) {
         <div
           id={toolbarId}
           role="toolbar"
-          aria-label="Text formatting"
+          aria-label={t("editor.text.toolbar")}
           className={cn("doc-qtoolbar ql-toolbar ql-snow", !selected && "doc-qtoolbar--hidden")}
         >
           <span className="ql-formats">
-            <button type="button" className="ql-bold" aria-label="Bold" />
-            <button type="button" className="ql-italic" aria-label="Italic" />
-            <button type="button" className="ql-underline" aria-label="Underline" />
+            <button type="button" className="ql-bold" aria-label={t("editor.text.bold")} />
+            <button type="button" className="ql-italic" aria-label={t("editor.text.italic")} />
+            <button type="button" className="ql-underline" aria-label={t("editor.text.underline")} />
           </span>
           <span className="ql-formats">
-            <button type="button" className="ql-list" value="ordered" aria-label="Numbered list" />
-            <button type="button" className="ql-list" value="bullet" aria-label="Bulleted list" />
+            <button type="button" className="ql-list" value="ordered" aria-label={t("editor.text.numbered")} />
+            <button type="button" className="ql-list" value="bullet" aria-label={t("editor.text.bulleted")} />
           </span>
           <span className="ql-formats">
-            <button type="button" className="ql-align" value="" aria-label="Align left" />
-            <button type="button" className="ql-align" value="center" aria-label="Align center" />
-            <button type="button" className="ql-align" value="right" aria-label="Align right" />
-            <button type="button" className="ql-align" value="justify" aria-label="Justify" />
+            <button type="button" className="ql-align" value="" aria-label={t("editor.text.left")} />
+            <button type="button" className="ql-align" value="center" aria-label={t("editor.text.center")} />
+            <button type="button" className="ql-align" value="right" aria-label={t("editor.text.right")} />
+            <button type="button" className="ql-align" value="justify" aria-label={t("editor.text.justify")} />
           </span>
           <span className="ql-formats">
-            <button type="button" className="ql-link" aria-label="Add or edit a link" />
-            <button type="button" className="ql-clean" aria-label="Clear formatting" />
+            <button type="button" className="ql-link" aria-label={t("editor.text.link")} />
+            <button type="button" className="ql-clean" aria-label={t("editor.text.clear")} />
           </span>
           <span className="ql-formats">
             <MergeTagPicker onPick={insertTag} />

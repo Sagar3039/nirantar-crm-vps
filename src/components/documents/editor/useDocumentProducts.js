@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { payHub } from "@/lib/billingApi";
+import { tr } from "./docText";
 
 /**
  * The sub-account's Payments products for "Add from products" in a pricing table. Same source as the workflow builder
@@ -29,7 +30,7 @@ export function useDocumentProducts({ accountId, products, enabled = true }) {
     setState((s) => ({ ...s, loading: true, error: "" }));
     load(accountId)
       .then((items) => { if (alive) setState({ items, loading: false, error: "" }); })
-      .catch((err) => { if (alive) setState({ items: [], loading: false, error: err?.message || "Could not load products." }); });
+      .catch((err) => { if (alive) setState({ items: [], loading: false, error: err?.message || tr("documents:editor.pricing.loadFailed", {}, "Could not load products.") }); });
     return () => { alive = false; };
   }, [provided, enabled, accountId]);
 

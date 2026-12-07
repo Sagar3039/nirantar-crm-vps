@@ -4,9 +4,11 @@ import { HardDrive, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { SettingsBar } from "../editorUi";
 
 export default function ImageBlock({ block, selected, readOnly, onChange, onPickImage, canPickMedia }) {
+  const { t } = useTranslation("documents");
   const url = String(block.url || "").trim();
   const [broken, setBroken] = useState("");
   const showBroken = Boolean(url) && broken === url;
@@ -20,15 +22,15 @@ export default function ImageBlock({ block, selected, readOnly, onChange, onPick
         ) : (
           <div className="flex flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-zinc-300 bg-zinc-50 px-4 py-10 text-center">
             <ImageIcon aria-hidden="true" className="h-6 w-6 text-zinc-400" />
-            <p className="text-[13.5px] font-medium text-zinc-600">{showBroken ? "This image could not be loaded" : "No image yet"}</p>
+            <p className="text-[13.5px] font-medium text-zinc-600">{showBroken ? t("editor.image.broken") : t("editor.image.none")}</p>
             {readOnly ? null : (
               <>
                 <p className="max-w-[40ch] text-[12.5px] text-zinc-500">
-                  {canPickMedia ? "Choose one from Media Storage or paste a link in the image settings." : "Paste a link in the image settings."}
+                  {canPickMedia ? t("editor.image.pickOrPaste") : t("editor.image.paste")}
                 </p>
                 {canPickMedia ? (
                   <Button type="button" size="sm" variant="outline" className="mt-1" onClick={onPickImage}>
-                    <HardDrive aria-hidden="true" /> Choose image
+                    <HardDrive aria-hidden="true" /> {t("editor.image.choose")}
                   </Button>
                 ) : null}
               </>
@@ -37,9 +39,9 @@ export default function ImageBlock({ block, selected, readOnly, onChange, onPick
         )}
       </div>
       {selected && !readOnly ? (
-        <SettingsBar label="Image options" className="space-y-3">
+        <SettingsBar label={t("editor.image.options")} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Image link" error={insecure ? "Use an https:// link so the image shows for everyone." : undefined}>
+            <Field label={t("editor.image.link")} error={insecure ? t("editor.image.https") : undefined}>
               <input
                 type="url"
                 inputMode="url"
@@ -51,7 +53,7 @@ export default function ImageBlock({ block, selected, readOnly, onChange, onPick
                 onChange={(e) => onChange({ url: e.target.value.trim() }, { typing: true })}
               />
             </Field>
-            <Field label="Alt text" hint="Describes the image for people using screen readers.">
+            <Field label={t("editor.image.alt")} hint={t("editor.image.altHint")}>
               <input
                 type="text"
                 autoComplete="off"
@@ -62,16 +64,16 @@ export default function ImageBlock({ block, selected, readOnly, onChange, onPick
             </Field>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-[12.5px] font-medium text-ink-2">Width</span>
+            <span className="text-[12.5px] font-medium text-ink-2">{t("editor.image.width")}</span>
             <Segmented
-              aria-label="Image width"
-              items={[{ key: "full", label: "Full width" }, { key: "half", label: "Half width" }]}
+              aria-label={t("editor.image.widthLabel")}
+              items={[{ key: "full", label: t("editor.image.full") }, { key: "half", label: t("editor.image.half") }]}
               value={block.width === "half" ? "half" : "full"}
               onChange={(w) => onChange({ width: w })}
             />
             {canPickMedia ? (
               <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={onPickImage}>
-                <HardDrive aria-hidden="true" /> {url ? "Replace from Media Storage" : "Choose from Media Storage"}
+                <HardDrive aria-hidden="true" /> {url ? t("editor.image.replace") : t("editor.image.fromMedia")}
               </Button>
             ) : null}
           </div>

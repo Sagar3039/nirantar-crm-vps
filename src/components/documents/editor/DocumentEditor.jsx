@@ -25,6 +25,8 @@ import { Segmented } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import MediaPicker from "@/components/marketing/MediaPicker";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
 import DocumentView from "../render/DocumentView";
 import { fieldsOf } from "../documentModel";
 import {
@@ -50,6 +52,7 @@ function isTextEntry(el) {
 }
 
 export default function DocumentEditor({ value, onChange, readOnly = false, accountId, currency = "USD", products, mediaPicker }) {
+  const { t } = useTranslation("documents");
   const doc = useMemo(() => normalizeEditorValue(value), [value]);
   const { update, undo, redo, canUndo, canRedo, latest } = useEditorHistory(value, onChange);
   const [mode, setMode] = useState("edit");
@@ -125,7 +128,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     if (!created) return;
     setSelectedId(created.id);
     requestFocus(created.id, "content");
-    announce(`${blockTypeLabel(created)} block added.`);
+    announce(tr("documents:editor.doc.added", { label: blockTypeLabel(created) }));
   }, [update, currency, requestFocus, announce]);
 
   const move = useCallback((id, delta) => {
@@ -139,7 +142,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     });
     if (to < 0) return;
     requestFocus(id, delta < 0 ? "up" : "down");
-    announce(`Moved to position ${to + 1} of ${total}.`);
+    announce(tr("documents:editor.doc.moved", { n: to + 1, total }));
   }, [setBlocks, requestFocus, announce]);
 
   const moveTo = useCallback((from, to) => { setBlocks((blocks) => moveBlock(blocks, from, to)); }, [setBlocks]);
@@ -154,7 +157,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     if (!copy) return;
     setSelectedId(copy.id);
     requestFocus(copy.id, "duplicate");
-    announce(`${blockTypeLabel(copy)} block duplicated.`);
+    announce(tr("documents:editor.doc.duplicated", { label: blockTypeLabel(copy) }));
   }, [setBlocks, requestFocus, announce]);
 
   const remove = useCallback(async (id) => {
@@ -165,9 +168,9 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     const label = blockTypeLabel(block);
     if (!isBlockEmpty(block)) {
       const ok = await confirmAction({
-        title: `Delete this ${label.toLowerCase()} block?`,
-        description: "Its content is removed from the document. You can bring it back with Undo.",
-        confirmText: "Delete Block",
+        title: tr("documents:editor.doc.deleteTitle", { label: label.toLowerCase() }),
+        description: tr("documents:editor.doc.deleteBody"),
+        confirmText: tr("documents:editor.doc.deleteConfirm"),
         tone: "danger",
       });
       if (!ok) return;
@@ -176,7 +179,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     setBlocks((list) => removeBlock(list, id));
     setSelectedId(neighbour?.id || null);
     requestFocus(neighbour?.id || null, neighbour ? "block" : "start");
-    announce(`${label} block deleted. Undo brings it back.`);
+    announce(tr("documents:editor.doc.deleted", { label }));
   }, [latest, setBlocks, requestFocus, announce]);
 
   const applyImage = useCallback((blockId, file) => {
@@ -193,7 +196,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
       try {
         applyImage(blockId, await mediaPicker({ accept: "image" }));
       } catch (err) {
-        toast.error(err?.message || "Could not open the media picker.");
+        toast.error(err?.message || tr("documents:editor.doc.mediaFailed"));
       }
       return;
     }
@@ -209,7 +212,7 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
       added = roles[roles.length - 1];
       return { ...v, roles };
     });
-    if (added) announce(`Role ${added.label} added.`);
+    if (added) announce(tr("documents:editor.doc.roleAdded", { label: added.label }));
   }, [update, announce]);
 
   const updateRoleNow = useCallback((id, patch, key = null) => {
@@ -222,8 +225,8 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
       result = removeRole(v, id, { reassignTo });
       return result.ok ? { ...v, blocks: result.value.blocks, roles: result.value.roles } : v;
     });
-    if (result?.ok) announce(result.count ? "Role removed and its fields moved." : "Role removed.");
-    else if (result?.error === "has_fields") toast.error("Move this role's fields to another role first.");
+    if (result?.ok) announce(result.count ? tr("documents:editor.doc.roleRemovedMoved") : tr("documents:editor.doc.roleRemoved"));
+    else if (result?.error === "has_fields") toast.error(tr("documents:editor.doc.roleHasFields"));
   }, [update, announce]);
 
   const jumpTo = useCallback((blockId) => {
@@ -233,8 +236,8 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     requestFocus(blockId, "block");
   }, [readOnly, requestFocus]);
 
-  const doUndo = useCallback(() => { if (undo()) announce("Undone."); }, [undo, announce]);
-  const doRedo = useCallback(() => { if (redo()) announce("Redone."); }, [redo, announce]);
+  const doUndo = useCallback(() => { if (undo()) announce(tr("documents:editor.doc.undone")); }, [undo, announce]);
+  const doRedo = useCallback(() => { if (redo()) announce(tr("documents:editor.doc.redone")); }, [redo, announce]);
 
   /* ---------------------------------------------------------------- keyboard */
 
@@ -298,25 +301,25 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
     <div ref={rootRef} className="doc-editor flex h-full min-h-[600px] flex-col overflow-hidden rounded-xl border border-line bg-surface-1">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <Segmented
-          aria-label="Editor view"
-          items={[{ key: "edit", label: readOnly ? "Document" : "Edit" }, { key: "preview", label: "Preview" }]}
+          aria-label={t("editor.doc.view")}
+          items={[{ key: "edit", label: readOnly ? t("editor.doc.document") : t("editor.doc.edit") }, { key: "preview", label: t("editor.doc.preview") }]}
           value={mode}
           onChange={setMode}
         />
         {readOnly ? (
-          <span className="rounded-full border border-line-2 px-2 py-0.5 text-[11.5px] font-medium text-ink-3">Read only</span>
+          <span className="rounded-full border border-line-2 px-2 py-0.5 text-[11.5px] font-medium text-ink-3">{t("editor.doc.readOnly")}</span>
         ) : (
-          <div role="group" aria-label="Undo and redo" className="flex items-center gap-0.5">
-            <ToolButton className="h-8 w-8" aria-label="Undo" title={`Undo (${MOD}Z)`} aria-keyshortcuts="Control+Z Meta+Z" disabled={!canUndo} onClick={doUndo}>
+          <div role="group" aria-label={t("editor.doc.undoRedo")} className="flex items-center gap-0.5">
+            <ToolButton className="h-8 w-8" aria-label={t("editor.doc.undo")} title={t("editor.doc.undoKey", { key: `${MOD}Z` })} aria-keyshortcuts="Control+Z Meta+Z" disabled={!canUndo} onClick={doUndo}>
               <Undo2 aria-hidden="true" />
             </ToolButton>
-            <ToolButton className="h-8 w-8" aria-label="Redo" title={IS_MAC ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Y)"} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled={!canRedo} onClick={doRedo}>
+            <ToolButton className="h-8 w-8" aria-label={t("editor.doc.redo")} title={t("editor.doc.redoKey", { key: IS_MAC ? "⇧⌘Z" : "Ctrl+Y" })} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled={!canRedo} onClick={doRedo}>
               <Redo2 aria-hidden="true" />
             </ToolButton>
           </div>
         )}
         <p className="hidden text-[12px] tabular-nums text-ink-3 sm:block">
-          {blockCount} {blockCount === 1 ? "block" : "blocks"} · {fieldCount} {fieldCount === 1 ? "field" : "fields"}
+          {t("editor.doc.blocks", { count: blockCount })} · {t("editor.doc.fields", { count: fieldCount })}
         </p>
         <div className="ml-auto flex items-center gap-2">
           <Button
@@ -329,10 +332,10 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
             aria-controls={panelId}
             onClick={() => setPanelOpen((o) => !o)}
           >
-            <PanelRight aria-hidden="true" /> Details
+            <PanelRight aria-hidden="true" /> {t("editor.doc.details")}
             {!readOnly && warnCount ? (
               <span className="rounded-full bg-amber-500/20 px-1.5 text-[11px] tabular-nums text-amber-300">
-                {warnCount}<span className="sr-only"> {warnCount === 1 ? "check" : "checks"} to fix</span>
+                {warnCount}<span className="sr-only"> {t("editor.doc.checks", { count: warnCount })}</span>
               </span>
             ) : null}
           </Button>
@@ -359,15 +362,15 @@ export default function DocumentEditor({ value, onChange, readOnly = false, acco
         {panelOpen ? <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={() => setPanelOpen(false)} /> : null}
         <aside
           id={panelId}
-          aria-label="Document details"
+          aria-label={t("editor.doc.detailsLabel")}
           className={cn(
             "w-[320px] shrink-0 overflow-y-auto border-l border-line bg-surface-1 lg:static lg:z-auto lg:block lg:w-[320px] lg:shadow-none",
             panelOpen ? "fixed inset-y-0 right-0 z-50 block w-[min(360px,92vw)] shadow-2xl" : "hidden"
           )}
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5 lg:hidden">
-            <p className="text-[13.5px] font-semibold text-ink">Details</p>
-            <ToolButton ref={panelCloseRef} aria-label="Close details" onClick={closePanel}><X aria-hidden="true" /></ToolButton>
+            <p className="text-[13.5px] font-semibold text-ink">{t("editor.doc.details")}</p>
+            <ToolButton ref={panelCloseRef} aria-label={t("editor.doc.closeDetails")} onClick={closePanel}><X aria-hidden="true" /></ToolButton>
           </div>
           <SidePanel
             doc={doc}
