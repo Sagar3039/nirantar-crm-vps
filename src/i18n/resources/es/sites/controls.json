@@ -1,0 +1,37 @@
+{
+  "color": {
+    "pick": "Elegir color",
+    "theme_default": "Predeterminado del tema",
+    "use_theme": "Usar el color del tema"
+  },
+  "image": {
+    "wrong_type": "Elige un archivo de imagen (PNG, JPG, WebP o GIF).",
+    "too_large": "Las imágenes deben pesar 5 MB o menos.",
+    "uploaded": "Imagen subida",
+    "no_permission": "No tienes permiso para subir imágenes aquí.",
+    "upload_failed": "No se pudo subir. Inténtalo de nuevo.",
+    "media": "Medios",
+    "uploading": "Subiendo…",
+    "upload": "Subir"
+  },
+  "link": {
+    "none": "Sin enlace",
+    "next": "Siguiente paso",
+    "page": "Una página de este sitio",
+    "url": "Dirección web, correo o teléfono",
+    "page_label": "Página",
+    "address": "Dirección del enlace",
+    "address_placeholder": "https://ejemplo.com, mailto:… o tel:…"
+  },
+  "items": {
+    "title": "{{item}} {{n}}",
+    "move_up": "Subir {{item}} {{n}}",
+    "move_down": "Bajar {{item}} {{n}}",
+    "remove": "Quitar {{item}} {{n}}",
+    "add": "Agregar {{item}}"
+  },
+  "copy": {
+    "copied": "Copiado",
+    "failed": "No se pudo copiar. Selecciona el texto y cópialo manualmente."
+  }
+}

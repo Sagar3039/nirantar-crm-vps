@@ -1,0 +1,212 @@
+{
+  "paddings": {
+    "none": "None",
+    "sm": "Small",
+    "md": "Medium",
+    "lg": "Large",
+    "xl": "Extra Large"
+  },
+  "fonts": {
+    "sans": "Sans Serif",
+    "serif": "Serif",
+    "display": "Display",
+    "mono": "Monospace"
+  },
+  "widths": {
+    "narrow": "Narrow",
+    "normal": "Normal",
+    "wide": "Wide"
+  },
+  "templates": {
+    "lead_gen_funnel": {
+      "name": "Lead Generation Funnel",
+      "desc": "Opt-in page with social proof, FAQ, and an instant thank-you delivery step."
+    },
+    "consultation_funnel": {
+      "name": "Consultation & Booking Funnel",
+      "desc": "High-ticket qualification funnel with embedded calendar booking."
+    },
+    "agency_website": {
+      "name": "Agency & Professional Services",
+      "desc": "Complete 3-page website: Home, About Us, and Contact with inquiry forms."
+    },
+    "local_biz_website": {
+      "name": "Local Business & Real Estate",
+      "desc": "Modern local business presence with customer reviews, features, and call to action."
+    },
+    "saas_launch_site": {
+      "name": "SaaS & Product Launch",
+      "desc": "Tech product landing with pricing tiers, countdown timer, and feature highlights."
+    }
+  },
+  "sections": {
+    "hero": {
+      "label": "Hero",
+      "description": "Headline, subheading and a button",
+      "fields": {
+        "eyebrow": "Eyebrow",
+        "heading": "Heading",
+        "subheading": "Subheading",
+        "button_text": "Button text",
+        "button_link": "Button link",
+        "image_url": "Image",
+        "layout": "Layout"
+      },
+      "options": {
+        "layout": {
+          "center": "Centered",
+          "split": "Text left, image right"
+        }
+      }
+    },
+    "text": {
+      "label": "Text",
+      "description": "Heading and paragraphs",
+      "fields": {
+        "heading": "Heading",
+        "body": "Body"
+      }
+    },
+    "image": {
+      "label": "Image",
+      "description": "One image with an optional caption",
+      "fields": {
+        "image_url": "Image",
+        "alt": "Alt text",
+        "caption": "Caption",
+        "link": "Link (optional)"
+      },
+      "hints": {
+        "alt": "Describes the image for screen readers and search engines."
+      }
+    },
+    "video": {
+      "label": "Video",
+      "description": "YouTube, Vimeo, Loom or Wistia",
+      "fields": {
+        "heading": "Heading",
+        "video_url": "Video URL"
+      },
+      "hints": {
+        "video_url": "Paste a YouTube, Vimeo, Loom or Wistia link."
+      }
+    },
+    "features": {
+      "label": "Feature Grid",
+      "description": "Three or more benefits side by side",
+      "fields": {
+        "heading": "Heading",
+        "subheading": "Subheading",
+        "columns": "Columns",
+        "items": "Features"
+      },
+      "item": "Feature",
+      "item_fields": {
+        "title": "Title",
+        "body": "Text"
+      }
+    },
+    "testimonials": {
+      "label": "Testimonials",
+      "description": "Quotes from customers",
+      "fields": {
+        "heading": "Heading",
+        "items": "Testimonials"
+      },
+      "item": "Testimonial",
+      "item_fields": {
+        "quote": "Quote",
+        "name": "Name",
+        "role": "Role / company",
+        "avatar": "Photo"
+      }
+    },
+    "pricing": {
+      "label": "Pricing",
+      "description": "Plans with features and a button",
+      "fields": {
+        "heading": "Heading",
+        "items": "Plans"
+      },
+      "item": "Plan",
+      "item_fields": {
+        "name": "Plan name",
+        "price": "Price",
+        "period": "Period",
+        "features": "Features (one per line)",
+        "button_text": "Button text",
+        "button_link": "Button link",
+        "highlighted": "Highlight this plan"
+      }
+    },
+    "faq": {
+      "label": "FAQ",
+      "description": "Questions and answers",
+      "fields": {
+        "heading": "Heading",
+        "items": "Questions"
+      },
+      "item": "Question",
+      "item_fields": {
+        "q": "Question",
+        "a": "Answer"
+      }
+    },
+    "cta": {
+      "label": "Call to Action",
+      "description": "Short pitch and one button",
+      "fields": {
+        "heading": "Heading",
+        "body": "Text",
+        "button_text": "Button text",
+        "button_link": "Button link"
+      }
+    },
+    "form": {
+      "label": "Form",
+      "description": "Embed one of your forms",
+      "fields": {
+        "heading": "Heading",
+        "body": "Text",
+        "form_id": "Form",
+        "after_submit": "After submit"
+      },
+      "options": {
+        "after_submit": {
+          "form": "Use the form's own setting",
+          "next": "Go to the next step"
+        }
+      }
+    },
+    "calendar": {
+      "label": "Calendar",
+      "description": "Let visitors book a time",
+      "fields": {
+        "heading": "Heading",
+        "calendar_slug": "Booking calendar"
+      }
+    },
+    "countdown": {
+      "label": "Countdown",
+      "description": "Timer to a date and time",
+      "fields": {
+        "heading": "Heading",
+        "target": "Ends at",
+        "expired_text": "Text after it ends"
+      }
+    },
+    "footer": {
+      "label": "Footer",
+      "description": "Small print and links",
+      "fields": {
+        "text": "Text",
+        "items": "Links"
+      },
+      "item": "Link",
+      "item_fields": {
+        "label": "Label",
+        "url": "URL"
+      }
+    }
+  }
+}

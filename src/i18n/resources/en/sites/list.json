@@ -1,0 +1,141 @@
+{
+  "title": "Sites",
+  "description": "Build funnels, websites and forms. Every submission creates or updates a contact in this sub-account.",
+  "tabs": {
+    "funnels": "Funnels",
+    "websites": "Websites",
+    "forms": "Forms",
+    "surveys": "Surveys",
+    "chat_widget": "Chat Widget"
+  },
+  "new": {
+    "survey": "New Survey",
+    "form": "New Form",
+    "funnel": "New Funnel",
+    "website": "New Website"
+  },
+  "stats": {
+    "funnels": "Funnels",
+    "page_views": "Page views",
+    "page_views_hint": "Unique per session",
+    "page_optins": "Page opt-ins",
+    "pct_of_views": "{{pct}}% of views",
+    "form_submissions": "Form submissions"
+  },
+  "shown_one": "{{count}} shown",
+  "shown_other": "{{count}} shown",
+  "search": {
+    "surveys": "Search surveys…",
+    "forms": "Search forms…",
+    "sites": "Search sites…"
+  },
+  "empty": {
+    "no_match": "Nothing matches your search",
+    "no_match_body": "Try another name.",
+    "surveys": "No surveys yet",
+    "surveys_body": "Create a multi-step survey to qualify leads or collect feedback.",
+    "forms": "No forms yet",
+    "forms_body": "Create a form, then share its link, embed it, or add it to a funnel page.",
+    "funnels": "No funnels yet",
+    "funnels_body": "A funnel is a sequence of pages (opt-in, thank you…) that moves visitors to one goal.",
+    "websites": "No websites yet",
+    "websites_body": "Build a multi-page website, or add a link to a site you host elsewhere."
+  },
+  "status": {
+    "draft": "Draft",
+    "active": "Active",
+    "published": "Published"
+  },
+  "forms": {
+    "survey_meta": "Survey · {{steps}} steps",
+    "form_meta": "Form",
+    "fields_one": "{{count}} field",
+    "fields_other": "{{count}} fields",
+    "submissions_one": "{{n}} submission",
+    "submissions_other": "{{n}} submissions"
+  },
+  "sites": {
+    "steps_one": "{{count}} step",
+    "steps_other": "{{count}} steps",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "stats": "{{views}} views · {{optins}} opt-ins"
+  },
+  "actions": {
+    "copy_link": "Copy link to {{name}}",
+    "duplicate": "Duplicate {{name}}",
+    "edit": "Edit {{name}}",
+    "delete": "Delete {{name}}",
+    "open": "Open {{name}}"
+  },
+  "link": {
+    "add": "Add External Link",
+    "edit": "Edit External Link",
+    "badge": "External link",
+    "hosted_elsewhere": "Hosted elsewhere",
+    "description": "For a site you host somewhere else. It is listed here for your team; it is not built or published here.",
+    "save": "Save Link",
+    "name_placeholder": "Main website"
+  },
+  "fields": {
+    "name": "Name",
+    "url": "URL"
+  },
+  "workflows_hint": "Workflows can start when a form is submitted: open <link>Automations</link> and use the “Form Submitted” trigger.",
+  "create": {
+    "form_body": "You can add fields, steps and logic next.",
+    "funnel_body": "Starts with an opt-in page and a thank-you page.",
+    "website_body": "Starts with a home page you can edit.",
+    "creating": "Creating…",
+    "form_placeholder": "Contact Us",
+    "funnel_placeholder": "Free Consultation",
+    "website_placeholder": "Main Website",
+    "start_with": "Start with",
+    "kind_form": "Form (one page)",
+    "kind_survey": "Survey (two steps with a choice question)",
+    "template": "Template",
+    "blank_funnel": "Blank (Starter 2-step funnel)",
+    "blank_website": "Blank (Basic 1-page site)"
+  },
+  "confirm": {
+    "delete_title": "Delete “{{name}}”?",
+    "delete_link_body": "The link is removed from this list.",
+    "delete_site_body": "all of its pages are deleted. This cannot be undone.",
+    "delete_site_body_published": "The published pages go offline and all of its pages are deleted. This cannot be undone.",
+    "delete_link": "Delete Link",
+    "delete_funnel": "Delete Funnel",
+    "delete_website": "Delete Website",
+    "delete_form_body": "The form stops accepting submissions. Contacts and their timeline entries are kept.",
+    "delete_form_body_used": "The form stops accepting submissions. Contacts and their timeline entries are kept. It is used on {{sites}}; those sections will show an error.",
+    "delete_form": "Delete Form"
+  },
+  "toasts": {
+    "form_created": "Form created",
+    "survey_created": "Survey created",
+    "funnel_created": "Funnel created",
+    "website_created": "Website created",
+    "create_no_permission": "You do not have permission to create this here.",
+    "create_failed": "Could not create it. Try again.",
+    "deleted": "Deleted",
+    "delete_no_permission": "You do not have permission to delete this.",
+    "delete_failed": "Could not delete it. Try again.",
+    "copy_created": "Copy created",
+    "copy_created_draft": "Copy created as a draft",
+    "duplicate_failed": "Could not duplicate. Try again.",
+    "form_deleted": "Form deleted",
+    "form_delete_no_permission": "You do not have permission to delete forms.",
+    "form_delete_failed": "Could not delete the form. Try again.",
+    "link_saved": "Link saved",
+    "form_link_copied": "Form link copied"
+  },
+  "errors": {
+    "name_required": "Enter a name.",
+    "no_access": "You do not have access to sites in this sub-account.",
+    "load_failed": "Could not load sites. Refresh to try again.",
+    "link_save_failed": "Could not save the link. Try again.",
+    "url_required": "Enter the URL.",
+    "url_protocol": "Only http:// and https:// links are allowed.",
+    "url_no_host": "That doesn't look like a web address.",
+    "url_invalid": "That doesn't look like a valid URL."
+  }
+}

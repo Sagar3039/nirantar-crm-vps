@@ -18,6 +18,8 @@ import * as sitesPg from "@/lib/sitesApi";
 import { vpsDnsRecords } from "@/lib/sitesApiModel";
 import { FONTS, PADDINGS, SECTION_LIBRARY, WIDTHS, duplicateSection, newPage, newSection, sectionDef, sitePath, slugify, videoEmbedUrl } from "./blockLibrary";
 import { uid } from "./formModel";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 import { ColorInput, ImageInput, ItemsInput, LinkInput, TextArea, TextInput, Toggle, copyText, inputCls, isoToLocalInput, localInputToIso } from "./editorControls";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -29,6 +31,7 @@ function editable(site) {
 }
 
 function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
+  const { t } = useTranslation("sites");
   const domain = String(value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   const valid = !domain || /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
   const [status, setStatus] = useState(null);
@@ -50,35 +53,35 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
   }, [domain, valid]);
   const checkNow = async () => {
     setVpsInfo((v) => ({ ...v, checking: true }));
-    try { applyClaim((await sitesPg.verifySiteDomain(accountId, siteId)).domain); } catch (err) { setVpsInfo((v) => ({ ...v, error: err?.message || "The check did not run. Try again." })); }
+    try { applyClaim((await sitesPg.verifySiteDomain(accountId, siteId)).domain); } catch (err) { setVpsInfo((v) => ({ ...v, error: err?.message || t("editor.domain.check_failed") })); }
     setVpsInfo((v) => ({ ...v, checking: false }));
   };
   const vpsRecords = vpsDnsRecords(domain, vpsInfo.targets);
   return (
     <div className="space-y-3">
-      <Field label="Custom domain" hint="Optional. Your published site stays available at its default address either way." error={valid ? null : "Enter a domain like www.example.com (no https:// or path)."}>
+      <Field label={t("editor.domain.label")} hint={t("editor.domain.hint")} error={valid ? null : t("editor.domain.invalid")}>
         <input type="text" className={inputCls} spellCheck={false} autoComplete="off" value={value || ""} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} placeholder="www.example.com" />
       </Field>
       {domain && valid ? (
         <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px] text-ink-2">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-medium text-ink">DNS records</span>
-            {status === "connected" ? <StatusPill tone="green">Connected</StatusPill> : status === "pending" ? <StatusPill tone="amber">Waiting for DNS</StatusPill> : <StatusPill tone="neutral">Not requested yet</StatusPill>}
+            <span className="font-medium text-ink">{t("editor.domain.dns_records")}</span>
+            {status === "connected" ? <StatusPill tone="green">{t("editor.domain.status.connected")}</StatusPill> : status === "pending" ? <StatusPill tone="amber">{t("editor.domain.status.pending")}</StatusPill> : <StatusPill tone="neutral">{t("editor.domain.status.not_requested")}</StatusPill>}
           </div>
-          <p className="mb-2 text-ink-3">Add these at your domain registrar and remove any other A, AAAA or CNAME record for this name. Publishing the site requests the domain. We check the DNS every 15 minutes: once it points here the domain connects by itself and gets its SSL certificate on the first visit.</p>
+          <p className="mb-2 text-ink-3">{t("editor.domain.instructions")}</p>
           {vpsRecords.length ? (
             <table className="w-full font-mono text-[12px]">
-              <thead><tr className="text-left text-ink-3"><th className="py-1 font-normal">Type</th><th className="py-1 font-normal">Host</th><th className="py-1 font-normal">Value</th></tr></thead>
+              <thead><tr className="text-left text-ink-3"><th className="py-1 font-normal">{t("editor.domain.columns.type")}</th><th className="py-1 font-normal">{t("editor.domain.columns.host")}</th><th className="py-1 font-normal">{t("editor.domain.columns.value")}</th></tr></thead>
               <tbody>
                 {vpsRecords.map((r) => <tr key={`${r.type}${r.value}`}><td className="py-1">{r.type}</td><td className="py-1">{r.host}</td><td className="py-1 break-all">{r.value}</td></tr>)}
               </tbody>
             </table>
-          ) : <p className="text-ink-3">Your agency has not set up custom domains on this server yet. Ask them for the address to point the domain at.</p>}
-          {status === "pending" && vpsInfo.error ? <p className="mt-2 text-amber-300">Last check: {vpsInfo.error}</p> : null}
+          ) : <p className="text-ink-3">{t("editor.domain.not_set_up")}</p>}
+          {status === "pending" && vpsInfo.error ? <p className="mt-2 text-amber-300">{t("editor.domain.last_check", { error: vpsInfo.error })}</p> : null}
           {status === "pending" && siteId ? (
-            <button type="button" className="mt-2 text-[12px] font-medium text-blue-300 underline-offset-4 hover:underline disabled:opacity-60" onClick={checkNow} disabled={vpsInfo.checking}>{vpsInfo.checking ? "Checking..." : "Check now"}</button>
+            <button type="button" className="mt-2 text-[12px] font-medium text-blue-300 underline-offset-4 hover:underline disabled:opacity-60" onClick={checkNow} disabled={vpsInfo.checking}>{vpsInfo.checking ? t("editor.domain.checking") : t("editor.domain.check_now")}</button>
           ) : null}
-          <p className="mt-2 text-ink-3">DNS changes can take up to a few hours. Until then visitors use <span className="font-mono text-ink-2">{window.location.origin}{sitePath(accountId, siteSlug)}</span>.</p>
+          <p className="mt-2 text-ink-3"><Trans t={t} i18nKey="editor.domain.until_then" values={{ url: `${window.location.origin}${sitePath(accountId, siteSlug)}` }} components={{ code: <span className="font-mono text-ink-2" /> }} /></p>
         </div>
       ) : null}
     </div>
@@ -86,6 +89,7 @@ function DomainPanel({ value, onChange, accountId, siteSlug, siteId }) {
 }
 
 export default function SiteEditor({ accountId, siteId, onBack }) {
+  const { t } = useTranslation("sites");
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);
   const [missing, setMissing] = useState(false);
@@ -143,9 +147,9 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const mutate = useCallback((fn) => setDraft((d) => { const n = clone(d); fn(n); return n; }), []);
 
   if (missing) {
-    return <Page><EmptyState title="Site not found" body="It may have been deleted, or it belongs to another sub-account." action={<Button variant="outline" size="sm" onClick={onBack}>Back to Sites</Button>} /></Page>;
+    return <Page><EmptyState title={t("editor.not_found.title")} body={t("editor.not_found.body")} action={<Button variant="outline" size="sm" onClick={onBack}>{t("editor.not_found.back")}</Button>} /></Page>;
   }
-  if (!draft) return <Page width="full"><div className="h-[600px] animate-pulse rounded-xl bg-surface-1" aria-label="Loading editor…" /></Page>;
+  if (!draft) return <Page width="full"><div className="h-[600px] animate-pulse rounded-xl bg-surface-1" aria-label={t("editor.loading")} /></Page>;
 
   const page = draft.pages.find((p) => p.id === pageId) || draft.pages[0];
   const pageIdx = draft.pages.findIndex((p) => p.id === page.id);
@@ -184,7 +188,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   const removeSection = (id) => {
     withPage((p) => { p.sections = p.sections.filter((s) => s.id !== id); });
     if (selId === id) setSelId(null);
-    toast("Section removed", { action: { label: "Undo", onClick: () => setDraft(clone(draft)) } });
+    toast(t("editor.toasts.section_removed"), { action: { label: t("common:actions.undo"), onClick: () => setDraft(clone(draft)) } });
   };
   const dropSection = (beforeId) => {
     if (!drag) return;
@@ -199,7 +203,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   };
 
   const addPage = async () => {
-    const name = await promptText({ title: isFunnel ? "Add Step" : "Add Page", label: "Name", placeholder: isFunnel ? "Order Form" : "About", confirmText: isFunnel ? "Add Step" : "Add Page" });
+    const name = await promptText({ title: isFunnel ? t("editor.pages.add_step") : t("editor.pages.add_page"), label: t("editor.fields.name"), placeholder: isFunnel ? t("editor.pages.step_placeholder") : t("editor.pages.page_placeholder"), confirmText: isFunnel ? t("editor.pages.add_step") : t("editor.pages.add_page") });
     if (!name) return;
     const used = new Set(draft.pages.map((p) => slugify(p.slug || p.name)));
     let slug = slugify(name, "page");
@@ -218,9 +222,9 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
     setSelId(null);
   };
   const removePage = async (id) => {
-    if (draft.pages.length <= 1) return toast.error("A site needs at least one page.");
+    if (draft.pages.length <= 1) return toast.error(t("editor.toasts.need_one_page"));
     const p = draft.pages.find((x) => x.id === id);
-    if (!(await confirmAction({ title: `Delete “${p.name}”?`, description: "The page and its sections are removed when you save. If the site is published, the page goes offline at the next publish.", confirmText: "Delete Page", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("editor.confirm.delete_page.title", { name: p.name }), description: t("editor.confirm.delete_page.body"), confirmText: t("editor.confirm.delete_page.confirm"), tone: "danger" }))) return;
     mutate((d) => { d.pages = d.pages.filter((x) => x.id !== id); });
     if (pageId === id) { setPageId(draft.pages.find((x) => x.id !== id).id); setSelId(null); }
   };
@@ -233,11 +237,11 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   });
 
   const validate = () => {
-    if (!draft.name?.trim()) return "Give the site a name in Settings.";
-    if (!slugify(draft.slug)) return "Give the site a URL slug in Settings.";
+    if (!draft.name?.trim()) return t("editor.validation.name");
+    if (!slugify(draft.slug)) return t("editor.validation.slug");
     const slugs = draft.pages.map((p) => slugify(p.slug || p.name, "page"));
     const dup = slugs.find((s, i) => slugs.indexOf(s) !== i);
-    if (dup) return `Two pages use the URL “${dup}”. Rename one in Page Settings.`;
+    if (dup) return t("editor.validation.duplicate_slug", { slug: dup });
     return null;
   };
 
@@ -251,7 +255,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
       domain: { ...(draft.domain || {}), name: String(draft.domain?.name || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") },
       updated_at: new Date().toISOString(),
     };
-    if (JSON.stringify(payload).length > MAX_DOC_BYTES) { toast.error("This site is too large to save. Split long pages or remove some sections."); return false; }
+    if (JSON.stringify(payload).length > MAX_DOC_BYTES) { toast.error(t("editor.toasts.too_large")); return false; }
     setSaving(true);
     try {
       const { updated_at: _u, ...body } = payload;
@@ -259,11 +263,11 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
       const next = { ...draft, ...payload, version: site.version, updated_at: site.updated_at };
       setSaved(clone(next));
       setDraft(next);
-      if (!quiet) toast.success("Site saved");
+      if (!quiet) toast.success(t("editor.toasts.saved"));
       return true;
     } catch (err) {
       console.error(err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to edit sites in this sub-account." : "Could not save the site. Try again.");
+      toast.error(err?.code === "permission-denied" ? t("editor.toasts.save_no_permission") : t("editor.toasts.save_failed"));
       return false;
     } finally {
       setSaving(false);
@@ -278,31 +282,31 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
       const url = `${window.location.origin}${res.data.path}`;
       setSaved((s) => ({ ...s, status: "published", published_slug: res.data.slug, published_at: new Date().toISOString() }));
       setDraft((d) => ({ ...d, status: "published", published_slug: res.data.slug }));
-      toast.success("Published", { description: url, action: { label: "Open", onClick: () => window.open(url, "_blank", "noopener") } });
+      toast.success(t("editor.toasts.published"), { description: url, action: { label: t("common:actions.open"), onClick: () => window.open(url, "_blank", "noopener") } });
       if (res.data.domain_warning) toast.warning(res.data.domain_warning);
       loadStats();
     } catch (err) {
       console.error(err);
-      toast.error(err?.message?.replace(/^FirebaseError:\s*/, "") || "Could not publish. Try again.");
+      toast.error(err?.message?.replace(/^FirebaseError:\s*/, "") || t("editor.toasts.publish_failed"));
     } finally {
       setPublishing(false);
     }
   };
 
   const unpublish = async () => {
-    if (!(await confirmAction({ title: `Unpublish “${draft.name}”?`, description: "Visitors see “Page not found” until you publish again. Your pages and stats are kept.", confirmText: "Unpublish Site", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("editor.confirm.unpublish.title", { name: draft.name }), description: t("editor.confirm.unpublish.body"), confirmText: t("editor.confirm.unpublish.confirm"), tone: "danger" }))) return;
     try {
       await sitesPg.unpublishSite(accountId, siteId); // the VPS (no unpublishSite function)
       setSaved((s) => ({ ...s, status: "draft" }));
       setDraft((d) => ({ ...d, status: "draft" }));
-      toast.success("Site unpublished");
+      toast.success(t("editor.toasts.unpublished"));
     } catch (err) {
-      toast.error(err?.message || "Could not unpublish. Try again.");
+      toast.error(err?.message || t("editor.toasts.unpublish_failed"));
     }
   };
 
   const back = async () => {
-    if (dirty && !(await confirmAction({ title: "Leave without saving?", description: "Your changes to this site will be lost.", confirmText: "Discard Changes", tone: "danger" }))) return;
+    if (dirty && !(await confirmAction({ title: t("editor.confirm.leave.title"), description: t("editor.confirm.leave.body"), confirmText: t("editor.confirm.leave.confirm"), tone: "danger" }))) return;
     onBack();
   };
 
@@ -326,22 +330,22 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
       case "video": return (
         <div className="space-y-1">
           <input type="url" className={inputCls} value={value || ""} onChange={(e) => onChange(e.target.value.trim())} placeholder="https://www.youtube.com/watch?v=…" />
-          {value && !videoEmbedUrl(value) ? <p className="text-[12px] text-amber-300">Only YouTube, Vimeo, Loom and Wistia links can be embedded.</p> : null}
+          {value && !videoEmbedUrl(value) ? <p className="text-[12px] text-amber-300">{t("editor.inspector.video_unsupported")}</p> : null}
         </div>
       );
       case "datetime": return <DateTimePicker aria-label={f.label} value={isoToLocalInput(value)} onChange={(v) => onChange(localInputToIso(v))} />;
       case "select": return <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>{f.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</NativeSelect>;
-      case "toggle": return <Toggle checked={value} onChange={onChange} label="Yes" />;
+      case "toggle": return <Toggle checked={value} onChange={onChange} label={t("common:actions.yes")} />;
       case "form": return (
         <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Choose a form…</option>
-          {forms.map((x) => <option key={x.id} value={x.id}>{x.name}{x.status === "draft" ? " (draft)" : ""}</option>)}
+          <option value="">{t("editor.inspector.choose_form")}</option>
+          {forms.map((x) => <option key={x.id} value={x.id}>{x.status === "draft" ? t("editor.inspector.draft_suffix", { name: x.name }) : x.name}</option>)}
         </NativeSelect>
       );
       case "calendar": return (
         <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Choose a calendar…</option>
-          {calendars.map((c) => <option key={c.id} value={c.slug || c.id}>{c.name}{c.active === false ? " (inactive)" : ""}</option>)}
+          <option value="">{t("editor.inspector.choose_calendar")}</option>
+          {calendars.map((c) => <option key={c.id} value={c.slug || c.id}>{c.active === false ? t("editor.inspector.inactive_suffix", { name: c.name }) : c.name}</option>)}
         </NativeSelect>
       );
       case "items": return <ItemsInput items={value || []} onChange={onChange} itemFields={f.itemFields} itemLabel={f.itemLabel} newItem={f.newItem} renderField={renderField} />;
@@ -357,22 +361,22 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   return (
     <Page width="full" className="gap-4">
       <PageHeader
-        eyebrow={<button type="button" onClick={back} className="inline-flex items-center gap-1 text-ink-3 transition-colors hover:text-ink"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{isFunnel ? "Funnels" : "Websites"}</button>}
-        title={draft.name || "Untitled"}
-        description={`${isFunnel ? "Funnel" : "Website"} · ${draft.pages.length} ${isFunnel ? "step" : "page"}${draft.pages.length === 1 ? "" : "s"} · /s/…/${slugify(draft.slug) || "slug"}`}
+        eyebrow={<button type="button" onClick={back} className="inline-flex items-center gap-1 text-ink-3 transition-colors hover:text-ink"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{isFunnel ? t("editor.header.back_funnels") : t("editor.header.back_websites")}</button>}
+        title={draft.name || t("editor.header.untitled")}
+        description={t(isFunnel ? "editor.header.funnel_summary" : "editor.header.website_summary", { count: draft.pages.length, slug: slugify(draft.slug) || "slug" })}
         actions={
           <>
-            <StatusPill tone={published ? "green" : "neutral"}>{published ? "Published" : "Draft"}</StatusPill>
-            <Segmented aria-label="Preview device" value={device} onChange={setDevice} items={[{ key: "desktop", label: <span className="inline-flex items-center gap-1.5"><Monitor aria-hidden="true" className="h-3.5 w-3.5" />Desktop</span> }, { key: "mobile", label: <span className="inline-flex items-center gap-1.5"><Smartphone aria-hidden="true" className="h-3.5 w-3.5" />Mobile</span> }]} />
-            <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 aria-hidden="true" />Settings</Button>
-            {liveUrl ? <Button variant="outline" size="sm" asChild><a href={liveUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" />View Live</a></Button> : null}
+            <StatusPill tone={published ? "green" : "neutral"}>{published ? t("editor.status.published") : t("editor.status.draft")}</StatusPill>
+            <Segmented aria-label={t("editor.header.preview_device")} value={device} onChange={setDevice} items={[{ key: "desktop", label: <span className="inline-flex items-center gap-1.5"><Monitor aria-hidden="true" className="h-3.5 w-3.5" />{t("editor.header.desktop")}</span> }, { key: "mobile", label: <span className="inline-flex items-center gap-1.5"><Smartphone aria-hidden="true" className="h-3.5 w-3.5" />{t("editor.header.mobile")}</span> }]} />
+            <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 aria-hidden="true" />{t("editor.header.settings")}</Button>
+            {liveUrl ? <Button variant="outline" size="sm" asChild><a href={liveUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" />{t("editor.header.view_live")}</a></Button> : null}
             <Button variant="outline" size="sm" onClick={() => save()} disabled={saving || !dirty}>
               {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Save aria-hidden="true" />}
-              {saving ? "Saving…" : dirty ? "Save" : "Saved"}
+              {saving ? t("common:status.saving") : dirty ? t("common:actions.save") : t("common:status.saved")}
             </Button>
             <Button size="sm" onClick={publish} disabled={publishing || saving}>
               {publishing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Rocket aria-hidden="true" />}
-              {publishing ? "Publishing…" : published ? "Publish Changes" : "Publish"}
+              {publishing ? t("editor.header.publishing") : published ? t("editor.header.publish_changes") : t("editor.header.publish")}
             </Button>
           </>
         }
@@ -382,7 +386,7 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
         {/* Left: pages, layers, library */}
         <aside className="panel flex max-h-[calc(100vh-190px)] min-h-[420px] flex-col overflow-hidden">
           <div className="border-b border-line p-2">
-            <Segmented aria-label="Left panel" className="w-full [&>button]:flex-1" value={leftTab} onChange={setLeftTab} items={[{ key: "pages", label: isFunnel ? "Steps" : "Pages" }, { key: "layers", label: "Sections" }, { key: "add", label: "Add" }]} />
+            <Segmented aria-label={t("editor.left.label")} className="w-full [&>button]:flex-1" value={leftTab} onChange={setLeftTab} items={[{ key: "pages", label: isFunnel ? t("editor.left.steps") : t("editor.left.pages") }, { key: "layers", label: t("editor.left.sections") }, { key: "add", label: t("editor.left.add") }]} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {leftTab === "pages" && (
@@ -396,29 +400,29 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
                           <button type="button" onClick={() => { setPageId(p.id); setSelId(null); }} className="min-w-0 flex-1 text-left">
                             <span className="block truncate text-[13px] font-medium text-ink">{isFunnel ? `${i + 1}. ` : ""}{p.name}</span>
                             <span className="block truncate font-mono text-[11.5px] text-ink-3">/{slugify(p.slug || p.name, "page")}</span>
-                            {st.views || st.conversions ? <span className="block text-[11.5px] tabular-nums text-ink-3">{st.views || 0} views · {st.conversions || 0} opt-ins</span> : null}
+                            {st.views || st.conversions ? <span className="block text-[11.5px] tabular-nums text-ink-3">{t("editor.pages.stats", { views: formatNumber(st.views || 0), optins: formatNumber(st.conversions || 0) })}</span> : null}
                           </button>
                           <span className="flex flex-col opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Move ${p.name} up`} disabled={i === 0} onClick={() => movePage(p.id, -1)}><ArrowUp aria-hidden="true" /></Button>
-                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Move ${p.name} down`} disabled={i === draft.pages.length - 1} onClick={() => movePage(p.id, 1)}><ArrowDown aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={t("editor.pages.move_up", { name: p.name })} disabled={i === 0} onClick={() => movePage(p.id, -1)}><ArrowUp aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={t("editor.pages.move_down", { name: p.name })} disabled={i === draft.pages.length - 1} onClick={() => movePage(p.id, 1)}><ArrowDown aria-hidden="true" /></Button>
                           </span>
                           <span className="flex flex-col opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Duplicate ${p.name}`} onClick={() => duplicatePage(p.id)}><Copy aria-hidden="true" /></Button>
-                            <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-red-300" aria-label={`Delete ${p.name}`} onClick={() => removePage(p.id)}><Trash2 aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={t("editor.pages.duplicate", { name: p.name })} onClick={() => duplicatePage(p.id)}><Copy aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-red-300" aria-label={t("editor.pages.delete", { name: p.name })} onClick={() => removePage(p.id)}><Trash2 aria-hidden="true" /></Button>
                           </span>
                         </div>
                       </li>
                     );
                   })}
                 </ol>
-                <Button variant="outline" size="sm" className="mt-2 w-full" onClick={addPage}><Plus aria-hidden="true" />{isFunnel ? "Add Step" : "Add Page"}</Button>
+                <Button variant="outline" size="sm" className="mt-2 w-full" onClick={addPage}><Plus aria-hidden="true" />{isFunnel ? t("editor.pages.add_step") : t("editor.pages.add_page")}</Button>
               </>
             )}
             {leftTab === "layers" && (
               <>
-                <p className="px-1 pb-2 text-[12px] text-ink-3">{page.name}: drag to reorder.</p>
+                <p className="px-1 pb-2 text-[12px] text-ink-3">{t("editor.layers.drag_hint", { name: page.name })}</p>
                 {page.sections.length === 0 ? (
-                  <p className="px-1 py-6 text-center text-[12.5px] text-ink-3">No sections yet. Open “Add” to insert one.</p>
+                  <p className="px-1 py-6 text-center text-[12.5px] text-ink-3">{t("editor.layers.empty")}</p>
                 ) : (
                   <ul className="space-y-1" onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => { e.preventDefault(); dropSection(null); }}>
                     {page.sections.map((s, i) => (
@@ -437,8 +441,8 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
                           <span className="ml-1.5 text-ink-4">{String(s.props?.heading || s.props?.text || "").slice(0, 24)}</span>
                         </button>
                         <span className="flex opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                          <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Move ${sectionDef(s.type)?.label} up`} disabled={i === 0} onClick={() => moveSection(s.id, -1)}><ArrowUp aria-hidden="true" /></Button>
-                          <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Move ${sectionDef(s.type)?.label} down`} disabled={i === page.sections.length - 1} onClick={() => moveSection(s.id, 1)}><ArrowDown aria-hidden="true" /></Button>
+                          <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={t("editor.pages.move_up", { name: sectionDef(s.type)?.label })} disabled={i === 0} onClick={() => moveSection(s.id, -1)}><ArrowUp aria-hidden="true" /></Button>
+                          <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={t("editor.pages.move_down", { name: sectionDef(s.type)?.label })} disabled={i === page.sections.length - 1} onClick={() => moveSection(s.id, 1)}><ArrowDown aria-hidden="true" /></Button>
                         </span>
                       </li>
                     ))}
@@ -486,63 +490,63 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
               <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-surface-1 px-4 py-3">
                 <h2 className="text-[14px] font-semibold text-ink">{def?.label}</h2>
                 <span className="flex items-center">
-                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Move section up" onClick={() => moveSection(section.id, -1)}><ArrowUp aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Move section down" onClick={() => moveSection(section.id, 1)}><ArrowDown aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Duplicate section" onClick={() => duplicate(section.id)}><Copy aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 hover:text-red-300" aria-label="Delete section" onClick={() => removeSection(section.id)}><Trash2 aria-hidden="true" /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("editor.inspector.move_up")} onClick={() => moveSection(section.id, -1)}><ArrowUp aria-hidden="true" /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("editor.inspector.move_down")} onClick={() => moveSection(section.id, 1)}><ArrowDown aria-hidden="true" /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("editor.inspector.duplicate")} onClick={() => duplicate(section.id)}><Copy aria-hidden="true" /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7 hover:text-red-300" aria-label={t("editor.inspector.delete")} onClick={() => removeSection(section.id)}><Trash2 aria-hidden="true" /></Button>
                 </span>
               </div>
               <div className="space-y-4 p-4">
-                <p className="eyebrow">Content</p>
+                <p className="eyebrow">{t("editor.inspector.content")}</p>
                 {def?.fields.map((f) => (
                   <Field key={`${section.id}-${f.key}`} label={f.label} hint={f.hint}>
                     {renderField(f, section.props?.[f.key], (v) => setProp(f.key, v))}
                   </Field>
                 ))}
-                {section.type === "form" && section.props?.after_submit === "next" && !draft.pages[pageIdx + 1] ? <p className="text-[12px] text-amber-300">This is the last {isFunnel ? "step" : "page"}, so there is no next step. Add one or use the form's own setting.</p> : null}
-                {section.type === "form" && !forms.length ? <p className="text-[12px] text-ink-3">Create a form on the Forms tab first.</p> : null}
-                <div className="border-t border-line pt-4"><p className="eyebrow">Style</p></div>
-                <Field label="Background"><ColorInput allowEmpty value={section.style?.background} onChange={(v) => setStyle("background", v)} /></Field>
-                <Field label="Background image"><ImageInput value={section.style?.background_image} onChange={(v) => setStyle("background_image", v)} accountId={accountId} folder={siteId} /></Field>
-                <Field label="Text colour"><ColorInput allowEmpty value={section.style?.text} onChange={(v) => setStyle("text", v)} /></Field>
-                <Field label="Button / accent colour"><ColorInput allowEmpty value={section.style?.accent} onChange={(v) => setStyle("accent", v)} /></Field>
+                {section.type === "form" && section.props?.after_submit === "next" && !draft.pages[pageIdx + 1] ? <p className="text-[12px] text-amber-300">{isFunnel ? t("editor.inspector.last_step") : t("editor.inspector.last_page")}</p> : null}
+                {section.type === "form" && !forms.length ? <p className="text-[12px] text-ink-3">{t("editor.inspector.no_forms")}</p> : null}
+                <div className="border-t border-line pt-4"><p className="eyebrow">{t("editor.inspector.style")}</p></div>
+                <Field label={t("editor.style.background")}><ColorInput allowEmpty value={section.style?.background} onChange={(v) => setStyle("background", v)} /></Field>
+                <Field label={t("editor.style.background_image")}><ImageInput value={section.style?.background_image} onChange={(v) => setStyle("background_image", v)} accountId={accountId} folder={siteId} /></Field>
+                <Field label={t("editor.style.text_color")}><ColorInput allowEmpty value={section.style?.text} onChange={(v) => setStyle("text", v)} /></Field>
+                <Field label={t("editor.style.accent_color")}><ColorInput allowEmpty value={section.style?.accent} onChange={(v) => setStyle("accent", v)} /></Field>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Spacing"><NativeSelect value={section.style?.padding || "lg"} onChange={(e) => setStyle("padding", e.target.value)}>{PADDINGS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
-                  <Field label="Width"><NativeSelect value={section.style?.width || "normal"} onChange={(e) => setStyle("width", e.target.value)}>{WIDTHS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
-                  <Field label="Alignment"><NativeSelect value={section.style?.align || "center"} onChange={(e) => setStyle("align", e.target.value)}><option value="center">Center</option><option value="left">Left</option></NativeSelect></Field>
-                  <Field label="Font"><NativeSelect value={section.style?.font || ""} onChange={(e) => setStyle("font", e.target.value)}><option value="">Site font</option>{FONTS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
+                  <Field label={t("editor.style.spacing")}><NativeSelect value={section.style?.padding || "lg"} onChange={(e) => setStyle("padding", e.target.value)}>{PADDINGS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
+                  <Field label={t("editor.style.width")}><NativeSelect value={section.style?.width || "normal"} onChange={(e) => setStyle("width", e.target.value)}>{WIDTHS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
+                  <Field label={t("editor.style.alignment")}><NativeSelect value={section.style?.align || "center"} onChange={(e) => setStyle("align", e.target.value)}><option value="center">{t("editor.style.center")}</option><option value="left">{t("editor.style.left")}</option></NativeSelect></Field>
+                  <Field label={t("editor.style.font")}><NativeSelect value={section.style?.font || ""} onChange={(e) => setStyle("font", e.target.value)}><option value="">{t("editor.style.site_font")}</option>{FONTS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</NativeSelect></Field>
                 </div>
               </div>
             </div>
           ) : (
             <div>
-              <div className="border-b border-line px-4 py-3"><h2 className="text-[14px] font-semibold text-ink">{isFunnel ? "Step" : "Page"} Settings</h2></div>
+              <div className="border-b border-line px-4 py-3"><h2 className="text-[14px] font-semibold text-ink">{isFunnel ? t("editor.page_settings.step_title") : t("editor.page_settings.page_title")}</h2></div>
               <div className="space-y-4 p-4">
-                <Field label="Name"><TextInput value={page.name} onChange={(v) => withPage((p) => { p.name = v; })} /></Field>
-                <Field label="URL slug" hint={`/s/…/${slugify(draft.slug) || "site"}/${slugify(page.slug || page.name, "page")}`}>
+                <Field label={t("editor.fields.name")}><TextInput value={page.name} onChange={(v) => withPage((p) => { p.name = v; })} /></Field>
+                <Field label={t("editor.fields.slug")} hint={`/s/…/${slugify(draft.slug) || "site"}/${slugify(page.slug || page.name, "page")}`}>
                   <TextInput spellCheck={false} value={page.slug} onChange={(v) => withPage((p) => { p.slug = v.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60); })} />
                 </Field>
-                <div className="border-t border-line pt-4"><p className="eyebrow">Search & sharing</p></div>
-                <Field label="Page title" hint={`${(page.seo?.title || "").length}/60 characters recommended`}><TextInput value={page.seo?.title} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), title: v.slice(0, 120) }; })} placeholder={page.name} /></Field>
-                <Field label="Meta description" hint={`${(page.seo?.description || "").length}/160 characters recommended`}><TextArea value={page.seo?.description} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), description: v.slice(0, 300) }; })} /></Field>
-                <Field label="Social share image" hint="1200 × 630 works best."><ImageInput value={page.seo?.og_image} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), og_image: v }; })} accountId={accountId} folder={siteId} /></Field>
-                <Field label="Search engines" hint="Hidden pages get a noindex tag and are left out of the sitemap. Use it for thank-you and members-only steps.">
-                  <Toggle id="page-noindex" checked={page.seo?.noindex === true} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), noindex: v }; })} label="Hide this page from search engines" />
+                <div className="border-t border-line pt-4"><p className="eyebrow">{t("editor.page_settings.seo")}</p></div>
+                <Field label={t("editor.page_settings.seo_title")} hint={t("editor.page_settings.chars_recommended", { used: (page.seo?.title || "").length, max: 60 })}><TextInput value={page.seo?.title} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), title: v.slice(0, 120) }; })} placeholder={page.name} /></Field>
+                <Field label={t("editor.page_settings.seo_description")} hint={t("editor.page_settings.chars_recommended", { used: (page.seo?.description || "").length, max: 160 })}><TextArea value={page.seo?.description} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), description: v.slice(0, 300) }; })} /></Field>
+                <Field label={t("editor.page_settings.og_image")} hint={t("editor.page_settings.og_image_hint")}><ImageInput value={page.seo?.og_image} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), og_image: v }; })} accountId={accountId} folder={siteId} /></Field>
+                <Field label={t("editor.page_settings.search_engines")} hint={t("editor.page_settings.search_engines_hint")}>
+                  <Toggle id="page-noindex" checked={page.seo?.noindex === true} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), noindex: v }; })} label={t("editor.page_settings.noindex")} />
                 </Field>
                 {published ? (
                   <p className="text-[12px] text-ink-3">
-                    Sitemap for Google Search Console:{" "}
+                    {t("editor.page_settings.sitemap")}{" "}
                     <a className="break-all font-mono text-ink-2 underline underline-offset-2" href={sitemapUrl} target="_blank" rel="noopener noreferrer">{sitemapUrl}</a>
                   </p>
                 ) : null}
-                <div className="border-t border-line pt-4"><p className="eyebrow">Stats</p></div>
+                <div className="border-t border-line pt-4"><p className="eyebrow">{t("editor.stats.title")}</p></div>
                 <dl className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">Views</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{pageStats.views || 0}</dd></div>
-                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">Opt-ins</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{pageStats.conversions || 0}</dd></div>
-                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">Rate</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{pageStats.views ? `${Math.round(((pageStats.conversions || 0) / pageStats.views) * 100)}%` : "—"}</dd></div>
+                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">{t("editor.stats.views")}</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{formatNumber(pageStats.views || 0)}</dd></div>
+                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">{t("editor.stats.optins")}</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{formatNumber(pageStats.conversions || 0)}</dd></div>
+                  <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">{t("editor.stats.rate")}</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{pageStats.views ? `${Math.round(((pageStats.conversions || 0) / pageStats.views) * 100)}%` : "—"}</dd></div>
                 </dl>
-                <p className="text-[12px] text-ink-3">Unique visitors per browser session on the published page. Opt-ins count form submissions made on this page.</p>
-                {liveUrl ? <Button variant="outline" size="sm" className="w-full" onClick={() => copyText(liveUrl, "Page link copied")}><Copy aria-hidden="true" />Copy Page Link</Button> : null}
+                <p className="text-[12px] text-ink-3">{t("editor.stats.explainer")}</p>
+                {liveUrl ? <Button variant="outline" size="sm" className="w-full" onClick={() => copyText(liveUrl, t("editor.stats.link_copied"))}><Copy aria-hidden="true" />{t("editor.stats.copy_link")}</Button> : null}
               </div>
             </div>
           )}
@@ -552,29 +556,29 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
       <FormDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
-        title={`${isFunnel ? "Funnel" : "Website"} Settings`}
-        description="Changes apply when you save."
+        title={isFunnel ? t("editor.settings.funnel_title") : t("editor.settings.website_title")}
+        description={t("editor.settings.description")}
         size="lg"
         onSubmit={() => setSettingsOpen(false)}
-        submitText="Done"
-        footerStart={published ? <Button type="button" variant="ghost" className="text-red-300 hover:text-red-200" onClick={unpublish}>Unpublish</Button> : null}
+        submitText={t("common:actions.done")}
+        footerStart={published ? <Button type="button" variant="ghost" className="text-red-300 hover:text-red-200" onClick={unpublish}>{t("editor.settings.unpublish")}</Button> : null}
       >
         <div className="space-y-4">
-          <Field label="Name" required><TextInput value={draft.name} onChange={(v) => mutate((d) => { d.name = v; })} /></Field>
-          <Field label="URL slug" required hint={`${window.location.origin}/s/${accountId}/${slugify(draft.slug) || "…"}`}>
+          <Field label={t("editor.fields.name")} required><TextInput value={draft.name} onChange={(v) => mutate((d) => { d.name = v; })} /></Field>
+          <Field label={t("editor.fields.slug")} required hint={`${window.location.origin}/s/${accountId}/${slugify(draft.slug) || "…"}`}>
             <TextInput spellCheck={false} value={draft.slug} onChange={(v) => mutate((d) => { d.slug = v.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60); })} />
           </Field>
-          <Field label="Type" hint="Funnels show steps in order and “Next step” buttons move forward. Websites show a menu of pages.">
+          <Field label={t("editor.settings.type")} hint={t("editor.settings.type_hint")}>
             <NativeSelect value={draft.type} onChange={(e) => mutate((d) => { d.type = e.target.value; })}>
-              <option value="funnel">Funnel</option>
-              <option value="website">Website</option>
+              <option value="funnel">{t("editor.settings.funnel")}</option>
+              <option value="website">{t("editor.settings.website")}</option>
             </NativeSelect>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Font"><NativeSelect value={draft.theme.font || "sans"} onChange={(e) => mutate((d) => { d.theme.font = e.target.value; })}>{FONTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</NativeSelect></Field>
-            <Field label="Brand colour"><ColorInput value={draft.theme.primary} onChange={(v) => mutate((d) => { d.theme.primary = v; })} /></Field>
-            <Field label="Page background"><ColorInput value={draft.theme.background} onChange={(v) => mutate((d) => { d.theme.background = v; })} /></Field>
-            <Field label="Text colour"><ColorInput value={draft.theme.text} onChange={(v) => mutate((d) => { d.theme.text = v; })} /></Field>
+            <Field label={t("editor.style.font")}><NativeSelect value={draft.theme.font || "sans"} onChange={(e) => mutate((d) => { d.theme.font = e.target.value; })}>{FONTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</NativeSelect></Field>
+            <Field label={t("editor.settings.brand_color")}><ColorInput value={draft.theme.primary} onChange={(v) => mutate((d) => { d.theme.primary = v; })} /></Field>
+            <Field label={t("editor.settings.page_background")}><ColorInput value={draft.theme.background} onChange={(v) => mutate((d) => { d.theme.background = v; })} /></Field>
+            <Field label={t("editor.style.text_color")}><ColorInput value={draft.theme.text} onChange={(v) => mutate((d) => { d.theme.text = v; })} /></Field>
           </div>
           <div className="border-t border-line pt-4">
             <DomainPanel value={draft.domain?.name} onChange={(v) => mutate((d) => { d.domain = { ...(d.domain || {}), name: v, requested_at: d.domain?.requested_at || new Date().toISOString() }; })} accountId={accountId} siteSlug={slugify(draft.slug)} siteId={siteId} />

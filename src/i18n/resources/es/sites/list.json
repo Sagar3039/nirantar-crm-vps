@@ -1,0 +1,146 @@
+{
+  "title": "Sitios",
+  "description": "Crea embudos, sitios web y formularios. Cada envío crea o actualiza un contacto en esta subcuenta.",
+  "tabs": {
+    "funnels": "Embudos",
+    "websites": "Sitios web",
+    "forms": "Formularios",
+    "surveys": "Encuestas",
+    "chat_widget": "Widget de chat"
+  },
+  "new": {
+    "survey": "Nueva encuesta",
+    "form": "Nuevo formulario",
+    "funnel": "Nuevo embudo",
+    "website": "Nuevo sitio web"
+  },
+  "stats": {
+    "funnels": "Embudos",
+    "page_views": "Vistas de página",
+    "page_views_hint": "Únicas por sesión",
+    "page_optins": "Registros en páginas",
+    "pct_of_views": "{{pct}} % de las vistas",
+    "form_submissions": "Envíos de formularios"
+  },
+  "shown_one": "{{count}} mostrado",
+  "shown_many": "{{count}} mostrados",
+  "shown_other": "{{count}} mostrados",
+  "search": {
+    "surveys": "Buscar encuestas…",
+    "forms": "Buscar formularios…",
+    "sites": "Buscar sitios…"
+  },
+  "empty": {
+    "no_match": "Nada coincide con tu búsqueda",
+    "no_match_body": "Prueba con otro nombre.",
+    "surveys": "Aún no hay encuestas",
+    "surveys_body": "Crea una encuesta de varios pasos para calificar prospectos o recopilar opiniones.",
+    "forms": "Aún no hay formularios",
+    "forms_body": "Crea un formulario y luego comparte su enlace, insértalo o agrégalo a una página de un embudo.",
+    "funnels": "Aún no hay embudos",
+    "funnels_body": "Un embudo es una secuencia de páginas (registro, agradecimiento…) que lleva a los visitantes hacia un objetivo.",
+    "websites": "Aún no hay sitios web",
+    "websites_body": "Crea un sitio web de varias páginas o agrega un enlace a un sitio alojado en otro lugar."
+  },
+  "status": {
+    "draft": "Borrador",
+    "active": "Activo",
+    "published": "Publicado"
+  },
+  "forms": {
+    "survey_meta": "Encuesta · {{steps}} pasos",
+    "form_meta": "Formulario",
+    "fields_one": "{{count}} campo",
+    "fields_many": "{{count}} campos",
+    "fields_other": "{{count}} campos",
+    "submissions_one": "{{n}} envío",
+    "submissions_many": "{{n}} envíos",
+    "submissions_other": "{{n}} envíos"
+  },
+  "sites": {
+    "steps_one": "{{count}} paso",
+    "steps_many": "{{count}} pasos",
+    "steps_other": "{{count}} pasos",
+    "pages_one": "{{count}} página",
+    "pages_many": "{{count}} páginas",
+    "pages_other": "{{count}} páginas",
+    "stats": "{{views}} vistas · {{optins}} registros"
+  },
+  "actions": {
+    "copy_link": "Copiar enlace de {{name}}",
+    "duplicate": "Duplicar {{name}}",
+    "edit": "Editar {{name}}",
+    "delete": "Eliminar {{name}}",
+    "open": "Abrir {{name}}"
+  },
+  "link": {
+    "add": "Agregar enlace externo",
+    "edit": "Editar enlace externo",
+    "badge": "Enlace externo",
+    "hosted_elsewhere": "Alojado en otro lugar",
+    "description": "Para un sitio alojado en otro lugar. Se muestra aquí para tu equipo; no se crea ni se publica aquí.",
+    "save": "Guardar enlace",
+    "name_placeholder": "Sitio web principal"
+  },
+  "fields": {
+    "name": "Nombre",
+    "url": "URL"
+  },
+  "workflows_hint": "Los flujos de trabajo pueden empezar cuando se envía un formulario: abre <link>Automatizaciones</link> y usa el disparador “Formulario enviado”.",
+  "create": {
+    "form_body": "Después puedes agregar campos, pasos y lógica.",
+    "funnel_body": "Empieza con una página de registro y una de agradecimiento.",
+    "website_body": "Empieza con una página de inicio que puedes editar.",
+    "creating": "Creando…",
+    "form_placeholder": "Contáctanos",
+    "funnel_placeholder": "Consulta gratuita",
+    "website_placeholder": "Sitio web principal",
+    "start_with": "Empezar con",
+    "kind_form": "Formulario (una página)",
+    "kind_survey": "Encuesta (dos pasos con una pregunta de opción)",
+    "template": "Plantilla",
+    "blank_funnel": "En blanco (embudo inicial de 2 pasos)",
+    "blank_website": "En blanco (sitio básico de 1 página)"
+  },
+  "confirm": {
+    "delete_title": "¿Eliminar “{{name}}”?",
+    "delete_link_body": "El enlace se quita de esta lista.",
+    "delete_site_body": "Se eliminan todas sus páginas. Esta acción no se puede deshacer.",
+    "delete_site_body_published": "Las páginas publicadas dejan de estar en línea y se eliminan todas sus páginas. Esta acción no se puede deshacer.",
+    "delete_link": "Eliminar enlace",
+    "delete_funnel": "Eliminar embudo",
+    "delete_website": "Eliminar sitio web",
+    "delete_form_body": "El formulario deja de aceptar envíos. Los contactos y sus entradas en la cronología se conservan.",
+    "delete_form_body_used": "El formulario deja de aceptar envíos. Los contactos y sus entradas en la cronología se conservan. Se usa en {{sites}}; esas secciones mostrarán un error.",
+    "delete_form": "Eliminar formulario"
+  },
+  "toasts": {
+    "form_created": "Formulario creado",
+    "survey_created": "Encuesta creada",
+    "funnel_created": "Embudo creado",
+    "website_created": "Sitio web creado",
+    "create_no_permission": "No tienes permiso para crear esto aquí.",
+    "create_failed": "No se pudo crear. Inténtalo de nuevo.",
+    "deleted": "Eliminado",
+    "delete_no_permission": "No tienes permiso para eliminar esto.",
+    "delete_failed": "No se pudo eliminar. Inténtalo de nuevo.",
+    "copy_created": "Copia creada",
+    "copy_created_draft": "Copia creada como borrador",
+    "duplicate_failed": "No se pudo duplicar. Inténtalo de nuevo.",
+    "form_deleted": "Formulario eliminado",
+    "form_delete_no_permission": "No tienes permiso para eliminar formularios.",
+    "form_delete_failed": "No se pudo eliminar el formulario. Inténtalo de nuevo.",
+    "link_saved": "Enlace guardado",
+    "form_link_copied": "Enlace del formulario copiado"
+  },
+  "errors": {
+    "name_required": "Escribe un nombre.",
+    "no_access": "No tienes acceso a los sitios de esta subcuenta.",
+    "load_failed": "No se pudieron cargar los sitios. Actualiza para intentarlo de nuevo.",
+    "link_save_failed": "No se pudo guardar el enlace. Inténtalo de nuevo.",
+    "url_required": "Escribe la URL.",
+    "url_protocol": "Solo se permiten enlaces http:// y https://.",
+    "url_no_host": "Eso no parece una dirección web.",
+    "url_invalid": "Eso no parece una URL válida."
+  }
+}

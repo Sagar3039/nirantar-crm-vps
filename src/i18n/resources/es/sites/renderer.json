@@ -1,0 +1,12 @@
+{
+  "countdown_unset": "Define una fecha de fin para esta cuenta regresiva.",
+  "choose_form": "Elige un formulario para esta sección.",
+  "add_image": "Agrega una imagen",
+  "paste_video": "Pega un enlace de YouTube, Vimeo, Loom o Wistia",
+  "calendar_preview": "El calendario de reservas “{{slug}}” aparece aquí en la página publicada.",
+  "choose_calendar": "Elige un calendario de reservas para esta sección",
+  "unsupported": "Sección no compatible: {{type}}",
+  "empty_editor": "Agrega una sección de la biblioteca para empezar esta página.",
+  "edit_section": "Editar la sección {{name}}",
+  "preview_submitted": "Solo vista previa: este envío no se guardó."
+}
