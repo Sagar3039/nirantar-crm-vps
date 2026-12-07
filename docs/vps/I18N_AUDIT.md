@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 865 | 496 | 151 | 12857 | 7196 | 35.9% |
+| 865 | 498 | 153 | 12613 | 7297 | 36.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 7289 | 7289 | 100% | 113 | 0 | 0 |
+| es | 7444 | 7444 | 100% | 114 | 0 | 0 |
 
 ## Modules
 
@@ -33,7 +33,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | support | 20 | 2 | 510 | 0 | 0% |
 | sites | 9 | 1 | 486 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
-| search | 3 | 1 | 244 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | public | 9 | 1 | 172 | 0 | 0% |
@@ -89,6 +88,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 
@@ -425,15 +425,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountPayments.jsx | 457 | 0 | baseline |
-
-</details>
-
-<details><summary>search: 244 in 2 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/search/NavSearchBar.jsx | 124 | 0 | baseline |
-| src/components/search/GlobalSearchModal.jsx | 120 | 0 | baseline |
 
 </details>
 

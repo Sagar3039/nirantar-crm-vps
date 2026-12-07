@@ -213,8 +213,6 @@
     "src/components/recordings/RecordingPlayer.jsx",
     "src/components/recordings/RecordingSettingsPanel.jsx",
     "src/components/recordings/recordingsQuery.js",
-    "src/components/search/GlobalSearchModal.jsx",
-    "src/components/search/NavSearchBar.jsx",
     "src/components/sites/FormBuilder.jsx",
     "src/components/sites/FormRenderer.jsx",
     "src/components/sites/FormSubmissions.jsx",

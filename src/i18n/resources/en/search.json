@@ -1,0 +1,271 @@
+{
+  "results_count_one": "{{count}} result",
+  "results_count_other": "{{count}} results",
+  "scope": {
+    "this_subaccount": "This sub-account",
+    "agency_workspace": "Agency workspace"
+  },
+  "filters": {
+    "contacts": "Contacts",
+    "deals": "Deals",
+    "team": "Team",
+    "calendars": "Calendars",
+    "navigation": "Pages & Settings",
+    "subaccounts": "Sub-Accounts",
+    "pipelines": "Pipelines"
+  },
+  "categories": {
+    "contacts": "Contacts",
+    "team": "Team Members",
+    "opportunities": "Opportunities",
+    "calendars": "Calendars",
+    "navigation": "Pages & Settings",
+    "subaccounts": "Sub-Accounts",
+    "pipelines": "Pipelines",
+    "general": "General"
+  },
+  "types": {
+    "contact": "contact",
+    "team": "team",
+    "opportunity": "opportunity",
+    "calendar": "calendar",
+    "page": "page",
+    "setting": "setting",
+    "subaccount": "subaccount",
+    "pipeline": "pipeline"
+  },
+  "items": {
+    "unnamed_contact": "Unnamed Contact",
+    "contact": "Contact",
+    "team_member": "Team Member",
+    "staff_role": "STAFF",
+    "unnamed_deal": "Unnamed Deal",
+    "deal": "Deal",
+    "meeting_with": "Meeting: {{name}}",
+    "scheduled_appointment": "Scheduled Appointment",
+    "calendar_event": "Calendar Event",
+    "unnamed_subaccount": "Unnamed Sub-Account",
+    "subaccount_workspace": "Sub-Account Workspace",
+    "sales_pipeline": "Sales Pipeline",
+    "stage_count_one": "{{count}} stages",
+    "stage_count_other": "{{count}} stages",
+    "pipeline_board": "Pipeline Board"
+  },
+  "footer": {
+    "navigate": "Navigate",
+    "open": "Open",
+    "close": "Close"
+  },
+  "nav_bar": {
+    "placeholder_subaccount": "Search contacts, deals, team…",
+    "placeholder_agency": "Search sub-accounts, team, pipelines…",
+    "filters": {
+      "all": "All"
+    },
+    "searching": "Searching…",
+    "loading_results": "Loading results…",
+    "partial_error": "Some results couldn't be loaded.",
+    "load_error": "Search couldn't load. Try again.",
+    "results_label": "Search results",
+    "no_matches": "No matches for \"{{query}}\"",
+    "type_to_search": "Type to search…",
+    "hint_subaccount": "Search contacts by name, email or phone, deals, team, calendars or settings.",
+    "hint_agency": "Search sub-accounts, team, contacts, pipelines or settings."
+  },
+  "modal": {
+    "placeholder_subaccount": "Search contacts, opportunities, appointments, settings…",
+    "placeholder_agency": "Search sub-accounts, team members, pipelines, settings…",
+    "filters": {
+      "all": "All Results"
+    },
+    "no_contact_info": "No contact info",
+    "clear_input": "Clear input",
+    "close_esc": "Close (Esc)",
+    "no_results": "No results for \"{{query}}\"",
+    "nothing_yet": "Nothing to show yet",
+    "hint_subaccount": "Try a contact name, phone number, opportunity title or settings page.",
+    "hint_agency": "Try a sub-account name, team member, pipeline or agency setting."
+  },
+  "pages": {
+    "nav_launchpad": {
+      "title": "Launchpad",
+      "subtitle": "Onboarding checklist & setup guides"
+    },
+    "nav_dashboard": {
+      "title": "Account Dashboard",
+      "subtitle": "Overview metrics, funnel stats & tasks"
+    },
+    "nav_conversations": {
+      "title": "Conversations Inbox",
+      "subtitle": "2-way SMS, WhatsApp, and Email inbox"
+    },
+    "nav_calendars": {
+      "title": "Calendars & Appointments",
+      "subtitle": "Booking schedule, calendar sync & events"
+    },
+    "nav_contacts": {
+      "title": "Contacts & Leads",
+      "subtitle": "Customer database, smart lists & bulk actions"
+    },
+    "nav_opportunities": {
+      "title": "Opportunities & Pipelines",
+      "subtitle": "Sales pipelines, deal stages & revenue tracking"
+    },
+    "nav_payments": {
+      "title": "Payments & Invoices",
+      "subtitle": "Invoicing, transactions, orders & Stripe"
+    },
+    "nav_ai_agents": {
+      "title": "AI Agents",
+      "subtitle": "Autonomous conversational bots & AI workflows"
+    },
+    "nav_marketing": {
+      "title": "Marketing & Campaigns",
+      "subtitle": "Email campaigns, templates & social planner"
+    },
+    "nav_automation": {
+      "title": "Automations & Workflows",
+      "subtitle": "Workflow builder, triggers and automated actions"
+    },
+    "nav_sites": {
+      "title": "Sites & Funnels",
+      "subtitle": "Websites, landing pages, forms & surveys"
+    },
+    "nav_memberships": {
+      "title": "Memberships & Courses",
+      "subtitle": "Course builder, products & student portals"
+    },
+    "nav_media_storage": {
+      "title": "Media Storage",
+      "subtitle": "File manager, assets & document library"
+    },
+    "nav_reputation": {
+      "title": "Reputation & Reviews",
+      "subtitle": "Google reviews, feedback requests & ratings"
+    },
+    "nav_reporting": {
+      "title": "Reporting & Attribution",
+      "subtitle": "Ad performance, conversion rates & analytics"
+    },
+    "nav_app_marketplace": {
+      "title": "App Marketplace",
+      "subtitle": "Third-party integrations, extensions & plugins"
+    },
+    "setting_business_profile": {
+      "title": "Settings: Business Profile",
+      "subtitle": "Account details, business address & general info"
+    },
+    "setting_billing": {
+      "title": "Settings: Billing & Plan",
+      "subtitle": "Manage subscription, invoices and payment method"
+    },
+    "setting_my_staff": {
+      "title": "Settings: My Staff",
+      "subtitle": "Manage team members, permissions and assignments"
+    },
+    "setting_pipelines": {
+      "title": "Settings: Opportunities & Pipelines",
+      "subtitle": "Customize pipeline stages, win probability & funnels"
+    },
+    "setting_calendars": {
+      "title": "Settings: Calendars",
+      "subtitle": "Configure appointment types, working hours & availability"
+    },
+    "setting_email": {
+      "title": "Settings: Email Services",
+      "subtitle": "From address, reply-to, your own domain or AWS account"
+    },
+    "setting_phone": {
+      "title": "Settings: Phone System",
+      "subtitle": "Twilio numbers, call forwarding, VoIP and voicemail"
+    },
+    "setting_whatsapp": {
+      "title": "Settings: WhatsApp Integration",
+      "subtitle": "Meta WhatsApp Business Cloud API configuration"
+    },
+    "setting_custom_fields": {
+      "title": "Settings: Custom Fields",
+      "subtitle": "Create and manage custom data fields for contacts & deals"
+    },
+    "setting_custom_values": {
+      "title": "Settings: Custom Values",
+      "subtitle": "Manage dynamic merge tags and reusable values"
+    },
+    "setting_import_data": {
+      "title": "Settings: Import Data",
+      "subtitle": "Bulk CSV contact and company import tools"
+    },
+    "setting_data": {
+      "title": "Settings: Export & Delete Data",
+      "subtitle": "Download everything as one file, or delete this workspace"
+    },
+    "contacts_recycle_bin": {
+      "title": "Contacts: Recycle Bin",
+      "subtitle": "Restore deleted contacts (kept for 30 days)"
+    },
+    "setting_scoring": {
+      "title": "Settings: Lead Scoring",
+      "subtitle": "Define scoring rules for contact engagement"
+    },
+    "setting_domains": {
+      "title": "Settings: Domains & Redirects",
+      "subtitle": "Connect custom domains and manage URL redirects"
+    },
+    "setting_integrations": {
+      "title": "Settings: Integrations",
+      "subtitle": "Connect Google, Facebook, Stripe, QuickBooks & Zapier"
+    },
+    "setting_tags": {
+      "title": "Settings: Tags Management",
+      "subtitle": "Manage customer tags, labels and segmentation"
+    },
+    "setting_audit_logs": {
+      "title": "Settings: Audit Logs",
+      "subtitle": "Security activity trail and user action history"
+    },
+    "agency_dashboard": {
+      "title": "Agency Dashboard",
+      "subtitle": "Agency revenue, active clients, and performance metrics"
+    },
+    "agency_subaccounts": {
+      "title": "Sub-Accounts Management",
+      "subtitle": "Manage client workspaces, switch accounts & provision locations"
+    },
+    "agency_team": {
+      "title": "Team Management",
+      "subtitle": "Manage agency staff, sub-account admins & RBAC permissions"
+    },
+    "agency_pipelines": {
+      "title": "Pipelines",
+      "subtitle": "Agency-wide sales pipelines and client acquisition deals"
+    },
+    "agency_contacts": {
+      "title": "Agency Contacts",
+      "subtitle": "Agency-level contacts, client database & partners"
+    },
+    "agency_snapshots": {
+      "title": "Account Snapshots",
+      "subtitle": "Pre-built sub-account blueprints, templates and bundles"
+    },
+    "agency_reselling": {
+      "title": "Reselling & SaaS Mode",
+      "subtitle": "Manage SaaS subscription plans, rebilling & markup"
+    },
+    "agency_addons": {
+      "title": "Add-Ons & Marketplace",
+      "subtitle": "Phone credits, AI tokens, email sending credits"
+    },
+    "agency_affiliate": {
+      "title": "Affiliate Portal",
+      "subtitle": "Referral links, commission tracking and payouts"
+    },
+    "agency_templates": {
+      "title": "Template Library",
+      "subtitle": "Funnels, websites, email templates and automations"
+    },
+    "agency_settings": {
+      "title": "Agency Settings",
+      "subtitle": "Agency branding, company profile, white-label & custom domains"
+    }
+  }
+}
