@@ -1,3 +1,4 @@
+// i18n-ignore-file: English source labels; workflowModel.js runs localizeTexts() over these lists (see modelText.js)
 /**
  * Extra workflow triggers, merged into TRIGGER_CATALOG (workflowModel.js). Same shape as the built-in catalog:
  *   [{ group: "Contact", items: [{ type, label, icon, desc, fields: [{ key, label, kind, options? }], special?, defaults? }] }]
