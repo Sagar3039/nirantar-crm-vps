@@ -1,0 +1,41 @@
+{
+  "title": "Sugerencias",
+  "suggest": "Sugerir una mejora",
+  "description": "Publica mejoras para el producto, mira lo que otros pidieron y vota por lo próximo que construirá el equipo de {{brand}}.",
+  "empty": {
+    "mine_title": "Aún no has publicado ninguna sugerencia",
+    "mine_body": "Cuéntale al equipo de {{brand}} qué te facilitaría el trabajo.",
+    "voted_title": "Aún no has votado",
+    "voted_body": "Vota por las sugerencias que quieres ver hechas realidad.",
+    "filtered_title": "Ninguna sugerencia coincide",
+    "filtered_body": "Prueba otra palabra clave o publícala como una sugerencia nueva.",
+    "none_title": "Aún no hay sugerencias",
+    "none_body": "Sé el primero en decir qué se puede mejorar."
+  },
+  "all_heading": "Todas las sugerencias",
+  "search_placeholder": "Buscar sugerencias…",
+  "filters": {
+    "status": "Estado",
+    "any_status": "Cualquier estado",
+    "category": "Categoría",
+    "any_category": "Cualquier categoría",
+    "sort": "Ordenar",
+    "best_match": "Mejor coincidencia"
+  },
+  "keyword": "Palabra clave:",
+  "error_title": "No se pudieron cargar las sugerencias",
+  "try_again": "Reintentar",
+  "clear_filters": "Borrar filtros",
+  "list_label": "Sugerencias",
+  "load_more": "Cargar más",
+  "popular": {
+    "title": "Palabras clave populares",
+    "empty": "Aquí aparecen las palabras clave de las sugerencias publicadas."
+  },
+  "how": {
+    "title": "Cómo funciona",
+    "search": "Busca primero: votar por una sugerencia existente cuenta más que publicar una copia.",
+    "notified": "Te avisamos cuando una sugerencia que publicaste o votaste cambia de estado o recibe respuesta.",
+    "everyone": "Todos en {{brand}} ven el tablero. Se muestra tu nombre, nunca tu correo ni tu empresa."
+  }
+}

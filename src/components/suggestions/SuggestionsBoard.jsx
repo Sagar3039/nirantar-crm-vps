@@ -5,7 +5,8 @@ import { Lightbulb, Loader2, Plus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect, Page, PageHeader, PageTabs, SearchInput, Section, Toolbar } from "@/components/app/kit";
-import { CATEGORIES, SORTS, STATUSES, VIEWS, appendPage, hasFilters, labelOf, listPayload, readFilters, statusMeta, withVote, writeFilters } from "@/lib/suggestionModel";
+import { useTranslation } from "@/i18n/react";
+import { CATEGORIES, SORTS, STATUSES, VIEWS, appendPage, categoryLabel, hasFilters, listPayload, readFilters, statusMeta, withVote, writeFilters } from "@/lib/suggestionModel";
 import { listSuggestions, popularKeywords, voteSuggestion } from "@/lib/suggestionsApi";
 import SuggestionDetail from "./SuggestionDetail";
 import SuggestionFormDialog from "./SuggestionFormDialog";
@@ -64,7 +65,8 @@ function useList(filters, reload) {
  * search by keyword, vote, comment. Filters and the opened post live in the address bar, so Back works and a filtered
  * board can be bookmarked. Everything is read and written through the `ideas` callable.
  */
-export default function SuggestionsBoard({ title = "Suggestions", actions = null }) {
+export default function SuggestionsBoard({ title, actions = null }) {
+  const { t } = useTranslation("suggestions");
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -89,11 +91,11 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
   latestChange.current = change;
   useEffect(() => {
     if (typed === lastSent.current) return undefined;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       lastSent.current = typed;
       latestChange.current({ search: typed });
     }, 350);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [typed]);
   useEffect(() => {
     if (filters.search !== lastSent.current) {
@@ -135,21 +137,21 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
   const suggest = () => { if (!form.open) setForm({ open: true, editing: null }); };
   const clearAll = () => { setTyped(""); lastSent.current = ""; change({ search: "", tag: "", status: "", category: "", view: "all" }); };
 
-  const suggestButton = <Button size="sm" onClick={suggest}><Plus aria-hidden="true" /> Suggest an Improvement</Button>;
+  const suggestButton = <Button size="sm" onClick={suggest}><Plus aria-hidden="true" /> {t("board.suggest")}</Button>;
   const filtered = hasFilters(filters);
   const emptyText = filters.view === "mine" && !filters.search && !filters.tag && !filters.status && !filters.category
-    ? { title: "You have not posted a suggestion yet", body: `Tell the ${BRAND.name} team what would make your work easier.` }
+    ? { title: t("board.empty.mine_title"), body: t("board.empty.mine_body", { brand: BRAND.name }) }
     : filters.view === "voted" && !filters.search && !filters.tag && !filters.status && !filters.category
-      ? { title: "You have not voted yet", body: "Vote for the suggestions you want to see built." }
+      ? { title: t("board.empty.voted_title"), body: t("board.empty.voted_body") }
       : filtered
-        ? { title: "No suggestions match", body: "Try another keyword, or post it as a new suggestion." }
-        : { title: "No suggestions yet", body: "Be the first to say what should be better." };
+        ? { title: t("board.empty.filtered_title"), body: t("board.empty.filtered_body") }
+        : { title: t("board.empty.none_title"), body: t("board.empty.none_body") };
 
   return (
     <Page>
       <PageHeader
-        title={title}
-        description={`Post product improvements, see what others asked for, and vote on what the ${BRAND.name} team builds next.`}
+        title={title || t("board.title")}
+        description={t("board.description", { brand: BRAND.name })}
         actions={<>{actions}{suggestButton}</>}
       >
         {!openId && <PageTabs items={VIEWS} value={filters.view} onChange={(view) => change({ view })} />}
@@ -171,28 +173,28 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
           <Section flush className="min-w-0 self-start">
-            <h2 className="sr-only">All suggestions</h2>
+            <h2 className="sr-only">{t("board.all_heading")}</h2>
             <Toolbar className="border-b border-line px-4 py-3 sm:px-5">
-              <SearchInput value={typed} onChange={setTyped} placeholder="Search suggestions…" size="sm" maxLength={120} className="w-full sm:w-64" />
-              <NativeSelect size="sm" aria-label="Status" className="w-[140px]" value={filters.status} onChange={(e) => change({ status: e.target.value })}>
-                <option value="">Any status</option>
+              <SearchInput value={typed} onChange={setTyped} placeholder={t("board.search_placeholder")} size="sm" maxLength={120} className="w-full sm:w-64" />
+              <NativeSelect size="sm" aria-label={t("board.filters.status")} className="w-[140px]" value={filters.status} onChange={(e) => change({ status: e.target.value })}>
+                <option value="">{t("board.filters.any_status")}</option>
                 {STATUSES.map((s) => <option key={s} value={s}>{statusMeta(s).label}</option>)}
               </NativeSelect>
-              <NativeSelect size="sm" aria-label="Category" className="w-[150px]" value={filters.category} onChange={(e) => change({ category: e.target.value })}>
-                <option value="">Any category</option>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{labelOf(c)}</option>)}
+              <NativeSelect size="sm" aria-label={t("board.filters.category")} className="w-[150px]" value={filters.category} onChange={(e) => change({ category: e.target.value })}>
+                <option value="">{t("board.filters.any_category")}</option>
+                {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
               </NativeSelect>
-              <NativeSelect size="sm" aria-label="Sort" className="w-[170px] sm:ml-auto" value={!filters.search && filters.sort === "trending" ? "" : filters.sort} onChange={(e) => change({ sort: e.target.value })} disabled={filters.view !== "all"}>
+              <NativeSelect size="sm" aria-label={t("board.filters.sort")} className="w-[170px] sm:ml-auto" value={!filters.search && filters.sort === "trending" ? "" : filters.sort} onChange={(e) => change({ sort: e.target.value })} disabled={filters.view !== "all"}>
                 {/* Without a choice: best match while searching, else trending. */}
                 {filters.search
-                  ? [{ key: "", label: "Best match" }, ...SORTS].map((s) => <option key={s.key} value={s.key}>{s.label}</option>)
+                  ? [{ key: "", label: t("board.filters.best_match") }, ...SORTS].map((s) => <option key={s.key} value={s.key}>{s.label}</option>)
                   : SORTS.map((s) => <option key={s.key} value={s.key === "trending" ? "" : s.key}>{s.label}</option>)}
               </NativeSelect>
             </Toolbar>
 
             {filters.tag && (
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-ink-3 sm:px-5">
-                Keyword: <TagChip tag={filters.tag} active onClick={() => change({ tag: "" })} />
+                {t("board.keyword")} <TagChip tag={filters.tag} active onClick={() => change({ tag: "" })} />
               </div>
             )}
 
@@ -202,18 +204,18 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
               ) : list.error ? (
                 <EmptyState
                   icon={Lightbulb}
-                  title="Could not load suggestions"
+                  title={t("board.error_title")}
                   body={list.error.message}
-                  action={<Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}><RotateCcw aria-hidden="true" /> Try Again</Button>}
+                  action={<Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}><RotateCcw aria-hidden="true" /> {t("board.try_again")}</Button>}
                 />
               ) : list.items.length === 0 ? (
                 <EmptyState
                   icon={Lightbulb}
                   {...emptyText}
-                  action={<>{filtered && <Button size="sm" variant="outline" onClick={clearAll}><X aria-hidden="true" /> Clear Filters</Button>}{suggestButton}</>}
+                  action={<>{filtered && <Button size="sm" variant="outline" onClick={clearAll}><X aria-hidden="true" /> {t("board.clear_filters")}</Button>}{suggestButton}</>}
                 />
               ) : (
-                <ul className={`divide-y divide-line transition-opacity ${list.loading ? "opacity-60" : ""}`} aria-label="Suggestions">
+                <ul className={`divide-y divide-line transition-opacity ${list.loading ? "opacity-60" : ""}`} aria-label={t("board.list_label")}>
                   {list.items.map((i) => (
                     <SuggestionRow key={i.id} item={i} onVote={vote} onOpen={(x) => open(x.id)} onTag={pickTag} activeTag={filters.tag} />
                   ))}
@@ -223,27 +225,27 @@ export default function SuggestionsBoard({ title = "Suggestions", actions = null
             {list.cursor && !list.error && (
               <div className="border-t border-line px-4 py-3 text-center sm:px-5">
                 <Button size="sm" variant="outline" onClick={list.loadMore} disabled={list.loadingMore || list.loading}>
-                  {list.loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} Load More
+                  {list.loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} {t("board.load_more")}
                 </Button>
               </div>
             )}
           </Section>
 
-          <aside className="flex min-w-0 flex-col gap-4" aria-label="Popular keywords">
-            <Section title="Popular keywords">
+          <aside className="flex min-w-0 flex-col gap-4" aria-label={t("board.popular.title")}>
+            <Section title={t("board.popular.title")}>
               {popular.length === 0 ? (
-                <p className="text-[12.5px] text-ink-3">Keywords of posted suggestions show up here.</p>
+                <p className="text-[12.5px] text-ink-3">{t("board.popular.empty")}</p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {popular.map((t) => <TagChip key={t.tag} tag={t.tag} count={t.count} active={t.tag === filters.tag} onClick={() => pickTag(t.tag)} />)}
+                  {popular.map((p) => <TagChip key={p.tag} tag={p.tag} count={p.count} active={p.tag === filters.tag} onClick={() => pickTag(p.tag)} />)}
                 </div>
               )}
             </Section>
-            <Section title="How it works">
+            <Section title={t("board.how.title")}>
               <ul className="space-y-2 text-[12.5px] leading-5 text-ink-3">
-                <li>Search first: voting for an existing suggestion counts for more than a second copy.</li>
-                <li>You are told when a suggestion you posted or voted for changes status or gets an answer.</li>
-                <li>Everyone on {BRAND.name} sees the board. Your name is shown, never your e-mail or company.</li>
+                <li>{t("board.how.search")}</li>
+                <li>{t("board.how.notified")}</li>
+                <li>{t("board.how.everyone", { brand: BRAND.name })}</li>
               </ul>
             </Section>
           </aside>

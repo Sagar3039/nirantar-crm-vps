@@ -1,0 +1,54 @@
+{
+  "status_title": "Status",
+  "release": {
+    "released_in": "Released in {{version}}",
+    "released": "Released",
+    "note": "Release note",
+    "new_tab": "(opens in a new tab)"
+  },
+  "comments": {
+    "title": "Comments",
+    "write_first": "Write a comment first.",
+    "delete_title": "Delete this comment?",
+    "delete_body": "It is removed for everyone.",
+    "delete_confirm": "Delete Comment",
+    "none": "No comments yet. Tell the team how you would use it.",
+    "delete_aria": "Delete comment",
+    "show_more": "Show More Comments",
+    "add_label": "Add a comment",
+    "post": "Post Comment"
+  },
+  "toasts": {
+    "following": "You will be told when its status changes or the team replies.",
+    "not_following": "You won't get updates about this suggestion.",
+    "link_copied": "Link copied. Anyone who uses {{brand}} can open it.",
+    "copy_this": "Copy this link",
+    "deleted": "Suggestion deleted."
+  },
+  "delete": {
+    "title": "Delete \"{{title}}\"?",
+    "body": "Your suggestion, its votes and comments leave the board for everyone.",
+    "confirm": "Delete Suggestion"
+  },
+  "back": "All Suggestions",
+  "error": {
+    "gone_title": "This suggestion is no longer on the board",
+    "title": "Could not open this suggestion",
+    "gone_body": "It was deleted or hidden.",
+    "see_all": "See All Suggestions",
+    "try_again": "Try Again"
+  },
+  "merged_note": "This suggestion was merged into another one; its votes moved there.",
+  "open_merged": "Open “{{title}}”",
+  "hidden_note": "The {{brand}} team hid this suggestion. Only you can see it.",
+  "screenshot_alt": "Screenshot {{n}} of {{total}}",
+  "actions": {
+    "stop_updates": "Stop Updates",
+    "get_updates": "Get Updates",
+    "copy_link": "Copy Link",
+    "edit": "Edit",
+    "delete": "Delete"
+  },
+  "reply_label": "Reply from the {{brand}} team",
+  "merged_here": "Merged into this suggestion"
+}

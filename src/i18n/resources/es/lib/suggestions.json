@@ -17,5 +17,49 @@
     "in_progress": "En curso",
     "released": "Publicada",
     "not_planned": "No planificada"
+  },
+  "boards": {
+    "live": "En el tablero",
+    "hidden": "Ocultas",
+    "merged": "Combinadas",
+    "deleted": "Eliminadas"
+  },
+  "categories": {
+    "contacts": "Contactos",
+    "conversations": "Conversaciones",
+    "calendars": "Calendarios",
+    "opportunities": "Oportunidades",
+    "payments": "Pagos",
+    "automation": "Automatización",
+    "marketing": "Marketing",
+    "sites": "Sitios",
+    "reporting": "Informes",
+    "settings": "Configuración",
+    "mobile": "Móvil",
+    "integrations": "Integraciones",
+    "other": "Otra"
+  },
+  "priorities": {
+    "urgent": "Urgente",
+    "high": "Alta",
+    "medium": "Media",
+    "low": "Baja"
+  },
+  "draft_errors": {
+    "title_short": "Escribe al menos {{min}} caracteres.",
+    "too_long": "Usa como máximo {{max}} caracteres.",
+    "title_words": "El título necesita palabras."
+  },
+  "relative": {
+    "now": "justo ahora",
+    "minutes_one": "hace {{count}} min",
+    "minutes_many": "hace {{count}} min",
+    "minutes_other": "hace {{count}} min",
+    "hours_one": "hace {{count}} h",
+    "hours_many": "hace {{count}} h",
+    "hours_other": "hace {{count}} h",
+    "days_one": "hace {{count}} día",
+    "days_many": "hace {{count}} días",
+    "days_other": "hace {{count}} días"
   }
 }

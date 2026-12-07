@@ -1,0 +1,42 @@
+{
+  "shots": {
+    "title": "Screenshots",
+    "optional": "(optional)",
+    "alt": "Screenshot {{n}}",
+    "remove": "Remove screenshot {{n}}",
+    "new_alt": "New screenshot {{n}}",
+    "remove_named": "Remove {{name}}",
+    "remove_new": "Remove new screenshot {{n}}",
+    "add": "Add Screenshot",
+    "none_editing": "None. Screenshots can only be added when posting.",
+    "hint": "PNG, JPG or WebP, up to {{max}}. Hide names, numbers and other customer details first."
+  },
+  "toasts": {
+    "max_shots": "Up to {{max}} screenshots.",
+    "voted": "Your vote is counted. You will hear when its status changes.",
+    "updated": "Suggestion updated.",
+    "posted": "Thank you. Your suggestion is on the board and your vote is counted."
+  },
+  "title_edit": "Edit your suggestion",
+  "title_new": "Suggest an improvement",
+  "description_edit": "You can edit it until the team starts working on it.",
+  "description_new": "Everyone who uses {{brand}} can see it, vote and comment. The {{brand}} team reads every one.",
+  "save": "Save Changes",
+  "post": "Post Suggestion",
+  "fields": {
+    "title": "Title",
+    "title_hint": "What should be better, in one line.",
+    "title_placeholder": "e.g. Bulk edit opportunities",
+    "keywords": "Keywords",
+    "keywords_hint": "Up to {{max}}. They help others find your suggestion.",
+    "category": "Category",
+    "description": "Description",
+    "description_hint": "Please leave out customer names, phone numbers and e-mail addresses: every company on {{brand}} can read this.",
+    "description_placeholder": "What are you trying to do, and what gets in the way today?"
+  },
+  "similar": {
+    "label": "Similar suggestions",
+    "heading": "Already suggested - vote instead?"
+  },
+  "open_it": "Open it"
+}

@@ -1,0 +1,54 @@
+{
+  "status_title": "Estado",
+  "release": {
+    "released_in": "Publicada en {{version}}",
+    "released": "Publicada",
+    "note": "Nota de la versión",
+    "new_tab": "(se abre en una pestaña nueva)"
+  },
+  "comments": {
+    "title": "Comentarios",
+    "write_first": "Escribe un comentario primero.",
+    "delete_title": "¿Eliminar este comentario?",
+    "delete_body": "Se elimina para todos.",
+    "delete_confirm": "Eliminar comentario",
+    "none": "Aún no hay comentarios. Cuéntale al equipo cómo lo usarías.",
+    "delete_aria": "Eliminar comentario",
+    "show_more": "Ver más comentarios",
+    "add_label": "Agregar un comentario",
+    "post": "Publicar comentario"
+  },
+  "toasts": {
+    "following": "Te avisaremos cuando cambie su estado o el equipo responda.",
+    "not_following": "Ya no recibirás novedades de esta sugerencia.",
+    "link_copied": "Enlace copiado. Cualquiera que use {{brand}} puede abrirlo.",
+    "copy_this": "Copia este enlace",
+    "deleted": "Sugerencia eliminada."
+  },
+  "delete": {
+    "title": "¿Eliminar \"{{title}}\"?",
+    "body": "Tu sugerencia, sus votos y sus comentarios salen del tablero para todos.",
+    "confirm": "Eliminar sugerencia"
+  },
+  "back": "Todas las sugerencias",
+  "error": {
+    "gone_title": "Esta sugerencia ya no está en el tablero",
+    "title": "No se pudo abrir esta sugerencia",
+    "gone_body": "Se eliminó o se ocultó.",
+    "see_all": "Ver todas las sugerencias",
+    "try_again": "Reintentar"
+  },
+  "merged_note": "Esta sugerencia se combinó con otra; sus votos pasaron allí.",
+  "open_merged": "Abrir “{{title}}”",
+  "hidden_note": "El equipo de {{brand}} ocultó esta sugerencia. Solo tú puedes verla.",
+  "screenshot_alt": "Captura de pantalla {{n}} de {{total}}",
+  "actions": {
+    "stop_updates": "Dejar de recibir novedades",
+    "get_updates": "Recibir novedades",
+    "copy_link": "Copiar enlace",
+    "edit": "Editar",
+    "delete": "Eliminar"
+  },
+  "reply_label": "Respuesta del equipo de {{brand}}",
+  "merged_here": "Combinadas en esta sugerencia"
+}

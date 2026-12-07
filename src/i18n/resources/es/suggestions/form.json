@@ -1,0 +1,42 @@
+{
+  "shots": {
+    "title": "Capturas de pantalla",
+    "optional": "(opcional)",
+    "alt": "Captura de pantalla {{n}}",
+    "remove": "Quitar la captura de pantalla {{n}}",
+    "new_alt": "Nueva captura de pantalla {{n}}",
+    "remove_named": "Quitar {{name}}",
+    "remove_new": "Quitar la nueva captura de pantalla {{n}}",
+    "add": "Agregar captura de pantalla",
+    "none_editing": "Ninguna. Las capturas de pantalla solo se pueden agregar al publicar.",
+    "hint": "PNG, JPG o WebP, hasta {{max}}. Antes oculta nombres, números y otros datos de clientes."
+  },
+  "toasts": {
+    "max_shots": "Hasta {{max}} capturas de pantalla.",
+    "voted": "Tu voto cuenta. Te avisaremos cuando cambie su estado.",
+    "updated": "Sugerencia actualizada.",
+    "posted": "Gracias. Tu sugerencia está en el tablero y tu voto cuenta."
+  },
+  "title_edit": "Editar tu sugerencia",
+  "title_new": "Sugerir una mejora",
+  "description_edit": "Puedes editarla hasta que el equipo empiece a trabajar en ella.",
+  "description_new": "Todos los que usan {{brand}} pueden verla, votar y comentar. El equipo de {{brand}} las lee todas.",
+  "save": "Guardar cambios",
+  "post": "Publicar sugerencia",
+  "fields": {
+    "title": "Título",
+    "title_hint": "Qué se puede mejorar, en una línea.",
+    "title_placeholder": "p. ej., Edición masiva de oportunidades",
+    "keywords": "Palabras clave",
+    "keywords_hint": "Hasta {{max}}. Ayudan a otros a encontrar tu sugerencia.",
+    "category": "Categoría",
+    "description": "Descripción",
+    "description_hint": "No incluyas nombres de clientes, números de teléfono ni direcciones de correo: todas las empresas en {{brand}} pueden leer esto.",
+    "description_placeholder": "¿Qué intentas hacer y qué te lo impide hoy?"
+  },
+  "similar": {
+    "label": "Sugerencias parecidas",
+    "heading": "Ya se sugirió: ¿votas en su lugar?"
+  },
+  "open_it": "Abrirla"
+}

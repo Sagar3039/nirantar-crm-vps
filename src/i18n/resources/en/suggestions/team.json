@@ -1,0 +1,131 @@
+{
+  "toasts": {
+    "saved": "Saved.",
+    "saved_told_one": "Saved. {{count}} person was told.",
+    "saved_told_other": "Saved. {{count}} people were told.",
+    "reply_posted": "Reply posted.",
+    "reply_posted_told_one": "Reply posted. {{count}} person was told.",
+    "reply_posted_told_other": "Reply posted. {{count}} people were told.",
+    "reply_removed": "Reply removed.",
+    "comment_posted": "Comment posted.",
+    "hidden": "Hidden from the board.",
+    "deleted": "Deleted.",
+    "comment_deleted": "Comment deleted.",
+    "shots_removed": "Screenshots removed.",
+    "unpinned": "Unpinned.",
+    "pinned": "Pinned to the top of the board.",
+    "shown": "Back on the board.",
+    "restored": "Put back on the board."
+  },
+  "hide": {
+    "title": "Hide this suggestion?",
+    "body": "It leaves the board; only its author still sees it. The reason is for the team only.",
+    "label": "Reason",
+    "default_reason": "Spam",
+    "confirm": "Hide Suggestion"
+  },
+  "delete": {
+    "title": "Delete \"{{title}}\"?",
+    "body": "It leaves the board and its screenshots are deleted for good. The text stays under Deleted and can be put back.",
+    "confirm": "Delete Suggestion"
+  },
+  "delete_comment": {
+    "title": "Delete this comment?",
+    "body": "It is removed for everyone and recorded in the audit log.",
+    "confirm": "Delete Comment"
+  },
+  "remove_shots": {
+    "title": "Remove the screenshots?",
+    "body": "Use this when they show customer details. They are deleted for good.",
+    "confirm": "Remove Screenshots"
+  },
+  "sr": {
+    "suggestion": "Suggestion",
+    "could_not": "Could not be opened",
+    "loading_title": "Loading suggestion",
+    "loading": "Loading…"
+  },
+  "error_title": "Could not open this suggestion",
+  "try_again": "Try Again",
+  "pinned": "Pinned",
+  "meta": {
+    "votes_one": "{{count}} vote",
+    "votes_other": "{{count}} votes",
+    "comments_one": "{{count}} comment",
+    "comments_other": "{{count}} comments",
+    "posted_from": "posted from",
+    "app": "app"
+  },
+  "screenshot_alt": "Screenshot {{n}}",
+  "actions": {
+    "open_board": "Open on the Board",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "merge": "Merge…",
+    "hide": "Hide",
+    "show_again": "Show Again",
+    "put_back": "Put Back",
+    "delete": "Delete"
+  },
+  "hidden_reason": "Hidden: {{reason}}",
+  "merged_into": "Merged into",
+  "includes": "Includes",
+  "status": {
+    "title": "Status",
+    "hint": "The author, voters and followers are told. The note is shown on the suggestion.",
+    "field": "Status",
+    "note": "Note for users (optional)",
+    "update": "Update Status"
+  },
+  "planning": {
+    "title": "Planning",
+    "hint": "Priority and assignee are for the team only.",
+    "priority": "Priority",
+    "none": "None",
+    "assignee": "Assignee",
+    "assignee_placeholder": "A name or a team",
+    "category": "Category",
+    "keywords": "Keywords",
+    "version": "Released in (version)",
+    "version_placeholder": "e.g. 2026.12",
+    "url": "Release note link",
+    "save": "Save Planning"
+  },
+  "reply": {
+    "title": "Official reply",
+    "hint": "Shown at the top of the suggestion with the {{brand}} team badge. Followers are told.",
+    "field": "Reply",
+    "update": "Update Reply",
+    "post": "Post Reply",
+    "remove": "Remove Reply"
+  },
+  "notes": {
+    "title": "Internal notes",
+    "hint": "Never shown to users.",
+    "delete": "Delete note",
+    "new": "New note",
+    "add": "Add Note"
+  },
+  "comments": {
+    "title": "Comments",
+    "none": "No comments yet.",
+    "delete": "Delete comment",
+    "first_shown_one": "The first {{count}} is shown. Open it on the board to read them all.",
+    "first_shown_other": "The first {{count}} are shown. Open it on the board to read them all.",
+    "as_team": "Comment as the {{brand}} team",
+    "post": "Post Comment"
+  },
+  "merge": {
+    "title": "Merge duplicate",
+    "description": "\"{{title}}\" leaves the board. Its votes and followers move to the suggestion you choose; nobody counts twice. This cannot be undone.",
+    "submit": "Merge Suggestion",
+    "search": "Search the suggestion to keep…",
+    "legend": "Merge into",
+    "searching": "Searching…",
+    "none": "No other suggestion matches.",
+    "votes_one": "{{count}} vote",
+    "votes_other": "{{count}} votes",
+    "done_one": "Merged. {{count}} vote moved, {{already}} voted on both.",
+    "done_other": "Merged. {{count}} votes moved, {{already}} voted on both."
+  }
+}

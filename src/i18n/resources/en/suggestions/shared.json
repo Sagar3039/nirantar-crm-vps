@@ -1,0 +1,29 @@
+{
+  "vote": {
+    "add_one": "Vote for {{title}}, {{count}} vote",
+    "add_other": "Vote for {{title}}, {{count}} votes",
+    "remove_one": "Remove your vote for {{title}}, {{count}} vote",
+    "remove_other": "Remove your vote for {{title}}, {{count}} votes"
+  },
+  "tag": {
+    "stop_filter": "Stop filtering by {{tag}}",
+    "show": "Show suggestions about {{tag}}",
+    "show_count": "Show suggestions about {{tag}}, {{number}}",
+    "remove": "Remove keyword {{tag}}"
+  },
+  "team_badge": "{{brand}} team",
+  "you": "You",
+  "row": {
+    "pinned": "Pinned",
+    "hidden": "Hidden by the team",
+    "team_replied": "The {{brand}} team replied",
+    "comments": "comments"
+  },
+  "loading": "Loading suggestions…",
+  "tag_input": {
+    "at_most": "At most {{max}} keywords",
+    "add_another": "Add another…",
+    "example": "e.g. invoices, bulk edit",
+    "popular": "Popular keywords"
+  }
+}

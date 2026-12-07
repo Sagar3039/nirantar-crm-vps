@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { LIMITS, addTags, normalizeTag, tagSuggestions } from "@/lib/suggestionModel";
+import { useTranslation } from "@/i18n/react";
 import { TagChip } from "./parts";
 
 /**
@@ -8,6 +9,7 @@ import { TagChip } from "./parts";
  * `popular`: [{ tag, count }].
  */
 export default function TagInput({ id, value, onChange, popular = [], max = LIMITS.tags, "aria-describedby": describedBy }) {
+  const { t } = useTranslation("suggestions");
   const listId = useId();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
@@ -39,7 +41,7 @@ export default function TagInput({ id, value, onChange, popular = [], max = LIMI
   return (
     <div className="space-y-2">
       <div className={cn("flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2 py-1.5 transition-[border-color,box-shadow]", focused && "border-primary/70 ring-2 ring-primary/25")}>
-        {value.map((t) => <TagChip key={t} tag={t} onRemove={() => onChange(value.filter((x) => x !== t))} />)}
+        {value.map((tag) => <TagChip key={tag} tag={tag} onRemove={() => onChange(value.filter((x) => x !== tag))} />)}
         <input
           id={id}
           role="combobox"
@@ -56,11 +58,11 @@ export default function TagInput({ id, value, onChange, popular = [], max = LIMI
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
           onBlur={() => { setFocused(false); if (normalizeTag(text)) add(text); }}
-          placeholder={full ? `At most ${max} keywords` : value.length ? "Add another…" : "e.g. invoices, bulk edit"}
+          placeholder={full ? t("shared.tag_input.at_most", { max }) : value.length ? t("shared.tag_input.add_another") : t("shared.tag_input.example")}
           className="h-6 min-w-[120px] flex-1 bg-transparent px-1 text-[13px] text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
         />
       </div>
-      <ul id={listId} role="listbox" aria-label="Popular keywords" className={cn("flex flex-wrap gap-1.5", !options.length && "hidden")}>
+      <ul id={listId} role="listbox" aria-label={t("shared.tag_input.popular")} className={cn("flex flex-wrap gap-1.5", !options.length && "hidden")}>
         {options.map((o, i) => (
           <li
             key={o.tag}
