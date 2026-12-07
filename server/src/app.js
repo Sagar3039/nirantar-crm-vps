@@ -219,8 +219,8 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   };
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError || err instanceof InputError) return reply.code(err.statusCode).send(errorBody(err.code, err.message, err.details != null ? { details: err.details } : {}));
-    if (err.validation) return reply.code(400).send({ error: { code: "invalid-argument", message: err.message } });
-    if (err.code === "23503") return reply.code(400).send({ error: { code: "invalid-argument", message: "That company is not in this sub-account." } });
+    if (err.validation) return reply.code(400).send(errorBody("invalid-argument", err.message));
+    if (err.code === "23503") return reply.code(400).send(errorBody("invalid-argument", "That company is not in this sub-account."));
     if (err.code === "23505") return reply.code(409).send(errorBody("already-exists", "That record already exists."));
     if (err.code === "22P02" || err.code === "22007" || err.code === "22008") return reply.code(400).send(errorBody("invalid-argument", "A value has the wrong format."));
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send(errorBody("bad-request", err.message));

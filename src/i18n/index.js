@@ -19,7 +19,7 @@ import { setLibTranslator } from "../lib/libText.js";
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
 /** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
-export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites", "settings", "shell", "search", "platform", "pipeline", "marketing", "onboarding", "support", "notifications", "auth", "access", "ai", "audit", "bulk", "calendar", "dashboard"];
+export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites", "settings", "shell", "search", "platform", "pipeline", "marketing", "onboarding", "support", "notifications", "auth", "access", "ai", "audit", "bulk", "calendar", "dashboard", "errors"];
 export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
 /*
@@ -30,7 +30,8 @@ export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
  * English is bundled (the first paint and every fallback have text); every other language is fetched per namespace,
  * the first time a screen of that module is shown in that language.
  */
-const english = import.meta.glob(["./resources/en/*.json", "./resources/en/*/*.json"], { eager: true, import: "default" });
+// English server errors are not bundled: in English the API's own message is shown (see setServerErrorTranslator).
+const english = import.meta.glob(["./resources/en/*.json", "./resources/en/*/*.json", "!./resources/en/errors/**"], { eager: true, import: "default" });
 const others = import.meta.glob(["./resources/*/*.json", "./resources/*/*/*.json", "!./resources/en/**"], { import: "default" });
 
 /** "./resources/es/contacts/list.json" -> { lng: "es", ns: "contacts", section: "list" } */
@@ -144,7 +145,18 @@ export function applyDocumentLanguage(code, doc = globalThis.document) {
 export const t = (...args) => i18next.t(...args);
 // API errors that carry a stable key (server/src/lib/errorKeys.js) show in the person's language; English otherwise.
 // English keeps the server's exact text (some messages name the module or action).
-setServerErrorTranslator((key, params, message) => (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE) ? message : i18next.t(`common:errors.server.${key}`, { ...params, defaultValue: message })));
+// Another language reads errors:server.<key>; that namespace loads with the language, so the first error is translated too.
+const isEnglish = () => String(currentLanguage()).startsWith(DEFAULT_LANGUAGE);
+const loadErrorTexts = () => {
+  if (!isEnglish() && !i18next.hasLoadedNamespace("errors")) i18next.loadNamespaces("errors").catch(() => {});
+};
+i18next.on("languageChanged", loadErrorTexts);
+loadErrorTexts();
+setServerErrorTranslator((key, params, message) => {
+  if (isEnglish()) return message;
+  loadErrorTexts();
+  return i18next.t(`errors:server.${key}`, { ...params, defaultValue: message });
+});
 // Labels of the shared src/lib models (src/lib/libText.js): English keeps the text given at the call site; another
 // language reads lib:<key>, loading the namespace the first time (screens re-render on "loaded" through useTranslation).
 setLibTranslator((key, values, english) => {
