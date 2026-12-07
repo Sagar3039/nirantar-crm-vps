@@ -1,0 +1,70 @@
+{
+  "funnel": {
+    "delivered": "Entregados",
+    "opened": "Abiertos",
+    "clicked": "Con clic",
+    "title": "Embudo de interacción",
+    "desc": "Destinatarios desde la entrega hasta el clic."
+  },
+  "kpi": {
+    "delivered": "Correos entregados",
+    "deliveredSub": "Tasa de entrega",
+    "bounced": "Rebotados",
+    "bouncedSub": "Rebotes duros y suaves",
+    "unsubscribed": "Suscripciones canceladas",
+    "unsubscribedSub": "Bajas",
+    "spam": "Quejas de spam",
+    "spamSub": "Marcados como spam",
+    "about": "Acerca de {{label}}"
+  },
+  "filters": {
+    "campaign": "Campaña",
+    "allCampaigns": "Todas las campañas ({{count}})",
+    "dateRange": "Rango de fechas",
+    "last7": "Últimos 7 días",
+    "last30": "Últimos 30 días",
+    "thisMonth": "Este mes",
+    "last90": "Últimos 90 días",
+    "allTime": "Todo el tiempo"
+  },
+  "empty": {
+    "title": "Aún no se ha enviado ninguna campaña",
+    "body": "Envía tu primera campaña para ver aquí las entregas, aperturas, clics y conversiones."
+  },
+  "trend": {
+    "title": "Tendencia",
+    "desc": "Cómo cambió la tasa seleccionada en el período.",
+    "metric": "Métrica",
+    "average": "Promedio del período",
+    "rate": "Tasa: {{rate}} %",
+    "events": "Eventos: {{count}} / {{total}}"
+  },
+  "metrics": {
+    "openRate": "Tasa de apertura",
+    "clickRate": "Tasa de clics",
+    "bounceRate": "Tasa de rebote",
+    "unsubscribeRate": "Tasa de bajas"
+  },
+  "top": {
+    "title": "Correos con mejor rendimiento",
+    "search": "Buscar correos",
+    "searchPlaceholder": "Buscar correos…",
+    "showCounts": "Mostrar cantidades",
+    "sortBy": "Ordenar por",
+    "sortOpen": "Ordenar: tasa de apertura",
+    "sortClick": "Ordenar: tasa de clics",
+    "sortDelivered": "Ordenar: entregados",
+    "sortDate": "Ordenar: fecha",
+    "emptyTitle": "No hay correos para clasificar",
+    "emptyNone": "Envía una campaña y sus resultados aparecerán aquí.",
+    "emptyNoMatch": "Ninguna campaña coincide con tu búsqueda o filtros.",
+    "columns": {
+      "title": "Título",
+      "sent": "Enviado",
+      "delivered": "Entregados",
+      "type": "Tipo"
+    },
+    "untitled": "Campaña sin título",
+    "emailCampaign": "Campaña de correo"
+  }
+}

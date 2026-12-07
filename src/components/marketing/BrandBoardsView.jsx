@@ -19,6 +19,7 @@ async function writeBrand(accountId, data) {
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
 
 const DEFAULT_BRAND_COLORS = [
   { id: "primary", name: "Primary Brand", hex: "#2563EB", usage: "Main CTAs, buttons, primary accents" },
@@ -35,6 +36,7 @@ function isViewerOf(user, accountId) {
 }
 
 export default function BrandBoardsView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const { user } = useAuth();
   const readOnly = isViewerOf(user, accountId);
   const [colors, setColors] = useState(DEFAULT_BRAND_COLORS);
@@ -76,7 +78,7 @@ export default function BrandBoardsView({ accountId }) {
   const handleCopyHex = (hex) => {
     navigator.clipboard.writeText(hex);
     setCopiedHex(hex);
-    toast.success(`Copied ${hex} to clipboard`);
+    toast.success(t("brand.toasts.copied", { hex }));
     setTimeout(() => setCopiedHex(null), 2000);
   };
 
@@ -121,10 +123,10 @@ export default function BrandBoardsView({ accountId }) {
           updated_at: new Date().toISOString(),
         },
       );
-      toast.success("Brand board style guidelines saved");
+      toast.success(t("brand.toasts.saved"));
     } catch (err) {
       console.error("Error saving brand settings:", err);
-      toast.error("Could not save brand guidelines");
+      toast.error(t("brand.toasts.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -134,23 +136,23 @@ export default function BrandBoardsView({ accountId }) {
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[72ch] text-[13px] text-ink-3">Your colours, fonts, logo and voice rules in one place for templates and pages.</p>
+        <p className="max-w-[72ch] text-[13px] text-ink-3">{t("brand.intro")}</p>
         <Button
           onClick={handleSave}
           disabled={saving || readOnly}
           size="sm"
         >
-          <Save aria-hidden="true" className="w-3.5 h-3.5" /> {saving ? "Saving…" : "Save Brand Board"}
+          <Save aria-hidden="true" className="w-3.5 h-3.5" /> {saving ? t("common:status.saving") : t("brand.save")}
         </Button>
       </div>
       {readOnly && (
         <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs text-ink-3">
-          You have view-only access, so the brand board can't be changed here. You can still copy colour codes.
+          {t("brand.readOnly")}
         </p>
       )}
 
       {loading ? (
-        <p className="text-center py-10 text-xs text-ink-3">Loading brand settings…</p>
+        <p className="text-center py-10 text-xs text-ink-3">{t("brand.loading")}</p>
       ) : (
         <>
           {/* Color Palette Section */}
@@ -158,13 +160,13 @@ export default function BrandBoardsView({ accountId }) {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                  <Palette aria-hidden="true" className="w-4 h-4 text-primary" /> Brand Color Palette
+                  <Palette aria-hidden="true" className="w-4 h-4 text-primary" /> {t("brand.palette.title")}
                 </h3>
-                <p className="text-xs text-ink-3 mt-0.5">{readOnly ? "Click a hex code to copy it" : "Click the color box to pick custom hex codes"}</p>
+                <p className="text-xs text-ink-3 mt-0.5">{readOnly ? t("brand.palette.hintCopy") : t("brand.palette.hintPick")}</p>
               </div>
               {!readOnly && (
                 <Button variant="outline" size="sm" onClick={handleAddColor} className="rounded-xl text-xs gap-1">
-                  <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Swatch
+                  <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("brand.palette.add")}
                 </Button>
               )}
             </div>
@@ -187,10 +189,10 @@ export default function BrandBoardsView({ accountId }) {
                             value={c.hex}
                             onChange={(e) => handleColorChange(c.id, e.target.value)}
                             className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                            title="Pick custom color"
+                            title={t("common:tags.custom_color")}
                           />
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/20 text-white text-[11px] font-semibold transition-opacity pointer-events-none">
-                            Change
+                            {t("brand.palette.change")}
                           </div>
                         </>
                       )}
@@ -201,7 +203,7 @@ export default function BrandBoardsView({ accountId }) {
                         type="text"
                         value={c.name}
                         readOnly={readOnly}
-                        aria-label="Swatch name"
+                        aria-label={t("brand.palette.name")}
                         onChange={(e) => handleColorNameChange(c.id, e.target.value)}
                         className={`font-semibold text-xs text-ink bg-transparent border-b border-transparent focus:outline-hidden w-full ${readOnly ? "" : "hover:border-line focus:border-primary"}`}
                       />
@@ -221,11 +223,11 @@ export default function BrandBoardsView({ accountId }) {
                   <div className="mt-3 pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3">
                     <span className="truncate">{c.usage}</span>
                     {!readOnly && colors.length > 2 && (
-                      <button aria-label="Remove Swatch"
+                      <button aria-label={t("brand.palette.remove")}
                         type="button"
                         onClick={() => handleRemoveColor(c.id)}
                         className="p-1 hover:text-destructive transition-colors shrink-0"
-                        title="Remove Swatch"
+                        title={t("brand.palette.remove")}
                       >
                         <Trash2 aria-hidden="true" className="w-3 h-3" />
                       </button>
@@ -239,48 +241,48 @@ export default function BrandBoardsView({ accountId }) {
           {/* Typography & Brand Voice */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="panel p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-ink">Typography Standards</h3>
+              <h3 className="text-sm font-semibold text-ink">{t("brand.type.title")}</h3>
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-ink mb-1">Headline Font Family</label>
+                  <label className="block text-xs font-medium text-ink mb-1">{t("brand.type.headline")}</label>
                   <select
                     value={headlineFont}
                     disabled={readOnly}
                     onChange={(e) => setHeadlineFont(e.target.value)}
                     className="w-full text-xs bg-canvas border border-line rounded-xl px-3 py-2 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-70"
                   >
-                    <option value="Plus Jakarta Sans">Plus Jakarta Sans (Modern Geometric)</option>
-                    <option value="Inter">Inter (Clean System Sans)</option>
-                    <option value="Outfit">Outfit (Bold Display)</option>
-                    <option value="Playfair Display">Playfair Display (Editorial Serif)</option>
+                    <option value="Plus Jakarta Sans">{t("brand.type.font", { font: "Plus Jakarta Sans", style: t("brand.type.styles.geometric") })}</option>
+                    <option value="Inter">{t("brand.type.font", { font: "Inter", style: t("brand.type.styles.systemSans") })}</option>
+                    <option value="Outfit">{t("brand.type.font", { font: "Outfit", style: t("brand.type.styles.display") })}</option>
+                    <option value="Playfair Display">{t("brand.type.font", { font: "Playfair Display", style: t("brand.type.styles.serif") })}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-ink mb-1">Body Font Family</label>
+                  <label className="block text-xs font-medium text-ink mb-1">{t("brand.type.body")}</label>
                   <select
                     value={bodyFont}
                     disabled={readOnly}
                     onChange={(e) => setBodyFont(e.target.value)}
                     className="w-full text-xs bg-canvas border border-line rounded-xl px-3 py-2 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-70"
                   >
-                    <option value="Inter">Inter (Optimal Screen Readability)</option>
-                    <option value="Roboto">Roboto (Standard Clean)</option>
-                    <option value="Open Sans">Open Sans (Friendly Sans)</option>
+                    <option value="Inter">{t("brand.type.font", { font: "Inter", style: t("brand.type.styles.readable") })}</option>
+                    <option value="Roboto">{t("brand.type.font", { font: "Roboto", style: t("brand.type.styles.clean") })}</option>
+                    <option value="Open Sans">{t("brand.type.font", { font: "Open Sans", style: t("brand.type.styles.friendly") })}</option>
                   </select>
                 </div>
               </div>
             </div>
 
             <div className="panel p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-ink">Brand Voice & Copywriting Tone</h3>
+              <h3 className="text-sm font-semibold text-ink">{t("brand.voice.title")}</h3>
               <textarea
                 value={brandVoice}
                 readOnly={readOnly}
-                aria-label="Brand voice and copywriting tone"
+                aria-label={t("brand.voice.aria")}
                 onChange={(e) => setBrandVoice(e.target.value)}
                 rows={4}
-                placeholder="Enter tone guidelines for your brand (e.g. professional, direct, customer-centric)…"
+                placeholder={t("brand.voice.placeholder")}
                 className="w-full text-xs bg-canvas border border-line rounded-xl p-3 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
               />
             </div>

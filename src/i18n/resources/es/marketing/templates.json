@@ -1,0 +1,81 @@
+{
+  "toasts": {
+    "loadFailed": "No se pudieron cargar las plantillas de correo.",
+    "duplicated": "\"{{name}}\" duplicada",
+    "duplicateFailed": "No se pudo duplicar la plantilla.",
+    "deleted": "Plantilla \"{{name}}\" eliminada",
+    "deleteFailed": "No se pudo eliminar la plantilla.",
+    "updated": "Plantilla de correo actualizada",
+    "created": "Plantilla de correo creada",
+    "saveFailed": "No se pudo guardar la plantilla."
+  },
+  "tabs": {
+    "mine": "Mis plantillas ({{count}})",
+    "library": "Biblioteca de plantillas ({{count}})"
+  },
+  "create": "Crear plantilla",
+  "categories": "Categorías de plantillas",
+  "dragDrop": "Arrastrar y soltar",
+  "preview": "Vista previa",
+  "use": "Usar plantilla",
+  "search": "Buscar plantillas de correo",
+  "searchPlaceholder": "Buscar plantillas…",
+  "folders": "Carpetas de plantillas",
+  "loading": "Cargando plantillas…",
+  "empty": {
+    "noMatch": "Ninguna plantilla coincide con tu búsqueda",
+    "none": "Aún no hay plantillas de correo",
+    "browse": "Ver la biblioteca",
+    "blank": "Crear en blanco"
+  },
+  "card": {
+    "subject": "Asunto: {{subject}}",
+    "blocks_one": "Correo de bloques ({{count}} bloque)",
+    "blocks_many": "Correo de bloques ({{count}} bloques)",
+    "blocks_other": "Correo de bloques ({{count}} bloques)",
+    "noContent": "Sin contenido",
+    "recently": "Recientemente",
+    "livePreview": "Vista previa en vivo",
+    "sendTest": "Enviar correo de prueba",
+    "duplicate": "Duplicar"
+  },
+  "editor": {
+    "titleEdit": "Editar plantilla de correo",
+    "titleNew": "Nueva plantilla de correo",
+    "desc": "Texto sin formato o un correo de bloques con diseño para campañas, correos masivos y pasos “Enviar correo” de los flujos de trabajo.",
+    "name": "Nombre de la plantilla *",
+    "namePlaceholder": "p. ej., Bienvenida a nuevo prospecto",
+    "folder": "Carpeta (opcional)",
+    "folderPlaceholder": "p. ej., Incorporación",
+    "subject": "Asunto del correo *",
+    "subjectPlaceholder": "p. ej., Hola {{firstName}}, ¡te damos la bienvenida a {{brand}}!",
+    "editor": "Editor",
+    "plain": "Texto sin formato",
+    "body": "Cuerpo del correo *",
+    "supportsTags": "Admite etiquetas de combinación",
+    "bodyPlaceholder": "Hola {{firstName}}:\n\nGracias por escribirnos. Nos alegra mucho dar la bienvenida a {{company}}.\n\nSaludos,\nEl equipo",
+    "insertSubject": "Insertar etiqueta de combinación en el asunto:",
+    "insertBody": "Insertar etiqueta de combinación en el cuerpo:",
+    "triggerLink": "(enlace de seguimiento)"
+  },
+  "previewDialog": {
+    "title": "Vista previa de la plantilla",
+    "sample": "Simulada con un contacto de ejemplo: <b>{{name}}</b> ({{company}})",
+    "subject": "Asunto:",
+    "noSubject": "(Sin asunto)",
+    "to": "Para:",
+    "frame": "Vista previa de la plantilla",
+    "empty": "Cuerpo vacío",
+    "close": "Cerrar vista previa"
+  },
+  "deleteDialog": {
+    "title": "¿Eliminar la plantilla de correo?",
+    "body": "¿Seguro que quieres eliminar \"{{name}}\"? No se puede deshacer.",
+    "usedBy_one": "La usa {{count}} flujo de trabajo:",
+    "usedBy_many": "La usan {{count}} flujos de trabajo:",
+    "usedBy_other": "La usan {{count}} flujos de trabajo:",
+    "published": "(publicado)",
+    "willFail": "Su paso “Enviar correo” fallará hasta que elijas otra plantilla."
+  },
+  "hubIntro": "Correos completos que reutilizas en campañas, correos masivos y flujos de trabajo, con etiquetas de combinación y enlaces de seguimiento. Las respuestas cortas para las conversaciones son fragmentos."
+}

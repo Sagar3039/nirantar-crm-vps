@@ -17,6 +17,8 @@ import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgS
 import { scopedList } from "@/lib/accountDocs";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 const SAMPLE_CONTACT = {
   first_name: "Sarah",
@@ -29,6 +31,7 @@ const SAMPLE_CONTACT = {
 };
 
 export default function EmailTemplatesView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -74,7 +77,7 @@ export default function EmailTemplatesView({ accountId }) {
       setTemplates(list);
     } catch (err) {
       console.error("Failed to load email templates:", err);
-      toast.error("Failed to load email templates.");
+      toast.error(t("templates.toasts.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -141,9 +144,9 @@ export default function EmailTemplatesView({ accountId }) {
     setTestingId(template.id);
     try {
       const res = { data: await pgSendTemplateTest(accountId, template.id) }; // the VPS (no sendTemplateTest function)
-      toast.success(`Test email sent to ${res.data?.to}`);
+      toast.success(t("campaigns.list.toasts.testSent", { to: res.data?.to }));
     } catch (err) {
-      toast.error(err?.message || "Could not send the test email.");
+      toast.error(err?.message || t("campaigns.list.toasts.testFailed"));
     } finally {
       setTestingId(null);
     }
@@ -165,11 +168,11 @@ export default function EmailTemplatesView({ accountId }) {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
-      toast.success(`Duplicated "${newName}"`);
+      toast.success(t("templates.toasts.duplicated", { name: newName }));
       fetchTemplates();
     } catch (err) {
       console.error("Failed to duplicate email template:", err);
-      toast.error("Failed to duplicate template.");
+      toast.error(t("templates.toasts.duplicateFailed"));
     }
   };
 
@@ -178,12 +181,12 @@ export default function EmailTemplatesView({ accountId }) {
     setDeleting(true);
     try {
       await pgDeleteEmailTemplate(accountId, deletingTemplate.id);
-      toast.success(`Deleted template "${deletingTemplate.name}"`);
+      toast.success(t("templates.toasts.deleted", { name: deletingTemplate.name }));
       setDeletingTemplate(null);
       fetchTemplates();
     } catch (err) {
       console.error("Failed to delete email template:", err);
-      toast.error("Failed to delete template.");
+      toast.error(t("templates.toasts.deleteFailed"));
     } finally {
       setDeleting(false);
     }
@@ -242,7 +245,7 @@ export default function EmailTemplatesView({ accountId }) {
           folder: formData.folder.trim(),
           updated_at: new Date().toISOString(),
         });
-        toast.success("Email template updated successfully");
+        toast.success(t("templates.toasts.updated"));
       } else {
         await pgCreateEmailTemplate(accountId, {
           sub_account_id: accountId,
@@ -253,13 +256,13 @@ export default function EmailTemplatesView({ accountId }) {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
-        toast.success("Email template created successfully");
+        toast.success(t("templates.toasts.created"));
       }
       setIsModalOpen(false);
       fetchTemplates();
     } catch (err) {
       console.error("Failed to save email template:", err);
-      toast.error("Failed to save template.");
+      toast.error(t("templates.toasts.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -289,13 +292,13 @@ export default function EmailTemplatesView({ accountId }) {
           value={viewTab}
           onChange={setViewTab}
           items={[
-            { key: "my", label: `My Templates (${templates.length})` },
-            { key: "library", label: `Template Library (${SYSTEM_EMAIL_TEMPLATES.length})` }
+            { key: "my", label: t("templates.tabs.mine", { count: templates.length }) },
+            { key: "library", label: t("templates.tabs.library", { count: SYSTEM_EMAIL_TEMPLATES.length }) }
           ]}
         />
         {viewTab === "my" && (
           <Button onClick={handleOpenCreate} size="sm">
-            <Plus aria-hidden="true" /> Create Template
+            <Plus aria-hidden="true" /> {t("templates.create")}
           </Button>
         )}
       </div>
@@ -303,7 +306,7 @@ export default function EmailTemplatesView({ accountId }) {
       {viewTab === "library" ? (
         <div className="space-y-4">
           {/* Categories */}
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template categories">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("templates.categories")}>
             {TEMPLATE_CATEGORIES.map((cat) => (
               <button
                 key={cat}
@@ -340,7 +343,7 @@ export default function EmailTemplatesView({ accountId }) {
                     <span className="text-[11px] font-medium uppercase tracking-wider text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">
                       {tmpl.category}
                     </span>
-                    <span className="text-[11px] text-ink-4">Drag & drop</span>
+                    <span className="text-[11px] text-ink-4">{t("templates.dragDrop")}</span>
                   </div>
                   <h4 className="text-[14px] font-semibold text-ink line-clamp-1">{tmpl.name}</h4>
                   <p className="text-[12px] text-ink-3 font-mono line-clamp-1">{tmpl.subject}</p>
@@ -363,7 +366,7 @@ export default function EmailTemplatesView({ accountId }) {
                     }
                     className="flex-1"
                   >
-                    <Eye aria-hidden="true" className="w-3.5 h-3.5" /> Preview
+                    <Eye aria-hidden="true" className="w-3.5 h-3.5" /> {t("templates.preview")}
                   </Button>
                   <Button
                     type="button"
@@ -371,7 +374,7 @@ export default function EmailTemplatesView({ accountId }) {
                     onClick={() => handleUseSystemTemplate(tmpl)}
                     className="flex-1"
                   >
-                    <Copy aria-hidden="true" className="w-3.5 h-3.5" /> Use Template
+                    <Copy aria-hidden="true" className="w-3.5 h-3.5" /> {t("templates.use")}
                   </Button>
                 </div>
               </div>
@@ -387,8 +390,8 @@ export default function EmailTemplatesView({ accountId }) {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                aria-label="Search email templates"
-                placeholder="Search templates…"
+                aria-label={t("templates.search")}
+                placeholder={t("templates.searchPlaceholder")}
                 className="h-8 pl-8 text-[13px]"
               />
             </div>
@@ -396,7 +399,7 @@ export default function EmailTemplatesView({ accountId }) {
 
           {/* Folders */}
           {(folders.length > 0 || folderFilter !== "all") && !search.trim() && (
-            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template folders">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("templates.folders")}>
               {[["all", "All Templates"], ["", "No Folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
                 <button key={`f-${value}`} type="button" onClick={() => setFolderFilter(value)} aria-pressed={folderFilter === value}
                   className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-surface-4 text-ink border-line-2" : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"}`}>
@@ -409,21 +412,21 @@ export default function EmailTemplatesView({ accountId }) {
           {/* Templates List */}
           {loading ? (
             <div className="flex items-center justify-center py-16 text-ink-3 text-sm">
-              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> Loading templates…
+              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> {t("templates.loading")}
             </div>
           ) : filteredTemplates.length === 0 ? (
             <section className="panel">
               <EmptyState
                 icon={Mail}
-                title={search ? "No templates match your search" : "No email templates yet"}
+                title={search ? t("templates.empty.noMatch") : t("templates.empty.none")}
                 body={search ? "Try a different name or subject, or pick one from the Template Library." : "Create a template or choose a ready-made one from the Template Library."}
                 action={
                   <div className="flex items-center gap-2">
                     <Button onClick={() => setViewTab("library")} variant="outline" size="sm">
-                      <Sparkles aria-hidden="true" /> Browse Library
+                      <Sparkles aria-hidden="true" /> {t("templates.empty.browse")}
                     </Button>
                     <Button onClick={handleOpenCreate} size="sm">
-                      <Plus aria-hidden="true" /> Create Blank
+                      <Plus aria-hidden="true" /> {t("templates.empty.blank")}
                     </Button>
                   </div>
                 }
@@ -444,14 +447,14 @@ export default function EmailTemplatesView({ accountId }) {
                     </div>
                     <div>
                       <h3 className="font-semibold text-sm text-ink line-clamp-1">{template.name}</h3>
-                      <p className="text-[11px] text-ink-3 line-clamp-1">Sub: {template.subject}</p>
+                      <p className="text-[11px] text-ink-3 line-clamp-1">{t("templates.card.subject", { subject: template.subject })}</p>
                       {template.folder && <p className="text-[10px] text-ink-3 flex items-center gap-1 mt-0.5"><Folder aria-hidden="true" className="w-3 h-3" />{template.folder}</p>}
                     </div>
                   </div>
                 </div>
 
                 <div className="p-3 bg-surface-2 rounded-lg text-xs text-ink-3 line-clamp-3 mb-3 border border-line font-mono">
-                  {template.editor === "blocks" ? <span className="font-sans">Block email ({(template.content_blocks || []).length} blocks)</span> : template.body || <span className="italic">No content</span>}
+                  {template.editor === "blocks" ? <span className="font-sans">{t("templates.card.blocks", { count: (template.content_blocks || []).length })}</span> : template.body || <span className="italic">{t("templates.card.noContent")}</span>}
                 </div>
               </div>
 
@@ -459,15 +462,15 @@ export default function EmailTemplatesView({ accountId }) {
                 <span className="text-[10px] text-ink-3 flex items-center gap-1">
                   <Calendar aria-hidden="true" className="w-3 h-3" />
                   {template.updated_at
-                    ? new Date(template.updated_at).toLocaleDateString()
-                    : "Recently"}
+                    ? formatDate(template.updated_at)
+                    : t("templates.card.recently")}
                 </span>
 
                 <div className="flex items-center gap-1">
-                  <button aria-label="Live Preview"
+                  <button aria-label={t("templates.card.livePreview")}
                     onClick={() => setPreviewingTemplate(template)}
                     className="p-1.5 rounded-md text-ink-3 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
-                    title="Live Preview"
+                    title={t("templates.card.livePreview")}
                   >
                     <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
@@ -475,29 +478,29 @@ export default function EmailTemplatesView({ accountId }) {
                     onClick={() => handleSendTest(template)}
                     disabled={testingId === template.id}
                     className="p-1.5 rounded-md text-ink-3 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-50"
-                    title="Send a test email to yourself"
-                    aria-label="Send test email"
+                    title={t("campaigns.list.actions.testHint")}
+                    aria-label={t("templates.card.sendTest")}
                   >
                     {testingId === template.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Send aria-hidden="true" className="w-3.5 h-3.5" />}
                   </button>
-                  <button aria-label="Duplicate"
+                  <button aria-label={t("templates.card.duplicate")}
                     onClick={() => handleDuplicate(template)}
                     className="p-1.5 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors"
-                    title="Duplicate"
+                    title={t("templates.card.duplicate")}
                   >
                     <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button aria-label="Edit"
+                  <button aria-label={t("common:actions.edit")}
                     onClick={() => handleOpenEdit(template)}
                     className="p-1.5 rounded-md text-ink-3 hover:text-primary hover:bg-primary/10 transition-colors"
-                    title="Edit"
+                    title={t("common:actions.edit")}
                   >
                     <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button aria-label="Delete"
+                  <button aria-label={t("common:actions.delete")}
                     onClick={() => setDeletingTemplate(template)}
                     className="p-1.5 rounded-md text-ink-3 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                    title="Delete"
+                    title={t("common:actions.delete")}
                   >
                     <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
@@ -522,14 +525,14 @@ export default function EmailTemplatesView({ accountId }) {
                 </div>
                 <div>
                   <h2 className="text-[15px] font-semibold">
-                    {editingTemplate ? "Edit Email Template" : "New Email Template"}
+                    {editingTemplate ? t("templates.editor.titleEdit") : t("templates.editor.titleNew")}
                   </h2>
                   <p className="text-xs text-ink-3">
-                    Plain text or a designed block email for campaigns, bulk email and workflow “Send email” steps.
+                    {t("templates.editor.desc")}
                   </p>
                 </div>
               </div>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors"
@@ -541,23 +544,23 @@ export default function EmailTemplatesView({ accountId }) {
             {/* Form */}
             <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-4">
               <div>
-                <Label className="text-xs font-semibold block mb-1">Template Name *</Label>
+                <Label className="text-xs font-semibold block mb-1">{t("templates.editor.name")}</Label>
                 <Input
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Welcome New Lead"
+                  placeholder={t("templates.editor.namePlaceholder")}
                   className="rounded-xl text-xs"
                 />
                 {formErrors.name && <p className="text-[11px] text-destructive mt-1">{formErrors.name}</p>}
               </div>
 
               <div>
-                <Label className="text-xs font-semibold block mb-1">Folder (optional)</Label>
+                <Label className="text-xs font-semibold block mb-1">{t("templates.editor.folder")}</Label>
                 <Input
                   list="email-template-folders"
                   value={formData.folder}
                   onChange={(e) => setFormData({ ...formData, folder: e.target.value })}
-                  placeholder="e.g. Onboarding"
+                  placeholder={t("templates.editor.folderPlaceholder")}
                   className="rounded-xl text-xs"
                   maxLength={60}
                 />
@@ -566,7 +569,7 @@ export default function EmailTemplatesView({ accountId }) {
 
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <Label className="text-xs font-semibold block">Email Subject *</Label>
+                  <Label className="text-xs font-semibold block">{t("templates.editor.subject")}</Label>
                   <AiAssistMenu accountId={accountId} value={formData.subject || ""} onChange={(v) => setFormData((prev) => ({ ...prev, subject: v }))} surface="email_templates" channel="email" field="subject" subjectSource={formData.body || ""} />
                 </div>
                 <Input
@@ -574,17 +577,17 @@ export default function EmailTemplatesView({ accountId }) {
                   value={formData.subject}
                   onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                   onFocus={() => setActiveField("subject")}
-                  placeholder={`e.g. Hello {{first_name}}, welcome to ${BRAND.name}!`}
+                  placeholder={t("templates.editor.subjectPlaceholder", { firstName: "{{first_name}}", brand: BRAND.name })}
                   className="rounded-xl text-xs"
                 />
                 {formErrors.subject && <p className="text-[11px] text-destructive mt-1">{formErrors.subject}</p>}
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <Label className="text-xs font-semibold">Editor</Label>
+                <Label className="text-xs font-semibold">{t("templates.editor.editor")}</Label>
                 <Segmented
-                  aria-label="Editor"
-                  items={[{ key: "plain", label: "Plain Text" }, { key: "blocks", label: "Block Builder" }]}
+                  aria-label={t("templates.editor.editor")}
+                  items={[{ key: "plain", label: t("templates.editor.plain") }, { key: "blocks", label: t("campaigns.editor.blocks") }]}
                   value={formData.editor}
                   onChange={(editor) => setFormData((prev) => ({
                     ...prev,
@@ -606,8 +609,8 @@ export default function EmailTemplatesView({ accountId }) {
               ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">Email Body *</Label>
-                  <span className="flex items-center gap-1.5 text-[11px] text-ink-3">Supports merge tags<AiAssistMenu accountId={accountId} value={formData.body || ""} onChange={(v) => setFormData((prev) => ({ ...prev, body: v }))} surface="email_templates" channel="email" label="AI" /></span>
+                  <Label className="text-xs font-semibold">{t("templates.editor.body")}</Label>
+                  <span className="flex items-center gap-1.5 text-[11px] text-ink-3">{t("templates.editor.supportsTags")}<AiAssistMenu accountId={accountId} value={formData.body || ""} onChange={(v) => setFormData((prev) => ({ ...prev, body: v }))} surface="email_templates" channel="email" label="AI" /></span>
                 </div>
                 <Textarea
                   ref={bodyRef}
@@ -615,7 +618,7 @@ export default function EmailTemplatesView({ accountId }) {
                   onChange={(e) => setFormData({ ...formData, body: e.target.value })}
                   onFocus={() => setActiveField("body")}
                   rows={8}
-                  placeholder={`Hi {{first_name}},\n\nThank you for reaching out to us. We are thrilled to welcome {{company}} aboard.\n\nBest regards,\nThe Team`}
+                  placeholder={t("templates.editor.bodyPlaceholder", { firstName: "{{first_name}}", company: "{{company}}" })}
                   className="rounded-xl text-xs resize-none font-sans leading-relaxed"
                 />
                 {formErrors.body && <p className="text-[11px] text-destructive mt-1">{formErrors.body}</p>}
@@ -625,7 +628,7 @@ export default function EmailTemplatesView({ accountId }) {
               {/* Merge Tags Helper */}
               <div className="p-3 bg-surface-2 border border-line rounded-xl space-y-2">
                 <span className="text-[11px] font-semibold text-ink-3 flex items-center gap-1.5">
-                  <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Insert Merge Tag into {activeField === "subject" ? "Subject" : "Body"}:
+                  <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> {activeField === "subject" ? t("templates.editor.insertSubject") : t("templates.editor.insertBody")}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {MERGE_TAGS.map((t) => (
@@ -640,7 +643,7 @@ export default function EmailTemplatesView({ accountId }) {
                   ))}
                   {triggerLinks.map((l) => (
                     <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-canvas border border-line hover:bg-surface-3 hover:border-primary/40 text-ink transition flex items-center gap-1">
-                      <Link2 aria-hidden="true" className="w-3 h-3" />{l.name} <span className="text-[10px] text-ink-3">(trigger link)</span>
+                      <Link2 aria-hidden="true" className="w-3 h-3" />{l.name} <span className="text-[10px] text-ink-3">{t("templates.editor.triggerLink")}</span>
                     </button>
                   ))}
                 </div>
@@ -655,7 +658,7 @@ export default function EmailTemplatesView({ accountId }) {
                 onClick={() => setIsModalOpen(false)}
                 className="rounded-xl text-xs"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 onClick={handleSave}
@@ -663,7 +666,7 @@ export default function EmailTemplatesView({ accountId }) {
                 className="rounded-xl text-xs gap-1.5 font-semibold px-5"
               >
                 {saving && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                {editingTemplate ? "Save Changes" : "Create Template"}
+                {editingTemplate ? t("common:actions.save_changes") : t("templates.create")}
               </Button>
             </div>
           </div>
@@ -676,12 +679,12 @@ export default function EmailTemplatesView({ accountId }) {
           <div className="bg-surface-1 text-ink rounded-xl w-full max-w-lg border border-line flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-surface-2">
               <div>
-                <h3 className="font-semibold text-sm">Template Preview</h3>
+                <h3 className="font-semibold text-sm">{t("templates.previewDialog.title")}</h3>
                 <p className="text-[11px] text-ink-3">
-                  Simulated with sample contact: <strong>{SAMPLE_CONTACT.full_name}</strong> ({SAMPLE_CONTACT.company})
+                  <Trans t={t} i18nKey="templates.previewDialog.sample" values={{ name: SAMPLE_CONTACT.full_name, company: SAMPLE_CONTACT.company }} components={{ b: <strong /> }} />
                 </p>
               </div>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 onClick={() => setPreviewingTemplate(null)}
                 className="p-1 rounded-md text-ink-3 hover:text-ink"
               >
@@ -692,23 +695,23 @@ export default function EmailTemplatesView({ accountId }) {
             <div className="p-5 space-y-3 overflow-y-auto">
               <div className="p-3 bg-surface-2 rounded-xl border border-line space-y-1 text-xs">
                 <div className="flex items-center gap-2 text-ink-3">
-                  <span className="font-semibold text-ink w-16">Subject:</span>
+                  <span className="font-semibold text-ink w-16">{t("templates.previewDialog.subject")}</span>
                   <span className="text-ink font-medium">
-                    {renderTemplate(previewingTemplate.subject, SAMPLE_CONTACT) || "(No Subject)"}
+                    {renderTemplate(previewingTemplate.subject, SAMPLE_CONTACT) || t("templates.previewDialog.noSubject")}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-ink-3 text-[11px]">
-                  <span className="font-semibold w-16">To:</span>
+                  <span className="font-semibold w-16">{t("templates.previewDialog.to")}</span>
                   <span>{SAMPLE_CONTACT.full_name} &lt;{SAMPLE_CONTACT.email}&gt;</span>
                 </div>
               </div>
 
               {previewingTemplate.body_format === "html" ? (
-                <iframe title="Template preview" sandbox="" srcDoc={renderTemplate(previewingTemplate.body, SAMPLE_CONTACT)} className="h-[420px] w-full rounded-xl border border-line bg-white" />
+                <iframe title={t("templates.previewDialog.frame")} sandbox="" srcDoc={renderTemplate(previewingTemplate.body, SAMPLE_CONTACT)} className="h-[420px] w-full rounded-xl border border-line bg-white" />
               ) : (
               <div className="p-4 bg-canvas border border-line rounded-xl text-xs whitespace-pre-wrap leading-relaxed min-h-[160px]">
                 {renderTemplate(previewingTemplate.body, SAMPLE_CONTACT) || (
-                  <span className="italic text-ink-3">Empty body</span>
+                  <span className="italic text-ink-3">{t("templates.previewDialog.empty")}</span>
                 )}
               </div>
               )}
@@ -720,7 +723,7 @@ export default function EmailTemplatesView({ accountId }) {
                 onClick={() => setPreviewingTemplate(null)}
                 className="rounded-xl text-xs"
               >
-                Close Preview
+                {t("templates.previewDialog.close")}
               </Button>
             </div>
           </div>
@@ -736,17 +739,17 @@ export default function EmailTemplatesView({ accountId }) {
                 <AlertCircle aria-hidden="true" className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-sm">Delete Email Template?</h3>
+                <h3 className="font-semibold text-sm">{t("templates.deleteDialog.title")}</h3>
                 <p className="text-xs text-ink-3">
-                  Are you sure you want to delete &quot;{deletingTemplate.name}&quot;? This cannot be undone.
+                  {t("templates.deleteDialog.body", { name: deletingTemplate.name })}
                 </p>
               </div>
             </div>
             {usage && usage.length > 0 && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-                <p className="font-semibold">Used by {usage.length} workflow{usage.length > 1 ? "s" : ""}:</p>
-                <ul className="mt-1 list-disc pl-4">{usage.slice(0, 6).map((u) => <li key={u.id}>{u.name}{u.published ? " (published)" : ""}</li>)}</ul>
-                <p className="mt-1">Their “Send email” step will fail until you pick another template.</p>
+                <p className="font-semibold">{t("templates.deleteDialog.usedBy", { count: usage.length })}</p>
+                <ul className="mt-1 list-disc pl-4">{usage.slice(0, 6).map((u) => <li key={u.id}>{u.name}{u.published ? ` ${t("templates.deleteDialog.published")}` : ""}</li>)}</ul>
+                <p className="mt-1">{t("templates.deleteDialog.willFail")}</p>
               </div>
             )}
 
@@ -757,7 +760,7 @@ export default function EmailTemplatesView({ accountId }) {
                 disabled={deleting}
                 className="rounded-xl text-xs"
               >
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 variant="destructive"
@@ -766,7 +769,7 @@ export default function EmailTemplatesView({ accountId }) {
                 className="rounded-xl text-xs gap-1.5"
               >
                 {deleting && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                Delete
+                {t("common:actions.delete")}
               </Button>
             </div>
           </div>

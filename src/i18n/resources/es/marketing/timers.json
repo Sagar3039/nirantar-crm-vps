@@ -1,0 +1,66 @@
+{
+  "errors": {
+    "title": "Escribe un título para el temporizador",
+    "future": "Elige una fecha y hora de vencimiento en el futuro.",
+    "minutes": "Indica cuántos minutos tiene cada visitante.",
+    "url": "El enlace de vencimiento debe empezar por http:// o https://"
+  },
+  "toasts": {
+    "created": "Temporizador creado",
+    "createFailed": "No se pudo crear el temporizador",
+    "removed": "Temporizador eliminado",
+    "deleteFailed": "No se pudo eliminar el temporizador",
+    "copied": "Código HTML para insertar copiado al portapapeles"
+  },
+  "intro": "Temporizadores de cuenta regresiva que puedes insertar en correos y páginas de destino.",
+  "create": "Crear temporizador",
+  "stats": {
+    "total": "Temporizadores",
+    "active": "Campañas activas",
+    "expired": "Temporizadores vencidos"
+  },
+  "loading": "Cargando temporizadores…",
+  "empty": {
+    "title": "Aún no hay temporizadores",
+    "body": "Crea un temporizador y pega su código en un correo o una página de destino."
+  },
+  "badge": {
+    "expired": "Vencido",
+    "fixed": "fijo",
+    "evergreen": "permanente"
+  },
+  "units": {
+    "days": "Días",
+    "hours": "Horas",
+    "mins": "Min",
+    "secs": "Seg"
+  },
+  "evergreen": "{{minutes}} min por visitante · tu vista previa",
+  "evergreenEnded": "{{minutes}} min por visitante · tu vista previa terminó",
+  "restart": "Reiniciar vista previa",
+  "target": "Fin: {{when}}",
+  "noDeadline": "Sin fecha límite",
+  "copied": "Copiado",
+  "copyCode": "Copiar código",
+  "viewEmbed": "Ver código para insertar",
+  "delete": "Eliminar temporizador",
+  "form": {
+    "title": "Crear temporizador de cuenta regresiva",
+    "name": "Nombre del temporizador",
+    "namePlaceholder": "p. ej., Oferta relámpago de 48 horas",
+    "type": "Tipo de temporizador",
+    "fixed": "Fecha fija / fecha límite (todos los visitantes comparten la misma fecha límite)",
+    "evergreen": "Permanente / por visitante (empieza cuando cada visitante lo ve por primera vez)",
+    "minutes": "Minutos que tiene cada visitante",
+    "minutesHint": "El reloj empieza en la primera visita y se recuerda en el navegador del visitante.",
+    "expires": "Fecha y hora de vencimiento",
+    "expiresAria": "Fecha y hora de vencimiento",
+    "redirect": "URL de redirección al vencer (opcional)",
+    "creating": "Creando…"
+  },
+  "embed": {
+    "title": "Código HTML para insertar",
+    "body": "Pega este iframe en una página web o de destino. Las aplicaciones de correo no ejecutan scripts, así que en los correos enlaza a una página que muestre el temporizador:",
+    "copyClose": "Copiar y cerrar"
+  }
+}

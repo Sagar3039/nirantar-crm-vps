@@ -1,0 +1,72 @@
+{
+  "align": {
+    "label": "Alignment",
+    "left": "Left",
+    "center": "Center",
+    "right": "Right"
+  },
+  "image": {
+    "url": "Image URL",
+    "urlHint": "Choose from Media Storage or paste an https:// link.",
+    "media": "Media",
+    "alt": "Alt text",
+    "altHint": "Shown when images are blocked, and read by screen readers.",
+    "link": "Link (optional)",
+    "width": "Width ({{width}}%)"
+  },
+  "heading": {
+    "text": "Heading text",
+    "size": "Size",
+    "large": "Large",
+    "medium": "Medium",
+    "small": "Small"
+  },
+  "text": {
+    "label": "Text",
+    "hint": "Merge tags such as {{firstName}} work here."
+  },
+  "button": {
+    "label": "Button label",
+    "link": "Link",
+    "linkHint": "https://, mailto: or a merge tag such as {{tag}}.",
+    "color": "Color"
+  },
+  "divider": "A thin line that separates sections.",
+  "columns": {
+    "left": "Left column",
+    "right": "Right column",
+    "image": "Image"
+  },
+  "social": {
+    "network": "Network",
+    "url": "Profile URL",
+    "remove": "Remove link",
+    "add": "Add Link"
+  },
+  "footer": {
+    "text": "Footer text",
+    "hint": "Include your business name and postal address (required by anti-spam laws).",
+    "unsubscribe": "Show unsubscribe link"
+  },
+  "addBlock": "Add a block",
+  "blockTypes": {
+    "heading": "Heading",
+    "text": "Text",
+    "image": "Image",
+    "button": "Button",
+    "divider": "Divider",
+    "columns": "Two Columns",
+    "social": "Social Links",
+    "footer": "Footer"
+  },
+  "design": {
+    "background": "Background",
+    "accent": "Accent"
+  },
+  "empty": "Add a block to start your email.",
+  "moveUp": "Move {{label}} up",
+  "moveDown": "Move {{label}} down",
+  "duplicate": "Duplicate {{label}}",
+  "delete": "Delete {{label}}",
+  "previewFrame": "Email preview"
+}

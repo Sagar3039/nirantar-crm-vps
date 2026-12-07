@@ -17,14 +17,14 @@ export const DEFAULT_DESIGN = Object.freeze({
 });
 
 export const BLOCK_TYPES = Object.freeze([
-  { type: "heading", label: "Heading" },
-  { type: "text", label: "Text" },
-  { type: "image", label: "Image" },
-  { type: "button", label: "Button" },
-  { type: "divider", label: "Divider" },
-  { type: "columns", label: "Two Columns" },
-  { type: "social", label: "Social Links" },
-  { type: "footer", label: "Footer" },
+  { type: "heading", label: "Heading" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "text", label: "Text" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "image", label: "Image" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "button", label: "Button" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "divider", label: "Divider" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "columns", label: "Two Columns" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "social", label: "Social Links" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
+  { type: "footer", label: "Footer" }, // i18n-ignore: English fallback; shown through marketing:builder.blockTypes
 ]);
 
 export const SOCIAL_NETWORKS = Object.freeze(["facebook", "instagram", "x", "linkedin", "youtube", "tiktok", "website"]);
@@ -41,7 +41,7 @@ export function createBlock(type) {
     case "heading": return { id, type, text: "Your headline", level: 1, align: "left" };
     case "text": return { id, type, text: "Hi {{first_name}},\n\nWrite your message here.", align: "left" };
     case "image": return { id, type, url: "", alt: "", link: "", width: 100 };
-    case "button": return { id, type, label: "Learn More", url: "https://", align: "center", color: "" };
+    case "button": return { id, type, label: "Learn More", url: "https://", align: "center", color: "" }; // i18n-ignore: starter content of the email (customer data), not interface text
     case "divider": return { id, type };
     case "columns": return { id, type, left: { kind: "text", text: "Left column", url: "", alt: "" }, right: { kind: "text", text: "Right column", url: "", alt: "" } };
     case "social": return { id, type, links: [{ network: "facebook", url: "" }, { network: "instagram", url: "" }], align: "center" };

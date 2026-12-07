@@ -29,6 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime, formatNumber } from "@/i18n/format";
 
 const STATUS_TONES = {
   draft: "neutral",
@@ -45,6 +47,7 @@ export default function CampaignsManagementView({
   initialOpenCreate = false,
   onNavigateToTemplates,
 }) {
+  const { t } = useTranslation("marketing");
   const [campaigns, setCampaigns] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -125,10 +128,10 @@ export default function CampaignsManagementView({
     try {
       const saved = await pgCreateCampaign(accountId, copy);
       setCampaigns((prev) => [saved, ...prev]);
-      toast.success(`Duplicated as "${copy.name}"`);
+      toast.success(t("campaigns.list.toasts.duplicated", { name: copy.name }));
     } catch (err) {
       console.error(err);
-      toast.error("Could not duplicate the campaign.");
+      toast.error(t("campaigns.list.toasts.duplicateFailed"));
     }
   };
 
@@ -158,17 +161,17 @@ export default function CampaignsManagementView({
         message: data.stopped ? data.message : "",
       });
       if (data.stopped) toast.error(data.message);
-      else if (data.continuing) toast.success(`${data.sent} sent so far. The rest goes out in the background.`);
+      else if (data.continuing) toast.success(t("campaigns.list.toasts.sentSoFar", { sent: data.sent }));
       else {
         toast.success(
-          `${data.sent} sent, ${data.failed} failed${data.skipped ? `, ${data.skipped} skipped (no address, unsubscribed or Do Not Disturb)` : ""}`
+          data.skipped ? t("campaigns.list.toasts.sentResultSkipped", { sent: data.sent, failed: data.failed, skipped: data.skipped }) : t("campaigns.list.toasts.sentResult", { sent: data.sent, failed: data.failed })
         );
       }
       await loadCampaigns();
     } catch (err) {
       console.error("Dispatch failed:", err);
-      setDispatchProgress({ phase: "error", error: err.message || "Unknown error" });
-      toast.error(`Dispatch failed: ${err.message}`);
+      setDispatchProgress({ phase: "error", error: err.message || t("common:status.unknown") });
+      toast.error(t("campaigns.list.toasts.dispatchFailed", { message: err.message }));
     } finally {
       setDispatching(false);
     }
@@ -179,31 +182,31 @@ export default function CampaignsManagementView({
     const nextStatus = camp.status === "scheduled" ? "paused" : camp.scheduled_at ? "scheduled" : "draft";
     try {
       await pgUpdateCampaign(accountId, camp.id, { status: nextStatus });
-      toast.success(nextStatus === "paused" ? "Schedule paused" : nextStatus === "scheduled" ? "Schedule resumed" : "Campaign is a draft again");
+      toast.success(nextStatus === "paused" ? t("campaigns.list.toasts.paused") : nextStatus === "scheduled" ? t("campaigns.list.toasts.resumed") : t("campaigns.list.toasts.draftAgain"));
       setCampaigns((prev) => prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c)));
     } catch (err) {
       console.error(err);
-      toast.error("Could not update status");
+      toast.error(t("campaigns.list.toasts.statusFailed"));
     }
   };
 
   const handleSendTest = async (camp) => {
     try {
       const res = { data: await pgSendCampaignTest(accountId, camp.id) }; // the VPS (no sendCampaignTest function)
-      toast.success(`Test email sent to ${res.data?.to}`);
+      toast.success(t("campaigns.list.toasts.testSent", { to: res.data?.to }));
     } catch (err) {
-      toast.error(err?.message || "Could not send the test email.");
+      toast.error(err?.message || t("campaigns.list.toasts.testFailed"));
     }
   };
 
   const handleDeleteCampaign = async (id) => {
     try {
       await pgDeleteCampaign(accountId, id);
-      toast.success("Campaign deleted");
+      toast.success(t("campaigns.list.toasts.deleted"));
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {
       console.error(err);
-      toast.error("Could not delete campaign");
+      toast.error(t("campaigns.list.toasts.deleteFailed"));
     }
   };
 
@@ -234,10 +237,10 @@ export default function CampaignsManagementView({
   return (
     <div className="flex flex-col gap-6">
       <StatGrid>
-        <StatCard label="Campaigns" icon={Layers} value={displayCampaigns.length} />
-        <StatCard label="Messages Sent" icon={Send} value={totalSent.toLocaleString()} />
-        <StatCard label="Avg. Open Rate" icon={Mail} value={`${avgOpenRate}%`} />
-        <StatCard label="Avg. Click Rate" icon={Sparkles} value={`${avgClickRate}%`} />
+        <StatCard label={t("campaigns.list.stats.campaigns")} icon={Layers} value={displayCampaigns.length} />
+        <StatCard label={t("campaigns.list.stats.sent")} icon={Send} value={formatNumber(totalSent)} />
+        <StatCard label={t("campaigns.list.stats.openRate")} icon={Mail} value={t("campaigns.list.percent", { value: formatNumber(Number(avgOpenRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })} />
+        <StatCard label={t("campaigns.list.stats.clickRate")} icon={Sparkles} value={t("campaigns.list.percent", { value: formatNumber(Number(avgClickRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })} />
       </StatGrid>
 
       <Section flush className="overflow-hidden">
@@ -246,7 +249,7 @@ export default function CampaignsManagementView({
             className="max-w-full overflow-x-auto"
             items={["all", "draft", "scheduled", "paused", "sending", "completed", "failed"].map((st) => ({
               key: st,
-              label: st.charAt(0).toUpperCase() + st.slice(1),
+              label: t(`campaigns.status.${st}`),
             }))}
             value={statusFilter}
             onChange={setStatusFilter}
@@ -255,9 +258,9 @@ export default function CampaignsManagementView({
             <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
               type="search"
-              aria-label="Search campaigns"
+              aria-label={t("campaigns.list.search")}
               autoComplete="off"
-              placeholder="Search campaigns…"
+              placeholder={t("campaigns.list.searchPlaceholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
@@ -265,7 +268,7 @@ export default function CampaignsManagementView({
           </div>
           <div className="ml-auto">
             <Button size="sm" onClick={() => openEditor(null)}>
-              <Plus aria-hidden="true" /> Create Campaign
+              <Plus aria-hidden="true" /> {t("campaigns.list.create")}
             </Button>
           </div>
         </Toolbar>
@@ -273,20 +276,20 @@ export default function CampaignsManagementView({
         {/* Campaign Table */}
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-12 text-center text-[13px] text-ink-3">Loading campaigns…</p>
+            <p className="py-12 text-center text-[13px] text-ink-3">{t("campaigns.list.loading")}</p>
           ) : filteredCampaigns.length === 0 ? (
             <EmptyState
               icon={Send}
-              title={searchQuery || statusFilter !== "all" ? "No campaigns match" : "No campaigns yet"}
+              title={searchQuery || statusFilter !== "all" ? t("campaigns.list.empty.noMatch") : t("campaigns.list.empty.none")}
               body={
                 searchQuery || statusFilter !== "all"
-                  ? "Try another status or search term."
-                  : "Create a campaign to email or text a group of contacts."
+                  ? t("campaigns.list.empty.noMatchBody")
+                  : t("campaigns.list.empty.noneBody")
               }
               action={
                 !(searchQuery || statusFilter !== "all") && (
                   <Button size="sm" variant="outline" onClick={() => openEditor(null)}>
-                    <Plus aria-hidden="true" /> Create Campaign
+                    <Plus aria-hidden="true" /> {t("campaigns.list.create")}
                   </Button>
                 )
               }
@@ -295,13 +298,13 @@ export default function CampaignsManagementView({
             <table className="w-full text-left text-[13px]">
               <thead>
                 <tr className="border-b border-line text-[12px] text-ink-3">
-                  <th scope="col" className="h-9 px-5 font-medium">Campaign</th>
-                  <th scope="col" className="h-9 px-4 font-medium">Type</th>
-                  <th scope="col" className="h-9 px-4 font-medium">Status</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Sent</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Opens</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Clicks</th>
-                  <th scope="col" className="h-9 px-5"><span className="sr-only">Actions</span></th>
+                  <th scope="col" className="h-9 px-5 font-medium">{t("campaigns.list.columns.campaign")}</th>
+                  <th scope="col" className="h-9 px-4 font-medium">{t("campaigns.list.columns.type")}</th>
+                  <th scope="col" className="h-9 px-4 font-medium">{t("campaigns.list.columns.status")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("campaigns.list.columns.sent")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("campaigns.list.columns.opens")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("campaigns.list.columns.clicks")}</th>
+                  <th scope="col" className="h-9 px-5"><span className="sr-only">{t("campaigns.list.columns.actions")}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -320,19 +323,18 @@ export default function CampaignsManagementView({
                           <p className="text-[12px] text-ink-3 line-clamp-1">{camp.subject}</p>
                         )}
                         {camp.status === "scheduled" && camp.scheduled_at && (
-                          <p className="text-[12px] text-blue-400">Sends {new Date(camp.scheduled_at).toLocaleString()}</p>
+                          <p className="text-[12px] text-blue-400">{t("campaigns.list.sendsAt", { when: formatDateTime(camp.scheduled_at) })}</p>
                         )}
                         {camp.last_error && ["failed", "draft", "scheduled", "paused"].includes(camp.status) && (
                           <p className="text-[12px] text-red-400 line-clamp-2" title={camp.last_error}>{camp.last_error}</p>
                         )}
                         {camp.ab_test?.enabled && (
                           <p className="text-[12px] text-ink-3">
-                            A/B subject test
-                            {camp.ab_test.winner ? ` - subject ${camp.ab_test.winner} won` : camp.ab_status === "testing" ? ` - winner picked ${camp.ab_decide_at ? new Date(camp.ab_decide_at).toLocaleString() : "soon"}` : ""}
+                            {camp.ab_test.winner ? t("campaigns.list.ab.won", { variant: camp.ab_test.winner }) : camp.ab_status === "testing" ? (camp.ab_decide_at ? t("campaigns.list.ab.pickedAt", { when: formatDateTime(camp.ab_decide_at) }) : t("campaigns.list.ab.pickedSoon")) : t("campaigns.list.ab.title")}
                           </p>
                         )}
                         {camp.skipped_count > 0 && (
-                          <p className="text-[12px] text-ink-3">{camp.skipped_count} skipped (no address / unsubscribed / DND)</p>
+                          <p className="text-[12px] text-ink-3">{t("campaigns.list.skipped", { count: camp.skipped_count })}</p>
                         )}
                       </td>
                       <td className="px-4 py-2.5 capitalize">
@@ -342,62 +344,62 @@ export default function CampaignsManagementView({
                           ) : (
                             <Mail aria-hidden="true" className="w-3.5 h-3.5" />
                           )}
-                          <span>{camp.type || "email"}</span>
+                          <span>{t(`campaigns.types.${camp.type === "sms" ? "sms" : "email"}`)}</span>
                         </span>
                       </td>
                       <td className="px-4 py-2.5">
-                        <StatusPill tone={STATUS_TONES[camp.status] || "neutral"} className="capitalize">{camp.status || "draft"}</StatusPill>
+                        <StatusPill tone={STATUS_TONES[camp.status] || "neutral"} className="capitalize">{t(`campaigns.status.${camp.status || "draft"}`, { defaultValue: camp.status || "draft" })}</StatusPill>
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-ink-2 whitespace-nowrap">
-                        {sent.toLocaleString()}
+                        {formatNumber(sent)}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        <span className="tabular-nums text-ink-2">{opened.toLocaleString()}</span>{" "}
-                        <span className="text-[12px] text-ink-3">({openPct}%)</span>
+                        <span className="tabular-nums text-ink-2">{formatNumber(opened)}</span>{" "}
+                        <span className="text-[12px] text-ink-3">{t("campaigns.list.percentParen", { value: formatNumber(Number(openPct), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</span>
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        <span className="tabular-nums text-ink-2">{clicked.toLocaleString()}</span>{" "}
-                        <span className="text-[12px] text-ink-3">({clickPct}%)</span>
+                        <span className="tabular-nums text-ink-2">{formatNumber(clicked)}</span>{" "}
+                        <span className="text-[12px] text-ink-3">{t("campaigns.list.percentParen", { value: formatNumber(Number(clickPct), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</span>
                       </td>
                       <td className="px-5 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {sent > 0 && (
-                            <Button variant="outline" size="sm" onClick={() => setStatsCampaign(camp)} className="h-7 px-2 text-[12px] gap-1" title="See delivery, opens, clicks and problems">
-                              <BarChart3 aria-hidden="true" className="!size-3" /> Results
+                            <Button variant="outline" size="sm" onClick={() => setStatsCampaign(camp)} className="h-7 px-2 text-[12px] gap-1" title={t("campaigns.list.actions.resultsHint")}>
+                              <BarChart3 aria-hidden="true" className="!size-3" /> {t("campaigns.list.actions.results")}
                             </Button>
                           )}
                           {EDITABLE_STATUSES.includes(camp.status || "draft") ? (
-                            <Button variant="outline" size="sm" onClick={() => openEditor(camp)} className="h-7 px-2 text-[12px] gap-1" title="Edit campaign">
-                              <Pencil aria-hidden="true" className="!size-3" /> Edit
+                            <Button variant="outline" size="sm" onClick={() => openEditor(camp)} className="h-7 px-2 text-[12px] gap-1" title={t("campaigns.list.actions.editHint")}>
+                              <Pencil aria-hidden="true" className="!size-3" /> {t("common:actions.edit")}
                             </Button>
                           ) : camp.status !== "sending" ? (
-                            <button type="button" onClick={() => openEditor(camp)} aria-label="View campaign" title="View campaign" className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
+                            <button type="button" onClick={() => openEditor(camp)} aria-label={t("campaigns.list.actions.view")} title={t("campaigns.list.actions.view")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
                               <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           ) : null}
-                          <button type="button" onClick={() => handleDuplicate(camp)} aria-label="Duplicate campaign" title="Duplicate campaign" className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
+                          <button type="button" onClick={() => handleDuplicate(camp)} aria-label={t("campaigns.list.actions.duplicate")} title={t("campaigns.list.actions.duplicate")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
                             <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                           {camp.type !== "sms" && ["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
-                            <Button variant="outline" size="sm" onClick={() => handleSendTest(camp)} className="h-7 px-2 text-[12px] gap-1" title="Send a test email to yourself">
-                              <Mail aria-hidden="true" className="!size-3" /> Test
+                            <Button variant="outline" size="sm" onClick={() => handleSendTest(camp)} className="h-7 px-2 text-[12px] gap-1" title={t("campaigns.list.actions.testHint")}>
+                              <Mail aria-hidden="true" className="!size-3" /> {t("campaigns.list.actions.test")}
                             </Button>
                           )}
                           {["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
-                            <Button variant="outline" size="sm" onClick={() => openDispatch(camp)} className="h-7 px-2 text-[12px] gap-1" title={camp.status === "failed" ? "Try sending again" : "Send campaign now"}>
-                              <Play aria-hidden="true" className="!size-3" /> {camp.status === "failed" ? "Retry" : "Send"}
+                            <Button variant="outline" size="sm" onClick={() => openDispatch(camp)} className="h-7 px-2 text-[12px] gap-1" title={camp.status === "failed" ? t("campaigns.list.actions.retryHint") : t("campaigns.list.actions.sendHint")}>
+                              <Play aria-hidden="true" className="!size-3" /> {camp.status === "failed" ? t("common:actions.retry") : t("common:actions.send")}
                             </Button>
                           )}
                           {(camp.status === "scheduled" || camp.status === "paused") && (
-                            <button type="button" onClick={() => handleToggleStatus(camp)} aria-label={camp.status === "scheduled" ? "Pause schedule" : "Resume schedule"} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors" title={camp.status === "scheduled" ? "Pause schedule" : "Resume schedule"}>
+                            <button type="button" onClick={() => handleToggleStatus(camp)} aria-label={camp.status === "scheduled" ? t("campaigns.list.actions.pause") : t("campaigns.list.actions.resume")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors" title={camp.status === "scheduled" ? t("campaigns.list.actions.pause") : t("campaigns.list.actions.resume")}>
                               {camp.status === "scheduled" ? <Pause aria-hidden="true" className="w-3.5 h-3.5" /> : <Play aria-hidden="true" className="w-3.5 h-3.5" />}
                             </button>
                           )}
-                          <button aria-label="Delete Campaign"
+                          <button aria-label={t("campaigns.list.actions.delete")}
                             type="button"
-                            onClick={async () => { if (camp.status === "sending") { toast.error("This campaign is being sent right now."); return; } if (await confirmAction({ title: `Delete campaign "${camp.name}"?`, description: "The campaign is deleted and its statistics are removed from the totals.", confirmText: "Delete Campaign" })) handleDeleteCampaign(camp.id); }}
+                            onClick={async () => { if (camp.status === "sending") { toast.error(t("campaigns.list.toasts.sendingNow")); return; } if (await confirmAction({ title: t("campaigns.list.confirmDelete.title", { name: camp.name }), description: t("campaigns.list.confirmDelete.body"), confirmText: t("campaigns.list.actions.delete") })) handleDeleteCampaign(camp.id); }}
                             className="p-1.5 text-ink-3 hover:text-red-300 hover:bg-red-500/10 rounded-md transition-colors"
-                            title="Delete Campaign"
+                            title={t("campaigns.list.actions.delete")}
                           >
                             <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
@@ -427,8 +429,8 @@ export default function CampaignsManagementView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-surface-1 w-full max-w-md rounded-xl p-6 border border-line">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-[15px] font-semibold text-ink">Dispatch Campaign</h3>
-              <button aria-label="Close"
+              <h3 className="text-[15px] font-semibold text-ink">{t("campaigns.dispatch.title")}</h3>
+              <button aria-label={t("common:actions.close")}
                 onClick={() => { setShowDispatchModal(false); setSelectedCampaign(null); }}
                 disabled={dispatching}
                 className="text-ink-3 hover:text-ink p-1 rounded-lg disabled:opacity-50"
@@ -441,18 +443,17 @@ export default function CampaignsManagementView({
             <div className="bg-surface-2 rounded-xl p-3 space-y-1 mb-4">
               <p className="text-sm font-semibold text-ink">{selectedCampaign.name}</p>
               <p className="text-xs text-ink-3">
-                Type: <span className="capitalize">{selectedCampaign.type || "email"}</span>
+                {t("campaigns.dispatch.type")} <span className="capitalize">{t(`campaigns.types.${selectedCampaign.type === "sms" ? "sms" : "email"}`)}</span>
               </p>
               <p className="text-xs text-ink-3 truncate">
-                Subject: {selectedCampaign.subject || selectedCampaign.name}
+                {t("campaigns.dispatch.subject", { subject: selectedCampaign.subject || selectedCampaign.name })}
               </p>
               <p className="text-xs text-ink-3">
-                Recipients:{" "}
                 {selectedCampaign.target?.mode === "tagged"
-                  ? `Contacts tagged "${selectedCampaign.target.tag}"`
+                  ? t("campaigns.dispatch.recipientsTagged", { tag: selectedCampaign.target.tag })
                   : selectedCampaign.target?.mode === "ids"
-                  ? `${selectedCampaign.target.contactIds?.length || 0} selected contacts`
-                  : "All contacts"}
+                  ? t("campaigns.dispatch.recipientsSelected", { count: selectedCampaign.target.contactIds?.length || 0 })
+                  : t("campaigns.dispatch.recipientsAll")}
               </p>
             </div>
 
@@ -461,11 +462,10 @@ export default function CampaignsManagementView({
               <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-4">
                 <AlertCircle aria-hidden="true" className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-semibold text-amber-300">Ready to dispatch</p>
+                  <p className="text-xs font-semibold text-amber-300">{t("campaigns.dispatch.ready")}</p>
                   <p className="text-[11px] text-amber-300 mt-0.5">
-                    Sends to every matching contact except people with no address, anyone who unsubscribed or has Do Not Disturb on,
-                    and duplicate addresses. Emails include an unsubscribe link and track opens and clicks. A campaign can only be sent once.
-                    {selectedCampaign.ab_test?.enabled ? ` A/B test: ${selectedCampaign.ab_test.split_percent}% get each subject now; the rest get the winner after ${selectedCampaign.ab_test.winner_after_hours} hours.` : ""}
+                    {t("campaigns.dispatch.readyBody")}
+                    {selectedCampaign.ab_test?.enabled ? ` ${t("campaigns.dispatch.abNote", { percent: selectedCampaign.ab_test.split_percent, hours: selectedCampaign.ab_test.winner_after_hours })}` : ""}
                   </p>
                 </div>
               </div>
@@ -476,8 +476,8 @@ export default function CampaignsManagementView({
                 <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-primary" />
                 <span className="text-sm text-ink">
                   {dispatchProgress?.phase === "preparing"
-                    ? "Preparing to dispatch…"
-                    : "Sending…"}
+                    ? t("campaigns.dispatch.preparing")
+                    : t("common:status.sending")}
                 </span>
               </div>
             )}
@@ -486,26 +486,26 @@ export default function CampaignsManagementView({
               <div className="space-y-2 mb-4">
                 <div className={`flex items-center gap-2 ${dispatchProgress.message ? "text-red-300" : "text-emerald-300"}`}>
                   {dispatchProgress.message ? <XCircle aria-hidden="true" className="w-5 h-5" /> : <CheckCircle aria-hidden="true" className="w-5 h-5" />}
-                  <span className="text-sm font-semibold">{dispatchProgress.message ? "Sending stopped" : dispatchProgress.continuing ? "Sending in the background" : "Dispatch complete"}</span>
+                  <span className="text-sm font-semibold">{dispatchProgress.message ? t("campaigns.dispatch.stopped") : dispatchProgress.continuing ? t("campaigns.dispatch.background") : t("campaigns.dispatch.complete")}</span>
                 </div>
                 {dispatchProgress.message && <p role="alert" className="text-[12px] text-red-300">{dispatchProgress.message}</p>}
-                {dispatchProgress.continuing && <p className="text-[12px] text-ink-3">These are the first results. You can close this window: the rest keeps going out.</p>}
+                {dispatchProgress.continuing && <p className="text-[12px] text-ink-3">{t("campaigns.dispatch.firstResults")}</p>}
                 <div className="grid grid-cols-4 gap-2">
                   <div className="bg-emerald-500/10 rounded-lg p-2 text-center">
                     <p className="text-lg font-semibold text-emerald-300">{dispatchProgress.sent}</p>
-                    <p className="text-[10px] text-emerald-400">Sent</p>
+                    <p className="text-[10px] text-emerald-400">{t("campaigns.dispatch.sent")}</p>
                   </div>
                   <div className="bg-red-500/10 rounded-lg p-2 text-center">
                     <p className="text-lg font-semibold text-red-300">{dispatchProgress.failed}</p>
-                    <p className="text-[10px] text-red-400">Failed</p>
+                    <p className="text-[10px] text-red-400">{t("campaigns.dispatch.failed")}</p>
                   </div>
                   <div className="bg-amber-500/10 rounded-lg p-2 text-center">
                     <p className="text-lg font-semibold text-amber-300">{dispatchProgress.skipped || 0}</p>
-                    <p className="text-[10px] text-amber-400">Skipped</p>
+                    <p className="text-[10px] text-amber-400">{t("campaigns.dispatch.skipped")}</p>
                   </div>
                   <div className="bg-blue-500/10 rounded-lg p-2 text-center">
                     <p className="text-lg font-semibold text-blue-300">{dispatchProgress.total}</p>
-                    <p className="text-[10px] text-blue-400">Total</p>
+                    <p className="text-[10px] text-blue-400">{t("campaigns.dispatch.total")}</p>
                   </div>
                 </div>
               </div>
@@ -515,7 +515,7 @@ export default function CampaignsManagementView({
               <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
                 <XCircle aria-hidden="true" className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-semibold text-red-300">Dispatch failed</p>
+                  <p className="text-xs font-semibold text-red-300">{t("campaigns.dispatch.failedTitle")}</p>
                   <p className="text-[11px] text-red-300 mt-0.5">{dispatchProgress.error}</p>
                 </div>
               </div>
@@ -528,7 +528,7 @@ export default function CampaignsManagementView({
                 disabled={dispatching}
                 className="px-3.5 py-1.5 text-sm font-medium border border-line rounded-lg hover:bg-surface-3 disabled:opacity-50"
               >
-                {dispatchProgress?.phase === "complete" || dispatchProgress?.phase === "error" ? "Close" : "Cancel"}
+                {dispatchProgress?.phase === "complete" || dispatchProgress?.phase === "error" ? t("common:actions.close") : t("common:actions.cancel")}
               </button>
               {!dispatchProgress && (
                 <button
@@ -540,12 +540,12 @@ export default function CampaignsManagementView({
                   {dispatching ? (
                     <>
                       <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                      Dispatching…
+                      {t("campaigns.dispatch.dispatching")}
                     </>
                   ) : (
                     <>
                       <Play aria-hidden="true" className="w-3.5 h-3.5" />
-                      Dispatch Now
+                      {t("campaigns.dispatch.now")}
                     </>
                   )}
                 </button>

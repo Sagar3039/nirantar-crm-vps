@@ -1,0 +1,79 @@
+{
+  "toasts": {
+    "loadFailed": "Failed to load email templates.",
+    "duplicated": "Duplicated \"{{name}}\"",
+    "duplicateFailed": "Failed to duplicate template.",
+    "deleted": "Deleted template \"{{name}}\"",
+    "deleteFailed": "Failed to delete template.",
+    "updated": "Email template updated successfully",
+    "created": "Email template created successfully",
+    "saveFailed": "Failed to save template."
+  },
+  "tabs": {
+    "mine": "My Templates ({{count}})",
+    "library": "Template Library ({{count}})"
+  },
+  "create": "Create Template",
+  "categories": "Template categories",
+  "dragDrop": "Drag & drop",
+  "preview": "Preview",
+  "use": "Use Template",
+  "search": "Search email templates",
+  "searchPlaceholder": "Search templates…",
+  "folders": "Template folders",
+  "loading": "Loading templates…",
+  "empty": {
+    "noMatch": "No templates match your search",
+    "none": "No email templates yet",
+    "browse": "Browse Library",
+    "blank": "Create Blank"
+  },
+  "card": {
+    "subject": "Sub: {{subject}}",
+    "blocks_one": "Block email ({{count}} blocks)",
+    "blocks_other": "Block email ({{count}} blocks)",
+    "noContent": "No content",
+    "recently": "Recently",
+    "livePreview": "Live Preview",
+    "sendTest": "Send test email",
+    "duplicate": "Duplicate"
+  },
+  "editor": {
+    "titleEdit": "Edit Email Template",
+    "titleNew": "New Email Template",
+    "desc": "Plain text or a designed block email for campaigns, bulk email and workflow “Send email” steps.",
+    "name": "Template Name *",
+    "namePlaceholder": "e.g. Welcome New Lead",
+    "folder": "Folder (optional)",
+    "folderPlaceholder": "e.g. Onboarding",
+    "subject": "Email Subject *",
+    "subjectPlaceholder": "e.g. Hello {{firstName}}, welcome to {{brand}}!",
+    "editor": "Editor",
+    "plain": "Plain Text",
+    "body": "Email Body *",
+    "supportsTags": "Supports merge tags",
+    "bodyPlaceholder": "Hi {{firstName}},\n\nThank you for reaching out to us. We are thrilled to welcome {{company}} aboard.\n\nBest regards,\nThe Team",
+    "insertSubject": "Insert Merge Tag into Subject:",
+    "insertBody": "Insert Merge Tag into Body:",
+    "triggerLink": "(trigger link)"
+  },
+  "previewDialog": {
+    "title": "Template Preview",
+    "sample": "Simulated with sample contact: <b>{{name}}</b> ({{company}})",
+    "subject": "Subject:",
+    "noSubject": "(No Subject)",
+    "to": "To:",
+    "frame": "Template preview",
+    "empty": "Empty body",
+    "close": "Close Preview"
+  },
+  "deleteDialog": {
+    "title": "Delete Email Template?",
+    "body": "Are you sure you want to delete \"{{name}}\"? This cannot be undone.",
+    "usedBy_one": "Used by {{count}} workflow:",
+    "usedBy_other": "Used by {{count}} workflows:",
+    "published": "(published)",
+    "willFail": "Their “Send email” step will fail until you pick another template."
+  },
+  "hubIntro": "Full emails you reuse in campaigns, bulk email and workflows, with merge tags and trigger links. Short replies for conversations are Snippets."
+}
