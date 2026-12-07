@@ -1,3 +1,5 @@
+> **Archived report.** A point-in-time note from the Firebase era, kept for history. It does not describe the current VPS app.
+
 # Fix Log
 
 ## Applied fixes during audit

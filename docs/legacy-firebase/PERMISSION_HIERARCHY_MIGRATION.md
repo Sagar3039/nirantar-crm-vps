@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** A Firestore migration plan. Current team and permission rules: [docs/vps/ADMIN.md](../vps/ADMIN.md) and [docs/vps/SECURITY.md](../vps/SECURITY.md).
+
 # Multi-Agency Permission Hierarchy - what changed & how to deploy
 
 This implements the 5-role hierarchy from the permission spec:

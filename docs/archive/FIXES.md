@@ -1,3 +1,5 @@
+> **Archived report.** A point-in-time note from the Firebase era, kept for history. It does not describe the current VPS app.
+
 # Access-control fixes (GoHighLevel model)
 
 Model: Platform Admin > Agency (owner) > Sub-accounts ("locations") > users assigned to a sub-account.

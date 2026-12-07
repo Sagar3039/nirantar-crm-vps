@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** Written for Cloud Functions. Current billing docs: [docs/vps/BILLING.md](../vps/BILLING.md) and [docs/billing/](../billing/README.md).
+
 # Billing
 
 By default everything money-related runs against a **mock payment provider** (test mode: Stripe test cards only, no real money).

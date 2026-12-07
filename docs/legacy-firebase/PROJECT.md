@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** Plan for the marketing hub when it read Firestore. The data now comes from the VPS API and PostgreSQL.
+
 # Project: GoHighLevel Marketing Hub Replication
 
 ## Architecture

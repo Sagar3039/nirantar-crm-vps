@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** Written for Cloud Functions and Firestore. Calls and recordings now run on the VPS; see [docs/vps/PHONE_SYSTEM.md](../vps/PHONE_SYSTEM.md).
+
 # Call recording
 
 Record calls from the dialer, auto-record by policy, and manage everything on a

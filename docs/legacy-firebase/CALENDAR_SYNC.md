@@ -1,3 +1,5 @@
+> **Legacy (Firebase era).** Written for Cloud Functions. Current calendar docs: [docs/vps/CALENDARS.md](../vps/CALENDARS.md).
+
 # Calendar sync (Google, Outlook / Microsoft 365, Cal.com, Calendly) + booking availability
 
 The CRM calendar is the `Appointment` collection. External calendars are synced **into** it, so the
