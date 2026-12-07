@@ -3,12 +3,14 @@ import { Clock, Search, Smile } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EMOJI_CATEGORIES, emojiName, loadRecentEmojis, rememberEmoji, searchEmojis } from "@/lib/emojiData";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Emoji button + picker. The panel is portaled (Radix Popover), so it isn't clipped by an overflow-hidden message box
  * and works inside dialogs. Search, recently used, categories; the picker stays open for several picks (Esc closes).
  */
 export default function EmojiPickerDropdown({ onSelect, className, triggerClassName, disabled = false, align = "start", side = "top" }) {
+  const { t } = useTranslation("snippets");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hover, setHover] = useState(null);
@@ -55,8 +57,8 @@ export default function EmojiPickerDropdown({ onSelect, className, triggerClassN
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="Insert emoji"
-          title="Insert emoji"
+          aria-label={t("emoji.insert")}
+          title={t("emoji.insert")}
           disabled={disabled}
           className={cn(
             triggerClassName || "grid h-7 w-7 place-items-center rounded text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40",
@@ -82,15 +84,15 @@ export default function EmojiPickerDropdown({ onSelect, className, triggerClassN
               id="emoji-picker-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search emoji"
-              aria-label="Search emoji"
+              placeholder={t("emoji.search")}
+              aria-label={t("emoji.search")}
               autoComplete="off"
               className="h-8 w-full rounded-md border border-line-2 bg-surface-2 pl-8 pr-2 text-[13px] text-ink placeholder:text-ink-4 focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
             />
           </div>
         </div>
 
-        <div role="tablist" aria-label="Emoji categories" className="flex items-center gap-0.5 border-b border-line bg-surface-2/60 px-1.5 py-1">
+        <div role="tablist" aria-label={t("emoji.categories")} className="flex items-center gap-0.5 border-b border-line bg-surface-2/60 px-1.5 py-1">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -132,7 +134,7 @@ export default function EmojiPickerDropdown({ onSelect, className, triggerClassN
                   ))}
                 </div>
               ) : (
-                <p className="px-1 py-6 text-center text-[12.5px] text-ink-3">No emoji match “{query.trim()}”.</p>
+                <p className="px-1 py-6 text-center text-[12.5px] text-ink-3">{t("emoji.noMatch", { q: query.trim() })}</p>
               )}
             </section>
           ))}
@@ -145,7 +147,7 @@ export default function EmojiPickerDropdown({ onSelect, className, triggerClassN
               <span className="min-w-0 truncate text-[12.5px] capitalize text-ink-2">{hover[1] || ""}</span>
             </>
           ) : (
-            <span className="text-[12px] text-ink-4">Pick an emoji. The picker stays open so you can add more.</span>
+            <span className="text-[12px] text-ink-4">{t("emoji.hint")}</span>
           )}
         </div>
       </PopoverContent>

@@ -1,4 +1,6 @@
 import { sanitizeHtml } from "@/components/documents/render/renderModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatDateTime } from "@/i18n/format";
 
 
 export default function DevicePhoneMockup({
@@ -7,27 +9,14 @@ export default function DevicePhoneMockup({
   subject = "",
   body = "",
   attachments = [],
-  businessName = "Your Business",
-  businessEmail = "business@yourcompany.com",
-  recipientEmail = "customer@email.com"
+  businessName = "",
+  businessEmail = "business@yourcompany.com", // i18n-ignore: sample address
+  recipientEmail = "customer@email.com" // i18n-ignore: sample address
 }) {
-  const currentTime = new Date().toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
+  const { t } = useTranslation("snippets");
+  const currentTime = formatDate(Date.now(), { hour: "2-digit", minute: "2-digit" });
 
-  const currentDateFormatted = new Date().toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "numeric"
-  });
-
-  const currentDateTimeFormatted = `${currentDateFormatted} at ${new Date().toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true
-  })}`;
+  const currentDateTimeFormatted = formatDateTime(Date.now());
 
   return (
     <div className="w-[300px] h-[540px] rounded-[42px] border-[5px] border-line-2 bg-surface-1 shadow-2xl relative flex flex-col overflow-hidden shrink-0 select-none">
@@ -61,10 +50,10 @@ export default function DevicePhoneMockup({
                     className="max-w-[200px] rounded-xl overflow-hidden border border-line bg-surface-3"
                   >
                     {att.url && att.url.match(/\.(jpg|jpeg|png|gif|webp)/i) ? (
-                      <img src={att.url} alt="Attachment" className="max-h-28 object-cover w-full" />
+                      <img src={att.url} alt={t("preview.attachment")} className="max-h-28 object-cover w-full" />
                     ) : (
                       <div className="p-2 text-[10px] text-ink-2 truncate flex items-center gap-1">
-                        📎 {att.name || att.url || "Attachment"}
+                        📎 {att.name || att.url || t("preview.attachment")}
                       </div>
                     )}
                   </div>
@@ -76,11 +65,11 @@ export default function DevicePhoneMockup({
             <div className="flex flex-col items-end">
               <div className="bg-primary text-white text-xs px-3.5 py-2.5 rounded-2xl rounded-br-xs max-w-[85%] leading-relaxed whitespace-pre-wrap break-words">
                 {body.trim() || (
-                  <span className="opacity-70 italic">Your snippet message will appear here…</span>
+                  <span className="opacity-70 italic">{t("preview.smsEmpty")}</span>
                 )}
               </div>
               <span className="text-[10px] text-ink-3 mt-1 mr-1">
-                Read {currentTime}
+                {t("preview.read", { time: currentTime })}
               </span>
             </div>
           </div>
@@ -94,13 +83,13 @@ export default function DevicePhoneMockup({
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-ink leading-tight truncate">
-                  {businessName || "Your Business"}
+                  {businessName || t("preview.business")}
                 </p>
                 <p className="text-[11px] text-ink-3 truncate leading-tight mt-0.5">
                   {businessEmail || "business@yourcompany.com"}
                 </p>
                 <p className="text-[10px] text-ink-3 leading-tight mt-0.5 truncate">
-                  To: {recipientEmail || "customer@email.com"}
+                  {t("preview.to", { email: recipientEmail || "customer@email.com" })}
                 </p>
               </div>
             </div>
@@ -108,7 +97,7 @@ export default function DevicePhoneMockup({
             {/* Subject & Date */}
             <div className="mt-3">
               <p className="text-xs font-semibold text-ink leading-snug">
-                {subject.trim() || <span className="text-ink-3 font-normal italic">No subject</span>}
+                {subject.trim() || <span className="text-ink-3 font-normal italic">{t("preview.noSubject")}</span>}
               </p>
               <p className="text-[10px] text-ink-3 mt-0.5">
                 {currentDateTimeFormatted}
@@ -125,7 +114,7 @@ export default function DevicePhoneMockup({
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(body) }}
                 />
               ) : (
-                <span className="text-ink-3 italic">Your email body will appear here…</span>
+                <span className="text-ink-3 italic">{t("preview.emailEmpty")}</span>
               )}
 
               {/* Attachments chips */}
@@ -136,7 +125,7 @@ export default function DevicePhoneMockup({
                       key={idx}
                       className="inline-flex items-center gap-1 text-[10px] bg-surface-3 text-ink-2 px-2 py-0.5 rounded border border-line"
                     >
-                      📎 {att.name || "Attachment"}
+                      📎 {att.name || t("preview.attachment")}
                     </span>
                   ))}
                 </div>

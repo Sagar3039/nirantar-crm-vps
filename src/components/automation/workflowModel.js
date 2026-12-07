@@ -1,4 +1,6 @@
-import { EXTRA_TRIGGER_GROUPS, MAX_SCHEDULE_CONTACTS, REPLY_INTENTS } from "./catalog/extraTriggers.js";
+// i18n-ignore-file: the English labels here are the source text; localizeTexts() (modelText.js) shows them through automation:model
+import { EXTRA_TRIGGER_GROUPS, MAX_SCHEDULE_CONTACTS, REPLY_INTENTS, DOCUMENT_KIND_OPTIONS, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS, SCHEDULE_AUDIENCES } from "./catalog/extraTriggers.js";
+import { localizeTexts, modelText } from "./modelText.js";
 /**
  * Workflow builder - pure logic (no React, no Firestore).
  *
@@ -231,7 +233,7 @@ export function conditionFieldDef(field, customFields = []) {
   const type = String(cf?.type || "").toLowerCase();
   const inputType = type === "date" ? "date" : type === "number" ? "number" : undefined;
   return {
-    value: field, label: cf ? `Custom: ${cf.name}` : "Custom field", custom: true, inputType,
+    value: field, label: cf ? `${modelText("Custom")}: ${cf.name}` : modelText("Custom field"), custom: true, inputType,
     operators: inputType === "date" ? DATE_CONDITION_OPERATORS : inputType === "number" ? [...NUMBER_CONDITION_OPERATORS, "equals", "not_equals"] : undefined,
   };
 }
@@ -1884,3 +1886,6 @@ export function runSourceLabel(run) {
   if (key.startsWith("source:")) return ENROLL_SOURCE_LABELS[key.slice(7)] || "Added by a team member";
   return TRIGGER_BY_TYPE[type]?.label || (type ? type.replace(/_/g, " ").replace(/^./, (ch) => ch.toUpperCase()) : "—");
 }
+
+// Labels read in the person's language (English in node tests): see modelText.js.
+localizeTexts([REPLY_CHANNEL_OPTIONS, CHAT_MESSAGE_CHANNELS, STANDARD_CONTACT_FIELDS, UPDATABLE_FIELDS, CONDITION_OPERATORS, CONDITION_FIELDS, OPPORTUNITY_CHANGE_FIELDS, FORMATTER_OPERATIONS, DND_CHANNELS, TRIGGER_CATALOG, GOAL_EVENT_OPTIONS, WAIT_EVENTS, TASK_TYPES, ACTION_CATALOG, EXTRA_TRIGGER_GROUPS, REPLY_INTENTS, DOCUMENT_KIND_OPTIONS, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS, SCHEDULE_AUDIENCES]);

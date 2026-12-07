@@ -351,7 +351,7 @@ export function summarizeBulk(verb, results) {
   if (ok.length) parts.push(`${verb} ${n(ok.length)}`);
   if (skipped.length) parts.push(`${skipped.length} skipped`);
   if (failed.length) parts.push(`${failed.length} failed`);
-  return { ok, skipped, failed, title: parts.join(" · ") || "Nothing to do", clean: !skipped.length && !failed.length };
+  return { ok, skipped, failed, title: parts.join(" · ") || "Nothing to do", clean: !skipped.length && !failed.length }; // i18n-ignore: English fallback; node-tested model
 }
 
 /** Friendly text for a Firestore / callable error. */

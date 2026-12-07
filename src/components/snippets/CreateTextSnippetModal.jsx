@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /** Snippets are also used in conversations, where appointment fields fill in. */
 const SNIPPET_MERGE_GROUPS = ["appointment"];
@@ -50,6 +52,7 @@ export default function CreateTextSnippetModal({
   accountId = null,
   folders = []
 }) {
+  const { t } = useTranslation("snippets");
   const [name, setName] = useState("");
   const [body, setBody] = useState("");
   const [folder, setFolder] = useState("");
@@ -131,13 +134,13 @@ export default function CreateTextSnippetModal({
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (!files.length) return;
     if (!accountId) {
-      toast.error("Open a sub-account to attach files.");
+      toast.error(t("editor.openAccount"));
       return;
     }
     const used = attachments.reduce((sum, a) => sum + (Number(a.size) || 0), 0);
     const added = files.reduce((sum, f) => sum + f.size, 0);
     if (used + added > MAX_SNIPPET_FILES_BYTES) {
-      toast.error("Attachments are limited to 10 MB in total.");
+      toast.error(t("editor.tooBig"));
       return;
     }
     setUploadingFiles(true);
@@ -150,7 +153,7 @@ export default function CreateTextSnippetModal({
       }
     } catch (err) {
       console.error("Snippet attachment upload failed:", err);
-      toast.error("Could not upload that file. Try again.");
+      toast.error(t("editor.uploadFailed"));
     } finally {
       setUploadingFiles(false);
     }
@@ -171,9 +174,9 @@ export default function CreateTextSnippetModal({
         }
       ]);
       setUrlInput("");
-      toast.success("Attachment URL added");
+      toast.success(t("editor.urlAdded"));
     } catch {
-      toast.error("Please enter a valid URL (e.g. https://example.com/image.png)");
+      toast.error(t("editor.badUrl"));
     }
   };
 
@@ -185,14 +188,14 @@ export default function CreateTextSnippetModal({
   const handleSendTest = async () => {
     const phone = testPhone.trim();
     if (!phone) {
-      return toast.error("Please enter a valid phone number for the test");
+      return toast.error(t("editor.badPhone"));
     }
     if (!body.trim()) {
-      return toast.error("Snippet body cannot be empty");
+      return toast.error(t("editor.bodyEmpty"));
     }
 
     setSendingTest(true);
-    toast.loading("Sending test SMS…", { id: "test-sms" });
+    toast.loading(t("editor.sendingSms"), { id: "test-sms" });
 
     // Render merge tags with sample contact or real sender so test SMS arrives resolved
     const renderedMessage = renderTemplate(body, {
@@ -215,10 +218,10 @@ export default function CreateTextSnippetModal({
         to: phone,
         message: renderedMessage
       });
-      toast.success(`Test SMS sent to ${phone}`, { id: "test-sms" });
+      toast.success(t("editor.smsSent", { phone }), { id: "test-sms" });
     } catch (err) {
       console.error("Test SMS error:", err);
-      toast.error(`Failed to send test SMS: ${err.message || "Unknown error"}`, { id: "test-sms" });
+      toast.error(t("editor.smsFailed", { error: err.message || t("editor.unknownError") }), { id: "test-sms" });
     } finally {
       setSendingTest(false);
     }
@@ -227,8 +230,8 @@ export default function CreateTextSnippetModal({
   // Submit Save
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!name.trim()) return toast.error("Snippet Name is required");
-    if (!body.trim()) return toast.error("Snippet Body is required");
+    if (!name.trim()) return toast.error(t("editor.nameRequired"));
+    if (!body.trim()) return toast.error(t("editor.bodyRequired"));
 
     setSaving(true);
     try {
@@ -243,7 +246,7 @@ export default function CreateTextSnippetModal({
       onClose();
     } catch (err) {
       console.error("Save snippet error:", err);
-      toast.error("Failed to save snippet");
+      toast.error(t("editor.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -257,10 +260,10 @@ export default function CreateTextSnippetModal({
         {/* Header */}
         <div className="border-b border-line px-5 py-4 pr-12">
           <DialogTitle className="text-[15px] font-semibold text-ink">
-            {snippet ? "Edit Text Snippet" : "Create Text Snippet"}
+            {snippet ? t("editor.text.edit") : t("editor.text.create")}
           </DialogTitle>
           <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Save go-to replies once and insert them anywhere with a shortcut.
+            {t("editor.text.body")}
           </DialogDescription>
         </div>
 
@@ -268,22 +271,22 @@ export default function CreateTextSnippetModal({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
             <div className="space-y-4 md:col-span-7">
-              <Field label="Name" required>
+              <Field label={t("editor.name")} required>
                 <Input
                   type="text"
                   name="snippetName"
                   autoComplete="off"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Appointment Reminder"
+                  placeholder={t("editor.text.namePlaceholder")}
                   required
                 />
               </Field>
 
               {folders.length > 0 && (
-                <Field label="Folder">
+                <Field label={t("editor.folder")}>
                   <NativeSelect value={folder} onChange={(e) => setFolder(e.target.value)}>
-                    <option value="">No folder (Root)</option>
+                    <option value="">{t("editor.noFolder")}</option>
                     {folders.map((f) => (
                       <option key={f} value={f}>{f}</option>
                     ))}
@@ -294,7 +297,7 @@ export default function CreateTextSnippetModal({
               {/* Snippet body editor */}
               <div className="space-y-1.5">
                 <label htmlFor="text-snippet-body" className="block text-[12.5px] font-medium text-ink-2">
-                  Message
+                  {t("editor.text.message")}
                   <span aria-hidden="true" className="ml-0.5 text-red-400">*</span>
                 </label>
                 <div className="rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
@@ -307,7 +310,7 @@ export default function CreateTextSnippetModal({
                     ref={textareaRef}
                     value={body}
                     onChange={(e) => setBody(e.target.value)}
-                    placeholder="Hi {{contact.first_name}}, just a reminder about…"
+                    placeholder={t("editor.text.bodyPlaceholder", { tag: "{{contact.first_name}}" })}
                     rows={6}
                     required
                     aria-describedby="text-snippet-body-meta"
@@ -318,13 +321,13 @@ export default function CreateTextSnippetModal({
                     className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-[12px] text-ink-3"
                   >
                     <span className="flex items-center gap-1 tabular-nums">
-                      Approximate cost: ${cost}
-                      <span title="Calculated based on standard SMS segment rate ($0.0083/segment). Actual carrier fees may vary.">
+                      {t("editor.text.cost", { cost: `$${cost}` })}
+                      <span title={t("editor.text.costHint")}>
                         <Info aria-hidden="true" className="h-3.5 w-3.5 cursor-help text-ink-4" />
                       </span>
                     </span>
                     <span className="tabular-nums">
-                      {characters} characters · {words} words · {segments} segments
+                      {t("editor.chars", { count: characters, n: formatNumber(characters) })} · {t("editor.words", { count: words })} · {t("editor.text.segments", { count: segments })}
                     </span>
                   </div>
                 </div>
@@ -332,7 +335,7 @@ export default function CreateTextSnippetModal({
 
               {/* Attachments */}
               <div className="space-y-2">
-                <p className="text-[12.5px] font-medium text-ink-2">Attachments</p>
+                <p className="text-[12.5px] font-medium text-ink-2">{t("editor.attachments")}</p>
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -344,7 +347,7 @@ export default function CreateTextSnippetModal({
                 />
                 {uploadingFiles && (
                   <p className="flex items-center gap-2 text-[12.5px] text-ink-3" aria-live="polite">
-                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> Uploading...
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> {t("editor.uploading")}
                   </p>
                 )}
                 {attachments.length > 0 && (
@@ -360,7 +363,7 @@ export default function CreateTextSnippetModal({
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 shrink-0 text-ink-3 hover:text-red-400"
-                          aria-label={`Remove ${att.name || "attachment"}`}
+                          aria-label={t("editor.removeAttachment", { name: att.name || t("editor.attachment") })}
                           onClick={() => removeAttachment(idx)}
                         >
                           <Trash2 aria-hidden="true" />
@@ -371,12 +374,12 @@ export default function CreateTextSnippetModal({
                 )}
                 <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
                   <Upload aria-hidden="true" />
-                  Upload File
+                  {t("editor.uploadFile")}
                 </Button>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="text-snippet-url" className="block text-[12.5px] font-medium text-ink-2">Add File From URL</label>
+                <label htmlFor="text-snippet-url" className="block text-[12.5px] font-medium text-ink-2">{t("editor.fromUrl")}</label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="text-snippet-url"
@@ -386,18 +389,19 @@ export default function CreateTextSnippetModal({
                     spellCheck={false}
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
-                    placeholder="https://example.com/image.png"
+                    placeholder="https://example.com/image.png" // i18n-ignore: sample URL
+
                     className="flex-1"
                   />
                   <Button type="button" variant="outline" onClick={handleAddUrl}>
                     <Plus aria-hidden="true" />
-                    Add URL
+                    {t("editor.addUrl")}
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="text-snippet-test-phone" className="block text-[12.5px] font-medium text-ink-2">Send a Test</label>
+                <label htmlFor="text-snippet-test-phone" className="block text-[12.5px] font-medium text-ink-2">{t("editor.sendTest")}</label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="text-snippet-test-phone"
@@ -412,10 +416,10 @@ export default function CreateTextSnippetModal({
                   />
                   <Button type="button" variant="outline" disabled={sendingTest} onClick={handleSendTest}>
                     {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-                    {sendingTest ? "Sending…" : "Send Test"}
+                    {sendingTest ? t("editor.sending") : t("editor.text.sendTest")}
                   </Button>
                 </div>
-                <p id="text-snippet-test-hint" className="text-[12px] text-ink-3">Merge tags are filled with sample contact data.</p>
+                <p id="text-snippet-test-hint" className="text-[12px] text-ink-3">{t("editor.mergeHint")}</p>
               </div>
             </div>
 
@@ -434,11 +438,11 @@ export default function CreateTextSnippetModal({
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button type="button" disabled={saving || uploadingFiles} onClick={handleSubmit}>
             {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-            {saving ? "Saving…" : "Save Snippet"}
+            {saving ? t("editor.saving") : t("editor.save")}
           </Button>
         </div>
       </DialogContent>

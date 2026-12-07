@@ -7,34 +7,34 @@
 import { CHAT_MESSAGE_CHANNELS, MAX_CHAT_MESSAGE } from "../workflowModel";
 import { Field, NativeSelect } from "../ui";
 import { Group, Note, TaggedTextArea, TriggerTagsHint } from "./shared";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 export default function ChannelMessageFields({ config, setConfig, lookups }) {
+  const { t } = useTranslation("automation");
   const text = String(config.text || "");
   return (
     <div className="space-y-4">
-      <Field label="Send on" hint="Only contacts who have messaged you on that channel can be reached.">
+      <Field label={t("actions.chat.sendOn")} hint={t("actions.chat.sendOnHint")}>
         <NativeSelect value={config.channel || "auto"} onChange={(e) => setConfig({ channel: e.target.value })}>
           {CHAT_MESSAGE_CHANNELS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </NativeSelect>
       </Field>
-      <Group label="Message">
+      <Group label={t("actions.common.message")}>
         <TaggedTextArea
-          ariaLabel="Message"
+          ariaLabel={t("actions.common.message")}
           rows={5}
           value={text}
-          placeholder="Hi {{first_name}}, thanks for reaching out! ..."
+          placeholder={t("actions.chat.placeholder", { tag: "{{first_name}}" })}
           onChange={(v) => setConfig({ text: v })}
           customFields={lookups.customFields}
         />
         <div className="mt-1 flex justify-end text-[11px] tabular-nums text-ink-4">
-          <span className={text.length > MAX_CHAT_MESSAGE ? "text-red-300" : ""}>{text.length} / {MAX_CHAT_MESSAGE.toLocaleString()}</span>
+          <span className={text.length > MAX_CHAT_MESSAGE ? "text-red-300" : ""}>{formatNumber(text.length)} / {formatNumber(MAX_CHAT_MESSAGE)}</span>
         </div>
         <div className="mt-1.5"><TriggerTagsHint /></div>
       </Group>
-      <Note>
-        Facebook and Instagram only allow replies within 24 hours of the contact's last message; outside that window the
-        step fails with that reason. Skipped for contacts with Do Not Disturb on for the channel.
-      </Note>
+      <Note>{t("actions.chat.window")}</Note>
     </div>
   );
 }

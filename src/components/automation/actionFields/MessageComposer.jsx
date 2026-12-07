@@ -16,21 +16,25 @@ import { Field, NativeSelect, TextInput } from "../ui";
 import { Group, MergeTagPicker, Note, TriggerTagsHint, useAccountId } from "./shared";
 import DltAssist from "@/components/sms/DltAssist";
 import { useSmsProvider } from "@/lib/smsProviderApi";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
-const MODE_ITEMS = [{ key: "inline", label: "Write the message" }, { key: "template", label: "Use a template" }];
+/** Message source switch; labels come from automation:actions.msg.mode.<key>. */
+const modeItems = (t) => [{ key: "inline", label: t("actions.msg.mode.inline") }, { key: "template", label: t("actions.msg.mode.template") }];
 const SAMPLE = { contact: { first_name: "Jane", last_name: "Doe", email: "jane@example.com", phone: "+15550100", company: "Acme" } };
 const MAX_EMAIL_BYTES = 10 * 1024 * 1024;
 
-const formatBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
+const formatBytes = (n) => (n >= 1048576 ? `${formatNumber(n / 1048576, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB` : `${formatNumber(Math.max(1, Math.round(n / 1024)))} kB`);
 
 /** Media Storage files attached to the step: [{ media_id, url, name, content_type, size }]. */
 function Attachments({ value, onChange, accept, max = 10, hint }) {
+  const { t } = useTranslation("automation");
   const accountId = useAccountId();
   const [open, setOpen] = useState(false);
   const list = Array.isArray(value) ? value : [];
   const total = list.reduce((n, f) => n + (Number(f.size) || 0), 0);
   return (
-    <Group label="Attachments" hint={hint}>
+    <Group label={t("actions.msg.attachments")} hint={hint}>
       {list.length > 0 && (
         <ul className="mb-2 space-y-1">
           {list.map((f) => (
@@ -38,17 +42,17 @@ function Attachments({ value, onChange, accept, max = 10, hint }) {
               <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
               <span className="min-w-0 flex-1 truncate">{f.name}</span>
               {f.size ? <span className="text-ink-4">{formatBytes(f.size)}</span> : null}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(list.filter((x) => x.media_id !== f.media_id))} className="rounded p-0.5 text-ink-3 hover:bg-red-500/10 hover:text-red-400"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+              <button type="button" aria-label={t("actions.msg.removeFile", { name: f.name })} onClick={() => onChange(list.filter((x) => x.media_id !== f.media_id))} className="rounded p-0.5 text-ink-3 hover:bg-red-500/10 hover:text-red-400"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
             </li>
           ))}
         </ul>
       )}
       {list.length < max && (
         <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300">
-          <Paperclip aria-hidden="true" className="h-4 w-4" /> Add from Media Storage
+          <Paperclip aria-hidden="true" className="h-4 w-4" /> {t("actions.msg.addMedia")}
         </button>
       )}
-      {accept === "any" && total > MAX_EMAIL_BYTES && <p className="mt-1 text-xs text-red-300">Attachments add up to {formatBytes(total)} - the limit is 10 MB.</p>}
+      {accept === "any" && total > MAX_EMAIL_BYTES && <p className="mt-1 text-xs text-red-300">{t("actions.msg.tooBig", { size: formatBytes(total), max: "10 MB" })}</p>}
       {open && (
         <MediaPicker
           open={open}
@@ -67,14 +71,15 @@ function Attachments({ value, onChange, accept, max = 10, hint }) {
 
 /** The sub-account's Twilio numbers ("" = the default number). */
 function FromNumber({ value, onChange }) {
+  const { t } = useTranslation("automation");
   const accountId = useAccountId();
   const { numbers, defaultNumber, loading } = useTwilioNumbers(accountId);
   const known = !value || numbers.includes(value);
   return (
-    <Field label="Send from" hint="A number assigned to this sub-account. If it is unassigned later, the default number is used.">
+    <Field label={t("actions.msg.sendFrom")} hint={t("actions.msg.sendFromHint")}>
       <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={loading && !numbers.length}>
-        <option value="">{defaultNumber ? `Default number (${defaultNumber})` : "Default number"}</option>
-        {!known && <option value={value}>{value} (no longer assigned)</option>}
+        <option value="">{defaultNumber ? t("actions.msg.defaultNumberIs", { number: defaultNumber }) : t("actions.msg.defaultNumber")}</option>
+        {!known && <option value={value}>{t("actions.msg.unassigned", { number: value })}</option>}
         {numbers.map((n) => <option key={n} value={n}>{n}</option>)}
       </NativeSelect>
     </Field>
@@ -82,24 +87,26 @@ function FromNumber({ value, onChange }) {
 }
 
 function TemplatePicker({ value, onChange, templates, emptyHint, label, placeholder }) {
-  const picked = templates.find((t) => t.id === value);
+  const { t } = useTranslation("automation");
+  const picked = templates.find((tpl) => tpl.id === value);
   return (
     <div className="space-y-2">
-      <Field label={label} hint={templates.length ? "Merge tags in the template are filled in per contact." : emptyHint}>
+      <Field label={label} hint={templates.length ? t("actions.msg.tagsFilled") : emptyHint}>
         <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
           <option value="">{placeholder}</option>
-          {value && !picked && <option value={value}>Deleted template</option>}
-          {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {value && !picked && <option value={value}>{t("actions.msg.deletedTemplate")}</option>}
+          {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
         </NativeSelect>
       </Field>
-      {picked?.body !== undefined && <p className="whitespace-pre-wrap rounded-md bg-surface-2 p-3 text-xs text-ink-2">{picked.body || "(empty message)"}</p>}
-      {picked?.subject && <p className="rounded-md bg-surface-2 p-3 text-xs text-ink-2">Subject: {picked.subject}</p>}
+      {picked?.body !== undefined && <p className="whitespace-pre-wrap rounded-md bg-surface-2 p-3 text-xs text-ink-2">{picked.body || t("actions.msg.emptyMessage")}</p>}
+      {picked?.subject && <p className="rounded-md bg-surface-2 p-3 text-xs text-ink-2">{t("actions.msg.subjectIs", { subject: picked.subject })}</p>}
     </div>
   );
 }
 
 /** Send SMS / Send WhatsApp. */
 export function TextMessageFields({ config, setConfig, lookups, channel = "sms" }) {
+  const { t } = useTranslation("automation");
   const ref = useRef(null);
   const inline = isInlineMessage(config) || (!config.template_id && config.mode !== "template");
   const body = String(config.body || "");
@@ -112,39 +119,39 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
   const setMode = (k) => setConfig({ mode: k });
   return (
     <div className="space-y-4">
-      <Segmented aria-label="Message source" items={MODE_ITEMS} value={inline ? "inline" : "template"} onChange={setMode} />
+      <Segmented aria-label={t("actions.msg.source")} items={modeItems(t)} value={inline ? "inline" : "template"} onChange={setMode} />
       {inline ? (
-        <Group label="Message">
+        <Group label={t("actions.common.message")}>
           <div className="mb-1.5 flex items-center justify-end gap-1.5">
             <AiAssistMenu value={body} onChange={(v) => setConfig({ body: v.slice(0, 1600) })} surface="workflows" channel={whatsapp ? "whatsapp" : "sms"} label="AI" />
             <MergeTagPicker targetRef={ref} value={body} onChange={(v) => setConfig({ body: v })} customFields={lookups.customFields} />
           </div>
           <textarea
             ref={ref}
-            aria-label="Message"
+            aria-label={t("actions.common.message")}
             rows={5}
             maxLength={1600}
             value={body}
-            placeholder="Hi {{first_name}}, ..."
+            placeholder={t("actions.msg.smsPlaceholder", { tag: "{{first_name}}" })}
             onChange={(e) => setConfig({ body: e.target.value })}
             className="w-full resize-y rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           />
           <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-ink-4">
-            <span>{whatsapp ? "WhatsApp has no segments" : `${seg.segments || 0} segment${seg.segments === 1 ? "" : "s"} · ${seg.encoding}`}</span>
-            <span className={body.length > 1600 ? "text-red-300" : ""}>{seg.characters} / 1600</span>
+            <span>{whatsapp ? t("actions.msg.noSegments") : `${t("actions.msg.segments", { count: seg.segments || 0 })} · ${seg.encoding}`}</span>
+            <span className={body.length > 1600 ? "text-red-300" : ""}>{formatNumber(seg.characters)} / {formatNumber(1600)}</span>
           </div>
-          {!whatsapp && seg.encoding === "Unicode" && body && <p className="mt-1 text-[11px] text-amber-300">Emoji or special characters make every segment shorter (70 characters).</p>}
+          {!whatsapp && seg.encoding === "Unicode" && body && <p className="mt-1 text-[11px] text-amber-300">{t("actions.msg.unicode", { n: 70 })}</p>}
           {!whatsapp && <DltAssist accountId={accountId} text={body} onUseTemplate={(v) => setConfig({ body: v })} className="mt-1.5" />}
           <div className="mt-1.5"><TriggerTagsHint /></div>
         </Group>
       ) : (
         <TemplatePicker
-          label="Message"
-          placeholder="Select a message…"
+          label={t("actions.common.message")}
+          placeholder={t("actions.msg.selectMessage")}
           value={config.template_id}
           onChange={(v) => setConfig({ template_id: v })}
           templates={lookups.smsTemplates}
-          emptyHint="No SMS snippets yet. Create one under Conversations → Snippets or Marketing → Templates."
+          emptyHint={t("actions.msg.noSms")}
         />
       )}
       {!dltSms && (
@@ -152,20 +159,21 @@ export function TextMessageFields({ config, setConfig, lookups, channel = "sms" 
           value={config.attachments}
           onChange={(attachments) => setConfig({ attachments })}
           accept={whatsapp ? "any" : "image"}
-          hint={whatsapp ? "Pictures, PDFs, audio or video, sent by URL from Media Storage." : "Pictures turn the text into an MMS (supported in the US and Canada)."}
+          hint={whatsapp ? t("actions.msg.waMedia") : t("actions.msg.mms")}
         />
       )}
       {!whatsapp && !dltSms && <FromNumber value={config.from} onChange={(v) => setConfig({ from: v })} />}
-      {dltSms && <Note>Sent through MSG91 from the DLT sender header of the matching template, as text only. If the message (after merge tags are filled in) matches no approved DLT template, the step fails and nothing is sent.</Note>}
+      {dltSms && <Note>{t("actions.msg.dlt")}</Note>}
       {whatsapp
-        ? <Note>Sent through the WhatsApp provider in Settings → WhatsApp (Twilio or the WhatsApp Business Platform). WhatsApp only delivers free-form messages within 24 hours of the contact's last message; use “Send WhatsApp template” to reach contacts outside that window. Skipped for contacts with WhatsApp Do Not Disturb.</Note>
-        : <p className="text-xs text-ink-3">Skipped for contacts with SMS Do Not Disturb turned on.</p>}
+        ? <Note>{t("actions.msg.waNote")}</Note>
+        : <p className="text-xs text-ink-3">{t("actions.msg.smsDnd")}</p>}
     </div>
   );
 }
 
 /** Send email. */
 export function EmailFields({ config, setConfig, lookups }) {
+  const { t } = useTranslation("automation");
   const subjectRef = useRef(null);
   const bodyRef = useRef(null);
   const [preview, setPreview] = useState(false);
@@ -179,43 +187,43 @@ export function EmailFields({ config, setConfig, lookups }) {
   }, [preview, body, html]);
   return (
     <div className="space-y-4">
-      <Segmented aria-label="Email source" items={MODE_ITEMS} value={inline ? "inline" : "template"} onChange={(k) => setConfig({ mode: k })} />
+      <Segmented aria-label={t("actions.msg.emailSource")} items={modeItems(t)} value={inline ? "inline" : "template"} onChange={(k) => setConfig({ mode: k })} />
       {inline ? (
         <>
-          <Group label="Subject">
+          <Group label={t("actions.msg.subject")}>
             <div className="flex gap-2">
               <input
                 ref={subjectRef}
-                aria-label="Subject"
+                aria-label={t("actions.msg.subject")}
                 maxLength={300}
                 value={config.subject || ""}
-                placeholder="Welcome, {{first_name}}!"
+                placeholder={t("actions.msg.subjectPlaceholder", { tag: "{{first_name}}" })}
                 onChange={(e) => setConfig({ subject: e.target.value })}
                 className="h-9 w-full min-w-0 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
               />
               <AiAssistMenu value={config.subject || ""} onChange={(v) => setConfig({ subject: v })} surface="workflows" channel="email" field="subject" subjectSource={body} />
-              <MergeTagPicker targetRef={subjectRef} value={config.subject} onChange={(v) => setConfig({ subject: v })} customFields={lookups.customFields} label="Tag" />
+              <MergeTagPicker targetRef={subjectRef} value={config.subject} onChange={(v) => setConfig({ subject: v })} customFields={lookups.customFields} label={t("actions.tags.short")} />
             </div>
           </Group>
-          <Group label="Email" hint={html ? "HTML is sent as written; merge tag values are escaped. {{unsubscribe_link}} adds the unsubscribe link (one is added at the bottom otherwise)." : "Plain text; line breaks are kept. {{unsubscribe_link}} adds the unsubscribe link."}>
+          <Group label={t("actions.msg.email")} hint={html ? t("actions.msg.htmlHint", { tag: "{{unsubscribe_link}}" }) : t("actions.msg.textHint", { tag: "{{unsubscribe_link}}" })}>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <Segmented aria-label="Email format" items={[{ key: "text", label: "Text" }, { key: "html", label: "HTML" }]} value={html ? "html" : "text"} onChange={(k) => setConfig({ body_format: k })} />
+              <Segmented aria-label={t("actions.msg.format")} items={[{ key: "text", label: t("actions.msg.text") }, { key: "html", label: "HTML" }]} value={html ? "html" : "text"} onChange={(k) => setConfig({ body_format: k })} />
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setPreview((p) => !p)} className="text-xs font-medium text-blue-400 hover:text-blue-300">{preview ? "Edit" : "Preview"}</button>
+                <button type="button" onClick={() => setPreview((p) => !p)} className="text-xs font-medium text-blue-400 hover:text-blue-300">{preview ? t("actions.msg.edit") : t("actions.msg.preview")}</button>
                 <AiAssistMenu value={body} onChange={(v) => setConfig({ body: v })} surface="workflows" channel="email" label="AI" />
-                <MergeTagPicker targetRef={bodyRef} value={body} onChange={(v) => setConfig({ body: v })} customFields={lookups.customFields} label="Tag" />
+                <MergeTagPicker targetRef={bodyRef} value={body} onChange={(v) => setConfig({ body: v })} customFields={lookups.customFields} label={t("actions.tags.short")} />
               </div>
             </div>
             {preview ? (
-              <iframe title="Email preview (sample contact Jane Doe)" sandbox="" srcDoc={previewDoc} className="h-64 w-full rounded-lg border border-line bg-white" />
+              <iframe title={t("actions.msg.previewTitle")} sandbox="" srcDoc={previewDoc} className="h-64 w-full rounded-lg border border-line bg-white" />
             ) : (
               <textarea
                 ref={bodyRef}
-                aria-label="Email body"
+                aria-label={t("actions.msg.body")}
                 rows={html ? 10 : 8}
                 spellCheck={!html}
                 value={body}
-                placeholder={html ? "<p>Hi {{first_name}},</p>" : "Hi {{first_name}},\n\n..."}
+                placeholder={html ? t("actions.msg.htmlPlaceholder", { tag: "{{first_name}}" }) : t("actions.msg.textPlaceholder", { tag: "{{first_name}}" })}
                 onChange={(e) => setConfig({ body: e.target.value })}
                 className={`w-full resize-y rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${html ? "font-mono text-xs" : ""}`}
               />
@@ -225,22 +233,22 @@ export function EmailFields({ config, setConfig, lookups }) {
         </>
       ) : (
         <TemplatePicker
-          label="Email template"
-          placeholder="Select a template…"
+          label={t("actions.msg.emailTemplate")}
+          placeholder={t("actions.msg.selectTemplate")}
           value={config.template_id}
           onChange={(v) => setConfig({ template_id: v })}
-          templates={lookups.emailTemplates.map((t) => ({ ...t, body: undefined }))}
-          emptyHint="No email templates yet. Create one under Marketing → Templates."
+          templates={lookups.emailTemplates.map((tpl) => ({ ...tpl, body: undefined }))}
+          emptyHint={t("actions.msg.noEmailTemplates")}
         />
       )}
-      <Attachments value={config.attachments} onChange={(attachments) => setConfig({ attachments })} accept="any" hint="Files from Media Storage, up to 10 MB in total (Outlook mailboxes: 3 MB)." />
-      <Field label="From name (optional)" hint="Blank: the sub-account's sender name from Email Settings, else the agency default.">
-        <TextInput maxLength={100} placeholder="e.g. Acme Support" value={config.from_name || ""} onChange={(e) => setConfig({ from_name: e.target.value })} />
+      <Attachments value={config.attachments} onChange={(attachments) => setConfig({ attachments })} accept="any" hint={t("actions.msg.emailFiles")} />
+      <Field label={t("actions.msg.fromName")} hint={t("actions.msg.fromNameHint")}>
+        <TextInput maxLength={100} placeholder={t("actions.msg.fromNamePlaceholder")} value={config.from_name || ""} onChange={(e) => setConfig({ from_name: e.target.value })} />
       </Field>
-      <Field label="From email (optional)" hint="Used when the email goes through the sub-account's email service (no connected mailbox). Must be on the verified sending domain.">
-        <TextInput type="email" spellCheck={false} maxLength={200} placeholder="e.g. hello@yourdomain.com" value={config.from_email || ""} onChange={(e) => setConfig({ from_email: e.target.value.trim() })} />
+      <Field label={t("actions.msg.fromEmail")} hint={t("actions.msg.fromEmailHint")}>
+        <TextInput type="email" spellCheck={false} maxLength={200} placeholder={t("actions.msg.fromEmailPlaceholder")} value={config.from_email || ""} onChange={(e) => setConfig({ from_email: e.target.value.trim() })} />
       </Field>
-      <p className="text-xs text-ink-3">Sent from the workflow owner's connected Gmail / Outlook mailbox; without one, through the sub-account's (or agency's) email service. Skipped for contacts with email Do Not Disturb turned on.</p>
+      <p className="text-xs text-ink-3">{t("actions.msg.emailNote")}</p>
     </div>
   );
 }

@@ -1,4 +1,6 @@
+// i18n-ignore-file: the English labels here are the source text; localizeTexts() (modelText.js) shows them through automation:model
 import { newId, newWebhookSecret } from "./workflowModel.js";
+import { localizeTexts } from "./modelText.js";
 
 /**
  * Recipes: ready-made workflows (GoHighLevel "recipes"). They only use triggers and steps from the catalog in
@@ -310,3 +312,5 @@ export const WORKFLOW_TEMPLATES = [
 ];
 
 export const RECIPE_BY_ID = Object.fromEntries(WORKFLOW_TEMPLATES.map((r) => [r.id, r]));
+
+localizeTexts(WORKFLOW_TEMPLATES);

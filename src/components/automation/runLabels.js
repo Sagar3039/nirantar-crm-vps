@@ -1,3 +1,6 @@
+// i18n-ignore-file: the English labels here are the source text; localizeTexts() (modelText.js) shows them through automation:model
+import { localizeTexts, modelText } from "./modelText.js";
+
 /**
  * Plain-language labels for workflow runs (AutomationRun docs), their step log and the builder's dry-run test.
  * Pure (no React): RunsViews.jsx and the Test dialog use it, tests/workflow-builder.test.js checks it.
@@ -21,7 +24,7 @@ const STEP_STATUS = {
 
 /** Step log entry -> { label, tone }. A failure that a manual retry fixed later (superseded) reads "Fixed by retry". */
 export function stepStatus(step) {
-  if (step?.status === "failed" && step.superseded) return { label: "Fixed by retry", tone: "skipped" };
+  if (step?.status === "failed" && step.superseded) return { label: modelText("Fixed by retry"), tone: "skipped" };
   return STEP_STATUS[step?.status] || { label: cap(step?.status || "—"), tone: "skipped" };
 }
 
@@ -113,3 +116,5 @@ export function dryRunOutcome(outcome) {
   if (/wait/.test(key)) return { label: cap(key), tone: "waiting" };
   return { label: key ? cap(key) : "", tone: "success" };
 }
+
+localizeTexts([STEP_STATUS, DRY_RUN_OUTCOMES]);

@@ -1,0 +1,18 @@
+{
+  "nameRequired": "Folder name is required",
+  "createFailed": "Failed to create folder",
+  "create": "Create Folder",
+  "createBody": "Group related snippets so your team can find them quickly.",
+  "creating": "Creating…",
+  "name": "Folder Name",
+  "namePlaceholder": "e.g. Sales Follow-ups, Support Canned Replies",
+  "moveFailed": "Failed to move snippet",
+  "moveTitle_one": "Move {{count}} Snippet to Folder",
+  "moveTitle_other": "Move {{count}} Snippets to Folder",
+  "moveBody": "Choose where the selected snippets should live.",
+  "moving": "Moving…",
+  "move_one": "Move Snippet",
+  "move_other": "Move Snippets",
+  "destination": "Destination Folder",
+  "root": "No Folder (Root level)"
+}

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useTranslation } from "@/i18n/react";
 
 const W = 190;
 const H = 124;
@@ -9,6 +10,7 @@ const TONE = { trigger: "#10b981", action: "#3b82f6", wait: "#f59e0b", if_else: 
  * nodes: [{ id, kind, x, y, w, h }] in workflow coordinates.
  */
 export default function Minimap({ nodes, content, view, vp, onCenter }) {
+  const { t } = useTranslation("automation");
   const ref = useRef(null);
   if (!content.w || !content.h || !vp.w) return null;
   const scale = Math.min((W - 12) / content.w, (H - 12) / content.h);
@@ -34,7 +36,7 @@ export default function Minimap({ nodes, content, view, vp, onCenter }) {
   };
 
   return (
-    <div data-nopan onPointerDown={down} className="absolute bottom-4 right-4 z-20 cursor-pointer overflow-hidden rounded-lg border border-line bg-surface-1/95" style={{ width: W, height: H }} role="img" aria-label="Workflow minimap. Click to move the canvas.">
+    <div data-nopan onPointerDown={down} className="absolute bottom-4 right-4 z-20 cursor-pointer overflow-hidden rounded-lg border border-line bg-surface-1/95" style={{ width: W, height: H }} role="img" aria-label={t("builder.canvas.minimap")}>
       <svg ref={ref} width={W} height={H} className="block">
         {nodes.map((n) => (
           <rect key={n.id} x={ox + n.x * scale} y={oy + n.y * scale} width={Math.max(3, n.w * scale)} height={Math.max(2, n.h * scale)} rx={1.5} fill={TONE[n.kind] || TONE.action} opacity={0.75} />

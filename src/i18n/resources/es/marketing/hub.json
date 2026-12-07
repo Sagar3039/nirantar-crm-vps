@@ -18,7 +18,7 @@
       "description": "Temporizadores de cuenta regresiva para campañas y embudos"
     },
     "trigger-links": {
-      "label": "Enlaces disparadores",
+      "label": "Enlaces de seguimiento",
       "description": "Enlaces rastreables que disparan automatizaciones al hacer clic"
     },
     "affiliate-manager": {
