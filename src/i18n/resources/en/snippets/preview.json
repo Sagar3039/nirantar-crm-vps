@@ -1,0 +1,9 @@
+{
+  "attachment": "Attachment",
+  "smsEmpty": "Your snippet message will appear here…",
+  "read": "Read {{time}}",
+  "business": "Your Business",
+  "to": "To: {{email}}",
+  "noSubject": "No subject",
+  "emailEmpty": "Your email body will appear here…"
+}

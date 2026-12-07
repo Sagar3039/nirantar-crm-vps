@@ -23,6 +23,7 @@ import { promptText } from "@/components/app/confirm";
 import { useDialogKeys } from "@/hooks/useDialogKeys";
 import { htmlToText } from "@/lib/htmlText";
 import { sanitizeHtml } from "@/components/documents/render/renderModel";
+import { useTranslation } from "@/i18n/react";
 
 /** Snippets are also used in conversations, where appointment fields fill in. */
 const SNIPPET_MERGE_GROUPS = ["appointment"];
@@ -34,9 +35,10 @@ export default function CreateEmailSnippetModal({
   snippet = null,
   accountId = null,
   folders = [],
-  businessName = "Your Business",
-  businessEmail = "business@yourcompany.com"
+  businessName = "",
+  businessEmail = "business@yourcompany.com" // i18n-ignore: sample address
 }) {
+  const { t } = useTranslation("snippets");
   const [name, setName] = useState("");
   const dialogRef = useDialogKeys(onClose, { active: !!open });
   const [subject, setSubject] = useState("");
@@ -148,7 +150,7 @@ export default function CreateEmailSnippetModal({
 
   const handleLink = async () => {
     const range = saveEditorRange();
-    const url = await promptText({ title: "Insert Link", label: "URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Link" });
+    const url = await promptText({ title: t("editor.email.tool.link"), label: "URL", defaultValue: "https://", inputType: "url", confirmText: t("editor.email.tool.link") });
     if (!url) return;
     restoreEditorRange(range);
     execCmd("createLink", url);
@@ -156,7 +158,7 @@ export default function CreateEmailSnippetModal({
 
   const handleImage = async () => {
     const range = saveEditorRange();
-    const url = await promptText({ title: "Insert Image", label: "Image URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Image" });
+    const url = await promptText({ title: t("editor.email.tool.image"), label: t("editor.email.imageUrl"), defaultValue: "https://", inputType: "url", confirmText: t("editor.email.tool.image") });
     if (!url) return;
     restoreEditorRange(range);
     execCmd("insertImage", url);
@@ -173,13 +175,13 @@ export default function CreateEmailSnippetModal({
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (!files.length) return;
     if (!accountId) {
-      toast.error("Open a sub-account to attach files.");
+      toast.error(t("editor.openAccount"));
       return;
     }
     const used = attachments.reduce((sum, a) => sum + (Number(a.size) || 0), 0);
     const added = files.reduce((sum, f) => sum + f.size, 0);
     if (used + added > MAX_SNIPPET_FILES_BYTES) {
-      toast.error("Attachments are limited to 10 MB in total.");
+      toast.error(t("editor.tooBig"));
       return;
     }
     setUploadingFiles(true);
@@ -192,7 +194,7 @@ export default function CreateEmailSnippetModal({
       }
     } catch (err) {
       console.error("Snippet attachment upload failed:", err);
-      toast.error("Could not upload that file. Try again.");
+      toast.error(t("editor.uploadFailed"));
     } finally {
       setUploadingFiles(false);
     }
@@ -234,12 +236,12 @@ export default function CreateEmailSnippetModal({
   // Test Email
   const handleSendTest = async () => {
     const target = toEmail.trim();
-    if (!target) return toast.error("Please enter a recipient email address");
-    if (!subject.trim()) return toast.error("Please enter a subject for the test email");
-    if (!bodyHtml.trim()) return toast.error("Snippet body cannot be empty");
+    if (!target) return toast.error(t("editor.email.needTo"));
+    if (!subject.trim()) return toast.error(t("editor.email.needSubject"));
+    if (!bodyHtml.trim()) return toast.error(t("editor.bodyEmpty"));
 
     setSendingTest(true);
-    toast.loading("Sending test email…", { id: "test-email" });
+    toast.loading(t("editor.email.sending"), { id: "test-email" });
 
     const renderedSubj = renderTemplate(`[TEST] ${subject.trim()}`, {
       contact: {
@@ -272,10 +274,10 @@ export default function CreateEmailSnippetModal({
         html: renderedContent,
         subAccountId: accountId
       });
-      toast.success(`Test email sent to ${target}`, { id: "test-email" });
+      toast.success(t("editor.email.sent", { email: target }), { id: "test-email" });
     } catch (err) {
       console.error("Test email error:", err);
-      toast.error(`Failed to send test email: ${err.message || "Unknown error"}`, { id: "test-email" });
+      toast.error(t("editor.email.failed", { error: err.message || t("editor.unknownError") }), { id: "test-email" });
     } finally {
       setSendingTest(false);
     }
@@ -284,9 +286,9 @@ export default function CreateEmailSnippetModal({
   // Save Snippet
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!name.trim()) return toast.error("Snippet Name is required");
-    if (!subject.trim()) return toast.error("Subject is required");
-    if (!bodyHtml.trim()) return toast.error("Snippet Body is required");
+    if (!name.trim()) return toast.error(t("editor.nameRequired"));
+    if (!subject.trim()) return toast.error(t("editor.email.subjectRequired"));
+    if (!bodyHtml.trim()) return toast.error(t("editor.bodyRequired"));
 
     setSaving(true);
     try {
@@ -302,7 +304,7 @@ export default function CreateEmailSnippetModal({
       onClose();
     } catch (err) {
       console.error("Save email snippet error:", err);
-      toast.error("Failed to save snippet");
+      toast.error(t("editor.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -326,14 +328,14 @@ export default function CreateEmailSnippetModal({
         {/* Header */}
         <div className="relative border-b border-line px-5 py-4 pr-12">
           <h2 id="email-snippet-title" className="text-[15px] font-semibold text-ink">
-            {snippet ? "Edit Email Snippet" : "Create Email Snippet"}
+            {snippet ? t("editor.email.edit") : t("editor.email.create")}
           </h2>
           <p id="email-snippet-desc" className="mt-0.5 text-[12.5px] text-ink-3">
-            Save go-to emails once and insert them anywhere with a shortcut.
+            {t("editor.email.body")}
           </p>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={t("common:actions.close")}
             onClick={onClose}
             className="absolute right-3 top-3.5 grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
           >
@@ -346,22 +348,22 @@ export default function CreateEmailSnippetModal({
           <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
             <div className="space-y-4 md:col-span-7">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Name" required>
+                <Field label={t("editor.name")} required>
                   <Input
                     type="text"
                     name="snippetName"
                     autoComplete="off"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Welcome Email"
+                    placeholder={t("editor.email.namePlaceholder")}
                     required
                   />
                 </Field>
 
                 {folders.length > 0 && (
-                  <Field label="Folder">
+                  <Field label={t("editor.folder")}>
                     <NativeSelect value={folder} onChange={(e) => setFolder(e.target.value)}>
-                      <option value="">No folder (Root)</option>
+                      <option value="">{t("editor.noFolder")}</option>
                       {folders.map((f) => (
                         <option key={f} value={f}>{f}</option>
                       ))}
@@ -370,14 +372,14 @@ export default function CreateEmailSnippetModal({
                 )}
               </div>
 
-              <Field label="Subject" required>
+              <Field label={t("editor.email.subject")} required>
                 <Input
                   type="text"
                   name="subject"
                   autoComplete="off"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="e.g. Thanks for reaching out, {{contact.first_name}}"
+                  placeholder={t("editor.email.subjectPlaceholder", { tag: "{{contact.first_name}}" })}
                   required
                 />
               </Field>
@@ -385,17 +387,17 @@ export default function CreateEmailSnippetModal({
               {/* Rich editor */}
               <div className="space-y-1.5">
                 <p id="email-snippet-body-label" className="text-[12.5px] font-medium text-ink-2">
-                  Message
+                  {t("editor.text.message")}
                   <span aria-hidden="true" className="ml-0.5 text-red-400">*</span>
                 </p>
 
                 <div className="overflow-visible rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                   {/* Toolbar row 1: actions */}
-                  <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 border-b border-line px-1.5 py-1">
-                    <button type="button" aria-label="Undo" title="Undo" onClick={() => execCmd("undo")} className={toolBtn}>
+                  <div role="toolbar" aria-label={t("editor.email.formatting")} className="flex flex-wrap items-center gap-0.5 border-b border-line px-1.5 py-1">
+                    <button type="button" aria-label={t("editor.email.tool.undo")} title={t("editor.email.tool.undo")} onClick={() => execCmd("undo")} className={toolBtn}>
                       <Undo aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Redo" title="Redo" onClick={() => execCmd("redo")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.redo")} title={t("editor.email.tool.redo")} onClick={() => execCmd("redo")} className={toolBtn}>
                       <Redo aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
@@ -406,27 +408,27 @@ export default function CreateEmailSnippetModal({
 
                     {divider}
 
-                    <button type="button" aria-label="Bold" title="Bold" onClick={() => execCmd("bold")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.bold")} title={t("editor.email.tool.bold")} onClick={() => execCmd("bold")} className={toolBtn}>
                       <Bold aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Italic" title="Italic" onClick={() => execCmd("italic")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.italic")} title={t("editor.email.tool.italic")} onClick={() => execCmd("italic")} className={toolBtn}>
                       <Italic aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Underline" title="Underline" onClick={() => execCmd("underline")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.underline")} title={t("editor.email.tool.underline")} onClick={() => execCmd("underline")} className={toolBtn}>
                       <Underline aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Strikethrough" title="Strikethrough" onClick={() => execCmd("strikeThrough")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.strike")} title={t("editor.email.tool.strike")} onClick={() => execCmd("strikeThrough")} className={toolBtn}>
                       <Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
                     {divider}
 
                     {/* Text colour picker */}
-                    <label className={cn(toolBtn, "relative cursor-pointer")} title="Text Color">
+                    <label className={cn(toolBtn, "relative cursor-pointer")} title={t("editor.email.textColor")}>
                       <span aria-hidden="true" className="text-[12px] font-semibold underline" style={{ color: textColor }}>A</span>
                       <input
                         type="color"
-                        aria-label="Text color"
+                        aria-label={t("editor.email.textColor")}
                         ref={colorPickerRef}
                         value={textColor}
                         onChange={(e) => {
@@ -437,41 +439,41 @@ export default function CreateEmailSnippetModal({
                       />
                     </label>
 
-                    <button type="button" aria-label="Bullet List" title="Bullet List" onClick={() => execCmd("insertUnorderedList")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.bullets")} title={t("editor.email.tool.bullets")} onClick={() => execCmd("insertUnorderedList")} className={toolBtn}>
                       <List aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Numbered List" title="Numbered List" onClick={() => execCmd("insertOrderedList")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.numbered")} title={t("editor.email.tool.numbered")} onClick={() => execCmd("insertOrderedList")} className={toolBtn}>
                       <ListOrdered aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Align Left" title="Align Left" onClick={() => execCmd("justifyLeft")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.alignLeft")} title={t("editor.email.tool.alignLeft")} onClick={() => execCmd("justifyLeft")} className={toolBtn}>
                       <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Align Center" title="Align Center" onClick={() => execCmd("justifyCenter")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.alignCenter")} title={t("editor.email.tool.alignCenter")} onClick={() => execCmd("justifyCenter")} className={toolBtn}>
                       <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Superscript" title="Superscript" onClick={() => execCmd("superscript")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.sup")} title={t("editor.email.tool.sup")} onClick={() => execCmd("superscript")} className={toolBtn}>
                       <Superscript aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Subscript" title="Subscript" onClick={() => execCmd("subscript")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.sub")} title={t("editor.email.tool.sub")} onClick={() => execCmd("subscript")} className={toolBtn}>
                       <Subscript aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Blockquote" title="Blockquote" onClick={() => execCmd("formatBlock", "<blockquote>")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.quote")} title={t("editor.email.tool.quote")} onClick={() => execCmd("formatBlock", "<blockquote>")} className={toolBtn}>
                       <Quote aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Clear Formatting" title="Clear Formatting" onClick={() => execCmd("removeFormat")} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.clear")} title={t("editor.email.tool.clear")} onClick={() => execCmd("removeFormat")} className={toolBtn}>
                       <RemoveFormatting aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Insert Link" title="Insert Link" onClick={handleLink} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.link")} title={t("editor.email.tool.link")} onClick={handleLink} className={toolBtn}>
                       <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" aria-label="Insert Image" title="Insert Image" onClick={handleImage} className={toolBtn}>
+                    <button type="button" aria-label={t("editor.email.tool.image")} title={t("editor.email.tool.image")} onClick={handleImage} className={toolBtn}>
                       <Image aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      aria-label="HTML Source"
+                      aria-label={t("editor.email.html")}
                       aria-pressed={showHtmlSource}
-                      title="HTML Source"
+                      title={t("editor.email.html")}
                       onClick={() => setShowHtmlSource(!showHtmlSource)}
                       className={cn(toolBtn, showHtmlSource && "bg-primary/15 text-blue-300 hover:bg-primary/20 hover:text-blue-300")}
                     >
@@ -481,17 +483,17 @@ export default function CreateEmailSnippetModal({
 
                   {/* Toolbar row 2: block, size, line height, font */}
                   <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1.5">
-                    <NativeSelect size="sm" aria-label="Block format" className="w-[124px]" value={headingFormat} onChange={(e) => handleHeadingChange(e.target.value)}>
-                      <option value="p">Paragraph</option>
-                      <option value="h1">Heading 1</option>
-                      <option value="h2">Heading 2</option>
-                      <option value="h3">Heading 3</option>
-                      <option value="pre">Code Block</option>
+                    <NativeSelect size="sm" aria-label={t("editor.email.block")} className="w-[124px]" value={headingFormat} onChange={(e) => handleHeadingChange(e.target.value)}>
+                      <option value="p">{t("editor.email.para")}</option>
+                      <option value="h1">{t("editor.email.heading", { n: 1 })}</option>
+                      <option value="h2">{t("editor.email.heading", { n: 2 })}</option>
+                      <option value="h3">{t("editor.email.heading", { n: 3 })}</option>
+                      <option value="pre">{t("editor.email.code")}</option>
                     </NativeSelect>
 
                     <NativeSelect
                       size="sm"
-                      aria-label="Font size"
+                      aria-label={t("editor.email.fontSize")}
                       className="w-[84px]"
                       value={fontSize}
                       onChange={(e) => {
@@ -499,14 +501,14 @@ export default function CreateEmailSnippetModal({
                         execCmd("fontSize", e.target.value === "12px" ? "2" : e.target.value === "14px" ? "3" : e.target.value === "18px" ? "4" : "5");
                       }}
                     >
-                      <option value="12px">12px</option>
-                      <option value="14px">14px</option>
-                      <option value="16px">16px</option>
-                      <option value="18px">18px</option>
-                      <option value="24px">24px</option>
+                      <option value="12px">12px</option> {/* i18n-ignore: size / font names */}
+                      <option value="14px">14px</option> {/* i18n-ignore: size / font names */}
+                      <option value="16px">16px</option> {/* i18n-ignore: size / font names */}
+                      <option value="18px">18px</option> {/* i18n-ignore: size / font names */}
+                      <option value="24px">24px</option> {/* i18n-ignore: size / font names */}
                     </NativeSelect>
 
-                    <NativeSelect size="sm" aria-label="Line height" className="w-[76px]" value={lineHeight} onChange={(e) => setLineHeight(e.target.value)}>
+                    <NativeSelect size="sm" aria-label={t("editor.email.lineHeight")} className="w-[76px]" value={lineHeight} onChange={(e) => setLineHeight(e.target.value)}>
                       <option value="1.0">1.0</option>
                       <option value="1.2">1.2</option>
                       <option value="1.5">1.5</option>
@@ -515,7 +517,7 @@ export default function CreateEmailSnippetModal({
 
                     <NativeSelect
                       size="sm"
-                      aria-label="Font family"
+                      aria-label={t("editor.email.fontFamily")}
                       className="w-[116px]"
                       value={fontFamily}
                       onChange={(e) => {
@@ -523,11 +525,11 @@ export default function CreateEmailSnippetModal({
                         execCmd("fontName", e.target.value);
                       }}
                     >
-                      <option value="Inter">Inter</option>
-                      <option value="Arial">Arial</option>
-                      <option value="Roboto">Roboto</option>
-                      <option value="Georgia">Georgia</option>
-                      <option value="Courier New">Courier</option>
+                      <option value="Inter">Inter</option> {/* i18n-ignore: size / font names */}
+                      <option value="Arial">Arial</option> {/* i18n-ignore: size / font names */}
+                      <option value="Roboto">Roboto</option> {/* i18n-ignore: size / font names */}
+                      <option value="Georgia">Georgia</option> {/* i18n-ignore: size / font names */}
+                      <option value="Courier New">Courier</option> {/* i18n-ignore: size / font names */}
                     </NativeSelect>
                   </div>
 
@@ -559,14 +561,14 @@ export default function CreateEmailSnippetModal({
                   )}
 
                   <div className="flex items-center justify-end border-t border-line px-3 py-2 text-[12px] tabular-nums text-ink-3">
-                    {characters} characters · {words} words
+                    {t("editor.chars", { count: characters, n: characters })} · {t("editor.words", { count: words })}
                   </div>
                 </div>
               </div>
 
               {/* Attachments */}
               <div className="space-y-2">
-                <p className="text-[12.5px] font-medium text-ink-2">Attachments</p>
+                <p className="text-[12.5px] font-medium text-ink-2">{t("editor.attachments")}</p>
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -578,7 +580,7 @@ export default function CreateEmailSnippetModal({
                 />
                 {uploadingFiles && (
                   <p className="flex items-center gap-2 text-[12.5px] text-ink-3" aria-live="polite">
-                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> Uploading...
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> {t("editor.uploading")}
                   </p>
                 )}
                 {attachments.length > 0 && (
@@ -594,7 +596,7 @@ export default function CreateEmailSnippetModal({
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 shrink-0 text-ink-3 hover:text-red-400"
-                          aria-label={`Remove ${att.name || "attachment"}`}
+                          aria-label={t("editor.removeAttachment", { name: att.name || t("editor.attachment") })}
                           onClick={() => removeAttachment(idx)}
                         >
                           <Trash2 aria-hidden="true" />
@@ -605,18 +607,18 @@ export default function CreateEmailSnippetModal({
                 )}
                 <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
                   <Upload aria-hidden="true" />
-                  Upload File
+                  {t("editor.uploadFile")}
                 </Button>
               </div>
 
               {/* Test email */}
               <div className="space-y-3 rounded-xl border border-line p-4">
                 <div>
-                  <p className="text-[13px] font-semibold text-ink">Send a Test</p>
-                  <p className="mt-0.5 text-[12px] text-ink-3">Merge tags are filled with sample contact data.</p>
+                  <p className="text-[13px] font-semibold text-ink">{t("editor.sendTest")}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-3">{t("editor.mergeHint")}</p>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="From">
+                  <Field label={t("editor.email.from")}>
                     <Input
                       type="email"
                       inputMode="email"
@@ -627,7 +629,7 @@ export default function CreateEmailSnippetModal({
                       placeholder="you@yourcompany.com"
                     />
                   </Field>
-                  <Field label="To">
+                  <Field label={t("editor.email.to")}>
                     <Input
                       type="email"
                       inputMode="email"
@@ -642,7 +644,7 @@ export default function CreateEmailSnippetModal({
                 <div className="flex justify-end">
                   <Button type="button" variant="outline" size="sm" disabled={sendingTest} onClick={handleSendTest}>
                     {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-                    {sendingTest ? "Sending…" : "Send Test Email"}
+                    {sendingTest ? t("editor.sending") : t("editor.email.sendTest")}
                   </Button>
                 </div>
               </div>
@@ -667,11 +669,11 @@ export default function CreateEmailSnippetModal({
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            {t("common:actions.cancel")}
           </Button>
           <Button type="button" disabled={saving || uploadingFiles} onClick={handleSubmit}>
             {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-            {saving ? "Saving…" : "Save Snippet"}
+            {saving ? t("editor.saving") : t("editor.save")}
           </Button>
         </div>
       </div>

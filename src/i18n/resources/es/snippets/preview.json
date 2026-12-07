@@ -1,0 +1,9 @@
+{
+  "attachment": "Adjunto",
+  "smsEmpty": "Tu mensaje de fragmento aparecerá aquí…",
+  "read": "Leído {{time}}",
+  "business": "Tu negocio",
+  "to": "Para: {{email}}",
+  "noSubject": "Sin asunto",
+  "emailEmpty": "El cuerpo de tu correo aparecerá aquí…"
+}

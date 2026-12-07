@@ -1,0 +1,7 @@
+{
+  "insert": "Insertar emoji",
+  "search": "Buscar emoji",
+  "categories": "Categorías de emoji",
+  "noMatch": "Ningún emoji coincide con “{{q}}”.",
+  "hint": "Elige un emoji. El selector sigue abierto para que puedas agregar más."
+}

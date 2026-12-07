@@ -1,0 +1,20 @@
+{
+  "nameRequired": "El nombre de la carpeta es obligatorio",
+  "createFailed": "No se pudo crear la carpeta",
+  "create": "Crear carpeta",
+  "createBody": "Agrupa fragmentos relacionados para que tu equipo los encuentre rápido.",
+  "creating": "Creando…",
+  "name": "Nombre de la carpeta",
+  "namePlaceholder": "p. ej., Seguimientos de ventas, Respuestas de soporte",
+  "moveFailed": "No se pudo mover el fragmento",
+  "moveTitle_one": "Mover {{count}} fragmento a una carpeta",
+  "moveTitle_many": "Mover {{count}} fragmentos a una carpeta",
+  "moveTitle_other": "Mover {{count}} fragmentos a una carpeta",
+  "moveBody": "Elige dónde deben quedar los fragmentos seleccionados.",
+  "moving": "Moviendo…",
+  "move_one": "Mover fragmento",
+  "move_many": "Mover fragmentos",
+  "move_other": "Mover fragmentos",
+  "destination": "Carpeta de destino",
+  "root": "Sin carpeta (nivel raíz)"
+}

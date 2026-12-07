@@ -2,8 +2,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
 import { Input } from "@/components/ui/input";
+import { useTranslation } from "@/i18n/react";
 
 export function NewFolderModal({ open, onClose, onSave }) {
+  const { t } = useTranslation("snippets");
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -11,7 +13,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!name.trim()) return toast.error("Folder name is required");
+    if (!name.trim()) return toast.error(t("folders.nameRequired"));
     setSaving(true);
     try {
       await onSave(name.trim());
@@ -19,7 +21,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
       onClose();
     } catch (err) {
       console.error("Create folder error:", err);
-      toast.error("Failed to create folder");
+      toast.error(t("folders.createFailed"));
     } finally {
       setSaving(false);
     }
@@ -29,21 +31,21 @@ export function NewFolderModal({ open, onClose, onSave }) {
     <FormDialog
       open={open}
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Create Folder"
-      description="Group related snippets so your team can find them quickly."
+      title={t("folders.create")}
+      description={t("folders.createBody")}
       size="sm"
       onSubmit={handleSubmit}
-      submitText={saving ? "Creating…" : "Create Folder"}
+      submitText={saving ? t("folders.creating") : t("folders.create")}
       submitting={saving}
     >
-      <Field label="Folder Name" required>
+      <Field label={t("folders.name")} required>
         <Input
           type="text"
           name="folderName"
           autoComplete="off"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Sales Follow-ups, Support Canned Replies"
+          placeholder={t("folders.namePlaceholder")}
           autoFocus
           required
         />
@@ -53,6 +55,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
 }
 
 export function MoveToFolderModal({ open, onClose, onMove, folders = [], snippetCount = 1 }) {
+  const { t } = useTranslation("snippets");
   const [selectedFolder, setSelectedFolder] = useState("");
   const [moving, setMoving] = useState(false);
 
@@ -66,28 +69,27 @@ export function MoveToFolderModal({ open, onClose, onMove, folders = [], snippet
       onClose();
     } catch (err) {
       console.error("Move snippet error:", err);
-      toast.error("Failed to move snippet");
+      toast.error(t("folders.moveFailed"));
     } finally {
       setMoving(false);
     }
   };
 
-  const plural = snippetCount > 1 ? "s" : "";
 
   return (
     <FormDialog
       open={open}
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={`Move ${snippetCount} Snippet${plural} to Folder`}
-      description="Choose where the selected snippets should live."
+      title={t("folders.moveTitle", { count: snippetCount })}
+      description={t("folders.moveBody")}
       size="sm"
       onSubmit={handleSubmit}
-      submitText={moving ? "Moving…" : `Move Snippet${plural}`}
+      submitText={moving ? t("folders.moving") : t("folders.move", { count: snippetCount })}
       submitting={moving}
     >
-      <Field label="Destination Folder">
+      <Field label={t("folders.destination")}>
         <NativeSelect value={selectedFolder} onChange={(e) => setSelectedFolder(e.target.value)}>
-          <option value="">No Folder (Root level)</option>
+          <option value="">{t("folders.root")}</option>
           {folders.map((f) => (
             <option key={f} value={f}>{f}</option>
           ))}
