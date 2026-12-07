@@ -1,0 +1,59 @@
+{
+  "title": "{{brand}} Help Center",
+  "back": "Back to the Help Center",
+  "home_link": "Help Center",
+  "breadcrumb": "Breadcrumb",
+  "nav": {
+    "label": "Help center",
+    "contact": "Contact Support",
+    "sign_in": "Sign In"
+  },
+  "search": {
+    "label": "Search the help center",
+    "placeholder": "Search for answers, e.g. import contacts",
+    "submit": "Search",
+    "seo_title": "Search: {{q}} | {{title}}",
+    "results_for": "Results for “{{q}}”",
+    "searching": "Searching",
+    "failed": "Search did not work",
+    "results": "Search results",
+    "none": "No articles match your search. Try other words, or ask the assistant."
+  },
+  "assistant": {
+    "title": "Ask the Assistant"
+  },
+  "still": {
+    "title": "Still need help?",
+    "body": "To talk to a person, <support>sign in and open Customer Support</support> (Gold and Platinum plans), or <form>use the contact form</form> if you cannot sign in."
+  },
+  "home": {
+    "seo_description": "Guides and answers for every part of {{brand}}: contacts, conversations, calendars, workflows, sites, payments and more.",
+    "title": "How can we help?",
+    "subtitle": "Search the {{brand}} help articles or ask the assistant.",
+    "loading": "Loading the help center",
+    "load_failed": "The help center could not load",
+    "empty": "No articles are published yet.",
+    "browse": "Browse by topic",
+    "article_count_one": "{{count}} article",
+    "article_count_other": "{{count}} articles",
+    "popular": "Popular articles"
+  },
+  "category": {
+    "seo_description": "{{name}} help articles.",
+    "loading": "Loading the category",
+    "missing": "This topic is not available",
+    "missing_body": "It may have moved. Search the help center instead.",
+    "load_failed": "This topic could not load",
+    "articles": "{{name}} articles"
+  },
+  "article": {
+    "loading": "Loading the article",
+    "missing": "This article is not available",
+    "missing_body": "It may have moved or been retired. Search the help center instead.",
+    "load_failed": "This article could not load",
+    "updated": "Updated {{date}}",
+    "more_help": "More help",
+    "related": "Related articles",
+    "all_topics": "All topics"
+  }
+}

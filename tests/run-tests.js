@@ -34,6 +34,8 @@ const waveFiles = [
   // i18n CI gates: dictionaries parse, key / plural / placeholder parity, keys used exist, no new hard-coded strings in
   // translated files (baseline tests/i18n-untranslated.json), coverage report (docs/vps/I18N.md).
   'i18n-gates.test.js',
+  // Public pages (booking links, signing, forms, sites) follow the visitor's browser language, not the CRM user's.
+  'i18n-public-language.test.js',
   'ai-assist.test.js',
   'firebase-zero-guard.test.js',
   // Regression guards (docs/vps/RELEASE_GATE.md): every fixed bug keeps a test that fails if the fix is reverted, and

@@ -1,0 +1,77 @@
+{
+  "logo": "Logo",
+  "logo_named": "{{name}} logo",
+  "page_title": "{{name}} · Review and sign",
+  "sender_fallback": "The sender",
+  "document_fallback": "Document",
+  "opening": "Opening your document…",
+  "try_again": "Try again",
+  "sent_you": "{{name}} sent you a document",
+  "sign_by": "Please sign by {{date}}.",
+  "errors": {
+    "generic": "Something went wrong. Try again.",
+    "network": "We couldn't reach the server. Check your connection and try again.",
+    "final_failed": "We couldn't load the signed copy. Refresh the page to try again.",
+    "pdf_failed": "We couldn't create the PDF. Try again in a moment."
+  },
+  "notices": {
+    "all_done": "All required fields are done. Tick the box and select Finish and sign.",
+    "fields_attention_one": "One field still needs your attention.",
+    "fields_attention_other": "{{count}} fields still need your attention.",
+    "consent_needed": "Tick the box to agree to sign electronically."
+  },
+  "load_errors": {
+    "invalid": { "title": "This link isn't valid", "body": "It may have been replaced by a newer link. Check your most recent email or text, or ask the sender to send it again." },
+    "expired": { "title": "This document has expired", "body": "The signing deadline has passed. Ask the sender to send you a new copy." },
+    "voided": { "title": "This document was cancelled", "body": "The sender cancelled this document, so it can no longer be signed." },
+    "declined": { "title": "This document was declined", "body": "Someone declined to sign, so it can no longer be completed." },
+    "network": { "title": "We couldn't reach the server", "body": "Check your internet connection and try again." },
+    "error": { "title": "Something went wrong", "body": "We couldn't open this document. Try again in a moment." }
+  },
+  "blocked": {
+    "voided": {
+      "title": "This document was cancelled",
+      "body": "{{name}} cancelled this document, so it can no longer be signed.",
+      "body_reason": "{{name}} cancelled it: “{{reason}}”"
+    },
+    "expired": { "title": "This document has expired", "body": "The signing deadline has passed. Ask {{name}} to send you a new copy." },
+    "declined": { "title": "This document was declined", "body": "Someone declined to sign, so it can no longer be completed." },
+    "declined_by_me": { "title": "You declined to sign", "body": "We let {{name}} know. If that was a mistake, ask them to send the document again." },
+    "unavailable": { "title": "This document isn't available to sign", "body": "Contact {{name}} if you think this is a mistake." }
+  },
+  "completed": {
+    "title": "This document is complete",
+    "pay_now": "Pay now",
+    "preparing_pdf": "Preparing PDF…",
+    "download_pdf": "Download PDF",
+    "body": "Everyone has signed. Download a signed copy for your records.",
+    "body_pay": "Everyone has signed. You can pay now, and download a signed copy for your records."
+  },
+  "waiting": {
+    "others_fallback": "the other signers",
+    "signed_title": "Thanks, you've signed",
+    "signed_body": "We're waiting for {{list}}. Everyone gets a copy by email once all parties have signed.",
+    "not_turn_title": "It's not your turn yet",
+    "not_turn_body_one": "{{list}} needs to sign first. We'll email you when it's your turn.",
+    "not_turn_body_other": "{{list}} need to sign first. We'll email you when it's your turn."
+  },
+  "bar": {
+    "label": "Signing",
+    "progress_one": "{{done}} of {{count}} required field done",
+    "progress_other": "{{done}} of {{count}} required fields done",
+    "no_required": "No required fields for you",
+    "next_field": "Next field",
+    "consent": "I agree to sign electronically, and that my electronic signature is as legally binding as a handwritten one.",
+    "signing": "Signing…",
+    "finish": "Finish and sign"
+  },
+  "decline": {
+    "action": "Decline",
+    "title": "Decline to sign?",
+    "description": "We'll let {{name}} know, with your reason. You won't be able to sign this copy afterwards.",
+    "reason": "Reason",
+    "reason_placeholder": "e.g. The start date is wrong",
+    "reason_needed": "Tell the sender briefly why you're declining.",
+    "cancel": "Cancel"
+  }
+}

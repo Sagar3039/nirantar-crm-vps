@@ -15,6 +15,7 @@ import { applySeo, paintPageGround, sitePageJsonLd, sitePageUrl, takeEmbeddedPag
 import { injectChatWidget } from "@/components/settings/subaccount/chatWidgetModel";
 import { isAppHost } from "@/lib/publicPaths";
 import { APP_ORIGIN } from "@/lib/appUrls";
+import { usePublicTranslation } from "@/i18n/usePublicTranslation";
 
 /**
  * Origin that serves the chat window: this one on the app's own hosts (the page the visitor is already on, which also
@@ -46,6 +47,7 @@ function injectTracking(tracking) {
 }
 
 export default function PublicSitePage({ host }) {
+  const { t } = usePublicTranslation();
   const { accountId, siteSlug, pageSlug } = useParams();
   const navigate = useNavigate();
   // /s/ pages arrive with their data embedded by the server (no second request before the first paint).
@@ -101,7 +103,7 @@ export default function PublicSitePage({ host }) {
     return (
       <main className="grid min-h-screen place-items-center bg-white px-6 text-center text-slate-700" style={{ fontFamily: "ui-sans-serif, system-ui, sans-serif" }}>
         <div>
-          <p className="text-[20px] font-semibold text-slate-900">Page not found</p>
+          <p className="text-[20px] font-semibold text-slate-900">{t("sites.page_not_found")}</p>
           <p className="mt-2 text-[15px]">{error}</p>
         </div>
       </main>
@@ -128,7 +130,7 @@ export default function PublicSitePage({ host }) {
         <header className="border-b" style={{ background: theme.background, color: theme.text, borderColor: "rgba(127,127,127,0.18)" }}>
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-8">
             <a href={`${basePath}/${nav[0].slug}`} className="text-[16px] font-semibold">{data.site.name}</a>
-            <nav aria-label="Site" className="flex flex-wrap gap-x-5 gap-y-1 text-[15px]">
+            <nav aria-label={t("sites.site_nav")} className="flex flex-wrap gap-x-5 gap-y-1 text-[15px]">
               {nav.map((n) => (
                 <a key={n.slug} href={`${basePath}/${n.slug}`} aria-current={n.slug === data.page.slug ? "page" : undefined} className={n.slug === data.page.slug ? "font-semibold" : "opacity-75 hover:opacity-100"}>
                   {n.name}

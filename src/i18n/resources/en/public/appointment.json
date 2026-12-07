@@ -1,0 +1,56 @@
+{
+  "status": {
+    "confirmed": "Confirmed",
+    "rescheduled": "Rescheduled",
+    "cancelled": "Cancelled",
+    "completed": "Completed",
+    "missed": "Missed"
+  },
+  "loading": "Loading your appointment…",
+  "not_found": {
+    "title": "Appointment not found",
+    "body": "This link is invalid or has expired. Use the link from your latest confirmation email.",
+    "home": "Go to Home"
+  },
+  "errors": {
+    "unavailable": "This appointment link isn't available.",
+    "move_failed": "We couldn't move your appointment. Please try again.",
+    "cancel_failed": "We couldn't cancel your appointment. Please try again."
+  },
+  "notices": {
+    "moved_emailed": "Your appointment has been moved. We sent you an updated confirmation.",
+    "moved_not_emailed": "Your appointment has been moved. We couldn't email an updated confirmation, so keep these details or add the event to your calendar below.",
+    "cancelled": "Your appointment has been cancelled."
+  },
+  "details": {
+    "when": "When",
+    "join_link": "Join link",
+    "location": "Location",
+    "with": "With",
+    "with_host": "With {{name}}",
+    "reason": "Reason",
+    "reason_value": "Reason: {{reason}}"
+  },
+  "actions": {
+    "reschedule": "Reschedule",
+    "cancel": "Cancel Appointment",
+    "add_google": "Add to Google Calendar",
+    "add_outlook": "Add to Outlook",
+    "download_ics": "Download .ics"
+  },
+  "locked": "This appointment can no longer be changed online. Contact the business if you need help.",
+  "locked_named": "This appointment can no longer be changed online. Contact {{business}} if you need help.",
+  "cancel": {
+    "title": "Cancel this appointment?",
+    "reason": "Reason",
+    "reason_hint": "Optional. Shared with the business.",
+    "cancelling": "Cancelling…",
+    "keep": "Keep Appointment"
+  },
+  "reschedule": {
+    "title": "Pick a New Time",
+    "back": "Back",
+    "moving": "Moving your appointment…",
+    "confirm": "Confirm"
+  }
+}

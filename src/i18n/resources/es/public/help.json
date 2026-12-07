@@ -1,0 +1,60 @@
+{
+  "title": "Centro de ayuda de {{brand}}",
+  "back": "Volver al Centro de ayuda",
+  "home_link": "Centro de ayuda",
+  "breadcrumb": "Ruta de navegación",
+  "nav": {
+    "label": "Centro de ayuda",
+    "contact": "Contactar a soporte",
+    "sign_in": "Iniciar sesión"
+  },
+  "search": {
+    "label": "Buscar en el centro de ayuda",
+    "placeholder": "Busca respuestas, p. ej., importar contactos",
+    "submit": "Buscar",
+    "seo_title": "Búsqueda: {{q}} | {{title}}",
+    "results_for": "Resultados para “{{q}}”",
+    "searching": "Buscando",
+    "failed": "La búsqueda no funcionó",
+    "results": "Resultados de la búsqueda",
+    "none": "Ningún artículo coincide con tu búsqueda. Prueba con otras palabras o pregúntale al asistente."
+  },
+  "assistant": {
+    "title": "Pregúntale al asistente"
+  },
+  "still": {
+    "title": "¿Todavía necesitas ayuda?",
+    "body": "Para hablar con una persona, <support>inicia sesión y abre Atención al cliente</support> (planes Gold y Platinum), o <form>usa el formulario de contacto</form> si no puedes iniciar sesión."
+  },
+  "home": {
+    "seo_description": "Guías y respuestas para cada parte de {{brand}}: contactos, conversaciones, calendarios, flujos de trabajo, sitios, pagos y más.",
+    "title": "¿Cómo podemos ayudarte?",
+    "subtitle": "Busca en los artículos de ayuda de {{brand}} o pregúntale al asistente.",
+    "loading": "Cargando el centro de ayuda",
+    "load_failed": "No se pudo cargar el centro de ayuda",
+    "empty": "Todavía no hay artículos publicados.",
+    "browse": "Explorar por tema",
+    "article_count_one": "{{count}} artículo",
+    "article_count_many": "{{count}} artículos",
+    "article_count_other": "{{count}} artículos",
+    "popular": "Artículos populares"
+  },
+  "category": {
+    "seo_description": "Artículos de ayuda sobre {{name}}.",
+    "loading": "Cargando la categoría",
+    "missing": "Este tema no está disponible",
+    "missing_body": "Puede que se haya movido. Busca en el centro de ayuda.",
+    "load_failed": "No se pudo cargar este tema",
+    "articles": "Artículos de {{name}}"
+  },
+  "article": {
+    "loading": "Cargando el artículo",
+    "missing": "Este artículo no está disponible",
+    "missing_body": "Puede que se haya movido o retirado. Busca en el centro de ayuda.",
+    "load_failed": "No se pudo cargar este artículo",
+    "updated": "Actualizado el {{date}}",
+    "more_help": "Más ayuda",
+    "related": "Artículos relacionados",
+    "all_topics": "Todos los temas"
+  }
+}
