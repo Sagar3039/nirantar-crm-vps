@@ -1,0 +1,110 @@
+{
+  "running": {
+    "aria_one": "Bulk actions running: {{count}}",
+    "aria_other": "Bulk actions running: {{count}}",
+    "title": "Bulk actions running",
+    "hint": "They run on the server: closing this tab or switching sub-account doesn't stop them."
+  },
+  "tray": {
+    "title": "Bulk actions",
+    "toast_finished": "{{title}}: {{status}} - {{summary}}",
+    "details": "Details",
+    "cancel_confirm": {
+      "title": "Cancel \"{{title}}\"?",
+      "body": "It stops after the batch it is working on. What is already done stays done.",
+      "confirm": "Cancel Action",
+      "keep": "Keep Running"
+    },
+    "toasts": {
+      "stopping": "Stopping after the current batch…",
+      "cancelled": "Cancelled.",
+      "cancel_failed": "Could not cancel it.",
+      "paused": "Paused.",
+      "resumed": "Resumed.",
+      "control_failed": "That did not work. Try again."
+    },
+    "chip": {
+      "show_running_one": "Show bulk actions: {{count}} running, {{percent}}%",
+      "show_running_other": "Show bulk actions: {{count}} running, {{percent}}%",
+      "show": "Show bulk actions",
+      "hint": "They run on the server: closing this tab or switching sub-account doesn't stop them",
+      "running_one": "{{count}} bulk action running · {{percent}}%",
+      "running_other": "{{count}} bulk actions running · {{percent}}%",
+      "finished_one": "{{count}} bulk action finished",
+      "finished_other": "{{count}} bulk actions finished"
+    },
+    "running_badge_one": "{{count}} running",
+    "running_badge_other": "{{count}} running",
+    "scope": {
+      "hint": "Show the running actions of everyone in this sub-account",
+      "everyone": "Everyone",
+      "mine": "Mine"
+    },
+    "minimize": "Minimize",
+    "server_note": "Runs on the server: you can close this tab or switch sub-account.",
+    "item": {
+      "progress": "{{status}} · {{done}} of {{total}}",
+      "dismiss": "Dismiss {{title}}",
+      "view_details": "View details",
+      "pause": "Pause",
+      "resume": "Resume",
+      "keep_tab_open": "Keep this tab open"
+    },
+    "clear_finished": "Clear finished"
+  },
+  "schedule": {
+    "decrease": "Decrease {{label}}",
+    "increase": "Increase {{label}}",
+    "mode": "Mode",
+    "pick_start": "Pick a start date & time ({{zone}})",
+    "pick_date": "Pick a date & time ({{zone}})",
+    "zone_hint": "Time zone of this sub-account: {{zone}}.",
+    "batch": "Batch quantity",
+    "batch_aria": "batch quantity",
+    "repeat": "Repeat after",
+    "repeat_aria": "repeat after",
+    "repeat_unit": "Repeat unit",
+    "send_on": "Send on",
+    "window": "Time Window <opt>(optional)</opt>",
+    "window_start": "Start from",
+    "window_end": "End at",
+    "drip_note": "Please note the action will be performed over a period of time. You can track the progress on the Bulk Actions page."
+  },
+  "dialog": {
+    "selected_aria_one": "{{count}} selected contact",
+    "selected_aria_other": "{{count}} selected contacts",
+    "summary_skipped": "{{eligible}} will receive it · {{skipped}} skipped ({{reasons}})",
+    "summary_all_one": "All {{n}} selected contact can receive it.",
+    "summary_all_other": "All {{n}} selected contacts can receive it.",
+    "action_name": "Action name",
+    "action_name_placeholder": "Write a name for the action (to be shown in tracking report)",
+    "toolbar": {
+      "media": "Insert media",
+      "media_title": "Insert image or file from Media Storage",
+      "more_options": "More options",
+      "attach": "Attach a file",
+      "trigger_links": "Trigger links",
+      "no_trigger_links": "No trigger links yet"
+    },
+    "files": {
+      "uploading": "Uploading…",
+      "attach": "Attach files (max 5 MB each)",
+      "uploading_file": "Uploading file…",
+      "remove": "Remove {{name}}"
+    }
+  },
+  "merge": {
+    "button": "Custom values",
+    "title": "Insert a custom value",
+    "subtitle": "Filled in for each contact when the message goes out.",
+    "manage": "Manage",
+    "search_placeholder": "Search fields, e.g. first name",
+    "search_aria": "Search custom values",
+    "categories": "Categories",
+    "loading_fields": "Loading custom fields…",
+    "fields": "Fields",
+    "no_match": "No field matches “{{search}}”.",
+    "keys_hint": "↑ ↓ to move · Enter to insert · Esc to close",
+    "inserted_at_cursor": "Inserted at the cursor"
+  }
+}

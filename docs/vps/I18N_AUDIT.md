@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 705 | 341 | 6089 | 14202 | 70% |
+| 868 | 710 | 346 | 6008 | 14285 | 70.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14710 | 14710 | 100% | 204 | 0 | 0 |
+| es | 14787 | 14787 | 100% | 205 | 0 | 0 |
 
 ## Modules
 
@@ -36,7 +36,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
 | recordings | 5 | 0 | 97 | 0 | 0% |
 | account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
-| bulk | 6 | 1 | 81 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
 | portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
@@ -78,6 +77,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | auth | 8 | 8 | 0 | 153 | 100% |
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
+| bulk | 6 | 6 | 0 | 83 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
@@ -310,18 +310,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountRecordings.jsx | 92 | 0 | baseline |
-
-</details>
-
-<details><summary>bulk: 81 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/bulk/BulkActionTray.jsx | 31 | 0 | baseline |
-| src/components/bulk/BulkScheduleFields.jsx | 18 | 0 | baseline |
-| src/components/bulk/BulkDialogParts.jsx | 17 | 0 | baseline |
-| src/components/bulk/MergeFieldPicker.jsx | 11 | 0 | baseline |
-| src/components/bulk/RunningBulkIndicator.jsx | 4 | 0 | baseline |
 
 </details>
 

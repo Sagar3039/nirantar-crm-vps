@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useMyRunningBulkActions } from "@/lib/bulkActions";
 import { runningProgressLine } from "@/lib/bulkActionModel";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Header button next to the bell: the bulk actions you started that are still running, in every sub-account (they run
@@ -13,6 +14,7 @@ import { runningProgressLine } from "@/lib/bulkActionModel";
  * an entry in the bell.
  */
 export default function RunningBulkIndicator({ className }) {
+  const { t } = useTranslation("bulk");
   const { user } = useAuth();
   const { items } = useMyRunningBulkActions(user?.uid || null);
   const [open, setOpen] = useState(false);
@@ -23,8 +25,8 @@ export default function RunningBulkIndicator({ className }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Bulk actions running: ${items.length}`}
-          title="Bulk actions running"
+          aria-label={t("running.aria", { count: items.length })}
+          title={t("running.title")}
           className={cn("relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink", open && "bg-surface-3 text-ink", className)}
         >
           {active ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-blue-400" /> : <Layers aria-hidden="true" className="h-4 w-4" />}
@@ -35,8 +37,8 @@ export default function RunningBulkIndicator({ className }) {
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={6} className="w-80 p-0">
         <div className="border-b border-line px-3 py-2">
-          <p className="text-[13px] font-semibold text-ink">Bulk actions running</p>
-          <p className="text-[11.5px] text-ink-3">They run on the server: closing this tab or switching sub-account doesn't stop them.</p>
+          <p className="text-[13px] font-semibold text-ink">{t("running.title")}</p>
+          <p className="text-[11.5px] text-ink-3">{t("running.hint")}</p>
         </div>
         <ul className="max-h-80 overflow-y-auto py-1" data-running-bulk>
           {items.map((v) => (

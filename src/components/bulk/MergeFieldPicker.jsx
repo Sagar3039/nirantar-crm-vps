@@ -4,6 +4,7 @@ import { vpsList } from "@/lib/vpsRecords"; // the VPS API only (Firebase is sig
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { buildMergeCatalog, filterMergeCatalog, mergeTagText } from "@/lib/mergeFieldCatalog";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 
 const GROUP_ICONS = {
   contact: User, contact_custom: Sparkles, user: UserCog, location: Building2, right_now: CalendarClock,
@@ -33,8 +34,10 @@ function useCustomFields(accountId, enabled, given) {
  */
 export default function MergeFieldPicker({
   onInsert, accountId, customFields, customValues = [], triggerLinks = [], include = [], disabled = false,
-  triggerClassName, align = "start", side = "top", label = "Custom values",
+  triggerClassName, align = "start", side = "top", label: labelProp,
 }) {
+  const { t } = useTranslation("bulk");
+  const label = labelProp ?? t("merge.button");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [groupId, setGroupId] = useState("contact");
@@ -102,12 +105,12 @@ export default function MergeFieldPicker({
       >
         <div className="flex items-center justify-between gap-3 border-b border-line px-3 pb-2 pt-2.5">
           <div>
-            <p className="text-[13px] font-semibold text-ink">Insert a custom value</p>
-            <p className="text-[11.5px] text-ink-3">Filled in for each contact when the message goes out.</p>
+            <p className="text-[13px] font-semibold text-ink">{t("merge.title")}</p>
+            <p className="text-[11.5px] text-ink-3">{t("merge.subtitle")}</p>
           </div>
           {settingsHref && (
             <a href={settingsHref} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-ink-3 hover:bg-surface-3 hover:text-ink">
-              Manage <ExternalLink aria-hidden="true" className="h-3 w-3" />
+              {t("merge.manage")} <ExternalLink aria-hidden="true" className="h-3 w-3" />
             </a>
           )}
         </div>
@@ -119,8 +122,8 @@ export default function MergeFieldPicker({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Search fields, e.g. first name"
-              aria-label="Search custom values"
+              placeholder={t("merge.search_placeholder")}
+              aria-label={t("merge.search_aria")}
               aria-controls="merge-field-list"
               autoComplete="off"
               className="h-8 w-full rounded-md border border-line-2 bg-surface-2 pl-8 pr-2 text-[13px] text-ink placeholder:text-ink-4 focus-visible:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
@@ -130,7 +133,7 @@ export default function MergeFieldPicker({
 
         <div className="flex h-72">
           {!searching && (
-            <nav aria-label="Categories" className="w-44 shrink-0 overflow-y-auto border-r border-line bg-surface-2/50 p-1.5">
+            <nav aria-label={t("merge.categories")} className="w-44 shrink-0 overflow-y-auto border-r border-line bg-surface-2/50 p-1.5">
               {catalog.map((g) => {
                 const Icon = GROUP_ICONS[g.id] || Braces;
                 const on = (visible[0]?.id || "") === g.id;
@@ -152,14 +155,14 @@ export default function MergeFieldPicker({
                   </button>
                 );
               })}
-              {fields === null && <p className="px-2 py-1.5 text-[11.5px] text-ink-4">Loading custom fields…</p>}
+              {fields === null && <p className="px-2 py-1.5 text-[11.5px] text-ink-4">{t("merge.loading_fields")}</p>}
             </nav>
           )}
 
-          <div id="merge-field-list" ref={listRef} role="listbox" aria-label="Fields" className="min-w-0 flex-1 overflow-y-auto p-1.5">
+          <div id="merge-field-list" ref={listRef} role="listbox" aria-label={t("merge.fields")} className="min-w-0 flex-1 overflow-y-auto p-1.5">
             {visible.length === 0 && (
               <div className="grid h-full place-items-center px-4 text-center">
-                <p className="text-[12.5px] text-ink-3">No field matches “{search.trim()}”.</p>
+                <p className="text-[12.5px] text-ink-3">{t("merge.no_match", { search: search.trim() })}</p>
               </div>
             )}
             {visible.map((g) => (
@@ -193,8 +196,8 @@ export default function MergeFieldPicker({
           </div>
         </div>
         <div className="flex items-center justify-between border-t border-line bg-surface-2/50 px-3 py-1.5 text-[11px] text-ink-4">
-          <span>↑ ↓ to move · Enter to insert · Esc to close</span>
-          <span>Inserted at the cursor</span>
+          <span>{t("merge.keys_hint")}</span>
+          <span>{t("merge.inserted_at_cursor")}</span>
         </div>
       </PopoverContent>
     </Popover>

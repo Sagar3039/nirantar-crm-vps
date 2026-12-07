@@ -1,0 +1,117 @@
+{
+  "running": {
+    "aria_one": "Acciones masivas en curso: {{count}}",
+    "aria_many": "Acciones masivas en curso: {{count}}",
+    "aria_other": "Acciones masivas en curso: {{count}}",
+    "title": "Acciones masivas en curso",
+    "hint": "Se ejecutan en el servidor: cerrar esta pestaña o cambiar de subcuenta no las detiene."
+  },
+  "tray": {
+    "title": "Acciones masivas",
+    "toast_finished": "{{title}}: {{status}} - {{summary}}",
+    "details": "Detalles",
+    "cancel_confirm": {
+      "title": "¿Cancelar «{{title}}»?",
+      "body": "Se detiene después del lote en el que está trabajando. Lo que ya se hizo se mantiene.",
+      "confirm": "Cancelar acción",
+      "keep": "Seguir ejecutando"
+    },
+    "toasts": {
+      "stopping": "Deteniendo después del lote actual…",
+      "cancelled": "Cancelada.",
+      "cancel_failed": "No se pudo cancelar.",
+      "paused": "En pausa.",
+      "resumed": "Reanudada.",
+      "control_failed": "No funcionó. Inténtalo de nuevo."
+    },
+    "chip": {
+      "show_running_one": "Mostrar acciones masivas: {{count}} en curso, {{percent}} %",
+      "show_running_many": "Mostrar acciones masivas: {{count}} en curso, {{percent}} %",
+      "show_running_other": "Mostrar acciones masivas: {{count}} en curso, {{percent}} %",
+      "show": "Mostrar acciones masivas",
+      "hint": "Se ejecutan en el servidor: cerrar esta pestaña o cambiar de subcuenta no las detiene",
+      "running_one": "{{count}} acción masiva en curso · {{percent}} %",
+      "running_many": "{{count}} acciones masivas en curso · {{percent}} %",
+      "running_other": "{{count}} acciones masivas en curso · {{percent}} %",
+      "finished_one": "{{count}} acción masiva terminada",
+      "finished_many": "{{count}} acciones masivas terminadas",
+      "finished_other": "{{count}} acciones masivas terminadas"
+    },
+    "running_badge_one": "{{count}} en curso",
+    "running_badge_many": "{{count}} en curso",
+    "running_badge_other": "{{count}} en curso",
+    "scope": {
+      "hint": "Mostrar las acciones en curso de todos en esta subcuenta",
+      "everyone": "Todos",
+      "mine": "Mías"
+    },
+    "minimize": "Minimizar",
+    "server_note": "Se ejecuta en el servidor: puedes cerrar esta pestaña o cambiar de subcuenta.",
+    "item": {
+      "progress": "{{status}} · {{done}} de {{total}}",
+      "dismiss": "Descartar {{title}}",
+      "view_details": "Ver detalles",
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "keep_tab_open": "Mantén esta pestaña abierta"
+    },
+    "clear_finished": "Borrar terminadas"
+  },
+  "schedule": {
+    "decrease": "Disminuir {{label}}",
+    "increase": "Aumentar {{label}}",
+    "mode": "Modo",
+    "pick_start": "Elige fecha y hora de inicio ({{zone}})",
+    "pick_date": "Elige fecha y hora ({{zone}})",
+    "zone_hint": "Zona horaria de esta subcuenta: {{zone}}.",
+    "batch": "Cantidad por lote",
+    "batch_aria": "cantidad por lote",
+    "repeat": "Repetir cada",
+    "repeat_aria": "repetir cada",
+    "repeat_unit": "Unidad de repetición",
+    "send_on": "Enviar los días",
+    "window": "Franja horaria <opt>(opcional)</opt>",
+    "window_start": "Desde",
+    "window_end": "Hasta",
+    "drip_note": "Ten en cuenta que la acción se realizará durante un período de tiempo. Puedes seguir el progreso en la página de Acciones masivas."
+  },
+  "dialog": {
+    "selected_aria_one": "{{count}} contacto seleccionado",
+    "selected_aria_many": "{{count}} contactos seleccionados",
+    "selected_aria_other": "{{count}} contactos seleccionados",
+    "summary_skipped": "{{eligible}} lo recibirán · {{skipped}} omitidos ({{reasons}})",
+    "summary_all_one": "{{n}} contacto seleccionado puede recibirlo.",
+    "summary_all_many": "Los {{n}} contactos seleccionados pueden recibirlo.",
+    "summary_all_other": "Los {{n}} contactos seleccionados pueden recibirlo.",
+    "action_name": "Nombre de la acción",
+    "action_name_placeholder": "Escribe un nombre para la acción (se mostrará en el informe de seguimiento)",
+    "toolbar": {
+      "media": "Insertar multimedia",
+      "media_title": "Insertar imagen o archivo desde el almacenamiento de medios",
+      "more_options": "Más opciones",
+      "attach": "Adjuntar un archivo",
+      "trigger_links": "Enlaces de seguimiento",
+      "no_trigger_links": "Aún no hay enlaces de seguimiento"
+    },
+    "files": {
+      "uploading": "Subiendo…",
+      "attach": "Adjuntar archivos (máx. 5 MB cada uno)",
+      "uploading_file": "Subiendo archivo…",
+      "remove": "Quitar {{name}}"
+    }
+  },
+  "merge": {
+    "button": "Valores personalizados",
+    "title": "Insertar un valor personalizado",
+    "subtitle": "Se completa para cada contacto cuando se envía el mensaje.",
+    "manage": "Administrar",
+    "search_placeholder": "Buscar campos, p. ej. nombre",
+    "search_aria": "Buscar valores personalizados",
+    "categories": "Categorías",
+    "loading_fields": "Cargando campos personalizados…",
+    "fields": "Campos",
+    "no_match": "Ningún campo coincide con «{{search}}».",
+    "keys_hint": "↑ ↓ para moverte · Enter para insertar · Esc para cerrar",
+    "inserted_at_cursor": "Se inserta en el cursor"
+  }
+}
