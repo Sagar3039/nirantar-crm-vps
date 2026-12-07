@@ -87,10 +87,20 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
 
   // ------------------------------------------------------------------ entitlement ----
 
+  /** The agency's subscription (billing_accounts, scope agency): { status, plan_id, past_due_since } or null. */
+  async function billingOf(agencyId) {
+    if (!agencyId) return null;
+    const { rows } = await pool.query(
+      "SELECT status, plan_id, doc->'past_due_since' AS past_due_since FROM billing_accounts WHERE scope = 'agency' AND owner_id = $1 LIMIT 1", [agencyId]);
+    return rows[0] || null;
+  }
+
   async function entitlementForAgency(agencyId, s = null) {
     const st = s || (await settings());
-    const row = agencyId ? (await pool.query("SELECT * FROM support_entitlements WHERE agency_id = $1", [agencyId])).rows[0] : null;
-    return { agency_id: agencyId || null, ...M.resolveEntitlement(row, st, now()) };
+    const [row, billing] = agencyId
+      ? await Promise.all([pool.query("SELECT * FROM support_entitlements WHERE agency_id = $1", [agencyId]).then((r) => r.rows[0]), billingOf(agencyId)])
+      : [null, null];
+    return { agency_id: agencyId || null, ...M.resolveEntitlement(row, st, now(), billing) };
   }
 
   /** The agency a person asks for: the sub-account they write from (one they can open), else their own agency. */
@@ -125,8 +135,10 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     const q = String(search || "").trim().slice(0, 80);
     const off = Math.max(0, Math.floor(Number(cursor)) || 0);
     const { rows } = await pool.query(
-      `SELECT a.id, a.name, a.status, e.plan, e.override_tier, e.past_due_since, e.grace_days, e.note, e.updated_at
+      `SELECT a.id, a.name, a.status, e.plan, e.override_tier, e.past_due_since, e.grace_days, e.note, e.updated_at,
+              b.status AS billing_status, b.plan_id AS billing_plan_id, b.doc->'past_due_since' AS billing_past_due_since
          FROM agencies a LEFT JOIN support_entitlements e ON e.agency_id = a.id
+         LEFT JOIN billing_accounts b ON b.scope = 'agency' AND b.owner_id = a.id
         WHERE ($1 = '' OR a.name ILIKE '%' || $1 || '%' OR a.id = $1)
         ORDER BY lower(coalesce(a.name, a.id)), a.id LIMIT ${PAGE + 1} OFFSET $2`,
       [q, off],
@@ -135,7 +147,9 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       items: rows.slice(0, PAGE).map((r) => ({
         agency_id: r.id, agency_name: r.name || r.id, agency_status: r.status || "active", stored: Boolean(r.plan),
         plan: r.plan || null, override_tier: r.override_tier || null, past_due_since: r.past_due_since ? iso(r.past_due_since) : null,
-        grace_days: r.grace_days ?? null, note: r.note || "", ...M.resolveEntitlement(r.plan ? r : null, s, now()),
+        grace_days: r.grace_days ?? null, note: r.note || "",
+        ...M.resolveEntitlement(r.plan ? r : null, s, now(), r.billing_status ? { status: r.billing_status, plan_id: r.billing_plan_id, past_due_since: r.billing_past_due_since } : null),
+        manual_plan: r.plan || null, manual_past_due_since: r.past_due_since ? iso(r.past_due_since) : null,
       })),
       nextCursor: rows.length > PAGE ? off + PAGE : null,
       default_tier: s.default_tier,

@@ -265,7 +265,7 @@ describe('support inbox', () => {
 
 describe('browser copy (src/lib/supportDeskModel.js)', () => {
   it('has the server lists and labels', () => {
-    for (const k of ['STATES', 'STATE_LABELS', 'DONE_STATES', 'SEVERITIES', 'SEVERITY_LABELS', 'MODULES', 'MODULE_LABELS', 'CHANNEL_LABELS', 'TIERS', 'TIER_LABELS', 'LEVELS', 'CLOSE_REASONS', 'TRANSITIONS']) {
+    for (const k of ['STATES', 'STATE_LABELS', 'DONE_STATES', 'SEVERITIES', 'SEVERITY_LABELS', 'MODULES', 'MODULE_LABELS', 'CHANNEL_LABELS', 'TIERS', 'TIER_LABELS', 'BILLING_PLAN_LABELS', 'LEVELS', 'CLOSE_REASONS', 'TRANSITIONS']) {
       assert.deepEqual(B[k], M[k], k);
     }
   });

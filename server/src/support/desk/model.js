@@ -143,12 +143,47 @@ export const DEFAULT_MATRIX = Object.freeze({
 const CAPS = { docs: "bool", chatbot: "bool", open_case: "bool", live_chat: ["none", "business_hours", "24x7"], phone: "bool", sla: "bool", tam: "bool", war_room: ["none", "notify", "full"] };
 
 /**
+ * The support plan of each subscription plan (billing core.cjs PLANS), set in Support Desk > Settings. A plan not in the
+ * list gets `default_tier`.
+ */
+export const DEFAULT_BILLING_PLANS = Object.freeze({ starter: "gold", unlimited: "gold", agency_pro: "platinum" });
+export const BILLING_PLAN_LABELS = Object.freeze({ starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" });
+/** Subscriptions that ended: Free support. */
+const ENDED_BILLING = new Set(["canceled", "expired", "trial_expired", "suspended"]);
+/** Billing accounts that never had a subscription: the support plan is the admin's (or the default). */
+const NO_BILLING = new Set(["", "none", "incomplete"]);
+
+/**
+ * The agency's support plan from its billing account { status, plan_id, past_due_since (ms or ISO) }, or null when
+ * billing says nothing (no account / never subscribed). Past due / unpaid: past_due_since from billing, so the grace
+ * period and the downgrade follow the invoices without anybody typing a date.
+ */
+export function supportPlanFromBilling(billing, settings) {
+  const st = String(billing?.status || "");
+  if (!billing || NO_BILLING.has(st)) return null;
+  const s = settings || defaultSettings();
+  if (ENDED_BILLING.has(st)) return { plan: "free", past_due_since: null, billing_status: st, billing_plan: billing.plan_id || null };
+  const plan = s.billing_plans?.[billing.plan_id] || s.default_tier;
+  const raw = billing.past_due_since;
+  const ms = typeof raw === "number" ? raw : Date.parse(raw || "");
+  const overdue = st === "past_due" || st === "unpaid";
+  return {
+    plan: overdue && !Number.isFinite(ms) && st === "unpaid" ? "free" : plan,
+    past_due_since: overdue && Number.isFinite(ms) ? new Date(ms).toISOString() : null,
+    billing_status: st, billing_plan: billing.plan_id || null,
+  };
+}
+
+/**
  * One agency's support entitlement. row: support_entitlements { plan, override_tier, past_due_since, grace_days }.
  * -> { tier, plan, override, status: active | grace | downgraded, grace_until, capabilities }
  * Past due: GRACE days (default 14) more at the paid tier, then Free until the plan is paid / changed.
  */
-export function resolveEntitlement(row, settings, now = Date.now()) {
+export function resolveEntitlement(stored, settings, now = Date.now(), billing = null) {
   const s = settings || defaultSettings();
+  const fromBilling = supportPlanFromBilling(billing, s);
+  // Billing sets the plan and "past due since"; the admin's override (and grace days) still win.
+  const row = fromBilling ? { ...(stored || {}), plan: fromBilling.plan, past_due_since: fromBilling.past_due_since } : stored;
   const plan = TIERS.includes(row?.plan) ? row.plan : s.default_tier;
   const override = TIERS.includes(row?.override_tier) ? row.override_tier : null;
   let tier = override || plan;
@@ -163,6 +198,9 @@ export function resolveEntitlement(row, settings, now = Date.now()) {
   }
   return {
     tier, plan, override, status, grace_until: graceUntil ? new Date(graceUntil).toISOString() : null,
+    plan_source: fromBilling ? "billing" : TIERS.includes(stored?.plan) ? "manual" : "default",
+    billing_status: fromBilling?.billing_status || null, billing_plan: fromBilling?.billing_plan || null,
+    past_due_since: Number.isFinite(pastDue) ? new Date(pastDue).toISOString() : null,
     capabilities: { ...(s.matrix[tier] || DEFAULT_MATRIX[tier]) },
   };
 }
@@ -207,7 +245,7 @@ export const DEFAULT_QUEUES = Object.freeze([
 export function defaultSettings() {
   return {
     version: 1, default_tier: "gold", grace_days: 14, reopen_days: REOPEN_DAYS, auto_close_days: AUTO_CLOSE_DAYS, pause_cap_days: PAUSE_CAP_DAYS,
-    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8,
+    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8, billing_plans: { ...DEFAULT_BILLING_PLANS },
     matrix: JSON.parse(JSON.stringify(DEFAULT_MATRIX)), calendars: JSON.parse(JSON.stringify(DEFAULT_CALENDARS)),
     sla: JSON.parse(JSON.stringify(DEFAULT_SLA)), escalation: { ...DEFAULT_ESCALATION }, queues: JSON.parse(JSON.stringify(DEFAULT_QUEUES)),
   };
@@ -258,6 +296,13 @@ export function cleanSettings(raw = {}) {
   };
   if (out.waiting_close_days > 0 && out.waiting_nudge_days >= out.waiting_close_days) {
     throw bad("The reminder must come before the automatic close: set fewer reminder days than closing days (or 0 for no reminder).");
+  }
+  if (r.billing_plans && typeof r.billing_plans === "object") {
+    for (const [id, tier] of Object.entries(r.billing_plans)) {
+      if (!/^[a-z0-9_-]{1,40}$/.test(id)) continue;
+      if (!TIERS.includes(tier)) throw bad(`Choose Free, Gold or Platinum for the ${BILLING_PLAN_LABELS[id] || id} plan.`);
+      out.billing_plans[id] = tier;
+    }
   }
   if (r.matrix && typeof r.matrix === "object") {
     for (const t of TIERS) {

@@ -22,6 +22,8 @@ export const MODULE_LABELS = Object.freeze({
 export const CHANNEL_LABELS = Object.freeze({ widget: "In-app widget", email: "Email", web_form: "Web form", phone: "Phone", chat: "Assistant hand-off" });
 export const TIERS = Object.freeze(["free", "gold", "platinum"]);
 export const TIER_LABELS = Object.freeze({ free: "Free", gold: "Gold", platinum: "Platinum" });
+/** Subscription plans (billing) and their names: Support Desk > Settings maps each to a support plan. */
+export const BILLING_PLAN_LABELS = Object.freeze({ starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" });
 export const LEVELS = Object.freeze(["L1", "L2", "L3"]);
 export const CLOSE_REASONS = Object.freeze(["merged", "duplicate", "spam", "no_response", "confirmed", "auto"]);
 
