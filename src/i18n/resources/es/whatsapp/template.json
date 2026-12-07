@@ -1,0 +1,22 @@
+{
+  "kind": {
+    "image": "imagen",
+    "video": "video",
+    "document": "documento",
+    "file": "archivo"
+  },
+  "loading": "Cargando plantillas…",
+  "noneLink": "Aún no hay plantillas de WhatsApp aprobadas. Crea una o sincroniza las de tu cuenta de WhatsApp Business en <a>Configuración → WhatsApp</a>. Meta revisa las plantillas nuevas, normalmente en minutos.",
+  "none": "Aún no hay plantillas de WhatsApp aprobadas. Crea una o sincroniza las de tu cuenta de WhatsApp Business en Configuración → WhatsApp. Meta revisa las plantillas nuevas, normalmente en minutos.",
+  "label": "Plantilla",
+  "choose": "Elige una plantilla aprobada…",
+  "headerLink": "Enlace de {{kind}} del encabezado",
+  "headerHint": "Un enlace https público al recurso ({{kind}}) que aparece arriba del mensaje.",
+  "headerHintMedia": "Un enlace https público al recurso ({{kind}}) que aparece arriba del mensaje, o uno de Almacenamiento de medios.",
+  "media": "Medios",
+  "buttonPlaceholder": "Final del enlace, p. ej., un número de pedido",
+  "value": "Valor",
+  "mergeHint": "Las etiquetas de combinación como {{tag}} se rellenan para cada contacto.",
+  "preview": "Vista previa",
+  "empty": "(vacío)"
+}

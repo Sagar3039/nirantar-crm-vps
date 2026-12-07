@@ -1,0 +1,18 @@
+{
+  "startFailed": "Could not start the WhatsApp broadcast.",
+  "title": "Bulk WhatsApp",
+  "subtitleTemplate_one": "Send an approved template to {{n}} selected contact",
+  "subtitleTemplate_other": "Send an approved template to {{n}} selected contacts",
+  "subtitleMessage_one": "Send a WhatsApp message to {{n}} selected contact",
+  "subtitleMessage_other": "Send a WhatsApp message to {{n}} selected contacts",
+  "avatarsTitle": "Send WhatsApp to selected contacts",
+  "checking": "Checking who can receive it…",
+  "loadingSettings": "Loading WhatsApp settings…",
+  "message": "WhatsApp Message",
+  "placeholder": "Type your message here",
+  "twilioHint": "Twilio delivers free-form WhatsApp only to contacts who wrote to you in the last 24 hours.",
+  "previewFor": "Preview for {{name}}:",
+  "firstContact": "the first contact",
+  "sendTemplate": "Send Template",
+  "send": "Send WhatsApp"
+}

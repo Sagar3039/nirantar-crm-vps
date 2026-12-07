@@ -1,0 +1,22 @@
+{
+  "kind": {
+    "image": "image",
+    "video": "video",
+    "document": "document",
+    "file": "file"
+  },
+  "loading": "Loading templates…",
+  "noneLink": "No approved WhatsApp templates yet. Create one or sync the ones in your WhatsApp Business account in <a>Settings → WhatsApp</a>. Meta reviews new templates, usually within minutes.",
+  "none": "No approved WhatsApp templates yet. Create one or sync the ones in your WhatsApp Business account in Settings → WhatsApp. Meta reviews new templates, usually within minutes.",
+  "label": "Template",
+  "choose": "Choose an approved template…",
+  "headerLink": "Header {{kind}} link",
+  "headerHint": "A public https link to the {{kind}} shown at the top of the message.",
+  "headerHintMedia": "A public https link to the {{kind}} shown at the top of the message, or one from Media Storage.",
+  "media": "Media",
+  "buttonPlaceholder": "End of the link, e.g. an order number",
+  "value": "Value",
+  "mergeHint": "Merge tags such as {{tag}} are filled in for each contact.",
+  "preview": "Preview",
+  "empty": "(empty)"
+}

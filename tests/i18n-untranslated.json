@@ -3,8 +3,6 @@
   "files": [
     "src/components/agency/CrossAccountList.jsx",
     "src/components/customFields/CustomFieldControl.jsx",
-    "src/components/dashboard/RangeWidgets.jsx",
-    "src/components/dashboard/rangeModel.js",
     "src/components/help/HelpMenu.jsx",
     "src/components/import/FieldPicker.jsx",
     "src/components/pipeline/CustomizeCardDrawer.jsx",
@@ -33,9 +31,6 @@
     "src/components/suggestions/team/MergeDialog.jsx",
     "src/components/suggestions/team/TeamSuggestionDrawer.jsx",
     "src/components/theme/ThemeToggle.jsx",
-    "src/components/whatsapp/BulkWhatsAppModal.jsx",
-    "src/components/whatsapp/TemplatePicker.jsx",
-    "src/components/whatsapp/WhatsAppComposerBar.jsx",
     "src/hooks/useContactConversationRead.js",
     "src/lib/customFieldTypes.js",
     "src/lib/smsDlt.js",

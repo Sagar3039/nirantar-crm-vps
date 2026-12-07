@@ -1,0 +1,10 @@
+{
+  "thisContact": "este contacto",
+  "sent": "Plantilla de WhatsApp enviada",
+  "failed": "No se pudo enviar la plantilla de WhatsApp.",
+  "title": "Enviar una plantilla de WhatsApp",
+  "body": "Las plantillas aprobadas se pueden enviar a {{name}} en cualquier momento, incluso después de que se cierre la ventana de respuesta de 24 horas.",
+  "submit": "Enviar plantilla",
+  "open": "Enviar plantilla",
+  "twilioHint": "Twilio necesita una plantilla aprobada fuera de la ventana; el texto libre se rechazará."
+}

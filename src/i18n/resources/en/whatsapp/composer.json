@@ -1,0 +1,10 @@
+{
+  "thisContact": "this contact",
+  "sent": "WhatsApp template sent",
+  "failed": "Couldn't send the WhatsApp template.",
+  "title": "Send a WhatsApp template",
+  "body": "Approved templates can be sent to {{name}} at any time, even after the 24-hour reply window has closed.",
+  "submit": "Send Template",
+  "open": "Send template",
+  "twilioHint": "Twilio needs an approved template outside the window; free text will be refused."
+}
