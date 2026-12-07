@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 653 | 289 | 7211 | 12901 | 64.1% |
+| 868 | 656 | 291 | 7146 | 12984 | 64.5% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13409 | 13409 | 100% | 184 | 0 | 0 |
+| es | 13494 | 13494 | 100% | 184 | 0 | 0 |
 
 ## Modules
 
@@ -45,7 +45,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | audit | 5 | 1 | 79 | 0 | 0% |
 | onboarding | 2 | 1 | 74 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
-| portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
 | account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
 | calendar | 7 | 4 | 60 | 0 | 0% |
@@ -87,6 +86,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
+| portal | 4 | 4 | 0 | 83 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
@@ -428,16 +428,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/utils/countries.js | 29 | 0 | baseline |
 | src/utils/businessTypes.js | 7 | 0 | baseline |
 | src/utils/versionHistory.js | 1 | 0 | baseline |
-
-</details>
-
-<details><summary>portal: 65 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/portal/MemberPortal.jsx | 38 | 0 | baseline |
-| src/pages/portal/CoursePlayer.jsx | 25 | 0 | baseline |
-| src/pages/portal/portalModel.js | 2 | 0 | baseline |
 
 </details>
 

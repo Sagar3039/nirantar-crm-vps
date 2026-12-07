@@ -1,0 +1,109 @@
+{
+  "member": {
+    "header": {
+      "eyebrow": "Portal de miembros",
+      "sign_out": "Cerrar sesión"
+    },
+    "auth_errors": {
+      "not_enabled": "El inicio de sesión por correo aún no está activado en este portal. Contacta con el negocio.",
+      "too_many_emails": "Demasiados correos de inicio de sesión. Espera unos minutos y vuelve a intentarlo.",
+      "invalid_email": "Ingresa un correo electrónico válido.",
+      "network": "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
+      "link_expired": "Este enlace de inicio de sesión caducó o ya se usó. Solicita uno nuevo.",
+      "domain_not_approved": "La dirección de este portal aún no está aprobada para iniciar sesión. Contacta con el negocio.",
+      "email_mismatch": "Ese correo no coincide con el enlace de inicio de sesión. Ingresa la dirección a la que se envió el enlace.",
+      "sign_in_failed": "No se pudo iniciar tu sesión. Vuelve a intentarlo.",
+      "send_unavailable": "No pudimos enviar el enlace de inicio de sesión en este momento. Vuelve a intentarlo en unos minutos.",
+      "send_failed": "No se pudo enviar el enlace. Vuelve a intentarlo.",
+      "email_first": "Primero ingresa tu correo arriba.",
+      "join_failed": "No se pudo completar la inscripción. Vuelve a intentarlo."
+    },
+    "offers": {
+      "join_free": "Unirme gratis",
+      "buy": "Comprar",
+      "title": "Obtén acceso",
+      "free_hint": "¿Eres nuevo? Las ofertas gratuitas usan el correo de arriba.",
+      "paid_hint": "¿Eres nuevo? Compra el acceso para empezar.",
+      "no_member_hint": "Compra el acceso para empezar a aprender."
+    },
+    "card": {
+      "progress_label": "Progreso de {{title}}",
+      "complete": "{{pct}} % completado",
+      "done": "Terminado"
+    },
+    "toasts": {
+      "link_resent": "Pedimos un nuevo enlace de inicio de sesión. Revisa tu bandeja de entrada.",
+      "course_finished": "Terminaste «{{title}}».",
+      "this_course": "este curso"
+    },
+    "not_found": {
+      "title": "Portal no encontrado",
+      "error_title": "No se pudo abrir este portal",
+      "try_again": "Intentar de nuevo"
+    },
+    "sign_in": {
+      "title": "Iniciar sesión",
+      "confirm_title": "Confirma tu correo",
+      "confirm_description": "Ingresa el correo al que se envió el enlace de inicio de sesión.",
+      "description": "Te enviamos por correo un enlace de inicio de sesión de un solo uso. No necesitas contraseña.",
+      "signing_in": "Iniciando tu sesión…",
+      "loading": "Cargando…",
+      "sent": "Si <b>{{email}}</b> tiene acceso aquí, le enviamos un enlace de inicio de sesión. Ábrelo en este dispositivo. Puede tardar un minuto en llegar.",
+      "resend_in": "Reenviar enlace en {{seconds}} s",
+      "resend": "Reenviar enlace",
+      "different_email": "Usar otro correo",
+      "email": "Correo electrónico",
+      "name": "Nombre (para nuevos miembros)",
+      "submit_confirm": "Iniciar sesión",
+      "submit": "Enviarme un enlace de inicio de sesión"
+    },
+    "courses": {
+      "no_member_title": "No hay ninguna membresía para este correo",
+      "no_member_body": "{{email}} no tiene acceso aquí. Cierra sesión y usa el correo con el que te uniste, o contacta con el negocio.",
+      "this_account": "Esta cuenta",
+      "error_title": "No se pudieron cargar tus cursos",
+      "try_again": "Intentar de nuevo",
+      "loading": "Cargando tus cursos…",
+      "back": "Mis cursos",
+      "title": "Mis cursos",
+      "empty_title": "Aún no hay cursos",
+      "empty_body": "Tu membresía está activa, pero aún no incluye cursos publicados. Vuelve pronto."
+    }
+  },
+  "player": {
+    "progress_label": "Progreso del curso",
+    "new_tab": " (se abre en una pestaña nueva)",
+    "video_title": "Video de {{title}}",
+    "watch_video": "Ver el video",
+    "files": "Archivos",
+    "module": "Módulo",
+    "more_lessons": "Más lecciones",
+    "course": "Curso",
+    "preview": "Vista previa",
+    "done_count": "{{done}} de {{total}} terminadas",
+    "empty_title": "Aún no hay lecciones",
+    "empty_body": "Este curso aún no tiene lecciones. Vuelve pronto.",
+    "drip_note_one": "Los miembros pueden abrir esta lección {{count}} día después de unirse.",
+    "drip_note_many": "Los miembros pueden abrir esta lección {{count}} días después de unirse.",
+    "drip_note_other": "Los miembros pueden abrir esta lección {{count}} días después de unirse.",
+    "locked_title": "Esta lección aún no está disponible",
+    "opens_on": "Se abre el {{date}}.",
+    "opens_later": "Se abrirá más adelante en tu membresía.",
+    "try_again": "Intentar de nuevo",
+    "complete_continue": "Completar y continuar",
+    "mark_complete": "Marcar como completada",
+    "next_lesson": "Siguiente lección",
+    "mark_not_done": "Marcar como no terminada",
+    "lesson_finished": "Terminaste esta lección.",
+    "saving": "Guardando tu progreso…",
+    "marked_complete": "«{{title}}» marcada como completada.",
+    "marked_not_done": "«{{title}}» marcada como no terminada.",
+    "save_failed": "No se pudo guardar tu progreso.",
+    "lessons_count": "Lecciones ({{n}})",
+    "lessons": "Lecciones",
+    "completed": "(completada)",
+    "opens": "Se abre el {{date}}",
+    "locked": "Bloqueada",
+    "day": "Día {{day}}"
+  }
+}
