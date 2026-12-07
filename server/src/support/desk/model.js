@@ -242,10 +242,41 @@ export const DEFAULT_QUEUES = Object.freeze([
   { id: "technical", name: "L2 Technical", modules: [], languages: [], tiers: [], level: "L2" },
 ]);
 
+/** Why an SLA was missed: the agent picks one per breached milestone (Support Desk > Settings edits the list). */
+export const DEFAULT_BREACH_REASONS = Object.freeze([
+  { id: "understaffed", label: "Not enough agents on shift" },
+  { id: "complex_issue", label: "Complex technical issue" },
+  { id: "third_party", label: "Waiting on a third party (provider, carrier, Meta)" },
+  { id: "engineering", label: "Waiting on engineering (bug fix)" },
+  { id: "wrong_priority", label: "Wrong priority or queue at intake" },
+  { id: "missed", label: "Missed in the queue" },
+  { id: "other", label: "Other" },
+]);
+export const reasonId = (label) => String(label || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+/** The label of a reason id; an id no longer in the list reads as its words. */
+export function breachReasonLabel(settings, id) {
+  if (!id) return "";
+  return (settings?.breach_reasons || DEFAULT_BREACH_REASONS).find((r) => r.id === id)?.label || String(id).replace(/_/g, " ");
+}
+function cleanBreachReasons(list) {
+  if (!Array.isArray(list)) throw bad("The SLA breach reasons must be a list.");
+  const out = [];
+  for (const item of list) {
+    const label = String(typeof item === "string" ? item : item?.label || "").trim().slice(0, 80);
+    if (!label) continue;
+    const id = (typeof item === "object" && /^[a-z0-9_]{1,40}$/.test(item?.id || "") ? item.id : reasonId(label)) || null;
+    if (!id || out.some((r) => r.id === id)) continue;
+    out.push({ id, label });
+  }
+  if (!out.length) throw bad("Keep at least one SLA breach reason.");
+  if (out.length > 30) throw bad("At most 30 SLA breach reasons.");
+  return out;
+}
+
 export function defaultSettings() {
   return {
     version: 1, default_tier: "gold", grace_days: 14, reopen_days: REOPEN_DAYS, auto_close_days: AUTO_CLOSE_DAYS, pause_cap_days: PAUSE_CAP_DAYS,
-    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8, billing_plans: { ...DEFAULT_BILLING_PLANS },
+    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8, billing_plans: { ...DEFAULT_BILLING_PLANS }, breach_reasons: DEFAULT_BREACH_REASONS.map((r) => ({ ...r })),
     matrix: JSON.parse(JSON.stringify(DEFAULT_MATRIX)), calendars: JSON.parse(JSON.stringify(DEFAULT_CALENDARS)),
     sla: JSON.parse(JSON.stringify(DEFAULT_SLA)), escalation: { ...DEFAULT_ESCALATION }, queues: JSON.parse(JSON.stringify(DEFAULT_QUEUES)),
   };
@@ -304,6 +335,7 @@ export function cleanSettings(raw = {}) {
       out.billing_plans[id] = tier;
     }
   }
+  if (r.breach_reasons !== undefined) out.breach_reasons = cleanBreachReasons(r.breach_reasons);
   if (r.matrix && typeof r.matrix === "object") {
     for (const t of TIERS) {
       const m = r.matrix[t] || {};

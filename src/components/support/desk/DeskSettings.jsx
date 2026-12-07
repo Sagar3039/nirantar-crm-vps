@@ -98,6 +98,12 @@ function Policies({ settings, onChange }) {
           {num("capacity_default", "Default agent capacity (open cases)")}
         </div>
       </Section>
+      <Section title="SLA breach reasons" description="Agents pick one when a case misses its SLA; Reports counts them. One per line.">
+        <Field label="Reasons">
+          <Textarea rows={6} className="max-w-xl" value={(s.breach_reasons || []).map((r) => r.label).join("\n")}
+            onChange={(e) => onChange({ ...s, breach_reasons: e.target.value.split("\n").map((label, i) => ({ id: s.breach_reasons?.[i]?.label.trim() === label.trim() ? s.breach_reasons[i].id : undefined, label })) })} />
+        </Field>
+      </Section>
       <Section title="SLA policies" description="Hours on the plan's calendar (Gold: business hours, Platinum: 24x7). First response / resolution." flush>
         <table className="w-full border-collapse text-left text-[13px]" aria-label="SLA policies">
           <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Priority</th>{["gold", "platinum"].map((t) => <th key={t} scope="col" className="px-2 font-medium">{TIER_LABELS[t]} (hours)</th>)}<th scope="col" className="px-5 font-medium">L1 → L2 after (hours)</th></tr></thead>

@@ -64,6 +64,18 @@ export default function DeskReports() {
               </tbody>
             </table>
           </Section>
+          <Section title="SLA breach reasons" description="Why SLAs were missed in this period, as the agents gave them." flush>
+            {!r.breach_reasons?.length ? <p className="px-5 py-4 text-[13px] text-ink-3">No SLA breaches in this period.</p> : (
+              <table className="w-full border-collapse text-left text-[13px]" aria-label="SLA breach reasons">
+                <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Reason</th><th scope="col" className="px-3 py-2 font-medium">First response</th><th scope="col" className="px-3 py-2 font-medium">Resolution</th><th scope="col" className="px-5 py-2 font-medium">Total</th></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {r.breach_reasons.map((b) => (
+                    <tr key={b.reason || "none"}><td className={`px-5 py-2 ${b.reason ? "text-ink" : "italic text-ink-3"}`}>{b.label}</td><td className="px-3 text-ink-2">{b.first_response}</td><td className="px-3 text-ink-2">{b.resolution}</td><td className="px-5 text-ink-2">{b.total}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Section>
           {r.help && <HelpCenterReport h={r.help} />}
         </>
       )}

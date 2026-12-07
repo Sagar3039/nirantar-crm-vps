@@ -197,6 +197,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       kind: m.kind, target_minutes: m.target_minutes, target: describeMinutes(cal, m.target_minutes), calendar: describeCalendar(cal),
       started_at: iso(m.started_at), met_at: m.met_at ? iso(m.met_at) : null, warned_at: m.warned_at ? iso(m.warned_at) : null,
       breached_at: m.breached_at ? iso(m.breached_at) : null,
+      breach_reason: m.breach_reason || null, breach_reason_label: M.breachReasonLabel(s, m.breach_reason), breach_note: m.breach_note || "",
       ...SLA.milestoneState(cal, m, t, { capDays: s.pause_cap_days, warnPct: s.warn_pct }),
     };
   }
@@ -802,7 +803,24 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       timeline: events.rows.map((e) => ({ id: String(e.id), at: iso(e.at), actor_type: e.actor_type, actor_uid: e.actor_uid, actor_name: e.actor_name || "", type: e.type, from: e.from_status, to: e.to_status, payload: e.payload })).reverse(),
       context: ctx,
       allowed: M.TRANSITIONS[c.status].filter((to) => to !== "reopened" || M.canReopen(c, now(), s.reopen_days)),
+      breach_reasons: s.breach_reasons,
     };
+  }
+
+  /** An agent says why a breached SLA milestone was missed (a reason from Settings, an optional note). */
+  async function setBreachReason(caseId, { milestone, reason, note = "" } = {}, actor) {
+    const s = await settings();
+    if (!["first_response", "resolution"].includes(milestone)) throw M.bad("Choose the SLA: first response or resolution.");
+    if (!s.breach_reasons.some((r) => r.id === reason)) throw M.bad("Choose a reason from the list.");
+    await caseOf(caseId);
+    const row = (await pool.query(
+      `UPDATE support_sla_milestones SET breach_reason = $3, breach_note = $4, breach_reason_by = $5, breach_reason_at = now()
+        WHERE case_id = $1 AND kind = $2 AND breached_at IS NOT NULL RETURNING kind`,
+      [caseId, milestone, reason, clip(note, 500) || null, actor?.uid || null],
+    )).rows[0];
+    if (!row) throw new M.DeskError("failed-precondition", "This SLA was not breached.");
+    await event(pool, caseId, actor, "sla_breach_reason", { payload: { milestone, reason, label: M.breachReasonLabel(s, reason), note: clip(note, 500) || "" } });
+    return { milestone, reason };
   }
 
   // ------------------------------------------------------------------ reports ----
@@ -813,7 +831,8 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     if (end - start > 400 * DAY || end <= start) throw M.bad("Choose a period of at most 400 days.");
     const a = [iso(start), iso(end)];
     const EXCL = "COALESCE(c.close_reason, '') NOT IN ('merged','duplicate','spam')";
-    const [sla, res, created, backlog, byDay] = await Promise.all([
+    const s = await settings();
+    const [sla, res, created, backlog, byDay, reasons] = await Promise.all([
       pool.query(
         `SELECT m.kind, count(*)::int AS total,
                 count(*) FILTER (WHERE m.breached_at IS NULL AND m.met_at IS NOT NULL)::int AS met
@@ -840,7 +859,18 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       pool.query(
         `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, count(*)::int AS created
            FROM support_cases WHERE created_at >= $1 AND created_at < $2 GROUP BY 1 ORDER BY 1`, a),
+      pool.query(
+        `SELECT COALESCE(m.breach_reason, '') AS reason, m.kind, count(*)::int AS n
+           FROM support_sla_milestones m JOIN support_cases c ON c.id = m.case_id
+          WHERE ${EXCL} AND m.breached_at >= $1 AND m.breached_at < $2 GROUP BY 1, 2`, a),
     ]);
+    const byReason = new Map();
+    for (const row of reasons.rows) {
+      const cur = byReason.get(row.reason) || { reason: row.reason || null, label: row.reason ? M.breachReasonLabel(s, row.reason) : "No reason given yet", first_response: 0, resolution: 0, total: 0 };
+      cur[row.kind] += row.n;
+      cur.total += row.n;
+      byReason.set(row.reason, cur);
+    }
     const pct = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : null);
     const kind = (k) => sla.rows.find((r) => r.kind === k) || { total: 0, met: 0 };
     const r = res.rows[0];
@@ -859,6 +889,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
         return { severity: sev, open: b.open, breached: b.breached, unassigned: b.unassigned };
       }),
       created_by_day: byDay.rows,
+      breach_reasons: [...byReason.values()].sort((x, y) => (x.reason === null) - (y.reason === null) || y.total - x.total || x.label.localeCompare(y.label)),
     };
   }
 
@@ -1116,7 +1147,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
   const caseByNumber = async (n) => (await pool.query("SELECT * FROM support_cases WHERE number = $1", [n])).rows[0] || null;
 
   return {
-    noteEvent, caseByNumber, settings, saveSettings, entitlementForAgency, entitlementForProfile, assertCanOpen, listEntitlements, setEntitlement,
+    noteEvent, caseByNumber, setBreachReason, settings, saveSettings, entitlementForAgency, entitlementForProfile, assertCanOpen, listEntitlements, setEntitlement,
     openCase, route, transition, onAgentReply, onCustomerMessage, assertCanReply, assign, update, escalate, merge, csat, bulk, refreshSla,
     queue, counts, detail, reports, listAgents, saveAgent, setPresence, presenceOf, listMacros, saveMacro, deleteMacro, fillMacro, macroOf,
     tick, createRequestDoc, appendCustomerMessage, findCase, caseOf, present, managers,

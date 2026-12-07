@@ -23,8 +23,25 @@ function Block({ title, children, className = "" }) {
   );
 }
 
-/** The SLA countdowns of a case; they tick every 30 seconds. */
-export function SlaClocks({ sla }) {
+/** A breached milestone: the agent says why (Support Desk > Settings lists the reasons; Reports counts them). */
+function BreachReason({ m, reasons, onSave, busy }) {
+  const [pick, setPick] = useState({ reason: m.breach_reason || "", note: m.breach_note || "" });
+  const changed = pick.reason && (pick.reason !== (m.breach_reason || "") || pick.note !== (m.breach_note || ""));
+  return (
+    <div className="mt-2 space-y-1.5">
+      <NativeSelect size="sm" aria-label={`Why the ${m.kind === "first_response" ? "first response" : "resolution"} SLA was missed`} value={pick.reason} disabled={busy} onChange={(e) => setPick((p) => ({ ...p, reason: e.target.value }))}>
+        <option value="">Why was it missed?</option>
+        {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+        {m.breach_reason && !reasons.some((r) => r.id === m.breach_reason) && <option value={m.breach_reason}>{m.breach_reason_label}</option>}
+      </NativeSelect>
+      {pick.reason && <Input className="h-8 text-[12.5px]" aria-label="Note on the SLA miss" placeholder="Note (optional)" maxLength={500} value={pick.note} disabled={busy} onChange={(e) => setPick((p) => ({ ...p, note: e.target.value }))} />}
+      {changed && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onSave(m.kind, pick.reason, pick.note)}>Save Reason</Button>}
+    </div>
+  );
+}
+
+/** The SLA countdowns of a case; they tick every 30 seconds. With onReason, a breached one asks why it was missed. */
+export function SlaClocks({ sla, reasons = [], onReason = null, busy = false }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   if (!sla?.length) return <p className="text-[12.5px] text-ink-3">No SLA on this case (Free plan, or a request from before the support desk).</p>;
@@ -37,6 +54,8 @@ export function SlaClocks({ sla }) {
             <p className="text-[11.5px] text-ink-3">{c.label} · target {m.target}</p>
             <StatusPill tone={c.tone}>{c.text}</StatusPill>
             <p className="mt-1 text-[11px] text-ink-4">{m.calendar}</p>
+            {onReason && m.breached_at && <BreachReason m={m} reasons={reasons} onSave={onReason} busy={busy} />}
+            {!onReason && m.breach_reason && <p className="mt-1 text-[11.5px] text-ink-3">Reason: {m.breach_reason_label}</p>}
           </div>
         );
       })}
@@ -140,7 +159,9 @@ export default function CasePanel({ caseId, people = [], macros = [], onClose, o
               </SheetDescription>
             </header>
 
-            <Block title="SLA"><SlaClocks sla={data.sla} /></Block>
+            <Block title="SLA">
+              <SlaClocks sla={data.sla} reasons={data.breach_reasons || []} busy={Boolean(busy)} onReason={(milestone, reason, note) => run("breach", () => desk.breachReason(c.id, milestone, reason, note), "Reason saved.")} />
+            </Block>
 
             <Block title="Case">
               <div className="grid gap-3 sm:grid-cols-3">

@@ -204,6 +204,10 @@ export function deskCallables({ desk, support }) {
     desk_macros: () => desk.listMacros(),
     desk_macro_save: (ctx) => desk.saveMacro(ctx.data.macro || {}, agentOf(ctx)).then((macro) => ({ macro })),
     desk_macro_delete: (ctx) => desk.deleteMacro(ctx.data.macroId),
+    desk_breach_reason: async (ctx) => {
+      await desk.setBreachReason(ctx.data.caseId, { milestone: ctx.data.milestone, reason: ctx.data.reason, note: ctx.data.note }, agentOf(ctx));
+      return withThread(ctx, ctx.data.caseId);
+    },
     desk_reports: (ctx) => desk.reports({ from: ctx.data.from, to: ctx.data.to }),
     desk_settings: async () => ({ settings: await desk.settings({ fresh: true }), defaults: DM.defaultSettings(), inbox: desk.inbox.address || null }),
     desk_settings_save: async (ctx) => ({ settings: await desk.saveSettings(ctx.data.settings || {}, agentOf(ctx)) }),
