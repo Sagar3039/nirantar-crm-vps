@@ -17,6 +17,7 @@ import { NewFolderModal, MoveToFolderModal } from "@/components/snippets/FolderM
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
+import { htmlToText } from "@/lib/htmlText";
 
 export default function SnippetsView({ accountId }) {
   const { t, i18n } = useTranslation("conversations");
@@ -361,9 +362,8 @@ export default function SnippetsView({ accountId }) {
   const getBodyPreview = (snippet) => {
     if (!snippet?.body) return "—";
     if (snippet.type === "email") {
-      const tmp = document.createElement("div");
-      tmp.innerHTML = snippet.body;
-      return tmp.textContent || tmp.innerText || snippet.body;
+      // Never innerHTML: a stored body like <img onerror> would run (snippets also arrive through shared snapshots).
+      return htmlToText(snippet.body) || "—";
     }
     return snippet.body;
   };

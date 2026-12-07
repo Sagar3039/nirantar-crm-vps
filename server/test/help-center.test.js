@@ -298,6 +298,19 @@ describe("the assistant", () => {
     assert.equal((await pub("POST", "/v1/public/help/assistant", {})).statusCode, 400);
   });
 
+  test("public help center assistant: a platform-wide daily cap stops model calls from rotating addresses", async () => {
+    // The default cap is 1000 a day across every visitor: fill it, then a new visitor gets 429 and no model call.
+    await db.pool.query(
+      `INSERT INTO support_daily_limits (bucket, key, day, count) VALUES ('help_assistant', '*all*', current_date, 1000)
+       ON CONFLICT (bucket, key, day) DO UPDATE SET count = 1000`);
+    llmCalls.length = 0;
+    const res = await pub("POST", "/v1/public/help/assistant", { question: "import large csv runbook" });
+    assert.equal(res.statusCode, 429);
+    assert.equal(llmCalls.length, 0);
+    await db.pool.query("DELETE FROM support_daily_limits WHERE bucket = 'help_assistant' AND key = '*all*'");
+    assert.equal((await pub("POST", "/v1/public/help/assistant", { question: "import large csv runbook" })).statusCode, 200);
+  });
+
   test("the Anthropic call: AI assist's provider, structured output, low effort", async () => {
     const seen = [];
     const fetchImpl = async (url, init) => {

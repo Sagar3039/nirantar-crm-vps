@@ -222,6 +222,10 @@ export function kbPublicRoutes(app, { pool, config = {}, env = process.env }) {
        ON CONFLICT (bucket, key, day) DO UPDATE SET count = l.count + 1 WHERE l.count + 1 <= $2 RETURNING count`, [key, limit]);
     return Boolean(rows[0]);
   }
+  // Whole-platform daily cap on the anonymous assistant's model calls, on top of the per-IP limits: someone rotating
+  // addresses cannot run up the AI bill. HELP_ASSISTANT_DAILY_LIMIT (env) or config.helpAssistantDailyLimit; 0 = off.
+  const dailyCapRaw = config.helpAssistantDailyLimit ?? env.HELP_ASSISTANT_DAILY_LIMIT;
+  const dailyCap = dailyCapRaw === undefined || dailyCapRaw === "" ? 1000 : Math.max(0, Math.floor(Number(dailyCapRaw) || 0));
   const cacheable = (reply) => reply.header("cache-control", "public, max-age=60");
 
   app.get("/v1/public/help/home", async (req, reply) => {
@@ -267,6 +271,7 @@ export function kbPublicRoutes(app, { pool, config = {}, env = process.env }) {
     if (String(b.question ?? "").trim().length < 2) return fail(reply, 400, "Type a question.");
     const ip = ipOf(req);
     if (!(await perDay(ip, 60))) return fail(reply, 429, "You have asked a lot today. Try again tomorrow, or browse the articles.");
+    if (dailyCap > 0 && !(await perDay("*all*", dailyCap))) return fail(reply, 429, "The assistant is busy today. Browse the articles or try again tomorrow.");
     const { kb, bot } = parts();
     let s = null;
     if (b.sessionId) {

@@ -88,6 +88,11 @@ Public routes (no sign-in, listed in `server/test/helpers/routeAllowlist.js`), e
 | `POST /v1/public/help/assistant` | 10 a minute and 60 a day |
 | `GET /v1/public/help/sitemap.xml` | 30 a minute |
 
+On top of the per-IP limits, the public assistant has one platform-wide cap: `HELP_ASSISTANT_DAILY_LIMIT` model calls a
+day for all visitors together (default 1000, `0` turns the cap off), counted in `support_daily_limits` as key `*all*`.
+When it is reached visitors get 429 "The assistant is busy today" until midnight (database time); articles and search
+keep working.
+
 ## Deflection in the support form
 
 While the subject is typed in the Customer Support form, "These articles might answer your question" lists matching
