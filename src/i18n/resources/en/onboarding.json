@@ -112,5 +112,178 @@
   "footer": {
     "finishing": "Finishing…",
     "finish": "Finish Setup"
+  },
+  "launchpad": {
+    "steps": {
+      "business_profile": {
+        "title": "Complete your business profile",
+        "description": "Add the company name, email, phone, address and timezone used for bookings and messages.",
+        "category": "Account",
+        "action": "Edit Profile"
+      },
+      "twilio_phone": {
+        "title": "Assign a phone number",
+        "description": "Use a Twilio number to make and receive browser calls and send 2-way SMS.",
+        "category": "Voice & SMS",
+        "action": "Set Up Phone"
+      },
+      "first_contact": {
+        "title": "Add your first contact",
+        "description": "Create a contact or import a CSV with tags and custom fields.",
+        "category": "Contacts",
+        "action": "Add Contacts"
+      },
+      "first_opportunity": {
+        "title": "Create an opportunity",
+        "description": "Track a deal on the pipeline board with its value and close date.",
+        "category": "Pipeline",
+        "action": "Open Pipeline"
+      },
+      "first_conversation": {
+        "title": "Send a message or place a call",
+        "description": "Send an SMS or WhatsApp message, or call from the browser, to check that conversations are logged.",
+        "category": "Conversations",
+        "action": "Open Conversations"
+      },
+      "automation_workflow": {
+        "title": "Set up a follow-up workflow",
+        "description": "Reply to new leads automatically and move them between pipeline stages.",
+        "category": "Automation",
+        "action": "Create Workflow"
+      },
+      "email_settings": {
+        "title": "Verify an email sender",
+        "description": "Set the verified sender address used for notifications and email campaigns.",
+        "category": "Email",
+        "action": "Set Up Email"
+      },
+      "team_staff": {
+        "title": "Add a team member",
+        "description": "Invite staff or assign an agency teammate so leads can be shared out.",
+        "category": "Team",
+        "action": "Assign Staff"
+      }
+    },
+    "badge": {
+      "profileComplete": "Profile complete",
+      "profileIncomplete": "Profile incomplete",
+      "activeNumber": "Active Number",
+      "noNumber": "No number yet",
+      "contacts_one": "{{n}} contact",
+      "contacts_other": "{{n}} contacts",
+      "noContacts": "No contacts yet",
+      "opportunities_one": "{{n}} opportunity",
+      "opportunities_other": "{{n}} opportunities",
+      "noOpportunities": "No opportunities yet",
+      "conversations_one": "{{n}} conversation logged",
+      "conversations_other": "{{n}} conversations logged",
+      "noConversations": "Nothing logged yet",
+      "workflow": "Workflow set up",
+      "noWorkflow": "No workflow yet",
+      "noSender": "No sender yet",
+      "team_one": "{{n}} team member",
+      "team_other": "{{n}} team members",
+      "noTeam": "No team members yet"
+    },
+    "updated": "Checklist updated",
+    "copied": "{{field}} copied to clipboard!",
+    "title": "Launchpad",
+    "description": "Finish these steps to get this account ready. Steps tick themselves off once the setup is detected.",
+    "checking": "Checking…",
+    "checkAgain": "Check Again",
+    "filter": {
+      "all": "All {{n}}",
+      "pending": "To Do {{n}}",
+      "done": "Done {{n}}"
+    },
+    "perm": {
+      "tasks": "Create tasks",
+      "viewer": "Viewers can look but not change anything.",
+      "invite": "Invite team members",
+      "inviteHelp": "Only account admins can invite and manage staff."
+    },
+    "progress": "Setup progress",
+    "stepsDone_one": "{{done}} of {{count}} step done",
+    "stepsDone_other": "{{done}} of {{count}} steps done",
+    "percent": "{{n}}%",
+    "count": {
+      "conversations": "Conversations",
+      "tasks": "Tasks",
+      "contacts": "Contacts",
+      "opportunities": "Opportunities"
+    },
+    "stepsTitle": "Setup Steps",
+    "stepsBody": "Click the circle to mark a step done yourself.",
+    "empty": {
+      "noneDone": "No steps done yet",
+      "allDone": "Every step is done",
+      "noneDoneBody": "Steps you finish show up here.",
+      "allDoneBody": "This account is set up. You can still revisit any step."
+    },
+    "showAll": "Show All Steps",
+    "done": "Done",
+    "notDone": "Not done yet",
+    "next": "Next",
+    "detected": "Detected",
+    "task": {
+      "needTitle": "Please enter a task title",
+      "created": "Task created successfully!",
+      "failed": "Failed to create task",
+      "new": "New Task",
+      "intro": "Add a to-do for this account.",
+      "title": "Title",
+      "placeholder": "Follow up on the proposal…",
+      "due": "Due Date",
+      "priority": "Priority",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "create": "Create Task"
+    },
+    "invite": {
+      "needEmail": "Please enter an email address",
+      "addedNoEmail": "{{email}} was added, but the invite email couldn't be sent. Resend it from My Staff.",
+      "sent": "Invite sent to {{email}}",
+      "access": "{{email}} now has access to this account",
+      "failed": "Failed to invite staff member",
+      "title": "Assign Staff",
+      "intro": "Invite someone new or give an agency teammate access to this account.",
+      "addedTitle": "Member added and invited",
+      "accessTitle": "Member now has access",
+      "emailedNew": "We emailed {{email}} a link to set their password.",
+      "emailedExisting": "We let {{email}} know by email.",
+      "emailFailed": "The email to {{email}} couldn't be sent. Resend it from My Staff.",
+      "email": "Email",
+      "copyEmail": "Copy email",
+      "tempPassword": "Temporary password",
+      "copyPassword": "Copy temporary password",
+      "password": "Password",
+      "new": "Invite New",
+      "existing": "Existing Member",
+      "existingN": "Existing Member ({{n}})",
+      "first": "First Name",
+      "last": "Last Name",
+      "workEmail": "Work Email",
+      "mobile": "Mobile (optional)",
+      "role": "Role",
+      "salesRep": "Sales Rep",
+      "manager": "Manager",
+      "sending": "Sending…",
+      "send": "Send Invite"
+    },
+    "assign": {
+      "needMember": "Please select a team member",
+      "done": "Team member assigned to this workspace successfully!",
+      "failed": "Failed to assign team member",
+      "ownerOnly": "Only the agency owner can see the agency's team",
+      "ownerOnlyBody": "Ask the agency owner to assign an existing teammate here, or switch to Invite New.",
+      "none": "No other agency members",
+      "noneBody": "Switch to Invite New to add a colleague.",
+      "member": "Team Member",
+      "pick": "Select a team member…",
+      "already": "already assigned",
+      "assigning": "Assigning…",
+      "submit": "Assign Member"
+    }
   }
 }

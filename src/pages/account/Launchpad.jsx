@@ -34,6 +34,9 @@ import { loadDashboard } from "@/lib/appsLists";
 import { listLiveWorkflows } from "@/lib/workflowsStore";
 import LockedButton from "@/components/access/LockedButton";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatNumber } from "@/i18n/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -87,11 +90,11 @@ function canListAgencyTeam(user, acc) {
 const getChecklistTemplate = (accId) => [
   {
     id: "business_profile",
-    title: "Complete your business profile",
-    description: "Add the company name, email, phone, address and timezone used for bookings and messages.",
-    category: "Account",
+    title: tr("onboarding:launchpad.steps.business_profile.title"),
+    description: tr("onboarding:launchpad.steps.business_profile.description"),
+    category: tr("onboarding:launchpad.steps.business_profile.category"),
     icon: Building2,
-    actionText: "Edit Profile",
+    actionText: tr("onboarding:launchpad.steps.business_profile.action"),
     actionType: "route",
     route: `/account/${accId}/settings-account?tab=business-profile`,
     done: false,
@@ -100,11 +103,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "twilio_phone",
-    title: "Assign a phone number",
-    description: "Use a Twilio number to make and receive browser calls and send 2-way SMS.",
-    category: "Voice & SMS",
+    title: tr("onboarding:launchpad.steps.twilio_phone.title"),
+    description: tr("onboarding:launchpad.steps.twilio_phone.description"),
+    category: tr("onboarding:launchpad.steps.twilio_phone.category"),
     icon: PhoneCall,
-    actionText: "Set Up Phone",
+    actionText: tr("onboarding:launchpad.steps.twilio_phone.action"),
     actionType: "route",
     route: `/account/${accId}/phone-system`,
     done: false,
@@ -113,11 +116,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_contact",
-    title: "Add your first contact",
-    description: "Create a contact or import a CSV with tags and custom fields.",
-    category: "Contacts",
+    title: tr("onboarding:launchpad.steps.first_contact.title"),
+    description: tr("onboarding:launchpad.steps.first_contact.description"),
+    category: tr("onboarding:launchpad.steps.first_contact.category"),
     icon: Users,
-    actionText: "Add Contacts",
+    actionText: tr("onboarding:launchpad.steps.first_contact.action"),
     actionType: "route",
     route: `/account/${accId}/contacts`,
     done: false,
@@ -126,11 +129,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_opportunity",
-    title: "Create an opportunity",
-    description: "Track a deal on the pipeline board with its value and close date.",
-    category: "Pipeline",
+    title: tr("onboarding:launchpad.steps.first_opportunity.title"),
+    description: tr("onboarding:launchpad.steps.first_opportunity.description"),
+    category: tr("onboarding:launchpad.steps.first_opportunity.category"),
     icon: TrendingUp,
-    actionText: "Open Pipeline",
+    actionText: tr("onboarding:launchpad.steps.first_opportunity.action"),
     actionType: "route",
     route: `/account/${accId}/opportunities`,
     done: false,
@@ -139,11 +142,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_conversation",
-    title: "Send a message or place a call",
-    description: "Send an SMS or WhatsApp message, or call from the browser, to check that conversations are logged.",
-    category: "Conversations",
+    title: tr("onboarding:launchpad.steps.first_conversation.title"),
+    description: tr("onboarding:launchpad.steps.first_conversation.description"),
+    category: tr("onboarding:launchpad.steps.first_conversation.category"),
     icon: MessageSquare,
-    actionText: "Open Conversations",
+    actionText: tr("onboarding:launchpad.steps.first_conversation.action"),
     actionType: "route",
     route: `/account/${accId}/conversations`,
     done: false,
@@ -152,11 +155,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "automation_workflow",
-    title: "Set up a follow-up workflow",
-    description: "Reply to new leads automatically and move them between pipeline stages.",
-    category: "Automation",
+    title: tr("onboarding:launchpad.steps.automation_workflow.title"),
+    description: tr("onboarding:launchpad.steps.automation_workflow.description"),
+    category: tr("onboarding:launchpad.steps.automation_workflow.category"),
     icon: Zap,
-    actionText: "Create Workflow",
+    actionText: tr("onboarding:launchpad.steps.automation_workflow.action"),
     actionType: "route",
     route: `/account/${accId}/automation`,
     done: false,
@@ -165,11 +168,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "email_settings",
-    title: "Verify an email sender",
-    description: "Set the verified sender address used for notifications and email campaigns.",
-    category: "Email",
+    title: tr("onboarding:launchpad.steps.email_settings.title"),
+    description: tr("onboarding:launchpad.steps.email_settings.description"),
+    category: tr("onboarding:launchpad.steps.email_settings.category"),
     icon: Mail,
-    actionText: "Set Up Email",
+    actionText: tr("onboarding:launchpad.steps.email_settings.action"),
     actionType: "route",
     route: `/account/${accId}/settings-account?tab=email-services`,
     done: false,
@@ -178,11 +181,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "team_staff",
-    title: "Add a team member",
-    description: "Invite staff or assign an agency teammate so leads can be shared out.",
-    category: "Team",
+    title: tr("onboarding:launchpad.steps.team_staff.title"),
+    description: tr("onboarding:launchpad.steps.team_staff.description"),
+    category: tr("onboarding:launchpad.steps.team_staff.category"),
     icon: ShieldCheck,
-    actionText: "Assign Staff",
+    actionText: tr("onboarding:launchpad.steps.team_staff.action"),
     actionType: "invite_modal",
     done: false,
     autoDetected: false,
@@ -191,6 +194,7 @@ const getChecklistTemplate = (accId) => [
 ];
 
 export default function Launchpad() {
+  const { t } = useTranslation("onboarding");
   const { accountId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -341,7 +345,7 @@ export default function Launchpad() {
               ...step,
               done: hasBusinessProfile,
               autoDetected: hasBusinessProfile,
-              detailBadge: hasBusinessProfile ? "Profile complete" : "Profile incomplete",
+              detailBadge: hasBusinessProfile ? tr("onboarding:launchpad.badge.profileComplete") : tr("onboarding:launchpad.badge.profileIncomplete"),
             };
           }
           if (step.id === "twilio_phone") {
@@ -350,8 +354,8 @@ export default function Launchpad() {
               done: hasPhoneAssigned,
               autoDetected: hasPhoneAssigned,
               detailBadge: hasPhoneAssigned
-                ? `${assignedNums[0] || "Active Number"}`
-                : "No number yet",
+                ? `${assignedNums[0] || tr("onboarding:launchpad.badge.activeNumber")}`
+                : tr("onboarding:launchpad.badge.noNumber"),
             };
           }
           if (step.id === "first_contact") {
@@ -360,8 +364,8 @@ export default function Launchpad() {
               done: hasContacts,
               autoDetected: hasContacts,
               detailBadge: hasContacts
-                ? `${numContacts} contact${numContacts === 1 ? "" : "s"}`
-                : "No contacts yet",
+                ? tr("onboarding:launchpad.badge.contacts", { count: numContacts, n: formatNumber(numContacts) })
+                : tr("onboarding:launchpad.badge.noContacts"),
             };
           }
           if (step.id === "first_opportunity") {
@@ -370,8 +374,8 @@ export default function Launchpad() {
               done: hasOpportunities,
               autoDetected: hasOpportunities,
               detailBadge: hasOpportunities
-                ? `${numDeals} opportunit${numDeals === 1 ? "y" : "ies"}`
-                : "No opportunities yet",
+                ? tr("onboarding:launchpad.badge.opportunities", { count: numDeals, n: formatNumber(numDeals) })
+                : tr("onboarding:launchpad.badge.noOpportunities"),
             };
           }
           if (step.id === "first_conversation") {
@@ -380,8 +384,8 @@ export default function Launchpad() {
               done: hasConversations,
               autoDetected: hasConversations,
               detailBadge: hasConversations
-                ? `${numConvs} conversation${numConvs === 1 ? "" : "s"} logged`
-                : "Nothing logged yet",
+                ? tr("onboarding:launchpad.badge.conversations", { count: numConvs, n: formatNumber(numConvs) })
+                : tr("onboarding:launchpad.badge.noConversations"),
             };
           }
           if (step.id === "automation_workflow") {
@@ -389,7 +393,7 @@ export default function Launchpad() {
               ...step,
               done: hasAutomations,
               autoDetected: hasAutomations,
-              detailBadge: hasAutomations ? "Workflow set up" : "No workflow yet",
+              detailBadge: hasAutomations ? tr("onboarding:launchpad.badge.workflow") : tr("onboarding:launchpad.badge.noWorkflow"),
             };
           }
           if (step.id === "email_settings") {
@@ -397,7 +401,7 @@ export default function Launchpad() {
               ...step,
               done: hasEmailSettings,
               autoDetected: hasEmailSettings,
-              detailBadge: hasEmailSettings ? senderEmail : "No sender yet",
+              detailBadge: hasEmailSettings ? senderEmail : tr("onboarding:launchpad.badge.noSender"),
             };
           }
           if (step.id === "team_staff") {
@@ -405,7 +409,7 @@ export default function Launchpad() {
               ...step,
               done: hasStaff,
               autoDetected: hasStaff,
-              detailBadge: hasStaff ? `${numStaff} team member${numStaff === 1 ? "" : "s"}` : "No team members yet",
+              detailBadge: hasStaff ? tr("onboarding:launchpad.badge.team", { count: numStaff, n: formatNumber(numStaff) }) : tr("onboarding:launchpad.badge.noTeam"),
             };
           }
           return step;
@@ -427,13 +431,13 @@ export default function Launchpad() {
   const handleManualRefresh = async () => {
     setRefreshing(true);
     await evaluateSteps();
-    toast.success("Checklist updated");
+    toast.success(t("launchpad.updated"));
   };
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
     if (!newTaskForm.title.trim()) {
-      toast.error("Please enter a task title");
+      toast.error(t("launchpad.task.needTitle"));
       return;
     }
 
@@ -450,13 +454,13 @@ export default function Launchpad() {
       };
       // VPS: POST /v1/accounts/:a/activities (src/lib/vpsRecords.js)
       await vpsAdd(accountId, "Activity", task);
-      toast.success("Task created successfully!");
+      toast.success(t("launchpad.task.created"));
       setShowTaskModal(false);
       setNewTaskForm({ title: "", due_date: "", priority: "medium" });
       setTasksDueCount((prev) => prev + 1);
     } catch (err) {
       console.error("Error creating task:", err);
-      toast.error("Failed to create task");
+      toast.error(t("launchpad.task.failed"));
     }
   };
 
@@ -466,7 +470,7 @@ export default function Launchpad() {
     e.preventDefault();
     e.stopPropagation();
     if (!inviteEmail.trim()) {
-      toast.error("Please enter an email address");
+      toast.error(t("launchpad.invite.needEmail"));
       return;
     }
 
@@ -492,18 +496,18 @@ export default function Launchpad() {
 
       if (res.data?.success) {
         if (res.data?.emailSent === false) {
-          toast.warning(`${email} was added, but the invite email couldn't be sent. Resend it from My Staff.`);
+          toast.warning(t("launchpad.invite.addedNoEmail", { email }));
         } else {
-          toast.success(res.data?.isNew ? `Invite sent to ${email}` : `${email} now has access to this account`);
+          toast.success(res.data?.isNew ? t("launchpad.invite.sent", { email }) : t("launchpad.invite.access", { email }));
         }
         setCreatedMemberResult({ email, isNew: Boolean(res.data?.isNew), emailSent: res.data?.emailSent !== false });
         evaluateSteps();
       } else {
-        throw new Error(res.data?.message || "Failed to invite staff member");
+        throw new Error(res.data?.message || t("launchpad.invite.failed"));
       }
     } catch (err) {
       console.error("Error inviting staff:", err);
-      toast.error(err.message || "Failed to invite staff member");
+      toast.error(err.message || t("launchpad.invite.failed"));
     } finally {
       setSendingInvite(false);
     }
@@ -514,7 +518,7 @@ export default function Launchpad() {
     e.preventDefault();
     e.stopPropagation();
     if (!selectedExistingMemberId) {
-      toast.error("Please select a team member");
+      toast.error(t("launchpad.assign.needMember"));
       return;
     }
 
@@ -527,13 +531,13 @@ export default function Launchpad() {
         uid: selectedExistingMemberId,
       });
 
-      toast.success("Team member assigned to this workspace successfully!");
+      toast.success(t("launchpad.assign.done"));
       setShowInviteModal(false);
       setSelectedExistingMemberId("");
       evaluateSteps();
     } catch (err) {
       console.error("Error assigning staff:", err);
-      toast.error(err?.message || "Failed to assign team member");
+      toast.error(err?.message || t("launchpad.assign.failed"));
     } finally {
       setAssigningExisting(false);
     }
@@ -542,7 +546,7 @@ export default function Launchpad() {
   const copyToClipboard = (text, fieldName) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
-    toast.success(`${fieldName} copied to clipboard!`);
+    toast.success(t("launchpad.copied", { field: fieldName }));
   };
 
   // Who may do what here: inviting / assigning staff is admin-only on the server, and viewers can't
@@ -571,7 +575,7 @@ export default function Launchpad() {
   if (loading) {
     return (
       <Page width="narrow">
-        <PageHeader title="Launchpad" description="Loading…" />
+        <PageHeader title={t("launchpad.title")} description={t("common:status.loading")} />
         <div className="panel h-[120px] animate-pulse" />
         <div className="panel h-[420px] animate-pulse" />
       </Page>
@@ -580,9 +584,9 @@ export default function Launchpad() {
 
   const nextStepId = checklist.find((s) => !s.done)?.id;
   const filterItems = [
-    { key: "all", label: `All ${checklist.length}` },
-    { key: "pending", label: `To Do ${checklist.length - completedCount}` },
-    { key: "completed", label: `Done ${completedCount}` },
+    { key: "all", label: t("launchpad.filter.all", { n: checklist.length }) },
+    { key: "pending", label: t("launchpad.filter.pending", { n: checklist.length - completedCount }) },
+    { key: "completed", label: t("launchpad.filter.done", { n: completedCount }) },
   ];
   const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
   const selectCls =
@@ -592,30 +596,30 @@ export default function Launchpad() {
     <Page width="narrow">
       <PageHeader
         eyebrow={account?.name || undefined}
-        title="Launchpad"
-        description="Finish these steps to get this account ready. Steps tick themselves off once the setup is detected."
+        title={t("launchpad.title")}
+        description={t("launchpad.description")}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={handleManualRefresh} disabled={refreshing}>
               <RefreshCw aria-hidden="true" className={cn(refreshing && "animate-spin")} />
-              {refreshing ? "Checking…" : "Check Again"}
+              {refreshing ? t("launchpad.checking") : t("launchpad.checkAgain")}
             </Button>
             {accountViewer ? (
               <LockedButton
                 size="sm"
                 variant="default"
                 icon={Plus}
-                label="Create tasks"
+                label={t("launchpad.perm.tasks")}
                 requestKey="contacts:edit_contacts"
                 accountId={accountId}
-                reason="Viewers can look but not change anything."
+                reason={t("launchpad.perm.viewer")}
               >
-                New Task
+                {t("launchpad.task.new")}
               </LockedButton>
             ) : (
               <Button size="sm" onClick={() => setShowTaskModal(true)}>
                 <Plus aria-hidden="true" />
-                New Task
+                {t("launchpad.task.new")}
               </Button>
             )}
           </>
@@ -625,12 +629,12 @@ export default function Launchpad() {
       <Section>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[12.5px] font-medium text-ink-3">Setup progress</p>
+            <p className="text-[12.5px] font-medium text-ink-3">{t("launchpad.progress")}</p>
             <p className="mt-1 text-[22px] font-semibold leading-7 tabular-nums text-ink">
-              {completedCount} of {checklist.length} steps done
+              {t("launchpad.stepsDone", { done: completedCount, count: checklist.length })}
             </p>
           </div>
-          <p className="text-[13px] font-medium tabular-nums text-ink-2">{progressPercent}%</p>
+          <p className="text-[13px] font-medium tabular-nums text-ink-2">{t("launchpad.percent", { n: progressPercent })}</p>
         </div>
         <div
           className="mt-4 flex gap-1"
@@ -638,7 +642,7 @@ export default function Launchpad() {
           aria-valuemin={0}
           aria-valuemax={checklist.length}
           aria-valuenow={completedCount}
-          aria-label="Setup progress"
+          aria-label={t("launchpad.progress")}
         >
           {checklist.map((s) => (
             <span
@@ -649,10 +653,10 @@ export default function Launchpad() {
         </div>
         <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
           {[
-            { label: "Conversations", value: conversationsCount, to: `/account/${accountId}/conversations` },
-            { label: "Tasks", value: tasksDueCount },
-            { label: "Contacts", value: contactsCount, to: `/account/${accountId}/contacts` },
-            { label: "Opportunities", value: dealsCount, to: `/account/${accountId}/opportunities` },
+            { key: "conversations", label: t("launchpad.count.conversations"), value: conversationsCount, to: `/account/${accountId}/conversations` },
+            { key: "tasks", label: t("launchpad.count.tasks"), value: tasksDueCount },
+            { key: "contacts", label: t("launchpad.count.contacts"), value: contactsCount, to: `/account/${accountId}/contacts` },
+            { key: "opportunities", label: t("launchpad.count.opportunities"), value: dealsCount, to: `/account/${accountId}/opportunities` },
           ].map((m) => {
             const inner = (
               <>
@@ -664,11 +668,11 @@ export default function Launchpad() {
               </>
             );
             return m.to ? (
-              <Link key={m.label} to={m.to} className="group block bg-surface-1 px-4 py-3 transition-colors hover:bg-surface-2">
+              <Link key={m.key} to={m.to} className="group block bg-surface-1 px-4 py-3 transition-colors hover:bg-surface-2">
                 {inner}
               </Link>
             ) : (
-              <div key={m.label} className="bg-surface-1 px-4 py-3">{inner}</div>
+              <div key={m.key} className="bg-surface-1 px-4 py-3">{inner}</div>
             );
           })}
         </dl>
@@ -676,8 +680,8 @@ export default function Launchpad() {
 
       <Section
         flush
-        title="Setup Steps"
-        description="Click the circle to mark a step done yourself."
+        title={t("launchpad.stepsTitle")}
+        description={t("launchpad.stepsBody")}
         actions={<Segmented items={filterItems} value={filter} onChange={setFilter} />}
       >
         {filteredSteps.length === 0 ? (
@@ -685,11 +689,11 @@ export default function Launchpad() {
             compact
             className="border-t border-line"
             icon={CheckCircle2}
-            title={filter === "completed" ? "No steps done yet" : "Every step is done"}
-            body={filter === "completed" ? "Steps you finish show up here." : "This account is set up. You can still revisit any step."}
+            title={filter === "completed" ? t("launchpad.empty.noneDone") : t("launchpad.empty.allDone")}
+            body={filter === "completed" ? t("launchpad.empty.noneDoneBody") : t("launchpad.empty.allDoneBody")}
             action={
               <Button variant="outline" size="sm" onClick={() => setFilter("all")}>
-                Show All Steps
+                {t("launchpad.showAll")}
               </Button>
             }
           />
@@ -710,8 +714,8 @@ export default function Launchpad() {
                     {/* Status only: a step completes when the setup is detected, not by clicking. */}
                     <span
                       role="img"
-                      aria-label={step.done ? "Done" : "Not done yet"}
-                      title={step.done ? "Done" : "Not done yet"}
+                      aria-label={step.done ? t("launchpad.done") : t("launchpad.notDone")}
+                      title={step.done ? t("launchpad.done") : t("launchpad.notDone")}
                       className="mt-0.5 shrink-0"
                     >
                       {step.done ? (
@@ -723,7 +727,7 @@ export default function Launchpad() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className={cn("text-[14px] font-medium", step.done ? "text-ink-3" : "text-ink")}>{step.title}</h3>
-                        {isNext && <StatusPill tone="blue" dot={false}>Next</StatusPill>}
+                        {isNext && <StatusPill tone="blue" dot={false}>{t("launchpad.next")}</StatusPill>}
                       </div>
                       <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{step.description}</p>
                       <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-4">
@@ -738,7 +742,7 @@ export default function Launchpad() {
                         {step.autoDetected && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-emerald-400">Detected</span>
+                            <span className="text-emerald-400">{t("launchpad.detected")}</span>
                           </>
                         )}
                       </p>
@@ -749,10 +753,10 @@ export default function Launchpad() {
                       <LockedButton
                         size="sm"
                         variant={isNext ? "default" : step.done ? "ghost" : "outline"}
-                        label="Invite team members"
+                        label={t("launchpad.perm.invite")}
                         requestKey="settings:my-staff"
                         accountId={accountId}
-                        help="Only account admins can invite and manage staff."
+                        help={t("launchpad.perm.inviteHelp")}
                       >
                         {step.actionText}
                       </LockedButton>
@@ -781,25 +785,25 @@ export default function Launchpad() {
       <Dialog open={showTaskModal} onOpenChange={setShowTaskModal}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New Task</DialogTitle>
-            <DialogDescription>Add a to-do for this account.</DialogDescription>
+            <DialogTitle>{t("launchpad.task.new")}</DialogTitle>
+            <DialogDescription>{t("launchpad.task.intro")}</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateTask} className="space-y-4">
             <div>
-              <label htmlFor="lp-task-title" className={fieldLabel}>Title</label>
+              <label htmlFor="lp-task-title" className={fieldLabel}>{t("launchpad.task.title")}</label>
               <Input
                 id="lp-task-title"
                 type="text"
                 required
                 autoComplete="off"
-                placeholder="Follow up on the proposal…"
+                placeholder={t("launchpad.task.placeholder")}
                 value={newTaskForm.title}
                 onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="lp-task-due" className={fieldLabel}>Due Date</label>
+                <label htmlFor="lp-task-due" className={fieldLabel}>{t("launchpad.task.due")}</label>
                 <Input
                   id="lp-task-due"
                   type="date"
@@ -808,24 +812,24 @@ export default function Launchpad() {
                 />
               </div>
               <div>
-                <label htmlFor="lp-task-priority" className={fieldLabel}>Priority</label>
+                <label htmlFor="lp-task-priority" className={fieldLabel}>{t("launchpad.task.priority")}</label>
                 <select
                   id="lp-task-priority"
                   value={newTaskForm.priority}
                   onChange={(e) => setNewTaskForm({ ...newTaskForm, priority: e.target.value })}
                   className={selectCls}
                 >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
+                  <option value="low">{t("launchpad.task.low")}</option>
+                  <option value="medium">{t("launchpad.task.medium")}</option>
+                  <option value="high">{t("launchpad.task.high")}</option>
                 </select>
               </div>
             </div>
             <DialogFooter className="gap-2 pt-2">
               <Button type="button" variant="ghost" onClick={() => setShowTaskModal(false)}>
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
-              <Button type="submit">Create Task</Button>
+              <Button type="submit">{t("launchpad.task.create")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -841,8 +845,8 @@ export default function Launchpad() {
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Assign Staff</DialogTitle>
-            <DialogDescription>Invite someone new or give an agency teammate access to this account.</DialogDescription>
+            <DialogTitle>{t("launchpad.invite.title")}</DialogTitle>
+            <DialogDescription>{t("launchpad.invite.intro")}</DialogDescription>
           </DialogHeader>
 
           {createdMemberResult ? (
@@ -850,18 +854,18 @@ export default function Launchpad() {
               <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4">
                 <p className="flex items-center gap-2 text-[13px] font-medium text-emerald-300">
                   <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-                  {createdMemberResult.isNew ? "Member added and invited" : "Member now has access"}
+                  {createdMemberResult.isNew ? t("launchpad.invite.addedTitle") : t("launchpad.invite.accessTitle")}
                 </p>
                 <p className="mt-1 text-[12.5px] text-ink-3">
                   {createdMemberResult.emailSent
                     ? createdMemberResult.isNew
-                      ? `We emailed ${createdMemberResult.email} a link to set their password.`
-                      : `We let ${createdMemberResult.email} know by email.`
-                    : `The email to ${createdMemberResult.email} couldn't be sent. Resend it from My Staff.`}
+                      ? t("launchpad.invite.emailedNew", { email: createdMemberResult.email })
+                      : t("launchpad.invite.emailedExisting", { email: createdMemberResult.email })
+                    : t("launchpad.invite.emailFailed", { email: createdMemberResult.email })}
                 </p>
                 <dl className="mt-3 divide-y divide-line rounded-lg border border-line bg-surface-1 text-[13px]">
                   <div className="flex items-center justify-between gap-3 px-3 py-2">
-                    <dt className="text-ink-3">Email</dt>
+                    <dt className="text-ink-3">{t("launchpad.invite.email")}</dt>
                     <dd className="flex min-w-0 items-center gap-1">
                       <span className="truncate text-ink">{createdMemberResult.email}</span>
                       <Button
@@ -869,8 +873,8 @@ export default function Launchpad() {
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7"
-                        aria-label="Copy email"
-                        onClick={() => copyToClipboard(createdMemberResult.email, "Email")}
+                        aria-label={t("launchpad.invite.copyEmail")}
+                        onClick={() => copyToClipboard(createdMemberResult.email, t("launchpad.invite.email"))}
                       >
                         <Copy aria-hidden="true" />
                       </Button>
@@ -878,7 +882,7 @@ export default function Launchpad() {
                   </div>
                   {createdMemberResult.temporaryPassword && (
                     <div className="flex items-center justify-between gap-3 px-3 py-2">
-                      <dt className="text-ink-3">Temporary password</dt>
+                      <dt className="text-ink-3">{t("launchpad.invite.tempPassword")}</dt>
                       <dd className="flex items-center gap-1">
                         <code className="font-mono text-[12.5px] text-ink">{createdMemberResult.temporaryPassword}</code>
                         <Button
@@ -886,8 +890,8 @@ export default function Launchpad() {
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7"
-                          aria-label="Copy temporary password"
-                          onClick={() => copyToClipboard(createdMemberResult.temporaryPassword, "Password")}
+                          aria-label={t("launchpad.invite.copyPassword")}
+                          onClick={() => copyToClipboard(createdMemberResult.temporaryPassword, t("launchpad.invite.password"))}
                         >
                           <Copy aria-hidden="true" />
                         </Button>
@@ -904,7 +908,7 @@ export default function Launchpad() {
                     setCreatedMemberResult(null);
                   }}
                 >
-                  Done
+                  {t("common:actions.done")}
                 </Button>
               </DialogFooter>
             </div>
@@ -913,8 +917,8 @@ export default function Launchpad() {
               <Segmented
                 className="w-full [&>button]:flex-1"
                 items={[
-                  { key: "invite", label: "Invite New" },
-                  { key: "assign", label: agencyTeamVisible ? `Existing Member (${agencyTeamMembers.length})` : "Existing Member" },
+                  { key: "invite", label: t("launchpad.invite.new") },
+                  { key: "assign", label: agencyTeamVisible ? t("launchpad.invite.existingN", { n: agencyTeamMembers.length }) : t("launchpad.invite.existing") },
                 ]}
                 value={staffModalMode}
                 onChange={setStaffModalMode}
@@ -924,16 +928,16 @@ export default function Launchpad() {
                 <form onSubmit={handleInviteNewStaff} className="space-y-4">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="lp-first" className={fieldLabel}>First Name</label>
-                      <Input id="lp-first" type="text" autoComplete="off" placeholder="Alex" value={inviteFirstName} onChange={(e) => setInviteFirstName(e.target.value)} />
+                      <label htmlFor="lp-first" className={fieldLabel}>{t("launchpad.invite.first")}</label>
+                      <Input id="lp-first" type="text" autoComplete="off" placeholder="Alex" /* i18n-ignore: sample name */ value={inviteFirstName} onChange={(e) => setInviteFirstName(e.target.value)} />
                     </div>
                     <div>
-                      <label htmlFor="lp-last" className={fieldLabel}>Last Name</label>
-                      <Input id="lp-last" type="text" autoComplete="off" placeholder="Taylor" value={inviteLastName} onChange={(e) => setInviteLastName(e.target.value)} />
+                      <label htmlFor="lp-last" className={fieldLabel}>{t("launchpad.invite.last")}</label>
+                      <Input id="lp-last" type="text" autoComplete="off" placeholder="Taylor" /* i18n-ignore: sample name */ value={inviteLastName} onChange={(e) => setInviteLastName(e.target.value)} />
                     </div>
                   </div>
                   <div>
-                    <label htmlFor="lp-email" className={fieldLabel}>Work Email</label>
+                    <label htmlFor="lp-email" className={fieldLabel}>{t("launchpad.invite.workEmail")}</label>
                     <Input
                       id="lp-email"
                       type="email"
@@ -947,7 +951,7 @@ export default function Launchpad() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <span className={fieldLabel}>Mobile (optional)</span>
+                      <span className={fieldLabel}>{t("launchpad.invite.mobile")}</span>
                       <PhoneInput
                         value={invitePhone}
                         onChange={(e) => setInvitePhone(e.target.value)}
@@ -958,20 +962,20 @@ export default function Launchpad() {
                       />
                     </div>
                     <div>
-                      <label htmlFor="lp-role" className={fieldLabel}>Role</label>
+                      <label htmlFor="lp-role" className={fieldLabel}>{t("launchpad.invite.role")}</label>
                       <select id="lp-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className={selectCls}>
-                        <option value="staff">Sales Rep</option>
-                        <option value="sub_account_admin">Manager</option>
+                        <option value="staff">{t("launchpad.invite.salesRep")}</option>
+                        <option value="sub_account_admin">{t("launchpad.invite.manager")}</option>
                       </select>
                     </div>
                   </div>
                   <DialogFooter className="gap-2 pt-2">
                     <Button type="button" variant="ghost" onClick={() => setShowInviteModal(false)}>
-                      Cancel
+                      {t("common:actions.cancel")}
                     </Button>
                     <Button type="submit" disabled={sendingInvite}>
                       {sendingInvite && <Loader2 aria-hidden="true" className="animate-spin" />}
-                      {sendingInvite ? "Sending…" : "Send Invite"}
+                      {sendingInvite ? t("launchpad.invite.sending") : t("launchpad.invite.send")}
                     </Button>
                   </DialogFooter>
                 </form>
@@ -982,32 +986,32 @@ export default function Launchpad() {
                       compact
                       className="rounded-lg border border-line"
                       icon={Lock}
-                      title="Only the agency owner can see the agency's team"
-                      body="Ask the agency owner to assign an existing teammate here, or switch to Invite New."
+                      title={t("launchpad.assign.ownerOnly")}
+                      body={t("launchpad.assign.ownerOnlyBody")}
                     />
                   ) : agencyTeamMembers.length === 0 ? (
                     <EmptyState
                       compact
                       className="rounded-lg border border-line"
                       icon={Users}
-                      title="No other agency members"
-                      body="Switch to Invite New to add a colleague."
+                      title={t("launchpad.assign.none")}
+                      body={t("launchpad.assign.noneBody")}
                     />
                   ) : (
                     <div>
-                      <label htmlFor="lp-member" className={fieldLabel}>Team Member</label>
+                      <label htmlFor="lp-member" className={fieldLabel}>{t("launchpad.assign.member")}</label>
                       <select
                         id="lp-member"
                         value={selectedExistingMemberId}
                         onChange={(e) => setSelectedExistingMemberId(e.target.value)}
                         className={selectCls}
                       >
-                        <option value="">Select a team member…</option>
+                        <option value="">{t("launchpad.assign.pick")}</option>
                         {agencyTeamMembers.map((m) => {
                           const isAssigned = Array.isArray(m.assigned_subaccounts) && m.assigned_subaccounts.includes(accountId);
                           return (
                             <option key={m.id} value={m.id}>
-                              {m.display_name || m.email} ({m.role || "staff"}){isAssigned ? " · already assigned" : ""}
+                              {m.display_name || m.email} ({m.role || "staff"}){isAssigned ? ` · ${t("launchpad.assign.already")}` : ""}
                             </option>
                           );
                         })}
@@ -1016,11 +1020,11 @@ export default function Launchpad() {
                   )}
                   <DialogFooter className="gap-2 pt-2">
                     <Button type="button" variant="ghost" onClick={() => setShowInviteModal(false)}>
-                      Cancel
+                      {t("common:actions.cancel")}
                     </Button>
                     <Button type="submit" disabled={assigningExisting || !selectedExistingMemberId}>
                       {assigningExisting && <Loader2 aria-hidden="true" className="animate-spin" />}
-                      {assigningExisting ? "Assigning…" : "Assign Member"}
+                      {assigningExisting ? t("launchpad.assign.assigning") : t("launchpad.assign.submit")}
                     </Button>
                   </DialogFooter>
                 </form>

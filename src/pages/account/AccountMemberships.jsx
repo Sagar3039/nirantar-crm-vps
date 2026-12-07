@@ -15,11 +15,14 @@ import MembersPanel from "@/components/marketing/memberships/MembersPanel";
 import {
   listDocs, getOne, createDoc, deleteContent, countLessons, listMembersPage, membersByIds, staffCall,
 } from "@/components/marketing/memberships/membershipsApi";
-import { plural, dq, sq, membershipRights } from "@/components/marketing/memberships/membershipsModel";
+import { dq, sq, membershipRights } from "@/components/marketing/memberships/membershipsModel";
 import { usesPgMemberships } from "@/lib/sitesApi";
 import { useLiveReload } from "@/lib/liveUpdates";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatList } from "@/i18n/format";
 
-const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
+const LOCK = { requestKey: "settings:memberships", get label() { return tr("memberships:page.lock"); } };
 const EMPTY_MEMBERS = { items: [], cursor: null, hasMore: false, ordered: true, loaded: false, loading: false, loadingMore: false, error: "" };
 const nf = new Intl.NumberFormat();
 
@@ -31,6 +34,7 @@ const nf = new Intl.NumberFormat();
  * totals from the membershipsStaff `stats` action, and members one page (50) at a time on the Members tab.
  */
 export default function AccountMemberships() {
+  const { t } = useTranslation("memberships");
   const { accountId } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "courses";
@@ -111,9 +115,9 @@ export default function AccountMemberships() {
     } catch (e) {
       if (seq !== membersSeq.current) return;
       console.warn("[memberships] members failed:", e);
-      setMembers((m) => ({ ...m, loading: false, loadingMore: false, error: e.message || "Could not load members." }));
+      setMembers((m) => ({ ...m, loading: false, loadingMore: false, error: e.message || tr("memberships:page.membersFailed") }));
       if (!more) setLoadErrors((prev) => (prev.includes("members") ? prev : [...prev, "members"]));
-      else toast.error("Could not load more members. Try again.");
+      else toast.error(tr("memberships:page.moreFailed"));
     }
   }, [accountId]);
 
@@ -169,7 +173,7 @@ export default function AccountMemberships() {
   const editingCourse = useMemo(() => catalog.courses.find((c) => c.id === courseParam) || null, [catalog.courses, courseParam]);
 
   const createCourse = async () => {
-    if (!newTitle.trim()) { toast.error("Give the course a title."); return; }
+    if (!newTitle.trim()) { toast.error(t("page.needTitle")); return; }
     setCreating(true);
     try {
       const id = await createDoc("Course", { sub_account_id: accountId, agency_id: account.agencyId, title: newTitle.trim(), description: "", cover_url: "", status: "draft" });
@@ -177,29 +181,29 @@ export default function AccountMemberships() {
       setNewTitle("");
       await loadCatalog({ quiet: true });
       openCourse(id);
-    } catch (e) { toast.error(e.message || "Could not create the course."); } finally { setCreating(false); }
+    } catch (e) { toast.error(e.message || t("page.createFailed")); } finally { setCreating(false); }
   };
 
   const deleteCourse = async (course) => {
     const lessons = lessonCounts[course.id];
     const inOffers = catalog.offers.filter((o) => (o.course_ids || []).includes(course.id));
     const ok = await confirmAction({
-      title: `Delete course ${dq(course.title)}?`,
+      title: t("page.deleteTitle", { title: dq(course.title) }),
       description: [
-        `Its modules${lessons !== undefined ? ` and ${plural(lessons, "lesson")}` : " and lessons"} are deleted, along with every member's progress in it.`,
-        inOffers.length ? `It is removed from ${plural(inOffers.length, "offer")} (${inOffers.map((o) => o.name).join(", ")}), so members lose access to it.` : "",
-        "This cannot be undone.",
+        lessons !== undefined ? t("page.deleteBodyLessons", { count: lessons }) : t("page.deleteBody"),
+        inOffers.length ? t("page.deleteOffers", { count: inOffers.length, names: inOffers.map((o) => o.name).join(", ") }) : "",
+        t("page.cannotUndo"),
       ].filter(Boolean).join(" "),
-      confirmText: "Delete Course",
+      confirmText: t("page.deleteConfirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await deleteContent(accountId, "course", course.id);
-      toast.success(`Deleted ${dq(course.title)}`);
+      toast.success(t("page.deleted", { title: dq(course.title) }));
       loadCatalog({ quiet: true });
       loadStats();
-    } catch (e) { toast.error(e.message || "Could not delete the course."); }
+    } catch (e) { toast.error(e.message || t("page.deleteFailed")); }
   };
 
   const publishedCount = catalog.courses.filter((c) => c.status === "published").length;
@@ -212,7 +216,7 @@ export default function AccountMemberships() {
   if (editingCourse) {
     return (
       <Page>
-        <PageHeader title={editingCourse.title || "Course"} description="Edit the course, its modules and lessons." />
+        <PageHeader title={editingCourse.title || t("page.course")} description={t("page.editIntro")} />
         <CourseBuilder
           key={editingCourse.id}
           accountId={accountId}
@@ -228,23 +232,23 @@ export default function AccountMemberships() {
   }
 
   const createAction = rights.canEdit
-    ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button>
-    : <LockedButton size="sm" icon={Plus} accountId={accountId} {...LOCK}>Create Course</LockedButton>;
+    ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />{t("page.create")}</Button>
+    : <LockedButton size="sm" icon={Plus} accountId={accountId} {...LOCK}>{t("page.create")}</LockedButton>;
 
   return (
     <Page>
       <PageHeader
-        title="Memberships"
-        description="Courses, offers and members. Members learn in your member portal."
+        title={t("page.title")}
+        description={t("page.description")}
         actions={tab === "courses" ? createAction : null}
       >
         <PageTabs
           value={tab}
           onChange={setTab}
           items={[
-            { key: "courses", label: "Courses", count: loading ? undefined : catalog.courses.length },
-            { key: "offers", label: "Offers", count: loading ? undefined : catalog.offers.length },
-            { key: "members", label: "Members", count: activeMembers ?? undefined },
+            { key: "courses", label: t("page.courses"), count: loading ? undefined : catalog.courses.length },
+            { key: "offers", label: t("page.offers"), count: loading ? undefined : catalog.offers.length },
+            { key: "members", label: t("page.members"), count: activeMembers ?? undefined },
           ]}
         />
       </PageHeader>
@@ -252,27 +256,27 @@ export default function AccountMemberships() {
       {loadErrors.length > 0 && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
           <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <p className="mr-auto min-w-0">Could not load {loadErrors.join(", ")}. What you see may be incomplete.</p>
-          <Button size="sm" variant="outline" onClick={retry}><RotateCw aria-hidden="true" />Retry</Button>
+          <p className="mr-auto min-w-0">{t("page.partialLoad", { parts: formatList(loadErrors.map((x) => t(`page.part.${x === "earlier plans" ? "plans" : x}`, { defaultValue: x }))) })}</p>
+          <Button size="sm" variant="outline" onClick={retry}><RotateCw aria-hidden="true" />{t("common:actions.retry")}</Button>
         </div>
       )}
 
       {tab === "courses" && (
         <>
           <StatGrid>
-            <StatCard label="Courses" value={loading ? "—" : nf.format(catalog.courses.length)} hint={loading ? undefined : `${nf.format(publishedCount)} published`} />
-            <StatCard label="Lessons" value={loading || !lessonsKnown ? "—" : nf.format(totalLessons)} />
-            <StatCard label="Active Members" value={statValue(activeMembers)} hint={stats ? `${plural(stats.members ?? 0, "member")} in total` : undefined} />
-            <StatCard label="Lessons Completed" value={statValue(stats?.completions)} />
+            <StatCard label={t("page.courses")} value={loading ? "—" : nf.format(catalog.courses.length)} hint={loading ? undefined : t("page.publishedN", { count: publishedCount, n: nf.format(publishedCount) })} />
+            <StatCard label={t("page.lessons")} value={loading || !lessonsKnown ? "—" : nf.format(totalLessons)} />
+            <StatCard label={t("page.activeMembers")} value={statValue(activeMembers)} hint={stats ? t("page.membersTotal", { count: stats.members ?? 0, n: nf.format(stats.members ?? 0) }) : undefined} />
+            <StatCard label={t("page.lessonsCompleted")} value={statValue(stats?.completions)} />
           </StatGrid>
-          <Section title="Courses" flush>
+          <Section title={t("page.courses")} flush>
             {loading ? (
-              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">Loading courses…</p>
+              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">{t("page.loadingCourses")}</p>
             ) : catalog.courses.length === 0 ? (
               loadErrors.includes("courses") ? (
-                <EmptyState icon={AlertTriangle} title="Courses didn’t load" body="Check your connection, then try again." action={<Button size="sm" onClick={retry}><RotateCw aria-hidden="true" />Retry</Button>} />
+                <EmptyState icon={AlertTriangle} title={t("page.coursesFailed")} body={t("page.checkConnection")} action={<Button size="sm" onClick={retry}><RotateCw aria-hidden="true" />{t("common:actions.retry")}</Button>} />
               ) : (
-                <EmptyState icon={BookOpen} title="No courses yet" body="Create a course, add modules and lessons, then sell or give it away through an offer." action={createAction} />
+                <EmptyState icon={BookOpen} title={t("page.noCourses")} body={t("page.noCoursesBody")} action={createAction} />
               )
             ) : (
               <ul className="divide-y divide-line border-t border-line">
@@ -283,19 +287,19 @@ export default function AccountMemberships() {
                       <button type="button" onClick={() => openCourse(c.id)} className="mr-auto min-w-0 flex-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-primary/40">
                         <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{c.title}</span>
                         <span className="block truncate text-[12px] text-ink-3">
-                          {count === undefined ? "Lessons…" : plural(count, "lesson")}{c.description ? ` · ${c.description}` : ""}
+                          {count === undefined ? t("page.lessonsLoading") : t("page.lessonsN", { count, n: nf.format(count) })}{c.description ? ` · ${c.description}` : ""}
                         </span>
                       </button>
-                      <StatusPill tone={c.status === "published" ? "green" : "neutral"}>{c.status === "published" ? "Published" : "Draft"}</StatusPill>
-                      <Button variant="outline" size="sm" onClick={() => openCourse(c.id)} aria-label={`${rights.canEdit ? "Edit" : "View"} course ${sq(c.title)}`}>
-                        <Pencil aria-hidden="true" />{rights.canEdit ? "Edit Course" : "View Course"}
+                      <StatusPill tone={c.status === "published" ? "green" : "neutral"}>{c.status === "published" ? t("page.published") : t("page.draft")}</StatusPill>
+                      <Button variant="outline" size="sm" onClick={() => openCourse(c.id)} aria-label={t(rights.canEdit ? "page.editCourseNamed" : "page.viewCourseNamed", { title: sq(c.title) })}>
+                        <Pencil aria-hidden="true" />{rights.canEdit ? t("page.editCourse") : t("page.viewCourse")}
                       </Button>
                       {rights.canEdit ? (
-                        <Button variant="ghost" size="icon" aria-label={`Delete course ${sq(c.title)}`} title="Delete course" className="hover:text-red-300" onClick={() => deleteCourse(c)}>
+                        <Button variant="ghost" size="icon" aria-label={t("page.deleteCourseNamed", { title: sq(c.title) })} title={t("page.deleteCourse")} className="hover:text-red-300" onClick={() => deleteCourse(c)}>
                           <Trash2 aria-hidden="true" />
                         </Button>
                       ) : (
-                        <LockedButton variant="ghost" size="icon" iconOnly accountId={accountId} requestKey={LOCK.requestKey} label={`Delete course ${sq(c.title)}`} />
+                        <LockedButton variant="ghost" size="icon" iconOnly accountId={accountId} requestKey={LOCK.requestKey} label={t("page.deleteCourseNamed", { title: sq(c.title) })} />
                       )}
                     </li>
                   );
@@ -340,9 +344,9 @@ export default function AccountMemberships() {
         />
       )}
 
-      <FormDialog open={createOpen} onOpenChange={setCreateOpen} title="Create Course" onSubmit={createCourse} submitting={creating} submitText="Create Course" size="sm">
-        <Field label="Course Title" required>
-          <Input autoFocus autoComplete="off" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Onboarding academy" />
+      <FormDialog open={createOpen} onOpenChange={setCreateOpen} title={t("page.create")} onSubmit={createCourse} submitting={creating} submitText={t("page.create")} size="sm">
+        <Field label={t("page.courseTitle")} required>
+          <Input autoFocus autoComplete="off" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={t("page.titlePlaceholder")} />
         </Field>
       </FormDialog>
     </Page>

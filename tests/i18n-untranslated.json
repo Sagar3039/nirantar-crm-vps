@@ -65,12 +65,10 @@
     "src/pages/TemplateLibrary.jsx",
     "src/pages/account/AccountAppMarketplace.jsx",
     "src/pages/account/AccountDocuments.jsx",
-    "src/pages/account/AccountMemberships.jsx",
     "src/pages/account/AccountMobileApp.jsx",
     "src/pages/account/AccountPhoneSystem.jsx",
     "src/pages/account/AccountReporting.jsx",
     "src/pages/account/AccountSuggestions.jsx",
-    "src/pages/account/Launchpad.jsx",
     "src/pages/account/Opportunities.jsx",
     "src/pages/landing/meta.js"
   ]
