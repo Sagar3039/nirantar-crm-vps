@@ -12,6 +12,8 @@
  *   the opportunity card (fields, smart tags, quick actions), Customize Card, the quick Create Contact dialog
  *   the opportunity window (new: details form and a validation message; edit: title, status, tabs, footer)
  *   the whole board page (header, tabs, pipeline menu, search, layout, totals, Kanban columns and cards)
+ *   the Forecast tab (summary widgets and the timeline) and the import window (upload, columns, review with a row
+ *     problem)
  * Run: node tests/integration/pipeline-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -44,6 +46,8 @@ const CustomizeCardDrawer = await load('/src/components/pipeline/CustomizeCardDr
 const QuickContactModal = await load('/src/components/pipeline/QuickContactModal.jsx');
 const OpportunityModal = await load('/src/components/pipeline/OpportunityModal.jsx');
 const PipelineBoard = await load('/src/components/pipeline/PipelineBoard.jsx');
+const ForecastTab = await load('/src/components/pipeline/ForecastTab.jsx');
+const ImportOpportunitiesModal = await load('/src/components/pipeline/ImportOpportunitiesModal.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { MemoryRouter, Routes, Route } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
@@ -201,6 +205,40 @@ await waitFor(() => text().includes('Crear oportunidad'));
 check('board page: Agregar oportunidad opens the Spanish window', text().includes('Contacto principal'), text().slice(-600));
 noEnglish('board page with the opportunity window');
 await unmount();
+
+/* ---- the Forecast tab ---- */
+const now = new Date().toISOString();
+const fDeals = [
+  { ...deal, status: 'open', value: 1500, close_date: now.slice(0, 10), created_at: now },
+  { ...deal, id: 'won1', title: 'Implant plan', status: 'won', value: 800, won_at: now, created_at: now, source: 'Website' },
+  { ...deal, id: 'lost1', title: 'Implant plan', status: 'lost', value: 300, lost_at: now, created_at: now, lost_reason: 'Price too high' },
+];
+await show(h(ForecastTab, { pipeline: P, stages: P.stages, deals: fDeals, currency: 'USD', pipelines: pipes2, accountId: ACCOUNT, onOpenOpportunity: () => {} }));
+await settle(10);
+check('Forecast in Spanish: widgets', ['Resumen', 'Valor abierto del embudo', 'Pronóstico ponderado', 'Ingresos ganados', 'Tasa de éxito', 'Embudo abierto por etapa', 'Motivos de pérdida', 'Clasificación', 'Próximos cierres'].every((x) => text().includes(x)), text().slice(0, 800));
+noEnglish('Forecast summary', ['Website']);
+await click(btn('Cronograma del pronóstico'));
+await settle(5);
+check('Forecast timeline in Spanish', text().includes('Sin fecha de cierre') && text().includes('Ponderado:'), text().slice(0, 600));
+noEnglish('Forecast timeline');
+
+/* ---- the import window ---- */
+await show(h(ImportOpportunitiesModal, { open: true, onOpenChange: () => {}, accountId: ACCOUNT, activePipeline: P, pipelines: pipes2, contacts: [], assignees: [], subAccount: { id: ACCOUNT } }));
+await waitFor(() => text().includes('Importar oportunidades'));
+check('import window in Spanish: upload step', ['Importar oportunidades', 'Subir', 'Asignar columnas', 'Elige un archivo CSV', 'Descargar plantilla'].every((x) => text().includes(x)), text().slice(0, 500));
+noEnglish('import window: upload');
+const fileInput = document.querySelector('input[type="file"]');
+const w = document.defaultView;
+Object.defineProperty(fileInput, 'files', { value: [new w.File(['Opportunity Name,Value,Status\nDeal one,100,bogus\n'], 'deals.csv', { type: 'text/csv' })], configurable: true });
+await act(async () => { fileInput.dispatchEvent(new w.Event('change', { bubbles: true })); });
+await waitFor(() => text().includes('Asigna tus columnas'));
+const FILE = ['deals.csv', 'Opportunity Name', 'Value', 'Status', 'Deal one', 'bogus', '100'];
+check('import window: column step in Spanish, fields in Spanish', ['Asigna tus columnas', 'Columna de tu archivo', 'Nombre de la oportunidad', 'Embudo para las filas que no tienen', 'Omitir la fila', 'Revisar importación'].every((x) => text().includes(x)), text().slice(0, 900));
+noEnglish('import window: columns', FILE);
+await click(btn('Revisar importación'));
+await waitFor(() => text().includes('Primeras'), { tries: 80 });
+check('import window: review in Spanish, the row problem too', text().includes('Problemas') && text().includes('El estado «bogus» no es abierta, ganada, perdida ni abandonada'), text().slice(0, 900));
+noEnglish('import window: review', FILE);
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();
