@@ -8,6 +8,8 @@ import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
+import i18n from "@/i18n";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Facebook Messenger + Instagram DMs on Settings > Integrations. One Meta connection (a Facebook Page and the
@@ -23,6 +25,7 @@ export function callMeta(name, data) {
 
 /** Loads the sub-account's Meta connections and handles the return from Facebook Login. */
 export function useMetaIntegration(accountId) {
+  const { t } = useTranslation("settings");
   const [state, setState] = useState({ loading: true, appConfigured: false, canManage: false, connections: [], error: null });
   const [connecting, setConnecting] = useState(false);
   const [busyPage, setBusyPage] = useState(null);
@@ -35,7 +38,7 @@ export function useMetaIntegration(accountId) {
       const res = await callMeta("metaConnections", { accountId });
       setState({ loading: false, appConfigured: Boolean(res?.appConfigured), canManage: Boolean(res?.canManage), connections: res?.connections || [], error: null });
     } catch (err) {
-      setState((s) => ({ ...s, loading: false, error: err?.message || "Couldn't load the Facebook connection." }));
+      setState((s) => ({ ...s, loading: false, error: err?.message || i18n.t("settings:metaConnect.card.load_failed") }));
     }
   }, [accountId]);
 
@@ -60,49 +63,52 @@ export function useMetaIntegration(accountId) {
     setConnecting(true);
     try {
       const res = await callMeta("metaConnectUrl", { accountId });
-      if (!res?.url) throw new Error("Couldn't start the Facebook connection. Please try again.");
+      if (!res?.url) throw new Error(t("metaConnect.card.connect_failed"));
       window.location.assign(res.url);
     } catch (err) {
-      toast.error(err?.message || "Couldn't start the Facebook connection. Please try again.");
+      toast.error(err?.message || t("metaConnect.card.connect_failed"));
       setConnecting(false);
     }
-  }, [accountId]);
+  }, [accountId, t]);
 
   const disconnect = useCallback(async (conn) => {
     const ok = await confirmAction({
-      title: `Disconnect ${conn.page_name || "this Page"}?`,
-      description: `New Messenger messages${conn.ig_username ? ` and Instagram DMs to @${conn.ig_username}` : ""} will stop arriving in Conversations, and replies can't be sent. Existing conversations stay. You can connect it again later.`,
-      confirmText: "Disconnect",
+      title: conn.page_name ? t("metaConnect.disconnect.title", { name: conn.page_name }) : t("metaConnect.disconnect.title_default"),
+      description: conn.ig_username ? t("metaConnect.disconnect.body_ig", { username: conn.ig_username }) : t("metaConnect.disconnect.body"),
+      confirmText: t("metaConnect.disconnect.confirm"),
       tone: "danger",
     });
     if (!ok) return;
     setBusyPage(conn.page_id);
     try {
       await callMeta("metaDisconnect", { accountId, pageId: conn.page_id });
-      toast.success(`Disconnected ${conn.page_name || "the Page"}.`);
+      toast.success(conn.page_name ? t("metaConnect.disconnect.done", { name: conn.page_name }) : t("metaConnect.disconnect.done_default"));
       await reload();
     } catch (err) {
-      toast.error(err?.message || "Couldn't disconnect the Page. Please try again.");
+      toast.error(err?.message || t("metaConnect.disconnect.failed"));
     } finally {
       setBusyPage(null);
     }
-  }, [accountId, reload]);
+  }, [accountId, reload, t]);
 
   return { ...state, reload, connect, connecting, disconnect, busyPage, pickerNonce, closePicker: () => setPickerNonce(null) };
 }
 
 function ConnectionStatusPill({ meta, items }) {
-  if (meta.loading) return <StatusPill tone="neutral" dot={false}>Checking…</StatusPill>;
-  if (!meta.appConfigured) return <StatusPill tone="neutral" dot={false}>Not available</StatusPill>;
-  if (!items.length) return <StatusPill tone="neutral">Not connected</StatusPill>;
-  if (items.some((c) => c.status !== "connected")) return <StatusPill tone="amber">Needs attention</StatusPill>;
-  return <StatusPill tone="green">Connected</StatusPill>;
+  const { t } = useTranslation("settings");
+  if (meta.loading) return <StatusPill tone="neutral" dot={false}>{t("metaConnect.status.checking")}</StatusPill>;
+  if (!meta.appConfigured) return <StatusPill tone="neutral" dot={false}>{t("metaConnect.status.unavailable")}</StatusPill>;
+  if (!items.length) return <StatusPill tone="neutral">{t("metaConnect.status.not_connected")}</StatusPill>;
+  if (items.some((c) => c.status !== "connected")) return <StatusPill tone="amber">{t("metaConnect.status.attention")}</StatusPill>;
+  return <StatusPill tone="green">{t("metaConnect.status.connected")}</StatusPill>;
 }
 
 function ConnectionRow({ conn, kind, meta }) {
-  const problem = conn.status === "needs_reconnect" ? "Facebook access expired. Click Reconnect." : conn.status === "error" ? conn.last_error || "Something went wrong with this Page. Click Reconnect." : null;
-  const primary = kind === "instagram" ? `@${conn.ig_username || "instagram"}` : conn.page_name || "Facebook Page";
-  const secondary = kind === "instagram" ? `via ${conn.page_name || "Facebook Page"}` : conn.ig_username ? `Instagram @${conn.ig_username}` : "No Instagram account linked";
+  const { t } = useTranslation("settings");
+  const problem = conn.status === "needs_reconnect" ? t("metaConnect.row.expired") : conn.status === "error" ? conn.last_error || t("metaConnect.row.error") : null;
+  const pageName = conn.page_name || t("metaConnect.row.page_default");
+  const primary = kind === "instagram" ? `@${conn.ig_username || "instagram"}` : pageName;
+  const secondary = kind === "instagram" ? t("metaConnect.row.via", { name: pageName }) : conn.ig_username ? `Instagram @${conn.ig_username}` : t("metaConnect.row.no_instagram");
   return (
     <li className="flex items-start gap-2 py-2">
       <div className="min-w-0 flex-1">
@@ -123,10 +129,10 @@ function ConnectionRow({ conn, kind, meta }) {
           className="h-7 px-2 text-[12px]"
           disabled={meta.busyPage === conn.page_id}
           onClick={() => meta.disconnect(conn)}
-          aria-label={`Disconnect ${conn.page_name || "Page"}`}
+          aria-label={t("metaConnect.row.disconnect_label", { name: conn.page_name || t("metaConnect.row.page_short") })}
         >
           {meta.busyPage === conn.page_id ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Unplug aria-hidden="true" />}
-          Disconnect
+          {t("metaConnect.disconnect.confirm")}
         </Button>
       )}
     </li>
@@ -138,6 +144,7 @@ function ConnectionRow({ conn, kind, meta }) {
  * Without `meta.canManage` (not an admin) the connect button stays visible but locked, so people can ask for access.
  */
 export function MetaConnectCard({ kind, item, meta }) {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
   const Icon = kind === "instagram" ? Instagram : Facebook;
   const items = kind === "instagram" ? meta.connections.filter((c) => c.ig_account_id) : meta.connections;
@@ -145,22 +152,22 @@ export function MetaConnectCard({ kind, item, meta }) {
 
   let body;
   if (meta.loading) {
-    body = <p className="text-[12.5px] text-ink-3">Checking the connection…</p>;
+    body = <p className="text-[12.5px] text-ink-3">{t("metaConnect.card.checking")}</p>;
   } else if (meta.error) {
     body = <p role="alert" className="text-[12.5px] text-red-300">{meta.error}</p>;
   } else if (!meta.appConfigured) {
-    body = <p className="text-[12.5px] text-ink-3">Facebook and Instagram aren't available yet. The platform admin needs to finish setting up the Meta app first.</p>;
+    body = <p className="text-[12.5px] text-ink-3">{t("metaConnect.card.no_app")}</p>;
   } else if (!hasPages) {
-    body = meta.canManage ? null : <p className="text-[12.5px] text-ink-3">Not connected. Ask a sub-account admin to connect your Facebook Page.</p>;
+    body = meta.canManage ? null : <p className="text-[12.5px] text-ink-3">{t("metaConnect.card.ask_admin")}</p>;
   } else if (!items.length) {
     body = (
       <p className="text-[12.5px] text-ink-3">
-        None of the connected Facebook Pages has an Instagram professional account linked. Link one to your Page in Meta Business Suite, then click Reconnect.
+        {t("metaConnect.card.no_instagram")}
       </p>
     );
   } else {
     body = (
-      <ul className="-my-2 divide-y divide-line" aria-label={kind === "instagram" ? "Connected Instagram accounts" : "Connected Facebook Pages"}>
+      <ul className="-my-2 divide-y divide-line" aria-label={kind === "instagram" ? t("metaConnect.card.list_instagram") : t("metaConnect.card.list_pages")}>
         {items.map((c) => <ConnectionRow key={c.page_id} conn={c} kind={kind} meta={meta} />)}
       </ul>
     );
@@ -182,7 +189,7 @@ export function MetaConnectCard({ kind, item, meta }) {
       {!meta.loading && !meta.error && meta.appConfigured && (meta.canManage ? (
         <Button type="button" size="sm" variant={hasPages ? "outline" : "default"} className="w-full" disabled={meta.connecting} onClick={meta.connect}>
           {meta.connecting ? <Loader2 aria-hidden="true" className="animate-spin" /> : hasPages ? <RefreshCw aria-hidden="true" /> : <Icon aria-hidden="true" />}
-          {hasPages ? "Reconnect or add Pages" : "Connect Facebook & Instagram"}
+          {hasPages ? t("metaConnect.card.reconnect") : t("metaConnect.card.connect")}
         </Button>
       ) : (
         <LockedButton
@@ -190,16 +197,16 @@ export function MetaConnectCard({ kind, item, meta }) {
           variant={hasPages ? "outline" : "default"}
           className="w-full"
           icon={hasPages ? RefreshCw : Icon}
-          label="Connect Facebook & Instagram"
+          label={t("metaConnect.card.connect")}
           requestKey="settings:integrations"
           accountId={accountId || null}
-          help="Only account admins can change this."
+          help={t("leadAds.card.admins_only")}
         >
-          {hasPages ? "Reconnect or add Pages" : "Connect Facebook & Instagram"}
+          {hasPages ? t("metaConnect.card.reconnect") : t("metaConnect.card.connect")}
         </LockedButton>
       ))}
       {!meta.loading && hasPages && !meta.canManage && (
-        <p className="mt-2 text-[12px] text-ink-4">Only sub-account admins can change this connection.</p>
+        <p className="mt-2 text-[12px] text-ink-4">{t("metaConnect.card.admins_only")}</p>
       )}
     </div>
   );
