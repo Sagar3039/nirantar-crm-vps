@@ -1,0 +1,112 @@
+{
+  "title": "AI Agents",
+  "description": "Conversation AI reads inbound SMS, WhatsApp and email, then drafts or sends replies from what you teach it.",
+  "new_agent": "New Agent",
+  "locked_title": "AI Agents isn't included in this account's plan",
+  "channels": {
+    "sms": "SMS",
+    "whatsapp": "WhatsApp",
+    "email": "Email"
+  },
+  "key_missing": {
+    "title": "Add your Anthropic API key to turn on AI replies",
+    "body": "Agents can be set up now, but no reply is drafted or sent until the platform admin stores the key as the <code>ANTHROPIC_API_KEY</code> Cloud Functions secret.",
+    "body_sdk": "Agents can be set up now, but no reply is drafted or sent until the platform admin stores the key as the <code>ANTHROPIC_API_KEY</code> Cloud Functions secret and installs the Anthropic SDK in Cloud Functions."
+  },
+  "plan_locked": {
+    "title": "AI Agents isn’t included in this account’s plan",
+    "body_named": "The <b>{{plan}}</b> plan doesn’t include AI agents, so agents can’t be created, changed, tested or turned on here. Existing agents, suggestions and usage stay visible.",
+    "body_current": "The current plan doesn’t include AI agents, so agents can’t be created, changed, tested or turned on here. Existing agents, suggestions and usage stay visible.",
+    "compare": "Compare Plans",
+    "ask_upgrade": "Ask to upgrade"
+  },
+  "test": {
+    "title": "Test {{name}}",
+    "agent_fallback": "Agent",
+    "description": "Chat as a customer. Nothing is sent to anyone; each test reply counts toward usage.",
+    "submit": "Send Test Message",
+    "declined": "(The model declined to answer this message.)",
+    "no_reply": "(No reply.)",
+    "failed": "The test failed.",
+    "tokens": "{{input}} in / {{output}} out tokens",
+    "handoff": "would hand off to a person",
+    "outside_hours": "outside business hours",
+    "hint": "Try a question a customer would ask, such as “What are your hours?”.",
+    "message_label": "Test message",
+    "message_placeholder": "Type a customer message…"
+  },
+  "toast": {
+    "pages_unreadable_one": "{{count}} knowledge page could not be read: {{error}}",
+    "pages_unreadable_other": "{{count}} knowledge pages could not be read: {{error}}",
+    "saved": "Agent saved.",
+    "created": "Agent created.",
+    "update_failed": "Could not update the agent.",
+    "pages_read_one": "Read {{ok}} of {{count}} page.",
+    "pages_read_other": "Read {{ok}} of {{count}} pages.",
+    "refresh_failed": "Could not refresh pages.",
+    "deleted": "Agent deleted.",
+    "delete_failed": "Could not delete the agent."
+  },
+  "delete": {
+    "title": "Delete {{name}}?",
+    "description": "The agent stops replying right away. Past replies and usage stay. This cannot be undone.",
+    "confirm": "Delete Agent"
+  },
+  "tabs": {
+    "agents": "Agents",
+    "suggestions": "Suggestions",
+    "usage": "Usage",
+    "assistant": "AI Assistant"
+  },
+  "list": {
+    "title": "All Agents",
+    "summary_one": "{{count}} agent · {{active}} active",
+    "summary_other": "{{count}} agents · {{active}} active",
+    "empty_title": "No agents yet",
+    "empty_body_locked": "AI agents need a plan that includes them. Once the plan does, create an agent here and teach it your business information.",
+    "empty_body": "Create an agent, teach it your business information and pick its channels. It starts paused until you turn it on.",
+    "mode_auto": "Auto-reply",
+    "mode_suggest": "Suggest replies",
+    "pages_read": "{{read}}/{{total}} pages read",
+    "active": "Active",
+    "paused": "Paused",
+    "test": "Test",
+    "configure": "Configure",
+    "refresh_pages": "Refresh Pages",
+    "pause": "Pause",
+    "activate": "Activate"
+  },
+  "suggestions": {
+    "title": "Suggested Replies",
+    "description": "Replies the agents drafted but did not send. Send, edit or dismiss them; they also show in the conversation.",
+    "filter": "Filter suggestions",
+    "pending": "Pending",
+    "sent": "Sent",
+    "dismissed": "Dismissed",
+    "all": "All",
+    "empty_pending": "No replies waiting",
+    "empty_filtered": "No suggestions here",
+    "empty_body": "When an agent drafts a reply that needs a person, it appears here.",
+    "contact": "Contact"
+  },
+  "usage": {
+    "calls_30d": "Model Calls (30 days)",
+    "auto_sent": "Auto-replies Sent",
+    "input_tokens_stat": "Input Tokens",
+    "output_tokens_stat": "Output Tokens",
+    "by_agent": "By Agent",
+    "by_agent_description": "Last 30 days. Usage is billed by Anthropic to the key owner.",
+    "empty_title": "No usage yet",
+    "empty_body": "Usage appears once an agent drafts or sends its first reply, or after a test.",
+    "agent": "Agent",
+    "calls": "Calls",
+    "auto": "Auto",
+    "suggested": "Suggested",
+    "tests": "Tests",
+    "input_tokens": "Input tokens",
+    "output_tokens": "Output tokens",
+    "workflow_steps": "Workflow AI steps",
+    "no_agent": "No agent",
+    "deleted_agent": "Deleted agent"
+  }
+}

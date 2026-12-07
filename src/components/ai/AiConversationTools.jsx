@@ -22,13 +22,16 @@ import { runAiAction, streamAiText } from "@/lib/aiAssistApi";
 import { backendEnv } from "@/lib/backendEnv";
 import { useAiAssistStatus } from "./useAiAssist";
 import { AiCardBody, AiCardContent, AiCardFooter, AiCardHeader, AiEmpty, AiError, AiLoading, useAiSurface } from "./AiCard";
+import { useTranslation } from "@/i18n/react";
 
 const SENTIMENT_TONE = { positive: "text-emerald-300", negative: "text-red-300", mixed: "text-amber-300", neutral: "text-ink-2" };
+const URGENCIES = ["low", "medium", "high"];
 const pill = "inline-flex h-7 items-center gap-1.5 rounded-full border border-line-2 bg-surface-1 px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-surface-1 aria-disabled:hover:text-ink-2";
 const pillOn = "border-primary/50 bg-surface-3 text-ink";
-const LOADING = { replies: "Writing replies…", draft: "Writing…", analysis: "Reading the conversation…" };
+// Loading labels: ai:assist.conversation.loading.<panel>.
 
 export default function AiConversationTools({ accountId, contact, messages, channel, message = "", setMessage, onUsed }) {
+  const { t } = useTranslation("ai");
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [panel, setPanel] = useState(null); // null | "replies" | "draft" | "analysis"
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,7 @@ export default function AiConversationTools({ accountId, contact, messages, chan
     return (
       <div className="mb-2 flex min-h-7 items-start gap-1.5 text-[12px] text-ink-4" data-testid="ai-conversation-tools" data-ai-state={state.mode} role="status">
         <span className="eyebrow flex h-7 shrink-0 items-center gap-1 text-ink-4"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />AI</span>
-        <span className="min-w-0 py-[0.4rem] leading-snug">{state.mode === "checking" ? "Checking AI…" : state.reason}</span>
+        <span className="min-w-0 py-[0.4rem] leading-snug">{state.mode === "checking" ? t("assist.conversation.checking") : state.reason}</span>
       </div>
     );
   }
@@ -93,7 +96,7 @@ export default function AiConversationTools({ accountId, contact, messages, chan
     const ctrl = begin("draft");
     setDraft("");
     try {
-      const out = await streamAiText(acc, { action: "draft_reply", surface: "conversations", channel: channelOf(channel), text: message || undefined, ...conv() }, { signal: ctrl.signal, onText: (t) => { if (!ctrl.signal.aborted) setDraft(t); } });
+      const out = await streamAiText(acc, { action: "draft_reply", surface: "conversations", channel: channelOf(channel), text: message || undefined, ...conv() }, { signal: ctrl.signal, onText: (text) => { if (!ctrl.signal.aborted) setDraft(text); } });
       if (!ctrl.signal.aborted && out.status === "refused") setError(out.message);
     } catch (err) { failed(ctrl, err); } finally { end(ctrl); }
   };
@@ -120,20 +123,20 @@ export default function AiConversationTools({ accountId, contact, messages, chan
     focusRef.current = onUsed ? "none" : "trigger";
     reset();
     if (onUsed) requestAnimationFrame(() => onUsed());
-    toast.success("Reply added to the message box. Review it, then send.");
+    toast.success(t("assist.conversation.reply_added"));
   };
 
   const tools = [
-    { id: "replies", label: "Suggest Replies", icon: MessageSquareText, gate: state.actions.suggest },
-    { id: "draft", label: "Draft Reply", icon: PenLine, gate: state.actions.draft },
-    { id: "analysis", label: "Analyse", icon: ScanText, gate: state.actions.analyse },
+    { id: "replies", label: t("assist.conversation.tools.replies"), icon: MessageSquareText, gate: state.actions.suggest },
+    { id: "draft", label: t("assist.conversation.tools.draft"), icon: PenLine, gate: state.actions.draft },
+    { id: "analysis", label: t("assist.conversation.tools.analysis"), icon: ScanText, gate: state.actions.analyse },
   ];
 
   return (
     <Popover open={Boolean(panel)} onOpenChange={(o) => { if (!o) reset(); }}>
       <TooltipProvider delayDuration={150}>
         <PopoverAnchor asChild>
-          <div className="mb-2 flex min-h-7 flex-wrap items-center gap-1.5" role="toolbar" aria-label="AI tools for this conversation" data-testid="ai-conversation-tools" data-ai-state="ready" data-ai-toolbar="">
+          <div className="mb-2 flex min-h-7 flex-wrap items-center gap-1.5" role="toolbar" aria-label={t("assist.conversation.toolbar")} data-testid="ai-conversation-tools" data-ai-state="ready" data-ai-toolbar="">
             <span className="eyebrow mr-0.5 flex items-center gap-1"><Sparkles aria-hidden="true" className="h-3.5 w-3.5" />AI</span>
             {tools.map(({ id, label, icon: Icon, gate }) => {
               const b = (
@@ -172,19 +175,19 @@ export default function AiConversationTools({ accountId, contact, messages, chan
           align="start"
           focusRef={focusRef}
           returnFocus={() => triggerRefs.current[panel]?.focus()}
-          isTrigger={(t) => Boolean(t.closest?.("[data-ai-toolbar]"))}
+          isTrigger={(el) => Boolean(el.closest?.("[data-ai-toolbar]"))}
           data-testid="ai-conversation-result"
         >
-          <AiCardHeader title={AI_PANEL_TITLES[panel]} onClose={closeToTrigger} closeLabel="Close AI result" />
+          <AiCardHeader title={AI_PANEL_TITLES[panel]} onClose={closeToTrigger} closeLabel={t("assist.conversation.close_result")} />
           <AiCardBody busy={busy}>
             {error ? (
               <AiError message={error} onRetry={busy ? undefined : RUN[panel]} />
             ) : busy && !(panel === "draft" && draft) ? (
-              <AiLoading label={LOADING[panel]} />
+              <AiLoading label={t(`assist.conversation.loading.${panel}`)} />
             ) : null}
 
             {panel === "replies" && !busy && !error && Array.isArray(replies) ? (replies.length ? (
-              <ul className="space-y-1.5" aria-label="Suggested replies">
+              <ul className="space-y-1.5" aria-label={t("assist.conversation.suggested_replies")}>
                 {replies.map((r, i) => (
                   <li key={i}>
                     <button
@@ -194,19 +197,19 @@ export default function AiConversationTools({ accountId, contact, messages, chan
                       className="group w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-left transition-colors hover:border-line-2 hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                     >
                       <span className="flex items-center justify-between gap-2 pb-0.5">
-                        <span className="eyebrow">{r.label || `Option ${i + 1}`}</span>
-                        <span aria-hidden="true" className="text-[11.5px] font-medium text-ink-4 group-hover:text-ink-2 group-focus-visible:text-ink-2">Use</span>
+                        <span className="eyebrow">{r.label || t("assist.conversation.option", { n: i + 1 })}</span>
+                        <span aria-hidden="true" className="text-[11.5px] font-medium text-ink-4 group-hover:text-ink-2 group-focus-visible:text-ink-2">{t("assist.conversation.use")}</span>
                       </span>
                       <span className="block whitespace-pre-wrap text-[13px] text-ink-2">{r.text}</span>
                     </button>
                   </li>
                 ))}
               </ul>
-            ) : <AiEmpty>No suggestions this time. Try again.</AiEmpty>) : null}
+            ) : <AiEmpty>{t("assist.conversation.no_suggestions")}</AiEmpty>) : null}
 
             {panel === "draft" && (draft || (!busy && !error)) ? (
               <div aria-live="polite" data-testid="ai-draft" className="whitespace-pre-wrap rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] leading-relaxed text-ink">
-                {draft || <span className="text-ink-4">No draft this time. Try again.</span>}
+                {draft || <span className="text-ink-4">{t("assist.conversation.no_draft")}</span>}
               </div>
             ) : null}
 
@@ -214,31 +217,31 @@ export default function AiConversationTools({ accountId, contact, messages, chan
               <div className="space-y-2.5 text-[13px] text-ink-2">
                 {analysis.summary ? <p>{analysis.summary}</p> : null}
                 <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-[12.5px]">
-                  {analysis.customer_intent ? <><dt className="text-ink-3">Customer wants</dt><dd>{analysis.customer_intent}</dd></> : null}
+                  {analysis.customer_intent ? <><dt className="text-ink-3">{t("assist.conversation.customer_wants")}</dt><dd>{analysis.customer_intent}</dd></> : null}
                   {analysis.sentiment ? (
                     <>
-                      <dt className="text-ink-3">Sentiment</dt>
-                      <dd><span className={cn("font-medium capitalize", SENTIMENT_TONE[analysis.sentiment])}>{analysis.sentiment}</span>{analysis.sentiment_reason ? ` — ${analysis.sentiment_reason}` : ""}</dd>
+                      <dt className="text-ink-3">{t("assist.conversation.sentiment")}</dt>
+                      <dd><span className={cn("font-medium capitalize", SENTIMENT_TONE[analysis.sentiment])}>{SENTIMENT_TONE[analysis.sentiment] ? t(`assist.conversation.sentiments.${analysis.sentiment}`) : analysis.sentiment}</span>{analysis.sentiment_reason ? ` — ${analysis.sentiment_reason}` : ""}</dd>
                     </>
                   ) : null}
-                  {analysis.urgency ? <><dt className="text-ink-3">Urgency</dt><dd className="capitalize">{analysis.urgency}</dd></> : null}
+                  {analysis.urgency ? <><dt className="text-ink-3">{t("assist.conversation.urgency")}</dt><dd className="capitalize">{URGENCIES.includes(analysis.urgency) ? t(`assist.conversation.urgencies.${analysis.urgency}`) : analysis.urgency}</dd></> : null}
                 </dl>
-                {analysis.open_questions?.length > 0 && <List title="Open Questions" items={analysis.open_questions} />}
-                {analysis.next_steps?.length > 0 && <List title="Suggested Next Steps" items={analysis.next_steps} />}
+                {analysis.open_questions?.length > 0 && <List title={t("assist.conversation.open_questions")} items={analysis.open_questions} />}
+                {analysis.next_steps?.length > 0 && <List title={t("assist.conversation.next_steps")} items={analysis.next_steps} />}
               </div>
-            ) : <AiEmpty>No analysis this time. Try again.</AiEmpty>) : null}
+            ) : <AiEmpty>{t("assist.conversation.no_analysis")}</AiEmpty>) : null}
           </AiCardBody>
           <AiCardFooter>
             {panel === "draft" ? (
               <>
-                <Button size="sm" disabled={busy || !draft} onClick={() => use(draft)} data-ai-autofocus="">Use Draft</Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={draftReply}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Try Again</Button>
-                <Button size="sm" variant="ghost" aria-label="Copy draft" disabled={busy || !draft} onClick={() => { navigator.clipboard?.writeText(draft).then(() => toast.success("Copied")).catch(() => {}); }}>
+                <Button size="sm" disabled={busy || !draft} onClick={() => use(draft)} data-ai-autofocus="">{t("assist.conversation.use_draft")}</Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={draftReply}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{t("assist.try_again")}</Button>
+                <Button size="sm" variant="ghost" aria-label={t("assist.conversation.copy_draft")} disabled={busy || !draft} onClick={() => { navigator.clipboard?.writeText(draft).then(() => toast.success(t("assist.copied"))).catch(() => {}); }}>
                   <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                 </Button>
               </>
             ) : (
-              <Button size="sm" variant="ghost" disabled={busy} onClick={RUN[panel]}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{panel === "analysis" ? "Analyse Again" : "Try Again"}</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={RUN[panel]}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{panel === "analysis" ? t("assist.conversation.analyse_again") : t("assist.try_again")}</Button>
             )}
           </AiCardFooter>
         </AiCardContent>

@@ -12,11 +12,13 @@ import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/aiAssistModel";
 import { runAiAction } from "@/lib/aiAssistApi";
 import { useAiAssistStatus } from "./useAiAssist";
+import { useTranslation } from "@/i18n/react";
 
-const TITLES = { contact_summary: "AI Summary", deal_insights: "AI Insights", daily_briefing: "AI Daily Briefing" };
+// Titles and intros: ai:assist.insight.titles.<kind> / assist.insight.intro.<kind>.
 const RISK = { low: "text-emerald-300", medium: "text-amber-300", high: "text-red-300" };
 
 export default function AiInsightCard({ kind, accountId, contactId, dealId, records, title, className = "" }) {
+  const { t } = useTranslation("ai");
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,16 +49,16 @@ export default function AiInsightCard({ kind, accountId, contactId, dealId, reco
   };
 
   return (
-    <section className={cn("rounded-xl border border-line bg-surface-1 p-4", className)} aria-label={title || TITLES[kind]} aria-busy={busy}>
+    <section className={cn("rounded-xl border border-line bg-surface-1 p-4", className)} aria-label={title || t(`assist.insight.titles.${kind}`)} aria-busy={busy}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[14px] font-semibold text-ink"><Sparkles aria-hidden="true" className="h-4 w-4 text-ink-3" />{title || TITLES[kind]}</h3>
+        <h3 className="flex items-center gap-1.5 text-[14px] font-semibold text-ink"><Sparkles aria-hidden="true" className="h-4 w-4 text-ink-3" />{title || t(`assist.insight.titles.${kind}`)}</h3>
         <Button size="sm" variant={result ? "ghost" : "outline"} disabled={busy || Boolean(reason)} title={reason || undefined} onClick={run}>
           {busy ? <Loader2 aria-hidden="true" className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : result ? <RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" /> : null}
-          {busy ? "Working…" : result ? "Refresh" : "Generate"}
+          {busy ? t("assist.insight.working") : result ? t("common:actions.refresh") : t("assist.insight.generate")}
         </Button>
       </div>
       {reason && !result ? <p className="mt-1.5 text-[12.5px] text-ink-3">{reason}</p> : null}
-      {!reason && !result && !busy && !error ? <p className="mt-1.5 text-[12.5px] text-ink-3">{kind === "daily_briefing" ? "Who is waiting for a reply, today's appointments and deals that need attention." : kind === "deal_insights" ? "Risk and the best next step, from this deal's history." : "A short summary of this contact from messages, deals and appointments."}</p> : null}
+      {!reason && !result && !busy && !error ? <p className="mt-1.5 text-[12.5px] text-ink-3">{kind === "daily_briefing" ? t("assist.insight.intro.daily_briefing") : kind === "deal_insights" ? t("assist.insight.intro.deal_insights") : t("assist.insight.intro.contact_summary")}</p> : null}
       {error && <p role="alert" className="mt-1.5 text-[12.5px] text-red-300">{error}</p>}
       {result && <Result kind={kind} r={result} />}
     </section>
@@ -64,23 +66,24 @@ export default function AiInsightCard({ kind, accountId, contactId, dealId, reco
 }
 
 function Result({ kind, r }) {
+  const { t } = useTranslation("ai");
   return (
     <div className="mt-2 space-y-2 text-[13px] text-ink-2" aria-live="polite">
       {kind === "daily_briefing" && r.headline ? <p className="font-medium text-ink">{r.headline}</p> : null}
       {r.summary ? <p>{r.summary}</p> : null}
       {kind === "deal_insights" && (
-        <p className="text-[12.5px]"><span className="text-ink-3">Risk: </span><span className={cn("font-medium capitalize", RISK[r.risk_level])}>{r.risk_level}</span></p>
+        <p className="text-[12.5px]"><span className="text-ink-3">{t("assist.insight.risk")} </span><span className={cn("font-medium capitalize", RISK[r.risk_level])}>{RISK[r.risk_level] ? t(`assist.insight.risk_levels.${r.risk_level}`) : r.risk_level}</span></p>
       )}
-      {kind === "deal_insights" && r.next_step ? <p className="text-[12.5px]"><span className="text-ink-3">Next step: </span>{r.next_step}</p> : null}
+      {kind === "deal_insights" && r.next_step ? <p className="text-[12.5px]"><span className="text-ink-3">{t("assist.insight.next_step")} </span>{r.next_step}</p> : null}
       {kind === "daily_briefing" && r.priorities?.length > 0 && (
         <ol className="list-decimal space-y-1 pl-5">{r.priorities.map((p, i) => <li key={i}><span className="font-medium text-ink">{p.title}</span>{p.detail ? ` — ${p.detail}` : ""}</li>)}</ol>
       )}
-      <Items title="Highlights" items={r.highlights} />
-      <Items title="Open Items" items={r.open_items} />
-      <Items title="Risks" items={r.risks} />
-      <Items title="Watch Out" items={r.watch_out} />
-      <Items title="Next Steps" items={kind === "deal_insights" ? r.next_steps : r.next_steps} />
-      <p className="text-[11.5px] text-ink-4">AI summary from your records. Check before acting on it.</p>
+      <Items title={t("assist.insight.highlights")} items={r.highlights} />
+      <Items title={t("assist.insight.open_items")} items={r.open_items} />
+      <Items title={t("assist.insight.risks")} items={r.risks} />
+      <Items title={t("assist.insight.watch_out")} items={r.watch_out} />
+      <Items title={t("assist.insight.next_steps")} items={kind === "deal_insights" ? r.next_steps : r.next_steps} />
+      <p className="text-[11.5px] text-ink-4">{t("assist.insight.note")}</p>
     </div>
   );
 }

@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 693 | 329 | 6337 | 13925 | 68.7% |
+| 868 | 701 | 337 | 6168 | 14112 | 69.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14441 | 14441 | 100% | 200 | 0 | 0 |
+| es | 14627 | 14627 | 100% | 203 | 0 | 0 |
 
 ## Modules
 
@@ -36,8 +36,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
 | recordings | 5 | 0 | 97 | 0 | 0% |
 | account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
-| account:AccountAIAgents | 1 | 0 | 85 | 0 | 0% |
-| ai | 8 | 1 | 84 | 0 | 0% |
 | bulk | 6 | 1 | 81 | 0 | 0% |
 | audit | 5 | 1 | 79 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
@@ -68,11 +66,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
+| account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
+| ai | 8 | 8 | 0 | 99 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
 | auth | 8 | 8 | 0 | 153 | 100% |
@@ -310,28 +310,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountRecordings.jsx | 92 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountAIAgents: 85 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountAIAgents.jsx | 85 | 0 | baseline |
-
-</details>
-
-<details><summary>ai: 84 in 7 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/ai/AiConversationTools.jsx | 23 | 0 | baseline |
-| src/components/ai/AiAssistPanel.jsx | 21 | 0 | baseline |
-| src/components/ai/AiAssistSettingsCard.jsx | 18 | 0 | baseline |
-| src/components/ai/AiInsightCard.jsx | 14 | 0 | baseline |
-| src/components/ai/AiAssistProvider.jsx | 4 | 0 | baseline |
-| src/components/ai/AiAssistMenu.jsx | 2 | 0 | baseline |
-| src/components/ai/AiCard.jsx | 2 | 0 | baseline |
 
 </details>
 

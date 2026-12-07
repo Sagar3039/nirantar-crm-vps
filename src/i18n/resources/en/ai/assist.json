@@ -1,0 +1,129 @@
+{
+  "try_again": "Try Again",
+  "copied": "Copied",
+  "card": {
+    "close": "Close AI",
+    "back": "Back to AI actions",
+    "note": "AI suggestions only. Nothing is sent until you click Send.",
+    "writing": "Writing…"
+  },
+  "menu": {
+    "button_title": "AI Assist: rewrite, fix, shorten, translate (Ctrl+J)",
+    "button_label": "AI assist"
+  },
+  "ask_ai": {
+    "title": "Ask AI",
+    "hint": "Click into a text box (a message, note, email or description), then press Ctrl+J to rewrite, fix, shorten, expand or translate what you wrote."
+  },
+  "panel": {
+    "title": "AI Assist",
+    "declined": "The AI declined to help with this text.",
+    "text_added": "AI text added. Review it before you send.",
+    "subject_lines": "Subject Lines",
+    "no_subjects": "No subject lines this time. Try again.",
+    "note_subjects": "AI can make mistakes. Check it before sending.",
+    "note_result": "AI can make mistakes. Check names, prices and dates before sending.",
+    "note_menu": "Tip: press Ctrl+J in any text box. Nothing is sent by the AI.",
+    "add_to_text": "Add to Text",
+    "replace_text": "Replace Text",
+    "insert_below": "Insert Below",
+    "copy_text": "Copy AI text",
+    "discard": "Discard",
+    "write_for_me": "Write It for Me",
+    "hint_or_write": "Or write a few words, then pick what the AI should do with them.",
+    "hint_write_first": "Write a few words first, then pick what the AI should do with them.",
+    "rewrite_tone": "Rewrite Tone",
+    "edit": "Edit",
+    "suggest_subjects": "Suggest Subject Lines",
+    "translate": "Translate",
+    "other_language": "Other language",
+    "other_placeholder": "Other…",
+    "go": "Go"
+  },
+  "conversation": {
+    "checking": "Checking AI…",
+    "reply_added": "Reply added to the message box. Review it, then send.",
+    "tools": {
+      "replies": "Suggest Replies",
+      "draft": "Draft Reply",
+      "analysis": "Analyse"
+    },
+    "toolbar": "AI tools for this conversation",
+    "close_result": "Close AI result",
+    "loading": {
+      "replies": "Writing replies…",
+      "draft": "Writing…",
+      "analysis": "Reading the conversation…"
+    },
+    "suggested_replies": "Suggested replies",
+    "option": "Option {{n}}",
+    "use": "Use",
+    "no_suggestions": "No suggestions this time. Try again.",
+    "no_draft": "No draft this time. Try again.",
+    "customer_wants": "Customer wants",
+    "sentiment": "Sentiment",
+    "sentiments": {
+      "positive": "positive",
+      "neutral": "neutral",
+      "negative": "negative",
+      "mixed": "mixed"
+    },
+    "urgency": "Urgency",
+    "urgencies": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high"
+    },
+    "open_questions": "Open Questions",
+    "next_steps": "Suggested Next Steps",
+    "no_analysis": "No analysis this time. Try again.",
+    "use_draft": "Use Draft",
+    "copy_draft": "Copy draft",
+    "analyse_again": "Analyse Again"
+  },
+  "settings": {
+    "saved": "AI assistant settings saved",
+    "title": "AI Assistant",
+    "description": "Suggests replies, rewrites text and summarises conversations across the CRM. It never sends anything: a person always reviews and clicks Send.",
+    "enabled_label": "AI assistant",
+    "enabled_hint": "Off hides the AI buttons for everyone in this sub-account.",
+    "enabled_aria": "AI assistant on",
+    "brand_voice": "Brand voice",
+    "brand_voice_hint": "How your messages should sound, e.g. “Warm and short. Hinglish is fine on WhatsApp. Never use slang in email.”",
+    "business": "About the business",
+    "business_hint": "One or two sentences: what you sell, to whom, where.",
+    "language": "Default language",
+    "language_hint": "English, Hindi, Bengali or any other.",
+    "language_placeholder": "English",
+    "signature": "Email sign-off",
+    "signature_hint": "Used when the AI writes an email.",
+    "save": "Save AI Settings"
+  },
+  "insight": {
+    "titles": {
+      "contact_summary": "AI Summary",
+      "deal_insights": "AI Insights",
+      "daily_briefing": "AI Daily Briefing"
+    },
+    "working": "Working…",
+    "generate": "Generate",
+    "intro": {
+      "daily_briefing": "Who is waiting for a reply, today's appointments and deals that need attention.",
+      "deal_insights": "Risk and the best next step, from this deal's history.",
+      "contact_summary": "A short summary of this contact from messages, deals and appointments."
+    },
+    "risk": "Risk:",
+    "risk_levels": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high"
+    },
+    "next_step": "Next step:",
+    "highlights": "Highlights",
+    "open_items": "Open Items",
+    "risks": "Risks",
+    "watch_out": "Watch Out",
+    "next_steps": "Next Steps",
+    "note": "AI summary from your records. Check before acting on it."
+  }
+}

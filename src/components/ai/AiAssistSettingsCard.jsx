@@ -12,8 +12,10 @@ import { Field, Section } from "@/components/app/kit";
 import { saveAiSettings } from "@/lib/aiAssistApi";
 import { errorText, unavailableReason } from "@/lib/aiAssistModel";
 import { useAiAssistStatus } from "./useAiAssist";
+import { useTranslation } from "@/i18n/react";
 
 export default function AiAssistSettingsCard({ accountId }) {
+  const { t } = useTranslation("ai");
   const { flag, accountId: acc, status } = useAiAssistStatus(accountId);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -25,7 +27,7 @@ export default function AiAssistSettingsCard({ accountId }) {
     try {
       const out = await saveAiSettings(acc, { enabled: patch.enabled, brand_voice: patch.brand_voice, business_description: patch.business_description, default_language: patch.default_language, signature: patch.signature });
       setForm({ ...out.settings });
-      toast.success("AI assistant settings saved");
+      toast.success(t("assist.settings.saved"));
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -34,27 +36,28 @@ export default function AiAssistSettingsCard({ accountId }) {
   };
   const notReady = !status.configured || !status.plan?.included ? unavailableReason({ ...status, enabled: true }) : null;
   return (
-    <Section title="AI Assistant" description="Suggests replies, rewrites text and summarises conversations across the CRM. It never sends anything: a person always reviews and clicks Send.">
+    <Section title={t("assist.settings.title")} description={t("assist.settings.description")}>
       <div className="space-y-4">
         {notReady ? <p className="text-[12.5px] text-amber-300">{notReady}</p> : null}
-        <Field label="AI assistant" hint="Off hides the AI buttons for everyone in this sub-account." layout="row">
-          <Switch checked={form.enabled !== false} disabled={saving} onCheckedChange={(v) => { const next = { ...form, enabled: v }; setForm(next); save(next); }} aria-label="AI assistant on" />
+        <Field label={t("assist.settings.enabled_label")} hint={t("assist.settings.enabled_hint")} layout="row">
+          <Switch checked={form.enabled !== false} disabled={saving} onCheckedChange={(v) => { const next = { ...form, enabled: v }; setForm(next); save(next); }} aria-label={t("assist.settings.enabled_aria")} />
         </Field>
-        <Field label="Brand voice" hint="How your messages should sound, e.g. “Warm and short. Hinglish is fine on WhatsApp. Never use slang in email.”">
+        <Field label={t("assist.settings.brand_voice")} hint={t("assist.settings.brand_voice_hint")}>
           <Textarea rows={3} maxLength={2000} value={form.brand_voice || ""} onChange={(e) => set({ brand_voice: e.target.value })} />
         </Field>
-        <Field label="About the business" hint="One or two sentences: what you sell, to whom, where.">
+        <Field label={t("assist.settings.business")} hint={t("assist.settings.business_hint")}>
           <Textarea rows={2} maxLength={1500} value={form.business_description || ""} onChange={(e) => set({ business_description: e.target.value })} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Default language" hint="English, Hindi, Bengali or any other.">
-            <Input maxLength={40} value={form.default_language || ""} onChange={(e) => set({ default_language: e.target.value })} placeholder="English" />
+          <Field label={t("assist.settings.language")} hint={t("assist.settings.language_hint")}>
+            <Input maxLength={40} value={form.default_language || ""} onChange={(e) => set({ default_language: e.target.value })} placeholder={t("assist.settings.language_placeholder")} />
           </Field>
-          <Field label="Email sign-off" hint="Used when the AI writes an email.">
+          <Field label={t("assist.settings.signature")} hint={t("assist.settings.signature_hint")}>
+            {/* i18n-ignore: sample value */}
             <Input maxLength={300} value={form.signature || ""} onChange={(e) => set({ signature: e.target.value })} placeholder="Team Glow Salon" />
           </Field>
         </div>
-        <div><Button onClick={() => save()} disabled={saving}>{saving ? "Saving…" : "Save AI Settings"}</Button></div>
+        <div><Button onClick={() => save()} disabled={saving}>{saving ? t("common:status.saving") : t("assist.settings.save")}</Button></div>
       </div>
     </Section>
   );

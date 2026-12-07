@@ -16,8 +16,10 @@ import { cn } from "@/lib/utils";
 import AiAssistPanel from "./AiAssistPanel";
 import { AiCardContent, useAiSurface } from "./AiCard";
 import { useAiAssistStatus } from "./useAiAssist";
+import { useTranslation } from "@/i18n/react";
 
 export default function AiAssistMenu({ accountId, value, onChange, surface = "general", channel, field = "body", subjectSource, conversation, draftAction = null, label = "", className = "", align = "end", side = "bottom", resetKey = "", disabled = false }) {
+  const { t } = useTranslation("ai");
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef(null);
@@ -38,14 +40,14 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
   const focusRef = useAiSurface(open, () => setOpen(false));
   useEffect(() => { setOpen(false); }, [resetKey]);
   if (!flag || !acc) return null;
-  const title = reason || "AI Assist: rewrite, fix, shorten, translate (Ctrl+J)";
+  const title = reason || t("assist.menu.button_title");
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           ref={triggerRef}
           type="button"
-          aria-label={label ? undefined : "AI assist"}
+          aria-label={label ? undefined : t("assist.menu.button_label")}
           aria-haspopup="dialog"
           title={title}
           disabled={disabled}
@@ -62,7 +64,7 @@ export default function AiAssistMenu({ accountId, value, onChange, surface = "ge
         </button>
       </PopoverTrigger>
       {open ? (
-        <AiCardContent label="AI Assist" kind="menu" side={side} align={align} focusRef={focusRef} returnFocus={returnFocus} layerFrom={() => triggerRef.current}>
+        <AiCardContent label={t("assist.panel.title")} kind="menu" side={side} align={align} focusRef={focusRef} returnFocus={returnFocus} layerFrom={() => triggerRef.current}>
           <AiAssistPanel
             accountId={acc}
             value={value}

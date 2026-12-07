@@ -13,8 +13,10 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { ArrowLeft, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { AI_CARD_EDGE, AI_CARD_MAX_HEIGHT, AI_LAYER, aiCardWidth, aiLayerFor, aiSurfaces, keepOpenOnOutside } from "@/lib/aiAssistModel";
 
+// English copy of the default footer note (shown translated: ai:assist.card.note).
 export const AI_NOTE = "AI suggestions only. Nothing is sent until you click Send.";
 
 const iconBtn = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary";
@@ -125,11 +127,13 @@ export const AiCardContent = React.forwardRef(function AiCardContent(
 });
 
 /** Title row: ✦ + title (+ back), close on the right. */
-export function AiCardHeader({ title, onClose, onBack, closeLabel = "Close AI", titleId }) {
+export function AiCardHeader({ title, onClose, onBack, closeLabel: closeLabelProp, titleId }) {
+  const { t } = useTranslation("ai");
+  const closeLabel = closeLabelProp ?? t("assist.card.close");
   return (
     <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-2.5 py-1.5">
       {onBack ? (
-        <button type="button" aria-label="Back to AI actions" onClick={onBack} className={iconBtn}>
+        <button type="button" aria-label={t("assist.card.back")} onClick={onBack} className={iconBtn}>
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         </button>
       ) : (
@@ -155,7 +159,9 @@ export function AiCardBody({ children, className, busy, ...props }) {
 }
 
 /** Buttons (always in view) and the small print. */
-export function AiCardFooter({ children, note = AI_NOTE }) {
+export function AiCardFooter({ children, note: noteProp }) {
+  const { t } = useTranslation("ai");
+  const note = noteProp === undefined ? t("assist.card.note") : noteProp;
   return (
     <div className="shrink-0 border-t border-line px-3 py-2">
       {children ? <div className="flex flex-wrap items-center gap-1.5">{children}</div> : null}
@@ -164,7 +170,9 @@ export function AiCardFooter({ children, note = AI_NOTE }) {
   );
 }
 
-export function AiLoading({ label = "Writing…" }) {
+export function AiLoading({ label: labelProp }) {
+  const { t } = useTranslation("ai");
+  const label = labelProp ?? t("assist.card.writing");
   return (
     <p role="status" className="flex items-center gap-1.5 py-1 text-[12.5px] text-ink-3">
       <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{label}
@@ -173,12 +181,13 @@ export function AiLoading({ label = "Writing…" }) {
 }
 
 export function AiError({ message, onRetry }) {
+  const { t } = useTranslation("ai");
   return (
     <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
       <p className="min-w-0 flex-1 whitespace-pre-wrap">{message}</p>
       {onRetry ? (
         <button type="button" onClick={onRetry} className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-ink-2 hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />Try Again
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />{t("assist.try_again")}
         </button>
       ) : null}
     </div>

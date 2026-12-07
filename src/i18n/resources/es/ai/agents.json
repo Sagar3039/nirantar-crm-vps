@@ -1,0 +1,115 @@
+{
+  "title": "Agentes de IA",
+  "description": "La IA de conversaciones lee los SMS, mensajes de WhatsApp y correos entrantes, y redacta o envía respuestas con lo que le enseñes.",
+  "new_agent": "Nuevo agente",
+  "locked_title": "Los agentes de IA no están incluidos en el plan de esta cuenta",
+  "channels": {
+    "sms": "SMS",
+    "whatsapp": "WhatsApp",
+    "email": "Correo"
+  },
+  "key_missing": {
+    "title": "Agrega tu clave de API de Anthropic para activar las respuestas de IA",
+    "body": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que el administrador de la plataforma guarde la clave como el secreto de Cloud Functions <code>ANTHROPIC_API_KEY</code>.",
+    "body_sdk": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que el administrador de la plataforma guarde la clave como el secreto de Cloud Functions <code>ANTHROPIC_API_KEY</code> e instale el SDK de Anthropic en Cloud Functions."
+  },
+  "plan_locked": {
+    "title": "Los agentes de IA no están incluidos en el plan de esta cuenta",
+    "body_named": "El plan <b>{{plan}}</b> no incluye agentes de IA, así que aquí no se pueden crear, cambiar, probar ni activar agentes. Los agentes, las sugerencias y el uso existentes siguen visibles.",
+    "body_current": "El plan actual no incluye agentes de IA, así que aquí no se pueden crear, cambiar, probar ni activar agentes. Los agentes, las sugerencias y el uso existentes siguen visibles.",
+    "compare": "Comparar planes",
+    "ask_upgrade": "Solicitar una mejora"
+  },
+  "test": {
+    "title": "Probar {{name}}",
+    "agent_fallback": "agente",
+    "description": "Chatea como si fueras un cliente. No se envía nada a nadie; cada respuesta de prueba cuenta para el uso.",
+    "submit": "Enviar mensaje de prueba",
+    "declined": "(El modelo no quiso responder a este mensaje).",
+    "no_reply": "(Sin respuesta).",
+    "failed": "La prueba falló.",
+    "tokens": "{{input}} tokens de entrada / {{output}} de salida",
+    "handoff": "se pasaría a una persona",
+    "outside_hours": "fuera del horario de atención",
+    "hint": "Prueba con una pregunta que haría un cliente, como “¿Cuál es su horario?”.",
+    "message_label": "Mensaje de prueba",
+    "message_placeholder": "Escribe un mensaje de cliente…"
+  },
+  "toast": {
+    "pages_unreadable_one": "No se pudo leer {{count}} página de conocimiento: {{error}}",
+    "pages_unreadable_many": "No se pudieron leer {{count}} páginas de conocimiento: {{error}}",
+    "pages_unreadable_other": "No se pudieron leer {{count}} páginas de conocimiento: {{error}}",
+    "saved": "Agente guardado.",
+    "created": "Agente creado.",
+    "update_failed": "No se pudo actualizar el agente.",
+    "pages_read_one": "Se leyeron {{ok}} de {{count}} página.",
+    "pages_read_many": "Se leyeron {{ok}} de {{count}} páginas.",
+    "pages_read_other": "Se leyeron {{ok}} de {{count}} páginas.",
+    "refresh_failed": "No se pudieron actualizar las páginas.",
+    "deleted": "Agente eliminado.",
+    "delete_failed": "No se pudo eliminar el agente."
+  },
+  "delete": {
+    "title": "¿Eliminar {{name}}?",
+    "description": "El agente deja de responder de inmediato. Las respuestas anteriores y el uso se conservan. Esta acción no se puede deshacer.",
+    "confirm": "Eliminar agente"
+  },
+  "tabs": {
+    "agents": "Agentes",
+    "suggestions": "Sugerencias",
+    "usage": "Uso",
+    "assistant": "Asistente de IA"
+  },
+  "list": {
+    "title": "Todos los agentes",
+    "summary_one": "{{count}} agente · {{active}} activos",
+    "summary_many": "{{count}} agentes · {{active}} activos",
+    "summary_other": "{{count}} agentes · {{active}} activos",
+    "empty_title": "Todavía no hay agentes",
+    "empty_body_locked": "Los agentes de IA necesitan un plan que los incluya. Cuando tu plan los incluya, crea aquí un agente y enséñale la información de tu negocio.",
+    "empty_body": "Crea un agente, enséñale la información de tu negocio y elige sus canales. Empieza en pausa hasta que lo actives.",
+    "mode_auto": "Respuesta automática",
+    "mode_suggest": "Sugerir respuestas",
+    "pages_read": "{{read}}/{{total}} páginas leídas",
+    "active": "Activo",
+    "paused": "En pausa",
+    "test": "Probar",
+    "configure": "Configurar",
+    "refresh_pages": "Actualizar páginas",
+    "pause": "Pausar",
+    "activate": "Activar"
+  },
+  "suggestions": {
+    "title": "Respuestas sugeridas",
+    "description": "Respuestas que los agentes redactaron pero no enviaron. Envíalas, edítalas o descártalas; también aparecen en la conversación.",
+    "filter": "Filtrar sugerencias",
+    "pending": "Pendientes",
+    "sent": "Enviadas",
+    "dismissed": "Descartadas",
+    "all": "Todas",
+    "empty_pending": "No hay respuestas en espera",
+    "empty_filtered": "No hay sugerencias aquí",
+    "empty_body": "Cuando un agente redacte una respuesta que necesite a una persona, aparecerá aquí.",
+    "contact": "Contacto"
+  },
+  "usage": {
+    "calls_30d": "Llamadas al modelo (30 días)",
+    "auto_sent": "Respuestas automáticas enviadas",
+    "input_tokens_stat": "Tokens de entrada",
+    "output_tokens_stat": "Tokens de salida",
+    "by_agent": "Por agente",
+    "by_agent_description": "Últimos 30 días. Anthropic factura el uso al propietario de la clave.",
+    "empty_title": "Todavía no hay uso",
+    "empty_body": "El uso aparece cuando un agente redacta o envía su primera respuesta, o después de una prueba.",
+    "agent": "Agente",
+    "calls": "Llamadas",
+    "auto": "Automáticas",
+    "suggested": "Sugeridas",
+    "tests": "Pruebas",
+    "input_tokens": "Tokens de entrada",
+    "output_tokens": "Tokens de salida",
+    "workflow_steps": "Pasos de IA de flujos de trabajo",
+    "no_agent": "Sin agente",
+    "deleted_agent": "Agente eliminado"
+  }
+}

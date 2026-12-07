@@ -15,6 +15,7 @@ import { isAssistableField } from "@/lib/aiAssistModel";
 import AiAssistPanel from "./AiAssistPanel";
 import { AiCardBody, AiCardContent, AiCardHeader, useAiSurface } from "./AiCard";
 import { useAiAssistStatus } from "./useAiAssist";
+import { useTranslation } from "@/i18n/react";
 
 const SURFACE_BY_PATH = [
   [/\/conversations/, "conversations"], [/\/(marketing|campaigns|email)/, "campaigns"], [/\/(automation|workflows)/, "workflows"],
@@ -59,6 +60,7 @@ const windowPoint = () => ({
 });
 
 export default function AiAssistProvider({ accountId, children }) {
+  const { t } = useTranslation("ai");
   const { flag, accountId: acc, reason } = useAiAssistStatus(accountId);
   const location = useLocation();
   const lastField = useRef(null);
@@ -104,7 +106,7 @@ export default function AiAssistProvider({ accountId, children }) {
           <PopoverAnchor virtualRef={anchorRef} />
           {target ? (
             <AiCardContent
-              label="Ask AI"
+              label={t("assist.ask_ai.title")}
               kind="menu"
               side="bottom"
               align={target.el ? "start" : "center"}
@@ -117,14 +119,14 @@ export default function AiAssistProvider({ accountId, children }) {
             >
               {!target.el ? (
                 <>
-                  <AiCardHeader title="Ask AI" onClose={close} />
+                  <AiCardHeader title={t("assist.ask_ai.title")} onClose={close} />
                   <AiCardBody role="status">
-                    <p className="text-[13px] leading-snug text-ink-2">Click into a text box (a message, note, email or description), then press Ctrl+J to rewrite, fix, shorten, expand or translate what you wrote.</p>
+                    <p className="text-[13px] leading-snug text-ink-2">{t("assist.ask_ai.hint")}</p>
                   </AiCardBody>
                 </>
               ) : (
                 <AiAssistPanel
-                  title="Ask AI"
+                  title={t("assist.ask_ai.title")}
                   accountId={acc}
                   value={target.value}
                   onApply={(v) => { if (target.el?.isConnected) setFieldValue(target.el, v); }}

@@ -18,11 +18,14 @@ import { TONES, LANGUAGES, QUICK_ACTIONS, actionTitle, applyText, appendText, ch
 import { streamAiText, runAiAction } from "@/lib/aiAssistApi";
 import { backendEnv } from "@/lib/backendEnv";
 import { AiCardBody, AiCardFooter, AiCardHeader, AiEmpty, AiError, AiLoading } from "./AiCard";
+import { useTranslation } from "@/i18n/react";
 
 const chip = "rounded-full border border-line-2 bg-surface-2 px-2.5 py-1 text-[12px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
 const row = "flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
 
-export default function AiAssistPanel({ title = "AI Assist", accountId, value = "", onApply, surface = "general", channel, field = "body", subjectSource = "", conversation = null, draftAction = null, reason = null, onDone = () => {} }) {
+export default function AiAssistPanel({ title: titleProp, accountId, value = "", onApply, surface = "general", channel, field = "body", subjectSource = "", conversation = null, draftAction = null, reason = null, onDone = () => {} }) {
+  const { t } = useTranslation("ai");
+  const title = titleProp ?? t("assist.panel.title");
   const [view, setView] = useState("menu"); // menu | result | subjects
   const [job, setJob] = useState(null); // { action, tone, language }
   const [text, setText] = useState("");
@@ -61,8 +64,8 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
     setView("result");
     setText("");
     try {
-      const out = await streamAiText(accountId, { ...baseBody(), action, text: value, ...opts }, { signal: ctrl.signal, onText: (t) => { if (!ctrl.signal.aborted) setText(t); } });
-      if (!ctrl.signal.aborted && out.status === "refused") setError(out.message || "The AI declined to help with this text.");
+      const out = await streamAiText(accountId, { ...baseBody(), action, text: value, ...opts }, { signal: ctrl.signal, onText: (next) => { if (!ctrl.signal.aborted) setText(next); } });
+      if (!ctrl.signal.aborted && out.status === "refused") setError(out.message || t("assist.panel.declined"));
     } catch (err) { failed(ctrl, err); } finally { end(ctrl); }
   };
 
@@ -80,7 +83,7 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
 
   const apply = (next) => {
     onApply?.(next);
-    toast.success("AI text added. Review it before you send.");
+    toast.success(t("assist.panel.text_added"));
     onDone();
   };
   const back = () => { abortRef.current?.abort(); setBusy(false); setView("menu"); setError(""); };
@@ -98,11 +101,11 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
   if (view === "subjects") {
     return (
       <>
-        <AiCardHeader title="Subject Lines" onBack={back} onClose={close} />
+        <AiCardHeader title={t("assist.panel.subject_lines")} onBack={back} onClose={close} />
         <AiCardBody busy={busy} className="px-1.5">
           {error ? <div className="px-1.5"><AiError message={error} onRetry={busy ? undefined : suggestSubjects} /></div> : null}
           {busy ? <div className="px-1.5"><AiLoading /></div> : null}
-          {!busy && !error && Array.isArray(subjects) && !subjects.length ? <div className="px-1.5"><AiEmpty>No subject lines this time. Try again.</AiEmpty></div> : null}
+          {!busy && !error && Array.isArray(subjects) && !subjects.length ? <div className="px-1.5"><AiEmpty>{t("assist.panel.no_subjects")}</AiEmpty></div> : null}
           {!busy && Array.isArray(subjects) && subjects.length ? (
             <div className="space-y-0.5">
               {subjects.map((s, i) => (
@@ -114,8 +117,8 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
             </div>
           ) : null}
         </AiCardBody>
-        <AiCardFooter note="AI can make mistakes. Check it before sending.">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={suggestSubjects}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Try Again</Button>
+        <AiCardFooter note={t("assist.panel.note_subjects")}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={suggestSubjects}><RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{t("assist.try_again")}</Button>
         </AiCardFooter>
       </>
     );
@@ -138,24 +141,24 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
             {text || (busy ? <AiLoading /> : null)}
           </div>
         </AiCardBody>
-        <AiCardFooter note="AI can make mistakes. Check names, prices and dates before sending.">
-          <Button size="sm" data-ai-autofocus="" disabled={busy || !text} onClick={() => apply(applyText(job.action, value, text))}>{isContinue ? "Add to Text" : "Replace Text"}</Button>
+        <AiCardFooter note={t("assist.panel.note_result")}>
+          <Button size="sm" data-ai-autofocus="" disabled={busy || !text} onClick={() => apply(applyText(job.action, value, text))}>{isContinue ? t("assist.panel.add_to_text") : t("assist.panel.replace_text")}</Button>
           {!isContinue && field !== "subject" && (
-            <Button size="sm" variant="outline" disabled={busy || !text} onClick={() => apply(appendText(value, text))}>Insert Below</Button>
+            <Button size="sm" variant="outline" disabled={busy || !text} onClick={() => apply(appendText(value, text))}>{t("assist.panel.insert_below")}</Button>
           )}
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => { const { action, ...opts } = job; start(action, opts); }}>
-            <RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Try Again
+            <RotateCcw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />{t("assist.try_again")}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            aria-label="Copy AI text"
+            aria-label={t("assist.panel.copy_text")}
             disabled={busy || !text}
-            onClick={() => { navigator.clipboard?.writeText(text).then(() => toast.success("Copied")).catch(() => {}); }}
+            onClick={() => { navigator.clipboard?.writeText(text).then(() => toast.success(t("assist.copied"))).catch(() => {}); }}
           >
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
           </Button>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={close}>Discard</Button>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={close}>{t("assist.panel.discard")}</Button>
         </AiCardFooter>
       </>
     );
@@ -168,29 +171,29 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
         {draftAction ? (
           <div className="px-1.5 pb-2">
             <Button size="sm" className="w-full" data-ai-autofocus="" onClick={() => start(draftAction.action, { records: draftAction.records })}>
-              {draftAction.label || "Write It for Me"}
+              {draftAction.label || t("assist.panel.write_for_me")}
             </Button>
           </div>
         ) : null}
-        {!hasText && field !== "subject" && <p className="px-1.5 pb-2 text-[12.5px] text-ink-3">{draftAction ? "Or write a few words, then pick what the AI should do with them." : "Write a few words first, then pick what the AI should do with them."}</p>}
+        {!hasText && field !== "subject" && <p className="px-1.5 pb-2 text-[12.5px] text-ink-3">{draftAction ? t("assist.panel.hint_or_write") : t("assist.panel.hint_write_first")}</p>}
         <div className="px-1.5 pb-2">
-          <p className="mb-1 text-[12px] font-medium text-ink-3" id={`${ids}-tone`}>Rewrite Tone</p>
+          <p className="mb-1 text-[12px] font-medium text-ink-3" id={`${ids}-tone`}>{t("assist.panel.rewrite_tone")}</p>
           <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={`${ids}-tone`}>
-            {TONES.map((t, i) => (
-              <button key={t.id} type="button" data-ai-autofocus={i === 0 && !draftAction ? "" : undefined} className={chip} disabled={!hasText} onClick={() => start("rewrite", { tone: t.id })}>{t.label}</button>
+            {TONES.map((tone, i) => (
+              <button key={tone.id} type="button" data-ai-autofocus={i === 0 && !draftAction ? "" : undefined} className={chip} disabled={!hasText} onClick={() => start("rewrite", { tone: tone.id })}>{tone.label}</button>
             ))}
           </div>
         </div>
-        <div className="border-t border-line pt-1" role="group" aria-label="Edit">
+        <div className="border-t border-line pt-1" role="group" aria-label={t("assist.panel.edit")}>
           {QUICK_ACTIONS.map((a) => (
             <button key={a.id} type="button" className={row} disabled={!hasText} onClick={() => start(a.id)}>{a.label}</button>
           ))}
           {field === "subject" || subjectSource ? (
-            <button type="button" className={row} onClick={suggestSubjects}>Suggest Subject Lines</button>
+            <button type="button" className={row} onClick={suggestSubjects}>{t("assist.panel.suggest_subjects")}</button>
           ) : null}
         </div>
         <div className="border-t border-line px-1.5 pb-1 pt-2">
-          <p className="mb-1 text-[12px] font-medium text-ink-3" id={`${ids}-lang`}>Translate</p>
+          <p className="mb-1 text-[12px] font-medium text-ink-3" id={`${ids}-lang`}>{t("assist.panel.translate")}</p>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby={`${ids}-lang`}>
             {LANGUAGES.map((l) => (
               <button key={l.id} type="button" className={chip} disabled={!hasText} onClick={() => start("translate", { language: l.id })}>{l.label}</button>
@@ -200,20 +203,20 @@ export default function AiAssistPanel({ title = "AI Assist", accountId, value = 
               onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); /* React events bubble through the portal: never submit the form the ✦ button sits in */ if (otherLang.trim()) start("translate", { language: otherLang.trim() }); }}
             >
               <input
-                aria-label="Other language"
+                aria-label={t("assist.panel.other_language")}
                 value={otherLang}
                 onChange={(e) => setOtherLang(e.target.value)}
-                placeholder="Other…"
+                placeholder={t("assist.panel.other_placeholder")}
                 maxLength={40}
                 disabled={!hasText}
                 className="h-7 w-24 rounded-lg border border-line-2 bg-surface-3 px-2 text-[12px] text-ink placeholder:text-ink-4 disabled:opacity-40"
               />
-              <button type="submit" className={chip} disabled={!hasText || !otherLang.trim()}>Go</button>
+              <button type="submit" className={chip} disabled={!hasText || !otherLang.trim()}>{t("assist.panel.go")}</button>
             </form>
           </div>
         </div>
       </AiCardBody>
-      <AiCardFooter note="Tip: press Ctrl+J in any text box. Nothing is sent by the AI." />
+      <AiCardFooter note={t("assist.panel.note_menu")} />
     </>
   );
 }

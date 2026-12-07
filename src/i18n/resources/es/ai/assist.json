@@ -1,0 +1,129 @@
+{
+  "try_again": "Reintentar",
+  "copied": "Copiado",
+  "card": {
+    "close": "Cerrar IA",
+    "back": "Volver a las acciones de IA",
+    "note": "Solo son sugerencias de la IA. No se envía nada hasta que hagas clic en Enviar.",
+    "writing": "Escribiendo…"
+  },
+  "menu": {
+    "button_title": "Asistente de IA: reescribir, corregir, acortar, traducir (Ctrl+J)",
+    "button_label": "Asistente de IA"
+  },
+  "ask_ai": {
+    "title": "Preguntar a la IA",
+    "hint": "Haz clic en un cuadro de texto (un mensaje, nota, correo o descripción) y presiona Ctrl+J para reescribir, corregir, acortar, ampliar o traducir lo que escribiste."
+  },
+  "panel": {
+    "title": "Asistente de IA",
+    "declined": "La IA no quiso ayudar con este texto.",
+    "text_added": "Texto de IA agregado. Revísalo antes de enviarlo.",
+    "subject_lines": "Líneas de asunto",
+    "no_subjects": "Esta vez no hay líneas de asunto. Vuelve a intentarlo.",
+    "note_subjects": "La IA puede equivocarse. Revísalo antes de enviarlo.",
+    "note_result": "La IA puede equivocarse. Revisa nombres, precios y fechas antes de enviarlo.",
+    "note_menu": "Consejo: presiona Ctrl+J en cualquier cuadro de texto. La IA no envía nada.",
+    "add_to_text": "Agregar al texto",
+    "replace_text": "Reemplazar texto",
+    "insert_below": "Insertar debajo",
+    "copy_text": "Copiar texto de IA",
+    "discard": "Descartar",
+    "write_for_me": "Escríbelo por mí",
+    "hint_or_write": "O escribe unas palabras y elige qué debe hacer la IA con ellas.",
+    "hint_write_first": "Primero escribe unas palabras y luego elige qué debe hacer la IA con ellas.",
+    "rewrite_tone": "Cambiar el tono",
+    "edit": "Editar",
+    "suggest_subjects": "Sugerir líneas de asunto",
+    "translate": "Traducir",
+    "other_language": "Otro idioma",
+    "other_placeholder": "Otro…",
+    "go": "Ir"
+  },
+  "conversation": {
+    "checking": "Comprobando la IA…",
+    "reply_added": "Respuesta agregada al cuadro de mensaje. Revísala y luego envíala.",
+    "tools": {
+      "replies": "Sugerir respuestas",
+      "draft": "Redactar respuesta",
+      "analysis": "Analizar"
+    },
+    "toolbar": "Herramientas de IA para esta conversación",
+    "close_result": "Cerrar el resultado de la IA",
+    "loading": {
+      "replies": "Escribiendo respuestas…",
+      "draft": "Escribiendo…",
+      "analysis": "Leyendo la conversación…"
+    },
+    "suggested_replies": "Respuestas sugeridas",
+    "option": "Opción {{n}}",
+    "use": "Usar",
+    "no_suggestions": "Esta vez no hay sugerencias. Vuelve a intentarlo.",
+    "no_draft": "Esta vez no hay borrador. Vuelve a intentarlo.",
+    "customer_wants": "El cliente quiere",
+    "sentiment": "Sentimiento",
+    "sentiments": {
+      "positive": "positivo",
+      "neutral": "neutral",
+      "negative": "negativo",
+      "mixed": "mixto"
+    },
+    "urgency": "Urgencia",
+    "urgencies": {
+      "low": "baja",
+      "medium": "media",
+      "high": "alta"
+    },
+    "open_questions": "Preguntas abiertas",
+    "next_steps": "Próximos pasos sugeridos",
+    "no_analysis": "Esta vez no hay análisis. Vuelve a intentarlo.",
+    "use_draft": "Usar borrador",
+    "copy_draft": "Copiar borrador",
+    "analyse_again": "Volver a analizar"
+  },
+  "settings": {
+    "saved": "Configuración del asistente de IA guardada",
+    "title": "Asistente de IA",
+    "description": "Sugiere respuestas, reescribe textos y resume conversaciones en todo el CRM. Nunca envía nada: una persona siempre revisa y hace clic en Enviar.",
+    "enabled_label": "Asistente de IA",
+    "enabled_hint": "Si lo desactivas, se ocultan los botones de IA para todos en esta subcuenta.",
+    "enabled_aria": "Asistente de IA activado",
+    "brand_voice": "Voz de la marca",
+    "brand_voice_hint": "Cómo deben sonar tus mensajes, p. ej. “Cálido y breve. Por WhatsApp se puede usar un tono informal. Nunca uses jerga en el correo.”",
+    "business": "Sobre el negocio",
+    "business_hint": "Una o dos frases: qué vendes, a quién y dónde.",
+    "language": "Idioma predeterminado",
+    "language_hint": "Español, inglés, hindi o cualquier otro.",
+    "language_placeholder": "Español",
+    "signature": "Despedida del correo",
+    "signature_hint": "Se usa cuando la IA escribe un correo.",
+    "save": "Guardar configuración de IA"
+  },
+  "insight": {
+    "titles": {
+      "contact_summary": "Resumen de IA",
+      "deal_insights": "Análisis de IA",
+      "daily_briefing": "Resumen diario de IA"
+    },
+    "working": "Procesando…",
+    "generate": "Generar",
+    "intro": {
+      "daily_briefing": "Quién espera una respuesta, las citas de hoy y las oportunidades que necesitan atención.",
+      "deal_insights": "El riesgo y el mejor próximo paso, según el historial de esta oportunidad.",
+      "contact_summary": "Un breve resumen de este contacto a partir de mensajes, oportunidades y citas."
+    },
+    "risk": "Riesgo:",
+    "risk_levels": {
+      "low": "bajo",
+      "medium": "medio",
+      "high": "alto"
+    },
+    "next_step": "Próximo paso:",
+    "highlights": "Puntos destacados",
+    "open_items": "Pendientes",
+    "risks": "Riesgos",
+    "watch_out": "Ten en cuenta",
+    "next_steps": "Próximos pasos",
+    "note": "Resumen de IA a partir de tus registros. Revísalo antes de actuar."
+  }
+}
