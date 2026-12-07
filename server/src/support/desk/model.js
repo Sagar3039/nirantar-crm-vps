@@ -204,7 +204,7 @@ export const DEFAULT_QUEUES = Object.freeze([
 export function defaultSettings() {
   return {
     version: 1, default_tier: "gold", grace_days: 14, reopen_days: REOPEN_DAYS, auto_close_days: AUTO_CLOSE_DAYS, pause_cap_days: PAUSE_CAP_DAYS,
-    warn_pct: 75, capacity_default: 8,
+    warn_pct: 75, capacity_default: 8, digest_enabled: true, digest_hour: 9,
     matrix: JSON.parse(JSON.stringify(DEFAULT_MATRIX)), calendars: JSON.parse(JSON.stringify(DEFAULT_CALENDARS)),
     sla: JSON.parse(JSON.stringify(DEFAULT_SLA)), escalation: { ...DEFAULT_ESCALATION }, queues: JSON.parse(JSON.stringify(DEFAULT_QUEUES)),
   };
@@ -250,6 +250,8 @@ export function cleanSettings(raw = {}) {
     pause_cap_days: intIn(r.pause_cap_days, 0, 30, d.pause_cap_days),
     warn_pct: intIn(r.warn_pct, 10, 99, d.warn_pct),
     capacity_default: intIn(r.capacity_default, 1, 200, d.capacity_default),
+    digest_enabled: typeof r.digest_enabled === "boolean" ? r.digest_enabled : d.digest_enabled,
+    digest_hour: intIn(r.digest_hour, 0, 23, d.digest_hour),
   };
   if (r.matrix && typeof r.matrix === "object") {
     for (const t of TIERS) {

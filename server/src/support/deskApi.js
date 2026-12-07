@@ -50,7 +50,7 @@ export function getDesk(pool, { config = {}, env = process.env, log = (m) => con
     }
   }
   desk = createDesk({
-    pool, store, emit, alerts, log,
+    pool, store, emit, alerts, log, mailer: () => mail(),
     csatPath: (c) => { const t = csatToken(secret, c.id); return t ? `/help-desk/feedback/${t}` : null; },
     replyTo: (c) => caseReplyAddress(inbox, c.id),
   });
