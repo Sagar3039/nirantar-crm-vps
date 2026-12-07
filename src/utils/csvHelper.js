@@ -443,29 +443,30 @@ export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
     return "";
   }
 
+  // i18n-ignore below: CSV header names (Contacts > Import matches them), never translated
   const standardColumns = [
-    { key: "first_name", label: "First Name" },
-    { key: "last_name", label: "Last Name" },
-    { key: "email", label: "Email" },
-    { key: "phone", label: "Phone" },
+    { key: "first_name", label: "First Name" }, // i18n-ignore
+    { key: "last_name", label: "Last Name" }, // i18n-ignore
+    { key: "email", label: "Email" }, // i18n-ignore
+    { key: "phone", label: "Phone" }, // i18n-ignore
     // Lists of the primary Email / Phone, one cell each (re-imported by the "Additional Emails / Phones" columns)
-    { key: "additional_emails", label: "Additional Emails", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
-    { key: "additional_phones", label: "Additional Phones", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
-    { key: "company", label: "Business Name" },
-    { key: "job_title", label: "Job Title" },
-    { key: "status", label: "Status" },
-    { key: "source", label: "Source" },
-    { key: "tags", label: "Tags", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
-    { key: "address", label: "Street Address" },
-    { key: "city", label: "City" },
-    { key: "state", label: "State" },
-    { key: "postal_code", label: "Postal Code" },
-    { key: "country", label: "Country" },
-    { key: "website", label: "Website" },
-    { key: "date_of_birth", label: "Date Of Birth" },
-    { key: "timezone", label: "Time Zone" },
-    { key: "linkedin", label: "LinkedIn URL" },
-    { key: "created_date", label: "Created Date" }
+    { key: "additional_emails", label: "Additional Emails", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") }, // i18n-ignore
+    { key: "additional_phones", label: "Additional Phones", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") }, // i18n-ignore
+    { key: "company", label: "Business Name" }, // i18n-ignore
+    { key: "job_title", label: "Job Title" }, // i18n-ignore
+    { key: "status", label: "Status" }, // i18n-ignore
+    { key: "source", label: "Source" }, // i18n-ignore
+    { key: "tags", label: "Tags", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") }, // i18n-ignore
+    { key: "address", label: "Street Address" }, // i18n-ignore
+    { key: "city", label: "City" }, // i18n-ignore
+    { key: "state", label: "State" }, // i18n-ignore
+    { key: "postal_code", label: "Postal Code" }, // i18n-ignore
+    { key: "country", label: "Country" }, // i18n-ignore
+    { key: "website", label: "Website" }, // i18n-ignore
+    { key: "date_of_birth", label: "Date Of Birth" }, // i18n-ignore
+    { key: "timezone", label: "Time Zone" }, // i18n-ignore
+    { key: "linkedin", label: "LinkedIn URL" }, // i18n-ignore
+    { key: "created_date", label: "Created Date" } // i18n-ignore
   ];
 
   // The contact custom fields (a value saved under the field's name by an older import is read too)
@@ -476,7 +477,7 @@ export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
     field: cf
   }));
 
-  const allColumns = [...standardColumns, ...customCols, { key: "id", label: "Contact ID" }];
+  const allColumns = [...standardColumns, ...customCols, { key: "id", label: "Contact ID" }]; // i18n-ignore
 
   // Header line
   const headerLine = allColumns.map(col => escapeCsvField(col.label)).join(",");
@@ -1070,19 +1071,20 @@ export function parseCompaniesCsv(csvText, subAccountId = null) {
 export function exportCompaniesToCsv(companies = []) {
   if (!companies || companies.length === 0) return "";
 
+  // i18n-ignore below: CSV header names (Contacts > Import matches them), never translated
   const columns = [
-    { key: "name", label: "Company Name" },
-    { key: "phone", label: "Phone" },
-    { key: "email", label: "Email" },
-    { key: "website", label: "Website" },
-    { key: "industry", label: "Industry" },
-    { key: "address", label: "Street Address" },
-    { key: "city", label: "City" },
-    { key: "state", label: "State" },
-    { key: "postal_code", label: "Postal Code" },
-    { key: "country", label: "Country" },
-    { key: "contactsCount", label: "Associated Contacts", format: (c) => Array.isArray(c.contacts) ? c.contacts.length : (c.contacts_count || 0) },
-    { key: "created_at", label: "Created Date" }
+    { key: "name", label: "Company Name" }, // i18n-ignore
+    { key: "phone", label: "Phone" }, // i18n-ignore
+    { key: "email", label: "Email" }, // i18n-ignore
+    { key: "website", label: "Website" }, // i18n-ignore
+    { key: "industry", label: "Industry" }, // i18n-ignore
+    { key: "address", label: "Street Address" }, // i18n-ignore
+    { key: "city", label: "City" }, // i18n-ignore
+    { key: "state", label: "State" }, // i18n-ignore
+    { key: "postal_code", label: "Postal Code" }, // i18n-ignore
+    { key: "country", label: "Country" }, // i18n-ignore
+    { key: "contactsCount", label: "Associated Contacts", format: (c) => Array.isArray(c.contacts) ? c.contacts.length : (c.contacts_count || 0) }, // i18n-ignore
+    { key: "created_at", label: "Created Date" } // i18n-ignore
   ];
 
   const headerLine = columns.map(c => escapeCsvField(c.label)).join(",");

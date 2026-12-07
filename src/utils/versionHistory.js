@@ -154,6 +154,7 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
   for (const key of NON_RESTORABLE_ACCOUNT_FIELDS) delete data[key];
   if (Object.keys(data).length === 0) return false;
   // writeSubAccount keeps the stored recording keys itself.
+  // i18n-ignore: an edit name writeSubAccount does not show (src/lib/tenancyWrites.js keeps it unused)
   await (await tenancyWrites()).writeSubAccount(accountId, data, { label: "Restored settings" });
   return true;
 }

@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 653 | 289 | 7211 | 12901 | 64.1% |
+| 869 | 658 | 290 | 7140 | 12908 | 64.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13409 | 13409 | 100% | 184 | 0 | 0 |
+| es | 13416 | 13416 | 100% | 184 | 0 | 0 |
 
 ## Modules
 
@@ -44,7 +44,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 1 | 81 | 0 | 0% |
 | audit | 5 | 1 | 79 | 0 | 0% |
 | onboarding | 2 | 1 | 74 | 0 | 0% |
-| utils | 8 | 4 | 71 | 0 | 0% |
 | portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
 | account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
@@ -91,6 +90,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
+| utils | 9 | 9 | 0 | 7 | 100% |
 
 ## Files with hard-coded strings
 
@@ -417,17 +417,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/onboarding/OnboardingWizard.jsx | 74 | 0 | baseline |
-
-</details>
-
-<details><summary>utils: 71 in 4 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/utils/csvHelper.js | 34 | 0 | baseline |
-| src/utils/countries.js | 29 | 0 | baseline |
-| src/utils/businessTypes.js | 7 | 0 | baseline |
-| src/utils/versionHistory.js | 1 | 0 | baseline |
 
 </details>
 

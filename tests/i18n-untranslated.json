@@ -211,10 +211,6 @@
     "src/pages/public/helpdesk/HelpDeskContact.jsx",
     "src/pages/public/helpdesk/HelpDeskFeedback.jsx",
     "src/pages/public/sites/PublicForm.jsx",
-    "src/pages/public/sites/PublicSitePage.jsx",
-    "src/utils/businessTypes.js",
-    "src/utils/countries.js",
-    "src/utils/csvHelper.js",
-    "src/utils/versionHistory.js"
+    "src/pages/public/sites/PublicSitePage.jsx"
   ]
 }

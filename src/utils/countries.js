@@ -71,36 +71,37 @@ export const COUNTRIES = [
   { code: "YE", name: "Yemen", dialCode: "967" }
 ];
 
+// i18n-ignore below: GMT offsets, IANA zone ids and zone abbreviations (the same in every language)
 export const TIMEZONES = [
-  { value: "Pacific/Midway", label: "GMT-11:00 Midway (SST)" },
-  { value: "Pacific/Honolulu", label: "GMT-10:00 Hawaii/Honolulu (HST)" },
-  { value: "America/Anchorage", label: "GMT-09:00 Alaska (AKST)" },
-  { value: "America/Los_Angeles", label: "GMT-08:00 America/Los_Angeles (PST)" },
-  { value: "America/Denver", label: "GMT-07:00 America/Denver (MST)" },
-  { value: "America/Chicago", label: "GMT-06:00 America/Chicago (CST)" },
-  { value: "America/New_York", label: "GMT-05:00 America/New_York (Eastern, EST/EDT)" },
-  { value: "America/Caracas", label: "GMT-04:30 America/Caracas (VEST)" },
-  { value: "America/Halifax", label: "GMT-04:00 America/Halifax (AST)" },
-  { value: "America/Sao_Paulo", label: "GMT-03:00 America/Sao_Paulo (BRT)" },
-  { value: "America/St_Johns", label: "GMT-03:30 America/St_Johns (NST)" },
-  { value: "Atlantic/Azores", label: "GMT-01:00 Atlantic/Azores (AZOT)" },
-  { value: "Europe/London", label: "GMT+00:00 Europe/London (GMT)" },
-  { value: "Europe/Paris", label: "GMT+01:00 Europe/Paris (CET)" },
-  { value: "Europe/Athens", label: "GMT+02:00 Europe/Athens (EET)" },
-  { value: "Europe/Moscow", label: "GMT+03:00 Europe/Moscow (MSK)" },
-  { value: "Asia/Tehran", label: "GMT+03:30 Asia/Tehran (IRST)" },
-  { value: "Asia/Dubai", label: "GMT+04:00 Asia/Dubai (GST)" },
-  { value: "Asia/Kabul", label: "GMT+04:30 Asia/Kabul (AFT)" },
-  { value: "Asia/Karachi", label: "GMT+05:00 Asia/Karachi (PKT)" },
-  { value: "Asia/Kolkata", label: "GMT+05:30 Asia/Kolkata (IST)" },
-  { value: "Asia/Kathmandu", label: "GMT+05:45 Asia/Kathmandu (NPT)" },
-  { value: "Asia/Dhaka", label: "GMT+06:00 Asia/Dhaka (BST)" },
-  { value: "Asia/Bangkok", label: "GMT+07:00 Asia/Bangkok (ICT)" },
-  { value: "Asia/Shanghai", label: "GMT+08:00 Asia/Shanghai (CST)" },
-  { value: "Asia/Tokyo", label: "GMT+09:00 Asia/Tokyo (JST)" },
-  { value: "Australia/Sydney", label: "GMT+10:00 Australia/Sydney (AEDT)" },
-  { value: "Pacific/Noumea", label: "GMT+11:00 Pacific/Noumea (NFT)" },
-  { value: "Pacific/Auckland", label: "GMT+12:00 Pacific/Auckland (NZST)" }
+  { value: "Pacific/Midway", label: "GMT-11:00 Midway (SST)" }, // i18n-ignore
+  { value: "Pacific/Honolulu", label: "GMT-10:00 Hawaii/Honolulu (HST)" }, // i18n-ignore
+  { value: "America/Anchorage", label: "GMT-09:00 Alaska (AKST)" }, // i18n-ignore
+  { value: "America/Los_Angeles", label: "GMT-08:00 America/Los_Angeles (PST)" }, // i18n-ignore
+  { value: "America/Denver", label: "GMT-07:00 America/Denver (MST)" }, // i18n-ignore
+  { value: "America/Chicago", label: "GMT-06:00 America/Chicago (CST)" }, // i18n-ignore
+  { value: "America/New_York", label: "GMT-05:00 America/New_York (Eastern, EST/EDT)" }, // i18n-ignore
+  { value: "America/Caracas", label: "GMT-04:30 America/Caracas (VEST)" }, // i18n-ignore
+  { value: "America/Halifax", label: "GMT-04:00 America/Halifax (AST)" }, // i18n-ignore
+  { value: "America/Sao_Paulo", label: "GMT-03:00 America/Sao_Paulo (BRT)" }, // i18n-ignore
+  { value: "America/St_Johns", label: "GMT-03:30 America/St_Johns (NST)" }, // i18n-ignore
+  { value: "Atlantic/Azores", label: "GMT-01:00 Atlantic/Azores (AZOT)" }, // i18n-ignore
+  { value: "Europe/London", label: "GMT+00:00 Europe/London (GMT)" }, // i18n-ignore
+  { value: "Europe/Paris", label: "GMT+01:00 Europe/Paris (CET)" }, // i18n-ignore
+  { value: "Europe/Athens", label: "GMT+02:00 Europe/Athens (EET)" }, // i18n-ignore
+  { value: "Europe/Moscow", label: "GMT+03:00 Europe/Moscow (MSK)" }, // i18n-ignore
+  { value: "Asia/Tehran", label: "GMT+03:30 Asia/Tehran (IRST)" }, // i18n-ignore
+  { value: "Asia/Dubai", label: "GMT+04:00 Asia/Dubai (GST)" }, // i18n-ignore
+  { value: "Asia/Kabul", label: "GMT+04:30 Asia/Kabul (AFT)" }, // i18n-ignore
+  { value: "Asia/Karachi", label: "GMT+05:00 Asia/Karachi (PKT)" }, // i18n-ignore
+  { value: "Asia/Kolkata", label: "GMT+05:30 Asia/Kolkata (IST)" }, // i18n-ignore
+  { value: "Asia/Kathmandu", label: "GMT+05:45 Asia/Kathmandu (NPT)" }, // i18n-ignore
+  { value: "Asia/Dhaka", label: "GMT+06:00 Asia/Dhaka (BST)" }, // i18n-ignore
+  { value: "Asia/Bangkok", label: "GMT+07:00 Asia/Bangkok (ICT)" }, // i18n-ignore
+  { value: "Asia/Shanghai", label: "GMT+08:00 Asia/Shanghai (CST)" }, // i18n-ignore
+  { value: "Asia/Tokyo", label: "GMT+09:00 Asia/Tokyo (JST)" }, // i18n-ignore
+  { value: "Australia/Sydney", label: "GMT+10:00 Australia/Sydney (AEDT)" }, // i18n-ignore
+  { value: "Pacific/Noumea", label: "GMT+11:00 Pacific/Noumea (NFT)" }, // i18n-ignore
+  { value: "Pacific/Auckland", label: "GMT+12:00 Pacific/Auckland (NZST)" } // i18n-ignore
 ];
 
 /**

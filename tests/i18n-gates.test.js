@@ -165,6 +165,16 @@ describe('plain-module labels (src/lib/libText.js)', () => {
     assert.equal(r.translated, 1);
     assert.deepEqual(r.usedKeys.map((k) => k.key), ['lib:smartListFilter.operators.is']);
   });
+  test('ut("key", values, "English") (src/utils/utilsText.js) counts as translated and its key is checked in the utils namespace', () => {
+    const src = `
+      import { ut } from "./utilsText.js";
+      export const LIST = [{ id: "a", get label() { return ut("onboarding.industries.a", {}, "Industry A"); } }];
+      export const other = [{ id: "x", label: "Not translated" }];`;
+    const r = scanSource(src, 'src/utils/x.js');
+    assert.deepEqual(r.findings.map((f) => `${f.kind}:${f.text}`), ['prop:Not translated']);
+    assert.equal(r.translated, 1);
+    assert.deepEqual(r.usedKeys.map((k) => k.key), ['utils:onboarding.industries.a']);
+  });
 });
 
 describe('coverage report', () => {

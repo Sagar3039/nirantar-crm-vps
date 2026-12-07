@@ -15,11 +15,12 @@ import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, ENABLED_LANGUAGES, LANGUAGE_KEY, resolveLanguage, matchLanguage, directionOf } from "./languages.js";
 import { setServerErrorTranslator } from "../lib/serverErrorText.js";
 import { setLibTranslator } from "../lib/libText.js";
+import { setUtilsTranslator } from "../utils/utilsText.js";
 
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
 /** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
-export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites", "settings", "shell", "search", "platform", "pipeline", "marketing"];
+export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites", "settings", "shell", "search", "platform", "pipeline", "marketing", "utils"];
 export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
 /*
@@ -151,5 +152,11 @@ setLibTranslator((key, values, english) => {
   if (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE)) return english;
   if (!i18next.hasLoadedNamespace("lib")) i18next.loadNamespaces("lib").catch(() => {});
   return i18next.t(`lib:${key}`, { ...values, defaultValue: english });
+});
+// Labels of the plain src/utils modules (src/utils/utilsText.js), read from utils:<key> the same way.
+setUtilsTranslator((key, values, english) => {
+  if (String(currentLanguage()).startsWith(DEFAULT_LANGUAGE)) return english;
+  if (!i18next.hasLoadedNamespace("utils")) i18next.loadNamespaces("utils").catch(() => {});
+  return i18next.t(`utils:${key}`, { ...values, defaultValue: english });
 });
 export default i18next;
