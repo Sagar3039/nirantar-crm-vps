@@ -59,6 +59,7 @@ export const desk = {
   saveMacro: (macro) => supportApi("desk_macro_save", { macro }),
   deleteMacro: (macroId) => supportApi("desk_macro_delete", { macroId }),
   applyMacro: (caseId, macroId) => supportApi("desk_apply_macro", { caseId, macroId }),
+  breachReason: (caseId, milestone, reason, note = "") => supportApi("desk_breach_reason", { caseId, milestone, reason, note }),
   reports: (from, to) => supportApi("desk_reports", { from, to }),
   settings: () => supportApi("desk_settings"),
   saveSettings: (settings) => supportApi("desk_settings_save", { settings }),

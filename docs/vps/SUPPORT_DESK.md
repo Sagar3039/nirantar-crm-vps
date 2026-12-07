@@ -112,6 +112,9 @@ Default targets. Gold runs on the "Business hours (India)" calendar (Mon–Fri 0
 - **Reopen:** sets a new resolution target of 50% of the original.
 - **Severity change:** sets new targets for the running clocks.
 - **Free plan and migrated cases:** have no clocks.
+- **Breach reason codes:** when a case misses an SLA, its SLA card in the case panel asks "Why was it missed?". The agent picks a reason and can add a note, through `desk_breach_reason`. The milestone stores `breach_reason`, `breach_note`, who set it and when, and the timeline records `sla_breach_reason`.
+  - **The list:** Support Desk > Settings > SLA breach reasons, one per line. Default: Not enough agents on shift, Complex technical issue, Waiting on a third party, Waiting on engineering, Wrong priority or queue at intake, Missed in the queue, Other.
+  - **Reports:** "SLA breach reasons" counts the breaches in the period per reason and per SLA. Breaches with no reason yet are counted as "No reason given yet". A reason removed from the list keeps its count.
 
 ## 5. Routing and escalation
 
