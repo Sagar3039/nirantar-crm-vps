@@ -1,0 +1,116 @@
+{
+  "industries": {
+    "marketing_agency": "Digital Marketing Agency",
+    "real_estate": "Real Estate & Property",
+    "healthcare": "Healthcare & Clinics",
+    "legal_finance": "Legal & Financial",
+    "local_services": "Home & Local Services",
+    "ecommerce": "E-Commerce & Retail",
+    "general_sales": "General B2B / B2C Sales"
+  },
+  "pipelines": {
+    "standard_b2b": "Best for consultative sales, agencies, and enterprise deals",
+    "real_estate_pipeline": "Tailored for property showings, consultations, and client follow-ups",
+    "high_volume_sales": "Speed-to-lead flow with rapid follow-ups and automated touchpoints"
+  },
+  "defaults": {
+    "agency_of": "{{name}}'s Agency",
+    "agency": "My Growth Agency"
+  },
+  "toasts": {
+    "missed_call_failed": "Couldn't save the missed-call text back setting. You can change it later in the sub-account settings.",
+    "recording_notice_failed": "Couldn't save the call recording notice. You can change it later in the call recording settings.",
+    "agency_name_required": "Please enter an agency name.",
+    "sub_account_name_required": "Please enter a name for your first sub-account.",
+    "sub_account_edit_failed": "Couldn't save the changes to the sub-account. You can edit it later in its settings.",
+    "agency_missing": "Your agency is not set up yet. Please reload the page and try again.",
+    "sub_account_created": "Sub-account \"{{name}}\" created successfully!",
+    "sub_account_failed": "Failed to save sub-account: {{message}}",
+    "pipeline_failed": "Couldn't add the pipeline. You can add it later in Opportunities."
+  },
+  "steps": {
+    "agency": "Agency",
+    "sub_account": "First sub-account",
+    "calls": "Calls and messaging",
+    "pipeline": "Pipeline",
+    "done": "Done"
+  },
+  "header": {
+    "title": "Set up {{brand}}",
+    "step": "Step {{current}} of {{total}}",
+    "skip": "Skip Setup",
+    "progress": "Setup progress"
+  },
+  "agency": {
+    "eyebrow": "Agency",
+    "title": "Name your agency workspace",
+    "body": "The agency workspace is where you manage clients, branding and each client's sub-account.",
+    "name": "Agency name",
+    "name_placeholder": "Apex Growth Agency",
+    "timezone": "Timezone",
+    "currency": "Currency",
+    "separate_title": "Each client is kept separate",
+    "separate_body": "Every sub-account has its own contacts, deals, calendars, phone numbers and automations. Nothing is shared between them."
+  },
+  "currencies": {
+    "usd": "USD ($ - US Dollar)",
+    "inr": "INR (₹ - Indian Rupee)",
+    "eur": "EUR (€ - Euro)",
+    "gbp": "GBP (£ - British Pound)",
+    "aed": "AED (د.إ - UAE Dirham)"
+  },
+  "contact_phone": "Contact phone",
+  "sub_account": {
+    "eyebrow": "Sub-account",
+    "title": "Create your first sub-account",
+    "body": "A sub-account is a separate CRM space for one client, brand or branch.",
+    "name": "Business name",
+    "name_placeholder": "Downtown Dental",
+    "industry": "Industry",
+    "email": "Contact email"
+  },
+  "calls": {
+    "eyebrow": "Calls and messaging",
+    "title": "Calls, SMS and email",
+    "body": "Each sub-account can call from the browser and message leads through Twilio.",
+    "dialer": {
+      "title": "Browser dialer",
+      "body": "Make and take calls in the browser, with recording and call notes.",
+      "tag": "In the top bar"
+    },
+    "inbox": {
+      "title": "SMS and email inbox",
+      "body": "Reply to leads across SMS, email and WhatsApp from one inbox.",
+      "tag": "Included"
+    },
+    "mctb": {
+      "title": "Missed-call text back",
+      "body": "Send a text automatically when you miss a customer's call.",
+      "tag": "Optional"
+    },
+    "defaults": "Default settings",
+    "mctb_hint": "Text callers automatically when nobody answers.",
+    "recording_title": "Recording notice on inbound calls",
+    "recording_hint": "Tell callers that the call is recorded."
+  },
+  "pipeline": {
+    "eyebrow": "Pipeline",
+    "title": "Pick a pipeline to start with",
+    "body": "You can rename, add or remove stages later.",
+    "import_later": "Import contacts from CSV later",
+    "ai_later": "Add AI agents and follow-ups later"
+  },
+  "done": {
+    "title": "You're set up",
+    "body": "The agency workspace <b>“{{agency}}”</b> and the sub-account <b>“{{subAccount}}”</b> are ready.",
+    "default_sub_account": "Default Sub-Account",
+    "launchpad": "Open Launchpad",
+    "launchpad_hint": "Setup checklist for the sub-account",
+    "dashboard": "Agency Dashboard",
+    "dashboard_hint": "Manage sub-accounts and your team"
+  },
+  "footer": {
+    "finishing": "Finishing…",
+    "finish": "Finish Setup"
+  }
+}

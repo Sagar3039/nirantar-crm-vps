@@ -1,0 +1,116 @@
+{
+  "industries": {
+    "marketing_agency": "Agencia de marketing digital",
+    "real_estate": "Bienes raíces y propiedades",
+    "healthcare": "Salud y clínicas",
+    "legal_finance": "Legal y financiero",
+    "local_services": "Servicios para el hogar y locales",
+    "ecommerce": "Comercio electrónico y minorista",
+    "general_sales": "Ventas generales B2B / B2C"
+  },
+  "pipelines": {
+    "standard_b2b": "Ideal para ventas consultivas, agencias y acuerdos empresariales",
+    "real_estate_pipeline": "Pensado para visitas a propiedades, consultas y seguimiento de clientes",
+    "high_volume_sales": "Flujo de respuesta rápida al prospecto con seguimientos ágiles y contactos automatizados"
+  },
+  "defaults": {
+    "agency_of": "Agencia de {{name}}",
+    "agency": "Mi agencia de crecimiento"
+  },
+  "toasts": {
+    "missed_call_failed": "No se pudo guardar la respuesta por SMS a llamadas perdidas. Puedes cambiarla más tarde en la configuración de la subcuenta.",
+    "recording_notice_failed": "No se pudo guardar el aviso de grabación de llamadas. Puedes cambiarlo más tarde en la configuración de grabación de llamadas.",
+    "agency_name_required": "Ingresa un nombre para la agencia.",
+    "sub_account_name_required": "Ingresa un nombre para tu primera subcuenta.",
+    "sub_account_edit_failed": "No se pudieron guardar los cambios de la subcuenta. Puedes editarla más tarde en su configuración.",
+    "agency_missing": "Tu agencia aún no está configurada. Vuelve a cargar la página e inténtalo de nuevo.",
+    "sub_account_created": "¡Subcuenta \"{{name}}\" creada correctamente!",
+    "sub_account_failed": "No se pudo guardar la subcuenta: {{message}}",
+    "pipeline_failed": "No se pudo agregar el embudo. Puedes agregarlo más tarde en Oportunidades."
+  },
+  "steps": {
+    "agency": "Agencia",
+    "sub_account": "Primera subcuenta",
+    "calls": "Llamadas y mensajes",
+    "pipeline": "Embudo",
+    "done": "Listo"
+  },
+  "header": {
+    "title": "Configura {{brand}}",
+    "step": "Paso {{current}} de {{total}}",
+    "skip": "Omitir configuración",
+    "progress": "Progreso de la configuración"
+  },
+  "agency": {
+    "eyebrow": "Agencia",
+    "title": "Ponle nombre a tu espacio de agencia",
+    "body": "El espacio de agencia es donde administras clientes, la marca y la subcuenta de cada cliente.",
+    "name": "Nombre de la agencia",
+    "name_placeholder": "Apex Growth Agency",
+    "timezone": "Zona horaria",
+    "currency": "Moneda",
+    "separate_title": "Cada cliente se mantiene por separado",
+    "separate_body": "Cada subcuenta tiene sus propios contactos, negocios, calendarios, números de teléfono y automatizaciones. No se comparte nada entre ellas."
+  },
+  "currencies": {
+    "usd": "USD ($ - Dólar estadounidense)",
+    "inr": "INR (₹ - Rupia india)",
+    "eur": "EUR (€ - Euro)",
+    "gbp": "GBP (£ - Libra esterlina)",
+    "aed": "AED (د.إ - Dírham de los EAU)"
+  },
+  "contact_phone": "Teléfono de contacto",
+  "sub_account": {
+    "eyebrow": "Subcuenta",
+    "title": "Crea tu primera subcuenta",
+    "body": "Una subcuenta es un espacio de CRM independiente para un cliente, marca o sucursal.",
+    "name": "Nombre de la empresa",
+    "name_placeholder": "Clínica Dental Centro",
+    "industry": "Sector",
+    "email": "Correo electrónico de contacto"
+  },
+  "calls": {
+    "eyebrow": "Llamadas y mensajes",
+    "title": "Llamadas, SMS y correo electrónico",
+    "body": "Cada subcuenta puede llamar desde el navegador y enviar mensajes a prospectos a través de Twilio.",
+    "dialer": {
+      "title": "Marcador en el navegador",
+      "body": "Haz y recibe llamadas en el navegador, con grabación y notas de llamada.",
+      "tag": "En la barra superior"
+    },
+    "inbox": {
+      "title": "Bandeja de SMS y correo",
+      "body": "Responde a prospectos por SMS, correo y WhatsApp desde una sola bandeja de entrada.",
+      "tag": "Incluido"
+    },
+    "mctb": {
+      "title": "Respuesta por SMS a llamadas perdidas",
+      "body": "Envía un SMS automáticamente cuando pierdes la llamada de un cliente.",
+      "tag": "Opcional"
+    },
+    "defaults": "Configuración predeterminada",
+    "mctb_hint": "Envía un SMS automáticamente a quien llama cuando nadie contesta.",
+    "recording_title": "Aviso de grabación en llamadas entrantes",
+    "recording_hint": "Avisa a quien llama que la llamada se graba."
+  },
+  "pipeline": {
+    "eyebrow": "Embudo",
+    "title": "Elige un embudo para empezar",
+    "body": "Puedes cambiar el nombre, agregar o quitar etapas más tarde.",
+    "import_later": "Importa contactos desde CSV más tarde",
+    "ai_later": "Agrega agentes de IA y seguimientos más tarde"
+  },
+  "done": {
+    "title": "Todo listo",
+    "body": "El espacio de agencia <b>“{{agency}}”</b> y la subcuenta <b>“{{subAccount}}”</b> están listos.",
+    "default_sub_account": "Subcuenta predeterminada",
+    "launchpad": "Abrir Launchpad",
+    "launchpad_hint": "Lista de configuración de la subcuenta",
+    "dashboard": "Panel de la agencia",
+    "dashboard_hint": "Administra subcuentas y tu equipo"
+  },
+  "footer": {
+    "finishing": "Finalizando…",
+    "finish": "Finalizar configuración"
+  }
+}

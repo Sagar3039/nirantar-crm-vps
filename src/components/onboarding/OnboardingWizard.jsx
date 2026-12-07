@@ -31,22 +31,23 @@ import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Trans, useTranslation } from "@/i18n/react";
 
 const INDUSTRY_OPTIONS = [
-  { id: "marketing_agency", label: "Digital Marketing Agency", icon: "🚀" },
-  { id: "real_estate", label: "Real Estate & Property", icon: "🏢" },
-  { id: "healthcare", label: "Healthcare & Clinics", icon: "🏥" },
-  { id: "legal_finance", label: "Legal & Financial", icon: "⚖️" },
-  { id: "local_services", label: "Home & Local Services", icon: "🛠️" },
-  { id: "ecommerce", label: "E-Commerce & Retail", icon: "🛍️" },
-  { id: "general_sales", label: "General B2B / B2C Sales", icon: "💼" },
+  { id: "marketing_agency", labelKey: "industries.marketing_agency", icon: "🚀" },
+  { id: "real_estate", labelKey: "industries.real_estate", icon: "🏢" },
+  { id: "healthcare", labelKey: "industries.healthcare", icon: "🏥" },
+  { id: "legal_finance", labelKey: "industries.legal_finance", icon: "⚖️" },
+  { id: "local_services", labelKey: "industries.local_services", icon: "🛠️" },
+  { id: "ecommerce", labelKey: "industries.ecommerce", icon: "🛍️" },
+  { id: "general_sales", labelKey: "industries.general_sales", icon: "💼" },
 ];
 
 const PIPELINE_PRESETS = [
   {
     id: "standard_b2b",
     name: "Standard B2B Pipeline",
-    desc: "Best for consultative sales, agencies, and enterprise deals",
+    descKey: "pipelines.standard_b2b",
     stages: [
       { id: "stage_1", name: "New Lead", color: "#3b82f6", order: 0 },
       { id: "stage_2", name: "Contacted / Qualified", color: "#3b82f6", order: 1 },
@@ -58,7 +59,7 @@ const PIPELINE_PRESETS = [
   {
     id: "real_estate_pipeline",
     name: "Real Estate & Appointments",
-    desc: "Tailored for property showings, consultations, and client follow-ups",
+    descKey: "pipelines.real_estate_pipeline",
     stages: [
       { id: "stage_1", name: "New Inquiry", color: "#3b82f6", order: 0 },
       { id: "stage_2", name: "Showing Scheduled", color: "#3b82f6", order: 1 },
@@ -70,7 +71,7 @@ const PIPELINE_PRESETS = [
   {
     id: "high_volume_sales",
     name: "High-Volume Direct Sales",
-    desc: "Speed-to-lead flow with rapid follow-ups and automated touchpoints",
+    descKey: "pipelines.high_volume_sales",
     stages: [
       { id: "stage_1", name: "Incoming Lead", color: "#3b82f6", order: 0 },
       { id: "stage_2", name: "Attempted Call / SMS", color: "#f59e0b", order: 1 },
@@ -84,13 +85,14 @@ const PIPELINE_PRESETS = [
 export default function OnboardingWizard({ onComplete, onDismiss }) {
   const navigate = useNavigate();
   const { user, refreshUserProfile } = useAuth();
+  const { t } = useTranslation("onboarding");
 
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 5;
 
   // Step 1: Agency Info
   const [agencyName, setAgencyName] = useState(
-    user?.displayName ? `${user.displayName.split(" ")[0]}'s Agency` : "My Growth Agency"
+    user?.displayName ? t("defaults.agency_of", { name: user.displayName.split(" ")[0] }) : t("defaults.agency")
   );
   const [agencyPhone, setAgencyPhone] = useState(user?.phoneNumber || "");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
@@ -138,7 +140,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
       }, { quiet: true });
     } catch (err) {
       console.warn("Could not save the missed-call text back preference:", err);
-      toast.error("Couldn't save the missed-call text back setting. You can change it later in the sub-account settings.");
+      toast.error(t("toasts.missed_call_failed"));
     }
     // The recording notice is part of the call-recording policy: only the saveRecordingSettings callable (account
     // admins) may change it. Someone who isn't an admin keeps the default silently.
@@ -149,7 +151,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
       await saveRecordingSettings(accountId, { ...current, notice: callRecordingEnabled });
     } catch (err) {
       console.warn("Could not save the call recording notice preference:", err);
-      toast.error("Couldn't save the call recording notice. You can change it later in the call recording settings.", {
+      toast.error(t("toasts.recording_notice_failed"), {
         description: err?.message || undefined,
       });
     }
@@ -158,13 +160,13 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
   const handleNext = async () => {
     if (currentStep === 1) {
       if (!agencyName.trim()) {
-        toast.error("Please enter an agency name.");
+        toast.error(t("toasts.agency_name_required"));
         return;
       }
       setCurrentStep(2);
     } else if (currentStep === 2) {
       if (!subAccountName.trim()) {
-        toast.error("Please enter a name for your first sub-account.");
+        toast.error(t("toasts.sub_account_name_required"));
         return;
       }
 
@@ -180,7 +182,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
             updated_at: new Date().toISOString(),
           });
         } catch (err) {
-          toast.error("Couldn't save the changes to the sub-account. You can edit it later in its settings.", { description: err?.message || undefined });
+          toast.error(t("toasts.sub_account_edit_failed"), { description: err?.message || undefined });
         } finally {
           setSaving(false);
         }
@@ -196,7 +198,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         // 1. Agency: created by the server (ensureUserProfile) when the owner
         //    first signs in. The browser never creates agencies.
         if (!targetAgencyId) {
-          throw new Error("Your agency is not set up yet. Please reload the page and try again.");
+          throw new Error(t("toasts.agency_missing"));
         }
         await writeAgency(targetAgencyId, {
           name: agencyName.trim(),
@@ -253,11 +255,11 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           }
         }
 
-        toast.success(`Sub-account "${subAccountName}" created successfully!`);
+        toast.success(t("toasts.sub_account_created", { name: subAccountName }));
         setCurrentStep(3);
       } catch (err) {
         console.error("Error creating sub-account:", err);
-        toast.error("Failed to save sub-account: " + (err?.message || ""));
+        toast.error(t("toasts.sub_account_failed", { message: err?.message || "" }));
         setCurrentStep(3);
       } finally {
         setSaving(false);
@@ -282,7 +284,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           if (created?.id) await pgSetDefaultPipeline(createdSubAccountId, created.id);
         } catch (err) {
           console.warn("Could not add the pipeline:", err);
-          toast.error("Couldn't add the pipeline. You can add it later in Opportunities.", { description: err?.message || undefined });
+          toast.error(t("toasts.pipeline_failed"), { description: err?.message || undefined });
         } finally {
           setSaving(false);
         }
@@ -337,11 +339,11 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
   };
 
   const stepTitles = [
-    "Agency",
-    "First sub-account",
-    "Calls and messaging",
-    "Pipeline",
-    "Done",
+    t("steps.agency"),
+    t("steps.sub_account"),
+    t("steps.calls"),
+    t("steps.pipeline"),
+    t("steps.done"),
   ];
 
   const LBL = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
@@ -367,20 +369,20 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         <div className="border-b border-line px-6 py-4 sm:px-8">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-[14px] font-semibold text-ink">Set up {BRAND.name}</p>
+              <p className="text-[14px] font-semibold text-ink">{t("header.title", { brand: BRAND.name })}</p>
               <p className="text-[12.5px] text-ink-3">
-                Step {currentStep} of {totalSteps} · {stepTitles[currentStep - 1]}
+                {t("header.step", { current: currentStep, total: totalSteps })} · {stepTitles[currentStep - 1]}
               </p>
             </div>
             <Button type="button" variant="ghost" size="sm" onClick={handleSkip}>
-              Skip Setup
+              {t("header.skip")}
               <X aria-hidden="true" />
             </Button>
           </div>
           <div
             className="mt-4 flex gap-1.5"
             role="progressbar"
-            aria-label="Setup progress"
+            aria-label={t("header.progress")}
             aria-valuemin={1}
             aria-valuemax={totalSteps}
             aria-valuenow={currentStep}
@@ -399,27 +401,27 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           {currentStep === 1 && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
               <StepHeading
-                eyebrow="Agency"
-                title="Name your agency workspace"
-                body="The agency workspace is where you manage clients, branding and each client's sub-account."
+                eyebrow={t("agency.eyebrow")}
+                title={t("agency.title")}
+                body={t("agency.body")}
               />
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label htmlFor="onb-agency" className={LBL}>Agency name</label>
+                  <label htmlFor="onb-agency" className={LBL}>{t("agency.name")}</label>
                   <input
                     id="onb-agency"
                     type="text"
                     autoComplete="organization"
                     value={agencyName}
                     onChange={(e) => setAgencyName(e.target.value)}
-                    placeholder="Apex Growth Agency"
+                    placeholder={t("agency.name_placeholder")}
                     required
                     className={FIELD}
                   />
                 </div>
                 <div>
-                  <span className={LBL}>Contact phone</span>
+                  <span className={LBL}>{t("contact_phone")}</span>
                   <PhoneInput
                     value={agencyPhone}
                     onChange={(e) => setAgencyPhone(e.target.value)}
@@ -429,24 +431,30 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                   />
                 </div>
                 <div>
-                  <label htmlFor="onb-tz" className={LBL}>Timezone</label>
+                  <label htmlFor="onb-tz" className={LBL}>{t("agency.timezone")}</label>
                   <select id="onb-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} className={FIELD}>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="Asia/Kolkata">Asia/Kolkata (IST +5:30)</option>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="America/New_York">America/New York (EST -5:00)</option>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="America/Los_Angeles">America/Los Angeles (PST -8:00)</option>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="Europe/London">Europe/London (GMT +0:00)</option>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="Asia/Dubai">Asia/Dubai (GST +4:00)</option>
+                    {/* i18n-ignore: time zone ids */}
                     <option value="Asia/Singapore">Asia/Singapore (SGT +8:00)</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="onb-cur" className={LBL}>Currency</label>
+                  <label htmlFor="onb-cur" className={LBL}>{t("agency.currency")}</label>
                   <select id="onb-cur" value={currency} onChange={(e) => setCurrency(e.target.value)} className={FIELD}>
-                    <option value="USD">USD ($ - US Dollar)</option>
-                    <option value="INR">INR (₹ - Indian Rupee)</option>
-                    <option value="EUR">EUR (€ - Euro)</option>
-                    <option value="GBP">GBP (£ - British Pound)</option>
-                    <option value="AED">AED (د.إ - UAE Dirham)</option>
+                    <option value="USD">{t("currencies.usd")}</option>
+                    <option value="INR">{t("currencies.inr")}</option>
+                    <option value="EUR">{t("currencies.eur")}</option>
+                    <option value="GBP">{t("currencies.gbp")}</option>
+                    <option value="AED">{t("currencies.aed")}</option>
                   </select>
                 </div>
               </div>
@@ -454,9 +462,9 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
               <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 p-4">
                 <Shield aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
                 <div>
-                  <p className="text-[13px] font-medium text-ink">Each client is kept separate</p>
+                  <p className="text-[13px] font-medium text-ink">{t("agency.separate_title")}</p>
                   <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">
-                    Every sub-account has its own contacts, deals, calendars, phone numbers and automations. Nothing is shared between them.
+                    {t("agency.separate_body")}
                   </p>
                 </div>
               </div>
@@ -466,28 +474,28 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           {currentStep === 2 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
               <StepHeading
-                eyebrow="Sub-account"
-                title="Create your first sub-account"
-                body="A sub-account is a separate CRM space for one client, brand or branch."
+                eyebrow={t("sub_account.eyebrow")}
+                title={t("sub_account.title")}
+                body={t("sub_account.body")}
               />
 
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="onb-sub" className={LBL}>Business name</label>
+                  <label htmlFor="onb-sub" className={LBL}>{t("sub_account.name")}</label>
                   <input
                     id="onb-sub"
                     type="text"
                     autoComplete="off"
                     value={subAccountName}
                     onChange={(e) => setSubAccountName(e.target.value)}
-                    placeholder="Downtown Dental"
+                    placeholder={t("sub_account.name_placeholder")}
                     required
                     className={FIELD}
                   />
                 </div>
 
                 <fieldset>
-                  <legend className={LBL}>Industry</legend>
+                  <legend className={LBL}>{t("sub_account.industry")}</legend>
                   <div role="radiogroup" className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
                     {INDUSTRY_OPTIONS.map((item) => {
                       const active = industry === item.id;
@@ -503,7 +511,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                             active ? "border-primary/60 bg-primary/10 font-medium text-ink" : "border-line bg-surface-1 text-ink-2 hover:border-line-2 hover:bg-surface-2"
                           )}
                         >
-                          <span className="line-clamp-2">{item.label}</span>
+                          <span className="line-clamp-2">{t(item.labelKey)}</span>
                         </button>
                       );
                     })}
@@ -512,7 +520,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
 
                 <div className="grid grid-cols-1 gap-3 pt-1 md:grid-cols-2">
                   <div>
-                    <label htmlFor="onb-sub-email" className={LBL}>Contact email</label>
+                    <label htmlFor="onb-sub-email" className={LBL}>{t("sub_account.email")}</label>
                     <input
                       id="onb-sub-email"
                       spellCheck={false}
@@ -525,7 +533,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                     />
                   </div>
                   <div>
-                    <span className={LBL}>Contact phone</span>
+                    <span className={LBL}>{t("contact_phone")}</span>
                     <PhoneInput
                       value={subAccountPhone}
                       onChange={(e) => setSubAccountPhone(e.target.value)}
@@ -542,18 +550,18 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           {currentStep === 3 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
               <StepHeading
-                eyebrow="Calls and messaging"
-                title="Calls, SMS and email"
-                body="Each sub-account can call from the browser and message leads through Twilio."
+                eyebrow={t("calls.eyebrow")}
+                title={t("calls.title")}
+                body={t("calls.body")}
               />
 
               <ul className="divide-y divide-line rounded-lg border border-line">
                 {[
-                  { icon: PhoneCall, title: "Browser dialer", body: "Make and take calls in the browser, with recording and call notes.", tag: "In the top bar" },
-                  { icon: Mail, title: "SMS and email inbox", body: "Reply to leads across SMS, email and WhatsApp from one inbox.", tag: "Included" },
-                  { icon: Zap, title: "Missed-call text back", body: "Send a text automatically when you miss a customer's call.", tag: "Optional" },
+                  { key: "dialer", icon: PhoneCall, title: t("calls.dialer.title"), body: t("calls.dialer.body"), tag: t("calls.dialer.tag") },
+                  { key: "inbox", icon: Mail, title: t("calls.inbox.title"), body: t("calls.inbox.body"), tag: t("calls.inbox.tag") },
+                  { key: "mctb", icon: Zap, title: t("calls.mctb.title"), body: t("calls.mctb.body"), tag: t("calls.mctb.tag") },
                 ].map((f) => (
-                  <li key={f.title} className="flex items-start gap-3 px-4 py-3">
+                  <li key={f.key} className="flex items-start gap-3 px-4 py-3">
                     <f.icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-4" />
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-medium text-ink">{f.title}</p>
@@ -565,11 +573,11 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
               </ul>
 
               <fieldset className="space-y-3 rounded-lg border border-line p-4">
-                <legend className="px-1 text-[12.5px] font-medium text-ink-2">Default settings</legend>
+                <legend className="px-1 text-[12.5px] font-medium text-ink-2">{t("calls.defaults")}</legend>
                 <label htmlFor="onb-mctb" className="flex cursor-pointer items-center justify-between gap-3">
                   <span>
-                    <span className="block text-[13px] font-medium text-ink">Missed-call text back</span>
-                    <span className="block text-[12.5px] text-ink-3">Text callers automatically when nobody answers.</span>
+                    <span className="block text-[13px] font-medium text-ink">{t("calls.mctb.title")}</span>
+                    <span className="block text-[12.5px] text-ink-3">{t("calls.mctb_hint")}</span>
                   </span>
                   <input
                     id="onb-mctb"
@@ -582,8 +590,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 <div className="border-t border-line pt-3">
                   <label htmlFor="onb-recnotice" className="flex cursor-pointer items-center justify-between gap-3">
                     <span>
-                      <span className="block text-[13px] font-medium text-ink">Recording notice on inbound calls</span>
-                      <span className="block text-[12.5px] text-ink-3">Tell callers that the call is recorded.</span>
+                      <span className="block text-[13px] font-medium text-ink">{t("calls.recording_title")}</span>
+                      <span className="block text-[12.5px] text-ink-3">{t("calls.recording_hint")}</span>
                     </span>
                     <input
                       id="onb-recnotice"
@@ -601,9 +609,9 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
           {currentStep === 4 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
               <StepHeading
-                eyebrow="Pipeline"
-                title="Pick a pipeline to start with"
-                body="You can rename, add or remove stages later."
+                eyebrow={t("pipeline.eyebrow")}
+                title={t("pipeline.title")}
+                body={t("pipeline.body")}
               />
 
               <div role="radiogroup" className="space-y-2">
@@ -630,7 +638,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                         </span>
                         <span>
                           <span className="block text-[13.5px] font-medium text-ink">{preset.name}</span>
-                          <span className="block text-[12.5px] text-ink-3">{preset.desc}</span>
+                          <span className="block text-[12.5px] text-ink-3">{t(preset.descKey)}</span>
                         </span>
                       </span>
                       <span className="flex flex-wrap items-center gap-1 pl-7">
@@ -647,8 +655,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
               </div>
 
               <p className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-ink-3">
-                <span className="flex items-center gap-1.5"><Users aria-hidden="true" className="h-3.5 w-3.5" /> Import contacts from CSV later</span>
-                <span className="flex items-center gap-1.5"><Bot aria-hidden="true" className="h-3.5 w-3.5" /> Add AI agents and follow-ups later</span>
+                <span className="flex items-center gap-1.5"><Users aria-hidden="true" className="h-3.5 w-3.5" /> {t("pipeline.import_later")}</span>
+                <span className="flex items-center gap-1.5"><Bot aria-hidden="true" className="h-3.5 w-3.5" /> {t("pipeline.ai_later")}</span>
               </p>
             </div>
           )}
@@ -659,10 +667,14 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 <CheckCircle2 aria-hidden="true" className="h-6 w-6 text-emerald-400" />
               </div>
               <div className="space-y-1.5">
-                <h2 id="onboarding-step-title" className="text-[20px] font-semibold tracking-[-0.01em] text-ink">You're set up</h2>
+                <h2 id="onboarding-step-title" className="text-[20px] font-semibold tracking-[-0.01em] text-ink">{t("done.title")}</h2>
                 <p className="mx-auto max-w-md text-[13px] leading-5 text-ink-3">
-                  The agency workspace <span className="text-ink-2">“{agencyName}”</span> and the sub-account{" "}
-                  <span className="text-ink-2">“{subAccountName || "Default Sub-Account"}”</span> are ready.
+                  <Trans
+                    t={t}
+                    i18nKey="done.body"
+                    values={{ agency: agencyName, subAccount: subAccountName || t("done.default_sub_account") }}
+                    components={{ b: <span className="text-ink-2" /> }}
+                  />
                 </p>
               </div>
 
@@ -675,8 +687,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                     className="panel panel-hover flex flex-col items-start p-4 text-left disabled:opacity-50"
                   >
                     <Rocket aria-hidden="true" className="mb-2 h-4 w-4 text-ink-3" />
-                    <span className="text-[13px] font-medium text-ink">Open Launchpad</span>
-                    <span className="mt-0.5 text-[12px] text-ink-3">Setup checklist for the sub-account</span>
+                    <span className="text-[13px] font-medium text-ink">{t("done.launchpad")}</span>
+                    <span className="mt-0.5 text-[12px] text-ink-3">{t("done.launchpad_hint")}</span>
                   </button>
                 )}
                 <button
@@ -686,8 +698,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                   className="panel panel-hover flex flex-col items-start p-4 text-left disabled:opacity-50"
                 >
                   <Building2 aria-hidden="true" className="mb-2 h-4 w-4 text-ink-3" />
-                  <span className="text-[13px] font-medium text-ink">Agency Dashboard</span>
-                  <span className="mt-0.5 text-[12px] text-ink-3">Manage sub-accounts and your team</span>
+                  <span className="text-[13px] font-medium text-ink">{t("done.dashboard")}</span>
+                  <span className="mt-0.5 text-[12px] text-ink-3">{t("done.dashboard_hint")}</span>
                 </button>
               </div>
             </div>
@@ -698,7 +710,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
             {currentStep > 1 && currentStep < 5 ? (
               <Button type="button" variant="ghost" onClick={() => setCurrentStep((prev) => prev - 1)} disabled={saving}>
                 <ArrowLeft aria-hidden="true" />
-                Back
+                {t("common:actions.back")}
               </Button>
             ) : (
               <div />
@@ -709,11 +721,11 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 {saving ? (
                   <>
                     <Loader2 aria-hidden="true" className="animate-spin" />
-                    Saving…
+                    {t("common:status.saving")}
                   </>
                 ) : (
                   <>
-                    Continue
+                    {t("common:actions.continue")}
                     <ArrowRight aria-hidden="true" />
                   </>
                 )}
@@ -721,7 +733,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
             ) : (
               <Button type="button" onClick={() => handleCompleteOnboarding("dashboard")} disabled={saving}>
                 {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {saving ? "Finishing…" : "Finish Setup"}
+                {saving ? t("footer.finishing") : t("footer.finish")}
               </Button>
             )}
           </div>

@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 653 | 289 | 7211 | 12901 | 64.1% |
+| 868 | 654 | 290 | 7137 | 12977 | 64.5% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13409 | 13409 | 100% | 184 | 0 | 0 |
+| es | 13491 | 13491 | 100% | 186 | 0 | 0 |
 
 ## Modules
 
@@ -43,7 +43,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | ai | 8 | 1 | 84 | 0 | 0% |
 | bulk | 6 | 1 | 81 | 0 | 0% |
 | audit | 5 | 1 | 79 | 0 | 0% |
-| onboarding | 2 | 1 | 74 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
 | portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
@@ -86,6 +85,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
+| onboarding | 2 | 2 | 0 | 76 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
@@ -409,14 +409,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/audit/AuditLogDrawer.jsx | 20 | 0 | baseline |
 | src/components/audit/AuditExportsTab.jsx | 17 | 0 | baseline |
 | src/components/audit/AuditUserSelect.jsx | 7 | 0 | baseline |
-
-</details>
-
-<details><summary>onboarding: 74 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/onboarding/OnboardingWizard.jsx | 74 | 0 | baseline |
 
 </details>
 
