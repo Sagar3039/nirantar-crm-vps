@@ -137,8 +137,8 @@ export function searchSections(query, sections = SECTIONS) {
 }
 
 /** Menu groups with the sections they hold, empty groups left out. */
-export function groupedSections(sections = SECTIONS) {
-  return GROUPS.map((g) => ({ ...g, items: sections.filter((s) => s.group === g.id) })).filter((g) => g.items.length);
+export function groupedSections(sections = SECTIONS, groups = GROUPS) {
+  return groups.map((g) => ({ ...g, items: sections.filter((s) => s.group === g.id) })).filter((g) => g.items.length);
 }
 
 // ----------------------------------------------------------------------------------------- sign-ups & maintenance --

@@ -1,0 +1,34 @@
+{
+  "title": "Platform Overview",
+  "description": "Every agency, client sub-account and user on the platform.",
+  "manage_agencies": "Manage Agencies",
+  "view_all_one": "View All ({{count}})",
+  "view_all_other": "View All ({{count}})",
+  "system": "System",
+  "agency_line_one": "{{owner}} · {{count}} sub-accounts",
+  "agency_line_other": "{{owner}} · {{count}} sub-accounts",
+  "open_agency": "Open Agency",
+  "open_account": "Open Account",
+  "no_agency": "No agency",
+  "stats": {
+    "agencies": "Agencies",
+    "agencies_hint": "{{active}} active · {{suspended}} suspended",
+    "subaccounts": "Sub-Accounts",
+    "subaccounts_hint": "{{active}} active",
+    "users": "Users",
+    "users_hint": "{{active}} active · {{pending}} pending",
+    "status": "Platform Status",
+    "maintenance": "Maintenance",
+    "open": "Open",
+    "signups_closed": "New agency sign-ups are closed",
+    "signups_open": "New agency sign-ups are open"
+  },
+  "agencies_empty": {
+    "title": "No agencies yet",
+    "body": "Agencies appear here once they sign up."
+  },
+  "subaccounts_empty": {
+    "title": "No sub-accounts yet",
+    "body": "Sub-accounts appear here once agencies create them."
+  }
+}

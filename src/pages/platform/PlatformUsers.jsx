@@ -13,23 +13,26 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
+// Labels: platform:users.roles.<value>.
 const ROLE_OPTIONS = [
-  { value: "platform_admin", label: "Platform Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-  { value: "agency_owner", label: "Agency Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-  { value: "sub_account_admin", label: "Sub-Account Admin", style: "text-sky-300 bg-sky-500/10 border-sky-500/30" },
-  { value: "staff", label: "Staff", style: "text-ink-2 bg-surface-3 border-line" },
-  { value: "viewer", label: "Viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
+  { value: "platform_admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+  { value: "agency_owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+  { value: "sub_account_admin", style: "text-sky-300 bg-sky-500/10 border-sky-500/30" },
+  { value: "staff", style: "text-ink-2 bg-surface-3 border-line" },
+  { value: "viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
 ];
 
 const SCOPED_ROLES = ["sub_account_admin", "staff", "viewer"];
-const roleLabel = (value) => ROLE_OPTIONS.find((r) => r.value === value)?.label || value;
+const roleLabel = (t, value) => (ROLE_OPTIONS.some((r) => r.value === value) ? t(`users.roles.${value}`) : value);
 
 /**
  * Changing someone's role says WHERE it applies: an agency owner owns one agency; a sub-account admin, staff member or
  * viewer holds that role in the sub-accounts chosen here (roles they hold in other agencies' sub-accounts are kept).
  */
 function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
+  const { t } = useTranslation("platform");
   const isScoped = SCOPED_ROLES.includes(role);
   const [agencyId, setAgencyId] = useState(target?.agency_id || agencies[0]?.id || "");
   const [subs, setSubs] = useState([]);
@@ -63,10 +66,13 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
           ? { uid: target.id, role, agency_id: agencyId }
           : { uid: target.id, role, agency_id: agencyId, assigned_subaccounts: inAgency, scoped_role: true };
       await vpsCallable("setUserStatus")(payload);
-      toast.success(`${target.display_name || target.email} is now ${roleLabel(role)}${role === "agency_owner" ? ` of ${agencies.find((a) => a.id === agencyId)?.name || "the agency"}` : isScoped ? ` in ${inAgency.length} sub-account${inAgency.length === 1 ? "" : "s"}` : ""}.`);
+      const who = { name: target.display_name || target.email, role: roleLabel(t, role) };
+      toast.success(role === "agency_owner"
+        ? t("users.change_role.done_owner", { ...who, agency: agencies.find((a) => a.id === agencyId)?.name || t("users.change_role.the_agency") })
+        : isScoped ? t("users.change_role.done_scoped", { ...who, count: inAgency.length }) : t("users.change_role.done", who));
       onSaved();
     } catch (err) {
-      toast.error(err.message || "Could not change the role");
+      toast.error(err.message || t("users.change_role.failed"));
     } finally {
       setSaving(false);
     }
@@ -77,30 +83,30 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
     <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle className="text-[15px] font-semibold text-ink">Make {target.display_name || target.email} {roleLabel(role)}</DialogTitle>
+          <DialogTitle className="text-[15px] font-semibold text-ink">{t("users.change_role.title", { name: target.display_name || target.email, role: roleLabel(t, role) })}</DialogTitle>
           <DialogDescription className="text-[12.5px] text-ink-3">
-            {role === "platform_admin" && "A platform admin can see and change everything, in every agency. Only give this to people who run the platform."}
-            {role === "agency_owner" && "An agency owner runs one agency and all of its sub-accounts. Choose which agency."}
-            {isScoped && `Choose the agency, then the sub-accounts where they are ${roleLabel(role)}. Roles they hold in other agencies' sub-accounts stay as they are.`}
+            {role === "platform_admin" && t("users.change_role.platform_admin_note")}
+            {role === "agency_owner" && t("users.change_role.agency_owner_note")}
+            {isScoped && t("users.change_role.scoped_note", { role: roleLabel(t, role) })}
           </DialogDescription>
         </DialogHeader>
         {role !== "platform_admin" ? (
           <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
-            Agency
+            {t("users.change_role.agency")}
             <select value={agencyId} onChange={(e) => { setAgencyId(e.target.value); }} className={fieldCls}>
-              <option value="" disabled>Choose an agency</option>
+              <option value="" disabled>{t("users.change_role.choose_agency")}</option>
               {agencies.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}
             </select>
           </label>
         ) : null}
         {moving ? (
-          <p role="alert" className="text-[12.5px] text-amber-500">They belong to {agencies.find((a) => a.id === target.agency_id)?.name || "another agency"} now: this moves them to the chosen agency as its owner.</p>
+          <p role="alert" className="text-[12.5px] text-amber-500">{t("users.change_role.moving", { agency: agencies.find((a) => a.id === target.agency_id)?.name || t("users.change_role.another_agency") })}</p>
         ) : null}
         {isScoped && agencyId ? (
           <fieldset className="max-h-64 overflow-y-auto rounded-lg border border-line p-2">
-            <legend className="px-1 text-[12.5px] font-medium text-ink-2">Sub-accounts</legend>
-            {loadingSubs ? <p role="status" className="px-1 py-2 text-[12.5px] text-ink-3">Loading…</p> : null}
-            {!loadingSubs && subs.length === 0 ? <p className="px-1 py-2 text-[12.5px] text-ink-3">This agency has no sub-accounts yet.</p> : null}
+            <legend className="px-1 text-[12.5px] font-medium text-ink-2">{t("users.change_role.subaccounts")}</legend>
+            {loadingSubs ? <p role="status" className="px-1 py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p> : null}
+            {!loadingSubs && subs.length === 0 ? <p className="px-1 py-2 text-[12.5px] text-ink-3">{t("users.change_role.no_subaccounts")}</p> : null}
             {subs.map((sub) => (
               <label key={sub.id} className="flex items-center gap-2 rounded px-1 py-1 text-[13px] text-ink hover:bg-surface-2">
                 <input
@@ -114,11 +120,11 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
           </fieldset>
         ) : null}
         {isScoped && agencyId && !loadingSubs && subs.length > 0 && inAgency.length === 0 ? (
-          <p className="text-[12px] text-ink-3">Pick at least one sub-account.</p>
+          <p className="text-[12px] text-ink-3">{t("users.change_role.pick_min")}</p>
         ) : null}
         <DialogFooter className="pt-2">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button size="sm" onClick={save} disabled={saving || !canSave}>{saving ? "Saving…" : `Make ${roleLabel(role)}`}</Button>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>{t("common:actions.cancel")}</Button>
+          <Button size="sm" onClick={save} disabled={saving || !canSave}>{saving ? t("common:status.saving") : t("users.change_role.make", { role: roleLabel(t, role) })}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -126,6 +132,7 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
 }
 
 export default function PlatformUsers() {
+  const { t } = useTranslation("platform");
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [agencies, setAgencies] = useState([]);
@@ -148,7 +155,7 @@ export default function PlatformUsers() {
       setUsers(res.data?.users || []);
     } catch (err) {
       console.error("Error loading users:", err);
-      toast.error(err.message || "Failed to load platform users");
+      toast.error(err.message || t("users.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -163,10 +170,10 @@ export default function PlatformUsers() {
     setUsers((prev) => prev.map((u) => (u.id === uid ? { ...u, ...patch } : u)));
     try {
       await vpsCallable("setUserStatus")({ uid, ...patch });
-      toast.success("User updated successfully");
+      toast.success(t("users.toasts.updated"));
     } catch (err) {
       console.error("Error updating user:", err);
-      toast.error(err.message || "Failed to update user");
+      toast.error(err.message || t("users.toasts.update_failed"));
       loadUsers();
     } finally {
       setWorkingUid(null);
@@ -189,24 +196,24 @@ export default function PlatformUsers() {
   const selectCls =
     "h-8 cursor-pointer rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 outline-none transition-colors hover:border-line-2 focus-visible:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500";
   const statusMeta = {
-    active: { tone: "green", label: "Active" },
-    pending: { tone: "amber", label: "Pending Approval" },
-    suspended: { tone: "red", label: "Suspended" },
+    active: { tone: "green", label: t("users.status.active") },
+    pending: { tone: "amber", label: t("users.status.pending") },
+    suspended: { tone: "red", label: t("users.status.suspended") },
   };
 
   return (
     <Page>
       <PageHeader
-        title="Users & Roles"
-        description={`${users.length} users across the platform. Change roles, approve sign-ups and suspend access.`}
+        title={t("users.title")}
+        description={t("users.description", { count: users.length })}
         actions={
           <Button
             variant="ghost"
             size="icon"
             onClick={loadUsers}
             disabled={loading}
-            aria-label="Refresh"
-            title="Refresh"
+            aria-label={t("common:actions.refresh")}
+            title={t("common:actions.refresh")}
             className="h-8 w-8 text-ink-3"
           >
             <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
@@ -221,43 +228,43 @@ export default function PlatformUsers() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, email, phone or agency…"
-              aria-label="Search users"
+              placeholder={t("users.search_placeholder")}
+              aria-label={t("users.search_label")}
               className="h-8 pl-8 text-[13px]"
             />
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <select value={agencyFilter} onChange={(e) => setAgencyFilter(e.target.value)} aria-label="Filter by agency" className={selectCls}>
-              <option value="all">All Agencies ({users.length})</option>
+            <select value={agencyFilter} onChange={(e) => setAgencyFilter(e.target.value)} aria-label={t("users.filter_agency")} className={selectCls}>
+              <option value="all">{t("users.all_agencies", { count: users.length })}</option>
               {agencies.map((ag) => (
                 <option key={ag.id} value={ag.id}>{ag.name}</option>
               ))}
             </select>
-            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role" className={selectCls}>
-              <option value="all">All Roles</option>
+            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label={t("users.filter_role")} className={selectCls}>
+              <option value="all">{t("users.all_roles")}</option>
               {ROLE_OPTIONS.map((ro) => (
-                <option key={ro.value} value={ro.value}>{ro.label}</option>
+                <option key={ro.value} value={ro.value}>{roleLabel(t, ro.value)}</option>
               ))}
             </select>
           </div>
         </Toolbar>
 
         {loading ? (
-          <div className="space-y-px p-2" aria-busy="true" aria-label="Loading users…">
+          <div className="space-y-px p-2" aria-busy="true" aria-label={t("users.loading")}>
             {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
           </div>
         ) : filteredUsers.length === 0 ? (
-          <EmptyState icon={Users} title="No users match" body="Try another search, agency or role." />
+          <EmptyState icon={Users} title={t("users.empty.title")} body={t("users.empty.body")} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="h-9 border-b border-line text-[12px] text-ink-3">
-                  <th className="px-5 font-medium">User</th>
-                  <th className="px-3 font-medium">Agency</th>
-                  <th className="px-3 font-medium">Role</th>
-                  <th className="px-3 font-medium">Status</th>
-                  <th className="px-5"><span className="sr-only">Actions</span></th>
+                  <th className="px-5 font-medium">{t("users.table.user")}</th>
+                  <th className="px-3 font-medium">{t("users.table.agency")}</th>
+                  <th className="px-3 font-medium">{t("users.table.role")}</th>
+                  <th className="px-3 font-medium">{t("users.table.status")}</th>
+                  <th className="px-5"><span className="sr-only">{t("users.table.actions")}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-[13px]">
@@ -277,7 +284,7 @@ export default function PlatformUsers() {
                           <div className="min-w-0">
                             <p className="flex items-center gap-2 truncate font-medium text-ink">
                               {u.display_name || u.email?.split("@")[0]}
-                              {isSelf && <StatusPill tone="blue" dot={false}>You</StatusPill>}
+                              {isSelf && <StatusPill tone="blue" dot={false}>{t("users.you")}</StatusPill>}
                             </p>
                             <p className="truncate text-[12px] text-ink-3">
                               {u.email}{u.phone_number ? ` · ${u.phone_number}` : ""}
@@ -286,7 +293,7 @@ export default function PlatformUsers() {
                         </div>
                       </td>
 
-                      <td className="px-3 text-ink-2">{parentAgency?.name || u.agency_id || "Platform"}</td>
+                      <td className="px-3 text-ink-2">{parentAgency?.name || u.agency_id || t("users.platform")}</td>
 
                       <td className="px-3">
                         {!isSelf ? (
@@ -294,17 +301,17 @@ export default function PlatformUsers() {
                             value={u.role || "staff"}
                             disabled={workingUid === u.id}
                             onChange={(e) => { if (e.target.value !== (u.role || "staff")) setRoleChange({ target: u, role: e.target.value }); }}
-                            aria-label={`Role for ${u.email || u.display_name}`}
+                            aria-label={t("users.role_for", { name: u.email || u.display_name })}
                             className={cn(selectCls, "h-7 disabled:opacity-50")}
                           >
                             {ROLE_OPTIONS.map((ro) => (
-                              <option key={ro.value} value={ro.value} className="bg-surface-1 text-ink">{ro.label}</option>
+                              <option key={ro.value} value={ro.value} className="bg-surface-1 text-ink">{roleLabel(t, ro.value)}</option>
                             ))}
                           </select>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-ink-2">
                             <Shield className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />
-                            {roleMeta.label}
+                            {roleLabel(t, roleMeta.value)}
                           </span>
                         )}
                       </td>
@@ -318,14 +325,14 @@ export default function PlatformUsers() {
                         {!isSelf && (
                           <div className="flex items-center justify-end gap-1">
                             {u.email && u.status !== "pending" && (
-                              <Button size="sm" variant="ghost" className="h-7" title="Email them a password reset link" onClick={() => sendResetLink(u.email)}>
+                              <Button size="sm" variant="ghost" className="h-7" title={t("users.actions.send_reset_title")} onClick={() => sendResetLink(u.email)}>
                                 <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
-                                Send Reset
+                                {t("users.actions.send_reset")}
                               </Button>
                             )}
                             {u.status === "pending" && (
                               <Button size="sm" variant="outline" className="h-7" onClick={() => handleUpdateUser(u.id, { status: "active" })}>
-                                Approve User
+                                {t("users.actions.approve")}
                               </Button>
                             )}
                             {u.status === "active" && (
@@ -335,12 +342,12 @@ export default function PlatformUsers() {
                                 className="h-7 text-red-300 hover:bg-red-500/10 hover:text-red-300"
                                 onClick={() => handleUpdateUser(u.id, { status: "suspended" })}
                               >
-                                Suspend
+                                {t("users.actions.suspend")}
                               </Button>
                             )}
                             {u.status === "suspended" && (
                               <Button size="sm" variant="outline" className="h-7" onClick={() => handleUpdateUser(u.id, { status: "active" })}>
-                                Reactivate
+                                {t("users.actions.reactivate")}
                               </Button>
                             )}
                           </div>

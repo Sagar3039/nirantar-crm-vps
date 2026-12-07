@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Field, Section, StatusPill } from "@/components/app/kit";
 import { SaveBar, useReportDirty } from "./parts";
-import { LEGAL_FIELDS, LEGAL_URL_MAX, legalErrors, legalForm, legalLinks, legalToSave } from "@/lib/platformSettingsModel";
+import { LEGAL_URL_MAX, legalErrors, legalFieldsList, legalForm, legalLinks, legalToSave } from "@/lib/platformSettingsModel";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Legal Links (SystemSettings/platform_config.legal): the terms, privacy and refund policy agencies see where they start
@@ -12,6 +13,9 @@ import { LEGAL_FIELDS, LEGAL_URL_MAX, legalErrors, legalForm, legalLinks, legalT
  * every link again (functions/src/agency/platform.js normalizeLegal); an empty link falls back to this site's page.
  */
 export default function LegalSection({ config }) {
+  const { t } = useTranslation("platform");
+  const { t: tm } = useTranslation("settings"); // model texts: settings:platformModel.*
+  const LEGAL_FIELDS = legalFieldsList(tm);
   const stored = legalForm(config.data?.legal);
   const storedKey = JSON.stringify(stored);
   const [form, setForm] = useState(stored);
@@ -23,7 +27,7 @@ export default function LegalSection({ config }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    const found = legalErrors(form);
+    const found = legalErrors(form, tm);
     setErrors(found);
     const first = LEGAL_FIELDS.find((f) => found[f.key]);
     if (first) { document.getElementById(`ps-legal-${first.key}`)?.focus(); return; }
@@ -32,24 +36,24 @@ export default function LegalSection({ config }) {
     try {
       await config.save({ legal });
       setForm(legalForm(legal));
-      toast.success("Legal links saved. Agencies see them within about a minute.");
+      toast.success(t("settings.legal.saved"));
     } catch (err) {
-      toast.error(err?.message || "Could not save. Try again.");
+      toast.error(err?.message || t("settings.save_failed"));
     } finally {
       setSaving(false);
     }
   };
 
-  const shown = legalLinks(legalToSave(form));
+  const shown = legalLinks(legalToSave(form), tm);
   const refundSet = Boolean(legalToSave(stored).refund_url);
   return (
     <Section
-      title="Legal Links"
-      description="Your terms, privacy policy and refund policy. Agencies see them when they start a trial, on their billing page and on the Customer Support page."
-      actions={refundSet ? <StatusPill tone="green">All set</StatusPill> : <StatusPill tone="amber">No refund policy</StatusPill>}
+      title={t("settings.legal.title")}
+      description={t("settings.legal.description")}
+      actions={refundSet ? <StatusPill tone="green">{t("settings.legal.all_set")}</StatusPill> : <StatusPill tone="amber">{t("settings.legal.no_refund")}</StatusPill>}
       flush
     >
-      <form onSubmit={submit} noValidate aria-label="Legal links">
+      <form onSubmit={submit} noValidate aria-label={t("settings.legal.form_label")}>
         <div className="divide-y divide-line border-t border-line">
           {LEGAL_FIELDS.map((f) => (
             <Field key={f.key} id={`ps-legal-${f.key}`} layout="row" className="px-5" label={f.label} hint={f.hint} error={errors[f.key]}>
@@ -69,11 +73,11 @@ export default function LegalSection({ config }) {
           ))}
         </div>
         <div className="border-t border-line px-5 py-4">
-          <p className="text-[12px] font-medium text-ink-3">What agencies see</p>
+          <p className="text-[12px] font-medium text-ink-3">{t("settings.legal.what_agencies_see")}</p>
           <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
             {shown.map((l) => (
               <a key={l.key} href={l.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-300 underline-offset-2 hover:underline">
-                {l.label}<ExternalLink aria-hidden="true" className="h-3 w-3" /><span className="sr-only">(opens in a new tab)</span>
+                {l.label}<ExternalLink aria-hidden="true" className="h-3 w-3" /><span className="sr-only">{t("settings.legal.new_tab")}</span>
               </a>
             ))}
           </p>

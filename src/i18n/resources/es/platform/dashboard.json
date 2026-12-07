@@ -1,0 +1,36 @@
+{
+  "title": "Resumen de la plataforma",
+  "description": "Todas las agencias, subcuentas de clientes y usuarios de la plataforma.",
+  "manage_agencies": "Gestionar agencias",
+  "view_all_one": "Ver todo ({{count}})",
+  "view_all_many": "Ver todo ({{count}})",
+  "view_all_other": "Ver todo ({{count}})",
+  "system": "Sistema",
+  "agency_line_one": "{{owner}} · {{count}} subcuenta",
+  "agency_line_many": "{{owner}} · {{count}} subcuentas",
+  "agency_line_other": "{{owner}} · {{count}} subcuentas",
+  "open_agency": "Abrir agencia",
+  "open_account": "Abrir cuenta",
+  "no_agency": "Sin agencia",
+  "stats": {
+    "agencies": "Agencias",
+    "agencies_hint": "{{active}} activas · {{suspended}} suspendidas",
+    "subaccounts": "Subcuentas",
+    "subaccounts_hint": "{{active}} activas",
+    "users": "Usuarios",
+    "users_hint": "{{active}} activos · {{pending}} pendientes",
+    "status": "Estado de la plataforma",
+    "maintenance": "Mantenimiento",
+    "open": "Abierta",
+    "signups_closed": "Los registros de agencias nuevas están cerrados",
+    "signups_open": "Los registros de agencias nuevas están abiertos"
+  },
+  "agencies_empty": {
+    "title": "Aún no hay agencias",
+    "body": "Las agencias aparecen aquí cuando se registran."
+  },
+  "subaccounts_empty": {
+    "title": "Aún no hay subcuentas",
+    "body": "Las subcuentas aparecen aquí cuando las agencias las crean."
+  }
+}

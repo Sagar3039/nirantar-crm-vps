@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 865 | 498 | 153 | 12613 | 7297 | 36.6% |
+| 865 | 514 | 169 | 12149 | 7805 | 39.1% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 7444 | 7444 | 100% | 114 | 0 | 0 |
+| es | 7930 | 7930 | 100% | 117 | 0 | 0 |
 
 ## Modules
 
@@ -26,13 +26,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | automation | 37 | 12 | 1430 | 35 | 2.4% |
 | pages | 27 | 3 | 1208 | 105 | 8% |
 | pipeline | 53 | 14 | 1030 | 0 | 0% |
-| platform | 21 | 1 | 704 | 0 | 0% |
 | lib | 227 | 187 | 657 | 171 | 20.7% |
 | documents | 34 | 7 | 632 | 0 | 0% |
 | billing | 13 | 0 | 604 | 0 | 0% |
 | support | 20 | 2 | 510 | 0 | 0% |
 | sites | 9 | 1 | 486 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
+| platform | 21 | 17 | 240 | 508 | 67.9% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | public | 9 | 1 | 172 | 0 | 0% |
@@ -252,33 +252,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>platform: 704 in 20 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/platform/PlatformEmailSettings.jsx | 102 | 0 | baseline |
-| src/components/platform/settings/BroadcastsSection.jsx | 86 | 0 | baseline |
-| src/components/platform/settings/SystemWorkflowsSection.jsx | 77 | 0 | baseline |
-| src/pages/platform/SupportDesk.jsx | 58 | 0 | baseline |
-| src/pages/platform/PlatformUsers.jsx | 54 | 0 | baseline |
-| src/pages/platform/PlatformSubAccounts.jsx | 46 | 0 | baseline |
-| src/pages/platform/PlatformSuggestions.jsx | 39 | 0 | baseline |
-| src/components/platform/settings/PaymentsSection.jsx | 34 | 0 | baseline |
-| src/pages/platform/PlatformSupport.jsx | 32 | 0 | baseline |
-| src/pages/platform/PlatformDashboard.jsx | 26 | 0 | baseline |
-| src/components/platform/settings/AgencyDefaultsSection.jsx | 24 | 0 | baseline |
-| src/components/platform/settings/DeliveryLogSection.jsx | 19 | 0 | baseline |
-| src/components/platform/settings/OverviewSection.jsx | 19 | 0 | baseline |
-| src/components/platform/settings/AccessSection.jsx | 16 | 0 | baseline |
-| src/pages/platform/PlatformSettings.jsx | 15 | 0 | baseline |
-| src/components/platform/settings/parts.jsx | 14 | 0 | baseline |
-| src/components/platform/settings/SupportSection.jsx | 13 | 0 | baseline |
-| src/components/platform/settings/ChangeHistorySection.jsx | 12 | 0 | baseline |
-| src/components/platform/settings/LegalSection.jsx | 9 | 0 | baseline |
-| src/components/platform/settings/SmsSection.jsx | 9 | 0 | baseline |
-
-</details>
-
 <details><summary>lib: 657 in 40 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -425,6 +398,17 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountPayments.jsx | 457 | 0 | baseline |
+
+</details>
+
+<details><summary>platform: 240 in 4 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/platform/settings/BroadcastsSection.jsx | 86 | 0 | baseline |
+| src/components/platform/settings/SystemWorkflowsSection.jsx | 77 | 0 | baseline |
+| src/pages/platform/SupportDesk.jsx | 58 | 0 | baseline |
+| src/components/platform/settings/DeliveryLogSection.jsx | 19 | 0 | baseline |
 
 </details>
 

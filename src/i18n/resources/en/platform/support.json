@@ -1,0 +1,48 @@
+{
+  "title": "Support",
+  "description": "Requests people send from Customer Support. Each one is private to its sender and the platform admins.",
+  "open_desk": "Open Support Desk",
+  "contact_details": "Contact Details",
+  "export_csv": "Export CSV",
+  "search_placeholder": "Search subject or requester…",
+  "loading": "Loading requests…",
+  "load_failed": "Could not load requests",
+  "try_again": "Try Again",
+  "load_more": "Load More",
+  "new_message": "New message",
+  "message_count_one": "{{count}} message",
+  "message_count_other": "{{count}} messages",
+  "no_name": "No name",
+  "none": "None",
+  "nobody": "Nobody",
+  "filters": {
+    "topic": "Topic",
+    "any_topic": "Any topic",
+    "assignee": "Assignee",
+    "anyone": "Anyone",
+    "nobody_yet": "Nobody yet"
+  },
+  "empty": {
+    "no_match": "No requests match",
+    "no_match_body": "Change or clear the filters.",
+    "no_open": "No open requests",
+    "none_here": "No requests here",
+    "none_body": "Requests people send show up here.",
+    "clear_filters": "Clear Filters"
+  },
+  "table": {
+    "caption": "Support requests",
+    "request": "Request",
+    "from": "From",
+    "status": "Status",
+    "priority": "Priority",
+    "assignee": "Assignee",
+    "updated": "Updated"
+  },
+  "toasts": {
+    "exported_one": "{{count}} request exported.",
+    "exported_other": "{{count}} requests exported.",
+    "exported_truncated_one": "{{count}} request exported. Only the newest ones: narrow the filters to get the rest.",
+    "exported_truncated_other": "{{count}} requests exported. Only the newest ones: narrow the filters to get the rest."
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "title": "Correo electrónico (AWS SES)",
+  "description": "Todos los correos salen por esta cuenta de AWS: códigos de inicio de sesión, restablecimientos de contraseña, notificaciones y el correo de cada agencia y subcuenta que no haya configurado el suyo.",
+  "try_again": "Intentar de nuevo",
+  "open_console": "Abrir la consola de AWS",
+  "form_label": "Configuración de AWS SES",
+  "trust_policy": "Política de confianza",
+  "trust_policy_later": "La política de confianza del rol se muestra aquí después de guardar por primera vez.",
+  "test_connection": "Probar conexión",
+  "on": "Activado",
+  "not_set_up": "Sin configurar",
+  "setting_up": "Configurando…",
+  "errors": {
+    "aws_unreachable": "No se pudo conectar con AWS. Inténtalo de nuevo.",
+    "load": "No se pudo cargar la configuración de correo.",
+    "save_first": "Primero guarda tus cambios y luego prueba la conexión.",
+    "sign_in_refused": "AWS no aceptó el inicio de sesión.",
+    "domain_unknown": "AWS todavía no tiene este dominio.",
+    "steps_failed": "Algunos pasos no funcionaron. Corrige lo que indican y vuelve a intentarlo.",
+    "inbound_domain": "Escribe un dominio, como reply.tudominio.com.",
+    "test_address": "Escribe una dirección de correo completa o deja el campo vacío."
+  },
+  "results": {
+    "saved": "Guardado.",
+    "saved_create_role": "Guardado. Crea el rol en AWS con la política de confianza y luego pega aquí su ARN.",
+    "connected": "Conectado. AWS aceptó el inicio de sesión.",
+    "connected_sandbox": "Conectado. AWS aceptó el inicio de sesión, pero la cuenta sigue en el sandbox.",
+    "disconnected": "Desconectado.",
+    "domain_verified": "{{domain}} está verificado.",
+    "add_records": "Agrega estos registros donde se gestiona el DNS de tu dominio y vuelve a comprobar.",
+    "replies_set_up": "Las respuestas están configuradas. Agrega los registros de abajo donde se gestiona tu dominio, si aún no lo has hecho.",
+    "sent": "Enviado a {{to}}.",
+    "sent_from": "Enviado a {{to}} desde {{from}}."
+  },
+  "disconnect": {
+    "title": "¿Desconectar AWS SES?",
+    "description": "Se elimina el inicio de sesión guardado y los correos dejan de salir por AWS: códigos de inicio de sesión, notificaciones y el correo de cada espacio de trabajo que usa el correo de la plataforma. No se elimina nada en AWS.",
+    "confirm": "Desconectar"
+  },
+  "notice": {
+    "old_service": "Los correos todavía salen por el servicio de correo anterior. Configura AWS abajo para reemplazarlo.",
+    "no_service": "La plataforma aún no tiene servicio de correo, así que sus correos no se pueden enviar. Configura AWS abajo."
+  },
+  "summary": {
+    "sends_from": "Envía desde",
+    "not_set": "Sin definir",
+    "signs_in_with": "Inicia sesión con",
+    "iam_role": "Rol de IAM",
+    "access_key": "Clave de acceso",
+    "access_key_ending": "Clave de acceso que termina en {{hint}}",
+    "aws_account": "Cuenta de AWS",
+    "not_known": "Desconocido",
+    "production": "Producción",
+    "sandbox": "Sandbox",
+    "sent_24h": "Enviados en las últimas 24 horas",
+    "last_event": "Último evento de entrega",
+    "last_reply": "Última respuesta recibida",
+    "none_yet": "Ninguno recibido aún",
+    "tracking_off": "El seguimiento no está configurado",
+    "replies_off": "Las respuestas no están configuradas"
+  },
+  "auth": {
+    "legend": "Iniciar sesión en AWS con",
+    "role_title": "Rol de IAM (sin claves, recomendado)",
+    "role_text": "AWS confía en la identidad propia de esta plataforma. No hay ningún secreto que guardar ni perder.",
+    "keys_title": "Clave de acceso",
+    "keys_text": "Un ID de clave y un secreto de un usuario de IAM. Se guarda en el servidor y nunca se vuelve a mostrar."
+  },
+  "fields": {
+    "role_arn": "ARN del rol",
+    "role_arn_hint": "Lo encuentras en la página del rol en AWS. No es un secreto.",
+    "region_hint": "La región en la que está tu Amazon SES.",
+    "from": "Dirección del remitente",
+    "from_hint": "En un dominio que te pertenezca.",
+    "sender_name": "Nombre del remitente",
+    "reply_to": "Responder a",
+    "reply_to_hint": "Opcional. A dónde van las respuestas a los correos de la plataforma."
+  },
+  "test": {
+    "title": "Enviar un correo de prueba",
+    "sandbox_text": "En el sandbox, la dirección debe estar verificada primero en AWS.",
+    "text": "Comprueba todo el recorrido, desde aquí hasta una bandeja de entrada.",
+    "to": "Enviarlo a",
+    "to_you": "{{email}} (tú)",
+    "own_address": "Tu propia dirección",
+    "send": "Enviar correo de prueba"
+  },
+  "domain": {
+    "title": "Dominio de envío",
+    "text": "AWS solo envía desde un dominio que hayas demostrado que es tuyo. Agrega los registros DNS una vez, donde se gestiona tu dominio.",
+    "status_unknown": "Estado desconocido",
+    "save_from_first": "Primero guarda una dirección del remitente.",
+    "check_again": "Comprobar de nuevo",
+    "get_records": "Obtener registros DNS",
+    "single_address": "Solo está verificada la dirección {{address}}. Verifica todo el dominio para que los correos lleguen a la bandeja de entrada y puedas usar cualquier dirección del dominio.",
+    "show_records": "Mostrar los registros DNS"
+  },
+  "events": {
+    "title": "Eventos de entrega",
+    "text": "Informes de entregados, abiertos, clics, rebotes y quejas de cada correo. A las direcciones que rebotan no se les vuelve a enviar.",
+    "done": "El seguimiento de entregas está activado.",
+    "set_up": "Configurar seguimiento de entregas",
+    "steps_label": "Pasos del seguimiento de entregas"
+  },
+  "replies": {
+    "title": "Respuestas",
+    "text": "Permite que las respuestas a los correos vuelvan a Conversaciones. Opcional.",
+    "domain": "Dominio para respuestas",
+    "set_up": "Configurar respuestas",
+    "same_domain": "Todo el correo a {{domain}} llegaría aquí en lugar de a tu buzón. Usa un subdominio que no reciba otro correo, como reply.{{domain}}.",
+    "steps_label": "Pasos de las respuestas",
+    "records_label": "Registros DNS para respuestas"
+  },
+  "guide": {
+    "title": "Qué hacer en AWS",
+    "permissions": "Permisos",
+    "role_1": "En AWS, abre <iam>IAM</iam>, luego <b>Roles</b> y <b>Create role</b>. Elige <b>Custom trust policy</b> y pega la política de confianza que se muestra arriba.",
+    "role_2": "En el paso de permisos elige <b>Create policy</b>, abre la pestaña <b>JSON</b> y pega los permisos de abajo. Llama al rol nirantar-email.",
+    "role_3": "Abre el rol nuevo, copia su <b>ARN</b>, pégalo arriba, elige la región y guarda.",
+    "keys_1": "En AWS, abre <iam>IAM</iam>, luego <b>Users</b> y <b>Create user</b>. Llámalo nirantar-email. No necesita acceso a la consola.",
+    "keys_2": "Elige <b>Attach policies directly</b> y <b>Create policy</b>, abre la pestaña <b>JSON</b> y pega los permisos de abajo.",
+    "keys_3": "Abre el usuario, luego <b>Security credentials</b> y <b>Create access key</b> (una aplicación que se ejecuta fuera de AWS). Pega ambos valores arriba, elige la región y guarda.",
+    "dns": "Pulsa <b>Obtener registros DNS</b> en Dominio de envío y agrega los registros donde se gestiona tu dominio (GoDaddy, Hostinger, Cloudflare, etc.).",
+    "production": "Pide a AWS acceso de producción: abre la <ses>página de la cuenta de SES</ses> y pulsa <b>Request production access</b>.",
+    "tracking": "Vuelve aquí, pulsa <b>Configurar seguimiento de entregas</b> y <b>Configurar respuestas</b> si quieres las respuestas en Conversaciones."
+  }
+}

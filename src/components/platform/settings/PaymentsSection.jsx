@@ -6,6 +6,7 @@ import { getPlatformHealth } from "@/lib/agencyApi";
 import { catalog as loadCatalog } from "@/lib/billingApi";
 import { overviewCards, relativeTime } from "@/lib/platformSettingsModel";
 import { CopyRow, LoadError, LoadingRows, SetupGuide } from "./parts";
+import { Trans, useTranslation } from "@/i18n/react";
 
 /** The events the platform's Razorpay webhook must send (DEPLOY.md, "Razorpay"). */
 export const RAZORPAY_EVENTS = [
@@ -14,13 +15,8 @@ export const RAZORPAY_EVENTS = [
   "token.confirmed", "token.rejected", "token.cancelled", "token.paused",
 ];
 
-const STEPS = [
-  <>In the Razorpay dashboard (Test Mode first), open <b>Account &amp; Settings → API Keys</b> and generate a key. Ask Razorpay support to turn on <b>Recurring Payments</b>.</>,
-  <>Put the Key ID in the server settings (<code>/etc/nirantar/api.env</code>) as <code>RAZORPAY_KEY_ID</code>, with <code>PAYMENTS_RAZORPAY_ENABLED=true</code>, and the Key Secret and the webhook secret as <code>RAZORPAY_KEY_SECRET</code> and <code>RAZORPAY_WEBHOOK_SECRET</code>. Keys are never typed into this page.</>,
-  <>In <b>Webhooks → Add New Webhook</b>, paste the URL below, use the webhook secret, and tick the events listed below.</>,
-  <>Set the INR prices in <code>BillingConfig/prices</code>, then deploy the billing functions with the secrets.</>,
-  <>Check here: Payments shows <b>Test mode</b> and webhooks show <b>Working</b> after a test payment. Going live is the same with <code>rzp_live_</code> keys and a live webhook.</>,
-];
+// Set-up steps: platform:settings.payments.steps.<n> (with <b> and <code>).
+const STEP_KEYS = ["keys", "env", "webhook", "prices", "check"];
 
 /** The Razorpay webhook on the VPS API (server/src/payments/routes.js; Firebase-zero, no razorpayWebhook function). */
 function razorpayWebhookUrl() {
@@ -33,6 +29,8 @@ function razorpayWebhookUrl() {
  * mode from the billing catalog, and recent webhook failures from platformHealth.
  */
 export default function PaymentsSection() {
+  const { t } = useTranslation("platform");
+  const { t: tm } = useTranslation("settings"); // model texts: settings:platformModel.*
   const [data, setData] = useState({ catalog: null, health: null });
   const [state, setState] = useState({ loading: true, error: "" });
 
@@ -40,11 +38,11 @@ export default function PaymentsSection() {
     setState({ loading: true, error: "" });
     const [c, h] = await Promise.allSettled([loadCatalog(), getPlatformHealth()]);
     setData({ catalog: c.status === "fulfilled" ? c.value : null, health: h.status === "fulfilled" ? h.value : null });
-    setState({ loading: false, error: c.status === "rejected" && h.status === "rejected" ? c.reason?.message || "Could not load the payment status." : "" });
-  }, []);
+    setState({ loading: false, error: c.status === "rejected" && h.status === "rejected" ? c.reason?.message || t("settings.payments.load_failed") : "" });
+  }, [t]);
   useEffect(() => { load(); }, [load]);
 
-  const cards = overviewCards(data);
+  const cards = overviewCards({ ...data, t: tm });
   const pay = cards.find((c) => c.id === "payments");
   const hooks = cards.find((c) => c.id === "webhooks");
   const p = data.catalog?.provider || null;
@@ -52,18 +50,18 @@ export default function PaymentsSection() {
   const webhookUrl = razorpayWebhookUrl();
 
   const rows = [
-    ["Provider", p ? (p.name === "razorpay" ? "Razorpay" : p.name === "stripe" ? "Stripe (legacy)" : "None (demo payments)") : "Not known"],
-    ["Mode", p ? (p.mode === "live" ? "Live" : p.mode === "test" ? "Test" : p.mode === "mock" ? "Demo" : "Unavailable") : "Not known"],
-    ["Key ID", p?.keyId ? <span translate="no" className="font-mono">{p.keyId}</span> : "Not set"],
-    ["Currency", data.catalog?.currency || "Not known"],
-    ["Last webhook event", data.health?.webhooks?.last_received_at ? relativeTime(data.health.webhooks.last_received_at) : "None received yet"],
-    ["Last billing check", rec?.date ? `${rec.date}: ${rec.findings ? `${rec.findings} difference${rec.findings === 1 ? "" : "s"}` : "all matched"}` : "Not run yet"],
+    [t("settings.payments.rows.provider"), p ? (p.name === "razorpay" ? "Razorpay" : p.name === "stripe" ? t("settings.payments.stripe_legacy") : t("settings.payments.no_provider")) : t("settings.payments.not_known")],
+    [t("settings.payments.rows.mode"), p ? (p.mode === "live" ? t("settings.payments.modes.live") : p.mode === "test" ? t("settings.payments.modes.test") : p.mode === "mock" ? t("settings.payments.modes.demo") : t("settings.payments.modes.unavailable")) : t("settings.payments.not_known")],
+    [t("settings.payments.rows.key_id"), p?.keyId ? <span translate="no" className="font-mono">{p.keyId}</span> : t("settings.payments.not_set")],
+    [t("settings.payments.rows.currency"), data.catalog?.currency || t("settings.payments.not_known")],
+    [t("settings.payments.rows.last_webhook"), data.health?.webhooks?.last_received_at ? relativeTime(data.health.webhooks.last_received_at, Date.now(), tm) : t("settings.payments.none_received")],
+    [t("settings.payments.rows.last_check"), rec?.date ? (rec.findings ? t("settings.payments.check_differences", { date: rec.date, count: rec.findings }) : t("settings.payments.check_matched", { date: rec.date })) : t("settings.payments.not_run")],
   ];
 
   return (
     <Section
-      title="Payments (Razorpay)"
-      description="How agencies pay for their plan, add-ons and wallet top-ups. Keys stay in the server's settings; this page only shows whether they work."
+      title={t("settings.payments.title")}
+      description={t("settings.payments.description")}
       actions={state.loading || !pay ? null : <StatusPill tone={pay.tone}>{pay.status}</StatusPill>}
       flush
     >
@@ -79,19 +77,19 @@ export default function PaymentsSection() {
           </dl>
           <div className="space-y-3 px-5 pb-4">
             {pay && pay.tone !== "green" && <Notice tone={pay.tone === "red" ? "red" : "amber"}><p>{pay.detail}</p></Notice>}
-            {hooks && hooks.tone === "red" && <Notice tone="red"><p>Webhooks: {hooks.detail} Razorpay retries failed events; the daily billing check catches what is left.</p></Notice>}
+            {hooks && hooks.tone === "red" && <Notice tone="red"><p>{t("settings.payments.webhooks_failing", { detail: hooks.detail })}</p></Notice>}
             {p?.warning && pay?.tone === "green" && <Notice tone="amber"><p>{p.warning}</p></Notice>}
           </div>
           <div className="space-y-4 border-t border-line px-5 py-4">
-            <CopyRow label="Webhook URL" value={webhookUrl} hint="Razorpay dashboard → Webhooks. Use the same URL in Test and Live mode." />
+            <CopyRow label={t("settings.payments.webhook_url")} value={webhookUrl} hint={t("settings.payments.webhook_url_hint")} />
             <div>
-              <p className="text-[12.5px] font-medium text-ink-2">Events to tick</p>
+              <p className="text-[12.5px] font-medium text-ink-2">{t("settings.payments.events_to_tick")}</p>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
                 {RAZORPAY_EVENTS.map((e) => <li key={e}><code translate="no" className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[11.5px] text-ink-2">{e}</code></li>)}
               </ul>
             </div>
           </div>
-          <SetupGuide steps={STEPS} open={!p || p.mode === "mock" || p.mode === "unavailable"} />
+          <SetupGuide steps={STEP_KEYS.map((k) => <Trans key={k} t={t} i18nKey={`settings.payments.steps.${k}`} components={{ b: <b />, code: <code /> }} />)} open={!p || p.mode === "mock" || p.mode === "unavailable"} />
         </>
       )}
     </Section>

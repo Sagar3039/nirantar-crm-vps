@@ -1,0 +1,65 @@
+{
+  "title": "Sub-Accounts",
+  "description_one": "{{count}} client sub-accounts across all agencies.",
+  "description_other": "{{count}} client sub-accounts across all agencies.",
+  "create": "Create Sub-Account",
+  "search_placeholder": "Search name, city or agency…",
+  "search_label": "Search sub-accounts",
+  "loading": "Loading sub-accounts…",
+  "no_email": "No email",
+  "unassigned": "Unassigned",
+  "business": "Business",
+  "write_label": "Sub-account",
+  "lifecycle": {
+    "active": "Active",
+    "paused": "Paused",
+    "pending_deletion": "Pending deletion",
+    "suspended": "Suspended",
+    "trial": "Trial"
+  },
+  "filters": {
+    "status": "Status",
+    "by_status": "Filter by status",
+    "agency": "Agency",
+    "by_agency": "Filter by agency",
+    "all_agencies_one": "All Agencies ({{count}})",
+    "all_agencies_other": "All Agencies ({{count}})"
+  },
+  "empty": {
+    "title": "No sub-accounts match",
+    "body": "Try another search or pick a different agency."
+  },
+  "table": {
+    "subaccount": "Sub-Account",
+    "agency": "Agency",
+    "location": "Location",
+    "status": "Status",
+    "actions": "Actions"
+  },
+  "actions": {
+    "open": "Open Account",
+    "edit": "Edit sub-account",
+    "edit_named": "Edit {{name}}",
+    "delete": "Delete sub-account",
+    "delete_named": "Delete {{name}}"
+  },
+  "delete": {
+    "title": "Delete sub-account \"{{name}}\"?",
+    "description": "It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.",
+    "confirm": "Delete Sub-Account"
+  },
+  "form": {
+    "edit_title": "Edit Sub-Account",
+    "description": "Pick the agency it belongs to and fill in the client's details.",
+    "name_required": "Enter a business name"
+  },
+  "toasts": {
+    "load_failed": "Failed to load sub-accounts",
+    "updated": "Sub-account \"{{name}}\" updated",
+    "created": "Sub-account \"{{name}}\" created",
+    "choose_agency": "Choose the agency this sub-account belongs to.",
+    "save_failed": "Failed to save sub-account",
+    "deleted": "Sub-account \"{{name}}\" scheduled for deletion (24h undo)",
+    "delete_failed": "Failed to delete sub-account"
+  }
+}

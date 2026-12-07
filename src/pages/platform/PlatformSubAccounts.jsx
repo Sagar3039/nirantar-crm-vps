@@ -26,13 +26,16 @@ const EMPTY_FORM = {
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 import { subAccountLifecycle } from "@/lib/subAccountScope";
+import { useTranslation } from "@/i18n/react";
 
 /** Paused / pending deletion from lifecycle_status, else status (lib/subAccountScope.subAccountLifecycle). */
 const lifecycleOf = subAccountLifecycle;
-const LIFECYCLE_LABELS = { active: "Active", paused: "Paused", pending_deletion: "Pending deletion", suspended: "Suspended", trial: "Trial" };
-const lifecycleLabel = (s) => LIFECYCLE_LABELS[s] || String(s).replace(/_/g, " ");
+// Labels: platform:subAccounts.lifecycle.<status>.
+const LIFECYCLE_LABELS = ["active", "paused", "pending_deletion", "suspended", "trial"];
+const lifecycleLabel = (t, s) => (LIFECYCLE_LABELS.includes(s) ? t(`subAccounts.lifecycle.${s}`) : String(s).replace(/_/g, " "));
 
 export default function PlatformSubAccounts() {
+  const { t } = useTranslation("platform");
   const navigate = useNavigate();
   const [subAccounts, setSubAccounts] = useState([]);
   const [agencies, setAgencies] = useState([]);
@@ -62,7 +65,7 @@ export default function PlatformSubAccounts() {
       setSubAccounts((subSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       console.error("Error loading subaccounts:", err);
-      toast.error("Failed to load sub-accounts");
+      toast.error(t("subAccounts.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -94,14 +97,14 @@ export default function PlatformSubAccounts() {
         const edit = { ...preparedData, updated_date: new Date().toISOString() };
         // VPS sub-account: only the changed fields, to the VPS (the master) first, then to Firestore; others: Firestore
         // as before (src/lib/tenancyWrites.js).
-        await writeSubAccount(editingSubAccount.id, subAccountOnVps(editingSubAccount.id) ? changedFields(editingSubAccount, edit) : edit, { label: "Sub-account" });
+        await writeSubAccount(editingSubAccount.id, subAccountOnVps(editingSubAccount.id) ? changedFields(editingSubAccount, edit) : edit, { label: t("subAccounts.write_label") });
         if (cleanEmail) {
           await assignSubAccountOwnerAfterSave(editingSubAccount.id, preparedData);
         }
-        toast.success(`Sub-account "${formData.name}" updated`);
+        toast.success(t("subAccounts.toasts.updated", { name: formData.name }));
       } else {
         if (!formData.agency_id) {
-          toast.error("Choose the agency this sub-account belongs to.");
+          toast.error(t("subAccounts.toasts.choose_agency"));
           return;
         }
         // Created on the VPS (src/lib/subAccountCreate.js): live there at once, plan limits, defaults and audit apply.
@@ -110,27 +113,27 @@ export default function PlatformSubAccounts() {
         if (cleanEmail && created?.id && created.mirrored !== false) {
           await assignSubAccountOwnerAfterSave(created.id, preparedData);
         }
-        toast.success(`Sub-account "${formData.name}" created`);
+        toast.success(t("subAccounts.toasts.created", { name: formData.name }));
       }
       setShowCreateModal(false);
       setEditingSubAccount(null);
       loadData();
     } catch (err) {
       console.error("Error saving sub-account:", err);
-      toast.error(err.message || "Failed to save sub-account");
+      toast.error(err.message || t("subAccounts.toasts.save_failed"));
     }
   };
 
   const handleDelete = async (id, name) => {
-    if (!(await confirmAction({ title: `Delete sub-account "${name}"?`, description: "It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.", confirmText: "Delete Sub-Account", typeToConfirm: name || undefined }))) return;
+    if (!(await confirmAction({ title: t("subAccounts.delete.title", { name }), description: t("subAccounts.delete.description"), confirmText: t("subAccounts.delete.confirm"), typeToConfirm: name || undefined }))) return;
     try {
       // Same path agencies use: 24-hour undo window, then a full purge of the sub-account's data.
       await vpsCallable("subAccountLifecycle")({ accountId: id, action: "delete" });
-      toast.success(`Sub-account "${name}" scheduled for deletion (24h undo)`);
+      toast.success(t("subAccounts.toasts.deleted", { name }));
       loadData();
     } catch (err) {
       console.error("Error deleting sub-account:", err);
-      toast.error(err?.message || "Failed to delete sub-account");
+      toast.error(err?.message || t("subAccounts.toasts.delete_failed"));
     }
   };
 
@@ -140,8 +143,8 @@ export default function PlatformSubAccounts() {
   return (
     <Page>
       <PageHeader
-        title="Sub-Accounts"
-        description={`${subAccounts.length} client sub-accounts across all agencies.`}
+        title={t("subAccounts.title")}
+        description={t("subAccounts.description", { count: subAccounts.length })}
         actions={
           <>
             <Button
@@ -149,8 +152,8 @@ export default function PlatformSubAccounts() {
               size="icon"
               onClick={loadData}
               disabled={loading}
-              aria-label="Refresh"
-              title="Refresh"
+              aria-label={t("common:actions.refresh")}
+              title={t("common:actions.refresh")}
               className="h-8 w-8 text-ink-3"
             >
               <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
@@ -163,7 +166,7 @@ export default function PlatformSubAccounts() {
               }}
             >
               <Plus aria-hidden="true" />
-              Create Sub-Account
+              {t("subAccounts.create")}
             </Button>
           </>
         }
@@ -176,34 +179,34 @@ export default function PlatformSubAccounts() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, city or agency…"
-              aria-label="Search sub-accounts"
+              placeholder={t("subAccounts.search_placeholder")}
+              aria-label={t("subAccounts.search_label")}
               className="h-8 pl-8 text-[13px]"
             />
           </div>
           <label className="ml-auto flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
-            Status
+            {t("subAccounts.filters.status")}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter by status"
+              aria-label={t("subAccounts.filters.by_status")}
               className="h-full cursor-pointer bg-transparent pr-1 text-[12.5px] font-medium text-ink-2 outline-none"
             >
-              <option value="all">All</option>
+              <option value="all">{t("common:status.all")}</option>
               {statusOptions.map((s) => (
-                <option key={s} value={s}>{lifecycleLabel(s)}</option>
+                <option key={s} value={s}>{lifecycleLabel(t, s)}</option>
               ))}
             </select>
           </label>
           <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
-            Agency
+            {t("subAccounts.filters.agency")}
             <select
               value={selectedAgencyFilter}
               onChange={(e) => setSelectedAgencyFilter(e.target.value)}
-              aria-label="Filter by agency"
+              aria-label={t("subAccounts.filters.by_agency")}
               className="h-full cursor-pointer bg-transparent pr-1 text-[12.5px] font-medium text-ink-2 outline-none"
             >
-              <option value="all">All Agencies ({subAccounts.length})</option>
+              <option value="all">{t("subAccounts.filters.all_agencies", { count: subAccounts.length })}</option>
               {agencies.map((ag) => (
                 <option key={ag.id} value={ag.id}>{ag.name}</option>
               ))}
@@ -212,25 +215,25 @@ export default function PlatformSubAccounts() {
         </Toolbar>
 
         {loading ? (
-          <div className="space-y-px p-2" aria-busy="true" aria-label="Loading sub-accounts…">
+          <div className="space-y-px p-2" aria-busy="true" aria-label={t("subAccounts.loading")}>
             {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
           </div>
         ) : filteredAccounts.length === 0 ? (
           <EmptyState
             icon={Building2}
-            title="No sub-accounts match"
-            body="Try another search or pick a different agency."
+            title={t("subAccounts.empty.title")}
+            body={t("subAccounts.empty.body")}
           />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="h-9 border-b border-line text-[12px] text-ink-3">
-                  <th className="px-5 font-medium">Sub-Account</th>
-                  <th className="px-3 font-medium">Agency</th>
-                  <th className="px-3 font-medium">Location</th>
-                  <th className="px-3 font-medium">Status</th>
-                  <th className="px-5"><span className="sr-only">Actions</span></th>
+                  <th className="px-5 font-medium">{t("subAccounts.table.subaccount")}</th>
+                  <th className="px-3 font-medium">{t("subAccounts.table.agency")}</th>
+                  <th className="px-3 font-medium">{t("subAccounts.table.location")}</th>
+                  <th className="px-3 font-medium">{t("subAccounts.table.status")}</th>
+                  <th className="px-5"><span className="sr-only">{t("subAccounts.table.actions")}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-[13px]">
@@ -245,27 +248,27 @@ export default function PlatformSubAccounts() {
                           </span>
                           <div className="min-w-0">
                             <p className="truncate font-medium text-ink">{acc.name}</p>
-                            <p className="truncate text-[12px] text-ink-3">{acc.email || "No email"}</p>
+                            <p className="truncate text-[12px] text-ink-3">{acc.email || t("subAccounts.no_email")}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 text-ink-2">{parentAgency?.name || acc.agency_id || "Unassigned"}</td>
+                      <td className="px-3 text-ink-2">{parentAgency?.name || acc.agency_id || t("subAccounts.unassigned")}</td>
                       <td className="px-3">
                         <p className="text-ink-2">{acc.city || "—"}</p>
-                        <p className="text-[12px] capitalize text-ink-3">{acc.business_type?.replace(/_/g, " ") || "Business"}</p>
+                        <p className="text-[12px] capitalize text-ink-3">{acc.business_type?.replace(/_/g, " ") || t("subAccounts.business")}</p>
                       </td>
                       <td className="px-3">
-                        <StatusPill tone={statusTone(lifecycleOf(acc))}>{lifecycleLabel(lifecycleOf(acc))}</StatusPill>
+                        <StatusPill tone={statusTone(lifecycleOf(acc))}>{lifecycleLabel(t, lifecycleOf(acc))}</StatusPill>
                       </td>
                       <td className="px-5 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <Button size="sm" variant="outline" className="h-7" onClick={() => navigate(`/account/${acc.id}/dashboard`)}>
                             <ExternalLink aria-hidden="true" />
-                            Open Account
+                            {t("subAccounts.actions.open")}
                           </Button>
                           <Button
-                            aria-label={`Edit ${acc.name}`}
-                            title="Edit sub-account"
+                            aria-label={t("subAccounts.actions.edit_named", { name: acc.name })}
+                            title={t("subAccounts.actions.edit")}
                             size="icon"
                             variant="ghost"
                             onClick={() => {
@@ -277,8 +280,8 @@ export default function PlatformSubAccounts() {
                             <Edit2 aria-hidden="true" />
                           </Button>
                           <Button
-                            aria-label={`Delete ${acc.name}`}
-                            title="Delete sub-account"
+                            aria-label={t("subAccounts.actions.delete_named", { name: acc.name })}
+                            title={t("subAccounts.actions.delete")}
                             size="icon"
                             variant="ghost"
                             onClick={() => handleDelete(acc.id, acc.name)}
@@ -300,14 +303,14 @@ export default function PlatformSubAccounts() {
       <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editingSubAccount ? "Edit Sub-Account" : "Create Sub-Account"}</DialogTitle>
-            <DialogDescription>Pick the agency it belongs to and fill in the client's details.</DialogDescription>
+            <DialogTitle>{editingSubAccount ? t("subAccounts.form.edit_title") : t("subAccounts.create")}</DialogTitle>
+            <DialogDescription>{t("subAccounts.form.description")}</DialogDescription>
           </DialogHeader>
 
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!form.name?.trim()) { toast.error("Enter a business name"); return; }
+              if (!form.name?.trim()) { toast.error(t("subAccounts.form.name_required")); return; }
               setSaving(true);
               try { await handleSaveSubAccount(form); } finally { setSaving(false); }
             }}
@@ -316,9 +319,9 @@ export default function PlatformSubAccounts() {
               <SubAccountForm form={form} setForm={setForm} agencies={agencies} editingId={editingSubAccount?.id || null} />
             </div>
             <DialogFooter className="mt-5 gap-2">
-              <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>{t("common:actions.cancel")}</Button>
               <Button type="submit" disabled={saving}>
-                {saving ? "Saving…" : editingSubAccount ? "Save Changes" : "Create Sub-Account"}
+                {saving ? t("common:status.saving") : editingSubAccount ? t("common:actions.save_changes") : t("subAccounts.create")}
               </Button>
             </DialogFooter>
           </form>

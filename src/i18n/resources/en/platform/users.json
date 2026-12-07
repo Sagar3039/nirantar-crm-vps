@@ -1,0 +1,71 @@
+{
+  "title": "Users & Roles",
+  "description_one": "{{count}} users across the platform. Change roles, approve sign-ups and suspend access.",
+  "description_other": "{{count}} users across the platform. Change roles, approve sign-ups and suspend access.",
+  "search_placeholder": "Search name, email, phone or agency…",
+  "search_label": "Search users",
+  "filter_agency": "Filter by agency",
+  "all_agencies_one": "All Agencies ({{count}})",
+  "all_agencies_other": "All Agencies ({{count}})",
+  "filter_role": "Filter by role",
+  "all_roles": "All Roles",
+  "loading": "Loading users…",
+  "you": "You",
+  "platform": "Platform",
+  "role_for": "Role for {{name}}",
+  "roles": {
+    "platform_admin": "Platform Admin",
+    "agency_owner": "Agency Owner",
+    "sub_account_admin": "Sub-Account Admin",
+    "staff": "Staff",
+    "viewer": "Viewer"
+  },
+  "status": {
+    "active": "Active",
+    "pending": "Pending Approval",
+    "suspended": "Suspended"
+  },
+  "empty": {
+    "title": "No users match",
+    "body": "Try another search, agency or role."
+  },
+  "table": {
+    "user": "User",
+    "agency": "Agency",
+    "role": "Role",
+    "status": "Status",
+    "actions": "Actions"
+  },
+  "actions": {
+    "send_reset_title": "Email them a password reset link",
+    "send_reset": "Send Reset",
+    "approve": "Approve User",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate"
+  },
+  "toasts": {
+    "load_failed": "Failed to load platform users",
+    "updated": "User updated successfully",
+    "update_failed": "Failed to update user"
+  },
+  "change_role": {
+    "title": "Make {{name}} {{role}}",
+    "platform_admin_note": "A platform admin can see and change everything, in every agency. Only give this to people who run the platform.",
+    "agency_owner_note": "An agency owner runs one agency and all of its sub-accounts. Choose which agency.",
+    "scoped_note": "Choose the agency, then the sub-accounts where they are {{role}}. Roles they hold in other agencies' sub-accounts stay as they are.",
+    "agency": "Agency",
+    "choose_agency": "Choose an agency",
+    "moving": "They belong to {{agency}} now: this moves them to the chosen agency as its owner.",
+    "another_agency": "another agency",
+    "subaccounts": "Sub-accounts",
+    "no_subaccounts": "This agency has no sub-accounts yet.",
+    "pick_min": "Pick at least one sub-account.",
+    "make": "Make {{role}}",
+    "done": "{{name}} is now {{role}}.",
+    "done_owner": "{{name}} is now {{role}} of {{agency}}.",
+    "the_agency": "the agency",
+    "done_scoped_one": "{{name}} is now {{role}} in {{count}} sub-account.",
+    "done_scoped_other": "{{name}} is now {{role}} in {{count}} sub-accounts.",
+    "failed": "Could not change the role"
+  }
+}

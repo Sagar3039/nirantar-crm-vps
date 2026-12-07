@@ -7,6 +7,7 @@ import { Notice } from "@/components/settings/email/parts";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { LEGACY_KEYS } from "./usePlatformConfig";
 import { LoadError, LoadingRows } from "./parts";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * SMS & Calls: the platform's own Twilio account (TwilioCredentials "agency_default", encrypted, functions only). It
@@ -15,6 +16,7 @@ import { LoadError, LoadingRows } from "./parts";
  * (getTwilioStatus: masked SID, numbers, on/off), never a key.
  */
 export default function SmsSection({ config }) {
+  const { t } = useTranslation("platform");
   const [status, setStatus] = useState(null);
   const [state, setState] = useState({ loading: true, error: "" });
   const legacy = LEGACY_KEYS.slice(0, 2).some((k) => Boolean(config?.data?.[k]));
@@ -25,26 +27,26 @@ export default function SmsSection({ config }) {
       setStatus(await getTwilioStatus("agency_default"));
       setState({ loading: false, error: "" });
     } catch (err) {
-      setState({ loading: false, error: err?.message || "Could not load the Twilio status." });
+      setState({ loading: false, error: err?.message || t("settings.sms.load_failed") });
     }
-  }, []);
+  }, [t]);
   useEffect(() => { load(); }, [load]);
 
   const connected = Boolean(status?.connected);
   const rows = status ? [
-    ["Twilio account", connected ? <span translate="no" className="font-mono">{status.account_sid_masked || "Saved"}</span> : "Not saved"],
-    ["Default sending number", status.default_number || "None"],
-    ["Default country code", status.default_country_code ? `+${String(status.default_country_code).replace(/^\+/, "")}` : "Not set"],
-    ["Calls (browser dialer)", status.voice_configured ? "On" : "Off"],
-    ["WhatsApp through Twilio", status.whatsapp_configured ? "On" : "Off"],
-    ["Numbers on the account", String((status.cached_numbers || []).length)],
+    [t("settings.sms.rows.account"), connected ? <span translate="no" className="font-mono">{status.account_sid_masked || t("settings.sms.saved")}</span> : t("settings.sms.not_saved")],
+    [t("settings.sms.rows.default_number"), status.default_number || t("settings.sms.none")],
+    [t("settings.sms.rows.country_code"), status.default_country_code ? `+${String(status.default_country_code).replace(/^\+/, "")}` : t("settings.sms.not_set")],
+    [t("settings.sms.rows.calls"), status.voice_configured ? t("settings.on") : t("settings.off")],
+    [t("settings.sms.rows.whatsapp"), status.whatsapp_configured ? t("settings.on") : t("settings.off")],
+    [t("settings.sms.rows.numbers"), String((status.cached_numbers || []).length)],
   ] : [];
 
   return (
     <Section
-      title="SMS & Calls"
-      description="The platform's own Twilio account. It sends one-time sign-in codes by text, and agencies without an account of their own text and call through it."
-      actions={state.loading ? null : connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill tone="neutral">Not set up</StatusPill>}
+      title={t("settings.sms.title")}
+      description={t("settings.sms.description")}
+      actions={state.loading ? null : connected ? <StatusPill tone="green">{t("settings.connected")}</StatusPill> : <StatusPill tone="neutral">{t("settings.not_set_up")}</StatusPill>}
       flush
     >
       {state.error ? <LoadError message={state.error} onRetry={load} /> : state.loading ? <LoadingRows rows={2} /> : (
@@ -59,18 +61,18 @@ export default function SmsSection({ config }) {
           </dl>
           {!connected && (
             <div className="px-5 pb-4">
-              <Notice tone="amber"><p>Sign-in codes by text are off until the platform&apos;s Twilio account is saved. Email codes and passwords still work.</p></Notice>
+              <Notice tone="amber"><p>{t("settings.sms.codes_off")}</p></Notice>
             </div>
           )}
           {legacy && (
             <div className="px-5 pb-4">
-              <Notice tone="red"><p>Old Twilio keys are stored in plain text in the platform settings document. Save any section of Sign-ups &amp; Maintenance, Customer Support or Legal Links to remove them, then replace the Auth Token in Twilio.</p></Notice>
+              <Notice tone="red"><p>{t("settings.sms.legacy_keys")}</p></Notice>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-            <p className="text-[12.5px] text-ink-3">The Account SID, Auth Token and numbers are entered in Phone Integration. They are stored encrypted and never shown again.</p>
+            <p className="text-[12.5px] text-ink-3">{t("settings.sms.where_entered")}</p>
             <Button asChild size="sm" variant="outline">
-              <Link to="/settings?tab=phone">Open Phone Integration <ArrowUpRight aria-hidden="true" /></Link>
+              <Link to="/settings?tab=phone">{t("settings.sms.open_phone")} <ArrowUpRight aria-hidden="true" /></Link>
             </Button>
           </div>
         </>

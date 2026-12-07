@@ -17,7 +17,7 @@ import { DEFAULT_LANGUAGE, ENABLED_LANGUAGES, LANGUAGE_KEY, resolveLanguage, mat
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
 /** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
-export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "settings", "shell", "search"];
+export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "settings", "shell", "search", "platform"];
 export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
 /*
