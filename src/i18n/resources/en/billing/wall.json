@@ -1,0 +1,38 @@
+{
+  "inactive": {
+    "title": "Subscription Inactive",
+    "label": "This area",
+    "body_buyer": "Your plan has expired or a payment failed, so this area is paused. Your data is safe. Reactivate to continue.",
+    "body_user": "This account's subscription is inactive, so this area is paused. Your data is safe. Your agency can reactivate it, and we'll let them know you're waiting.",
+    "request_label": "Reactivate subscription"
+  },
+  "this_feature": "This feature",
+  "ask_to_upgrade": "Ask to upgrade",
+  "current": "current",
+  "not_in_your_plan": "{{label}} is not in your plan",
+  "not_in_client_plan": "{{label}} is not in this client's plan",
+  "not_in_account_plan": "{{label}} is not in this account's plan",
+  "not_in_agency_plan": "{{label}} is not in your agency's plan",
+  "buyer": {
+    "on_plan": "You are on the <em>{{plan}}</em> plan.",
+    "included_in": "{{label}} is included in <em>{{plan}}</em> and above.",
+    "addon": "You can also unlock it with the <em>{{addon}}</em> add-on."
+  },
+  "compare_plans": "Compare Plans",
+  "view_addons": "View Add-ons",
+  "agency_view": {
+    "body": "This account is on the <em>{{plan}}</em> plan you sell, which doesn’t include {{label}}. Add it to that plan, or move the client to another plan, in Reselling."
+  },
+  "open_reselling": "Open Reselling",
+  "saas_client": {
+    "body": "You are on the <em>{{plan}}</em> plan, which doesn’t include {{label}}. Your agency manages your plan. Ask them to add it and they’ll get a notification."
+  },
+  "sub_account": {
+    "body": "Your agency manages this account’s plan. Ask them to add {{label}} and they’ll get a notification."
+  },
+  "agency_user": {
+    "body": "Your agency owner manages the plan. Ask them to add {{label}} and they’ll get a notification."
+  },
+  "locked_region": "{{label}} is locked",
+  "what_you_get": "What you get with {{label}}:"
+}

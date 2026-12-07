@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 865 | 425 | 82 | 16346 | 3629 | 18.2% |
+| 865 | 433 | 90 | 16081 | 3894 | 19.5% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 3848 | 3848 | 100% | 41 | 0 | 0 |
+| es | 4074 | 4074 | 100% | 43 | 0 | 0 |
 
 ## Modules
 
@@ -34,7 +34,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | sites | 9 | 1 | 486 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
 | app-shell | 16 | 4 | 456 | 7 | 1.5% |
-| billing | 13 | 5 | 265 | 390 | 59.5% |
 | search | 3 | 1 | 244 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
@@ -85,6 +84,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | app | 6 | 6 | 0 | 22 | 100% |
+| billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2089 | 100% |
@@ -495,21 +495,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/UserNotRegisteredError.jsx | 10 | 0 | baseline |
 | src/components/PageErrorBoundary.jsx | 7 | 0 | baseline |
 | src/components/PageLoader.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>billing: 265 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/billing/StripeConnectPanel.jsx | 62 | 0 | baseline |
-| src/components/billing/PlatformTaxProfile.jsx | 47 | 0 | baseline |
-| src/components/billing/StartTrialScreen.jsx | 45 | 0 | baseline |
-| src/components/billing/AccountLockScreen.jsx | 40 | 0 | baseline |
-| src/components/billing/UpgradeWall.jsx | 28 | 0 | baseline |
-| src/components/billing/SubAccountBilling.jsx | 24 | 0 | baseline |
-| src/components/billing/razorpay.jsx | 14 | 0 | baseline |
-| src/components/billing/StripeCardForm.jsx | 5 | 0 | baseline |
 
 </details>
 

@@ -1,0 +1,38 @@
+{
+  "pending": "Payment processing — we'll update this when your bank confirms.",
+  "payment_received": "Payment received",
+  "stage": {
+    "starting": "Preparing…",
+    "paying": "Waiting for Razorpay…",
+    "confirming": "Confirming…"
+  },
+  "test_mode": {
+    "title": "Payments are in test mode",
+    "body_razorpay": "Razorpay is in test mode, so no real money moves. Use Razorpay's test cards or test UPI IDs; nothing you pay here charges a real account.",
+    "body": "No real money moves. Payments here are simulated and never charge a real card."
+  },
+  "explainer": {
+    "title": "How AutoPay works",
+    "charged": "Renewals and wallet recharges are charged automatically to the method you approve here.",
+    "notice": "Your bank or UPI app sends you a notice at least {{hours}} hours before each automatic debit, and you can skip a debit from that notice.",
+    "approval": "Debits above {{limit}} need your approval each time. When that happens, the invoice shows a Pay Now button."
+  },
+  "processing_title": "Payment processing",
+  "autopay_waiting": "AutoPay is waiting for your bank to confirm. We'll update this when it does.",
+  "autopay_set_up_named": "AutoPay set up: {{method}}",
+  "autopay_set_up": "AutoPay set up",
+  "method_label": "AutoPay method",
+  "methods": {
+    "card": "Card",
+    "upi": "UPI AutoPay",
+    "emandate": "Bank account (eMandate)"
+  },
+  "set_up_autopay": "Set Up AutoPay",
+  "set_up_autopay_label": "Set up AutoPay",
+  "working": "Working…",
+  "invoice_paid_named": "Invoice {{number}} paid",
+  "invoice_paid": "Invoice paid",
+  "pay_invoice_named": "Pay invoice {{number}}",
+  "pay_invoice": "Pay invoice",
+  "pay_invoice_aria": "{{action}}: invoice {{number}}"
+}

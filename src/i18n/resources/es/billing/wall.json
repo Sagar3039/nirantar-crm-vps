@@ -1,0 +1,38 @@
+{
+  "inactive": {
+    "title": "Suscripción inactiva",
+    "label": "Esta sección",
+    "body_buyer": "Tu plan venció o falló un pago, así que esta sección está en pausa. Tus datos están a salvo. Reactívala para continuar.",
+    "body_user": "La suscripción de esta cuenta está inactiva, así que esta sección está en pausa. Tus datos están a salvo. Tu agencia puede reactivarla y le avisaremos que estás esperando.",
+    "request_label": "Reactivar la suscripción"
+  },
+  "this_feature": "Esta función",
+  "ask_to_upgrade": "Pedir una mejora",
+  "current": "actual",
+  "not_in_your_plan": "{{label}} no está en tu plan",
+  "not_in_client_plan": "{{label}} no está en el plan de este cliente",
+  "not_in_account_plan": "{{label}} no está en el plan de esta cuenta",
+  "not_in_agency_plan": "{{label}} no está en el plan de tu agencia",
+  "buyer": {
+    "on_plan": "Estás en el plan <em>{{plan}}</em>.",
+    "included_in": "{{label}} está incluido en <em>{{plan}}</em> y superiores.",
+    "addon": "También puedes desbloquearlo con el complemento <em>{{addon}}</em>."
+  },
+  "compare_plans": "Comparar planes",
+  "view_addons": "Ver complementos",
+  "agency_view": {
+    "body": "Esta cuenta está en el plan <em>{{plan}}</em> que vendes, que no incluye {{label}}. Agrégalo a ese plan, o pasa al cliente a otro plan, en Reventa."
+  },
+  "open_reselling": "Abrir Reventa",
+  "saas_client": {
+    "body": "Estás en el plan <em>{{plan}}</em>, que no incluye {{label}}. Tu agencia gestiona tu plan. Pídele que lo agregue y recibirá una notificación."
+  },
+  "sub_account": {
+    "body": "Tu agencia gestiona el plan de esta cuenta. Pídele que agregue {{label}} y recibirá una notificación."
+  },
+  "agency_user": {
+    "body": "El propietario de tu agencia gestiona el plan. Pídele que agregue {{label}} y recibirá una notificación."
+  },
+  "locked_region": "{{label}} está bloqueado",
+  "what_you_get": "Lo que obtienes con {{label}}:"
+}

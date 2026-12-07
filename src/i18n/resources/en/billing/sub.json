@@ -1,0 +1,23 @@
+{
+  "tabs": {
+    "subscription": "Subscription"
+  },
+  "description": "Your wallet, usage and payment methods for this account.",
+  "agency_pays": "Your agency pays for platform usage such as AI replies and premium workflow actions, so this account has no wallet to manage. SMS and calls are billed by the Twilio account they run on.",
+  "plan": {
+    "title": "Your Plan",
+    "description": "Your agency provides this subscription.",
+    "no_plan": "Your agency manages your access, so this account has no separate subscription to manage.",
+    "trial_ends": "Trial ends {{date}}",
+    "ends": "Ends {{date}}",
+    "renews": "Renews {{date}}",
+    "reactivated": "Subscription reactivated",
+    "keep_my_subscription": "Keep My Subscription",
+    "cancel_title": "Cancel your subscription?",
+    "cancel_body": "You keep access until {{date}}.",
+    "keep_subscription": "Keep Subscription",
+    "past_due_razorpay": "Your last payment didn't go through. Pay the open invoice with Pay Now in Invoices, or set up AutoPay again in Payment Methods.",
+    "past_due_card": "Your last payment failed. Update your card in Payment Methods, then retry from Invoices.",
+    "contact_agency": "Contact your agency to change or cancel this plan."
+  }
+}

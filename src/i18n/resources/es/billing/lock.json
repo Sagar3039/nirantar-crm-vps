@@ -1,0 +1,81 @@
+{
+  "copy": {
+    "setup_required": {
+      "title": "Inicia tu prueba gratuita",
+      "body": "Agrega una tarjeta para iniciar tu prueba gratuita."
+    },
+    "trial_expired": {
+      "title": "Tu prueba gratuita terminó",
+      "body": "Elige un plan para seguir usando tu agencia y todas sus subcuentas. Tus datos están a salvo."
+    },
+    "payment_failed": {
+      "title": "Cuenta bloqueada: falló el pago",
+      "body": "No pudimos cobrar el pago de tu suscripción, así que tu agencia y sus subcuentas están bloqueadas. Actualiza tu tarjeta y paga la factura pendiente para restablecer el acceso al instante."
+    },
+    "canceled": {
+      "title": "Tu suscripción está cancelada",
+      "body": "Tu agencia y todas sus subcuentas están bloqueadas. Reactívala cuando quieras para recuperarlo todo tal como lo dejaste."
+    },
+    "paused": {
+      "title": "Tu cuenta está en pausa",
+      "body": "Estás en el plan Pausa, así que nadie puede usar la agencia ni sus subcuentas. Tus datos se conservan. Reactívala para restablecer el acceso de inmediato."
+    },
+    "suspended": {
+      "title": "Cuenta suspendida",
+      "body": "Esta cuenta fue suspendida. Contacta a soporte para restablecer el acceso."
+    },
+    "platform_suspended": {
+      "title": "Cuenta suspendida",
+      "body": "La plataforma suspendió esta agencia. Contacta a soporte para restablecer el acceso."
+    },
+    "agency_inactive": {
+      "title": "Esta cuenta no está disponible",
+      "body": "La suscripción de esta cuenta está inactiva, así que por ahora está en pausa. Contacta a tu agencia."
+    },
+    "subaccount_paused": {
+      "title": "Esta cuenta está en pausa",
+      "body": "Tu agencia pausó esta cuenta. Contacta a tu agencia para restablecer el acceso."
+    },
+    "subaccount_deleted": {
+      "title": "Esta cuenta se está eliminando",
+      "body": "Esta cuenta tiene programada su eliminación permanente, así que está bloqueada. Si es un error, contacta a tu agencia o a un administrador de esta cuenta: pueden deshacerlo hasta la fecha de eliminación."
+    },
+    "saas_payment_failed": {
+      "title": "Falló el pago",
+      "body": "Falló el pago de tu suscripción, así que esta cuenta está en pausa. Actualiza tu tarjeta para restablecer el acceso al instante."
+    },
+    "saas_canceled": {
+      "title": "Suscripción cancelada",
+      "body": "Tu suscripción terminó, así que esta cuenta está en pausa."
+    }
+  },
+  "ask": {
+    "reactivate": "Reactivar la suscripción",
+    "tell_agency": "Avisar a mi agencia",
+    "tell_owner": "Avisar al propietario de la agencia",
+    "update_card_reactivate": "Actualizar la tarjeta y reactivar",
+    "resume_account": "Reanudar esta cuenta",
+    "ask_resume": "Pedir que la reanuden",
+    "keep_account": "Conservar esta cuenta",
+    "ask_keep": "Pedir que la conserven"
+  },
+  "toasts": {
+    "reactivated": "Cuenta reactivada: ¡bienvenido de nuevo!",
+    "paid_active": "Pago realizado: tu cuenta vuelve a estar activa",
+    "active_again": "Tu cuenta vuelve a estar activa"
+  },
+  "reactivate_account": "Reactivar cuenta",
+  "update_card_and_pay": "Actualizar tarjeta y pagar",
+  "reactivate_subscription": "Reactivar suscripción",
+  "autopay_and_pay": "Configurar AutoPay y pagar",
+  "export_all": "Exportar todos los datos",
+  "deletion_one": "Todos los datos de la agencia se <b>eliminarán de forma permanente el {{date}}</b> (queda {{n}} día) si no la reactivas.",
+  "deletion_many": "Todos los datos de la agencia se <b>eliminarán de forma permanente el {{date}}</b> (quedan {{n}} días) si no la reactivas.",
+  "deletion_other": "Todos los datos de la agencia se <b>eliminarán de forma permanente el {{date}}</b> (quedan {{n}} días) si no la reactivas.",
+  "ask_note": "Envía una notificación en la app a {{name}}. Podrás volver a entrar en cuanto lo resuelvan.",
+  "your_agency": "tu agencia",
+  "open_billing": "Abrir facturación",
+  "contact": "Contactar a {{name}}",
+  "update_method": "Actualizar método de pago",
+  "save_card_and_pay": "Guardar tarjeta y pagar"
+}

@@ -1,0 +1,80 @@
+{
+  "copy": {
+    "setup_required": {
+      "title": "Start your free trial",
+      "body": "Add a card to start your free trial."
+    },
+    "trial_expired": {
+      "title": "Your free trial has ended",
+      "body": "Choose a plan to keep using your agency and all its sub-accounts. Your data is safe."
+    },
+    "payment_failed": {
+      "title": "Account locked: payment failed",
+      "body": "We could not collect your subscription payment, so your agency and its sub-accounts are locked. Update your card and pay the open invoice to restore access instantly."
+    },
+    "canceled": {
+      "title": "Your subscription is cancelled",
+      "body": "Your agency and all its sub-accounts are locked. Reactivate any time to get everything back exactly as you left it."
+    },
+    "paused": {
+      "title": "Your account is paused",
+      "body": "You are on the Pause plan, so nobody can use the agency or its sub-accounts. Your data is kept. Reactivate to restore access immediately."
+    },
+    "suspended": {
+      "title": "Account suspended",
+      "body": "This account has been suspended. Contact support to restore access."
+    },
+    "platform_suspended": {
+      "title": "Account suspended",
+      "body": "This agency has been suspended by the platform. Contact support to restore access."
+    },
+    "agency_inactive": {
+      "title": "This account is unavailable",
+      "body": "This account's subscription is inactive, so it is paused for now. Please contact your agency."
+    },
+    "subaccount_paused": {
+      "title": "This account is paused",
+      "body": "Your agency has paused this account. Please contact your agency to restore access."
+    },
+    "subaccount_deleted": {
+      "title": "This account is being deleted",
+      "body": "This account is scheduled for permanent deletion, so it is locked. If this is a mistake, contact your agency or an admin of this account: they can undo it until the deletion date."
+    },
+    "saas_payment_failed": {
+      "title": "Payment failed",
+      "body": "Your subscription payment failed, so this account is paused. Update your card to restore access instantly."
+    },
+    "saas_canceled": {
+      "title": "Subscription cancelled",
+      "body": "Your subscription has ended, so this account is paused."
+    }
+  },
+  "ask": {
+    "reactivate": "Reactivate the subscription",
+    "tell_agency": "Tell my agency",
+    "tell_owner": "Tell the agency owner",
+    "update_card_reactivate": "Update the card and reactivate",
+    "resume_account": "Resume this account",
+    "ask_resume": "Ask to resume",
+    "keep_account": "Keep this account",
+    "ask_keep": "Ask to keep it"
+  },
+  "toasts": {
+    "reactivated": "Account reactivated - welcome back",
+    "paid_active": "Payment succeeded - your account is active again",
+    "active_again": "Your account is active again"
+  },
+  "reactivate_account": "Reactivate Account",
+  "update_card_and_pay": "Update Card and Pay",
+  "reactivate_subscription": "Reactivate Subscription",
+  "autopay_and_pay": "Set Up AutoPay and Pay",
+  "export_all": "Export all data",
+  "deletion_one": "All agency data will be <b>permanently deleted on {{date}}</b> ({{n}} day left) unless you reactivate.",
+  "deletion_other": "All agency data will be <b>permanently deleted on {{date}}</b> ({{n}} days left) unless you reactivate.",
+  "ask_note": "Sends {{name}} a notification in the app. You’ll get back in as soon as they fix it.",
+  "your_agency": "your agency",
+  "open_billing": "Open Billing",
+  "contact": "Contact {{name}}",
+  "update_method": "Update Payment Method",
+  "save_card_and_pay": "Save Card and Pay"
+}

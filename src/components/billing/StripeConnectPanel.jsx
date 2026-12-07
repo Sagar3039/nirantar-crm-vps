@@ -8,6 +8,7 @@ import { agencyTarget, bill, payHub } from "@/lib/billingApi";
 import { confirmAction } from "@/components/app/confirm";
 import { Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
 import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Settings -> Stripe (agency). "Connect with Stripe" (Stripe Connect OAuth).
@@ -15,7 +16,8 @@ import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/com
  * callback stores the connected account and sends the owner back to Settings -> Stripe.
  * Test mode (mock provider): the connection is simulated.
  */
-export function ConnectCard({ target, status, onChanged, who = "your agency" }) {
+export function ConnectCard({ target, status, onChanged, who = null }) {
+  const { t } = useTranslation("billing");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const connected = status?.connected;
@@ -33,9 +35,9 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
 
   return (
     <Panel
-      title="Stripe Connection"
-      desc={`Lets ${who} accept payments from customers. Money goes straight to your own Stripe account.`}
-      actions={connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill tone="neutral">Not connected</StatusPill>}
+      title={t("connect.title")}
+      desc={t("connect.agency.description", { who: who || t("connect.agency.your_agency") })}
+      actions={connected ? <StatusPill tone="green">{t("connect.connected")}</StatusPill> : <StatusPill tone="neutral">{t("connect.not_connected")}</StatusPill>}
     >
       {connected ? (
         <div className="space-y-4">
@@ -44,19 +46,19 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
               <CheckCircle2 aria-hidden="true" className="w-[18px] h-[18px] text-emerald-400" />
             </div>
             <div className="min-w-0">
-              <p className="text-[13.5px] font-medium text-ink">{status.business_name || "Stripe account"}</p>
+              <p className="text-[13.5px] font-medium text-ink">{status.business_name || t("connect.stripe_account")}</p>
               <p className="truncate font-mono text-[12px] text-ink-3">{status.account_id}</p>
             </div>
           </div>
           <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-[12.5px]">
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Charges</dt><dd className="mt-0.5 font-medium text-ink">{status.charges_enabled ? "Enabled" : "Disabled"}</dd></div>
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Payouts</dt><dd className="mt-0.5 font-medium text-ink">{status.payouts_enabled ? "Enabled" : "Disabled"}</dd></div>
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className={`mt-0.5 font-medium ${isLive ? "text-emerald-300" : "text-amber-300"}`}>{isLive ? "Live" : "Test"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.charges")}</dt><dd className="mt-0.5 font-medium text-ink">{status.charges_enabled ? t("connect.enabled") : t("connect.disabled")}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.payouts")}</dt><dd className="mt-0.5 font-medium text-ink">{status.payouts_enabled ? t("connect.enabled") : t("connect.disabled")}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.mode")}</dt><dd className={`mt-0.5 font-medium ${isLive ? "text-emerald-300" : "text-amber-300"}`}>{isLive ? t("connect.live") : t("connect.test")}</dd></div>
           </dl>
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-            <p className="text-[12px] text-ink-3">Connected {fmtDate(status.connected_at)}</p>
-            <Button variant="outline" size="sm" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={() => run("stripe_disconnect", "Stripe disconnected")} disabled={busy}>
-              {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} Disconnect Stripe
+            <p className="text-[12px] text-ink-3">{t("connect.connected_on", { date: fmtDate(status.connected_at) })}</p>
+            <Button variant="outline" size="sm" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={() => run("stripe_disconnect", t("connect.toasts.disconnected"))} disabled={busy}>
+              {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} {t("connect.disconnect")}
             </Button>
           </div>
         </div>
@@ -65,26 +67,26 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
           <EmptyState
             compact
             icon={CreditCard}
-            title="Stripe is not connected"
-            body="Connect Stripe to sell SaaS plans, send invoices and take payments. It takes about a minute."
-            action={<Button onClick={() => setOpen(true)}>Connect Stripe</Button>}
+            title={t("connect.empty_title")}
+            body={t("connect.agency.empty_body")}
+            action={<Button onClick={() => setOpen(true)}>{t("connect.agency.connect")}</Button>}
           />
         </div>
       )}
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Connect Stripe</DialogTitle>
-            <DialogDescription>You'll be sent to Stripe to sign in and approve access, then brought back here. (On a server without Stripe keys this is simulated in test mode.)</DialogDescription>
+            <DialogTitle>{t("connect.agency.connect")}</DialogTitle>
+            <DialogDescription>{t("connect.agency.dialog_description")}</DialogDescription>
           </DialogHeader>
           <ul className="space-y-2 text-[12.5px] text-ink-2">
-            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Read account details</li>
-            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Create charges and subscriptions</li>
-            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Issue refunds</li>
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> {t("connect.agency.scope_read")}</li>
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> {t("connect.agency.scope_charges")}</li>
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> {t("connect.agency.scope_refunds")}</li>
           </ul>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-            <Button onClick={() => run("stripe_connect", "Stripe connected")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Continue to Stripe</Button>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>{t("common:actions.cancel")}</Button>
+            <Button onClick={() => run("stripe_connect", t("connect.toasts.connected"))} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {t("connect.agency.continue")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -99,6 +101,7 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
  * Without Stripe keys on the server the account can only use Test mode (mock provider, test cards only).
  */
 export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin, onChanged }) {
+  const { t } = useTranslation("billing");
   const [busy, setBusy] = useState("");
   const c = connection || { connected: false };
   const live = c.mode === "stripe" && c.connected;
@@ -111,26 +114,26 @@ export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin
   };
   const connectTest = async () => {
     setBusy("test");
-    try { await payHub(accountId, "connect_test"); toast.success("Test mode payments are on"); await onChanged?.(); }
+    try { await payHub(accountId, "connect_test"); toast.success(t("connect.toasts.test_on")); await onChanged?.(); }
     catch (e) { toast.error(e.message); } finally { setBusy(""); }
   };
   const disconnect = async () => {
     const ok = await confirmAction({
-      title: live ? "Disconnect Stripe?" : "Turn off test payments?",
-      description: live ? "Customers can no longer pay invoices or links online until you connect again. Past payments stay in Stripe and here." : "Hosted payment pages stop taking test payments.",
-      confirmText: live ? "Disconnect Stripe" : "Turn Off", tone: "danger",
+      title: live ? t("connect.sub.disconnect_title") : t("connect.sub.test_off_title"),
+      description: live ? t("connect.sub.disconnect_body") : t("connect.sub.test_off_body"),
+      confirmText: live ? t("connect.disconnect") : t("connect.sub.turn_off"), tone: "danger",
     });
     if (!ok) return;
     setBusy("off");
-    try { await payHub(accountId, "disconnect"); toast.success(live ? "Stripe disconnected" : "Test payments turned off"); await onChanged?.(); }
+    try { await payHub(accountId, "disconnect"); toast.success(live ? t("connect.toasts.disconnected") : t("connect.toasts.test_off")); await onChanged?.(); }
     catch (e) { toast.error(e.message); } finally { setBusy(""); }
   };
 
   return (
     <Panel
-      title="Stripe Connection"
-      desc="Customers pay invoices, payment links and subscriptions into this account's own Stripe account."
-      actions={c.connected ? <StatusPill tone={live ? "green" : "amber"}>{live ? (c.livemode ? "Live" : "Stripe test keys") : "Test mode"}</StatusPill> : <StatusPill tone="neutral">Not connected</StatusPill>}
+      title={t("connect.title")}
+      desc={t("connect.sub.description")}
+      actions={c.connected ? <StatusPill tone={live ? "green" : "amber"}>{live ? (c.livemode ? t("connect.live") : t("connect.sub.stripe_test_keys")) : t("connect.sub.test_mode")}</StatusPill> : <StatusPill tone="neutral">{t("connect.not_connected")}</StatusPill>}
     >
       {c.connected ? (
         <div className="space-y-4">
@@ -139,24 +142,24 @@ export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin
               {live ? <CheckCircle2 aria-hidden="true" className="w-[18px] h-[18px] text-emerald-400" /> : <FlaskConical aria-hidden="true" className="w-[18px] h-[18px] text-amber-300" />}
             </div>
             <div className="min-w-0">
-              <p className="text-[13.5px] font-medium text-ink">{c.business_name || (live ? "Stripe account" : "Test mode (no real money)")}</p>
+              <p className="text-[13.5px] font-medium text-ink">{c.business_name || (live ? t("connect.stripe_account") : t("connect.sub.test_mode_no_money"))}</p>
               <p className="truncate font-mono text-[12px] text-ink-3">{c.account_id}</p>
             </div>
           </div>
           <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-[12.5px]">
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Charges</dt><dd className="mt-0.5 font-medium text-ink">{c.charges_enabled ? "Enabled" : "Pending"}</dd></div>
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Payouts</dt><dd className="mt-0.5 font-medium text-ink">{c.payouts_enabled ? "Enabled" : "Pending"}</dd></div>
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className={`mt-0.5 font-medium ${live && c.livemode ? "text-ink" : "text-amber-300"}`}>{live ? (c.livemode ? "Live" : "Stripe test") : "Test (mock)"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.charges")}</dt><dd className="mt-0.5 font-medium text-ink">{c.charges_enabled ? t("connect.enabled") : t("connect.pending")}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.payouts")}</dt><dd className="mt-0.5 font-medium text-ink">{c.payouts_enabled ? t("connect.enabled") : t("connect.pending")}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">{t("connect.mode")}</dt><dd className={`mt-0.5 font-medium ${live && c.livemode ? "text-ink" : "text-amber-300"}`}>{live ? (c.livemode ? t("connect.live") : t("connect.sub.stripe_test")) : t("connect.sub.test_mock")}</dd></div>
           </dl>
-          {live && !c.server_ready && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">Stripe keys are missing on the server, so online payments are paused. Ask your platform admin to add STRIPE_SECRET_KEY.</p>}
-          {live && c.charges_enabled === false && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">Stripe has not enabled charges yet. Finish onboarding in your Stripe dashboard.</p>}
+          {live && !c.server_ready && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">{t("connect.sub.keys_missing", { key: "STRIPE_SECRET_KEY" })}</p>}
+          {live && c.charges_enabled === false && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">{t("connect.sub.charges_not_enabled")}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-            <p className="text-[12px] text-ink-3">{c.connected_at ? `Connected ${fmtDate(c.connected_at)}` : ""}</p>
+            <p className="text-[12px] text-ink-3">{c.connected_at ? t("connect.connected_on", { date: fmtDate(c.connected_at) }) : ""}</p>
             {isAdmin && (
               <div className="flex gap-2">
-                {!live && canOAuth && <Button size="sm" onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} Connect with Stripe</Button>}
+                {!live && canOAuth && <Button size="sm" onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} {t("connect.sub.connect_with_stripe")}</Button>}
                 <Button variant="outline" size="sm" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={disconnect} disabled={Boolean(busy)}>
-                  {busy === "off" ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} {live ? "Disconnect Stripe" : "Turn Off Test Mode"}
+                  {busy === "off" ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} {live ? t("connect.disconnect") : t("connect.sub.turn_off_test_mode")}
                 </Button>
               </div>
             )}
@@ -167,15 +170,13 @@ export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin
           <EmptyState
             compact
             icon={CreditCard}
-            title="Stripe is not connected"
-            body={canOAuth
-              ? "Connect your Stripe account to send payable invoices, share payment links and bill subscriptions. You sign in on Stripe and come straight back."
-              : "Stripe keys are not set up on this server yet, so you can try Payments in Test mode with Stripe's test cards. No real money moves."}
+            title={t("connect.empty_title")}
+            body={canOAuth ? t("connect.sub.empty_body_oauth") : t("connect.sub.empty_body_test")}
             action={isAdmin ? (
               canOAuth
-                ? <Button onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} Connect with Stripe</Button>
-                : <Button variant="outline" onClick={connectTest} disabled={Boolean(busy)}>{busy === "test" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FlaskConical aria-hidden="true" />} Use Test Mode</Button>
-            ) : <p className="text-[12.5px] text-ink-3">Ask an account admin to connect Stripe.</p>}
+                ? <Button onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} {t("connect.sub.connect_with_stripe")}</Button>
+                : <Button variant="outline" onClick={connectTest} disabled={Boolean(busy)}>{busy === "test" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FlaskConical aria-hidden="true" />} {t("connect.sub.use_test_mode")}</Button>
+            ) : <p className="text-[12.5px] text-ink-3">{t("connect.sub.ask_admin")}</p>}
           />
         </div>
       )}
@@ -184,6 +185,7 @@ export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin
 }
 
 export default function StripeConnectPanel() {
+  const { t } = useTranslation("billing");
   const { user } = useAuth();
   const target = agencyTarget(user);
   const { data, loading, error, reload } = useAsync(() => bill(target, "summary"), [target.agencyId]);
@@ -192,13 +194,13 @@ export default function StripeConnectPanel() {
     const p = new URLSearchParams(window.location.search);
     const result = p.get("stripe");
     if (!result) return;
-    if (result === "connected") toast.success("Stripe connected");
-    else toast.error(`Stripe wasn't connected${p.get("reason") ? ` (${p.get("reason").replace(/_/g, " ")})` : ""}.`);
+    if (result === "connected") toast.success(t("connect.toasts.connected"));
+    else toast.error(p.get("reason") ? t("connect.toasts.not_connected_reason", { reason: p.get("reason").replace(/_/g, " ") }) : t("connect.toasts.not_connected"));
     p.delete("stripe"); p.delete("reason");
     window.history.replaceState(null, "", `${window.location.pathname}${p.toString() ? `?${p}` : ""}`);
   }, []);
-  const header = <KitPageHeader title="Stripe" description="Connect your Stripe account to resell plans (SaaS mode) and charge your own customers." />;
-  if (!target.agencyId) return <Page width="narrow">{header}<ErrorBox message="No agency selected. Pick an agency to connect Stripe." /></Page>;
+  const header = <KitPageHeader title="Stripe" description={t("connect.page_description")} />;
+  if (!target.agencyId) return <Page width="narrow">{header}<ErrorBox message={t("connect.no_agency")} /></Page>;
   if (loading && !data) return <Page width="narrow">{header}<Loading /></Page>;
   if (error) return <Page width="narrow">{header}<ErrorBox message={error} onRetry={reload} /></Page>;
   return (

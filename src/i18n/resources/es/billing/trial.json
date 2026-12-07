@@ -1,0 +1,40 @@
+{
+  "waiting": {
+    "title": "Tu agencia aún no inició su suscripción",
+    "body": "No se puede usar nada hasta que el propietario de la agencia elija un plan e inicie la prueba gratuita. Avísale que estás esperando; podrás entrar en cuanto lo haga.",
+    "request_label": "Iniciar la prueba gratuita",
+    "tell_owner": "Avisar al propietario de la agencia"
+  },
+  "log_out": "Cerrar sesión",
+  "loading": "Cargando planes…",
+  "started": "Tu prueba gratuita de {{days}} días comenzó",
+  "starting": "Iniciando…",
+  "founding": {
+    "welcome": "¡Bienvenido, miembro fundador! Tu año gratis comenzó.",
+    "title_year": "Oferta de miembro fundador: 1 año gratis, sin tarjeta",
+    "title_days_one": "Oferta de miembro fundador: {{n}} día gratis, sin tarjeta",
+    "title_days_many": "Oferta de miembro fundador: {{n}} días gratis, sin tarjeta",
+    "title_days_other": "Oferta de miembro fundador: {{n}} días gratis, sin tarjeta",
+    "body": "Quedan <n>{{left}}</n> de {{seats}} lugares. Obtienes el plan {{plan}} gratis durante un año. Te avisamos antes de que termine; agregas una tarjeta solo si te quedas, y puedes exportar tus datos en cualquier momento.",
+    "claim": "Obtener mi año gratis"
+  },
+  "title": "Inicia tu prueba gratuita de {{days}} días",
+  "intro_autopay": "Elige un plan y configura AutoPay. Tu plan no se cobra hasta el {{date}}, y puedes cancelar en cualquier momento antes.",
+  "intro_card": "Elige un plan y agrega una tarjeta. Pagas {{zero}} hoy y puedes cancelar en cualquier momento antes del {{date}}.",
+  "plan": "Plan",
+  "per_year_after": "/ año después de la prueba",
+  "per_month_after": "/ mes después de la prueba",
+  "up_to_sub_accounts_one": "Hasta {{n}} subcuenta",
+  "up_to_sub_accounts_many": "Hasta {{n}} subcuentas",
+  "up_to_sub_accounts_other": "Hasta {{n}} subcuentas",
+  "unlimited_users_contacts": "Usuarios y contactos ilimitados",
+  "due_today_plan": "A pagar hoy por el plan: <n>{{amount}}</n>. Primer cobro el {{date}}, salvo que canceles. Tu billetera paga el uso (SMS, llamadas, correo).",
+  "due_today": "A pagar hoy: <n>{{amount}}</n>. Primer cobro el {{date}}, salvo que canceles. Tu billetera paga el uso (SMS, llamadas, correo).",
+  "add_card_and_start": "Agregar tarjeta e iniciar la prueba",
+  "autopay_and_start": "Configurar AutoPay e iniciar la prueba",
+  "start_free_trial": "Iniciar prueba gratuita",
+  "autopay_pending": "Pago en proceso: lo actualizaremos cuando tu banco lo confirme. Cuando AutoPay esté confirmado, pulsa Iniciar prueba gratuita.",
+  "razorpay_opens": "Razorpay se abre para configurar AutoPay con tarjeta, UPI o banca en línea. Muestra cualquier importe que tu banco necesite para verificar AutoPay antes de que lo apruebes.",
+  "card_verified": "Verificamos tu tarjeta, pero no la cobramos hasta que termine tu prueba.",
+  "legal_lead": "Al iniciar la prueba aceptas los siguientes documentos:"
+}
