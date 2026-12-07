@@ -2,6 +2,7 @@
  * Pure helpers for the export and deletion screens (progress, sizes, dates, the type-the-name check).
  * No Firebase or "@/" imports, so node tests load this file directly (tests/data-rights.test.js).
  */
+import { lt } from "./libText.js";
 
 const STEP_LABELS = {
   _workspace: "workspace settings",
@@ -154,19 +155,27 @@ export function windowLabel(hours) {
  */
 export function releaseHoldConsequence(rec, retentionDays, now = Date.now()) {
   const days = Number(retentionDays);
-  if (!Number.isFinite(days) || days <= 0) return "After that it can be deleted again by an admin. Nothing deletes it automatically.";
+  if (!Number.isFinite(days) || days <= 0) return lt("dataRights.release_hold.no_retention", {}, "After that it can be deleted again by an admin. Nothing deletes it automatically.");
   const created = Date.parse(rec?.created_date);
-  if (!Number.isFinite(created)) return `After that it can be deleted again by an admin, and by the ${days}-day retention period.`;
+  if (!Number.isFinite(created)) return lt("dataRights.release_hold.retention", { days }, "After that it can be deleted again by an admin, and by the {{days}}-day retention period.");
   const left = Math.ceil((created + days * 86400000 - (now instanceof Date ? now.getTime() : Number(now))) / 86400000);
-  if (left <= 0) return `It is older than the ${days}-day retention period of this account, so it will be deleted automatically within a day of releasing the hold.`;
-  return `After that it can be deleted again by an admin, and the ${days}-day retention period deletes it in ${left} day${left === 1 ? "" : "s"}.`;
+  if (left <= 0) return lt("dataRights.release_hold.overdue", { days }, "It is older than the {{days}}-day retention period of this account, so it will be deleted automatically within a day of releasing the hold.");
+  return lt("dataRights.release_hold.deletes_in", { days, count: left }, {
+    one: "After that it can be deleted again by an admin, and the {{days}}-day retention period deletes it in {{count}} day.",
+    other: "After that it can be deleted again by an admin, and the {{days}}-day retention period deletes it in {{count}} days.",
+  });
 }
 
-/** "Placed 3 Nov 2026 by ada@x.com" for a recording on hold; "" when the record does not say. */
-export function holdPlacedText(rec, timeZone) {
+/**
+ * "Placed 3 Nov 2026 by ada@x.com" for a recording on hold; "" when the record does not say.
+ * `locale` formats the date (en-GB by default, as before).
+ */
+export function holdPlacedText(rec, timeZone, locale = "en-GB") {
   if (!rec || rec.legal_hold !== true) return "";
-  const when = rec.legal_hold_set_at ? formatDeletionDate(rec.legal_hold_set_at, timeZone) : "";
+  const when = rec.legal_hold_set_at ? formatDeletionDate(rec.legal_hold_set_at, timeZone, locale) : "";
   const who = rec.legal_hold_set_by_email || "";
   if (!when && !who) return "";
-  return `Placed${when ? ` ${when}` : ""}${who ? ` by ${who}` : ""}`;
+  if (when && who) return lt("dataRights.hold_placed.when_who", { when, who }, "Placed {{when}} by {{who}}");
+  if (when) return lt("dataRights.hold_placed.when", { when }, "Placed {{when}}");
+  return lt("dataRights.hold_placed.who", { who }, "Placed by {{who}}");
 }

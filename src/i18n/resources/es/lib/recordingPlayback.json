@@ -1,0 +1,15 @@
+{
+  "duration": {
+    "hour_one": "{{count}} hora",
+    "hour_many": "{{count}} horas",
+    "hour_other": "{{count}} horas",
+    "minute_one": "{{count}} minuto",
+    "minute_many": "{{count}} minutos",
+    "minute_other": "{{count}} minutos",
+    "second_one": "{{count}} segundo",
+    "second_many": "{{count}} segundos",
+    "second_other": "{{count}} segundos"
+  },
+  "seek_of": "{{now}} de {{length}}",
+  "action_failed": "No se pudo completar la acción de grabación. Inténtalo de nuevo."
+}

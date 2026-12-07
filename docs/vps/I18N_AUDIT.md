@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 659 | 294 | 7022 | 13117 | 65.1% |
+| 868 | 659 | 296 | 7022 | 13127 | 65.1% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13629 | 13629 | 100% | 185 | 0 | 0 |
+| es | 13641 | 13641 | 100% | 185 | 0 | 0 |
 
 ## Modules
 
@@ -52,7 +52,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
-| lib | 229 | 227 | 32 | 763 | 96% |
+| lib | 229 | 227 | 32 | 773 | 96% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |

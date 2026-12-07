@@ -1,0 +1,12 @@
+{
+  "duration": {
+    "hour_one": "{{count}} hour",
+    "hour_other": "{{count}} hours",
+    "minute_one": "{{count}} minute",
+    "minute_other": "{{count}} minutes",
+    "second_one": "{{count}} second",
+    "second_other": "{{count}} seconds"
+  },
+  "seek_of": "{{now}} of {{length}}",
+  "action_failed": "Recording action failed. Please try again."
+}

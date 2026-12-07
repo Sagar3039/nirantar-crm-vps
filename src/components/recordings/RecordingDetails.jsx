@@ -4,7 +4,7 @@ import { Link2, Loader2, MessageSquare, ShieldCheck, ShieldOff, User } from "luc
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
-import { formatDateTime } from "@/i18n/format";
+import { formatDateTime, isEnglish } from "@/i18n/format";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/app/kit";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
@@ -49,7 +49,7 @@ export function recordedAtText(iso, timeZone) {
 export default function RecordingDetails({
   recording, accountId, timeZone, agentName, retentionDays = 0, id, className, canManage = false, onHoldChange,
 }) {
-  const { t } = useTranslation("recordings");
+  const { t, i18n } = useTranslation("recordings");
   const [activity, setActivity] = useState(null);
   const [holdPatch, setHoldPatch] = useState(null); // { id, patch } after a change made here
   const [holdBusy, setHoldBusy] = useState(false);
@@ -118,6 +118,8 @@ export default function RecordingDetails({
   const agent = agentLabel(r, agentName);
   const notice = noticeKey(r);
   const daysLeft = retentionDaysLeft(r, retentionDays);
+  // The hold date keeps its en-GB format in English; other languages get their own date format.
+  const placedText = holdPlacedText(r, timeZone, isEnglish() ? undefined : i18n.resolvedLanguage || i18n.language);
   const durationKnown = r.duration_seconds !== undefined && r.duration_seconds !== null;
 
   return (
@@ -155,7 +157,7 @@ export default function RecordingDetails({
         {held ? (
           <Meta label={t("details.fields.legal_hold")} wide>
             {r.legal_hold_reason ? <span className="whitespace-pre-wrap">{r.legal_hold_reason}</span> : <span className="text-ink-4">{t("details.no_reason")}</span>}
-            {holdPlacedText(r, timeZone) ? <span className="block text-[11.5px] text-ink-4">{holdPlacedText(r, timeZone)}</span> : null}
+            {placedText ? <span className="block text-[11.5px] text-ink-4">{placedText}</span> : null}
           </Meta>
         ) : null}
         {activity?.disposition ? <Meta label={t("details.fields.disposition")}>{activity.disposition}</Meta> : null}

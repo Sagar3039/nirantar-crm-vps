@@ -1,0 +1,15 @@
+{
+  "release_hold": {
+    "no_retention": "Después, un administrador podrá eliminarla de nuevo. Nada la elimina automáticamente.",
+    "retention": "Después, podrá eliminarla de nuevo un administrador y el periodo de conservación de {{days}} días.",
+    "overdue": "Es más antigua que el periodo de conservación de {{days}} días de esta cuenta, así que se eliminará automáticamente en el plazo de un día tras levantar la retención.",
+    "deletes_in_one": "Después, un administrador podrá eliminarla de nuevo, y el periodo de conservación de {{days}} días la eliminará en {{count}} día.",
+    "deletes_in_many": "Después, un administrador podrá eliminarla de nuevo, y el periodo de conservación de {{days}} días la eliminará en {{count}} días.",
+    "deletes_in_other": "Después, un administrador podrá eliminarla de nuevo, y el periodo de conservación de {{days}} días la eliminará en {{count}} días."
+  },
+  "hold_placed": {
+    "when_who": "Aplicada el {{when}} por {{who}}",
+    "when": "Aplicada el {{when}}",
+    "who": "Aplicada por {{who}}"
+  }
+}
