@@ -10,7 +10,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 867 | 767 | 397 | 3448 | 16539 | 82.7% |
+| 867 | 768 | 397 | 3400 | 16539 | 82.9% |
 
 ## Dictionaries (key coverage against English)
 
@@ -29,7 +29,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
-| landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
@@ -77,6 +76,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| landing | 6 | 6 | 0 | 0 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
@@ -215,14 +215,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/Launchpad.jsx | 108 | 0 | baseline |
-
-</details>
-
-<details><summary>landing: 48 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/landing/meta.js | 48 | 0 | baseline |
 
 </details>
 
