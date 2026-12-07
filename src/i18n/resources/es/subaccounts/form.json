@@ -1,0 +1,48 @@
+{
+  "sections": {
+    "account": "Cuenta",
+    "owner": "Propietario",
+    "address": "Dirección",
+    "social": "Redes sociales"
+  },
+  "fields": {
+    "agency": "Agencia *",
+    "select_agency": "Selecciona una agencia",
+    "name": "Nombre de la cuenta *",
+    "business_type": "Tipo de empresa",
+    "select_business_type": "Selecciona el tipo de empresa",
+    "website": "Sitio web",
+    "status": "Estado",
+    "plan": "Plan",
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "owner_email": "Correo del propietario *",
+    "owner_phone": "Teléfono del propietario",
+    "street": "Dirección",
+    "city": "Ciudad",
+    "state": "Estado / región",
+    "country": "País",
+    "select_country": "Selecciona un país",
+    "postal_code": "Código postal",
+    "timezone": "Zona horaria",
+    "select_timezone": "Selecciona una zona horaria"
+  },
+  "statuses": {
+    "active": "Activa",
+    "trial": "De prueba",
+    "suspended": "Suspendida"
+  },
+  "business_types": {
+    "sole_proprietorship": "Empresa unipersonal",
+    "partnership": "Sociedad colectiva",
+    "llc": "Sociedad de responsabilidad limitada (LLC)",
+    "c_corp": "Corporación (C-Corp)",
+    "s_corp": "Corporación S (S-Corp)",
+    "non_profit": "Organización sin fines de lucro",
+    "cooperative": "Cooperativa",
+    "other": "Otro"
+  },
+  "change": "Cambiar",
+  "email_hint_edit": "El correo del propietario es el administrador de la subcuenta. Para cambiarlo se necesita un código enviado al correo o teléfono actual (o una excepción de la agencia).",
+  "email_hint_new": "Creamos un inicio de sesión para este correo y enviamos al propietario sus datos de acceso."
+}

@@ -1,0 +1,39 @@
+{
+  "email": {
+    "title": "Cambiar el correo principal",
+    "current": "Correo principal actual: <b>{{value}}</b>",
+    "new": "Nuevo correo principal",
+    "cant_receive": "El correo principal actual no puede recibir un código. Cámbialo sin código (excepción de la agencia; queda registrado y se avisa al correo actual).",
+    "now": "El correo principal ahora es <b>{{value}}</b>.",
+    "changed": "Correo principal cambiado",
+    "owns": "El correo principal es el propietario de esta subcuenta: su persona pasa a ser administradora de la subcuenta y el propietario actual sigue como miembro del equipo. "
+  },
+  "phone": {
+    "title": "Cambiar el teléfono principal",
+    "current": "Teléfono principal actual: <b>{{value}}</b>",
+    "new": "Nuevo teléfono principal",
+    "cant_receive": "El teléfono principal actual no puede recibir un código. Cámbialo sin código (excepción de la agencia; queda registrado y se avisa al correo actual).",
+    "now": "El teléfono principal ahora es <b>{{value}}</b>.",
+    "changed": "Teléfono principal cambiado",
+    "country_code": "Incluye el código de país."
+  },
+  "protect": "Para proteger la cuenta, primero se envía un código al correo o teléfono actual.",
+  "none": "ninguno",
+  "load_failed": "No se pudieron cargar los datos de contacto de la subcuenta.",
+  "failed": "Algo salió mal. Inténtalo de nuevo.",
+  "how_label": "Cómo confirmar",
+  "how_intro": "Confirma con un código enviado al contacto actual:",
+  "email_code": "Enviar un código por correo a {{to}}",
+  "the_main_email": "el correo principal",
+  "text_code": "Enviar un código por SMS a {{to}}",
+  "the_main_phone": "el teléfono principal",
+  "reason": "Motivo",
+  "reason_placeholder": "p. ej. la dirección anterior ya no existe",
+  "code_sent": "Escribe el código de 6 dígitos enviado a <b>{{to}}</b>.",
+  "code_label": "Código de 6 dígitos",
+  "resend": "Enviar un código nuevo",
+  "login_created": "Se creó un inicio de sesión y su persona recibió un correo para crear una contraseña.",
+  "previous_kept": "El propietario anterior sigue en esta subcuenta como miembro del equipo.",
+  "without_code": "Cambiar sin código",
+  "confirm_change": "Confirmar y cambiar"
+}
