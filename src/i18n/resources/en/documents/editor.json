@@ -121,7 +121,15 @@
     "start": "Start your document",
     "startBody": "Add your first block. You can reorder, duplicate or remove blocks at any time.",
     "more": "More blocks",
-    "add": "Add block"
+    "add": "Add block",
+    "dnd": {
+      "instructions": "Press the space bar to pick up a block. Use the arrow keys to move it, space again to drop it, or Escape to cancel.",
+      "lifted": "Block picked up at position {{n}}.",
+      "moved": "Block moved to position {{n}}.",
+      "outside": "The block is not over the document. Drop it here to cancel.",
+      "dropped": "Block dropped. It moved from position {{from}} to position {{n}}.",
+      "cancelled": "Move cancelled. The block is back at position {{n}}."
+    }
   },
   "tags": {
     "button": "Merge tag",

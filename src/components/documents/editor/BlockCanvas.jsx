@@ -197,7 +197,15 @@ export default function BlockCanvas({ ctx }) {
 
   return (
     <>
-      <DragDropContext onDragEnd={({ source, destination }) => { if (destination && destination.index !== source.index) ctx.onMoveTo(source.index, destination.index); }}>
+      <DragDropContext
+        dragHandleUsageInstructions={t("editor.canvas.dnd.instructions")}
+        onDragStart={(start, p) => p.announce(t("editor.canvas.dnd.lifted", { n: start.source.index + 1 }))}
+        onDragUpdate={(update, p) => p.announce(update.destination ? t("editor.canvas.dnd.moved", { n: update.destination.index + 1 }) : t("editor.canvas.dnd.outside"))}
+        onDragEnd={({ source, destination, reason }, p) => {
+          p.announce(reason === "CANCEL" ? t("editor.canvas.dnd.cancelled", { n: source.index + 1 }) : destination ? t("editor.canvas.dnd.dropped", { from: source.index + 1, n: destination.index + 1 }) : t("editor.canvas.dnd.cancelled", { n: source.index + 1 }));
+          if (destination && destination.index !== source.index) ctx.onMoveTo(source.index, destination.index);
+        }}
+      >
         <Droppable droppableId="document-blocks">
           {(drop) => (
             <div ref={drop.innerRef} {...drop.droppableProps}>

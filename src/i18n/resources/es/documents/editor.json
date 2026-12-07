@@ -131,7 +131,15 @@
     "start": "Empieza tu documento",
     "startBody": "Agrega tu primer bloque. Puedes reordenar, duplicar o quitar bloques cuando quieras.",
     "more": "Más bloques",
-    "add": "Agregar bloque"
+    "add": "Agregar bloque",
+    "dnd": {
+      "instructions": "Pulsa la barra espaciadora para tomar un bloque. Usa las flechas para moverlo, la barra espaciadora de nuevo para soltarlo o Escape para cancelar.",
+      "lifted": "Bloque tomado en la posición {{n}}.",
+      "moved": "Bloque movido a la posición {{n}}.",
+      "outside": "El bloque no está sobre el documento. Suéltalo aquí para cancelar.",
+      "dropped": "Bloque soltado. Pasó de la posición {{from}} a la posición {{n}}.",
+      "cancelled": "Movimiento cancelado. El bloque vuelve a la posición {{n}}."
+    }
   },
   "tags": {
     "button": "Etiqueta de combinación",
