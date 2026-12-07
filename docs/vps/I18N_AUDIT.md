@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 672 | 308 | 6605 | 13583 | 67.3% |
+| 868 | 679 | 315 | 6495 | 13697 | 67.8% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14072 | 14072 | 100% | 200 | 0 | 0 |
+| es | 14195 | 14195 | 100% | 200 | 0 | 0 |
 
 ## Modules
 
@@ -33,7 +33,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountAutomation | 1 | 0 | 154 | 0 | 0% |
 | account:AccountWorkflowBuilder | 1 | 0 | 127 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
-| notifications | 10 | 3 | 110 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
 | auth | 8 | 0 | 101 | 0 | 0% |
 | recordings | 5 | 0 | 97 | 0 | 0% |
@@ -84,6 +83,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
+| notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
@@ -282,20 +282,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/subaccounts/CreateSubAccountWizard.jsx | 72 | 0 | baseline |
 | src/components/subaccounts/ChangeMainContactDialog.jsx | 33 | 0 | baseline |
 | src/components/subaccounts/SubAccountForm.jsx | 20 | 0 | baseline |
-
-</details>
-
-<details><summary>notifications: 110 in 7 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/notifications/NotificationPreferences.jsx | 46 | 0 | baseline |
-| src/components/notifications/notificationUtils.js | 28 | 0 | baseline |
-| src/components/notifications/NotificationBell.jsx | 12 | 0 | baseline |
-| src/components/notifications/PlatformMessagePreferences.jsx | 10 | 0 | baseline |
-| src/components/notifications/NotificationRow.jsx | 5 | 0 | baseline |
-| src/components/notifications/usePushDevice.js | 5 | 0 | baseline |
-| src/components/notifications/notificationAlerts.jsx | 4 | 0 | baseline |
 
 </details>
 

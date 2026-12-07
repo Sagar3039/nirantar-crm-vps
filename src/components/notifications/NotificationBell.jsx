@@ -13,6 +13,7 @@ import {
   writeFailureMessage,
 } from "./notificationUtils";
 import { useNow, useUnreadIds } from "./useNotifications";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Top-bar bell: the signed-in user's Notification docs (written by Cloud Functions, e.g. automation/staffNotify.js),
@@ -21,6 +22,7 @@ import { useNow, useUnreadIds } from "./useNotifications";
  * a desktop notification / chime). The unread count also shows in the tab title.
  */
 export default function NotificationBell({ className }) {
+  const { t } = useTranslation("notifications");
   const { user } = useAuth();
   const uid = user?.uid || null;
   const navigate = useNavigate();
@@ -87,7 +89,7 @@ export default function NotificationBell({ className }) {
         if (ready && fresh.length) queueArrivals(fresh);
         ready = true;
       } catch (err) {
-        if (!ready) { setError("Couldn't load notifications."); setLoading(false); }
+        if (!ready) { setError(t("bell.load_failed")); setLoading(false); }
         throw err;
       }
     });
@@ -135,7 +137,7 @@ export default function NotificationBell({ className }) {
       if (res.failed.length) toast.error(writeFailureMessage({ done: [], failed: res.failed }, "read"));
     } catch (err) {
       console.warn("[notifications] mark all read failed:", err?.code || err?.message);
-      toast.error("Couldn't mark notifications as read.");
+      toast.error(t("bell.mark_all_failed"));
     } finally {
       setMarkingAll(false);
     }
@@ -149,7 +151,7 @@ export default function NotificationBell({ className }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={unread ? `Notifications, ${badge} unread` : "Notifications"}
+          aria-label={unread ? t("bell.button_unread", { badge }) : t("bell.title")}
           className={cn(
             "relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink",
             open && "bg-surface-3 text-ink",
@@ -175,8 +177,8 @@ export default function NotificationBell({ className }) {
       >
         <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
           <h2 id={headingId} className="text-[13px] font-semibold text-ink">
-            Notifications
-            {unread > 0 && <span className="ml-1.5 text-[12px] font-normal tabular-nums text-ink-3">{badge} unread</span>}
+            {t("bell.title")}
+            {unread > 0 && <span className="ml-1.5 text-[12px] font-normal tabular-nums text-ink-3">{t("bell.unread", { badge })}</span>}
           </h2>
           <div className="flex items-center gap-0.5">
             <button
@@ -186,13 +188,13 @@ export default function NotificationBell({ className }) {
               className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-50"
             >
               {markingAll ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck aria-hidden="true" className="h-3.5 w-3.5" />}
-              Mark all read
+              {t("bell.mark_all_read")}
             </button>
             <Link
               to={`${allPath}#preferences`}
               onClick={() => setOpen(false)}
-              aria-label="Notification settings"
-              title="Notification settings"
+              aria-label={t("bell.settings")}
+              title={t("bell.settings")}
               className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
             >
               <Settings2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -203,15 +205,15 @@ export default function NotificationBell({ className }) {
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {loading ? (
             <div role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading…
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("common:status.loading")}
             </div>
           ) : error ? (
             <p role="alert" className="px-4 py-10 text-center text-[12.5px] text-ink-3">{error}</p>
           ) : groups.length === 0 ? (
             <div className="flex flex-col items-center px-4 py-10 text-center">
               <BellOff aria-hidden="true" className="mb-2 h-5 w-5 text-ink-4" />
-              <p className="text-[13px] font-medium text-ink-2">You're all caught up</p>
-              <p className="mt-0.5 text-[12px] text-ink-3">New leads, replies, tasks and bookings for you show up here.</p>
+              <p className="text-[13px] font-medium text-ink-2">{t("bell.empty_title")}</p>
+              <p className="mt-0.5 text-[12px] text-ink-3">{t("bell.empty_body")}</p>
             </div>
           ) : (
             groups.map((g) => (
@@ -244,7 +246,7 @@ export default function NotificationBell({ className }) {
             onClick={() => setOpen(false)}
             className="flex h-8 items-center justify-center gap-1.5 rounded-md text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
           >
-            View all notifications
+            {t("bell.view_all")}
             <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
           </Link>
         </div>

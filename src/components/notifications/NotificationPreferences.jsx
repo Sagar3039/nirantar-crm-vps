@@ -14,8 +14,10 @@ import { desktopPermission, desktopSupported, playChime, requestDesktopPermissio
 import { isPermissionDenied } from "./notificationsApi";
 import { EMAIL_SWITCHES, notificationsPathFor, staffPrefOn, useAlertPrefs } from "./notificationUtils";
 import usePushDevice from "./usePushDevice";
+import { useTranslation } from "@/i18n/react";
 
 function ToggleRow({ label, hint, checked, onChange, disabled, indent = false, locked = false, children }) {
+  const { t } = useTranslation("notifications");
   const id = useId();
   const depth = indent === true ? 1 : Number(indent) || 0;
   return (
@@ -26,7 +28,7 @@ function ToggleRow({ label, hint, checked, onChange, disabled, indent = false, l
           {locked && (
             <>
               <Lock aria-hidden="true" className="h-3 w-3 text-ink-4" />
-              <span className="sr-only">(locked)</span>
+              <span className="sr-only">{t("prefs.locked_sr")}</span>
             </>
           )}
         </label>
@@ -44,6 +46,7 @@ function ToggleRow({ label, hint, checked, onChange, disabled, indent = false, l
 
 /** "Alerts on this device": toasts, desktop notifications and sound, stored in this browser only. */
 function DeviceAlerts() {
+  const { t } = useTranslation("notifications");
   const [prefs, setPrefs] = useAlertPrefs();
   const [permission, setPermission] = useState(() => desktopPermission());
 
@@ -66,11 +69,11 @@ function DeviceAlerts() {
       return;
     }
     if (!desktopSupported()) {
-      toast.error("This browser doesn't support desktop notifications.");
+      toast.error(t("prefs.device.unsupported_toast"));
       return;
     }
     if (permission === "denied") {
-      toast.error("Desktop notifications are blocked for this site. Allow them in your browser's site settings, then switch this on again.");
+      toast.error(t("prefs.device.blocked_toast"));
       return;
     }
     const result = permission === "granted" ? "granted" : await requestDesktopPermission();
@@ -80,13 +83,13 @@ function DeviceAlerts() {
       if (!testDesktopNotification()) {
         setPermission(desktopPermission());
         setPrefs({ desktop: false });
-        toast.error("This browser only shows notifications from installed apps, so desktop notifications aren't available here.");
+        toast.error(t("prefs.device.installed_only_toast"));
         return;
       }
       setPrefs({ desktop: true });
-      toast.success("Desktop notifications are on for this browser.");
+      toast.success(t("prefs.device.desktop_on_toast"));
     } else {
-      toast("Desktop notifications weren't allowed.");
+      toast(t("prefs.device.desktop_refused_toast"));
     }
   };
 
@@ -97,28 +100,28 @@ function DeviceAlerts() {
 
   const desktopHint =
     permission === "unsupported"
-      ? "Not available in this browser."
+      ? t("prefs.device.desktop_hint_unsupported")
       : permission === "denied"
-        ? "Blocked in this browser's site settings. Allow notifications for this site to use them."
-        : "Shown by your computer when this tab is in the background.";
+        ? t("prefs.device.desktop_hint_denied")
+        : t("prefs.device.desktop_hint");
 
   return (
-    <Section title="Alerts on this device" description="Only affects this browser.">
+    <Section title={t("prefs.device.title")} description={t("prefs.device.description")}>
       <div className="divide-y divide-line">
         <ToggleRow
-          label="Pop-up in the app"
-          hint="A short message in the corner when a new notification arrives."
+          label={t("prefs.device.popup")}
+          hint={t("prefs.device.popup_hint")}
           checked={prefs.toast}
           onChange={(v) => setPrefs({ toast: v })}
         />
         <ToggleRow
-          label="Desktop notifications"
+          label={t("prefs.device.desktop")}
           hint={desktopHint}
           checked={desktopOn}
           onChange={toggleDesktop}
           disabled={permission === "unsupported"}
         />
-        <ToggleRow label="Sound" hint="A soft chime when a new notification arrives." checked={prefs.sound} onChange={toggleSound} />
+        <ToggleRow label={t("prefs.device.sound")} hint={t("prefs.device.sound_hint")} checked={prefs.sound} onChange={toggleSound} />
         <PushDeviceToggle />
       </div>
     </Section>
@@ -131,25 +134,26 @@ function DeviceAlerts() {
  * web push key, the browser can't do push, or iOS needs the app on the Home Screen first.
  */
 function PushDeviceToggle() {
+  const { t } = useTranslation("notifications");
   const { support, on, busy, toggle, sendTest } = usePushDevice();
   const { accountId } = useParams();
   const { pathname } = useLocation();
   const blocked = support.state !== "ok";
   const hint = on
-    ? "On for this browser: alerts arrive even when the app is closed. Choose which ones under Push notifications below."
+    ? t("prefs.push.hint_on")
     : blocked
       ? support.message
-      : "Alerts on this phone or computer even when the app is closed. Your browser asks for permission first.";
+      : t("prefs.push.hint_off");
   return (
-    <ToggleRow label="Push on this device" hint={hint} checked={on} onChange={toggle} disabled={busy || (blocked && !on)}>
+    <ToggleRow label={t("prefs.push.label")} hint={hint} checked={on} onChange={toggle} disabled={busy || (blocked && !on)}>
       {on && (
         <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => sendTest(notificationsPathFor(pathname))}>
-          Send a test notification
+          {t("prefs.push.send_test")}
         </Button>
       )}
       {!on && support.state === "ios-install-first" && accountId && (
         <Link to={`/account/${accountId}/mobile-app`} className="mt-2 inline-block text-[12.5px] font-medium text-blue-300 hover:text-blue-200">
-          How to add the app to your Home Screen
+          {t("prefs.push.ios_help")}
         </Link>
       )}
     </ToggleRow>
@@ -158,25 +162,26 @@ function PushDeviceToggle() {
 
 const ADMIN_ROLES = ["sub_account_admin", "sub_account_owner", "subaccount_admin"];
 
+// Text: notifications:prefs.items.<key>.label (and .hint where `hint` is set).
 const ACCOUNT_ITEMS = [
-  { key: "in_app", label: "Notifications in the bell", hint: "Leads, opportunities, bookings, replies and tasks assigned to you." },
-  { key: "unassigned", label: "Unassigned items", hint: "New leads, replies and bookings that nobody is assigned to yet.", adminOnly: true, parent: "in_app" },
+  { key: "in_app", hint: true },
+  { key: "unassigned", hint: true, adminOnly: true, parent: "in_app" },
   // functions/src/push/prefs.js: a push for each bell entry, on the devices where push is switched on.
-  { key: "push", label: "Push notifications", hint: "Sends what lands in your bell to the phones and computers where you switched on push.", parent: "in_app" },
-  { key: "push_leads", label: "New leads and form submissions", parent: "push" },
-  { key: "push_messages", label: "New messages and missed calls", parent: "push" },
-  { key: "push_appointments", label: "Appointments booked or cancelled", parent: "push" },
-  { key: "push_tasks", label: "Tasks assigned to me", parent: "push" },
-  { key: "push_payments", label: "Payments received or failed", parent: "push" },
-  { key: "push_deals", label: "Opportunities", parent: "push" },
-  { key: "push_other", label: "Everything else", hint: "Documents, workflow alerts and access requests.", parent: "push" },
+  { key: "push", hint: true, parent: "in_app" },
+  { key: "push_leads", parent: "push" },
+  { key: "push_messages", parent: "push" },
+  { key: "push_appointments", parent: "push" },
+  { key: "push_tasks", parent: "push" },
+  { key: "push_payments", parent: "push" },
+  { key: "push_deals", parent: "push" },
+  { key: "push_other", hint: true, parent: "push" },
   // functions/src/lib/notifyEmail.js: the same events by email. Several at once arrive as one email.
-  { key: "email", label: "Email notifications", hint: "Master switch for the emails below. When a lot happens at once, you get one email about all of it." },
+  { key: "email", hint: true },
   ...EMAIL_SWITCHES.map((s) => ({ ...s, parent: "email" })),
   // Texts are paid from the sub-account's phone (Twilio) balance, so only admins switch them on for themselves.
-  { key: "sms", label: "Text me when one of my contacts replies", hint: "Sent to the phone number on your profile.", adminManaged: true },
+  { key: "sms", hint: true, adminManaged: true },
   // functions/src/billing/notices.js: the only optional billing alert (receipts and payment problems always go out).
-  { key: "low_balance", label: "Low wallet balance", hint: "Bell and email alerts when a wallet you manage runs low. Receipts and payment problems are always sent.", adminOnly: true },
+  { key: "low_balance", hint: true, adminOnly: true },
 ];
 
 /** The switches an item sits under, nearest first ("push_leads" -> ["push", "in_app"]). */
@@ -195,6 +200,7 @@ function parentsOf(key) {
  * firestore.rules let a user update their own profile except privileged fields, and `notifications` is not one.
  */
 function AccountAlerts() {
+  const { t } = useTranslation("notifications");
   const { user } = useAuth();
   const { accountId } = useParams();
   const uid = user?.uid || null;
@@ -230,15 +236,15 @@ function AccountAlerts() {
     setSaving(key);
     try {
       // the VPS (which sends the bell / e-mail alerts of VPS sub-accounts) first once the app runs there, then Firestore
-      await writeOwnProfile(uid, { notifications: next }, { merge: false, label: "Notification settings" });
+      await writeOwnProfile(uid, { notifications: next }, { merge: false, label: t("prefs.account.write_label") });
     } catch (err) {
       console.warn("[notifications] saving notification settings failed:", err?.code || err?.message);
       setPrefs(before);
       if (isPermissionDenied(err)) {
         setStatus("readonly");
-        toast.error("Your admin manages these alerts in Settings > My Staff.");
+        toast.error(t("prefs.account.admin_manages_toast"));
       } else {
-        toast.error("Couldn't save the setting. Try again.");
+        toast.error(t("prefs.account.save_failed"));
       }
     } finally {
       setSaving("");
@@ -247,16 +253,16 @@ function AccountAlerts() {
 
   if (status === "readonly") {
     return (
-      <Section title="What you're notified about">
-        <p className="text-[12.5px] text-ink-3">Your admin manages email and SMS alerts in Settings &gt; My Staff.</p>
+      <Section title={t("prefs.account.title")}>
+        <p className="text-[12.5px] text-ink-3">{t("prefs.account.readonly")}</p>
       </Section>
     );
   }
 
   return (
-    <Section title="What you're notified about" description="Applies to your account on every device. Admins can also change these in Settings > My Staff.">
+    <Section title={t("prefs.account.title")} description={t("prefs.account.description")}>
       {status === "loading" || !prefs ? (
-        <p role="status" className="py-2 text-[12.5px] text-ink-3">Loading…</p>
+        <p role="status" className="py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p>
       ) : (
         <div className="divide-y divide-line">
           {ACCOUNT_ITEMS.filter((item) => !item.adminOnly || isAdmin).map((item) => {
@@ -265,8 +271,8 @@ function AccountAlerts() {
             return (
               <ToggleRow
                 key={item.key}
-                label={item.label}
-                hint={locked ? "Your admin manages SMS alerts in Settings > My Staff." : item.hint}
+                label={t(`prefs.items.${item.key}.label`)}
+                hint={locked ? t("prefs.account.sms_locked_hint") : item.hint ? t(`prefs.items.${item.key}.hint`) : undefined}
                 indent={parents.length}
                 locked={locked}
                 checked={staffPrefOn(prefs, item.key)}
@@ -278,7 +284,7 @@ function AccountAlerts() {
                     accountId={accountId || null}
                     kind="role"
                     requestKey="settings:my-staff"
-                    label="SMS alerts"
+                    label="SMS alerts" // i18n-ignore: saved on the request (data the admin reads)
                     variant="outline"
                     size="sm"
                     className="mt-2"

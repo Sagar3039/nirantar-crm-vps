@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
+import { t } from "@/i18n";
 import { currentPushSupport, disablePush, enablePush, loadPushConfig, pushDeviceStillRegistered, pushOnHere, sendTestPush } from "@/lib/push/pushClient";
 
 export default function usePushDevice() {
@@ -57,16 +58,16 @@ export default function usePushDevice() {
       if (next) {
         await enablePush(uid);
         setOn(true);
-        toast.success("Push notifications are on for this device.");
+        toast.success(t("notifications:push_device.on"));
       } else {
         await disablePush();
         setOn(false);
-        toast("Push notifications are off for this device.");
+        toast(t("notifications:push_device.off"));
       }
     } catch (err) {
       console.warn("[push] switching failed:", err?.code || err?.message);
       setOn(pushOnHere(uid));
-      toast.error(err?.message || "Couldn't change push notifications. Try again.");
+      toast.error(err?.message || t("notifications:push_device.toggle_failed"));
     } finally {
       setBusy(false);
       setSupport(currentPushSupport());
@@ -77,7 +78,7 @@ export default function usePushDevice() {
     setBusy(true);
     try {
       await sendTestPush(link);
-      toast.success("Test sent. It arrives in a few seconds (switch to another app or tab to see it).");
+      toast.success(t("notifications:push_device.test_sent"));
     } catch (err) {
       console.warn("[push] test failed:", err?.code || err?.message);
       if (err?.code === "failed-precondition" || err?.code === "functions/failed-precondition") {
@@ -85,7 +86,7 @@ export default function usePushDevice() {
         await disablePush();
         setOn(false);
       }
-      toast.error(err?.message || "Couldn't send the test. Try again.");
+      toast.error(err?.message || t("notifications:push_device.test_failed"));
     } finally {
       setBusy(false);
     }

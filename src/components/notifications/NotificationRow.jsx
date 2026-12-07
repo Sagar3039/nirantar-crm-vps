@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import NotificationIcon from "./NotificationIcon";
 import { fullTime, timeAgo } from "./notificationUtils";
+import { useTranslation } from "@/i18n/react";
 
 function RowAction({ label, onClick, children, disabled }) {
   return (
@@ -35,7 +36,8 @@ export default function NotificationRow({
   compact = false,
   busy = false,
 }) {
-  const title = n.title || "Notification";
+  const { t } = useTranslation("notifications");
+  const title = n.title || t("row.untitled");
   return (
     <li
       className={cn(
@@ -49,7 +51,7 @@ export default function NotificationRow({
         <Checkbox
           checked={selected}
           onCheckedChange={(v) => onSelectChange?.(n, v === true)}
-          aria-label={`Select "${title}"`}
+          aria-label={t("row.select", { title })}
           className="mt-1.5 border-line-2 data-[state=checked]:border-primary"
         />
       )}
@@ -62,7 +64,7 @@ export default function NotificationRow({
         <span className="min-w-0 flex-1">
           <span className={cn("block truncate", compact ? "text-[13px]" : "text-[13.5px]", n.read ? "text-ink-2" : "font-medium text-ink")}>
             {title}
-            {!n.read && <span className="sr-only"> (unread)</span>}
+            {!n.read && <span className="sr-only">{t("row.unread_sr")}</span>}
           </span>
           {n.body && <span className={cn("mt-0.5 block text-ink-3", compact ? "line-clamp-2 text-[12px]" : "line-clamp-3 text-[12.5px]")}>{n.body}</span>}
           {n.sub_account_name && <span className="mt-0.5 block truncate text-[11px] text-ink-4">{n.sub_account_name}</span>}
@@ -77,12 +79,12 @@ export default function NotificationRow({
         </span>
         <span className="flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {onToggleRead && (
-            <RowAction label={n.read ? `Mark "${title}" as unread` : `Mark "${title}" as read`} onClick={() => onToggleRead(n)} disabled={busy}>
+            <RowAction label={n.read ? t("row.mark_unread", { title }) : t("row.mark_read", { title })} onClick={() => onToggleRead(n)} disabled={busy}>
               {n.read ? <Mail aria-hidden="true" className="h-3.5 w-3.5" /> : <MailOpen aria-hidden="true" className="h-3.5 w-3.5" />}
             </RowAction>
           )}
           {onRemove && (
-            <RowAction label={`Remove "${title}"`} onClick={() => onRemove(n)} disabled={busy}>
+            <RowAction label={t("row.remove", { title })} onClick={() => onRemove(n)} disabled={busy}>
               <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
             </RowAction>
           )}

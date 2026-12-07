@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { iconForType } from "./NotificationIcon";
+import { t } from "@/i18n";
 import {
   ALERT_LIMITS, EMPTY_ALERT_STATE, claimIds, hasUnreadPrefix, planAlerts, safeLink, screenOwnsTitleCount, sortNewestFirst,
   stripUnreadPrefix, withUnreadPrefix,
@@ -77,7 +78,7 @@ function onClickFocus(dn, then) {
 
 /** One OS notification; clicking it focuses this tab and opens the notification. */
 export function showDesktopNotification(n, onOpen) {
-  const dn = construct(n.title || "New notification", {
+  const dn = construct(n.title || t("notifications:alerts.untitled"), {
     body: [n.sub_account_name, n.body].filter(Boolean).join(" · ").slice(0, 240),
     tag: `nirantar-${n.id}`,
   });
@@ -88,7 +89,7 @@ export function showDesktopNotification(n, onOpen) {
 /** One OS notification standing for a burst (fixed tag, so a newer summary replaces the older one). */
 function showDesktopSummary(total, list, onViewAll) {
   const titles = list.slice(0, 3).map((n) => n.title).filter(Boolean);
-  const dn = construct(`${total} new notifications`, {
+  const dn = construct(t("notifications:alerts.desktop_summary", { count: total }), {
     body: titles.join("\n").slice(0, 240),
     tag: "nirantar-summary",
   });
@@ -101,7 +102,7 @@ function showDesktopSummary(total, list, onViewAll) {
  * which also proves this browser can show them. Returns false when it cannot (e.g. Chrome on Android).
  */
 export function testDesktopNotification() {
-  const dn = construct("Desktop notifications are on", { body: "New notifications will show here when the app is in the background.", tag: "nirantar-test" });
+  const dn = construct(t("notifications:alerts.test_title"), { body: t("notifications:alerts.test_body"), tag: "nirantar-test" });
   if (!dn) return false;
   setTimeout(() => {
     try {
@@ -233,12 +234,12 @@ function showToast(n, onOpen) {
   const link = safeLink(n.link);
   const description = [n.sub_account_name, n.body].filter(Boolean).join(" · ");
   const Icon = iconForType(n.type);
-  toast(n.title || "New notification", {
+  toast(n.title || t("notifications:alerts.untitled"), {
     id: `notification-${n.id}`,
     description: description ? description.slice(0, 160) : undefined,
     icon: <Icon aria-hidden="true" className="h-4 w-4" />,
     duration: 8000,
-    action: link ? { label: "Open", onClick: () => onOpen?.(n) } : undefined,
+    action: link ? { label: t("common:actions.open"), onClick: () => onOpen?.(n) } : undefined,
   });
 }
 
@@ -255,10 +256,10 @@ function announceGroup(list, { prefs, onOpen, onViewAll }) {
   // Oldest first so the newest ends up on top of the stack.
   list.slice(0, plan.toasts).reverse().forEach((n) => showToast(n, onOpen));
   if (plan.summaryCount) {
-    toast(`${plan.summaryCount} more new notification${plan.summaryCount === 1 ? "" : "s"}`, {
+    toast(t("notifications:alerts.more", { count: plan.summaryCount }), {
       id: "notification-summary", // one running summary, updated in place
       duration: 8000,
-      action: onViewAll ? { label: "View all", onClick: () => onViewAll() } : undefined,
+      action: onViewAll ? { label: t("common:actions.view_all"), onClick: () => onViewAll() } : undefined,
     });
   }
 

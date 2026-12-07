@@ -1,0 +1,144 @@
+{
+  "time": {
+    "now": "now",
+    "minutes": "{{n}}m",
+    "hours": "{{n}}h",
+    "days": "{{n}}d"
+  },
+  "days": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "earlier": "Earlier"
+  },
+  "categories": {
+    "leads": "Leads",
+    "messages": "Messages",
+    "appointments": "Appointments",
+    "tasks": "Tasks",
+    "opportunities": "Opportunities",
+    "documents": "Documents",
+    "payments": "Payments",
+    "access": "Access requests",
+    "suggestions": "Suggestions",
+    "support": "Support",
+    "bulk": "Bulk actions",
+    "other": "Other"
+  },
+  "write_failed": {
+    "remove_off": "Removing notifications isn't switched on yet. You can mark them as read instead.",
+    "remove_single": "Couldn't remove the notification. Try again.",
+    "remove_some": "Couldn't remove {{failed}} of {{total}} notifications. Try again.",
+    "unread_single": "Couldn't mark as unread the notification. Try again.",
+    "unread_some": "Couldn't mark as unread {{failed}} of {{total}} notifications. Try again.",
+    "read_single": "Couldn't mark as read the notification. Try again.",
+    "read_some": "Couldn't mark as read {{failed}} of {{total}} notifications. Try again."
+  },
+  "bell": {
+    "title": "Notifications",
+    "button_unread": "Notifications, {{badge}} unread",
+    "unread": "{{badge}} unread",
+    "load_failed": "Couldn't load notifications.",
+    "mark_all_failed": "Couldn't mark notifications as read.",
+    "mark_all_read": "Mark all read",
+    "settings": "Notification settings",
+    "empty_title": "You're all caught up",
+    "empty_body": "New leads, replies, tasks and bookings for you show up here.",
+    "view_all": "View all notifications"
+  },
+  "row": {
+    "untitled": "Notification",
+    "select": "Select \"{{title}}\"",
+    "unread_sr": " (unread)",
+    "mark_unread": "Mark \"{{title}}\" as unread",
+    "mark_read": "Mark \"{{title}}\" as read",
+    "remove": "Remove \"{{title}}\""
+  },
+  "alerts": {
+    "untitled": "New notification",
+    "desktop_summary_one": "{{count}} new notification",
+    "desktop_summary_other": "{{count}} new notifications",
+    "test_title": "Desktop notifications are on",
+    "test_body": "New notifications will show here when the app is in the background.",
+    "more_one": "{{count}} more new notification",
+    "more_other": "{{count}} more new notifications"
+  },
+  "push_device": {
+    "on": "Push notifications are on for this device.",
+    "off": "Push notifications are off for this device.",
+    "toggle_failed": "Couldn't change push notifications. Try again.",
+    "test_sent": "Test sent. It arrives in a few seconds (switch to another app or tab to see it).",
+    "test_failed": "Couldn't send the test. Try again."
+  },
+  "platform": {
+    "title": "Platform messages",
+    "description": "Announcements and updates from the platform. Account, billing and maintenance messages are always sent.",
+    "table_label": "Platform message preferences",
+    "topic": "Topic",
+    "email": "Email",
+    "in_app": "In the app",
+    "always_on_sr": "(always on)",
+    "by_email": "{{topic}} by email",
+    "in_app_for": "{{topic}} in the app",
+    "save_failed": "Could not save. Try again."
+  },
+  "prefs": {
+    "locked_sr": "(locked)",
+    "device": {
+      "title": "Alerts on this device",
+      "description": "Only affects this browser.",
+      "unsupported_toast": "This browser doesn't support desktop notifications.",
+      "blocked_toast": "Desktop notifications are blocked for this site. Allow them in your browser's site settings, then switch this on again.",
+      "installed_only_toast": "This browser only shows notifications from installed apps, so desktop notifications aren't available here.",
+      "desktop_on_toast": "Desktop notifications are on for this browser.",
+      "desktop_refused_toast": "Desktop notifications weren't allowed.",
+      "desktop_hint_unsupported": "Not available in this browser.",
+      "desktop_hint_denied": "Blocked in this browser's site settings. Allow notifications for this site to use them.",
+      "desktop_hint": "Shown by your computer when this tab is in the background.",
+      "popup": "Pop-up in the app",
+      "popup_hint": "A short message in the corner when a new notification arrives.",
+      "desktop": "Desktop notifications",
+      "sound": "Sound",
+      "sound_hint": "A soft chime when a new notification arrives."
+    },
+    "push": {
+      "label": "Push on this device",
+      "hint_on": "On for this browser: alerts arrive even when the app is closed. Choose which ones under Push notifications below.",
+      "hint_off": "Alerts on this phone or computer even when the app is closed. Your browser asks for permission first.",
+      "send_test": "Send a test notification",
+      "ios_help": "How to add the app to your Home Screen"
+    },
+    "account": {
+      "title": "What you're notified about",
+      "description": "Applies to your account on every device. Admins can also change these in Settings > My Staff.",
+      "readonly": "Your admin manages email and SMS alerts in Settings > My Staff.",
+      "sms_locked_hint": "Your admin manages SMS alerts in Settings > My Staff.",
+      "admin_manages_toast": "Your admin manages these alerts in Settings > My Staff.",
+      "save_failed": "Couldn't save the setting. Try again.",
+      "write_label": "Notification settings"
+    },
+    "items": {
+      "in_app": { "label": "Notifications in the bell", "hint": "Leads, opportunities, bookings, replies and tasks assigned to you." },
+      "unassigned": { "label": "Unassigned items", "hint": "New leads, replies and bookings that nobody is assigned to yet." },
+      "push": { "label": "Push notifications", "hint": "Sends what lands in your bell to the phones and computers where you switched on push." },
+      "push_leads": { "label": "New leads and form submissions" },
+      "push_messages": { "label": "New messages and missed calls" },
+      "push_appointments": { "label": "Appointments booked or cancelled" },
+      "push_tasks": { "label": "Tasks assigned to me" },
+      "push_payments": { "label": "Payments received or failed" },
+      "push_deals": { "label": "Opportunities" },
+      "push_other": { "label": "Everything else", "hint": "Documents, workflow alerts and access requests." },
+      "email": { "label": "Email notifications", "hint": "Master switch for the emails below. When a lot happens at once, you get one email about all of it." },
+      "new_lead": { "label": "Contacts assigned to me" },
+      "new_deal": { "label": "Opportunities assigned to me" },
+      "appointment_booked": { "label": "Appointments with me: booked or cancelled" },
+      "email_tasks": { "label": "Tasks assigned to me" },
+      "email_payments": { "label": "Payments and estimates", "hint": "Payments received or failed, estimates accepted or declined. For admins." },
+      "email_messages": { "label": "New messages and missed calls", "hint": "At most one email an hour for each contact assigned to you." },
+      "email_forms": { "label": "Form submissions", "hint": "A form can also email a fixed list of people: see the form's settings." },
+      "email_suggestions": { "label": "Suggestions I follow" },
+      "email_other": { "label": "Everything else", "hint": "Declined documents, posts that did not go out, lost connections, access requests and support answers." },
+      "sms": { "label": "Text me when one of my contacts replies", "hint": "Sent to the phone number on your profile." },
+      "low_balance": { "label": "Low wallet balance", "hint": "Bell and email alerts when a wallet you manage runs low. Receipts and payment problems are always sent." }
+    }
+  }
+}

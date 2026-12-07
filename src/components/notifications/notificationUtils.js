@@ -3,6 +3,17 @@
  * React is used only by the small device-preferences hook at the bottom.
  */
 import { useCallback, useSyncExternalStore } from "react";
+import i18next from "i18next";
+import { formatDate, formatDateTime } from "../../i18n/format.js";
+
+/**
+ * notifications:<key> in the person's language, read at display time. Until the i18n runtime has started (unit tests
+ * import this file without Vite) it is the English text given here, with its {{values}} filled in.
+ */
+function tr(key, english, values = {}) {
+  if (i18next.isInitialized) return i18next.t(`notifications:${key}`, { ...values, defaultValue: english });
+  return String(english).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name) => (values[name] !== undefined ? String(values[name]) : m));
+}
 
 export const NOTIFICATION_LIMIT = 30;
 export const NOTIFICATION_PAGE_SIZE = 30;
@@ -47,17 +58,17 @@ export function timeAgo(value, now = Date.now()) {
   const ms = toMillis(value);
   if (!ms) return "";
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (s < 60) return tr("time.now", "now");
+  if (s < 3600) return tr("time.minutes", "{{n}}m", { n: Math.floor(s / 60) });
+  if (s < 86400) return tr("time.hours", "{{n}}h", { n: Math.floor(s / 3600) });
+  if (s < 7 * 86400) return tr("time.days", "{{n}}d", { n: Math.floor(s / 86400) });
+  return formatDate(ms, { month: "short", day: "numeric" });
 }
 
 /** Full date + time for tooltips ("Nov 18, 2026, 9:05 AM"). */
 export function fullTime(value) {
   const ms = toMillis(value);
-  return ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  return ms ? formatDateTime(ms) : "";
 }
 
 /**
@@ -87,22 +98,22 @@ function oldestOf(list) {
 /* ------------------------------------------------------------------ types & filters ------------------------------------------------------------------ */
 
 /**
- * Filter chips on the Notifications page. A type belongs to the first category listing it; unknown types fall back
+ * Filter chips on the Notifications page (`label` is read at display time, in the person's language). A type belongs to the first category listing it; unknown types fall back
  * on their prefix (see categoryOf) and then on "other".
  */
 export const NOTIFICATION_CATEGORIES = [
-  { key: "leads", label: "Leads", types: ["new_lead", "contact_assigned", "form_submitted"] },
-  { key: "messages", label: "Messages", types: ["client_reply", "missed_call"] },
-  { key: "appointments", label: "Appointments", types: ["appointment_booked", "appointment_cancelled"] },
-  { key: "tasks", label: "Tasks", types: ["task_assigned"] },
-  { key: "opportunities", label: "Opportunities", types: ["new_deal", "deal_assigned"] },
-  { key: "documents", label: "Documents", types: ["document"] },
-  { key: "payments", label: "Payments", types: ["payment_received", "payment_failed", "estimate_answered"] },
-  { key: "access", label: "Access requests", types: ["access_request", "access_request_resolved"] },
-  { key: "suggestions", label: "Suggestions", types: ["suggestion_update", "suggestion_answer", "suggestion_new"] },
-  { key: "support", label: "Support", types: ["support_reply", "support_status", "support_new"] },
-  { key: "bulk", label: "Bulk actions", types: ["bulk_action"] },
-  { key: "other", label: "Other", types: [] },
+  { key: "leads", get label() { return tr("categories.leads", "Leads"); }, types: ["new_lead", "contact_assigned", "form_submitted"] },
+  { key: "messages", get label() { return tr("categories.messages", "Messages"); }, types: ["client_reply", "missed_call"] },
+  { key: "appointments", get label() { return tr("categories.appointments", "Appointments"); }, types: ["appointment_booked", "appointment_cancelled"] },
+  { key: "tasks", get label() { return tr("categories.tasks", "Tasks"); }, types: ["task_assigned"] },
+  { key: "opportunities", get label() { return tr("categories.opportunities", "Opportunities"); }, types: ["new_deal", "deal_assigned"] },
+  { key: "documents", get label() { return tr("categories.documents", "Documents"); }, types: ["document"] },
+  { key: "payments", get label() { return tr("categories.payments", "Payments"); }, types: ["payment_received", "payment_failed", "estimate_answered"] },
+  { key: "access", get label() { return tr("categories.access", "Access requests"); }, types: ["access_request", "access_request_resolved"] },
+  { key: "suggestions", get label() { return tr("categories.suggestions", "Suggestions"); }, types: ["suggestion_update", "suggestion_answer", "suggestion_new"] },
+  { key: "support", get label() { return tr("categories.support", "Support"); }, types: ["support_reply", "support_status", "support_new"] },
+  { key: "bulk", get label() { return tr("categories.bulk", "Bulk actions"); }, types: ["bulk_action"] },
+  { key: "other", get label() { return tr("categories.other", "Other"); }, types: [] },
 ];
 
 const CATEGORY_OF_TYPE = new Map(NOTIFICATION_CATEGORIES.flatMap((c) => c.types.map((t) => [t, c.key])));
@@ -146,9 +157,9 @@ export function groupByDay(list, now = Date.now(), { yesterday = false } = {}) {
   startOfYesterday.setDate(startOfYesterday.getDate() - 1);
   const yesterday0 = startOfYesterday.getTime();
   const buckets = [
-    { key: "today", label: "Today", items: [] },
-    ...(yesterday ? [{ key: "yesterday", label: "Yesterday", items: [] }] : []),
-    { key: "earlier", label: "Earlier", items: [] },
+    { key: "today", label: tr("days.today", "Today"), items: [] },
+    ...(yesterday ? [{ key: "yesterday", label: tr("days.yesterday", "Yesterday"), items: [] }] : []),
+    { key: "earlier", label: tr("days.earlier", "Earlier"), items: [] },
   ];
   const byKey = Object.fromEntries(buckets.map((b) => [b.key, b]));
   for (const n of sortNewestFirst(list)) {
@@ -305,11 +316,17 @@ export function writeFailureMessage(result, action = "remove") {
   if (!failed.length) return "";
   const done = result?.done?.length || 0;
   if (action === "remove" && !done && failed.every((f) => f.code === "permission-denied")) {
-    return "Removing notifications isn't switched on yet. You can mark them as read instead.";
+    return tr("write_failed.remove_off", "Removing notifications isn't switched on yet. You can mark them as read instead.");
   }
-  const verb = action === "remove" ? "remove" : action === "unread" ? "mark as unread" : "mark as read";
   const total = failed.length + done;
-  return total === 1 ? `Couldn't ${verb} the notification. Try again.` : `Couldn't ${verb} ${failed.length} of ${total} notifications. Try again.`;
+  const values = { failed: failed.length, total };
+  if (action === "remove") {
+    return total === 1 ? tr("write_failed.remove_single", "Couldn't remove the notification. Try again.") : tr("write_failed.remove_some", "Couldn't remove {{failed}} of {{total}} notifications. Try again.", values);
+  }
+  if (action === "unread") {
+    return total === 1 ? tr("write_failed.unread_single", "Couldn't mark as unread the notification. Try again.") : tr("write_failed.unread_some", "Couldn't mark as unread {{failed}} of {{total}} notifications. Try again.", values);
+  }
+  return total === 1 ? tr("write_failed.read_single", "Couldn't mark as read the notification. Try again.") : tr("write_failed.read_some", "Couldn't mark as read {{failed}} of {{total}} notifications. Try again.", values);
 }
 
 /* ------------------------------------------------------------------ paths & title ------------------------------------------------------------------ */
@@ -378,17 +395,20 @@ export const STAFF_PREF_DEFAULTS = Object.freeze({
   sms: false,
 });
 
-/** One switch per kind of email, under the master switch `email` (functions/src/lib/notifyEmail.js EMAIL_SWITCHES). */
+/**
+ * One switch per kind of email, under the master switch `email` (functions/src/lib/notifyEmail.js EMAIL_SWITCHES).
+ * The Notifications page shows notifications:prefs.items.<key>.label / .hint.
+ */
 export const EMAIL_SWITCHES = Object.freeze([
-  { key: "new_lead", label: "Contacts assigned to me" },
-  { key: "new_deal", label: "Opportunities assigned to me" },
-  { key: "appointment_booked", label: "Appointments with me: booked or cancelled" },
-  { key: "email_tasks", label: "Tasks assigned to me" },
-  { key: "email_payments", label: "Payments and estimates", hint: "Payments received or failed, estimates accepted or declined. For admins.", adminOnly: true },
-  { key: "email_messages", label: "New messages and missed calls", hint: "At most one email an hour for each contact assigned to you." },
-  { key: "email_forms", label: "Form submissions", hint: "A form can also email a fixed list of people: see the form's settings." },
-  { key: "email_suggestions", label: "Suggestions I follow" },
-  { key: "email_other", label: "Everything else", hint: "Declined documents, posts that did not go out, lost connections, access requests and support answers." },
+  { key: "new_lead", get label() { return tr("prefs.items.new_lead.label", "Contacts assigned to me"); } },
+  { key: "new_deal", get label() { return tr("prefs.items.new_deal.label", "Opportunities assigned to me"); } },
+  { key: "appointment_booked", get label() { return tr("prefs.items.appointment_booked.label", "Appointments with me: booked or cancelled"); } },
+  { key: "email_tasks", get label() { return tr("prefs.items.email_tasks.label", "Tasks assigned to me"); } },
+  { key: "email_payments", get label() { return tr("prefs.items.email_payments.label", "Payments and estimates"); }, get hint() { return tr("prefs.items.email_payments.hint", "Payments received or failed, estimates accepted or declined. For admins."); }, adminOnly: true },
+  { key: "email_messages", get label() { return tr("prefs.items.email_messages.label", "New messages and missed calls"); }, get hint() { return tr("prefs.items.email_messages.hint", "At most one email an hour for each contact assigned to you."); } },
+  { key: "email_forms", get label() { return tr("prefs.items.email_forms.label", "Form submissions"); }, get hint() { return tr("prefs.items.email_forms.hint", "A form can also email a fixed list of people: see the form's settings."); } },
+  { key: "email_suggestions", get label() { return tr("prefs.items.email_suggestions.label", "Suggestions I follow"); } },
+  { key: "email_other", get label() { return tr("prefs.items.email_other.label", "Everything else"); }, get hint() { return tr("prefs.items.email_other.hint", "Declined documents, posts that did not go out, lost connections, access requests and support answers."); } },
 ]);
 
 export function staffPrefOn(prefs, key) {
