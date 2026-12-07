@@ -87,13 +87,14 @@ The nine states, as the UI labels them:
 | War room | none | notify | full |
 
 - Plans are set per agency, and its sub-accounts and people inherit the plan.
-- Agencies with no row get the **default plan, Gold**, so nobody loses support when this is released.
+- **The plan follows billing.** An agency with a subscription (`billing_accounts`, scope agency) gets its support plan from its subscription plan, through Settings > General. The defaults: Starter and Unlimited get Gold, Agency Pro gets Platinum, and a plan not in the list gets the default plan. An ended subscription (canceled, expired, trial expired or suspended) gets Free. In Settings > Plans the plan and "past due since" then read from billing and can't be edited.
+- Agencies that never subscribed keep the admin's plan. With no row they get the **default plan, Gold**, so nobody loses support when this is released.
 - An admin **override** takes precedence over the plan.
-- **Past due since:** the paid plan continues for the grace days (default **14**; each agency can have its own number), then the agency drops to Free.
+- **Past due since:** the paid plan continues for the grace days (default **14**; each agency can have its own number), then the agency drops to Free. For a subscribed agency the date comes from billing (`past_due_since` of the billing account), so nobody types it. Paying clears it. During the grace days the widget says until when support continues. After them it shows "Support cases are paused".
 - Platform admins always count as Platinum.
 - On Free, the widget shows "Support cases come with Gold and Platinum" with "Browse Help Articles" in place of the form.
 - On a paid plan the widget shows a plan line, for example "Gold support: Mon-Fri 09:00-18:00. We reply within your plan's response times."
-- The billing webhook does not set `past_due_since` yet. An admin sets it in Settings > Plans.
+- For an agency without a subscription, an admin still sets `past_due_since` by hand in Settings > Plans.
 
 ## 4. SLA engine
 

@@ -74,7 +74,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
 
   if (entitlement?.capabilities && entitlement.capabilities.open_case === false) return <UpgradePrompt entitlement={entitlement} />;
   const plan = entitlement?.capabilities?.sla && !entitlement.staff
-    ? `${TIER_LABELS[entitlement.tier] || entitlement.tier} support${entitlement.chat_hours ? `: ${entitlement.chat_hours === "24x7" ? "24x7" : entitlement.chat_hours}` : ""}. We reply within your plan's response times.${entitlement.status === "grace" ? " Your payment is overdue: support continues during the grace period." : ""}`
+    ? `${TIER_LABELS[entitlement.tier] || entitlement.tier} support${entitlement.chat_hours ? `: ${entitlement.chat_hours === "24x7" ? "24x7" : entitlement.chat_hours}` : ""}. We reply within your plan's response times.${entitlement.status === "grace" ? ` Your payment is overdue: support continues${entitlement.grace_until ? ` until ${new Date(entitlement.grace_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : " during the grace period"}, then new cases pause until it is paid.` : ""}`
     : "";
   return (
     <Section title="Send us a message" description={`Only you and the ${BRAND.name} support team can read it.`}>

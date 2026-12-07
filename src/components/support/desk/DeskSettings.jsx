@@ -8,7 +8,7 @@ import { Field, NativeSelect, PageTabs, SearchInput, Section, StatusPill } from 
 import { confirmAction } from "@/components/app/confirm";
 import { desk } from "@/lib/supportApi";
 import {
-  LEVELS, MODULES, MODULE_LABELS, SEVERITIES, STATES, STATE_LABELS, TIERS, TIER_LABELS, hoursToMinutes, minutesToHours,
+  LEVELS, MODULES, MODULE_LABELS, SEVERITIES, STATES, STATE_LABELS, TIERS, TIER_LABELS, BILLING_PLAN_LABELS, hoursToMinutes, minutesToHours,
 } from "@/lib/supportDeskModel";
 import { SkeletonRows } from "../parts";
 
@@ -25,7 +25,7 @@ function Plans() {
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   const edit = (id, patch) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
   const save = async (row) => {
-    const e = { plan: row.plan || state.default_tier, override_tier: row.override_tier || "", past_due_since: row.past_due_since ? row.past_due_since.slice(0, 10) : "", grace_days: row.grace_days ?? "", ...edits[row.agency_id] };
+    const e = { plan: row.manual_plan || state.default_tier, override_tier: row.override_tier || "", past_due_since: row.manual_past_due_since ? row.manual_past_due_since.slice(0, 10) : "", grace_days: row.grace_days ?? "", ...edits[row.agency_id] };
     try {
       await desk.saveEntitlement(row.agency_id, { ...e, override_tier: e.override_tier || null, past_due_since: e.past_due_since || null, grace_days: e.grace_days === "" ? null : Number(e.grace_days) });
       toast.success(`${row.agency_name}: saved.`);
@@ -36,7 +36,7 @@ function Plans() {
     }
   };
   return (
-    <Section title="Support plans" description={`Per agency; its sub-accounts and people inherit it. Agencies without a plan get ${state ? TIER_LABELS[state.default_tier] : "the default"}. Past due: support continues for the grace period, then Free.`} flush>
+    <Section title="Support plans" description={`Per agency; its sub-accounts and people inherit it. Agencies without a plan get ${state ? TIER_LABELS[state.default_tier] : "the default"}. An agency with a subscription follows its billing plan and payments (Settings > General maps the plans); an override always wins. Past due: support continues for the grace period, then Free.`} flush>
       <div className="border-b border-line px-5 py-3"><SearchInput value={search} onChange={setSearch} placeholder="Search agencies…" className="w-full sm:w-72" /></div>
       {!state ? <SkeletonRows /> : (
         <table className="w-full border-collapse text-left text-[13px]" aria-label="Support plans">
@@ -44,12 +44,17 @@ function Plans() {
           <tbody className="divide-y divide-line">
             {state.items.map((r) => {
               const e = edits[r.agency_id] || {};
+              const billed = r.plan_source === "billing";
+              const billingNote = billed ? `Billing: ${BILLING_PLAN_LABELS[r.billing_plan] || r.billing_plan || "plan"}${r.billing_status && r.billing_status !== "active" ? ` (${r.billing_status.replace(/_/g, " ")})` : ""}` : "";
               return (
                 <tr key={r.agency_id}>
                   <td className="px-5 py-2 text-ink">{r.agency_name}</td>
-                  <td className="px-2"><NativeSelect size="sm" aria-label={`Plan of ${r.agency_name}`} value={e.plan ?? r.plan ?? state.default_tier} onChange={(x) => edit(r.agency_id, { plan: x.target.value })}>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}</NativeSelect></td>
+                  <td className="px-2">
+                    <NativeSelect size="sm" aria-label={`Plan of ${r.agency_name}`} disabled={billed} value={billed ? r.plan : e.plan ?? r.manual_plan ?? state.default_tier} onChange={(x) => edit(r.agency_id, { plan: x.target.value })}>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}</NativeSelect>
+                    {billed && <p className="mt-0.5 text-[11.5px] text-ink-3">{billingNote}</p>}
+                  </td>
                   <td className="px-2"><NativeSelect size="sm" aria-label={`Override of ${r.agency_name}`} value={e.override_tier ?? r.override_tier ?? ""} onChange={(x) => edit(r.agency_id, { override_tier: x.target.value })}><option value="">None</option>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}</NativeSelect></td>
-                  <td className="px-2"><Input type="date" aria-label={`Past due since, ${r.agency_name}`} className="h-8 w-[150px]" value={e.past_due_since ?? (r.past_due_since ? r.past_due_since.slice(0, 10) : "")} onChange={(x) => edit(r.agency_id, { past_due_since: x.target.value })} /></td>
+                  <td className="px-2"><Input type="date" aria-label={`Past due since, ${r.agency_name}`} className="h-8 w-[150px]" disabled={billed} title={billed ? "Set by billing" : undefined} value={billed ? (r.past_due_since ? r.past_due_since.slice(0, 10) : "") : e.past_due_since ?? (r.manual_past_due_since ? r.manual_past_due_since.slice(0, 10) : "")} onChange={(x) => edit(r.agency_id, { past_due_since: x.target.value })} /></td>
                   <td className="px-2"><Input type="number" aria-label={`Grace days, ${r.agency_name}`} className="h-8 w-20" placeholder="14" value={e.grace_days ?? r.grace_days ?? ""} onChange={(x) => edit(r.agency_id, { grace_days: x.target.value })} /></td>
                   <td className="px-2"><StatusPill tone={r.tier === "free" ? "neutral" : r.status === "grace" ? "amber" : "green"}>{TIER_LABELS[r.tier]}{r.status !== "active" ? ` (${r.status})` : ""}</StatusPill></td>
                   <td className="px-5 text-right"><Button size="sm" variant="outline" disabled={!edits[r.agency_id]} onClick={() => save(r)}>Save</Button></td>
@@ -79,6 +84,11 @@ function Policies({ settings, onChange }) {
             <NativeSelect value={s.default_tier} onChange={(e) => onChange({ ...s, default_tier: e.target.value })}>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}</NativeSelect>
           </Field>
           {num("grace_days", "Grace days when past due")}
+          {Object.keys(s.billing_plans || {}).map((id) => (
+            <Field key={id} label={`Support plan with ${BILLING_PLAN_LABELS[id] || id}`}>
+              <NativeSelect value={s.billing_plans[id]} onChange={(e) => onChange({ ...s, billing_plans: { ...s.billing_plans, [id]: e.target.value } })}>{TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}</NativeSelect>
+            </Field>
+          ))}
           {num("reopen_days", "Reopen window (days)")}
           {num("auto_close_days", "Auto-close after resolved (days)")}
           {num("pause_cap_days", "Max pause waiting on customer (business days)")}
