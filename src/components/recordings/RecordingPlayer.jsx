@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Play, Pause, Download, Loader2, AlertCircle, RotateCcw, RotateCw, Lock, MicOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import useRecordingAudio from "@/hooks/useRecordingAudio";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { fetchRecordingBlob, formatDuration, recordingFileName } from "@/lib/recordingService";
@@ -29,15 +30,16 @@ const iconButton =
 
 /** Shown instead of a player to people who may not listen to recordings in this sub-account. */
 export function RecordingLockedNotice({ accountId, className }) {
+  const { t } = useTranslation("recordings");
   return (
     <div className={cn("flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3", className)}>
       <Lock aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
-      <span>Recording available - ask an admin for access</span>
+      <span>{t("player.locked")}</span>
       <RequestAccessButton
         accountId={accountId || null}
         kind="role"
         requestKey="recordings"
-        label="Call recordings"
+        label={t("player.locked_request_label")}
         size="sm"
         variant="outline"
       />
@@ -67,6 +69,7 @@ function StatusLine({ tone = "muted", icon: Icon, spin = false, children, classN
  * doesn't download every call up front. `compact` is the small variant used inside the dialer popup.
  */
 export default function RecordingPlayer({ recording, accountId = null, compact = false, autoLoad = false, className }) {
+  const { t } = useTranslation("recordings");
   const recordingSid = recording?.recording_sid || recording?.last_recording_sid || recording?.id || null;
   // The sub-account of the recording (conversations, contact timeline, dialer): its signed audio link is asked there.
   const ownerAccountId = accountId || recording?.sub_account_id || null;
@@ -112,14 +115,14 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
       p.catch((err) => {
         if (err?.name === "AbortError") return; // a pause() interrupted it - not a failure
         if (err?.name === "NotAllowedError") {
-          setPlayHint("Press play again to start the recording.");
+          setPlayHint(t("player.press_again"));
           return;
         }
         console.warn("Recording playback failed:", err);
-        setMediaError(err?.name === "NotSupportedError" ? "This recording can't be played in this browser." : "Couldn't start playback.");
+        setMediaError(err?.name === "NotSupportedError" ? t("player.not_supported") : t("player.start_failed"));
       });
     }
-  }, []);
+  }, [t]);
 
   // start playing as soon as the audio has loaded after the first press of Play
   useEffect(() => {
@@ -200,7 +203,7 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
       setTimeout(() => URL.revokeObjectURL(href), 2000);
     } catch (err) {
       console.warn("Recording download failed:", err);
-      setDownloadError(err?.message || "Couldn't download the recording.");
+      setDownloadError(err?.message || t("player.download_failed"));
     } finally {
       setDownloading(false);
     }
@@ -209,21 +212,21 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
   if (kind === "recording" || kind === "processing") {
     return (
       <StatusLine tone="warn" icon={Loader2} spin className={className}>
-        {kind === "recording" ? "Recording in progress…" : "Processing audio…"}
+        {kind === "recording" ? t("player.in_progress") : t("player.processing")}
       </StatusLine>
     );
   }
   if (kind === "failed") {
     return (
       <StatusLine tone="error" icon={AlertCircle} className={className}>
-        No audio was saved for this call.
+        {t("player.failed")}
       </StatusLine>
     );
   }
   if (!recordingSid) {
     return (
       <StatusLine icon={MicOff} className={className}>
-        No recording available.
+        {t("player.none")}
       </StatusLine>
     );
   }
@@ -234,14 +237,13 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
   return (
     <div
       role="group"
-      aria-label="Recording player"
+      aria-label={t("player.group_label")}
       aria-describedby={hintId}
       onKeyDown={onKeyDown}
       className={cn("w-full", className)}
     >
       <p id={hintId} className="sr-only">
-        Keyboard shortcuts: Space or K to play or pause, Left and Right arrows or J and L to skip 10 seconds,
-        Shift plus less-than or greater-than to change speed.
+        {t("player.shortcuts")}
       </p>
       {url && (
         <audio
@@ -263,7 +265,7 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
           }}
           onError={() => {
             setPlaying(false);
-            setMediaError("Couldn't play this recording.");
+            setMediaError(t("player.play_failed"));
           }}
           onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
           onLoadedMetadata={(e) => {
@@ -278,7 +280,7 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
           type="button"
           onClick={togglePlay}
           disabled={loading}
-          aria-label={loading ? "Loading recording" : playing ? "Pause" : "Play"}
+          aria-label={loading ? t("player.loading") : playing ? t("player.pause") : t("player.play")}
           className={cn(
             "flex-shrink-0 rounded-full bg-primary hover:bg-[#3b76f6] disabled:opacity-60 text-white flex items-center justify-center transition-[background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
             compact ? "w-7 h-7" : "w-9 h-9"
@@ -301,12 +303,12 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
             step={0.1}
             value={Math.min(current, max || 1)}
             disabled={!url}
-            aria-label="Seek"
+            aria-label={t("player.seek")}
             aria-valuetext={seekValueText(current, max)}
             onChange={(e) => {
-              const t = Number(e.target.value);
-              setCurrent(t);
-              if (audioRef.current) audioRef.current.currentTime = t;
+              const time = Number(e.target.value);
+              setCurrent(time);
+              if (audioRef.current) audioRef.current.currentTime = time;
             }}
             className="w-full h-1.5 accent-[#2563eb] cursor-pointer disabled:cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           />
@@ -319,10 +321,10 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
         <div className="flex items-center gap-0.5 flex-shrink-0">
           {!compact && (
             <>
-              <button aria-label="Back 10 seconds" type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s (←)" className={iconButton}>
+              <button aria-label={t("player.back")} type="button" onClick={() => seekBy(-10)} disabled={!url} title={t("player.back_title")} className={iconButton}>
                 <RotateCcw aria-hidden="true" className="w-4 h-4" />
               </button>
-              <button aria-label="Forward 10 seconds" type="button" onClick={() => seekBy(10)} disabled={!url} title="Forward 10s (→)" className={iconButton}>
+              <button aria-label={t("player.forward")} type="button" onClick={() => seekBy(10)} disabled={!url} title={t("player.forward_title")} className={iconButton}>
                 <RotateCw aria-hidden="true" className="w-4 h-4" />
               </button>
             </>
@@ -331,8 +333,8 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
             type="button"
             onClick={cycleSpeed}
             disabled={!url}
-            title="Playback speed"
-            aria-label={`Playback speed ${speed}x`}
+            title={t("player.speed")}
+            aria-label={t("player.speed_aria", { speed })}
             className={cn(iconButton, "px-1.5 py-1 text-[12px] font-medium tabular-nums", compact ? "min-w-[34px]" : "min-w-[38px]")}
           >
             {speed}×
@@ -342,8 +344,8 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
             onClick={download}
             disabled={downloading}
             aria-busy={downloading || undefined}
-            title="Download MP3"
-            aria-label={downloading ? "Downloading recording" : "Download recording"}
+            title={t("player.download_title")}
+            aria-label={downloading ? t("player.downloading") : t("player.download")}
             className={iconButton}
           >
             {downloading ? (
@@ -369,7 +371,7 @@ export default function RecordingPlayer({ recording, accountId = null, compact =
             onClick={() => (error ? handleRetry() : download())}
             className="rounded px-1.5 py-0.5 font-medium text-ink-2 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
-            Retry
+            {t("common:actions.retry")}
           </button>
         </div>
       )}

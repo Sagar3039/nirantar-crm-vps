@@ -1,0 +1,43 @@
+{
+  "range": {
+    "all": "All time",
+    "today": "Today",
+    "7": "Last 7 days",
+    "30": "Last 30 days",
+    "90": "Last 90 days",
+    "custom": "Custom range"
+  },
+  "trigger": {
+    "manual": "Recorded by agent",
+    "auto": "Auto-recorded",
+    "voicemail": "Voicemail",
+    "other": "Recording"
+  },
+  "notice": {
+    "announced": "Announced",
+    "not_announced": "Not announced",
+    "unknown": "Unknown"
+  },
+  "direction": {
+    "voicemail": "Voicemail",
+    "inbound": "Inbound",
+    "outbound": "Outbound",
+    "unknown": "Unknown"
+  },
+  "channels": {
+    "stereo": "Stereo (agent and caller on separate channels)",
+    "mono": "Mono",
+    "unknown": "Unknown"
+  },
+  "status": {
+    "completed": "Completed",
+    "failed": "Failed",
+    "absent": "No audio",
+    "in_progress": "In progress",
+    "processing": "Processing"
+  },
+  "retention": {
+    "deletes_today": "Deletes today",
+    "deletes_in_short": "Deletes in {{days}}d"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "link_copied": "Link copied",
+  "copy_failed": "Could not copy the link. Copy it from the address bar instead.",
+  "hold_help": "Only admins of this account can place or release a legal hold.",
+  "release": {
+    "title": "Release the legal hold?",
+    "label": "Why is the hold being released? (optional, saved in the audit log)",
+    "placeholder": "For example: case closed",
+    "confirm": "Release Hold"
+  },
+  "place": {
+    "title": "Place a legal hold",
+    "description": "While on hold, this recording cannot be deleted by anyone, is skipped by the retention period, and is kept even if this account is deleted. This account cannot be deleted while it is on hold.",
+    "label": "Reason (optional, shown here and saved in the audit log)",
+    "placeholder": "For example: dispute with the customer, case 2291",
+    "confirm": "Place Hold"
+  },
+  "hold_released": "Legal hold released",
+  "hold_placed": "Recording placed on legal hold",
+  "hold_failed": "Could not change the legal hold",
+  "release_action": "Release Legal Hold",
+  "place_action": "Place Legal Hold",
+  "fields": {
+    "from": "From",
+    "to": "To",
+    "direction": "Direction",
+    "agent": "Agent",
+    "trigger": "Trigger",
+    "notice": "Caller notice",
+    "recorded": "Recorded",
+    "duration": "Duration",
+    "status": "Status",
+    "channels": "Channels",
+    "retention": "Retention",
+    "legal_hold": "Legal hold",
+    "disposition": "Disposition",
+    "notes": "Call notes"
+  },
+  "agent_not_recorded": "Not recorded",
+  "retention_on_hold": "On hold - never auto-deleted",
+  "retention_kept": "Kept until deleted",
+  "retention_today": "Deletes today",
+  "retention_in_days_one": "Deletes in {{count}} day",
+  "retention_in_days_other": "Deletes in {{count}} days",
+  "no_reason": "No reason given",
+  "open_contact": "Open Contact",
+  "open_conversation": "Open Conversation",
+  "copy_link": "Copy Link",
+  "legal_hold_locked": "Legal hold"
+}

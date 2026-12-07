@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 653 | 289 | 7211 | 12901 | 64.1% |
+| 868 | 659 | 294 | 7022 | 13117 | 65.1% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13409 | 13409 | 100% | 184 | 0 | 0 |
+| es | 13629 | 13629 | 100% | 185 | 0 | 0 |
 
 ## Modules
 
@@ -37,8 +37,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | notifications | 10 | 3 | 110 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
 | auth | 8 | 0 | 101 | 0 | 0% |
-| recordings | 5 | 0 | 97 | 0 | 0% |
-| account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
 | account:AccountAIAgents | 1 | 0 | 85 | 0 | 0% |
 | ai | 8 | 1 | 84 | 0 | 0% |
 | bulk | 6 | 1 | 81 | 0 | 0% |
@@ -75,6 +73,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
+| account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
@@ -87,6 +86,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
+| recordings | 5 | 5 | 0 | 109 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
@@ -344,26 +344,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/auth/VerifyContactBanner.jsx | 5 | 0 | baseline |
 | src/components/auth/sendResetLink.js | 4 | 0 | baseline |
 | src/components/auth/ResetReadiness.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>recordings: 97 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/recordings/RecordingDetails.jsx | 36 | 0 | baseline |
-| src/components/recordings/RecordingPlayer.jsx | 22 | 0 | baseline |
-| src/components/recordings/RecordingSettingsPanel.jsx | 18 | 0 | baseline |
-| src/components/recordings/CallRecordingControl.jsx | 15 | 0 | baseline |
-| src/components/recordings/recordingsQuery.js | 6 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountRecordings: 92 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountRecordings.jsx | 92 | 0 | baseline |
 
 </details>
 

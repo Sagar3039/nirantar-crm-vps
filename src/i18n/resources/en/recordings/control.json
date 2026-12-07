@@ -1,0 +1,15 @@
+{
+  "call_not_ready": "The call isn’t ready yet. Try again in a moment.",
+  "already_recording": "This call is already being recorded.",
+  "locked_label": "Record calls",
+  "record_call": "Record Call",
+  "record_this_call": "Record this call",
+  "available_when_connected": "Available once the call connects",
+  "started": "Recording started. Let the other person know this call is being recorded.",
+  "stopped": "Recording stopped and saved.",
+  "state_paused": "Recording paused",
+  "state_recording": "Recording",
+  "resume": "Resume recording",
+  "pause": "Pause recording",
+  "stop": "Stop recording"
+}

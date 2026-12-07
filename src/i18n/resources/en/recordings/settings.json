@@ -1,0 +1,23 @@
+{
+  "load_denied": "You don't have permission to view recording settings.",
+  "load_failed": "Could not load recording settings.",
+  "loading": "Loading recording settings…",
+  "saved": "Recording settings saved",
+  "save_failed": "Could not save recording settings.",
+  "mode_title": "Automatic recording",
+  "manual_hint": "Agents can always start a recording by hand from the dialer, whatever this is set to.",
+  "notice_title": "Announce recording to the other person",
+  "notice_hint": "Plays at the start of every call while automatic recording is on (even calls it doesn’t record). Many countries and US states require everyone on a call to be told, so keep this on unless your legal advice says otherwise.",
+  "notice_text_label": "Announcement wording",
+  "notice_text_hint": "Leave blank to use the standard wording.",
+  "manual_warning": "Recordings you start by hand are not announced automatically. Tell the person on the call that you are recording.",
+  "retention_label": "Delete recordings automatically after",
+  "retention_days_one": "{{count}} day",
+  "retention_days_other": "{{count}} days",
+  "retention_hint": "Permanently removes the audio (from Twilio too) once it is older than this. Runs daily. “Keep forever” never deletes anything.",
+  "retention_hold_hint": "Recordings on hold are never auto-deleted.",
+  "unsaved": "Unsaved changes",
+  "discard": "Discard Changes",
+  "saving": "Saving…",
+  "save": "Save Settings"
+}

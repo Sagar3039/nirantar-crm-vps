@@ -1,0 +1,43 @@
+{
+  "range": {
+    "all": "Todo el tiempo",
+    "today": "Hoy",
+    "7": "Últimos 7 días",
+    "30": "Últimos 30 días",
+    "90": "Últimos 90 días",
+    "custom": "Rango personalizado"
+  },
+  "trigger": {
+    "manual": "Grabada por el agente",
+    "auto": "Grabada automáticamente",
+    "voicemail": "Buzón de voz",
+    "other": "Grabación"
+  },
+  "notice": {
+    "announced": "Anunciada",
+    "not_announced": "No anunciada",
+    "unknown": "Desconocido"
+  },
+  "direction": {
+    "voicemail": "Buzón de voz",
+    "inbound": "Entrante",
+    "outbound": "Saliente",
+    "unknown": "Desconocida"
+  },
+  "channels": {
+    "stereo": "Estéreo (agente y llamante en canales separados)",
+    "mono": "Mono",
+    "unknown": "Desconocido"
+  },
+  "status": {
+    "completed": "Completada",
+    "failed": "Fallida",
+    "absent": "Sin audio",
+    "in_progress": "En curso",
+    "processing": "Procesando"
+  },
+  "retention": {
+    "deletes_today": "Se elimina hoy",
+    "deletes_in_short": "Se elimina en {{days}} d"
+  }
+}

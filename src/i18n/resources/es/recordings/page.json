@@ -1,0 +1,135 @@
+{
+  "title": "Grabaciones de llamadas",
+  "description": "Escucha, descarga y administra las grabaciones de llamadas y los mensajes de voz.",
+  "admin_only_help": "Solo los administradores de la cuenta pueden eliminar o exportar grabaciones.",
+  "access": {
+    "reason": "Escuchar grabaciones de llamadas no forma parte de tu rol.",
+    "help": "Un administrador de la cuenta puede conceder «Acceder a grabaciones de llamadas» en Configuración > Mi equipo."
+  },
+  "load_errors": {
+    "denied": "No tienes permiso para ver las grabaciones de llamadas.",
+    "unavailable": "No se puede conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+    "failed": "No se pudieron cargar las grabaciones."
+  },
+  "tabs": {
+    "recordings": "Grabaciones",
+    "settings": "Configuración"
+  },
+  "settings_section": {
+    "title": "Configuración de grabación",
+    "description": "Elige qué se graba y quién puede escucharlo."
+  },
+  "retention_banner_one": "Las grabaciones se eliminan automáticamente después de {{count}} día. Las grabaciones retenidas se conservan.",
+  "retention_banner_many": "Las grabaciones se eliminan automáticamente después de {{count}} días. Las grabaciones retenidas se conservan.",
+  "retention_banner_other": "Las grabaciones se eliminan automáticamente después de {{count}} días. Las grabaciones retenidas se conservan.",
+  "change": "Cambiar",
+  "stats": {
+    "recordings": "Grabaciones",
+    "recorded_time": "Tiempo grabado",
+    "voicemails": "Mensajes de voz",
+    "average_length": "Duración media",
+    "partial": "Solo resultados cargados",
+    "name_search": "Sin aplicar la búsqueda por nombre"
+  },
+  "export": {
+    "button": "Exportar CSV",
+    "exporting": "Exportando… {{n}}",
+    "locked_label": "Exportar registro de llamadas",
+    "none": "Ninguna grabación coincide con estos filtros.",
+    "done_one": "{{n}} grabación exportada",
+    "done_many": "{{n}} grabaciones exportadas",
+    "done_other": "{{n}} grabaciones exportadas",
+    "truncated": "Solo se incluyen las {{max}} más recientes. Acota el rango de fechas para exportar el resto.",
+    "failed": "No se pudieron exportar las grabaciones.",
+    "progress": "Exportando grabaciones, {{n}} cargadas"
+  },
+  "delete_locked_label": "Eliminar grabaciones",
+  "delete": "Eliminar",
+  "linked": {
+    "fallback_title": "Grabación",
+    "description": "Grabación enlazada",
+    "description_when": "Grabación enlazada · {{when}}",
+    "loading": "Cargando grabación…",
+    "failed": "No se pudo cargar esta grabación. Inténtalo de nuevo en un momento.",
+    "missing": "Esta grabación se eliminó o no está en esta subcuenta."
+  },
+  "filters": {
+    "search_placeholder": "Buscar nombre o número…",
+    "search_label": "Buscar grabaciones por nombre o número de teléfono",
+    "kind_label": "Tipo de grabación",
+    "kind_all": "Todas",
+    "kind_call": "Llamadas",
+    "kind_voicemail": "Mensajes de voz",
+    "direction_label": "Dirección de la llamada",
+    "direction_all": "Cualquier dirección",
+    "direction_inbound": "Entrantes",
+    "direction_outbound": "Salientes",
+    "range_label": "Rango de fechas",
+    "agent_label": "Agente",
+    "agent_title": "La atribución al agente empieza con las llamadas nuevas",
+    "agent_any": "Cualquier agente",
+    "agent_team_member": "Miembro del equipo",
+    "agent_unknown": "Agente desconocido",
+    "agent_hint": "La atribución al agente empieza con las llamadas nuevas.",
+    "from": "Desde",
+    "to": "Hasta",
+    "contact": "Contacto: {{name}}",
+    "contact_fallback": "este contacto",
+    "clear_contact": "Quitar filtro de contacto",
+    "agent_note": "La atribución al agente empieza con las llamadas nuevas, así que las grabaciones anteriores no aparecen bajo ningún agente.",
+    "degraded": "Algunos filtros aún se están configurando, así que por ahora la búsqueda se hace en tu navegador."
+  },
+  "selection": {
+    "selected_one": "{{count}} seleccionada",
+    "selected_many": "{{count}} seleccionadas",
+    "selected_other": "{{count}} seleccionadas",
+    "delete_selected": "Eliminar seleccionadas",
+    "select_all": "Seleccionar todas las grabaciones de esta página"
+  },
+  "list": {
+    "loading": "Cargando grabaciones…",
+    "empty_filtered": "Ninguna grabación coincide con estos filtros",
+    "empty": "Aún no hay grabaciones",
+    "empty_name_search": "La búsqueda por nombre solo revisa las grabaciones cargadas hasta ahora. Carga más o busca por el número de teléfono completo.",
+    "empty_filtered_body": "Borra la búsqueda o elige un rango de fechas más amplio.",
+    "empty_body": "Pulsa Grabar durante una llamada en el marcador o activa la grabación automática en Configuración. Los mensajes de voz también aparecen aquí.",
+    "clear_filters": "Borrar filtros",
+    "shown_one": "{{n}} grabación mostrada",
+    "shown_many": "{{n}} grabaciones mostradas",
+    "shown_other": "{{n}} grabaciones mostradas",
+    "more_available": " · hay más",
+    "loading_more": "Cargando…",
+    "load_more": "Cargar más",
+    "load_more_failed": "No se pudieron cargar más grabaciones."
+  },
+  "row": {
+    "unknown_contact": "Desconocido",
+    "on_hold": "Retenida",
+    "on_hold_title": "Retenida: no se puede eliminar",
+    "on_hold_sr": "Retenida, no se puede eliminar",
+    "select_held": "La grabación con {{name}} está retenida y no se puede eliminar",
+    "select": "Seleccionar grabación con {{name}}",
+    "delete_title": "Eliminar grabación",
+    "delete_label": "Eliminar grabación con {{name}}"
+  },
+  "settings_confirm": {
+    "title": "¿Descartar los cambios sin guardar?",
+    "description": "Tu configuración de grabación no se ha guardado.",
+    "confirm": "Descartar cambios",
+    "cancel": "Seguir editando"
+  },
+  "delete_dialog": {
+    "title_one": "¿Eliminar esta grabación?",
+    "title_many": "¿Eliminar {{count}} grabaciones?",
+    "title_other": "¿Eliminar {{count}} grabaciones?",
+    "description": "El audio se elimina de forma permanente, también de Twilio. No se puede deshacer.",
+    "progress": "Eliminadas {{done}} de {{total}}…",
+    "deleted_one": "{{n}} grabación eliminada",
+    "deleted_many": "{{n}} grabaciones eliminadas",
+    "deleted_other": "{{n}} grabaciones eliminadas",
+    "failed_one": "No se pudo eliminar {{n}} grabación.",
+    "failed_many": "No se pudieron eliminar {{n}} grabaciones.",
+    "failed_other": "No se pudieron eliminar {{n}} grabaciones.",
+    "try_again": "Inténtalo de nuevo."
+  }
+}

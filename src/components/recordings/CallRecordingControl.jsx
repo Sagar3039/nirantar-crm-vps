@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Circle, Pause, Play, Square, Loader2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
@@ -24,6 +25,7 @@ import { elapsedSince, recordingErrorMessage, recordingStartFrom } from "@/lib/r
  *   className      - wrapper classes (defaults to the dialer's padding)
  */
 export default function CallRecordingControl({ accountId, callRef, callSid: callSidProp, connected, onStateChange, className = "px-4 pb-3" }) {
+  const { t } = useTranslation("recordings");
   const { user } = useAuth();
   // The sub-account's own role/permissions decide, like everywhere else inside a sub-account.
   const allowed = canControlRecording(getScopedUser(user, accountId));
@@ -89,14 +91,14 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
   // elapsed recording time (counts only while actively recording)
   useEffect(() => {
     if (state !== "recording") return undefined;
-    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(timer);
   }, [state]);
 
   const run = async (action, successState, successMessage) => {
     const callSid = getCallSid();
     if (!callSid) {
-      toast.error("The call isn’t ready yet. Try again in a moment.");
+      toast.error(t("control.call_not_ready"));
       return;
     }
     setBusy(true);
@@ -106,7 +108,7 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
       const next = res.state || successState;
       if (action === "startRecording") setElapsed(res.alreadyRecording ? elapsedSince(recordingStartFrom(res)) : 0);
       apply(next);
-      if (action === "startRecording" && res.alreadyRecording) toast.info("This call is already being recorded.");
+      if (action === "startRecording" && res.alreadyRecording) toast.info(t("control.already_recording"));
       else if (successMessage) toast.success(successMessage);
     } catch (err) {
       console.error(`${action} failed:`, err);
@@ -124,13 +126,13 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
       <div className={className}>
         <LockedButton
           icon={Circle}
-          label="Record calls"
+          label={t("control.locked_label")}
           requestKey="conversations:make_calls"
           accountId={accountId}
           size="sm"
           className="w-full"
         >
-          Record Call
+          {t("control.record_call")}
         </LockedButton>
       </div>
     );
@@ -150,14 +152,14 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
         <button
           type="button"
           onClick={() =>
-            run("startRecording", "recording", "Recording started. Let the other person know this call is being recorded.")
+            run("startRecording", "recording", t("control.started"))
           }
           disabled={!connected || busy}
-          title={connected ? "Record this call" : "Available once the call connects"}
+          title={connected ? t("control.record_this_call") : t("control.available_when_connected")}
           className="w-full flex items-center justify-center gap-2 h-8 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed text-red-300 text-[12.5px] font-medium transition-[background-color,transform] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
         >
           {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" /> : <Circle aria-hidden="true" className="w-3.5 h-3.5 fill-current" />}
-          Record Call
+          {t("control.record_call")}
         </button>
         {problemLine}
       </div>
@@ -171,7 +173,7 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
         <span aria-hidden="true" className={cn("w-2 h-2 rounded-full flex-shrink-0", paused ? "bg-amber-500" : "bg-red-600 animate-pulse motion-reduce:animate-none")} />
         <div className="flex-1 min-w-0">
           <p className={cn("text-[12px] font-medium leading-tight", paused ? "text-amber-300" : "text-red-300")}>
-            {paused ? "Recording paused" : "Recording"}
+            {paused ? t("control.state_paused") : t("control.state_recording")}
           </p>
           <p className="text-[11.5px] tabular-nums text-ink-3">{formatDuration(elapsed)}</p>
         </div>
@@ -179,18 +181,18 @@ export default function CallRecordingControl({ accountId, callRef, callSid: call
           type="button"
           onClick={() => (paused ? run("resumeRecording", "recording") : run("pauseRecording", "paused"))}
           disabled={busy}
-          title={paused ? "Resume recording" : "Pause recording"}
-          aria-label={paused ? "Resume recording" : "Pause recording"}
+          title={paused ? t("control.resume") : t("control.pause")}
+          aria-label={paused ? t("control.resume") : t("control.pause")}
           className="w-7 h-7 rounded-full bg-surface-1 border border-line-2 text-ink-2 flex items-center justify-center transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" /> : paused ? <Play aria-hidden="true" className="w-3.5 h-3.5" /> : <Pause aria-hidden="true" className="w-3.5 h-3.5" />}
         </button>
         <button
           type="button"
-          onClick={() => run("stopRecording", "idle", "Recording stopped and saved.")}
+          onClick={() => run("stopRecording", "idle", t("control.stopped"))}
           disabled={busy}
-          title="Stop recording"
-          aria-label="Stop recording"
+          title={t("control.stop")}
+          aria-label={t("control.stop")}
           className="w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center transition-colors hover:bg-red-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
         >
           <Square aria-hidden="true" className="w-3 h-3 fill-current" />

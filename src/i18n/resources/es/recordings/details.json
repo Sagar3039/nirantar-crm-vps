@@ -1,0 +1,51 @@
+{
+  "link_copied": "Enlace copiado",
+  "copy_failed": "No se pudo copiar el enlace. Cópialo desde la barra de direcciones.",
+  "hold_help": "Solo los administradores de esta cuenta pueden aplicar o levantar una retención legal.",
+  "release": {
+    "title": "¿Levantar la retención legal?",
+    "label": "¿Por qué se levanta la retención? (opcional, se guarda en el registro de auditoría)",
+    "placeholder": "Por ejemplo: caso cerrado",
+    "confirm": "Levantar retención"
+  },
+  "place": {
+    "title": "Aplicar una retención legal",
+    "description": "Mientras está retenida, nadie puede eliminar esta grabación, no se le aplica el periodo de conservación y se conserva aunque se elimine esta cuenta. Esta cuenta no se puede eliminar mientras haya retenciones.",
+    "label": "Motivo (opcional, se muestra aquí y se guarda en el registro de auditoría)",
+    "placeholder": "Por ejemplo: disputa con el cliente, caso 2291",
+    "confirm": "Aplicar retención"
+  },
+  "hold_released": "Retención legal levantada",
+  "hold_placed": "Grabación con retención legal",
+  "hold_failed": "No se pudo cambiar la retención legal",
+  "release_action": "Levantar retención legal",
+  "place_action": "Aplicar retención legal",
+  "fields": {
+    "from": "De",
+    "to": "Para",
+    "direction": "Dirección",
+    "agent": "Agente",
+    "trigger": "Origen de la grabación",
+    "notice": "Aviso al llamante",
+    "recorded": "Grabada",
+    "duration": "Duración",
+    "status": "Estado",
+    "channels": "Canales",
+    "retention": "Conservación",
+    "legal_hold": "Retención legal",
+    "disposition": "Resultado",
+    "notes": "Notas de la llamada"
+  },
+  "agent_not_recorded": "No registrado",
+  "retention_on_hold": "Retenida: nunca se elimina automáticamente",
+  "retention_kept": "Se conserva hasta que se elimine",
+  "retention_today": "Se elimina hoy",
+  "retention_in_days_one": "Se elimina en {{count}} día",
+  "retention_in_days_many": "Se elimina en {{count}} días",
+  "retention_in_days_other": "Se elimina en {{count}} días",
+  "no_reason": "Sin motivo",
+  "open_contact": "Abrir contacto",
+  "open_conversation": "Abrir conversación",
+  "copy_link": "Copiar enlace",
+  "legal_hold_locked": "Retención legal"
+}

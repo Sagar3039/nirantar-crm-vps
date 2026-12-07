@@ -11,15 +11,8 @@ export const DELETE_BATCH_SIZE = 100;
 export const TAB_VALUES = ["recordings", "settings"];
 export const KIND_VALUES = ["all", "call", "voicemail"];
 export const DIRECTION_VALUES = ["all", "inbound", "outbound"];
-export const RANGE_OPTIONS = [
-  { value: "all", label: "All time" },
-  { value: "today", label: "Today" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
-  { value: "custom", label: "Custom range" },
-];
-const RANGE_VALUES = RANGE_OPTIONS.map((r) => r.value);
+/** Date range choices, in menu order (labels: recordings:labels.range.<value>). */
+export const RANGE_VALUES = ["all", "today", "7", "30", "90", "custom"];
 
 const PARAM_DEFAULTS = {
   tab: "recordings", q: "", kind: "all", dir: "all", range: "all", from: "", to: "", agent: "", contact: "", id: "",
@@ -313,46 +306,57 @@ export function retentionBadge(rec, retentionDays, now = Date.now()) {
 }
 
 // ---- Labels ----
+// Each label has a key function (the screens translate recordings:labels.<kind>.<key>) and an English text function
+// (CSV export and tests; the CSV stays English like its column headers).
 
 export const TRIGGER_LABELS = { manual: "Recorded by agent", auto: "Auto-recorded", voicemail: "Voicemail" };
+export const triggerKey = (rec) => (Object.hasOwn(TRIGGER_LABELS, rec?.trigger || "") ? rec.trigger : "other");
 export const triggerLabel = (rec) => TRIGGER_LABELS[rec?.trigger] || "Recording";
 
-export function noticeLabel(rec) {
-  if (rec?.recording_notice === true) return "Announced";
-  if (rec?.recording_notice === false) return "Not announced";
-  return "Unknown";
+const NOTICE_LABELS = { announced: "Announced", not_announced: "Not announced", unknown: "Unknown" };
+export function noticeKey(rec) {
+  if (rec?.recording_notice === true) return "announced";
+  if (rec?.recording_notice === false) return "not_announced";
+  return "unknown";
 }
+export const noticeLabel = (rec) => NOTICE_LABELS[noticeKey(rec)];
 
-export function directionLabel(rec) {
-  if (rec?.kind === "voicemail") return "Voicemail";
-  if (rec?.direction === "inbound") return "Inbound";
-  if (rec?.direction === "outbound") return "Outbound";
-  return "Unknown";
+const DIRECTION_LABELS = { voicemail: "Voicemail", inbound: "Inbound", outbound: "Outbound", unknown: "Unknown" };
+export function directionKey(rec) {
+  if (rec?.kind === "voicemail") return "voicemail";
+  if (rec?.direction === "inbound") return "inbound";
+  if (rec?.direction === "outbound") return "outbound";
+  return "unknown";
 }
+export const directionLabel = (rec) => DIRECTION_LABELS[directionKey(rec)];
 
-export function channelsLabel(rec) {
+const CHANNELS_LABELS = { stereo: "Stereo (agent and caller on separate channels)", mono: "Mono", unknown: "Unknown" };
+export function channelsKey(rec) {
   const n = Number(rec?.channels);
-  if (n === 2) return "Stereo (agent and caller on separate channels)";
-  if (n === 1) return "Mono";
-  return "Unknown";
+  if (n === 2) return "stereo";
+  if (n === 1) return "mono";
+  return "unknown";
 }
+export const channelsLabel = (rec) => CHANNELS_LABELS[channelsKey(rec)];
 
-export function statusLabel(rec) {
+const STATUS_LABELS = { completed: "Completed", failed: "Failed", absent: "No audio", in_progress: "In progress", processing: "Processing" };
+export function statusKey(rec) {
   switch (rec?.status) {
     case "completed":
     case undefined:
-      return "Completed";
+      return "completed";
     case "failed":
-      return "Failed";
+      return "failed";
     case "absent":
-      return "No audio";
+      return "absent";
     case "in-progress":
     case "paused":
-      return "In progress";
+      return "in_progress";
     default:
-      return "Processing";
+      return "processing";
   }
 }
+export const statusLabel = (rec) => STATUS_LABELS[statusKey(rec)];
 
 /** Who handled the call: agent email, then whoever pressed Record, then the team list. */
 export function agentLabel(rec, agentName) {
