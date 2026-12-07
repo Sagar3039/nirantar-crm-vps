@@ -1,0 +1,75 @@
+{
+  "period": "Period",
+  "periods": {
+    "last_7": "Last 7 days",
+    "last_30": "Last 30 days",
+    "last_90": "Last 90 days",
+    "last_12m": "Last 12 months"
+  },
+  "load_failed": "Could not load the reports",
+  "try_again": "Try Again",
+  "loading": "Loading reports…",
+  "stats": {
+    "first_response": "First-response SLA",
+    "first_response_hint": "{{met}} of {{total}} on time · target 95%",
+    "resolution": "Resolution SLA",
+    "resolution_hint": "{{met}} of {{total}} on time · target 92%",
+    "csat_hint_one": "{{count}} ratings · {{pct}} rated 4-5",
+    "csat_hint_other": "{{count}} ratings · {{pct}} rated 4-5",
+    "fcr": "First-contact resolution",
+    "fcr_hint": "{{first_contact}} of {{resolved}} resolved cases",
+    "reopen": "Reopen rate",
+    "reopen_hint": "{{reopened}} of {{resolved}} resolved cases · target ≤5%",
+    "escalation": "Escalation rate",
+    "escalation_hint": "{{escalated}} of {{created}} new cases reached L2+",
+    "mttr": "Mean time to resolution",
+    "mttr_value": "{{hours}} h",
+    "mttr_hint": "Opened to resolved"
+  },
+  "backlog": {
+    "title": "Backlog by priority",
+    "description": "Open cases now.",
+    "priority": "Priority",
+    "open": "Open",
+    "breached": "SLA breached",
+    "unassigned": "Unassigned"
+  },
+  "breach": {
+    "title": "SLA breach reasons",
+    "description": "Why SLAs were missed in this period, as the agents gave them.",
+    "empty": "No SLA breaches in this period.",
+    "reason": "Reason",
+    "first_response": "First response",
+    "resolution": "Resolution",
+    "total": "Total"
+  },
+  "help": {
+    "title": "Help Center",
+    "views": "Article views",
+    "views_hint": "Help center and in-app reader",
+    "helpful": "Helpful",
+    "helpful_hint": "{{yes}} yes · {{no}} no",
+    "no_results": "Searches with no results",
+    "no_results_hint": "{{no_results}} of {{total}} searches",
+    "deflection": "Deflection rate",
+    "deflection_hint": "{{deflected}} answered by an article · {{cases}} sent a case anyway",
+    "assistant_resolved": "Assistant resolved",
+    "assistant_resolved_hint": "{{resolved}} of {{sessions}} conversations · target 40%",
+    "handed_off": "Assistant handed off",
+    "handed_off_hint": "{{handed_off}} became cases · {{unresolved}} unresolved"
+  },
+  "top": {
+    "title": "Top articles",
+    "article": "Article",
+    "views": "Views",
+    "helpful": "Helpful",
+    "empty": "No article views in this period."
+  },
+  "gaps": {
+    "title": "Searches with no results",
+    "description": "Gaps in the knowledge base: write these articles next.",
+    "search": "Search",
+    "times": "Times",
+    "empty": "Every search found something."
+  }
+}

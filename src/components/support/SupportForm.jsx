@@ -18,16 +18,18 @@ import { FormError } from "./parts";
 import { ScreenshotPicker, useScreenshots } from "./Screenshots";
 import ArticleSuggestions from "./kb/ArticleSuggestions";
 import ArticleDialog from "./kb/ArticleDialog";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, isEnglish } from "@/i18n/format";
 
 const EMPTY = { topic: "question", subject: "", message: "", severity: "" };
-/** What the customer picks; the team confirms the severity at triage. */
+/** What the customer picks (value, label key); the team confirms the severity at triage. */
 const URGENCY = [
-  ["", "Let the support team decide"], ["P1", "Critical: the CRM is down or data is lost"], ["P2", "High: a main feature is broken, no workaround"],
-  ["P3", "Medium: something works badly, there is a workaround"], ["P4", "Low: a question or a small issue"],
+  ["", "none"], ["P1", "p1"], ["P2", "p2"], ["P3", "p3"], ["P4", "p4"],
 ];
 
 /** "Send us a message". fromPath: the page the person came from (its ids never leave the browser). onSent(request). */
 export default function SupportForm({ accountId = "", fromPath = "", onSent, onOpen }) {
+  const { t } = useTranslation("support");
   const [draft, setDraft] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
@@ -62,7 +64,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
       setDraft(EMPTY);
       setSession(newSessionId());
       pictures.clear();
-      toast.success("Sent. You will be told here, in the bell and by email when we answer.");
+      toast.success(t("request.form.sent"));
       onSent(request);
     } catch (err) {
       if (err.details?.upgrade) setEntitlement((e) => ({ ...(e || {}), tier: err.details.tier || "free", capabilities: { ...(e?.capabilities || {}), open_case: false } }));
@@ -73,41 +75,47 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
   };
 
   if (entitlement?.capabilities && entitlement.capabilities.open_case === false) return <UpgradePrompt entitlement={entitlement} />;
+  const tier = entitlement ? TIER_LABELS[entitlement.tier] || entitlement.tier : "";
+  const grace = entitlement?.status === "grace"
+    ? entitlement.grace_until
+      ? t("request.form.plan.grace_until", { date: formatDate(entitlement.grace_until, { ...(isEnglish() ? { locale: "en-GB" } : {}), day: "numeric", month: "short", year: "numeric" }) })
+      : t("request.form.plan.grace")
+    : "";
   const plan = entitlement?.capabilities?.sla && !entitlement.staff
-    ? `${TIER_LABELS[entitlement.tier] || entitlement.tier} support${entitlement.chat_hours ? `: ${entitlement.chat_hours === "24x7" ? "24x7" : entitlement.chat_hours}` : ""}. We reply within your plan's response times.${entitlement.status === "grace" ? ` Your payment is overdue: support continues${entitlement.grace_until ? ` until ${new Date(entitlement.grace_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : " during the grace period"}, then new cases pause until it is paid.` : ""}`
+    ? `${entitlement.chat_hours ? t("request.form.plan.hours", { tier, hours: entitlement.chat_hours }) : t("request.form.plan.base", { tier })}${grace ? ` ${grace}` : ""}`
     : "";
   return (
-    <Section title="Send us a message" description={`Only you and the ${BRAND.name} support team can read it.`}>
-      <form onSubmit={submit} className="space-y-4" noValidate aria-label="Send us a message">
-        <Field label="Topic" error={errors.topic}>
+    <Section title={t("request.form.title")} description={t("request.form.description", { brand: BRAND.name })}>
+      <form onSubmit={submit} className="space-y-4" noValidate aria-label={t("request.form.title")}>
+        <Field label={t("request.form.topic")} error={errors.topic}>
           <NativeSelect value={draft.topic} onChange={(e) => set({ topic: e.target.value })}>
-            {TOPICS.map((t) => <option key={t} value={t}>{topicLabel(t)}</option>)}
+            {TOPICS.map((topic) => <option key={topic} value={topic}>{topicLabel(topic)}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="How much does it block you?">
+        <Field label={t("request.form.urgency_label")}>
           <NativeSelect value={draft.severity} onChange={(e) => set({ severity: e.target.value })}>
-            {URGENCY.map(([v, l]) => <option key={v || "none"} value={v}>{l}</option>)}
+            {URGENCY.map(([v, k]) => <option key={v || "none"} value={v}>{t(`request.form.urgency.${k}`)}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Subject" required error={errors.subject}>
-          <Input value={draft.subject} maxLength={LIMITS.subjectMax} onChange={(e) => set({ subject: e.target.value })} placeholder="e.g. Invoice e-mails are not sent" autoComplete="off" />
+        <Field label={t("request.form.subject")} required error={errors.subject}>
+          <Input value={draft.subject} maxLength={LIMITS.subjectMax} onChange={(e) => set({ subject: e.target.value })} placeholder={t("request.form.subject_placeholder")} autoComplete="off" />
         </Field>
         <ArticleSuggestions subject={draft.subject} session={session} accountId={accountId} onOpen={(a) => setReading(a.id)} />
-        <Field label="Message" required error={errors.message} hint="What did you want to do, what happened instead, and since when?">
+        <Field label={t("request.form.message")} required error={errors.message} hint={t("request.form.message_hint")}>
           <Textarea rows={7} maxLength={LIMITS.messageMax} value={draft.message} onChange={(e) => set({ message: e.target.value })} />
         </Field>
         <ScreenshotPicker state={pictures} disabled={sending} />
         {failure && (
           <FormError>
             {failure.message}{" "}
-            {failure.requestId && <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => onOpen(failure.requestId)}>Open it</button>}
+            {failure.requestId && <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => onOpen(failure.requestId)}>{t("request.form.open_it")}</button>}
           </FormError>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" disabled={sending || pictures.preparing}>
-            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} Send Message
+            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} {t("request.form.send")}
           </Button>
-          <p className="text-[12px] text-ink-3">The page you came from, the app version and your browser are sent along.</p>
+          <p className="text-[12px] text-ink-3">{t("request.form.sent_along")}</p>
           {plan && <p className="w-full text-[12px] text-ink-3" data-testid="support-plan">{plan}</p>}
         </div>
       </form>
@@ -119,7 +127,7 @@ export default function SupportForm({ accountId = "", fromPath = "", onSent, onO
         onSolved={() => {
           kb.deflect(session, { solved: true }).catch(() => {});
           setReading(null);
-          toast.success("Glad that helped. You don't need to send the form.");
+          toast.success(t("request.form.deflected"));
         }}
       />
     </Section>

@@ -1,0 +1,152 @@
+{
+  "none": "Ninguno",
+  "saved": "Configuración del servicio de soporte guardada.",
+  "tabs": {
+    "plans": "Planes",
+    "policies": "SLA y enrutamiento",
+    "team": "Equipo",
+    "macros": "Macros"
+  },
+  "inbox": "Bandeja de entrada de correo a caso:",
+  "discard": "Descartar",
+  "save": "Guardar configuración",
+  "days": {
+    "mon": "lun",
+    "tue": "mar",
+    "wed": "mié",
+    "thu": "jue",
+    "fri": "vie",
+    "sat": "sáb",
+    "sun": "dom"
+  },
+  "plans": {
+    "saved": "{{name}}: guardado.",
+    "title": "Planes de soporte",
+    "description": "Por agencia; sus subcuentas y personas lo heredan. Las agencias sin plan reciben {{plan}}. Una agencia con suscripción sigue su plan de facturación y sus pagos (Configuración > General asigna los planes); una anulación siempre tiene prioridad. Pago vencido: el soporte continúa durante el periodo de gracia y luego pasa a Free.",
+    "the_default": "el predeterminado",
+    "search": "Buscar agencias…",
+    "cols": {
+      "agency": "Agencia",
+      "plan": "Plan",
+      "override": "Anulación",
+      "past_due": "Vencido desde",
+      "grace": "Días de gracia",
+      "now": "Ahora"
+    },
+    "billing": "Facturación: {{plan}}",
+    "plan_fallback": "plan",
+    "plan_of": "Plan de {{name}}",
+    "override_of": "Anulación de {{name}}",
+    "past_due_of": "Vencido desde, {{name}}",
+    "set_by_billing": "Definido por la facturación",
+    "grace_of": "Días de gracia, {{name}}"
+  },
+  "general": {
+    "title": "General",
+    "default_plan": "Plan de las agencias que no tienen uno",
+    "grace_days": "Días de gracia con pago vencido",
+    "plan_with": "Plan de soporte con {{plan}}",
+    "reopen_days": "Plazo para reabrir (días)",
+    "auto_close_days": "Cierre automático tras resolverse (días)",
+    "pause_cap_days": "Pausa máxima esperando al cliente (días hábiles)",
+    "waiting_nudge_days": "Esperando al cliente: recordatorio después de (días hábiles)",
+    "waiting_nudge_hint": "Correo electrónico de \"Cierre pendiente\" al cliente. 0 = sin recordatorio.",
+    "waiting_close_days": "Esperando al cliente: cerrar después de (días hábiles)",
+    "waiting_close_hint": "Se cierra como \"Sin respuesta\"; el cliente aún puede reabrirlo. 0 = nunca.",
+    "warn_pct": "Aviso de SLA al (%)",
+    "capacity_default": "Capacidad predeterminada por agente (casos abiertos)",
+    "digest": "Resumen diario para gerentes",
+    "digest_hint": "Correo electrónico a los gerentes de soporte: incumplimientos del SLA, pendientes por prioridad, CSAT. Hora según el calendario de horario laboral.",
+    "off": "Desactivado"
+  },
+  "reasons": {
+    "title": "Motivos de incumplimiento del SLA",
+    "description": "Los agentes eligen uno cuando un caso no cumple su SLA; Informes los cuenta. Uno por línea.",
+    "label": "Motivos"
+  },
+  "sla": {
+    "title": "Políticas de SLA",
+    "description": "Horas según el calendario del plan (Gold: horario laboral, Platinum: 24x7). Primera respuesta / resolución.",
+    "priority": "Prioridad",
+    "tier_hours": "{{tier}} (horas)",
+    "escalation_after": "L1 → L2 después de (horas)",
+    "first_response_hours": "Horas de primera respuesta de {{tier}} {{sev}}",
+    "resolution_hours": "Horas de resolución de {{tier}} {{sev}}",
+    "escalation_hours": "Horas de escalamiento de {{sev}}",
+    "calendar_of": "Calendario de {{tier}}"
+  },
+  "calendar": {
+    "title": "Calendario: {{name}}",
+    "always_on": "Siempre activo.",
+    "working_hours": "Horario laboral en la zona horaria del calendario; los días festivos no tienen horario laboral.",
+    "name": "Nombre",
+    "mode": "Modo",
+    "business": "Horario laboral",
+    "timezone": "Zona horaria",
+    "from": "{{day}} desde",
+    "to": "{{day}} hasta",
+    "holidays": "Días festivos",
+    "holidays_hint": "Una fecha por línea, AAAA-MM-DD."
+  },
+  "queues": {
+    "title": "Colas",
+    "description": "Los casos van a la cola cuyos módulos / idiomas / planes coinciden mejor (vacío = cualquiera). Separados por comas.",
+    "cols": {
+      "name": "Nombre",
+      "modules": "Módulos",
+      "languages": "Idiomas",
+      "plans": "Planes",
+      "level": "Nivel"
+    },
+    "name": "Nombre de la cola",
+    "modules": "Módulos de la cola",
+    "languages": "Idiomas de la cola",
+    "plans": "Planes de la cola",
+    "level": "Nivel de la cola",
+    "remove": "Quitar la cola {{name}}",
+    "new_name": "Nueva cola",
+    "add": "Agregar cola"
+  },
+  "team": {
+    "saved": "Guardado.",
+    "title": "Equipo de soporte",
+    "description": "Los casos se asignan a los agentes conectados con espacio (casos abiertos por debajo de su capacidad), empezando por los menos cargados. Los gerentes reciben avisos de incumplimientos y escalamientos.",
+    "cols": {
+      "agent": "Agente",
+      "levels": "Niveles",
+      "modules": "Módulos",
+      "capacity": "Capacidad",
+      "presence": "Presencia",
+      "manager": "Gerente",
+      "open": "Abiertos"
+    },
+    "add_admin": "Agregar un administrador de la plataforma:",
+    "off": "(inactivo)",
+    "modules_of": "Módulos de {{name}}",
+    "any": "cualquiera",
+    "capacity_of": "Capacidad de {{name}}",
+    "presence_of": "Presencia de {{name}}",
+    "presence": {
+      "online": "Conectado",
+      "away": "Ausente",
+      "offline": "Desconectado"
+    },
+    "is_manager": "{{name}} es gerente"
+  },
+  "macros": {
+    "saved": "Macro guardada.",
+    "delete_title": "¿Eliminar la macro \"{{name}}\"?",
+    "delete_confirm": "Eliminar macro",
+    "description": "Respuestas predefinidas para la consola. Se completan {{tok_name}}, {{tok_case}}, {{tok_agent}} y {{tok_subject}}.",
+    "delete_label": "Eliminar {{name}}",
+    "empty": "Aún no hay macros.",
+    "new": "Nueva macro",
+    "name": "Nombre de la macro",
+    "body": "Texto de la respuesta",
+    "then_status": "Estado después",
+    "default_status": "Esperando al cliente (predeterminado)",
+    "set_severity": "Definir gravedad",
+    "keep": "Mantener",
+    "save": "Guardar macro"
+  }
+}

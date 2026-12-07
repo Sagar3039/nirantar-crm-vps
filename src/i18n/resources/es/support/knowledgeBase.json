@@ -1,0 +1,144 @@
+{
+  "none": "Ninguna",
+  "views": {
+    "all": "Todos",
+    "draft": "Borradores",
+    "in_review": "En revisión",
+    "published": "Publicados",
+    "stale": "Necesitan revisión",
+    "retired": "Retirados"
+  },
+  "import": {
+    "title": "¿Importar los artículos del sitio de documentación?",
+    "description": "Las páginas del sitio de ayuda se convierten en artículos de la base de conocimiento. Se omiten los artículos cuya dirección ya existe. Se importan como borradores; publícalos después de revisarlos.",
+    "confirm": "Importar como borradores",
+    "done": "{{created}} importados, {{skipped}} omitidos."
+  },
+  "list": {
+    "search_placeholder": "Buscar por título, dirección o etiqueta",
+    "search_label": "Buscar artículos",
+    "category": "Categoría",
+    "all_categories": "Todas las categorías",
+    "view_help_center": "Ver centro de ayuda",
+    "categories": "Categorías",
+    "import": "Importar artículos del sitio de documentación",
+    "new": "Nuevo artículo",
+    "loading": "Cargando artículos…",
+    "load_failed": "No se pudieron cargar los artículos",
+    "try_again": "Reintentar",
+    "empty_title": "No hay artículos aquí",
+    "empty_body": "Escribe el primero o importa las páginas del sitio de documentación.",
+    "table": "Artículos",
+    "cols": {
+      "article": "Artículo",
+      "status": "Estado",
+      "category": "Categoría",
+      "audience": "Quién puede leerlo",
+      "views": "Vistas",
+      "helpful": "Útil",
+      "updated": "Actualizado"
+    },
+    "needs_review": "Necesita revisión",
+    "unpublished_changes": "Cambios sin publicar",
+    "load_more": "Cargar más"
+  },
+  "editor": {
+    "load_failed": "No se pudo abrir el artículo",
+    "back": "Volver a los artículos",
+    "loading": "Cargando el artículo…",
+    "edit_title": "Editar artículo",
+    "new_title": "Nuevo artículo",
+    "version": "versión {{version}}",
+    "live_version": "publicada: versión {{version}}",
+    "unpublished_changes": "cambios sin publicar",
+    "new_description": "Los lectores no ven nada hasta que lo publiques.",
+    "form": "Artículo",
+    "title": "Título",
+    "title_placeholder": "p. ej., Importar contactos desde un archivo CSV",
+    "address": "Dirección",
+    "address_hint": "Los lectores lo abren en {{path}}",
+    "summary": "Resumen",
+    "summary_hint": "Una o dos frases para los resultados de búsqueda y los buscadores.",
+    "text": "Texto",
+    "edit": "Editar",
+    "preview": "Vista previa",
+    "save_draft": "Guardar borrador",
+    "publish": "Publicar",
+    "submit_review": "Enviar a revisión",
+    "mark_reviewed": "Marcar como revisado",
+    "view_live": "Ver artículo publicado"
+  },
+  "unpublish": {
+    "title": "¿Despublicar este artículo?",
+    "description": "Los lectores y el asistente dejan de verlo hasta que lo vuelvas a publicar.",
+    "confirm": "Despublicar"
+  },
+  "retire": {
+    "title": "¿Retirar este artículo?",
+    "description": "Sale del centro de ayuda y del asistente. Se conserva como registro y se puede volver a publicar.",
+    "confirm": "Retirar"
+  },
+  "delete_draft": {
+    "title": "¿Eliminar este borrador?",
+    "description": "Nunca se publicó. Esta acción no se puede deshacer."
+  },
+  "placement": {
+    "title": "Ubicación",
+    "category": "Categoría",
+    "section": "Sección",
+    "module": "Módulo del producto",
+    "module_hint": "Vincula el artículo con los módulos de casos del servicio de soporte en los informes.",
+    "tags": "Etiquetas",
+    "tags_hint": "Sepáralas con comas. La búsqueda y el asistente las usan."
+  },
+  "audience": {
+    "title": "Quién puede leerlo",
+    "everyone": "Todos",
+    "everyone_hint": "El centro de ayuda público, la app y el asistente.",
+    "plans": "Planes seleccionados",
+    "plans_hint": "Personas con sesión iniciada en estos planes, en la app y en el asistente.",
+    "internal": "Solo el equipo de soporte",
+    "internal_hint": "Interno: nunca público, nunca en el asistente."
+  },
+  "related": {
+    "title": "Artículos relacionados",
+    "remove_label": "Quitar artículo relacionado",
+    "find_placeholder": "Buscar un artículo publicado",
+    "find_label": "Buscar un artículo relacionado"
+  },
+  "versions": {
+    "title": "Versiones",
+    "version": "Versión {{version}}",
+    "published": "Publicada",
+    "someone": "Alguien"
+  },
+  "categories": {
+    "title": "Categorías y secciones",
+    "description": "Los temas del centro de ayuda. Los artículos están en una categoría y, opcionalmente, en una de sus secciones.",
+    "delete_category": "Eliminar la categoría {{name}}",
+    "delete_title": "¿Eliminar {{name}}?",
+    "delete_description": "Solo se puede eliminar una categoría sin artículos. Sus secciones se eliminan con ella.",
+    "delete_section": "Eliminar la sección {{name}}",
+    "add_form": "Agregar una categoría o sección",
+    "kind_category": "Categoría",
+    "kind_section": "Sección",
+    "in_category": "En la categoría",
+    "choose": "Elegir…",
+    "name": "Nombre",
+    "description_label": "Descripción"
+  },
+  "toasts": {
+    "draft_saved": "Borrador guardado.",
+    "published": "Publicado. Los lectores y el asistente ya lo ven.",
+    "submitted": "Enviado a revisión.",
+    "reviewed": "Marcado como revisado por otros 180 días.",
+    "unpublished": "Despublicado.",
+    "retired": "Retirado.",
+    "draft_deleted": "Borrador eliminado.",
+    "restored": "Versión {{version}} restaurada como nuevo borrador.",
+    "category_added": "Categoría agregada.",
+    "section_added": "Sección agregada.",
+    "category_deleted": "Categoría eliminada.",
+    "section_deleted": "Sección eliminada. Sus artículos se quedan en la categoría."
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "period": "Periodo",
+  "periods": {
+    "last_7": "Últimos 7 días",
+    "last_30": "Últimos 30 días",
+    "last_90": "Últimos 90 días",
+    "last_12m": "Últimos 12 meses"
+  },
+  "load_failed": "No se pudieron cargar los informes",
+  "try_again": "Reintentar",
+  "loading": "Cargando informes…",
+  "stats": {
+    "first_response": "SLA de primera respuesta",
+    "first_response_hint": "{{met}} de {{total}} a tiempo · objetivo 95%",
+    "resolution": "SLA de resolución",
+    "resolution_hint": "{{met}} de {{total}} a tiempo · objetivo 92%",
+    "csat_hint_one": "{{count}} valoración · {{pct}} con 4-5",
+    "csat_hint_many": "{{count}} valoraciones · {{pct}} con 4-5",
+    "csat_hint_other": "{{count}} valoraciones · {{pct}} con 4-5",
+    "fcr": "Resolución en el primer contacto",
+    "fcr_hint": "{{first_contact}} de {{resolved}} casos resueltos",
+    "reopen": "Tasa de reapertura",
+    "reopen_hint": "{{reopened}} de {{resolved}} casos resueltos · objetivo ≤5%",
+    "escalation": "Tasa de escalamiento",
+    "escalation_hint": "{{escalated}} de {{created}} casos nuevos llegaron a L2+",
+    "mttr": "Tiempo medio de resolución",
+    "mttr_value": "{{hours}} h",
+    "mttr_hint": "Desde la apertura hasta la resolución"
+  },
+  "backlog": {
+    "title": "Pendientes por prioridad",
+    "description": "Casos abiertos ahora.",
+    "priority": "Prioridad",
+    "open": "Abiertos",
+    "breached": "SLA incumplido",
+    "unassigned": "Sin asignar"
+  },
+  "breach": {
+    "title": "Motivos de incumplimiento del SLA",
+    "description": "Por qué no se cumplieron los SLA en este periodo, según los agentes.",
+    "empty": "No hubo incumplimientos del SLA en este periodo.",
+    "reason": "Motivo",
+    "first_response": "Primera respuesta",
+    "resolution": "Resolución",
+    "total": "Total"
+  },
+  "help": {
+    "title": "Centro de ayuda",
+    "views": "Vistas de artículos",
+    "views_hint": "Centro de ayuda y lector dentro de la app",
+    "helpful": "Útil",
+    "helpful_hint": "{{yes}} sí · {{no}} no",
+    "no_results": "Búsquedas sin resultados",
+    "no_results_hint": "{{no_results}} de {{total}} búsquedas",
+    "deflection": "Tasa de desvío",
+    "deflection_hint": "{{deflected}} resueltas con un artículo · {{cases}} enviaron un caso de todos modos",
+    "assistant_resolved": "Resueltas por el asistente",
+    "assistant_resolved_hint": "{{resolved}} de {{sessions}} conversaciones · objetivo 40%",
+    "handed_off": "Derivadas por el asistente",
+    "handed_off_hint": "{{handed_off}} se convirtieron en casos · {{unresolved}} sin resolver"
+  },
+  "top": {
+    "title": "Artículos más vistos",
+    "article": "Artículo",
+    "views": "Vistas",
+    "helpful": "Útil",
+    "empty": "No hubo vistas de artículos en este periodo."
+  },
+  "gaps": {
+    "title": "Búsquedas sin resultados",
+    "description": "Huecos en la base de conocimiento: escribe estos artículos a continuación.",
+    "search": "Búsqueda",
+    "times": "Veces",
+    "empty": "Todas las búsquedas encontraron algo."
+  }
+}

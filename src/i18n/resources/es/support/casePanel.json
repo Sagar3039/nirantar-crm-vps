@@ -1,0 +1,129 @@
+{
+  "breach": {
+    "why_first_response": "Por qué no se cumplió el SLA de primera respuesta",
+    "why_resolution": "Por qué no se cumplió el SLA de resolución",
+    "pick": "¿Por qué no se cumplió?",
+    "note_label": "Nota sobre el incumplimiento del SLA",
+    "note_placeholder": "Nota (opcional)",
+    "save": "Guardar motivo"
+  },
+  "sla": {
+    "none": "Este caso no tiene SLA (plan Free, o una solicitud anterior al servicio de soporte).",
+    "target": "{{label}} · objetivo {{target}}",
+    "reason": "Motivo: {{reason}}"
+  },
+  "error": {
+    "sr_title": "Caso",
+    "sr_description": "No se pudo abrir",
+    "title": "No se pudo abrir este caso",
+    "try_again": "Reintentar"
+  },
+  "loading": {
+    "sr_title": "Cargando caso",
+    "label": "Cargando caso…"
+  },
+  "header": {
+    "number": "Caso #{{number}}",
+    "war_room": "Sala de crisis",
+    "manager": "Gerente",
+    "unverified": "Remitente no verificado",
+    "sla_breached": "SLA incumplido",
+    "no_name": "Sin nombre",
+    "opened": "abierto",
+    "merged": "combinado"
+  },
+  "case": {
+    "title": "Caso",
+    "assignee": "Asignado a",
+    "nobody": "Nadie",
+    "severity": "Gravedad",
+    "module": "Módulo del producto"
+  },
+  "move": {
+    "form": "Cambiar estado",
+    "to": "Mover a",
+    "choose": "Elige un estado…",
+    "reason": "Motivo",
+    "reasons": {
+      "duplicate": "Duplicado",
+      "spam": "Spam",
+      "no_response": "Sin respuesta"
+    },
+    "summary": "Resumen de la resolución",
+    "summary_placeholder": "Qué lo solucionó (se envía al cliente)",
+    "submit": "Mover",
+    "close_war": "Cerrar sala de crisis",
+    "open_war": "Abrir sala de crisis"
+  },
+  "reply": {
+    "title": "Responder al cliente",
+    "macro": "Macro",
+    "apply_macro": "Aplicar una macro…",
+    "reply": "Respuesta",
+    "then": "Después",
+    "then_options": {
+      "waiting_on_customer": "Esperando al cliente",
+      "in_progress": "En curso",
+      "resolved": "Resuelto"
+    },
+    "send": "Enviar respuesta"
+  },
+  "note": {
+    "title": "Nota interna",
+    "label": "Nota para el equipo",
+    "placeholder": "Solo el equipo de soporte ve las notas.",
+    "add": "Agregar nota"
+  },
+  "escalate": {
+    "title": "Escalar",
+    "to": "A",
+    "l2": "L2 - Soporte técnico",
+    "l3": "L3 - Ingeniería",
+    "manager": "Gerente de escalamiento",
+    "war": "Abrir la sala de crisis",
+    "summary": "Resumen de traspaso",
+    "summary_hint": "El problema, lo que se intentó, los registros y cómo se siente el cliente.",
+    "submit": "Escalar"
+  },
+  "merge": {
+    "form": "Combinar",
+    "into": "Combinar con el caso",
+    "submit": "Combinar"
+  },
+  "article": {
+    "create": "Crear artículo",
+    "hint": "Un borrador de artículo de ayuda a partir del asunto y la resolución de este caso."
+  },
+  "conversation": "Conversación",
+  "customer": {
+    "title": "Cliente",
+    "person": "Persona",
+    "agency": "Agencia",
+    "sub_account": "Subcuenta",
+    "support_plan": "Plan de soporte",
+    "plan": "plan {{plan}}",
+    "unknown": "Desconocido",
+    "none": "Ninguno",
+    "recent_errors": "Errores recientes (mensajes fallidos, últimos 7 días)",
+    "failed": "fallido",
+    "other_cases": "Otros casos"
+  },
+  "timeline": "Cronología",
+  "system": "sistema",
+  "toasts": {
+    "reason_saved": "Motivo guardado.",
+    "assignee_changed": "Responsable cambiado.",
+    "severity_changed": "Gravedad cambiada; se actualizaron los objetivos del SLA.",
+    "module_changed": "Módulo cambiado.",
+    "moved": "Movido a {{status}}.",
+    "war_closed": "Sala de crisis cerrada.",
+    "war_opened": "Sala de crisis abierta; se avisó a los gerentes.",
+    "reply_empty": "Escribe la respuesta primero.",
+    "reply_sent": "Respuesta enviada.",
+    "macro_applied": "Macro aplicada.",
+    "note_added": "Nota agregada.",
+    "escalated": "Escalado.",
+    "merged": "Combinado.",
+    "article_created": "Borrador de artículo creado en la base de conocimiento."
+  }
+}

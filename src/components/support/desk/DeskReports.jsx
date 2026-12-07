@@ -4,16 +4,18 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect, Section, StatCard, StatGrid, Toolbar } from "@/components/app/kit";
 import { desk, kbDesk } from "@/lib/supportApi";
 import { SEVERITY_LABELS } from "@/lib/supportDeskModel";
+import { useTranslation } from "@/i18n/react";
 import { SkeletonRows } from "../parts";
 
 const pct = (v) => (v === null || v === undefined ? "–" : `${v}%`);
-const PERIODS = [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]];
+const PERIODS = [[7, "last_7"], [30, "last_30"], [90, "last_90"], [365, "last_12m"]];
 
 /**
  * The support manager's dashboard: SLA compliance, CSAT, FCR, reopen and escalation rates, backlog by priority, and the
  * Help Center: article views, helpful %, searches with no results, deflection in the support form, the assistant.
  */
 export default function DeskReports() {
+  const { t } = useTranslation("support");
   const [days, setDays] = useState(30);
   const [state, setState] = useState({ data: null, error: null });
   const load = useCallback(async () => {
@@ -35,28 +37,28 @@ export default function DeskReports() {
   return (
     <div className="space-y-4">
       <Toolbar>
-        <NativeSelect size="sm" aria-label="Period" className="w-[180px]" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          {PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+        <NativeSelect size="sm" aria-label={t("deskReports.period")} className="w-[180px]" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {PERIODS.map(([d, k]) => <option key={d} value={d}>{t(`deskReports.periods.${k}`)}</option>)}
         </NativeSelect>
       </Toolbar>
       {state.error ? (
-        <Section><EmptyState icon={BarChart3} title="Could not load the reports" body={state.error.message} action={<Button size="sm" variant="outline" onClick={load}><RotateCcw aria-hidden="true" /> Try Again</Button>} /></Section>
+        <Section><EmptyState icon={BarChart3} title={t("deskReports.load_failed")} body={state.error.message} action={<Button size="sm" variant="outline" onClick={load}><RotateCcw aria-hidden="true" /> {t("deskReports.try_again")}</Button>} /></Section>
       ) : !r ? (
-        <Section flush><SkeletonRows label="Loading reports…" /></Section>
+        <Section flush><SkeletonRows label={t("deskReports.loading")} /></Section>
       ) : (
         <>
           <StatGrid>
-            <StatCard label="First-response SLA" value={pct(r.first_response.pct)} hint={`${r.first_response.met} of ${r.first_response.total} on time · target 95%`} />
-            <StatCard label="Resolution SLA" value={pct(r.resolution.pct)} hint={`${r.resolution.met} of ${r.resolution.total} on time · target 92%`} />
-            <StatCard label="CSAT" value={r.csat.avg ? `${r.csat.avg} / 5` : "–"} hint={`${r.csat.count} ratings · ${pct(r.csat.satisfied_pct)} rated 4-5`} />
-            <StatCard label="First-contact resolution" value={pct(r.fcr.pct)} hint={`${r.fcr.first_contact} of ${r.fcr.resolved} resolved cases`} />
-            <StatCard label="Reopen rate" value={pct(r.reopen.pct)} hint={`${r.reopen.reopened} of ${r.reopen.resolved} resolved cases · target ≤5%`} />
-            <StatCard label="Escalation rate" value={pct(r.escalation.pct)} hint={`${r.escalation.escalated} of ${r.escalation.created} new cases reached L2+`} />
-            <StatCard label="Mean time to resolution" value={r.mttr_hours === null ? "–" : `${r.mttr_hours} h`} hint="Opened to resolved" />
+            <StatCard label={t("deskReports.stats.first_response")} value={pct(r.first_response.pct)} hint={t("deskReports.stats.first_response_hint", { met: r.first_response.met, total: r.first_response.total })} />
+            <StatCard label={t("deskReports.stats.resolution")} value={pct(r.resolution.pct)} hint={t("deskReports.stats.resolution_hint", { met: r.resolution.met, total: r.resolution.total })} />
+            <StatCard label="CSAT" value={r.csat.avg ? `${r.csat.avg} / 5` : "–"} hint={t("deskReports.stats.csat_hint", { count: r.csat.count, pct: pct(r.csat.satisfied_pct) })} />
+            <StatCard label={t("deskReports.stats.fcr")} value={pct(r.fcr.pct)} hint={t("deskReports.stats.fcr_hint", { first_contact: r.fcr.first_contact, resolved: r.fcr.resolved })} />
+            <StatCard label={t("deskReports.stats.reopen")} value={pct(r.reopen.pct)} hint={t("deskReports.stats.reopen_hint", { reopened: r.reopen.reopened, resolved: r.reopen.resolved })} />
+            <StatCard label={t("deskReports.stats.escalation")} value={pct(r.escalation.pct)} hint={t("deskReports.stats.escalation_hint", { escalated: r.escalation.escalated, created: r.escalation.created })} />
+            <StatCard label={t("deskReports.stats.mttr")} value={r.mttr_hours === null ? "–" : t("deskReports.stats.mttr_value", { hours: r.mttr_hours })} hint={t("deskReports.stats.mttr_hint")} />
           </StatGrid>
-          <Section title="Backlog by priority" description="Open cases now." flush>
-            <table className="w-full border-collapse text-left text-[13px]" aria-label="Backlog by priority">
-              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Priority</th><th scope="col" className="px-3 py-2 font-medium">Open</th><th scope="col" className="px-3 py-2 font-medium">SLA breached</th><th scope="col" className="px-5 py-2 font-medium">Unassigned</th></tr></thead>
+          <Section title={t("deskReports.backlog.title")} description={t("deskReports.backlog.description")} flush>
+            <table className="w-full border-collapse text-left text-[13px]" aria-label={t("deskReports.backlog.title")}>
+              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.backlog.priority")}</th><th scope="col" className="px-3 py-2 font-medium">{t("deskReports.backlog.open")}</th><th scope="col" className="px-3 py-2 font-medium">{t("deskReports.backlog.breached")}</th><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.backlog.unassigned")}</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {r.backlog.map((b) => (
                   <tr key={b.severity}><td className="px-5 py-2 text-ink">{SEVERITY_LABELS[b.severity]}</td><td className="px-3 text-ink-2">{b.open}</td><td className="px-3 text-ink-2">{b.breached}</td><td className="px-5 text-ink-2">{b.unassigned}</td></tr>
@@ -64,10 +66,10 @@ export default function DeskReports() {
               </tbody>
             </table>
           </Section>
-          <Section title="SLA breach reasons" description="Why SLAs were missed in this period, as the agents gave them." flush>
-            {!r.breach_reasons?.length ? <p className="px-5 py-4 text-[13px] text-ink-3">No SLA breaches in this period.</p> : (
-              <table className="w-full border-collapse text-left text-[13px]" aria-label="SLA breach reasons">
-                <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Reason</th><th scope="col" className="px-3 py-2 font-medium">First response</th><th scope="col" className="px-3 py-2 font-medium">Resolution</th><th scope="col" className="px-5 py-2 font-medium">Total</th></tr></thead>
+          <Section title={t("deskReports.breach.title")} description={t("deskReports.breach.description")} flush>
+            {!r.breach_reasons?.length ? <p className="px-5 py-4 text-[13px] text-ink-3">{t("deskReports.breach.empty")}</p> : (
+              <table className="w-full border-collapse text-left text-[13px]" aria-label={t("deskReports.breach.title")}>
+                <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.breach.reason")}</th><th scope="col" className="px-3 py-2 font-medium">{t("deskReports.breach.first_response")}</th><th scope="col" className="px-3 py-2 font-medium">{t("deskReports.breach.resolution")}</th><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.breach.total")}</th></tr></thead>
                 <tbody className="divide-y divide-line">
                   {r.breach_reasons.map((b) => (
                     <tr key={b.reason || "none"}><td className={`px-5 py-2 ${b.reason ? "text-ink" : "italic text-ink-3"}`}>{b.label}</td><td className="px-3 text-ink-2">{b.first_response}</td><td className="px-3 text-ink-2">{b.resolution}</td><td className="px-5 text-ink-2">{b.total}</td></tr>
@@ -85,39 +87,40 @@ export default function DeskReports() {
 
 /** Self-service numbers (docs/vps/HELP_CENTER.md): what the help center and the assistant answered without a case. */
 function HelpCenterReport({ h }) {
+  const { t } = useTranslation("support");
   const a = h.assistant;
   const d = h.deflection;
   return (
     <>
-      <h2 className="pt-2 text-[15px] font-semibold text-ink">Help Center</h2>
+      <h2 className="pt-2 text-[15px] font-semibold text-ink">{t("deskReports.help.title")}</h2>
       <StatGrid>
-        <StatCard label="Article views" value={String(h.views)} hint="Help center and in-app reader" />
-        <StatCard label="Helpful" value={pct(h.helpful.pct)} hint={`${h.helpful.yes} yes · ${h.helpful.no} no`} />
-        <StatCard label="Searches with no results" value={pct(h.searches.no_results_pct)} hint={`${h.searches.no_results} of ${h.searches.total} searches`} />
-        <StatCard label="Deflection rate" value={pct(d.rate)} hint={`${d.deflected} answered by an article · ${d.cases} sent a case anyway`} />
-        <StatCard label="Assistant resolved" value={pct(a.resolved_pct)} hint={`${a.resolved} of ${a.sessions} conversations · target 40%`} />
-        <StatCard label="Assistant handed off" value={pct(a.handed_off_pct)} hint={`${a.handed_off} became cases · ${a.unresolved} unresolved`} />
+        <StatCard label={t("deskReports.help.views")} value={String(h.views)} hint={t("deskReports.help.views_hint")} />
+        <StatCard label={t("deskReports.help.helpful")} value={pct(h.helpful.pct)} hint={t("deskReports.help.helpful_hint", { yes: h.helpful.yes, no: h.helpful.no })} />
+        <StatCard label={t("deskReports.help.no_results")} value={pct(h.searches.no_results_pct)} hint={t("deskReports.help.no_results_hint", { no_results: h.searches.no_results, total: h.searches.total })} />
+        <StatCard label={t("deskReports.help.deflection")} value={pct(d.rate)} hint={t("deskReports.help.deflection_hint", { deflected: d.deflected, cases: d.cases })} />
+        <StatCard label={t("deskReports.help.assistant_resolved")} value={pct(a.resolved_pct)} hint={t("deskReports.help.assistant_resolved_hint", { resolved: a.resolved, sessions: a.sessions })} />
+        <StatCard label={t("deskReports.help.handed_off")} value={pct(a.handed_off_pct)} hint={t("deskReports.help.handed_off_hint", { handed_off: a.handed_off, unresolved: a.unresolved })} />
       </StatGrid>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Top articles" flush>
+        <Section title={t("deskReports.top.title")} flush>
           {h.top_articles.length ? (
-            <table className="w-full border-collapse text-left text-[13px]" aria-label="Top articles">
-              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Article</th><th scope="col" className="px-3 py-2 font-medium">Views</th><th scope="col" className="px-5 py-2 font-medium">Helpful</th></tr></thead>
+            <table className="w-full border-collapse text-left text-[13px]" aria-label={t("deskReports.top.title")}>
+              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.top.article")}</th><th scope="col" className="px-3 py-2 font-medium">{t("deskReports.top.views")}</th><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.top.helpful")}</th></tr></thead>
               <tbody className="divide-y divide-line">
-                {h.top_articles.map((t) => <tr key={t.id}><td className="px-5 py-2 text-ink">{t.title}</td><td className="px-3 text-ink-2">{t.views}</td><td className="px-5 text-ink-2">{pct(t.helpful_pct)}</td></tr>)}
+                {h.top_articles.map((art) => <tr key={art.id}><td className="px-5 py-2 text-ink">{art.title}</td><td className="px-3 text-ink-2">{art.views}</td><td className="px-5 text-ink-2">{pct(art.helpful_pct)}</td></tr>)}
               </tbody>
             </table>
-          ) : <p className="px-5 py-4 text-[13px] text-ink-3">No article views in this period.</p>}
+          ) : <p className="px-5 py-4 text-[13px] text-ink-3">{t("deskReports.top.empty")}</p>}
         </Section>
-        <Section title="Searches with no results" description="Gaps in the knowledge base: write these articles next." flush>
+        <Section title={t("deskReports.gaps.title")} description={t("deskReports.gaps.description")} flush>
           {h.no_result_queries.length ? (
-            <table className="w-full border-collapse text-left text-[13px]" aria-label="Searches with no results">
-              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">Search</th><th scope="col" className="px-5 py-2 font-medium">Times</th></tr></thead>
+            <table className="w-full border-collapse text-left text-[13px]" aria-label={t("deskReports.gaps.title")}>
+              <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.gaps.search")}</th><th scope="col" className="px-5 py-2 font-medium">{t("deskReports.gaps.times")}</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {h.no_result_queries.map((q) => <tr key={q.query}><td className="px-5 py-2 text-ink">{q.query}</td><td className="px-5 text-ink-2">{q.times}</td></tr>)}
               </tbody>
             </table>
-          ) : <p className="px-5 py-4 text-[13px] text-ink-3">Every search found something.</p>}
+          ) : <p className="px-5 py-4 text-[13px] text-ink-3">{t("deskReports.gaps.empty")}</p>}
         </Section>
       </div>
     </>

@@ -1,0 +1,129 @@
+{
+  "breach": {
+    "why_first_response": "Why the first response SLA was missed",
+    "why_resolution": "Why the resolution SLA was missed",
+    "pick": "Why was it missed?",
+    "note_label": "Note on the SLA miss",
+    "note_placeholder": "Note (optional)",
+    "save": "Save Reason"
+  },
+  "sla": {
+    "none": "No SLA on this case (Free plan, or a request from before the support desk).",
+    "target": "{{label}} · target {{target}}",
+    "reason": "Reason: {{reason}}"
+  },
+  "error": {
+    "sr_title": "Case",
+    "sr_description": "Could not be opened",
+    "title": "Could not open this case",
+    "try_again": "Try Again"
+  },
+  "loading": {
+    "sr_title": "Loading case",
+    "label": "Loading case…"
+  },
+  "header": {
+    "number": "Case #{{number}}",
+    "war_room": "War room",
+    "manager": "Manager",
+    "unverified": "Unverified sender",
+    "sla_breached": "SLA breached",
+    "no_name": "No name",
+    "opened": "opened",
+    "merged": "merged"
+  },
+  "case": {
+    "title": "Case",
+    "assignee": "Assignee",
+    "nobody": "Nobody",
+    "severity": "Severity",
+    "module": "Product module"
+  },
+  "move": {
+    "form": "Change status",
+    "to": "Move to",
+    "choose": "Choose a status…",
+    "reason": "Reason",
+    "reasons": {
+      "duplicate": "Duplicate",
+      "spam": "Spam",
+      "no_response": "No response"
+    },
+    "summary": "Resolution summary",
+    "summary_placeholder": "What fixed it (sent to the customer)",
+    "submit": "Move",
+    "close_war": "Close War Room",
+    "open_war": "Open War Room"
+  },
+  "reply": {
+    "title": "Reply to the customer",
+    "macro": "Macro",
+    "apply_macro": "Apply a macro…",
+    "reply": "Reply",
+    "then": "Then",
+    "then_options": {
+      "waiting_on_customer": "Waiting on Customer",
+      "in_progress": "In Progress",
+      "resolved": "Resolved"
+    },
+    "send": "Send Reply"
+  },
+  "note": {
+    "title": "Internal note",
+    "label": "Note for the team",
+    "placeholder": "Only the support team sees notes.",
+    "add": "Add Note"
+  },
+  "escalate": {
+    "title": "Escalate",
+    "to": "To",
+    "l2": "L2 - Technical support",
+    "l3": "L3 - Engineering",
+    "manager": "Escalation manager",
+    "war": "Open the war room",
+    "summary": "Handoff summary",
+    "summary_hint": "The problem, what was tried, logs, how the customer feels.",
+    "submit": "Escalate"
+  },
+  "merge": {
+    "form": "Merge",
+    "into": "Merge into case",
+    "submit": "Merge"
+  },
+  "article": {
+    "create": "Create Article",
+    "hint": "A draft help article from this case's subject and resolution."
+  },
+  "conversation": "Conversation",
+  "customer": {
+    "title": "Customer",
+    "person": "Person",
+    "agency": "Agency",
+    "sub_account": "Sub-account",
+    "support_plan": "Support plan",
+    "plan": "plan {{plan}}",
+    "unknown": "Unknown",
+    "none": "None",
+    "recent_errors": "Recent errors (failed messages, last 7 days)",
+    "failed": "failed",
+    "other_cases": "Other cases"
+  },
+  "timeline": "Timeline",
+  "system": "system",
+  "toasts": {
+    "reason_saved": "Reason saved.",
+    "assignee_changed": "Assignee changed.",
+    "severity_changed": "Severity changed; SLA targets updated.",
+    "module_changed": "Module changed.",
+    "moved": "Moved to {{status}}.",
+    "war_closed": "War room closed.",
+    "war_opened": "War room opened; managers alerted.",
+    "reply_empty": "Write the reply first.",
+    "reply_sent": "Reply sent.",
+    "macro_applied": "Macro applied.",
+    "note_added": "Note added.",
+    "escalated": "Escalated.",
+    "merged": "Merged.",
+    "article_created": "Draft article created in the Knowledge Base."
+  }
+}

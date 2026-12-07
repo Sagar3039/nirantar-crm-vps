@@ -1,0 +1,71 @@
+{
+  "assistant": {
+    "intro": "Haz una pregunta con tus propias palabras. El asistente responde a partir de nuestros artículos de ayuda y los enlaza.",
+    "conversation": "Conversación con el asistente",
+    "you": "Tú: ",
+    "bot": "Asistente: ",
+    "glad": "Nos alegra que te haya servido.",
+    "sorry": "Lo sentimos.",
+    "did_answer": "¿Esto respondió tu pregunta?",
+    "talk_person": "Hablar con una persona",
+    "talk_person_region": "Hablar con una persona",
+    "handoff_intro": "Nuestro equipo de soporte recibe esta conversación como un caso, así no tienes que repetir nada.",
+    "handoff_note": "¿Algo que agregar para nuestro equipo? (opcional)",
+    "send_support": "Enviar a soporte",
+    "case_open": "El caso #{{number}} está abierto con nuestro equipo de soporte.",
+    "team_has": "Nuestro equipo de soporte tiene tu conversación.",
+    "we_answer": "Respondemos aquí, en la campana y por correo electrónico.",
+    "ask_form": "Preguntar al asistente",
+    "your_question": "Tu pregunta",
+    "follow_up": "Haz otra pregunta",
+    "example": "p. ej., ¿Cómo importo contactos?",
+    "ask": "Preguntar",
+    "disclaimer": "El asistente responde a partir de nuestros artículos de ayuda y puede equivocarse. Revisa los artículos enlazados.",
+    "help_articles": "Artículos de ayuda"
+  },
+  "editor": {
+    "article_text": "Texto del artículo",
+    "toolbar": "Formato de texto",
+    "text_style": "Estilo de texto",
+    "heading": "Título",
+    "subheading": "Subtítulo",
+    "normal": "Normal",
+    "bold": "Negrita",
+    "italic": "Cursiva",
+    "underline": "Subrayado",
+    "numbered": "Lista numerada",
+    "bulleted": "Lista con viñetas",
+    "quote": "Cita",
+    "code_block": "Bloque de código",
+    "link": "Agregar o editar un enlace",
+    "clear": "Quitar formato",
+    "placeholder": "Escribe el artículo: para qué sirve y luego los pasos."
+  },
+  "article": {
+    "not_available": "Artículo no disponible",
+    "loading": "Cargando artículo…",
+    "help_article": "Artículo de ayuda",
+    "loading_sr": "Cargando artículo",
+    "solved_q": "¿Esto resolvió tu problema?",
+    "answers": "Esto responde mi pregunta",
+    "related": "Artículos relacionados",
+    "open_help_center": "Abrir en el Centro de ayuda"
+  },
+  "panel": {
+    "title": "Preguntar al asistente",
+    "description": "Respuestas rápidas de nuestros artículos de ayuda, en cualquier momento.",
+    "help_center": "Centro de ayuda",
+    "case_open": "El caso #{{number}} está abierto.",
+    "sent_to_team": "Enviado a nuestro equipo de soporte.",
+    "no_handoff": "Hablar con una persona está incluido en el soporte Gold y Platinum. Pregunta a tu agencia por una mejora de plan o consulta los artículos de ayuda."
+  },
+  "vote": {
+    "question": "¿Te resultó útil?",
+    "thanks_yes": "Gracias por avisarnos.",
+    "thanks_no": "Gracias. Lo usaremos para mejorar el artículo."
+  },
+  "suggestions": {
+    "label": "Artículos de ayuda sugeridos",
+    "title": "Estos artículos podrían responder tu pregunta"
+  }
+}

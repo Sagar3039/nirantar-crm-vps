@@ -1,0 +1,62 @@
+{
+  "toasts": {
+    "requester_told": " The requester was told.",
+    "reply_sent": "Reply sent.",
+    "reply_sent_told": "Reply sent. The requester was told.",
+    "note_added": "Note added.",
+    "note_deleted": "Note deleted.",
+    "saved": "Saved.",
+    "moved": "Moved to {{status}}."
+  },
+  "note_delete": {
+    "title": "Delete this note?",
+    "description": "It is removed for the whole team.",
+    "confirm": "Delete Note"
+  },
+  "sr": {
+    "title": "Support request",
+    "open_failed": "Could not be opened",
+    "loading": "Loading request"
+  },
+  "open_failed": "Could not open this request",
+  "try_again": "Try Again",
+  "loading": "Loading request…",
+  "request_ref": "Request {{ref}}",
+  "sent": "sent",
+  "requester": {
+    "title": "Requester",
+    "name": "Name",
+    "no_name": "No name",
+    "email": "E-mail",
+    "role": "Role",
+    "agency": "Agency",
+    "sub_account": "Sub-account",
+    "open": "Open",
+    "sent_from": "Sent from",
+    "browser": "Browser",
+    "app_version": "App version"
+  },
+  "handling": {
+    "title": "Handling",
+    "hint": "A new status is shown to the requester, who is told. Priority and assignee are for the team only.",
+    "status": "Status",
+    "priority": "Priority",
+    "assignee": "Assignee",
+    "nobody": "Nobody",
+    "somebody_else": "Somebody else"
+  },
+  "conversation": "Conversation",
+  "reply": {
+    "title": "Reply",
+    "hint": "The requester sees it and is told.",
+    "label": "Your reply",
+    "send": "Send Reply",
+    "send_solve": "Send and Mark Solved"
+  },
+  "note": {
+    "title": "Internal note",
+    "hint": "Never shown to the requester.",
+    "label": "New note",
+    "add": "Add Note"
+  }
+}

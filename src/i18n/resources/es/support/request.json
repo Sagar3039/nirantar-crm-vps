@@ -1,0 +1,84 @@
+{
+  "reply": {
+    "form": "Responder",
+    "label": "Tu respuesta",
+    "reopens": "Si respondes, esta solicitud se vuelve a abrir.",
+    "reopens_until": "Si respondes, esta solicitud se vuelve a abrir (hasta el {{date}}).",
+    "send": "Enviar respuesta"
+  },
+  "thread": {
+    "reply_sent": "Respuesta enviada.",
+    "marked_solved": "Marcada como resuelta. Responde cuando quieras para volver a abrirla.",
+    "my_requests": "Mis solicitudes",
+    "not_found": "No se encontró esta solicitud",
+    "open_failed": "No se pudo abrir esta solicitud",
+    "not_found_body": "Se eliminó o pertenece a otra persona.",
+    "see_my_requests": "Ver mis solicitudes",
+    "try_again": "Intentar de nuevo",
+    "loading": "Cargando solicitud…",
+    "rating_thanks": "Gracias por tu calificación.",
+    "request_ref": "Solicitud {{ref}}",
+    "case_ref": "Caso #{{number}}",
+    "sent": "enviada",
+    "mark_solved": "Marcar como resuelta",
+    "merged": "Esta solicitud se combinó con otra. Responde allí o envía una nueva solicitud.",
+    "closed": "Esta solicitud está cerrada. Envía una nueva solicitud si necesitas más ayuda."
+  },
+  "screenshots": {
+    "too_many_one": "Hasta {{count}} captura de pantalla.",
+    "too_many_many": "Hasta {{count}} capturas de pantalla.",
+    "too_many_other": "Hasta {{count}} capturas de pantalla.",
+    "title": "Capturas de pantalla",
+    "optional": "(opcional)",
+    "numbered": "Captura {{number}}",
+    "remove_named": "Quitar {{name}}",
+    "remove_numbered": "Quitar captura {{number}}",
+    "add": "Agregar captura",
+    "hint": "PNG, JPG o WebP, hasta {{max}}. Solo tú y el equipo de soporte pueden abrirlas.",
+    "load_failed": "No se pudo cargar. Intentar de nuevo",
+    "loading": "Cargando captura {{number}}…",
+    "open": "Abrir captura {{number}}",
+    "opened_large": "Abierta en grande"
+  },
+  "form": {
+    "sent": "Enviado. Te avisaremos aquí, en la campana y por correo electrónico cuando respondamos.",
+    "plan": {
+      "base": "Soporte {{tier}}. Respondemos dentro de los tiempos de respuesta de tu plan.",
+      "hours": "Soporte {{tier}}: {{hours}}. Respondemos dentro de los tiempos de respuesta de tu plan.",
+      "grace_until": "Tu pago está vencido: el soporte continúa hasta el {{date}}; luego los casos nuevos se pausan hasta que se pague.",
+      "grace": "Tu pago está vencido: el soporte continúa durante el período de gracia; luego los casos nuevos se pausan hasta que se pague."
+    },
+    "title": "Envíanos un mensaje",
+    "description": "Solo tú y el equipo de soporte de {{brand}} pueden leerlo.",
+    "topic": "Tema",
+    "urgency_label": "¿Cuánto te bloquea?",
+    "urgency": {
+      "none": "Que decida el equipo de soporte",
+      "p1": "Crítico: el CRM no funciona o se perdieron datos",
+      "p2": "Alto: una función principal falla, sin solución alternativa",
+      "p3": "Medio: algo funciona mal, hay una solución alternativa",
+      "p4": "Bajo: una pregunta o un problema menor"
+    },
+    "subject": "Asunto",
+    "subject_placeholder": "p. ej., Los correos de facturas no se envían",
+    "message": "Mensaje",
+    "message_hint": "¿Qué querías hacer, qué pasó en su lugar y desde cuándo?",
+    "open_it": "Abrirla",
+    "send": "Enviar mensaje",
+    "sent_along": "Se envían también la página de la que vienes, la versión de la app y tu navegador.",
+    "deflected": "Nos alegra que te haya servido. No necesitas enviar el formulario."
+  },
+  "messages": {
+    "show_earlier": "Mostrar mensajes anteriores",
+    "label": "Mensajes",
+    "the_requester": "El solicitante",
+    "you": "Tú",
+    "brand_support": "Soporte de {{brand}}",
+    "internal_note": "Nota interna",
+    "delete_note": "Eliminar nota"
+  },
+  "contact": {
+    "title": "Contáctanos",
+    "new_tab": "(se abre en una pestaña nueva)"
+  }
+}

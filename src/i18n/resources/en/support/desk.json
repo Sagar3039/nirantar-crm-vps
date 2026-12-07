@@ -1,0 +1,33 @@
+{
+  "upgrade": {
+    "region": "Upgrade for support cases",
+    "paused_title": "Support cases are paused",
+    "title": "Support cases come with Gold and Platinum",
+    "paused_body": "Your plan's payment is overdue, so new cases with our team are paused. Help articles and the assistant stay open to you; once the payment is made, cases open again.",
+    "body": "Your plan includes the {{brand}} Help Center and the assistant above. Upgrade to Gold for cases with our team in business hours, or to Platinum for 24x7 help with the fastest response times.",
+    "free": "Free",
+    "free_body": "Help articles + assistant",
+    "gold": "Gold",
+    "gold_body": "Cases + chat, business hours, response times",
+    "platinum": "Platinum",
+    "platinum_body": "24x7, phone, fastest response times",
+    "browse": "Browse Help Articles",
+    "how": "To upgrade, ask your agency or write to us from the contact details on this page."
+  },
+  "rating": {
+    "thanks": "Thanks for rating our support {{score}}/5.",
+    "group": "Rate our support",
+    "question": "How did we do?",
+    "scale": "Rating from 1 to 5",
+    "option": "{{n}} - {{word}}",
+    "words": {
+      "very_poor": "Very poor",
+      "poor": "Poor",
+      "okay": "Okay",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "comment": "Anything to add? (optional)",
+    "send": "Send Rating"
+  }
+}

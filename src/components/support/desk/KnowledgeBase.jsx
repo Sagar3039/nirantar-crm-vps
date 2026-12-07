@@ -13,10 +13,11 @@ import { PLAN_LABELS, STATUS_LABELS, articlePath, audienceLabel, parseTags, pct,
 import ArticleContent from "@/components/support/kb/ArticleContent";
 import KbEditor from "@/components/support/kb/KbEditor";
 import { SkeletonRows, When } from "../parts";
+import { useTranslation } from "@/i18n/react";
 
 const VIEWS = [
-  { key: "", label: "All" }, { key: "draft", label: "Drafts" }, { key: "in_review", label: "In Review" },
-  { key: "published", label: "Published" }, { key: "stale", label: "Needs Review" }, { key: "retired", label: "Retired" },
+  { key: "", labelKey: "all" }, { key: "draft", labelKey: "draft" }, { key: "in_review", labelKey: "in_review" },
+  { key: "published", labelKey: "published" }, { key: "stale", labelKey: "stale" }, { key: "retired", labelKey: "retired" },
 ];
 
 /**
@@ -42,6 +43,7 @@ export default function KnowledgeBase() {
 }
 
 function ArticleList({ categories, onOpen, onCategories }) {
+  const { t } = useTranslation("support");
   const [view, setView] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -57,20 +59,20 @@ function ArticleList({ categories, onOpen, onCategories }) {
     }
   }, [view, search, category]);
   useEffect(() => { load(); }, [load]);
-  const catName = (id) => categories.find((c) => c.id === id)?.name || "None";
-  const tabs = VIEWS.map((v) => ({ key: v.key || "all", label: v.label, count: v.key === "" ? undefined : state.counts[v.key] }));
+  const catName = (id) => categories.find((c) => c.id === id)?.name || t("knowledgeBase.none");
+  const tabs = VIEWS.map((v) => ({ key: v.key || "all", label: t(`knowledgeBase.views.${v.labelKey}`), count: v.key === "" ? undefined : state.counts[v.key] }));
 
   const importDocs = async () => {
     const publish = await confirmAction({
-      title: "Import the docs site articles?",
-      description: "The help site's pages become knowledge base articles. Articles whose address already exists are skipped. They are imported as drafts; publish them after a check.",
-      confirmText: "Import as Drafts", tone: "default",
+      title: t("knowledgeBase.import.title"),
+      description: t("knowledgeBase.import.description"),
+      confirmText: t("knowledgeBase.import.confirm"), tone: "default",
     });
     if (!publish) return;
     setImporting(true);
     try {
       const r = await kbDesk.importDocs(false);
-      toast.success(`${r.created} imported, ${r.skipped} skipped.`);
+      toast.success(t("knowledgeBase.import.done", { created: r.created, skipped: r.skipped }));
       load();
     } catch (err) {
       toast.error(err.message);
@@ -83,29 +85,29 @@ function ArticleList({ categories, onOpen, onCategories }) {
     <Section flush>
       <div className="px-5 pt-3"><PageTabs size="sm" items={tabs} value={view || "all"} onChange={(k) => setView(k === "all" ? "" : k)} /></div>
       <Toolbar className="px-5 py-3">
-        <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search by title, address or tag" aria-label="Search articles" className="w-[260px]" />
-        <NativeSelect size="sm" aria-label="Category" className="w-[180px]" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">All categories</option>
+        <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder={t("knowledgeBase.list.search_placeholder")} aria-label={t("knowledgeBase.list.search_label")} className="w-[260px]" />
+        <NativeSelect size="sm" aria-label={t("knowledgeBase.list.category")} className="w-[180px]" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">{t("knowledgeBase.list.all_categories")}</option>
           {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </NativeSelect>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" asChild><a href="/help-desk" target="_blank" rel="noopener noreferrer"><Eye aria-hidden="true" /> View Help Center</a></Button>
-          <Button size="sm" variant="outline" onClick={onCategories}><FolderTree aria-hidden="true" /> Categories</Button>
-          <Button size="sm" variant="outline" onClick={importDocs} disabled={importing}>{importing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />} Import Docs Site Articles</Button>
-          <Button size="sm" onClick={() => onOpen("new")}><Plus aria-hidden="true" /> New Article</Button>
+          <Button size="sm" variant="outline" asChild><a href="/help-desk" target="_blank" rel="noopener noreferrer"><Eye aria-hidden="true" /> {t("knowledgeBase.list.view_help_center")}</a></Button>
+          <Button size="sm" variant="outline" onClick={onCategories}><FolderTree aria-hidden="true" /> {t("knowledgeBase.list.categories")}</Button>
+          <Button size="sm" variant="outline" onClick={importDocs} disabled={importing}>{importing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />} {t("knowledgeBase.list.import")}</Button>
+          <Button size="sm" onClick={() => onOpen("new")}><Plus aria-hidden="true" /> {t("knowledgeBase.list.new")}</Button>
         </div>
       </Toolbar>
       <div className="border-t border-line">
-        {state.loading && !state.items.length ? <SkeletonRows label="Loading articles…" /> : state.error ? (
-          <EmptyState icon={BookOpen} title="Could not load the articles" body={state.error.message} action={<Button size="sm" variant="outline" onClick={() => load()}><RotateCcw aria-hidden="true" /> Try Again</Button>} />
+        {state.loading && !state.items.length ? <SkeletonRows label={t("knowledgeBase.list.loading")} /> : state.error ? (
+          <EmptyState icon={BookOpen} title={t("knowledgeBase.list.load_failed")} body={state.error.message} action={<Button size="sm" variant="outline" onClick={() => load()}><RotateCcw aria-hidden="true" /> {t("knowledgeBase.list.try_again")}</Button>} />
         ) : !state.items.length ? (
-          <EmptyState icon={BookOpen} title="No articles here" body="Write the first one, or import the docs site's pages." action={<Button size="sm" onClick={() => onOpen("new")}><Plus aria-hidden="true" /> New Article</Button>} />
+          <EmptyState icon={BookOpen} title={t("knowledgeBase.list.empty_title")} body={t("knowledgeBase.list.empty_body")} action={<Button size="sm" onClick={() => onOpen("new")}><Plus aria-hidden="true" /> {t("knowledgeBase.list.new")}</Button>} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-left text-[13px]" aria-label="Articles">
+            <table className="w-full min-w-[860px] border-collapse text-left text-[13px]" aria-label={t("knowledgeBase.list.table")}>
               <thead><tr className="border-b border-line text-[12px] text-ink-3">
-                <th scope="col" className="px-5 py-2 font-medium">Article</th><th scope="col" className="px-3 py-2 font-medium">Status</th><th scope="col" className="px-3 py-2 font-medium">Category</th>
-                <th scope="col" className="px-3 py-2 font-medium">Who can read it</th><th scope="col" className="px-3 py-2 font-medium">Views</th><th scope="col" className="px-3 py-2 font-medium">Helpful</th><th scope="col" className="px-5 py-2 font-medium">Updated</th>
+                <th scope="col" className="px-5 py-2 font-medium">{t("knowledgeBase.list.cols.article")}</th><th scope="col" className="px-3 py-2 font-medium">{t("knowledgeBase.list.cols.status")}</th><th scope="col" className="px-3 py-2 font-medium">{t("knowledgeBase.list.cols.category")}</th>
+                <th scope="col" className="px-3 py-2 font-medium">{t("knowledgeBase.list.cols.audience")}</th><th scope="col" className="px-3 py-2 font-medium">{t("knowledgeBase.list.cols.views")}</th><th scope="col" className="px-3 py-2 font-medium">{t("knowledgeBase.list.cols.helpful")}</th><th scope="col" className="px-5 py-2 font-medium">{t("knowledgeBase.list.cols.updated")}</th>
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {state.items.map((a) => (
@@ -113,8 +115,8 @@ function ArticleList({ categories, onOpen, onCategories }) {
                     <td className="px-5 py-2.5"><button type="button" className="text-left font-medium text-ink hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(a.id); }}>{a.title}</button><span className="block text-[11.5px] text-ink-4">/{a.slug}</span></td>
                     <td className="px-3">
                       <StatusPill tone={statusTone(a.status)}>{STATUS_LABELS[a.status]}</StatusPill>
-                      {a.stale && <span className="mt-1 block text-[11px] text-amber-300">Needs review</span>}
-                      {a.status === "published" && a.has_changes && <span className="mt-1 block text-[11px] text-ink-3">Unpublished changes</span>}
+                      {a.stale && <span className="mt-1 block text-[11px] text-amber-300">{t("knowledgeBase.list.needs_review")}</span>}
+                      {a.status === "published" && a.has_changes && <span className="mt-1 block text-[11px] text-ink-3">{t("knowledgeBase.list.unpublished_changes")}</span>}
                     </td>
                     <td className="px-3 text-ink-2">{catName(a.category_id)}</td>
                     <td className="px-3 text-ink-2">{audienceLabel(a)}</td>
@@ -128,7 +130,7 @@ function ArticleList({ categories, onOpen, onCategories }) {
           </div>
         )}
       </div>
-      {state.cursor && <div className="border-t border-line px-5 py-3 text-center"><Button size="sm" variant="outline" onClick={() => load(state.cursor)} disabled={state.loading}>Load More</Button></div>}
+      {state.cursor && <div className="border-t border-line px-5 py-3 text-center"><Button size="sm" variant="outline" onClick={() => load(state.cursor)} disabled={state.loading}>{t("knowledgeBase.list.load_more")}</Button></div>}
     </Section>
   );
 }
@@ -136,6 +138,7 @@ function ArticleList({ categories, onOpen, onCategories }) {
 const EMPTY = { title: "", slug: "", summary: "", body_html: "", category_id: "", section_id: "", tags: [], plans: [], internal: false, related_ids: [], module: "other" };
 
 function ArticleEditor({ articleId, categories, onBack, onSaved }) {
+  const { t } = useTranslation("support");
   const [a, setA] = useState(articleId ? null : { ...EMPTY });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
@@ -159,8 +162,8 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
   useEffect(() => {
     const q = related.q.trim();
     if (q.length < 2) return undefined;
-    const t = setTimeout(() => kbDesk.list({ search: q, status: "published" }).then((r) => setRelated((s) => ({ ...s, results: r.items.filter((x) => x.id !== a?.id) })), () => {}), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => kbDesk.list({ search: q, status: "published" }).then((r) => setRelated((s) => ({ ...s, results: r.items.filter((x) => x.id !== a?.id) })), () => {}), 300);
+    return () => clearTimeout(timer);
   }, [related.q, a?.id]);
 
   const set = (patch) => { setA((x) => ({ ...x, ...patch })); setDirty(true); };
@@ -186,7 +189,7 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
       setBusy("");
     }
   };
-  const save = () => run("save", () => kbDesk.save(payload()), "Draft saved.");
+  const save = () => run("save", () => kbDesk.save(payload()), t("knowledgeBase.toasts.draft_saved"));
   const saveThen = async (what, fn, done) => {
     if (dirty || !a.id) {
       const r = await run("save", () => kbDesk.save(payload()));
@@ -196,81 +199,82 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
     return run(what, () => fn(a.id), done);
   };
 
-  if (error) return <Section><EmptyState icon={BookOpen} title="Could not open the article" body={error.message} action={<Button size="sm" variant="outline" onClick={onBack}><ArrowLeft aria-hidden="true" /> Back to Articles</Button>} /></Section>;
-  if (!a) return <Section flush><SkeletonRows label="Loading the article…" /></Section>;
+  if (error) return <Section><EmptyState icon={BookOpen} title={t("knowledgeBase.editor.load_failed")} body={error.message} action={<Button size="sm" variant="outline" onClick={onBack}><ArrowLeft aria-hidden="true" /> {t("knowledgeBase.editor.back")}</Button>} /></Section>;
+  if (!a) return <Section flush><SkeletonRows label={t("knowledgeBase.editor.loading")} /></Section>;
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Section
-        title={a.id ? "Edit Article" : "New Article"}
-        description={a.id ? `${STATUS_LABELS[a.status]} · version ${a.version}${a.published_version ? ` · live: version ${a.published_version}` : ""}${a.status === "published" && a.has_changes ? " · unpublished changes" : ""}` : "Readers see nothing until you publish."}
-        actions={<Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft aria-hidden="true" /> Back to Articles</Button>}
+        title={a.id ? t("knowledgeBase.editor.edit_title") : t("knowledgeBase.editor.new_title")}
+        description={a.id ? `${STATUS_LABELS[a.status]} · ${t("knowledgeBase.editor.version", { version: a.version })}${a.published_version ? ` · ${t("knowledgeBase.editor.live_version", { version: a.published_version })}` : ""}${a.status === "published" && a.has_changes ? ` · ${t("knowledgeBase.editor.unpublished_changes")}` : ""}` : t("knowledgeBase.editor.new_description")}
+        actions={<Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft aria-hidden="true" /> {t("knowledgeBase.editor.back")}</Button>}
       >
-        <form className="space-y-4" aria-label="Article" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <Field label="Title" required>
-            <Input value={a.title} maxLength={200} onChange={(e) => set({ title: e.target.value, ...(slugTouched ? {} : { slug: slugify(e.target.value) }) })} placeholder="e.g. Import contacts from a CSV file" />
+        <form className="space-y-4" aria-label={t("knowledgeBase.editor.form")} onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field label={t("knowledgeBase.editor.title")} required>
+            <Input value={a.title} maxLength={200} onChange={(e) => set({ title: e.target.value, ...(slugTouched ? {} : { slug: slugify(e.target.value) }) })} placeholder={t("knowledgeBase.editor.title_placeholder")} />
           </Field>
-          <Field label="Address" hint={`Readers open it at ${articlePath(a.slug || slugify(a.title) || "…")}`}>
+          <Field label={t("knowledgeBase.editor.address")} hint={t("knowledgeBase.editor.address_hint", { path: articlePath(a.slug || slugify(a.title) || "…") })}>
             <Input value={a.slug} maxLength={80} onChange={(e) => { setSlugTouched(true); set({ slug: slugify(e.target.value) }); }} />
           </Field>
-          <Field label="Summary" hint="One or two sentences for search results and search engines.">
+          <Field label={t("knowledgeBase.editor.summary")} hint={t("knowledgeBase.editor.summary_hint")}>
             <Textarea rows={2} maxLength={300} value={a.summary} onChange={(e) => set({ summary: e.target.value })} />
           </Field>
           <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-ink-2">Text</span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setPreview((p) => !p)}><Eye aria-hidden="true" /> {preview ? "Edit" : "Preview"}</Button>
+            <span className="text-[13px] font-medium text-ink-2">{t("knowledgeBase.editor.text")}</span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPreview((p) => !p)}><Eye aria-hidden="true" /> {preview ? t("knowledgeBase.editor.edit") : t("knowledgeBase.editor.preview")}</Button>
           </div>
           {preview ? <div className="rounded-lg border border-line px-4 py-3"><ArticleContent html={a.body_html} /></div> : <KbEditor value={a.body_html} onChange={(html) => set({ body_html: html })} />}
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-            <Button type="submit" disabled={Boolean(busy)}>{busy === "save" && <Loader2 aria-hidden="true" className="animate-spin" />} Save Draft</Button>
-            <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => saveThen("publish", (id) => kbDesk.publish(id), "Published. Readers and the assistant see it now.")}>{busy === "publish" && <Loader2 aria-hidden="true" className="animate-spin" />} Publish</Button>
-            {a.id && a.status === "draft" && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => saveThen("review", (id) => kbDesk.setStatus(id, "in_review"), "Submitted for review.")}>Submit for Review</Button>}
-            {a.id && a.status === "published" && a.stale && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => run("reviewed", () => kbDesk.reviewed(a.id), "Marked as reviewed for another 180 days.")}>Mark as Reviewed</Button>}
+            <Button type="submit" disabled={Boolean(busy)}>{busy === "save" && <Loader2 aria-hidden="true" className="animate-spin" />} {t("knowledgeBase.editor.save_draft")}</Button>
+            <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => saveThen("publish", (id) => kbDesk.publish(id), t("knowledgeBase.toasts.published"))}>{busy === "publish" && <Loader2 aria-hidden="true" className="animate-spin" />} {t("knowledgeBase.editor.publish")}</Button>
+            {a.id && a.status === "draft" && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => saveThen("review", (id) => kbDesk.setStatus(id, "in_review"), t("knowledgeBase.toasts.submitted"))}>{t("knowledgeBase.editor.submit_review")}</Button>}
+            {a.id && a.status === "published" && a.stale && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => run("reviewed", () => kbDesk.reviewed(a.id), t("knowledgeBase.toasts.reviewed"))}>{t("knowledgeBase.editor.mark_reviewed")}</Button>}
             {a.id && a.status === "published" && (
-              <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: "Unpublish this article?", description: "Readers and the assistant lose it until you publish it again.", confirmText: "Unpublish", tone: "default" })) run("unpublish", () => kbDesk.setStatus(a.id, "draft"), "Unpublished."); }}>Unpublish</Button>
+              <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: t("knowledgeBase.unpublish.title"), description: t("knowledgeBase.unpublish.description"), confirmText: t("knowledgeBase.unpublish.confirm"), tone: "default" })) run("unpublish", () => kbDesk.setStatus(a.id, "draft"), t("knowledgeBase.toasts.unpublished")); }}>{t("knowledgeBase.unpublish.confirm")}</Button>
             )}
             {a.id && a.status !== "retired" && a.published_version && (
-              <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: "Retire this article?", description: "It leaves the help center and the assistant. It is kept for the record and can be published again.", confirmText: "Retire", tone: "default" })) run("retire", () => kbDesk.setStatus(a.id, "retired"), "Retired."); }}>Retire</Button>
+              <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: t("knowledgeBase.retire.title"), description: t("knowledgeBase.retire.description"), confirmText: t("knowledgeBase.retire.confirm"), tone: "default" })) run("retire", () => kbDesk.setStatus(a.id, "retired"), t("knowledgeBase.toasts.retired")); }}>{t("knowledgeBase.retire.confirm")}</Button>
             )}
             {a.id && !a.published_version && (
-              <Button type="button" variant="ghost" className="text-red-300" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: "Delete this draft?", description: "It was never published. This cannot be undone.", confirmText: "Delete", tone: "danger" })) { const r = await run("delete", () => kbDesk.remove(a.id), "Draft deleted."); if (r) onBack(); } }}><Trash2 aria-hidden="true" /> Delete</Button>
+              <Button type="button" variant="ghost" className="text-red-300" disabled={Boolean(busy)} onClick={async () => { if (await confirmAction({ title: t("knowledgeBase.delete_draft.title"), description: t("knowledgeBase.delete_draft.description"), confirmText: t("common:actions.delete"), tone: "danger" })) { const r = await run("delete", () => kbDesk.remove(a.id), t("knowledgeBase.toasts.draft_deleted")); if (r) onBack(); } }}><Trash2 aria-hidden="true" /> {t("common:actions.delete")}</Button>
             )}
-            {a.status === "published" && <a className="ml-auto self-center text-[12.5px] text-ink-3 hover:text-ink" href={articlePath(a.slug)} target="_blank" rel="noopener noreferrer">View live article</a>}
+            {a.status === "published" && <a className="ml-auto self-center text-[12.5px] text-ink-3 hover:text-ink" href={articlePath(a.slug)} target="_blank" rel="noopener noreferrer">{t("knowledgeBase.editor.view_live")}</a>}
           </div>
         </form>
       </Section>
 
       <div className="space-y-4">
-        <Section title="Placement">
+        <Section title={t("knowledgeBase.placement.title")}>
           <div className="space-y-3">
-            <Field label="Category">
+            <Field label={t("knowledgeBase.placement.category")}>
               <NativeSelect value={a.category_id || ""} onChange={(e) => set({ category_id: e.target.value, section_id: "" })}>
-                <option value="">None</option>
+                <option value="">{t("knowledgeBase.none")}</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Section">
+            <Field label={t("knowledgeBase.placement.section")}>
               <NativeSelect value={a.section_id || ""} onChange={(e) => set({ section_id: e.target.value })} disabled={!sections.length}>
-                <option value="">None</option>
+                <option value="">{t("knowledgeBase.none")}</option>
                 {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Product module" hint="Joins the article to the desk's case modules in reports.">
+            <Field label={t("knowledgeBase.placement.module")} hint={t("knowledgeBase.placement.module_hint")}>
               <NativeSelect value={a.module || "other"} onChange={(e) => set({ module: e.target.value })}>
                 {MODULES.map((m) => <option key={m} value={m}>{MODULE_LABELS[m]}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Tags" hint="Separate with commas. Search and the assistant use them.">
+            <Field label={t("knowledgeBase.placement.tags")} hint={t("knowledgeBase.placement.tags_hint")}>
+              {/* i18n-ignore: sample tag values */}
               <Input value={tagText} onChange={(e) => { setTagText(e.target.value); setDirty(true); }} placeholder="import, csv" />
             </Field>
           </div>
         </Section>
-        <Section title="Who can read it">
-          <fieldset className="space-y-2 text-[13px]" aria-label="Who can read it">
-            {[["everyone", "Everyone", "The public help center, the app and the assistant."], ["plans", "Selected plans", "Signed-in people on these plans, in the app and the assistant."], ["internal", "Support team only", "Internal: never public, never in the assistant."]].map(([k, l, h]) => (
+        <Section title={t("knowledgeBase.audience.title")}>
+          <fieldset className="space-y-2 text-[13px]" aria-label={t("knowledgeBase.audience.title")}>
+            {["everyone", "plans", "internal"].map((k) => (
               <label key={k} className="flex items-start gap-2">
                 <input type="radio" name="kb-audience" className="mt-1" checked={audience === k} onChange={() => set(k === "internal" ? { internal: true, plans: [] } : k === "plans" ? { internal: false, plans: a.plans?.length ? a.plans : ["gold", "platinum"] } : { internal: false, plans: [] })} />
-                <span><span className="font-medium text-ink">{l}</span><span className="block text-[12px] text-ink-3">{h}</span></span>
+                <span><span className="font-medium text-ink">{t(`knowledgeBase.audience.${k}`)}</span><span className="block text-[12px] text-ink-3">{t(`knowledgeBase.audience.${k}_hint`)}</span></span>
               </label>
             ))}
             {audience === "plans" && (
@@ -284,13 +288,13 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
             )}
           </fieldset>
         </Section>
-        <Section title="Related articles">
-          <ul className="space-y-1 text-[13px]" aria-label="Related articles">
+        <Section title={t("knowledgeBase.related.title")}>
+          <ul className="space-y-1 text-[13px]" aria-label={t("knowledgeBase.related.title")}>
             {(a.related_ids || []).map((id) => (
-              <li key={id} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-ink-2">{related.titles[id] || id}</span><Button size="sm" variant="ghost" aria-label="Remove related article" onClick={() => set({ related_ids: a.related_ids.filter((x) => x !== id) })}>Remove</Button></li>
+              <li key={id} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-ink-2">{related.titles[id] || id}</span><Button size="sm" variant="ghost" aria-label={t("knowledgeBase.related.remove_label")} onClick={() => set({ related_ids: a.related_ids.filter((x) => x !== id) })}>{t("common:actions.remove")}</Button></li>
             ))}
           </ul>
-          <Input className="mt-2" value={related.q} onChange={(e) => setRelated((s) => ({ ...s, q: e.target.value }))} placeholder="Find a published article" aria-label="Find a related article" />
+          <Input className="mt-2" value={related.q} onChange={(e) => setRelated((s) => ({ ...s, q: e.target.value }))} placeholder={t("knowledgeBase.related.find_placeholder")} aria-label={t("knowledgeBase.related.find_label")} />
           {related.q.trim().length >= 2 && related.results.length > 0 && (
             <ul className="mt-1 space-y-1 text-[13px]">
               {related.results.slice(0, 6).map((r) => (
@@ -300,15 +304,15 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
           )}
         </Section>
         {a.versions?.length > 0 && (
-          <Section title="Versions" flush>
-            <ul className="divide-y divide-line text-[12.5px]" aria-label="Versions">
+          <Section title={t("knowledgeBase.versions.title")} flush>
+            <ul className="divide-y divide-line text-[12.5px]" aria-label={t("knowledgeBase.versions.title")}>
               {a.versions.map((v) => (
                 <li key={v.version} className="flex items-center gap-2 px-5 py-2">
                   <span className="min-w-0 flex-1">
-                    <span className="font-medium text-ink">Version {v.version}</span>{v.published && <StatusPill tone="green" dot={false} className="ml-2">Published</StatusPill>}
-                    <span className="block text-ink-3">{v.saved_name || "Someone"} · <When at={v.saved_at} />{v.note ? ` · ${v.note}` : ""}</span>
+                    <span className="font-medium text-ink">{t("knowledgeBase.versions.version", { version: v.version })}</span>{v.published && <StatusPill tone="green" dot={false} className="ml-2">{t("knowledgeBase.versions.published")}</StatusPill>}
+                    <span className="block text-ink-3">{v.saved_name || t("knowledgeBase.versions.someone")} · <When at={v.saved_at} />{v.note ? ` · ${v.note}` : ""}</span>
                   </span>
-                  {v.version !== a.version && <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => run("restore", () => kbDesk.restore(a.id, v.version), `Version ${v.version} restored as a new draft.`)}>Restore</Button>}
+                  {v.version !== a.version && <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => run("restore", () => kbDesk.restore(a.id, v.version), t("knowledgeBase.toasts.restored", { version: v.version }))}>{t("common:actions.restore")}</Button>}
                 </li>
               ))}
             </ul>
@@ -320,6 +324,7 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
 }
 
 function Categories({ categories, onChanged, onClose }) {
+  const { t } = useTranslation("support");
   const [form, setForm] = useState({ kind: "category", name: "", description: "", category_id: "" });
   const [busy, setBusy] = useState(false);
   const act = async (fn, done) => {
@@ -329,47 +334,47 @@ function Categories({ categories, onChanged, onClose }) {
   const add = async (e) => {
     e.preventDefault();
     const okay = form.kind === "category"
-      ? await act(() => kbDesk.saveCategory({ name: form.name, description: form.description, position: categories.length + 1 }), "Category added.")
-      : await act(() => kbDesk.saveSection({ name: form.name, description: form.description, category_id: form.category_id }), "Section added.");
+      ? await act(() => kbDesk.saveCategory({ name: form.name, description: form.description, position: categories.length + 1 }), t("knowledgeBase.toasts.category_added"))
+      : await act(() => kbDesk.saveSection({ name: form.name, description: form.description, category_id: form.category_id }), t("knowledgeBase.toasts.section_added"));
     if (okay) setForm((f) => ({ ...f, name: "", description: "" }));
   };
   return (
-    <Section title="Categories and sections" description="The help center's topics. Articles sit in a category, and optionally in one of its sections." actions={<Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}>
-      <ul className="space-y-2" aria-label="Categories">
+    <Section title={t("knowledgeBase.categories.title")} description={t("knowledgeBase.categories.description")} actions={<Button size="sm" variant="ghost" onClick={onClose}>{t("common:actions.close")}</Button>}>
+      <ul className="space-y-2" aria-label={t("knowledgeBase.list.categories")}>
         {categories.map((c) => (
           <li key={c.id} className="rounded-lg border border-line px-3 py-2">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1"><span className="text-[13.5px] font-medium text-ink">{c.name}</span><span className="ml-2 text-[11.5px] text-ink-4">/{c.slug}</span></span>
-              <Button size="sm" variant="ghost" disabled={busy} aria-label={`Delete category ${c.name}`} onClick={async () => { if (await confirmAction({ title: `Delete ${c.name}?`, description: "Only a category without articles can be deleted. Its sections go with it.", confirmText: "Delete", tone: "danger" })) act(() => kbDesk.deleteCategory(c.id), "Category deleted."); }}><Trash2 aria-hidden="true" /></Button>
+              <Button size="sm" variant="ghost" disabled={busy} aria-label={t("knowledgeBase.categories.delete_category", { name: c.name })} onClick={async () => { if (await confirmAction({ title: t("knowledgeBase.categories.delete_title", { name: c.name }), description: t("knowledgeBase.categories.delete_description"), confirmText: t("common:actions.delete"), tone: "danger" })) act(() => kbDesk.deleteCategory(c.id), t("knowledgeBase.toasts.category_deleted")); }}><Trash2 aria-hidden="true" /></Button>
             </div>
             {c.sections.length > 0 && (
               <ul className="mt-1 space-y-1 pl-4 text-[12.5px]">
                 {c.sections.map((s) => (
-                  <li key={s.id} className="flex items-center gap-2"><span className="flex-1 text-ink-2">{s.name}</span><Button size="sm" variant="ghost" disabled={busy} aria-label={`Delete section ${s.name}`} onClick={() => act(() => kbDesk.deleteSection(s.id), "Section deleted. Its articles stay in the category.")}><Trash2 aria-hidden="true" /></Button></li>
+                  <li key={s.id} className="flex items-center gap-2"><span className="flex-1 text-ink-2">{s.name}</span><Button size="sm" variant="ghost" disabled={busy} aria-label={t("knowledgeBase.categories.delete_section", { name: s.name })} onClick={() => act(() => kbDesk.deleteSection(s.id), t("knowledgeBase.toasts.section_deleted"))}><Trash2 aria-hidden="true" /></Button></li>
                 ))}
               </ul>
             )}
           </li>
         ))}
       </ul>
-      <form onSubmit={add} className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-[150px_1fr_1fr_auto] sm:items-end" aria-label="Add a category or section">
-        <Field label="Add">
+      <form onSubmit={add} className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-[150px_1fr_1fr_auto] sm:items-end" aria-label={t("knowledgeBase.categories.add_form")}>
+        <Field label={t("common:actions.add")}>
           <NativeSelect value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}>
-            <option value="category">Category</option>
-            <option value="section">Section</option>
+            <option value="category">{t("knowledgeBase.categories.kind_category")}</option>
+            <option value="section">{t("knowledgeBase.categories.kind_section")}</option>
           </NativeSelect>
         </Field>
         {form.kind === "section" && (
-          <Field label="In category">
+          <Field label={t("knowledgeBase.categories.in_category")}>
             <NativeSelect value={form.category_id} onChange={(e) => setForm((f) => ({ ...f, category_id: e.target.value }))}>
-              <option value="">Choose…</option>
+              <option value="">{t("knowledgeBase.categories.choose")}</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </NativeSelect>
           </Field>
         )}
-        <Field label="Name"><Input value={form.name} maxLength={80} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></Field>
-        {form.kind === "category" && <Field label="Description"><Input value={form.description} maxLength={300} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></Field>}
-        <Button type="submit" disabled={busy || form.name.trim().length < 2 || (form.kind === "section" && !form.category_id)}>Add</Button>
+        <Field label={t("knowledgeBase.categories.name")}><Input value={form.name} maxLength={80} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></Field>
+        {form.kind === "category" && <Field label={t("knowledgeBase.categories.description_label")}><Input value={form.description} maxLength={300} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></Field>}
+        <Button type="submit" disabled={busy || form.name.trim().length < 2 || (form.kind === "section" && !form.category_id)}>{t("common:actions.add")}</Button>
       </form>
     </Section>
   );

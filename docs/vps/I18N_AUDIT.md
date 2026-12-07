@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 654 | 290 | 7137 | 12977 | 64.5% |
+| 868 | 672 | 308 | 6605 | 13583 | 67.3% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 13491 | 13491 | 100% | 186 | 0 | 0 |
+| es | 14072 | 14072 | 100% | 200 | 0 | 0 |
 
 ## Modules
 
@@ -26,7 +26,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | pages | 27 | 3 | 1208 | 105 | 8% |
 | documents | 34 | 7 | 632 | 0 | 0% |
 | pipeline | 53 | 43 | 584 | 474 | 44.8% |
-| support | 20 | 2 | 532 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | public | 9 | 1 | 172 | 0 | 0% |
@@ -90,6 +89,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
+| support | 20 | 20 | 0 | 606 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 
 ## Files with hard-coded strings
@@ -207,31 +207,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/pipeline/manage/importModel.js | 21 | 0 | baseline |
 | src/components/pipeline/QuickContactModal.jsx | 19 | 0 | baseline |
 | src/components/pipeline/forecast/forecastMath.js | 7 | 0 | baseline |
-
-</details>
-
-<details><summary>support: 532 in 18 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/support/desk/DeskSettings.jsx | 104 | 0 | baseline |
-| src/components/support/desk/KnowledgeBase.jsx | 104 | 0 | baseline |
-| src/components/support/desk/CasePanel.jsx | 86 | 0 | baseline |
-| src/components/support/desk/DeskReports.jsx | 57 | 0 | baseline |
-| src/components/support/team/TeamSupportDrawer.jsx | 41 | 0 | baseline |
-| src/components/support/kb/AssistantChat.jsx | 25 | 0 | baseline |
-| src/components/support/RequestThread.jsx | 19 | 0 | baseline |
-| src/components/support/kb/KbEditor.jsx | 15 | 0 | baseline |
-| src/components/support/Screenshots.jsx | 14 | 0 | baseline |
-| src/components/support/SupportForm.jsx | 14 | 0 | baseline |
-| src/components/support/desk/UpgradePrompt.jsx | 13 | 0 | baseline |
-| src/components/support/kb/ArticleDialog.jsx | 10 | 0 | baseline |
-| src/components/support/desk/CaseRating.jsx | 7 | 0 | baseline |
-| src/components/support/MessageList.jsx | 7 | 0 | baseline |
-| src/components/support/kb/AssistantPanel.jsx | 6 | 0 | baseline |
-| src/components/support/kb/HelpfulVote.jsx | 6 | 0 | baseline |
-| src/components/support/ContactCard.jsx | 2 | 0 | baseline |
-| src/components/support/kb/ArticleSuggestions.jsx | 2 | 0 | baseline |
 
 </details>
 

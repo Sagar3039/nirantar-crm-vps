@@ -1,0 +1,83 @@
+{
+  "reply": {
+    "form": "Reply",
+    "label": "Your reply",
+    "reopens": "Replying reopens this request.",
+    "reopens_until": "Replying reopens this request (until {{date}}).",
+    "send": "Send Reply"
+  },
+  "thread": {
+    "reply_sent": "Reply sent.",
+    "marked_solved": "Marked as solved. Reply any time to reopen it.",
+    "my_requests": "My Requests",
+    "not_found": "This request was not found",
+    "open_failed": "Could not open this request",
+    "not_found_body": "It was deleted, or it belongs to somebody else.",
+    "see_my_requests": "See My Requests",
+    "try_again": "Try Again",
+    "loading": "Loading request…",
+    "rating_thanks": "Thanks for your rating.",
+    "request_ref": "Request {{ref}}",
+    "case_ref": "Case #{{number}}",
+    "sent": "sent",
+    "mark_solved": "Mark Solved",
+    "merged": "This request was merged into another one. Reply there, or send a new request.",
+    "closed": "This request is closed. Send a new request if you need more help."
+  },
+  "screenshots": {
+    "too_many_one": "Up to {{count}} screenshot.",
+    "too_many_other": "Up to {{count}} screenshots.",
+    "title": "Screenshots",
+    "optional": "(optional)",
+    "numbered": "Screenshot {{number}}",
+    "remove_named": "Remove {{name}}",
+    "remove_numbered": "Remove screenshot {{number}}",
+    "add": "Add Screenshot",
+    "hint": "PNG, JPG or WebP, up to {{max}}. Only you and the support team can open them.",
+    "load_failed": "Could not load. Try again",
+    "loading": "Loading screenshot {{number}}…",
+    "open": "Open screenshot {{number}}",
+    "opened_large": "Opened large"
+  },
+  "form": {
+    "sent": "Sent. You will be told here, in the bell and by email when we answer.",
+    "plan": {
+      "base": "{{tier}} support. We reply within your plan's response times.",
+      "hours": "{{tier}} support: {{hours}}. We reply within your plan's response times.",
+      "grace_until": "Your payment is overdue: support continues until {{date}}, then new cases pause until it is paid.",
+      "grace": "Your payment is overdue: support continues during the grace period, then new cases pause until it is paid."
+    },
+    "title": "Send us a message",
+    "description": "Only you and the {{brand}} support team can read it.",
+    "topic": "Topic",
+    "urgency_label": "How much does it block you?",
+    "urgency": {
+      "none": "Let the support team decide",
+      "p1": "Critical: the CRM is down or data is lost",
+      "p2": "High: a main feature is broken, no workaround",
+      "p3": "Medium: something works badly, there is a workaround",
+      "p4": "Low: a question or a small issue"
+    },
+    "subject": "Subject",
+    "subject_placeholder": "e.g. Invoice e-mails are not sent",
+    "message": "Message",
+    "message_hint": "What did you want to do, what happened instead, and since when?",
+    "open_it": "Open it",
+    "send": "Send Message",
+    "sent_along": "The page you came from, the app version and your browser are sent along.",
+    "deflected": "Glad that helped. You don't need to send the form."
+  },
+  "messages": {
+    "show_earlier": "Show Earlier Messages",
+    "label": "Messages",
+    "the_requester": "The requester",
+    "you": "You",
+    "brand_support": "{{brand}} support",
+    "internal_note": "Internal note",
+    "delete_note": "Delete note"
+  },
+  "contact": {
+    "title": "Contact us",
+    "new_tab": "(opens in a new tab)"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "upgrade": {
+    "region": "Mejora tu plan para abrir casos de soporte",
+    "paused_title": "Los casos de soporte están en pausa",
+    "title": "Los casos de soporte vienen con Gold y Platinum",
+    "paused_body": "El pago de tu plan está vencido, así que los casos nuevos con nuestro equipo están en pausa. Los artículos de ayuda y el asistente siguen disponibles para ti; en cuanto se realice el pago, podrás volver a abrir casos.",
+    "body": "Tu plan incluye el centro de ayuda de {{brand}} y el asistente de arriba. Mejora a Gold para abrir casos con nuestro equipo en horario laboral, o a Platinum para tener ayuda 24x7 con los tiempos de respuesta más rápidos.",
+    "free": "Free",
+    "free_body": "Artículos de ayuda + asistente",
+    "gold": "Gold",
+    "gold_body": "Casos + chat, horario laboral, tiempos de respuesta",
+    "platinum": "Platinum",
+    "platinum_body": "24x7, teléfono, tiempos de respuesta más rápidos",
+    "browse": "Ver artículos de ayuda",
+    "how": "Para mejorar tu plan, pídeselo a tu agencia o escríbenos usando los datos de contacto de esta página."
+  },
+  "rating": {
+    "thanks": "Gracias por calificar nuestro soporte con {{score}}/5.",
+    "group": "Califica nuestro soporte",
+    "question": "¿Qué tal lo hicimos?",
+    "scale": "Calificación del 1 al 5",
+    "option": "{{n}} - {{word}}",
+    "words": {
+      "very_poor": "Muy mala",
+      "poor": "Mala",
+      "okay": "Aceptable",
+      "good": "Buena",
+      "excellent": "Excelente"
+    },
+    "comment": "¿Algo más que agregar? (opcional)",
+    "send": "Enviar calificación"
+  }
+}

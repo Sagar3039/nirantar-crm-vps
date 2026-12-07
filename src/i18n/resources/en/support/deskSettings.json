@@ -1,0 +1,152 @@
+{
+  "none": "None",
+  "saved": "Support desk settings saved.",
+  "tabs": {
+    "plans": "Plans",
+    "policies": "SLA & Routing",
+    "team": "Team",
+    "macros": "Macros"
+  },
+  "inbox": "Email-to-case inbox:",
+  "discard": "Discard",
+  "save": "Save Settings",
+  "days": {
+    "mon": "Mon",
+    "tue": "Tue",
+    "wed": "Wed",
+    "thu": "Thu",
+    "fri": "Fri",
+    "sat": "Sat",
+    "sun": "Sun"
+  },
+  "plans": {
+    "saved": "{{name}}: saved.",
+    "title": "Support plans",
+    "description": "Per agency; its sub-accounts and people inherit it. Agencies without a plan get {{plan}}. An agency with a subscription follows its billing plan and payments (Settings > General maps the plans); an override always wins. Past due: support continues for the grace period, then Free.",
+    "the_default": "the default",
+    "search": "Search agencies…",
+    "cols": {
+      "agency": "Agency",
+      "plan": "Plan",
+      "override": "Override",
+      "past_due": "Past due since",
+      "grace": "Grace days",
+      "now": "Now"
+    },
+    "billing": "Billing: {{plan}}",
+    "plan_fallback": "plan",
+    "plan_of": "Plan of {{name}}",
+    "override_of": "Override of {{name}}",
+    "past_due_of": "Past due since, {{name}}",
+    "set_by_billing": "Set by billing",
+    "grace_of": "Grace days, {{name}}"
+  },
+  "general": {
+    "title": "General",
+    "default_plan": "Plan of agencies without one",
+    "grace_days": "Grace days when past due",
+    "plan_with": "Support plan with {{plan}}",
+    "reopen_days": "Reopen window (days)",
+    "auto_close_days": "Auto-close after resolved (days)",
+    "pause_cap_days": "Max pause waiting on customer (business days)",
+    "waiting_nudge_days": "Waiting on customer: reminder after (business days)",
+    "waiting_nudge_hint": "\"Pending closure\" e-mail to the customer. 0 = no reminder.",
+    "waiting_close_days": "Waiting on customer: close after (business days)",
+    "waiting_close_hint": "Closed as \"No response\"; the customer can still reopen it. 0 = never.",
+    "warn_pct": "SLA warning at (%)",
+    "capacity_default": "Default agent capacity (open cases)",
+    "digest": "Daily manager digest",
+    "digest_hint": "E-mail to the support managers: SLA breaches, backlog by priority, CSAT. Time on the business-hours calendar.",
+    "off": "Off"
+  },
+  "reasons": {
+    "title": "SLA breach reasons",
+    "description": "Agents pick one when a case misses its SLA; Reports counts them. One per line.",
+    "label": "Reasons"
+  },
+  "sla": {
+    "title": "SLA policies",
+    "description": "Hours on the plan's calendar (Gold: business hours, Platinum: 24x7). First response / resolution.",
+    "priority": "Priority",
+    "tier_hours": "{{tier}} (hours)",
+    "escalation_after": "L1 → L2 after (hours)",
+    "first_response_hours": "{{tier}} {{sev}} first response hours",
+    "resolution_hours": "{{tier}} {{sev}} resolution hours",
+    "escalation_hours": "{{sev}} escalation hours",
+    "calendar_of": "{{tier}} calendar"
+  },
+  "calendar": {
+    "title": "Calendar: {{name}}",
+    "always_on": "Always on.",
+    "working_hours": "Working hours in the calendar's time zone; holidays have no working time.",
+    "name": "Name",
+    "mode": "Mode",
+    "business": "Business hours",
+    "timezone": "Time zone",
+    "from": "{{day}} from",
+    "to": "{{day}} to",
+    "holidays": "Holidays",
+    "holidays_hint": "One date per line, YYYY-MM-DD."
+  },
+  "queues": {
+    "title": "Queues",
+    "description": "Cases go to the queue whose modules / languages / plans match best (empty = any). Comma-separated.",
+    "cols": {
+      "name": "Name",
+      "modules": "Modules",
+      "languages": "Languages",
+      "plans": "Plans",
+      "level": "Level"
+    },
+    "name": "Queue name",
+    "modules": "Queue modules",
+    "languages": "Queue languages",
+    "plans": "Queue plans",
+    "level": "Queue level",
+    "remove": "Remove queue {{name}}",
+    "new_name": "New queue",
+    "add": "Add Queue"
+  },
+  "team": {
+    "saved": "Saved.",
+    "title": "Support team",
+    "description": "Cases are assigned to online agents with room (open cases under capacity), least loaded first. Managers hear about breaches and escalations.",
+    "cols": {
+      "agent": "Agent",
+      "levels": "Levels",
+      "modules": "Modules",
+      "capacity": "Capacity",
+      "presence": "Presence",
+      "manager": "Manager",
+      "open": "Open"
+    },
+    "add_admin": "Add a platform admin:",
+    "off": "(off)",
+    "modules_of": "Modules of {{name}}",
+    "any": "any",
+    "capacity_of": "Capacity of {{name}}",
+    "presence_of": "Presence of {{name}}",
+    "presence": {
+      "online": "Online",
+      "away": "Away",
+      "offline": "Offline"
+    },
+    "is_manager": "{{name}} is a manager"
+  },
+  "macros": {
+    "saved": "Macro saved.",
+    "delete_title": "Delete the macro \"{{name}}\"?",
+    "delete_confirm": "Delete Macro",
+    "description": "Canned replies for the console. {{tok_name}}, {{tok_case}}, {{tok_agent}} and {{tok_subject}} are filled in.",
+    "delete_label": "Delete {{name}}",
+    "empty": "No macros yet.",
+    "new": "New macro",
+    "name": "Macro name",
+    "body": "Reply text",
+    "then_status": "Then status",
+    "default_status": "Waiting on Customer (default)",
+    "set_severity": "Set severity",
+    "keep": "Keep",
+    "save": "Save Macro"
+  }
+}

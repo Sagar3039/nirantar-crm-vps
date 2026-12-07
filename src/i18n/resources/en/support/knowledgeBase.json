@@ -1,0 +1,144 @@
+{
+  "none": "None",
+  "views": {
+    "all": "All",
+    "draft": "Drafts",
+    "in_review": "In Review",
+    "published": "Published",
+    "stale": "Needs Review",
+    "retired": "Retired"
+  },
+  "import": {
+    "title": "Import the docs site articles?",
+    "description": "The help site's pages become knowledge base articles. Articles whose address already exists are skipped. They are imported as drafts; publish them after a check.",
+    "confirm": "Import as Drafts",
+    "done": "{{created}} imported, {{skipped}} skipped."
+  },
+  "list": {
+    "search_placeholder": "Search by title, address or tag",
+    "search_label": "Search articles",
+    "category": "Category",
+    "all_categories": "All categories",
+    "view_help_center": "View Help Center",
+    "categories": "Categories",
+    "import": "Import Docs Site Articles",
+    "new": "New Article",
+    "loading": "Loading articles…",
+    "load_failed": "Could not load the articles",
+    "try_again": "Try Again",
+    "empty_title": "No articles here",
+    "empty_body": "Write the first one, or import the docs site's pages.",
+    "table": "Articles",
+    "cols": {
+      "article": "Article",
+      "status": "Status",
+      "category": "Category",
+      "audience": "Who can read it",
+      "views": "Views",
+      "helpful": "Helpful",
+      "updated": "Updated"
+    },
+    "needs_review": "Needs review",
+    "unpublished_changes": "Unpublished changes",
+    "load_more": "Load More"
+  },
+  "editor": {
+    "load_failed": "Could not open the article",
+    "back": "Back to Articles",
+    "loading": "Loading the article…",
+    "edit_title": "Edit Article",
+    "new_title": "New Article",
+    "version": "version {{version}}",
+    "live_version": "live: version {{version}}",
+    "unpublished_changes": "unpublished changes",
+    "new_description": "Readers see nothing until you publish.",
+    "form": "Article",
+    "title": "Title",
+    "title_placeholder": "e.g. Import contacts from a CSV file",
+    "address": "Address",
+    "address_hint": "Readers open it at {{path}}",
+    "summary": "Summary",
+    "summary_hint": "One or two sentences for search results and search engines.",
+    "text": "Text",
+    "edit": "Edit",
+    "preview": "Preview",
+    "save_draft": "Save Draft",
+    "publish": "Publish",
+    "submit_review": "Submit for Review",
+    "mark_reviewed": "Mark as Reviewed",
+    "view_live": "View live article"
+  },
+  "unpublish": {
+    "title": "Unpublish this article?",
+    "description": "Readers and the assistant lose it until you publish it again.",
+    "confirm": "Unpublish"
+  },
+  "retire": {
+    "title": "Retire this article?",
+    "description": "It leaves the help center and the assistant. It is kept for the record and can be published again.",
+    "confirm": "Retire"
+  },
+  "delete_draft": {
+    "title": "Delete this draft?",
+    "description": "It was never published. This cannot be undone."
+  },
+  "placement": {
+    "title": "Placement",
+    "category": "Category",
+    "section": "Section",
+    "module": "Product module",
+    "module_hint": "Joins the article to the desk's case modules in reports.",
+    "tags": "Tags",
+    "tags_hint": "Separate with commas. Search and the assistant use them."
+  },
+  "audience": {
+    "title": "Who can read it",
+    "everyone": "Everyone",
+    "everyone_hint": "The public help center, the app and the assistant.",
+    "plans": "Selected plans",
+    "plans_hint": "Signed-in people on these plans, in the app and the assistant.",
+    "internal": "Support team only",
+    "internal_hint": "Internal: never public, never in the assistant."
+  },
+  "related": {
+    "title": "Related articles",
+    "remove_label": "Remove related article",
+    "find_placeholder": "Find a published article",
+    "find_label": "Find a related article"
+  },
+  "versions": {
+    "title": "Versions",
+    "version": "Version {{version}}",
+    "published": "Published",
+    "someone": "Someone"
+  },
+  "categories": {
+    "title": "Categories and sections",
+    "description": "The help center's topics. Articles sit in a category, and optionally in one of its sections.",
+    "delete_category": "Delete category {{name}}",
+    "delete_title": "Delete {{name}}?",
+    "delete_description": "Only a category without articles can be deleted. Its sections go with it.",
+    "delete_section": "Delete section {{name}}",
+    "add_form": "Add a category or section",
+    "kind_category": "Category",
+    "kind_section": "Section",
+    "in_category": "In category",
+    "choose": "Choose…",
+    "name": "Name",
+    "description_label": "Description"
+  },
+  "toasts": {
+    "draft_saved": "Draft saved.",
+    "published": "Published. Readers and the assistant see it now.",
+    "submitted": "Submitted for review.",
+    "reviewed": "Marked as reviewed for another 180 days.",
+    "unpublished": "Unpublished.",
+    "retired": "Retired.",
+    "draft_deleted": "Draft deleted.",
+    "restored": "Version {{version}} restored as a new draft.",
+    "category_added": "Category added.",
+    "section_added": "Section added.",
+    "category_deleted": "Category deleted.",
+    "section_deleted": "Section deleted. Its articles stay in the category."
+  }
+}

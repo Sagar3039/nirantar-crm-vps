@@ -1,0 +1,71 @@
+{
+  "assistant": {
+    "intro": "Ask a question in your own words. The assistant answers from our help articles and links them.",
+    "conversation": "Conversation with the assistant",
+    "you": "You: ",
+    "bot": "Assistant: ",
+    "glad": "Glad that helped.",
+    "sorry": "Sorry about that.",
+    "did_answer": "Did this answer your question?",
+    "talk_person": "Talk to a Person",
+    "talk_person_region": "Talk to a person",
+    "handoff_intro": "Our support team gets this conversation as a case, so you don't have to repeat yourself.",
+    "handoff_note": "Anything to add for our team? (optional)",
+    "send_support": "Send to Support",
+    "case_open": "Case #{{number}} is open with our support team.",
+    "team_has": "Our support team has your conversation.",
+    "we_answer": "We answer here, in the bell and by e-mail.",
+    "ask_form": "Ask the assistant",
+    "your_question": "Your question",
+    "follow_up": "Ask a follow-up question",
+    "example": "e.g. How do I import contacts?",
+    "ask": "Ask",
+    "disclaimer": "The assistant answers from our help articles and can make mistakes. Check the linked articles.",
+    "help_articles": "Help articles"
+  },
+  "editor": {
+    "article_text": "Article text",
+    "toolbar": "Text formatting",
+    "text_style": "Text style",
+    "heading": "Heading",
+    "subheading": "Subheading",
+    "normal": "Normal",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "numbered": "Numbered list",
+    "bulleted": "Bulleted list",
+    "quote": "Quote",
+    "code_block": "Code block",
+    "link": "Add or edit a link",
+    "clear": "Clear formatting",
+    "placeholder": "Write the article: what it is for, then the steps."
+  },
+  "article": {
+    "not_available": "Article not available",
+    "loading": "Loading article…",
+    "help_article": "Help article",
+    "loading_sr": "Loading article",
+    "solved_q": "Did this solve your problem?",
+    "answers": "This Answers My Question",
+    "related": "Related articles",
+    "open_help_center": "Open in the Help Center"
+  },
+  "panel": {
+    "title": "Ask the Assistant",
+    "description": "Quick answers from our help articles, any time.",
+    "help_center": "Help Center",
+    "case_open": "Case #{{number}} is open.",
+    "sent_to_team": "Sent to our support team.",
+    "no_handoff": "Talking to a person comes with Gold and Platinum support. Ask your agency about upgrading, or browse the help articles."
+  },
+  "vote": {
+    "question": "Was this helpful?",
+    "thanks_yes": "Thanks for letting us know.",
+    "thanks_no": "Thanks. We will use this to improve the article."
+  },
+  "suggestions": {
+    "label": "Suggested help articles",
+    "title": "These articles might answer your question"
+  }
+}

@@ -1,13 +1,15 @@
 import { BookOpen, Clock, ExternalLink, Mail, MessageCircle, Phone } from "lucide-react";
 import { Section } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 const ICONS = { email: Mail, phone: Phone, whatsapp: MessageCircle, help: BookOpen };
 
 /** Who to contact, only what is set up (supportModel.contactGroups): the agency first, then Inasuitcase. */
 export default function ContactCard({ groups }) {
+  const { t } = useTranslation("support");
   if (!groups.length) return null;
   return (
-    <Section title="Contact us" flush>
+    <Section title={t("request.contact.title")} flush>
       <div className="divide-y divide-line border-t border-line">
         {groups.map((g) => (
           <div key={g.key} className="px-5 py-4">
@@ -27,7 +29,7 @@ export default function ContactCard({ groups }) {
                         <span className="block text-[11.5px] text-ink-3">{i.label}</span>
                         <span className="block break-all">{i.value}</span>
                       </span>
-                      {i.external && <><ExternalLink aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" /><span className="sr-only">(opens in a new tab)</span></>}
+                      {i.external && <><ExternalLink aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" /><span className="sr-only">{t("request.contact.new_tab")}</span></>}
                     </a>
                   </li>
                 );

@@ -1,0 +1,62 @@
+{
+  "toasts": {
+    "requester_told": " Se avisó al solicitante.",
+    "reply_sent": "Respuesta enviada.",
+    "reply_sent_told": "Respuesta enviada. Se avisó al solicitante.",
+    "note_added": "Nota agregada.",
+    "note_deleted": "Nota eliminada.",
+    "saved": "Guardado.",
+    "moved": "Movida a {{status}}."
+  },
+  "note_delete": {
+    "title": "¿Eliminar esta nota?",
+    "description": "Se elimina para todo el equipo.",
+    "confirm": "Eliminar nota"
+  },
+  "sr": {
+    "title": "Solicitud de soporte",
+    "open_failed": "No se pudo abrir",
+    "loading": "Cargando solicitud"
+  },
+  "open_failed": "No se pudo abrir esta solicitud",
+  "try_again": "Intentar de nuevo",
+  "loading": "Cargando solicitud…",
+  "request_ref": "Solicitud {{ref}}",
+  "sent": "enviada",
+  "requester": {
+    "title": "Solicitante",
+    "name": "Nombre",
+    "no_name": "Sin nombre",
+    "email": "Correo electrónico",
+    "role": "Rol",
+    "agency": "Agencia",
+    "sub_account": "Subcuenta",
+    "open": "Abrir",
+    "sent_from": "Enviada desde",
+    "browser": "Navegador",
+    "app_version": "Versión de la app"
+  },
+  "handling": {
+    "title": "Gestión",
+    "hint": "El nuevo estado se muestra al solicitante, a quien se le avisa. La prioridad y el responsable son solo para el equipo.",
+    "status": "Estado",
+    "priority": "Prioridad",
+    "assignee": "Asignado a",
+    "nobody": "Nadie",
+    "somebody_else": "Otra persona"
+  },
+  "conversation": "Conversación",
+  "reply": {
+    "title": "Responder",
+    "hint": "El solicitante la ve y recibe un aviso.",
+    "label": "Tu respuesta",
+    "send": "Enviar respuesta",
+    "send_solve": "Enviar y marcar como resuelta"
+  },
+  "note": {
+    "title": "Nota interna",
+    "hint": "Nunca se muestra al solicitante.",
+    "label": "Nueva nota",
+    "add": "Agregar nota"
+  }
+}
