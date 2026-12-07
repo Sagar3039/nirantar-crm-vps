@@ -1,0 +1,33 @@
+{
+  "title": "Envíos",
+  "count": "{{shown}} de {{total}}",
+  "count_capped": "{{shown}} de {{total}} (últimos {{max}})",
+  "search": "Buscar respuestas…",
+  "export_csv": "Exportar CSV",
+  "exported_one": "Se exportó {{count}} envío",
+  "exported_many": "Se exportaron {{count}} envíos",
+  "exported_other": "Se exportaron {{count}} envíos",
+  "errors": {
+    "no_permission": "No tienes permiso para ver los envíos.",
+    "load_failed": "No se pudieron cargar los envíos. Actualiza para intentarlo de nuevo."
+  },
+  "empty": {
+    "title": "Aún no hay envíos",
+    "body": "Comparte el enlace del formulario o insértalo en una página. Los nuevos envíos aparecen aquí.",
+    "no_match": "Ningún envío coincide",
+    "no_match_body": "Prueba con otra búsqueda."
+  },
+  "columns": {
+    "submitted": "Enviado",
+    "name": "Nombre",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "source": "Origen"
+  },
+  "show_answers": "Mostrar respuestas",
+  "hide_answers": "Ocultar respuestas",
+  "view_contact": "Ver contacto",
+  "direct": "Directo",
+  "page": "Página",
+  "notification_failed": "No se pudo enviar el correo de aviso al equipo. Revisa la configuración de correo de esta subcuenta."
+}

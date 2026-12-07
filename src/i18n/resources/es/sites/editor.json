@@ -1,0 +1,178 @@
+{
+  "loading": "Cargando editor…",
+  "not_found": {
+    "title": "Sitio no encontrado",
+    "body": "Puede que se haya eliminado o que pertenezca a otra subcuenta.",
+    "back": "Volver a Sitios"
+  },
+  "status": {
+    "published": "Publicado",
+    "draft": "Borrador"
+  },
+  "header": {
+    "back_funnels": "Embudos",
+    "back_websites": "Sitios web",
+    "untitled": "Sin título",
+    "funnel_summary_one": "Embudo · {{count}} paso · /s/…/{{slug}}",
+    "funnel_summary_many": "Embudo · {{count}} pasos · /s/…/{{slug}}",
+    "funnel_summary_other": "Embudo · {{count}} pasos · /s/…/{{slug}}",
+    "website_summary_one": "Sitio web · {{count}} página · /s/…/{{slug}}",
+    "website_summary_many": "Sitio web · {{count}} páginas · /s/…/{{slug}}",
+    "website_summary_other": "Sitio web · {{count}} páginas · /s/…/{{slug}}",
+    "preview_device": "Dispositivo de vista previa",
+    "desktop": "Escritorio",
+    "mobile": "Móvil",
+    "settings": "Configuración",
+    "view_live": "Ver en vivo",
+    "publishing": "Publicando…",
+    "publish_changes": "Publicar cambios",
+    "publish": "Publicar"
+  },
+  "left": {
+    "label": "Panel izquierdo",
+    "steps": "Pasos",
+    "pages": "Páginas",
+    "sections": "Secciones",
+    "add": "Agregar"
+  },
+  "fields": {
+    "name": "Nombre",
+    "slug": "Slug de la URL"
+  },
+  "pages": {
+    "add_step": "Agregar paso",
+    "add_page": "Agregar página",
+    "step_placeholder": "Formulario de pedido",
+    "page_placeholder": "Acerca de",
+    "stats": "{{views}} vistas · {{optins}} registros",
+    "move_up": "Subir {{name}}",
+    "move_down": "Bajar {{name}}",
+    "duplicate": "Duplicar {{name}}",
+    "delete": "Eliminar {{name}}"
+  },
+  "layers": {
+    "drag_hint": "{{name}}: arrastra para reordenar.",
+    "empty": "Aún no hay secciones. Abre “Agregar” para insertar una."
+  },
+  "confirm": {
+    "delete_page": {
+      "title": "¿Eliminar “{{name}}”?",
+      "body": "La página y sus secciones se eliminan al guardar. Si el sitio está publicado, la página deja de estar en línea en la próxima publicación.",
+      "confirm": "Eliminar página"
+    },
+    "unpublish": {
+      "title": "¿Despublicar “{{name}}”?",
+      "body": "Los visitantes verán “Página no encontrada” hasta que vuelvas a publicar. Tus páginas y estadísticas se conservan.",
+      "confirm": "Despublicar sitio"
+    },
+    "leave": {
+      "title": "¿Salir sin guardar?",
+      "body": "Se perderán los cambios de este sitio.",
+      "confirm": "Descartar cambios"
+    }
+  },
+  "validation": {
+    "name": "Ponle un nombre al sitio en Configuración.",
+    "slug": "Ponle un slug de URL al sitio en Configuración.",
+    "duplicate_slug": "Dos páginas usan la URL “{{slug}}”. Cambia el nombre de una en Configuración de la página."
+  },
+  "toasts": {
+    "section_removed": "Sección eliminada",
+    "need_one_page": "Un sitio necesita al menos una página.",
+    "too_large": "Este sitio es demasiado grande para guardarlo. Divide las páginas largas o elimina algunas secciones.",
+    "saved": "Sitio guardado",
+    "save_no_permission": "No tienes permiso para editar sitios en esta subcuenta.",
+    "save_failed": "No se pudo guardar el sitio. Inténtalo de nuevo.",
+    "published": "Publicado",
+    "publish_failed": "No se pudo publicar. Inténtalo de nuevo.",
+    "unpublished": "Sitio despublicado",
+    "unpublish_failed": "No se pudo despublicar. Inténtalo de nuevo."
+  },
+  "inspector": {
+    "video_unsupported": "Solo se pueden insertar enlaces de YouTube, Vimeo, Loom y Wistia.",
+    "choose_form": "Elige un formulario…",
+    "draft_suffix": "{{name}} (borrador)",
+    "choose_calendar": "Elige un calendario…",
+    "inactive_suffix": "{{name}} (inactivo)",
+    "move_up": "Subir sección",
+    "move_down": "Bajar sección",
+    "duplicate": "Duplicar sección",
+    "delete": "Eliminar sección",
+    "content": "Contenido",
+    "style": "Estilo",
+    "last_step": "Este es el último paso, así que no hay paso siguiente. Agrega uno o usa la configuración del propio formulario.",
+    "last_page": "Esta es la última página, así que no hay paso siguiente. Agrega una o usa la configuración del propio formulario.",
+    "no_forms": "Primero crea un formulario en la pestaña Formularios."
+  },
+  "style": {
+    "background": "Fondo",
+    "background_image": "Imagen de fondo",
+    "text_color": "Color del texto",
+    "accent_color": "Color de botones / acento",
+    "spacing": "Espaciado",
+    "width": "Ancho",
+    "alignment": "Alineación",
+    "center": "Centro",
+    "left": "Izquierda",
+    "font": "Fuente",
+    "site_font": "Fuente del sitio"
+  },
+  "page_settings": {
+    "step_title": "Configuración del paso",
+    "page_title": "Configuración de la página",
+    "seo": "Búsqueda y redes sociales",
+    "seo_title": "Título de la página",
+    "seo_description": "Meta descripción",
+    "chars_recommended": "{{used}}/{{max}} caracteres recomendados",
+    "og_image": "Imagen para compartir en redes",
+    "og_image_hint": "Lo ideal es 1200 × 630.",
+    "search_engines": "Motores de búsqueda",
+    "search_engines_hint": "Las páginas ocultas llevan una etiqueta noindex y quedan fuera del sitemap. Úsalo en pasos de agradecimiento y solo para miembros.",
+    "noindex": "Ocultar esta página de los motores de búsqueda",
+    "sitemap": "Sitemap para Google Search Console:"
+  },
+  "stats": {
+    "title": "Estadísticas",
+    "views": "Vistas",
+    "optins": "Registros",
+    "rate": "Tasa",
+    "explainer": "Visitantes únicos por sesión del navegador en la página publicada. Los registros cuentan los envíos de formularios hechos en esta página.",
+    "link_copied": "Enlace de la página copiado",
+    "copy_link": "Copiar enlace de la página"
+  },
+  "settings": {
+    "funnel_title": "Configuración del embudo",
+    "website_title": "Configuración del sitio web",
+    "description": "Los cambios se aplican al guardar.",
+    "unpublish": "Despublicar",
+    "type": "Tipo",
+    "type_hint": "Los embudos muestran los pasos en orden y los botones “Siguiente paso” avanzan. Los sitios web muestran un menú de páginas.",
+    "funnel": "Embudo",
+    "website": "Sitio web",
+    "brand_color": "Color de la marca",
+    "page_background": "Fondo de la página"
+  },
+  "domain": {
+    "label": "Dominio personalizado",
+    "hint": "Opcional. Tu sitio publicado sigue disponible en su dirección predeterminada en cualquier caso.",
+    "invalid": "Escribe un dominio como www.ejemplo.com (sin https:// ni ruta).",
+    "dns_records": "Registros DNS",
+    "status": {
+      "connected": "Conectado",
+      "pending": "Esperando el DNS",
+      "not_requested": "Aún no solicitado"
+    },
+    "instructions": "Agrégalos en el registrador de tu dominio y elimina cualquier otro registro A, AAAA o CNAME de este nombre. Al publicar el sitio se solicita el dominio. Revisamos el DNS cada 15 minutos: cuando apunte aquí, el dominio se conecta solo y obtiene su certificado SSL en la primera visita.",
+    "columns": {
+      "type": "Tipo",
+      "host": "Host",
+      "value": "Valor"
+    },
+    "not_set_up": "Tu agencia aún no ha configurado dominios personalizados en este servidor. Pídele la dirección a la que debe apuntar el dominio.",
+    "last_check": "Última revisión: {{error}}",
+    "checking": "Revisando...",
+    "check_now": "Revisar ahora",
+    "check_failed": "La revisión no se ejecutó. Inténtalo de nuevo.",
+    "until_then": "Los cambios de DNS pueden tardar unas horas. Mientras tanto, los visitantes usan <code>{{url}}</code>."
+  }
+}

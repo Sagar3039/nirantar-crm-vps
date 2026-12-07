@@ -1,0 +1,37 @@
+{
+  "color": {
+    "pick": "Pick colour",
+    "theme_default": "Theme default",
+    "use_theme": "Use theme colour"
+  },
+  "image": {
+    "wrong_type": "Choose an image file (PNG, JPG, WebP or GIF).",
+    "too_large": "Images must be 5 MB or smaller.",
+    "uploaded": "Image uploaded",
+    "no_permission": "You do not have permission to upload images here.",
+    "upload_failed": "Upload failed. Try again.",
+    "media": "Media",
+    "uploading": "Uploading…",
+    "upload": "Upload"
+  },
+  "link": {
+    "none": "No link",
+    "next": "Next step",
+    "page": "A page of this site",
+    "url": "Web address, email or phone",
+    "page_label": "Page",
+    "address": "Link address",
+    "address_placeholder": "https://example.com, mailto:… or tel:…"
+  },
+  "items": {
+    "title": "{{item}} {{n}}",
+    "move_up": "Move {{item}} {{n}} up",
+    "move_down": "Move {{item}} {{n}} down",
+    "remove": "Remove {{item}} {{n}}",
+    "add": "Add {{item}}"
+  },
+  "copy": {
+    "copied": "Copied",
+    "failed": "Could not copy. Select the text and copy it manually."
+  }
+}

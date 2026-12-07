@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import * as sitesPg from "@/lib/sitesApi";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Pagination, SearchInput, Section, Toolbar } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 import { allFields, formatAnswer, submissionsToRows, toCsv } from "./formModel";
 
 const MAX = 2000;
@@ -22,6 +24,7 @@ async function loadSubmissions(accountId, formId) {
 }
 
 export default function FormSubmissions({ accountId, form }) {
+  const { t } = useTranslation("sites");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -34,7 +37,7 @@ export default function FormSubmissions({ accountId, form }) {
     setRows(null);
     loadSubmissions(accountId, form.id)
       .then((r) => !off && setRows(r))
-      .catch((err) => { console.error(err); if (!off) setError(err?.code === "permission-denied" ? "You do not have permission to view submissions." : "Could not load submissions. Refresh to try again."); });
+      .catch((err) => { console.error(err); if (!off) setError(err?.code === "permission-denied" ? "no_permission" : "load_failed"); });
     return () => { off = true; };
   }, [accountId, form.id]);
 
@@ -57,25 +60,25 @@ export default function FormSubmissions({ accountId, form }) {
     a.download = `${(form.name || "form").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-submissions-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success(`Exported ${filtered.length} submission${filtered.length === 1 ? "" : "s"}`);
+    toast.success(t("submissions.exported", { count: filtered.length }));
   };
 
   return (
-    <Section flush title="Submissions" description={rows ? `${filtered.length} of ${rows.length}${rows.length >= MAX ? ` (latest ${MAX})` : ""}` : "Loading…"}>
+    <Section flush title={t("submissions.title")} description={rows ? (rows.length >= MAX ? t("submissions.count_capped", { shown: filtered.length, total: rows.length, max: MAX }) : t("submissions.count", { shown: filtered.length, total: rows.length })) : t("common:status.loading")}>
       <Toolbar className="border-t border-line px-5 py-3">
-        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search answers…" className="w-full max-w-xs" />
+        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("submissions.search")} className="w-full max-w-xs" />
         <div className="ml-auto">
-          <Button variant="outline" size="sm" onClick={exportCsv} disabled={!filtered.length}><Download aria-hidden="true" />Export CSV</Button>
+          <Button variant="outline" size="sm" onClick={exportCsv} disabled={!filtered.length}><Download aria-hidden="true" />{t("submissions.export_csv")}</Button>
         </div>
       </Toolbar>
       {error ? (
-        <p role="alert" className="border-t border-line px-5 py-6 text-[13px] text-red-400">{error}</p>
+        <p role="alert" className="border-t border-line px-5 py-6 text-[13px] text-red-400">{error === "no_permission" ? t("submissions.errors.no_permission") : t("submissions.errors.load_failed")}</p>
       ) : !rows ? (
         <ul className="divide-y divide-line border-t border-line">
           {[0, 1, 2, 3].map((i) => <li key={i} className="px-5 py-3.5"><div className="h-3 w-72 animate-pulse rounded bg-surface-3" /></li>)}
         </ul>
       ) : !filtered.length ? (
-        <EmptyState className="border-t border-line" icon={Inbox} title={rows.length ? "No submissions match" : "No submissions yet"} body={rows.length ? "Try a different search." : "Share the form link or embed it on a page. New submissions appear here."} />
+        <EmptyState className="border-t border-line" icon={Inbox} title={rows.length ? t("submissions.empty.no_match") : t("submissions.empty.title")} body={rows.length ? t("submissions.empty.no_match_body") : t("submissions.empty.body")} />
       ) : (
         <>
           <div className="overflow-x-auto border-t border-line">
@@ -83,11 +86,11 @@ export default function FormSubmissions({ accountId, form }) {
               <thead>
                 <tr className="border-b border-line text-[12px] font-medium text-ink-3">
                   <th scope="col" className="w-8 py-2 pl-5" />
-                  <th scope="col" className="py-2 pr-4 font-medium">Submitted</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Name</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Email</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Phone</th>
-                  <th scope="col" className="py-2 pr-5 font-medium">Source</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">{t("submissions.columns.submitted")}</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">{t("submissions.columns.name")}</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">{t("submissions.columns.email")}</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">{t("submissions.columns.phone")}</th>
+                  <th scope="col" className="py-2 pr-5 font-medium">{t("submissions.columns.source")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -97,19 +100,19 @@ export default function FormSubmissions({ accountId, form }) {
                     <FragmentRow key={r.id}>
                       <tr className="transition-colors hover:bg-surface-2">
                         <td className="py-2.5 pl-5">
-                          <button type="button" aria-expanded={isOpen} aria-label={isOpen ? "Hide answers" : "Show answers"} onClick={() => setOpen(isOpen ? null : r.id)} className="grid h-6 w-6 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink">
+                          <button type="button" aria-expanded={isOpen} aria-label={isOpen ? t("submissions.hide_answers") : t("submissions.show_answers")} onClick={() => setOpen(isOpen ? null : r.id)} className="grid h-6 w-6 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink">
                             {isOpen ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronRight aria-hidden="true" className="h-4 w-4" />}
                           </button>
                         </td>
-                        <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-ink-2">{r.created_at ? new Date(r.created_at).toLocaleString() : "—"}</td>
+                        <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-ink-2">{formatDateTime(r.created_at) || "—"}</td>
                         <td className="py-2.5 pr-4 text-ink">
                           {r.contact_id ? (
-                            <Link to={`/account/${accountId}/contacts/${r.contact_id}`} className="hover:text-blue-300 hover:underline">{formatAnswer(nameField ? r.answers?.[nameField.id] : "") || [r.contact_fields?.first_name, r.contact_fields?.last_name].filter(Boolean).join(" ") || "View contact"}</Link>
+                            <Link to={`/account/${accountId}/contacts/${r.contact_id}`} className="hover:text-blue-300 hover:underline">{formatAnswer(nameField ? r.answers?.[nameField.id] : "") || [r.contact_fields?.first_name, r.contact_fields?.last_name].filter(Boolean).join(" ") || t("submissions.view_contact")}</Link>
                           ) : formatAnswer(nameField ? r.answers?.[nameField.id] : "") || "—"}
                         </td>
                         <td className="py-2.5 pr-4 text-ink-2">{r.email || "—"}</td>
                         <td className="py-2.5 pr-4 text-ink-2">{r.phone || "—"}</td>
-                        <td className="max-w-[220px] truncate py-2.5 pr-5 text-ink-3">{r.utm?.utm_source || (r.page?.url ? r.page.url.replace(/^https?:\/\//, "") : "Direct")}</td>
+                        <td className="max-w-[220px] truncate py-2.5 pr-5 text-ink-3">{r.utm?.utm_source || (r.page?.url ? r.page.url.replace(/^https?:\/\//, "") : t("submissions.direct"))}</td>
                       </tr>
                       {isOpen && (
                         <tr className="bg-surface-2">
@@ -125,8 +128,8 @@ export default function FormSubmissions({ accountId, form }) {
                               {Object.entries(r.utm || {}).map(([k, v]) => (
                                 <div key={k}><dt className="font-mono text-[12px] text-ink-3">{k}</dt><dd className="text-ink-2">{v}</dd></div>
                               ))}
-                              {r.page?.url ? <div className="sm:col-span-2"><dt className="text-[12px] text-ink-3">Page</dt><dd className="break-all text-ink-2">{r.page.url}</dd></div> : null}
-                              {r.notification === "failed" ? <div className="sm:col-span-2 text-[12px] text-amber-300">Staff notification email could not be sent. Check Email Settings for this sub-account.</div> : null}
+                              {r.page?.url ? <div className="sm:col-span-2"><dt className="text-[12px] text-ink-3">{t("submissions.page")}</dt><dd className="break-all text-ink-2">{r.page.url}</dd></div> : null}
+                              {r.notification === "failed" ? <div className="sm:col-span-2 text-[12px] text-amber-300">{t("submissions.notification_failed")}</div> : null}
                             </dl>
                           </td>
                         </tr>

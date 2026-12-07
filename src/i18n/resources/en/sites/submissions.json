@@ -1,0 +1,32 @@
+{
+  "title": "Submissions",
+  "count": "{{shown}} of {{total}}",
+  "count_capped": "{{shown}} of {{total}} (latest {{max}})",
+  "search": "Search answers…",
+  "export_csv": "Export CSV",
+  "exported_one": "Exported {{count}} submission",
+  "exported_other": "Exported {{count}} submissions",
+  "errors": {
+    "no_permission": "You do not have permission to view submissions.",
+    "load_failed": "Could not load submissions. Refresh to try again."
+  },
+  "empty": {
+    "title": "No submissions yet",
+    "body": "Share the form link or embed it on a page. New submissions appear here.",
+    "no_match": "No submissions match",
+    "no_match_body": "Try a different search."
+  },
+  "columns": {
+    "submitted": "Submitted",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "source": "Source"
+  },
+  "show_answers": "Show answers",
+  "hide_answers": "Hide answers",
+  "view_contact": "View contact",
+  "direct": "Direct",
+  "page": "Page",
+  "notification_failed": "Staff notification email could not be sent. Check Email Settings for this sub-account."
+}
