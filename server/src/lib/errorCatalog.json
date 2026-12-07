@@ -1,0 +1,2474 @@
+{
+  "exact": {
+    "A 6-digit verification code is required.": "6_digit_verification_code_required",
+    "A JSON object is required.": "json_object_required",
+    "A broadcast that was sent can't be edited.": "broadcast_that_was_sent_ca_not",
+    "A contact with this email or phone already exists and is assigned to someone else.": "contact_with_this_email_or_phone",
+    "A credentials document needs sub_account_id.": "credentials_document_needs_sub_account_id",
+    "A custom value needs a name.": "custom_value_needs_name",
+    "A date filter needs a date.": "date_filter_needs_date",
+    "A draft cannot hold signatures.": "draft_cannot_hold_signatures",
+    "A field name is not valid.": "field_name_not_valid",
+    "A filter value must be text.": "filter_value_must_text",
+    "A folder cannot go inside itself.": "folder_cannot_go_inside_itself",
+    "A macro needs a reply text, a status or a severity.": "macro_needs_reply_text_status_or",
+    "A markup needs the Agency Pro plan. Unlimited rebills at cost.": "markup_needs_agency_pro_plan_unlimited",
+    "A new document must be a draft without signatures.": "new_document_must_draft_without_signatures",
+    "A note needs text (at most 20,000 characters).": "note_needs_text_at_most_20",
+    "A number of days must be a whole number from 0.": "number_days_must_whole_number_from",
+    "A page's sections must be a list.": "page_s_sections_must_list",
+    "A paid invoice cannot be voided. Record a refund instead.": "paid_invoice_cannot_voided_record_refund",
+    "A path is not a file path.": "path_not_file_path",
+    "A per-sub-account role must be Sub-Account Admin, Staff or Viewer.": "per_sub_account_role_must_sub",
+    "A phone menu needs at least one option.": "phone_menu_needs_at_least",
+    "A sign-in email was sent to this member several times in the last hour. Try again later.": "sign_in_email_was_sent_this",
+    "A sub-account with this id already exists.": "sub_account_with_this_id_already",
+    "A tag needs a name.": "tag_needs_name",
+    "A valid client email is required.": "valid_client_email_required",
+    "A valid email address is required.": "valid_email_address_required",
+    "A valid email is required.": "valid_email_required",
+    "A valid id is required.": "valid_id_required",
+    "A video still must be a picture.": "video_still_must_picture",
+    "A void estimate cannot be invoiced.": "void_estimate_cannot_invoiced",
+    "AI is not included in this plan.": "ai_not_included_in_this_plan",
+    "AI is not set up on this server yet. Ask the platform admin to add the Anthropic API key.": "ai_not_set_up_on_this",
+    "API key not found.": "api_key_not_found",
+    "Account SID (AC...) and Auth Token are required.": "account_sid_ac_and_auth_token",
+    "Account SID and Auth Token are required.": "account_sid_and_auth_token_required",
+    "Account deletion is not set up on this server.": "account_deletion_not_set_up_on",
+    "Add 1 to 50 lines.": "add_1_50_lines",
+    "Add a card to start your free trial first (Settings → Billing).": "add_card_start_free_trial_first",
+    "Add at least one item.": "add_at_least_one_item",
+    "Add up to 20 tax rates.": "add_up_20_tax_rates",
+    "Add your Anthropic API key (ANTHROPIC_API_KEY) to use AI agents.": "add_anthropic_api_key_anthropic_api",
+    "Add your MSG91 auth key first.": "add_msg91_auth_key_first",
+    "Add your review link in Reputation → Settings first.": "add_review_link_in_reputation_settings",
+    "Agency email settings require the agency owner or a platform admin.": "agency_email_settings_require_agency_owner",
+    "Agency owners already have access to every sub-account.": "agency_owners_already_have_access_every",
+    "Agency owners can only be changed from the agency Team page.": "agency_owners_can_only_changed_from",
+    "Agency owners can only be removed by a platform admin.": "agency_owners_can_only_removed_by",
+    "Agency owners cannot grant platform admin or agency owner access. Ask a platform admin.": "agency_owners_cannot_grant_platform_admin",
+    "Agency owners cannot modify a platform admin.": "agency_owners_cannot_modify_platform_admin",
+    "Agency-level settings require the agency owner or a platform admin.": "agency_level_settings_require_agency_owner",
+    "Agent not found.": "agent_not_found",
+    "Amazon SES is not set up on this server (AWS credentials and EMAIL_FROM).": "amazon_ses_not_set_up_on",
+    "Amount must be greater than zero.": "amount_must_greater_than",
+    "Amount off must be more than zero.": "amount_off_must_more_than",
+    "An agency is required before sub-accounts can be assigned.": "agency_required_before_sub_accounts_can",
+    "An agency must be specified for this team member.": "agency_must_specified_for_this_team",
+    "An attached file is not in this sub-account's Media Storage (it may have been deleted).": "attached_file_not_in_this_sub",
+    "An e-mail address is required.": "e_mail_address_required",
+    "An email address is required to add a team member.": "email_address_required_add_team_member",
+    "An external link needs a web address starting with https://.": "external_link_needs_web_address_starting",
+    "An invite was just sent. Wait a minute before sending another.": "invite_was_just_sent_wait_minute",
+    "Another calendar already uses this link.": "another_calendar_already_uses_this_link",
+    "Another category already uses this address.": "another_category_already_uses_this_address",
+    "Another section of this category already uses this address.": "another_section_this_category_already_uses",
+    "Ask the assistant your question first.": "ask_assistant_question_first",
+    "At most 10 forwarding numbers.": "at_most_10_forwarding_numbers",
+    "At most 30 SLA breach reasons.": "at_most_30_sla_breach_reasons",
+    "At most 50 tags at a time.": "at_most_50_tags_at_time",
+    "Attach at most 10 files.": "attach_at_most_10_files",
+    "Attachment URL does not match its file path.": "attachment_url_does_not_match_file",
+    "Attachment URL is invalid.": "attachment_url_invalid",
+    "Attachment URL must be a Firebase Storage or CRM file URL.": "attachment_url_must_firebase_storage_or",
+    "Attachment is not in this sub-account's conversation files or Media Storage.": "attachment_not_in_this_sub_account",
+    "Attachments are limited to 10 MB in total.": "attachments_limited_10_mb_in_total",
+    "Authentication required to link phone number.": "authentication_required_link_phone_number",
+    "Auto-recharge needs online payments, which are not connected yet. Ask the platform to top up your wallet.": "auto_recharge_needs_online_payments_which",
+    "Availability: the end time must be after the start time.": "availability_end_time_must_after_start",
+    "Availability: unknown time zone.": "availability_unknown_time_zone",
+    "Bad auth_time.": "bad_auth_time",
+    "Bad token signature.": "bad_token_signature",
+    "Bill every 1 to 52 periods.": "bill_every_1_52_periods",
+    "Billing account not found.": "billing_account_not_found",
+    "Billing is busy right now, so this was not sent. Try again in a moment.": "billing_busy_right_now_so_this",
+    "Browser calling requires a Twilio API Key SID (SK...), API Secret, and TwiML App SID (AP...). Configure them in Settings → Phone Integration.": "browser_calling_requires_twilio_api_key",
+    "Bulk action not found.": "bulk_action_not_found",
+    "Business email is invalid.": "business_email_invalid",
+    "Business name is required.": "business_name_required",
+    "CALENDAR_OAUTH_REDIRECT_URI (or PUBLIC_API_URL) is not set.": "calendar_oauth_redirect_uri_or_public",
+    "CREDENTIALS_KEY is not set: calendar keys cannot be stored.": "credentials_key_not_set_calendar_keys",
+    "CREDENTIALS_KEY is not set: calendar tokens cannot be stored.": "credentials_key_not_set_calendar_tokens",
+    "Call recording settings change in Settings > Call Recording only.": "call_recording_settings_change_in_settings",
+    "Can only invite with Sub-Account Admin, Staff, or Viewer roles.": "can_only_invite_with_sub_account",
+    "Can't remove the last active owner of this agency. Promote another owner first, or ask a platform admin.": "ca_not_remove_last_active_owner",
+    "Can't remove the last active platform admin. Promote another user first.": "ca_not_remove_last_active_platform",
+    "Capacity must be 0-500 open cases.": "capacity_must_0_500_open_cases",
+    "Card payments on this page are not available. Pay the business directly.": "card_payments_on_this_page_not",
+    "Change either the email or the phone.": "change_either_email_or_phone",
+    "Choose SMS or email.": "choose_sms_or_email",
+    "Choose Twilio or MSG91.": "choose_twilio_or_msg91",
+    "Choose a case.": "choose_case",
+    "Choose a different pipeline.": "choose_different_pipeline",
+    "Choose a lead form.": "choose_lead_form",
+    "Choose a macro.": "choose_macro",
+    "Choose a payment link of this account.": "choose_payment_link_this_account",
+    "Choose a period of at most 400 days.": "choose_period_at_most_400_days",
+    "Choose a person.": "choose_person",
+    "Choose a pipeline.": "choose_pipeline",
+    "Choose a plan: Free, Gold or Platinum.": "choose_plan_free_gold_or_platinum",
+    "Choose a product module.": "choose_product_module",
+    "Choose a queue.": "choose_queue",
+    "Choose a rating from 1 to 5.": "choose_rating_from_1_5",
+    "Choose a reason from the list.": "choose_reason_from_list",
+    "Choose a severity.": "choose_severity",
+    "Choose a status.": "choose_status",
+    "Choose a sub-account.": "choose_sub_account",
+    "Choose an AWS region.": "choose_aws_region",
+    "Choose an agency first.": "choose_agency_first",
+    "Choose an agency.": "choose_agency",
+    "Choose another address (slug) for this article.": "choose_another_address_slug_for_this",
+    "Choose another case to merge into.": "choose_another_case_merge_into",
+    "Choose at least one sub-account for this role.": "choose_at_least_one_sub_account",
+    "Choose at least one tag.": "choose_at_least_one_tag",
+    "Choose courses of this account.": "choose_courses_this_account",
+    "Choose email or text message.": "choose_email_or_text_message",
+    "Choose somebody from the support team.": "choose_somebody_from_support_team",
+    "Choose the CSV file exported from your DLT portal.": "choose_csv_file_exported_from_dlt",
+    "Choose the SLA: first response or resolution.": "choose_sla_first_response_or_resolution",
+    "Choose the agency.": "choose_agency_2",
+    "Choose the category of the section.": "choose_category_section",
+    "Choose the files or folders to download.": "choose_files_or_folders_download",
+    "Choose what to change.": "choose_what_change",
+    "Codes by text message are not available. Use your email address instead.": "codes_by_text_message_not_available",
+    "Codes can't be emailed right now. Use the link instead.": "codes_ca_not_emailed_right_now",
+    "Codes can't be emailed right now. Use the reset link instead.": "codes_ca_not_emailed_right_now_2",
+    "Codes can't be emailed right now. Use your password instead.": "codes_ca_not_emailed_right_now_3",
+    "Codes can't be texted right now. Use email instead.": "codes_ca_not_texted_right_now",
+    "Confirm the purchase (the number is billed monthly by Twilio).": "confirm_purchase_number_billed_monthly_by",
+    "Confirm your address with the link we e-mail you.": "confirm_address_with_link_we_e",
+    "Confirm your email address: sign in with the link we email you.": "confirm_email_address_sign_in_with",
+    "Connect the agency's Twilio account (with its Auth Token) in Agency Settings > Phone Integration first.": "connect_agency_s_twilio_account_with",
+    "Connecting Gmail / Outlook is not set up on this server yet (the OAuth client and CREDENTIALS_KEY).": "connecting_gmail_outlook_not_set_up",
+    "Contact not found in this sub-account.": "contact_not_found_in_this_sub",
+    "Contact not found. Reload the page and try again.": "contact_not_found_reload_page_and",
+    "Could not fetch the recording from Twilio.": "could_not_fetch_recording_from_twilio",
+    "Could not find a free document number. Check the number prefix in Settings.": "could_not_find_free_document_number",
+    "Could not generate a unique referral code. Try again.": "could_not_generate_unique_referral_code",
+    "Could not reach Twilio to check these credentials. Try again in a moment.": "could_not_reach_twilio_check_these",
+    "Could not send the reply.": "could_not_send_reply",
+    "Could not send the test.": "could_not_send_test",
+    "Coupon code must be 3 to 30 letters, numbers, - or _.": "coupon_code_must_3_30_letters",
+    "Coupons cannot be used on this payment.": "coupons_cannot_used_on_this_payment",
+    "Create a new invoice to set up a recurring schedule.": "create_new_invoice_set_up_recurring",
+    "Credit notes are part of your tax records and cannot be deleted.": "credit_notes_part_tax_records_and",
+    "Custom domains are not set up on this server yet (SITES_DOMAIN_TARGETS).": "custom_domains_not_set_up_on",
+    "Custom value not found.": "custom_value_not_found",
+    "Custom values are not set up on this server.": "custom_values_not_set_up_on",
+    "Customer email is invalid.": "customer_email_invalid",
+    "Customer name is required.": "customer_name_required",
+    "Customer name or email is required.": "customer_name_or_email_required",
+    "Customer phone is invalid.": "customer_phone_invalid",
+    "DND is on or off.": "dnd_on_or_off",
+    "Describe the image you want (a few words at least).": "describe_image_want_few_words_at",
+    "Describe what the workflow should do.": "describe_what_workflow_should_do",
+    "Direction is inbound or outbound.": "direction_inbound_or_outbound",
+    "Discount and tax must be between 0 and 100%.": "discount_and_tax_must_between_0",
+    "Domain checks aren't set up on this server (no AWS role or identity key).": "domain_checks_not_set_up_on",
+    "Domain verification isn't set up on this server yet (the platform admin adds the SES identity key). Emails still go out from the platform sender.": "domain_verification_not_set_up_on",
+    "Due in must be 0 to 365 days.": "due_in_must_0_365_days",
+    "Each menu option needs one key: 0-9, * or #.": "each_menu_option_needs_one_key",
+    "End date must be after the start date.": "end_date_must_after_start_date",
+    "Enter a company name.": "enter_company_name",
+    "Enter a domain like www.example.com (no https:// or path).": "enter_domain_like_www_example_com",
+    "Enter a domain you own, like example.com.": "enter_domain_own_like_example_com",
+    "Enter a domain, like example.com.": "enter_domain_like_example_com",
+    "Enter a file name.": "enter_file_name",
+    "Enter a folder name.": "enter_folder_name",
+    "Enter a name.": "enter_name",
+    "Enter a non-zero amount in minor units.": "enter_non_zero_amount_in_minor",
+    "Enter a valid From address.": "enter_valid_from_address",
+    "Enter a valid Reply-To address.": "enter_valid_reply_address",
+    "Enter a valid billing email.": "enter_valid_billing_email",
+    "Enter a valid email for invoices.": "enter_valid_email_for_invoices",
+    "Enter a valid phone number.": "enter_valid_phone_number",
+    "Enter a web address starting with https://.": "enter_web_address_starting_with_https",
+    "Enter an amount above zero, or leave it empty to credit everything that is left.": "enter_amount_above_zero_or_leave",
+    "Enter an amount of at least 0.50.": "enter_amount_at_least_0_50",
+    "Enter the 6-digit code.": "enter_6_digit_code",
+    "Enter the AWS access key ID and secret access key.": "enter_aws_access_key_id_and",
+    "Enter the AWS keys to test first.": "enter_aws_keys_test_first",
+    "Enter the SendGrid API key.": "enter_sendgrid_api_key",
+    "Enter the email address the test should go to.": "enter_email_address_test_should_go",
+    "Enter the path to redirect, like /old-page.": "enter_path_redirect_like_old_page",
+    "Enter the secret access key that belongs to this access key ID.": "enter_secret_access_key_that_belongs",
+    "Enter your MSG91 auth key to test it.": "enter_msg91_auth_key_test",
+    "Enter your email address or phone number.": "enter_email_address_or_phone_number",
+    "Enter your email address.": "enter_email_address",
+    "Escalate to L2, L3 or a manager.": "escalate_l2_l3_or_manager",
+    "Every calendar needs an id (lower-case letters, digits, - or _).": "every_calendar_needs_id_lower_case",
+    "Every item needs a name.": "every_item_needs_name",
+    "Every line needs a description and a positive amount.": "every_line_needs_description_and_positive",
+    "Every page must be an object.": "every_page_must_object",
+    "Every page needs an id.": "every_page_needs_id",
+    "Every queue needs an id (lower-case letters, digits, - or _).": "every_queue_needs_id_lower_case",
+    "Every row must be an object.": "every_row_must_object",
+    "Every tax rate needs a name.": "every_tax_rate_needs_name",
+    "Every write needs an id and a patch object.": "every_write_needs_id_and_patch",
+    "Export not found.": "export_not_found",
+    "External links cannot be published.": "external_links_cannot_published",
+    "Facebook Lead Ads aren't turned on for this platform yet. Ask the platform admin to turn them on in Platform Settings.": "facebook_lead_ads_not_turned_on",
+    "Facebook didn't turn on leads for this Page. Click Reconnect and allow every permission.": "facebook_did_not_turn_on_leads",
+    "Facebook isn't set up on this platform yet. Ask the platform admin to set up the Meta app.": "facebook_not_set_up_on_this",
+    "File links are not set up on this server.": "file_links_not_set_up_on",
+    "File storage is not set up on this server.": "file_storage_not_set_up_on",
+    "Filters need groups.": "filters_need_groups",
+    "Finish setting up your account before adding a phone number.": "finish_setting_up_account_before_adding",
+    "Finish setting up your account first.": "finish_setting_up_account_first",
+    "Firebase Authentication admin is not set up on this server (FIREBASE_SERVICE_ACCOUNT_JSON).": "firebase_authentication_admin_not_set_up",
+    "Firebase Authentication cannot be reached from this server.": "firebase_authentication_cannot_reached_from_this",
+    "Firebase Authentication could not be reached. Try again in a minute.": "firebase_authentication_could_not_reached_try",
+    "Folder not found.": "folder_not_found",
+    "Form not found.": "form_not_found",
+    "GSTIN is invalid.": "gstin_invalid",
+    "GSTR-1 export isn't available on the VPS yet.": "gstr_1_export_not_available_on",
+    "Give a reason for the adjustment.": "give_reason_for_adjustment",
+    "Give a reason to close an open case (merged, duplicate, spam or no response).": "give_reason_close_open_case_merged",
+    "Give a reason.": "give_reason",
+    "Give at least one of first_name, last_name, email or phone.": "give_at_least_one_first_name",
+    "Give ids or filters.": "give_ids_or_filters",
+    "Give ids, filters or spec.": "give_ids_filters_or_spec",
+    "Give the category a name.": "give_category_name",
+    "Give the link a name.": "give_link_name",
+    "Give the macro a name.": "give_macro_name",
+    "Give the pipeline a name.": "give_pipeline_name",
+    "Give the section a name.": "give_section_name",
+    "Give the site a URL slug before publishing.": "give_site_url_slug_before_publishing",
+    "Give the view a name.": "give_view_name",
+    "Grace days must be 0-90.": "grace_days_must_0_90",
+    "Import not found.": "import_not_found",
+    "Incoming call timeout must be between 5 and 120 seconds.": "incoming_call_timeout_must_between_5",
+    "Interval must be monthly or yearly.": "interval_must_monthly_or_yearly",
+    "Invalid billing interval.": "invalid_billing_interval",
+    "Invalid calendar id.": "invalid_calendar_id",
+    "Invalid module_id.": "invalid_module_id",
+    "Invalid payment link.": "invalid_payment_link",
+    "Invalid phone number format.": "invalid_phone_number_format",
+    "Invalid phone number format. Please provide a valid number.": "invalid_phone_number_format_provide_valid",
+    "Invalid recording id.": "invalid_recording_id",
+    "Invalid verification code. Please check and try again.": "invalid_verification_code_check_and_try",
+    "Invitation does not belong to this sub-account.": "invitation_does_not_belong_this_sub",
+    "Invitation link not found or invalid.": "invitation_link_not_found_or_invalid",
+    "Invitation not found.": "invitation_not_found",
+    "Invoice is already paid.": "invoice_already_paid",
+    "Invoice not found.": "invoice_not_found",
+    "Invoices and credit notes need different number prefixes.": "invoices_and_credit_notes_need_different",
+    "Keep at least one SLA breach reason.": "keep_at_least_one_sla_breach",
+    "Keep the description under 1,000 characters.": "keep_description_under_1_000_characters",
+    "Language must be a two-letter code.": "language_must_two_letter_code",
+    "Lesson not found.": "lesson_not_found",
+    "Level must be L1, L2 or L3.": "level_must_l1_l2_or_l3",
+    "MSG91 is no longer set up for this sub-account.": "msg91_no_longer_set_up_for",
+    "Mailbox not found.": "mailbox_not_found",
+    "Mailbox sync is not set up on this server.": "mailbox_sync_not_set_up_on",
+    "Malformed token.": "malformed_token",
+    "Markup must be 0 to 1000%.": "markup_must_0_1000",
+    "Markup must be between 0% and 1000%.": "markup_must_between_0_and_1000",
+    "Max uses is invalid.": "max_uses_invalid",
+    "Member not found.": "member_not_found",
+    "Memberships are not included in this account's plan.": "memberships_not_included_in_this_account",
+    "Message is too long (max 1600 characters).": "message_too_long_max_1600_characters",
+    "Messages can be scheduled up to a year ahead.": "messages_can_scheduled_up_year_ahead",
+    "Missing authorization code.": "missing_authorization_code",
+    "Name at least one tag to add or remove.": "name_at_least_one_tag_add",
+    "Name the tag and its new name.": "name_tag_and_new_name",
+    "Names and keys change through Edit (so they are never duplicated).": "names_and_keys_change_through_edit",
+    "No SendGrid API key to test - enter one first.": "no_sendgrid_api_key_test_enter",
+    "No Twilio credentials for this sub-account.": "no_twilio_credentials_for_this_sub",
+    "No Twilio credentials found. Configure them in Settings.": "no_twilio_credentials_found_configure_them",
+    "No Twilio phone number assigned to this sub-account. Assign one in Settings → Phone Numbers.": "no_twilio_phone_number_assigned_this",
+    "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → Phone Integration.": "no_whatsapp_sender_configured_set_whatsapp",
+    "No account uses this phone number yet. Sign up first.": "no_account_uses_this_phone_number",
+    "No agency for this account.": "no_agency_for_this_account",
+    "No agency is linked to your account.": "no_agency_linked_account",
+    "No agency selected.": "no_agency_selected",
+    "No billing account.": "no_billing_account",
+    "No case with that number.": "no_case_with_that_number",
+    "No contacts match this list.": "no_contacts_match_this_list",
+    "No contacts to send to.": "no_contacts_send",
+    "No membership found for this email.": "no_membership_found_for_this_email",
+    "No such contact in this sub-account.": "no_such_contact_in_this_sub",
+    "No such login.": "no_such_login",
+    "Not a Twilio media link.": "not_twilio_media_link",
+    "Not found in this account.": "not_found_in_this_account",
+    "Not sent: MSG91 is chosen for SMS in this sub-account, but its auth key is missing. Add it in Settings → SMS Provider.": "not_sent_msg91_chosen_for_sms",
+    "Notes need a contact: save this number as a contact first.": "notes_need_contact_save_this_number",
+    "Nothing is left to pay on this invoice.": "nothing_left_pay_on_this_invoice",
+    "Nothing to change.": "nothing_change",
+    "Nothing to resume.": "nothing_resume",
+    "Numbers on the platform's Twilio account are billed from the wallet every month, which is not available yet. Buy the number on the agency's own Twilio account.": "numbers_on_platform_s_twilio_account",
+    "Offer not found in this account.": "offer_not_found_in_this_account",
+    "One of the contacts no longer exists. Refresh and try again.": "one_contacts_no_longer_exists_refresh",
+    "One of the custom fields you picked no longer exists. Pick it again.": "one_custom_fields_picked_no_longer",
+    "Online payment of payment links needs the Razorpay connection (not connected yet).": "online_payment_payment_links_needs_razorpay",
+    "Online payments are not connected yet. Pay by bank transfer / UPI; the platform records the payment and your wallet or invoice is updated.": "online_payments_not_connected_yet_pay",
+    "Only Platform Admins and Agency Owners can add new team members.": "only_platform_admins_and_agency_owners",
+    "Only Platform Admins can assign the Platform Admin role.": "only_platform_admins_can_assign_platform",
+    "Only a platform admin can create a sub-account in another agency.": "only_platform_admin_can_create_sub",
+    "Only a scheduled broadcast (or a maintenance notice that hasn't ended) can be cancelled.": "only_scheduled_broadcast_or_maintenance_notice",
+    "Only a subscription set to cancel at period end can be resumed.": "only_subscription_set_cancel_at_period",
+    "Only a workflow that shipped with the platform can be restored.": "only_workflow_that_shipped_with_platform",
+    "Only account admins can change coupons.": "only_account_admins_can_change_coupons",
+    "Only account admins can change payment settings.": "only_account_admins_can_change_payment",
+    "Only account admins can manage billing.": "only_account_admins_can_manage_billing",
+    "Only agencies can subscribe to a platform plan.": "only_agencies_can_subscribe_platform_plan",
+    "Only agencies start a platform trial.": "only_agencies_start_platform_trial",
+    "Only an invoice that was sent can get a credit note.": "only_invoice_that_was_sent_can",
+    "Only drafts and voided documents can be deleted.": "only_drafts_and_voided_documents_can",
+    "Only drafts can be deleted. Cancel a scheduled broadcast instead.": "only_drafts_can_deleted_cancel_scheduled",
+    "Only drafts can be edited.": "only_drafts_can_edited",
+    "Only e-signature documents (with blocks) are created here.": "only_e_signature_documents_with_blocks",
+    "Only open cases can be escalated. Reopen it first.": "only_open_cases_can_escalated_reopen",
+    "Only platform admins can manage suggestions.": "only_platform_admins_can_manage_suggestions",
+    "Only platform admins can open the support inbox.": "only_platform_admins_can_open_support",
+    "Only platform admins can see CSP reports.": "only_platform_admins_can_see_csp",
+    "Only platform admins can see the status page.": "only_platform_admins_can_see_status",
+    "Only published articles can be marked as reviewed.": "only_published_articles_can_marked_as",
+    "Only sub-account admins can see billing for a contact.": "only_sub_account_admins_can_see",
+    "Only succeeded payments can be refunded.": "only_succeeded_payments_can_refunded",
+    "Only the agency can set up the sub-account's owner. To change the main email, use Change in Business Profile.": "only_agency_can_set_up_sub",
+    "Only the agency or a platform admin can change it without a code.": "only_agency_or_platform_admin_can",
+    "Only the agency owner can create a Twilio subaccount.": "only_agency_owner_can_create_twilio",
+    "Only the agency owner can delete a login.": "only_agency_owner_can_delete_login",
+    "Only the agency owner can manage API keys.": "only_agency_owner_can_manage_api",
+    "Only the agency owner can manage billing.": "only_agency_owner_can_manage_billing",
+    "Only the agency owner can see the agency's storage.": "only_agency_owner_can_see_agency",
+    "Only the owner of this opportunity (or an admin) can change who owns it.": "only_owner_this_opportunity_or_admin",
+    "Only the person who saved this view or a sub-account admin can change it.": "only_person_who_saved_this_view",
+    "Only the person who scheduled this message or an admin of this sub-account can change or cancel it.": "only_person_who_scheduled_this_message",
+    "Only the person who started it or a sub-account admin can cancel it.": "only_person_who_started_or_sub",
+    "Only the person who wrote this note or an admin can edit it.": "only_person_who_wrote_this_note",
+    "Only the person who wrote this note, or someone allowed to delete messages, can delete it.": "only_person_who_wrote_this_note_2",
+    "Only the platform can let the agency wallet go below zero.": "only_platform_can_let_agency_wallet",
+    "Only your agency can let this wallet go below zero.": "only_agency_can_let_this_wallet",
+    "Open a review first.": "open_review_first",
+    "Open a sub-account first.": "open_sub_account_first",
+    "Open a sub-account to recover its texts.": "open_sub_account_recover_texts",
+    "Open a sub-account's Media Storage first.": "open_sub_account_s_media_storage",
+    "Open the sub-account first.": "open_sub_account_first_2",
+    "Opportunity not found. Reload the page and try again.": "opportunity_not_found_reload_page_and",
+    "Outbound messaging is disabled for your user account. Contact your administrator.": "outbound_messaging_disabled_for_user_account",
+    "Outlook accepts up to 3 MB of attachments per message. Remove a file or share it as a link.": "outlook_accepts_up_3_mb_attachments",
+    "Own email accounts can't be saved on this server yet (CREDENTIALS_KEY is not set). Use the platform sender.": "own_email_accounts_ca_not_saved",
+    "Paid invoices cannot be deleted. Refund the payment instead.": "paid_invoices_cannot_deleted_refund_payment",
+    "Password reset is not available right now. Try again later.": "password_reset_not_available_right_now",
+    "Past due since must be a date.": "past_due_since_must_date",
+    "Paste the address of the file to import.": "paste_address_file_import",
+    "Payment terms must be 0 to 365 days.": "payment_terms_must_0_365_days",
+    "Percent off must be between 1 and 100.": "percent_off_must_between_1_and",
+    "Permission was not granted.": "permission_was_not_granted",
+    "Pick a recurring product.": "pick_recurring_product",
+    "Pick a time at least 1 minute from now.": "pick_time_at_least_1_minute",
+    "Pick a valid date and time to send.": "pick_valid_date_and_time_send",
+    "Pick a valid state.": "pick_valid_state",
+    "Pick a workflow.": "pick_workflow",
+    "Pick at least one duplicate to merge.": "pick_at_least_one_duplicate_merge",
+    "Pick at least one tag.": "pick_at_least_one_tag",
+    "Pick the date the first invoice goes out.": "pick_date_first_invoice_goes_out",
+    "Pick the number after-hours calls are forwarded to.": "pick_number_after_hours_calls_forwarded",
+    "Plan name is required.": "plan_name_required",
+    "Plan not found.": "plan_not_found",
+    "Platform admins cannot be changed from here.": "platform_admins_cannot_changed_from_here",
+    "Platform admins cannot be deleted from here.": "platform_admins_cannot_deleted_from_here",
+    "Platform admins only.": "platform_admins_only",
+    "Please provide your phone number or registered email address.": "provide_phone_number_or_registered_email",
+    "Premium workflow actions need the Workflow Premium Actions add-on (Agency → Add-Ons).": "premium_workflow_actions_need_workflow_premium",
+    "Presence must be online, away or offline.": "presence_must_online_away_or_offline",
+    "Product name is required.": "product_name_required",
+    "Publish the site with its custom domain first.": "publish_site_with_custom_domain_first",
+    "Publish the workflow before adding contacts to it.": "publish_workflow_before_adding_contacts",
+    "Push notifications aren't set up on the server yet (VAPID keys).": "push_notifications_not_set_up_on",
+    "Quantity is invalid.": "quantity_invalid",
+    "Range is limited to 62 days.": "range_limited_62_days",
+    "Razorpay hasn't confirmed this payment's details yet. Try again in a minute.": "razorpay_has_not_confirmed_this_payment",
+    "Razorpay is not connected on this server. Refund this payment in the Razorpay dashboard.": "razorpay_not_connected_on_this_server",
+    "Rebilling needs the Unlimited or Agency Pro plan.": "rebilling_needs_unlimited_or_agency_pro",
+    "Reconnect this calendar to grant permission to list your calendars.": "reconnect_this_calendar_grant_permission_list",
+    "Recording links need CREDENTIALS_KEY on this server.": "recording_links_need_credentials_key_on",
+    "Recording not found.": "recording_not_found",
+    "Recording settings belong to a sub-account.": "recording_settings_belong_sub_account",
+    "Redirect not found.": "redirect_not_found",
+    "Refund the payment instead of voiding this invoice.": "refund_payment_instead_voiding_this_invoice",
+    "Repeat every 1 to 12 periods.": "repeat_every_1_12_periods",
+    "Repeat must be weekly, monthly or yearly.": "repeat_must_weekly_monthly_or_yearly",
+    "Replace a file through POST /v1/accounts/:accountId/media/files/:id/replace.": "replace_file_through_post_v1_accounts",
+    "Replace a file with one of the same kind (a picture with a picture, a video with a video).": "replace_file_with_one_same_kind",
+    "Restore the article as a draft first.": "restore_article_as_draft_first",
+    "Review links must start with http:// or https://.": "review_links_must_start_with_http",
+    "Review not found.": "review_not_found",
+    "Role must be Sub-Account Admin, Staff, or Viewer.": "role_must_sub_account_admin_staff",
+    "SMS provider settings belong to a sub-account. Open the sub-account's settings.": "sms_provider_settings_belong_sub_account",
+    "SMS was not turned off automatically for this contact.": "sms_was_not_turned_off_automatically",
+    "SaaS mode requires the Agency Pro plan. Upgrade in Settings → Billing.": "saas_mode_requires_agency_pro_plan",
+    "Say why the change is made without a code (at least a few words).": "say_why_change_made_without_code",
+    "Scheduled emails are not available for this sub-account yet (email moves to the VPS with the email module).": "scheduled_emails_not_available_for_this",
+    "Scheduled message not found.": "scheduled_message_not_found",
+    "Select at least one case.": "select_at_least_one_case",
+    "Select at least one contact.": "select_at_least_one_contact",
+    "Select at least one conversation.": "select_at_least_one_conversation",
+    "Send the file as the request body.": "send_file_as_request_body",
+    "Send the sub-account id in X-Sub-Account-Id.": "send_sub_account_id_in_x",
+    "Send your API key as Authorization: Bearer <key>.": "send_api_key_as_authorization_bearer",
+    "SendGrid rejected this API key - check it's correct and has at least 'Read' account access.": "sendgrid_rejected_this_api_key_check",
+    "Sending in batches (drip) is not available for this sub-account yet. Run it now or at one time.": "sending_in_batches_drip_not_available",
+    "Set up the Meta app above first.": "set_up_meta_app_above_first",
+    "Severity must be P1, P2, P3 or P4.": "severity_must_p1_p2_p3_or",
+    "Sign in to open this file.": "sign_in_open_this_file",
+    "Sign in to open your courses.": "sign_in_open_courses",
+    "Sign in to see notifications.": "sign_in_see_notifications",
+    "Sign-in with a code is not set up on this server yet. Use your password or Google.": "sign_in_with_code_not_set",
+    "Site not found.": "site_not_found",
+    "Some fields are set only by the server.": "some_fields_set_only_by_server",
+    "Some of those contacts are not in this sub-account.": "some_those_contacts_not_in_this",
+    "Someone else changed this company. Reload it and try again.": "someone_else_changed_this_company_reload",
+    "Someone else changed this contact. Reload it and try again.": "someone_else_changed_this_contact_reload",
+    "Someone else changed this opportunity. Reload it and try again.": "someone_else_changed_this_opportunity_reload",
+    "Someone else changed this pipeline. Reload it and try again.": "someone_else_changed_this_pipeline_reload",
+    "Someone else saved this article meanwhile. Reload it, then make your change again.": "someone_else_saved_this_article_meanwhile",
+    "Someone else saved this site in the meantime. Reload it to see their changes.": "someone_else_saved_this_site_in",
+    "Staff member not found.": "staff_member_not_found",
+    "Stripe is not used on the VPS. Payments are recorded by hand until Razorpay is connected.": "stripe_not_used_on_vps_payments",
+    "Sub-account admins can only grant Sub-Account Admin, Staff, or Viewer roles.": "sub_account_admins_can_only_grant",
+    "Sub-account name is required.": "sub_account_name_required",
+    "Sub-account phone settings are under /v1/accounts/:accountId/phone.": "sub_account_phone_settings_under_v1",
+    "Subscription not found.": "subscription_not_found",
+    "Suggestion not found.": "suggestion_not_found",
+    "Support agents must be platform admins.": "support_agents_must_platform_admins",
+    "Template not found.": "template_not_found",
+    "Text message codes are not set up on this platform. Use your email instead.": "text_message_codes_not_set_up",
+    "Text messages are not set up on this server. Use the email instead.": "text_messages_not_set_up_on",
+    "Thanks, this case was already rated.": "thanks_this_case_was_already_rated",
+    "That Facebook Page isn't connected to this sub-account.": "that_facebook_page_not_connected_this",
+    "That SaaS plan is not available.": "that_saas_plan_not_available",
+    "That address is too long.": "that_address_too_long",
+    "That broadcast no longer exists.": "that_broadcast_no_longer_exists",
+    "That calendar is not in this sub-account.": "that_calendar_not_in_this_sub",
+    "That call does not belong to this account.": "that_call_does_not_belong_this",
+    "That call is not logged; send the whole call record to create it.": "that_call_not_logged_send_whole",
+    "That category no longer exists.": "that_category_no_longer_exists",
+    "That code is not right or has expired. Check the newest email, or ask for a new code.": "that_code_not_right_or_has",
+    "That code is not right or has expired. Check the newest message, or ask for a new code.": "that_code_not_right_or_has_2",
+    "That contact is not in this sub-account.": "that_contact_not_in_this_sub",
+    "That conversation id is not valid.": "that_conversation_id_not_valid",
+    "That course is not in this sub-account.": "that_course_not_in_this_sub",
+    "That custom field no longer exists.": "that_custom_field_no_longer_exists",
+    "That does not look like a SendGrid API key.": "that_does_not_look_like_sendgrid",
+    "That does not look like a valid API key / access token.": "that_does_not_look_like_valid",
+    "That does not look like an AWS access key ID.": "that_does_not_look_like_aws",
+    "That does not look like an AWS secret access key.": "that_does_not_look_like_aws_2",
+    "That does not look like an MSG91 auth key (letters and digits, from MSG91 → Authkey).": "that_does_not_look_like_msg91",
+    "That email address is already used by another login.": "that_email_address_already_used_by",
+    "That export was not found.": "that_export_was_not_found",
+    "That file is no longer in Media Storage.": "that_file_no_longer_in_media",
+    "That folder does not exist.": "that_folder_does_not_exist",
+    "That folder no longer exists. Pick another folder.": "that_folder_no_longer_exists_pick",
+    "That interface language is not supported.": "that_interface_language_not_supported",
+    "That is already the main email.": "that_already_main_email",
+    "That is already the main phone.": "that_already_main_phone",
+    "That is the platform's own sending domain. Use your business domain.": "that_platform_s_own_sending_domain",
+    "That lead form isn't on this Facebook Page.": "that_lead_form_not_on_this",
+    "That link opens a web page, not a file. Open the picture or file itself and copy its address.": "that_link_opens_web_page_not",
+    "That number is not assigned to this sub-account.": "that_number_not_assigned_this_sub",
+    "That number is not assigned to this sub-account. Pick one of its numbers.": "that_number_not_assigned_this_sub_2",
+    "That person is a platform admin and already has access to every sub-account.": "that_person_platform_admin_and_already",
+    "That person is already on this sub-account's team.": "that_person_already_on_this_sub",
+    "That person is disabled in this sub-account.": "that_person_disabled_in_this_sub",
+    "That person is no longer on this sub-account's team.": "that_person_no_longer_on_this",
+    "That person no longer has an account.": "that_person_no_longer_has_account",
+    "That person owns this agency and already has access to every sub-account.": "that_person_owns_this_agency_and",
+    "That person was not found.": "that_person_was_not_found",
+    "That person's account is not active.": "that_person_s_account_not_active",
+    "That phone number doesn't look valid. Include the country code.": "that_phone_number_does_not_look",
+    "That pipeline has no stages yet. Add one under Opportunities first.": "that_pipeline_has_no_stages_yet",
+    "That pipeline is not in this sub-account.": "that_pipeline_not_in_this_sub",
+    "That pipeline wasn't found in this sub-account.": "that_pipeline_was_not_found_in",
+    "That recording belongs to another account.": "that_recording_belongs_another_account",
+    "That return address is not allowed.": "that_return_address_not_allowed",
+    "That section no longer exists.": "that_section_no_longer_exists",
+    "That stage isn't in the chosen pipeline.": "that_stage_not_in_chosen_pipeline",
+    "That sub-account is not in this agency.": "that_sub_account_not_in_this",
+    "That tax rate no longer exists. Pick another one in the form.": "that_tax_rate_no_longer_exists",
+    "That template belongs to another sub-account.": "that_template_belongs_another_sub_account",
+    "That time is no longer available. Please pick another time.": "that_time_no_longer_available_pick",
+    "That user is not assigned to this sub-account.": "that_user_not_assigned_this_sub",
+    "That user is not part of this agency.": "that_user_not_part_this_agency",
+    "That user is suspended. Ask the agency owner to reactivate them under Settings > Team.": "that_user_suspended_ask_agency_owner",
+    "That version no longer exists.": "that_version_no_longer_exists",
+    "That was a lot in a short time. Wait a minute, then try again.": "that_was_lot_in_short_time",
+    "The AI answer could not be read. Try again.": "ai_answer_could_not_read_try",
+    "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.": "ai_assistant_switched_off_for_this",
+    "The AI could not build this workflow. Describe it differently and try again.": "ai_could_not_build_this_workflow",
+    "The AI returned no text. Try again or add more detail.": "ai_returned_no_text_try_again",
+    "The API key is not valid.": "api_key_not_valid",
+    "The Account SID starts with AC and has 34 characters.": "account_sid_starts_with_ac_and",
+    "The SLA breach reasons must be a list.": "sla_breach_reasons_must_list",
+    "The WhatsApp template can't be used.": "whatsapp_template_ca_not_used",
+    "The address (slug) can use letters, numbers and dashes.": "address_slug_can_use_letters_numbers",
+    "The agency asked for this deletion, so only the agency owner can undo it.": "agency_asked_for_this_deletion_so",
+    "The agency settings are too large.": "agency_settings_too_large",
+    "The agency settings must be an object.": "agency_settings_must_object",
+    "The appointment is too large.": "appointment_too_large",
+    "The appointment must be an object.": "appointment_must_object",
+    "The body must be a JSON object.": "body_must_json_object",
+    "The body must be an object.": "body_must_object",
+    "The brand settings are too large.": "brand_settings_too_large",
+    "The brand settings must be an object.": "brand_settings_must_object",
+    "The change is too large.": "change_too_large",
+    "The change must be an object.": "change_must_object",
+    "The company must be an object.": "company_must_object",
+    "The company needs a name.": "company_needs_name",
+    "The confirmation expired. Ask for a new code.": "confirmation_expired_ask_for_new_code",
+    "The connection request expired. Please try again.": "connection_request_expired_try_again",
+    "The contact must be an object.": "contact_must_object",
+    "The date range is not valid. Pick the dates again.": "date_range_not_valid_pick_dates",
+    "The deletion has already started and cannot be undone.": "deletion_has_already_started_and_cannot",
+    "The destination pipeline has no stages.": "destination_pipeline_has_no_stages",
+    "The export has changed. Reload this page, then export again.": "export_has_changed_reload_this_page",
+    "The file is larger than 2 MB. Export only the approved templates.": "file_larger_than_2_mb_export",
+    "The file's contents do not match its type.": "file_s_contents_do_not_match",
+    "The filters are not valid JSON.": "filters_not_valid_json",
+    "The filters are too large.": "filters_too_large",
+    "The link must start with http:// or https://.": "link_must_start_with_http_or",
+    "The main email and phone change through Change in Business Profile (a code goes to the current one).": "main_email_and_phone_change_through",
+    "The main phone isn't a valid number, so no code can be texted. Use the email instead.": "main_phone_not_valid_number_so",
+    "The manual provider has no webhook.": "manual_provider_has_no_webhook",
+    "The media belongs to another Twilio account.": "media_belongs_another_twilio_account",
+    "The missed-call text can be at most 640 characters.": "missed_call_text_can_at_most",
+    "The new name is the same as the old one.": "new_name_same_as_old",
+    "The notification names a bucket or file that isn't ours.": "notification_names_bucket_or_file_that",
+    "The opportunity must be an object.": "opportunity_must_object",
+    "The override must be Free, Gold or Platinum.": "override_must_free_gold_or_platinum",
+    "The owner is the sub-account's main email. Change the main email first (a code goes to the current one).": "owner_sub_account_s_main_email",
+    "The profile is too large.": "profile_too_large",
+    "The profile must be an object.": "profile_must_object",
+    "The profile photo is too large or not an image. Pick a smaller JPG or PNG.": "profile_photo_too_large_or_not",
+    "The range can be at most three years.": "range_can_at_most_three_years",
+    "The received message is too large.": "received_message_too_large",
+    "The reminder must come before the automatic close: set fewer reminder days than closing days (or 0 for no reminder).": "reminder_must_come_before_automatic_close",
+    "The replacement must be another published article.": "replacement_must_another_published_article",
+    "The reply is empty.": "reply_empty",
+    "The reset e-mail could not be sent right now. Try again in a minute.": "reset_e_mail_could_not_sent",
+    "The section belongs to another category.": "section_belongs_another_category",
+    "The settings are too large.": "settings_too_large",
+    "The settings must be an object.": "settings_must_object",
+    "The stream ticket is missing or expired.": "stream_ticket_missing_or_expired",
+    "The sub-account must be an object.": "sub_account_must_object",
+    "The target must start with https://.": "target_must_start_with_https",
+    "The test email could not be sent.": "test_email_could_not_sent",
+    "The test notification couldn't be sent. Try again in a minute.": "test_notification_could_not_sent_try",
+    "The text message service could not be reached.": "text_message_service_could_not_reached",
+    "The undo window cannot be shorter than 24 hours.": "undo_window_cannot_shorter_than_24",
+    "The undo window has passed.": "undo_window_has_passed",
+    "The voicemail greeting can be at most 500 characters.": "voicemail_greeting_can_at_most_500",
+    "The voicemail recording must be an https:// address of an audio file (mp3 or wav).": "voicemail_recording_must_https_address_audio",
+    "There are no files to download there.": "there_no_files_download_there",
+    "There is nothing to change.": "there_nothing_change",
+    "There's no import to continue for this form. Start one first.": "there_s_no_import_continue_for",
+    "This API key was revoked.": "this_api_key_was_revoked",
+    "This Auth Token does not belong to that Twilio Account SID.": "this_auth_token_does_not_belong",
+    "This SLA was not breached.": "this_sla_was_not_breached",
+    "This account is paused or locked, so nothing can be changed right now.": "this_account_paused_or_locked_so",
+    "This account is scheduled for deletion. Undo the deletion first, then place the hold: a recording on legal hold has to stay reachable.": "this_account_scheduled_for_deletion_undo",
+    "This account is suspended. Contact support.": "this_account_suspended_contact_support",
+    "This account's subscription is inactive. Reactivate it in Settings → Billing to continue.": "this_account_s_subscription_inactive_reactivate",
+    "This action is only available to the agency.": "this_action_only_available_agency",
+    "This action requires a platform admin or agency owner.": "this_action_requires_platform_admin_or",
+    "This action requires an agency admin or platform admin.": "this_action_requires_agency_admin_or",
+    "This action requires the agency owner.": "this_action_requires_agency_owner",
+    "This agency is not scheduled for deletion.": "this_agency_not_scheduled_for_deletion",
+    "This agency is suspended.": "this_agency_suspended",
+    "This agency still has sub-accounts. Delete or reassign them first.": "this_agency_still_has_sub_accounts",
+    "This appointment can no longer be rescheduled online. Please contact us.": "this_appointment_can_no_longer_rescheduled",
+    "This appointment can't be cancelled online. Please contact us.": "this_appointment_ca_not_cancelled_online",
+    "This appointment can't be rescheduled online anymore. Please contact us.": "this_appointment_ca_not_rescheduled_online",
+    "This appointment has been rescheduled too many times. Please contact us.": "this_appointment_has_rescheduled_too",
+    "This appointment link is invalid or has expired.": "this_appointment_link_invalid_or_has",
+    "This article is not available.": "this_article_not_available",
+    "This article no longer exists.": "this_article_no_longer_exists",
+    "This article was published once. Retire it instead; retired articles are kept for the record.": "this_article_was_published_once_retire",
+    "This brand board belongs to another sub-account.": "this_brand_board_belongs_another_sub",
+    "This broadcast was already sent.": "this_broadcast_was_already_sent",
+    "This browser isn't set up for push any more. Switch push off and on again.": "this_browser_not_set_up_for",
+    "This browser's push address isn't valid. Switch push off and on again.": "this_browser_s_push_address_not",
+    "This browser's push registration has expired. Switch push off and on again.": "this_browser_s_push_registration_has",
+    "This calendar has no team member assigned yet, so it can't take bookings.": "this_calendar_has_no_team_member",
+    "This call can't be recorded: it started without the recording announcement your account requires. Calls placed or received from now on can be recorded.": "this_call_ca_not_recorded_started",
+    "This call is not being recorded.": "this_call_not_being_recorded",
+    "This call is recorded automatically by your account's recording policy. Only a sub-account admin can stop it - you can pause it instead.": "this_call_recorded_automatically_by_account",
+    "This case no longer exists.": "this_case_no_longer_exists",
+    "This case was merged into another one and cannot be reopened.": "this_case_was_merged_into_another",
+    "This category is not available.": "this_category_not_available",
+    "This category no longer exists.": "this_category_no_longer_exists",
+    "This connection link has expired or was already used. Please try again.": "this_connection_link_has_expired_or",
+    "This contact already has 50 scheduled messages.": "this_contact_already_has_50_scheduled",
+    "This contact has no phone number.": "this_contact_has_no_phone_number",
+    "This contact replied STOP. SMS stays off until they reply START.": "this_contact_replied_stop_sms_stays",
+    "This conversation has no messages to analyse yet.": "this_conversation_has_no_messages_analyse",
+    "This conversation is long. Start a new conversation to ask something else.": "this_conversation_long_start_new_conversation",
+    "This conversation no longer exists. Start a new one.": "this_conversation_no_longer_exists_start",
+    "This conversation was passed to our support team. Start a new conversation to ask something else.": "this_conversation_was_passed_our_support",
+    "This custom field no longer exists. Refresh the page.": "this_custom_field_no_longer_exists",
+    "This document is too large.": "this_document_too_large",
+    "This domain is already verified by another workspace.": "this_domain_already_verified_by_another",
+    "This email address already belongs to another login. Sign in the way you signed in before, or ask your administrator to add this login.": "this_email_address_already_belongs_another",
+    "This email already belongs to another account. Ask the person to sign up themselves, or use a different email.": "this_email_already_belongs_another_account",
+    "This email is already registered to a different phone number.": "this_email_already_registered_different_phone",
+    "This estimate has expired.": "this_estimate_has_expired",
+    "This estimate was already turned into an invoice.": "this_estimate_was_already_turned_into",
+    "This export has expired. Export again.": "this_export_has_expired_export_again",
+    "This export has expired. Start a new one.": "this_export_has_expired_start_new",
+    "This export is not ready yet.": "this_export_not_ready_yet",
+    "This folder no longer exists. Refresh the page.": "this_folder_no_longer_exists_refresh",
+    "This form is too large to save.": "this_form_too_large_save",
+    "This import is no longer taking rows.": "this_import_no_longer_taking_rows",
+    "This import was already started or stopped.": "this_import_was_already_started_or",
+    "This invitation link has been revoked by an administrator.": "this_invitation_link_has_revoked_by",
+    "This invitation link has expired.": "this_invitation_link_has_expired",
+    "This invitation link has reached its maximum number of uses.": "this_invitation_link_has_reached_maximum",
+    "This invoice cannot take a payment.": "this_invoice_cannot_take_payment",
+    "This invoice does not repeat.": "this_invoice_does_not_repeat",
+    "This invoice has already been fully credited.": "this_invoice_has_already_fully_credited",
+    "This invoice is being sent right now. Wait a moment, then refresh.": "this_invoice_being_sent_right_now",
+    "This invoice was voided. Create a new one instead.": "this_invoice_was_voided_create_new",
+    "This is a recurring schedule. Invoices are created and sent from it automatically.": "this_recurring_schedule_invoices_created_and",
+    "This is not available right now. Try again later.": "this_not_available_right_now_try",
+    "This key belongs to another sub-account.": "this_key_belongs_another_sub_account",
+    "This lesson is not unlocked yet.": "this_lesson_not_unlocked_yet",
+    "This link has expired. Open the file again from the app.": "this_link_has_expired_open_file",
+    "This list is for platform admins and agency owners.": "this_list_for_platform_admins_and",
+    "This login has no email address to change.": "this_login_has_no_email_address",
+    "This login has no email address.": "this_login_has_no_email_address_2",
+    "This login is disabled. Ask your administrator.": "this_login_disabled_ask_administrator",
+    "This macro no longer exists.": "this_macro_no_longer_exists",
+    "This member portal does not exist.": "this_member_portal_does_not_exist",
+    "This membership is revoked.": "this_membership_revoked",
+    "This payment does not belong to this invoice.": "this_payment_does_not_belong_this",
+    "This payment page does not exist.": "this_payment_page_does_not_exist",
+    "This person also works in other workspaces. Ask the agency owner to delete their login.": "this_person_also_works_in",
+    "This phone number already belongs to another login. Sign in the way you signed in before, or ask your administrator to add this login.": "this_phone_number_already_belongs_another",
+    "This phone number is already linked to another account. Please use a different phone number.": "this_phone_number_already_linked_another",
+    "This plan has subscribers. Deactivate it instead of deleting it.": "this_plan_has_subscribers_deactivate_instead",
+    "This recording is no longer available from Twilio.": "this_recording_no_longer_available_from",
+    "This request no longer exists.": "this_request_no_longer_exists",
+    "This request was already used for a different client or plan. Close the form and start again.": "this_request_was_already_used_for",
+    "This request was merged into another one. Reply there, or send a new request.": "this_request_was_merged_into_another",
+    "This request was not sent to you.": "this_request_was_not_sent",
+    "This reset has expired. Start again.": "this_reset_has_expired_start_again",
+    "This resource cannot be deleted.": "this_resource_cannot_deleted",
+    "This resource cannot be edited.": "this_resource_cannot_edited",
+    "This section no longer exists.": "this_section_no_longer_exists",
+    "This sign-in has no usable user id.": "this_sign_in_has_no_usable",
+    "This sign-in is for website chat only.": "this_sign_in_for_website_chat",
+    "This site is too large to save. Split long pages or remove some sections.": "this_site_too_large_save_split",
+    "This sub-account already has its own Twilio account.": "this_sub_account_already_has_own",
+    "This sub-account has no Twilio credentials of its own yet.": "this_sub_account_has_no_twilio",
+    "This sub-account has no main email to send a code to. Use the phone, or ask your agency to change it.": "this_sub_account_has_no_main",
+    "This sub-account has no main phone to text a code to. Use the email, or ask your agency to change it.": "this_sub_account_has_no_main_2",
+    "This sub-account is being moved to the new servers; changes are paused for a few minutes.": "this_sub_account_being_moved_new",
+    "This sub-account is not active.": "this_sub_account_not_active",
+    "This sub-account is not linked to an agency yet.": "this_sub_account_not_linked_agency",
+    "This sub-account is not paused.": "this_sub_account_not_paused",
+    "This sub-account is not scheduled for deletion.": "this_sub_account_not_scheduled_for",
+    "This sub-account is paused, so sending is off. Your agency can resume it.": "this_sub_account_paused_so_sending",
+    "This sub-account is scheduled for deletion, so sending is off.": "this_sub_account_scheduled_for_deletion",
+    "This sub-account is scheduled for deletion.": "this_sub_account_scheduled_for_deletion_2",
+    "This sub-account sends SMS through MSG91, which carries text only. Remove the picture or file, or send it by WhatsApp or email.": "this_sub_account_sends_sms_through",
+    "This sub-account still has numbers of its current Twilio account. Disconnect them first, then connect the other account.": "this_sub_account_still_has_numbers",
+    "This sub-account was already deleted and cannot be restored.": "this_sub_account_was_already_deleted",
+    "This subscription has already ended.": "this_subscription_has_already_ended",
+    "This subscription is already canceled.": "this_subscription_already_canceled",
+    "This team member has no email address. Add one under User Info first.": "this_team_member_has_no_email",
+    "This type of file can't be stored in Media Storage.": "this_type_file_ca_not_stored",
+    "This type of file can't be uploaded here.": "this_type_file_ca_not_uploaded",
+    "This workflow is too large to change with AI.": "this_workflow_too_large_change_with",
+    "This workspace is too large to export in one file. Contact support and we will prepare it for you.": "this_workspace_too_large_export_in",
+    "This workspace sends with its own AWS account: verify the domain in your AWS console (Amazon SES > Identities).": "this_workspace_sends_with_own_aws",
+    "This workspace sends with its own SendGrid account: verify the domain there.": "this_workspace_sends_with_own_sendgrid",
+    "Token has expired.": "token_has_expired",
+    "Token has no subject.": "token_has_no_subject",
+    "Token has the wrong issuer.": "token_has_wrong_issuer",
+    "Token is for another project.": "token_for_another_project",
+    "Token issued in the future.": "token_issued_in_future",
+    "Token signed with an unknown key.": "token_signed_with_unknown_key",
+    "Too many attempts. Try again in a minute.": "too_many_attempts_try_again_in",
+    "Too many call actions. Try again in a moment.": "too_many_call_actions_try_again",
+    "Too many changes at once. Try again in a minute.": "too_many_changes_at_once_try",
+    "Too many changes. Try again in a minute.": "too_many_changes_try_again_in",
+    "Too many codes asked for. Try again in a few minutes.": "too_many_codes_asked_for_try",
+    "Too many deletes. Try again in a minute.": "too_many_deletes_try_again_in",
+    "Too many downloads at once. Try again in a minute.": "too_many_downloads_at_once_try",
+    "Too many extra fields.": "too_many_extra_fields",
+    "Too many fields.": "too_many_fields",
+    "Too many files opened. Try again in a minute.": "too_many_files_opened_try_again",
+    "Too many grants at once. Try again in a minute.": "too_many_grants_at_once_try",
+    "Too many invalid appointment links from here. Try again in an hour.": "too_many_invalid_appointment_links_from",
+    "Too many messages a minute from this sub-account. Try again in a moment.": "too_many_messages_minute_from_this",
+    "Too many recomputes. Try again in a minute.": "too_many_recomputes_try_again_in",
+    "Too many recordings opened. Try again in a minute.": "too_many_recordings_opened_try_again",
+    "Too many redirects.": "too_many_redirects",
+    "Too many requests. Please wait a few minutes and try again.": "too_many_requests_wait_few_minutes",
+    "Too many reset links. Try again later.": "too_many_reset_links_try_again",
+    "Too many sub-accounts created in a minute. Please wait a minute and try again.": "too_many_sub_accounts_created_in",
+    "Too many test emails. Try again in a minute.": "too_many_test_emails_try_again",
+    "Too many wrong codes. Please try again in 15 minute(s).": "too_many_wrong_codes_try_again",
+    "Too much page data for the AI. Reload the page and try again.": "too_much_page_data_for_ai",
+    "Trial days must be between 0 and 90.": "trial_days_must_between_0_and",
+    "Trial must be 0 to 365 days.": "trial_must_0_365_days",
+    "Trigger link not found.": "trigger_link_not_found",
+    "Twilio API Key SID must start with 'SK'.": "twilio_api_key_sid_must_start",
+    "Twilio Account SID and Auth Token are required. Please save credentials first.": "twilio_account_sid_and_auth_token",
+    "Twilio TwiML App SID must start with 'AP'.": "twilio_twiml_app_sid_must_start",
+    "Twilio could not be reached. Try again in a few minutes.": "twilio_could_not_reached_try_again",
+    "Twilio did not accept this Account SID and Auth Token. Copy both again from console.twilio.com.": "twilio_did_not_accept_this_account",
+    "Twilio is not configured (no Account SID).": "twilio_not_configured_no_account_sid",
+    "Twilio is not configured (no Auth Token or API Key).": "twilio_not_configured_no_auth_token",
+    "Twilio is not configured for this account.": "twilio_not_configured_for_this_account",
+    "Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings.": "twilio_not_configured_add_account_sid",
+    "Twilio is not connected for this sub-account.": "twilio_not_connected_for_this_sub",
+    "Twilio no longer has this file.": "twilio_no_longer_has_this_file",
+    "Twilio redirected the media to an unexpected host.": "twilio_redirected_media_unexpected_host",
+    "Twilio redirected without a location.": "twilio_redirected_without_location",
+    "Twilio refused the saved keys. Update them in Settings > Phone first.": "twilio_refused_saved_keys_update_them",
+    "Twilio request timed out.": "twilio_request_timed_out",
+    "Two calendars have the same id.": "two_calendars_have_same_id",
+    "Two queues have the same id.": "two_queues_have_same_id",
+    "Two-step verification is on for this account. Sign in with your password and the code from your authenticator app.": "two_step_verification_on_for_this",
+    "Type a message first.": "type_message_first",
+    "Type a message to test with.": "type_message_test_with",
+    "Type a question.": "type_question",
+    "Type the name of the agency exactly as it is shown to confirm.": "type_name_agency_exactly_as_shown",
+    "Type the name of the workspace exactly as it is shown to confirm.": "type_name_workspace_exactly_as_shown",
+    "Type the number again to confirm: releasing gives it back to Twilio and it cannot be undone.": "type_number_again_confirm_releasing_gives",
+    "Unexpected token algorithm.": "unexpected_token_algorithm",
+    "Unknown AI action.": "unknown_ai_action",
+    "Unknown SaaS action.": "unknown_saas_action",
+    "Unknown action.": "unknown_action",
+    "Unknown article status.": "unknown_article_status",
+    "Unknown billing account.": "unknown_billing_account",
+    "Unknown channel.": "unknown_channel",
+    "Unknown content type.": "unknown_content_type",
+    "Unknown custom field.": "unknown_custom_field",
+    "Unknown file.": "unknown_file",
+    "Unknown filter type.": "unknown_filter_type",
+    "Unknown folder.": "unknown_folder",
+    "Unknown id.": "unknown_id",
+    "Unknown list.": "unknown_list",
+    "Unknown mailbox provider.": "unknown_mailbox_provider",
+    "Unknown payment page.": "unknown_payment_page",
+    "Unknown payment provider.": "unknown_payment_provider",
+    "Unknown payments action.": "unknown_payments_action",
+    "Unknown plan.": "unknown_plan",
+    "Unknown record.": "unknown_record",
+    "Unknown resource.": "unknown_resource",
+    "Unknown setting.": "unknown_setting",
+    "Unknown subscription action.": "unknown_subscription_action",
+    "Upload a PNG, JPEG, WebP or GIF image.": "upload_png_jpeg_webp_or_gif",
+    "Use the link in the e-mail to choose a new password.": "use_link_in_e_mail_choose",
+    "Use updateAgency to suspend or reactivate an agency.": "use_updateagency_suspend_or_reactivate_agency",
+    "Use your own domain. Mailbox providers like Gmail or Outlook can't be verified for sending.": "use_own_domain_mailbox_providers_like",
+    "User not found.": "user_not_found",
+    "Verify your email address first: open the verification link we sent you, then accept the invitation again.": "verify_email_address_first_open_verification",
+    "Version not found.": "version_not_found",
+    "View not found.": "view_not_found",
+    "Viewers cannot use Payments.": "viewers_cannot_use_payments",
+    "We couldn't save your phone number right now. Please try again in a minute.": "we_could_not_save_phone_number",
+    "Workflows that ship with the platform can be turned off, not deleted.": "workflows_that_ship_with_platform_can",
+    "Write a message to schedule.": "write_message_schedule",
+    "Write the article before publishing it.": "write_article_before_publishing",
+    "Write the handoff summary: the problem, what was tried, logs, how the customer feels.": "write_handoff_summary_problem_what_was",
+    "Write the note first.": "write_note_first",
+    "You already have a view with that name.": "already_have_view_with_that_name",
+    "You already have upcoming bookings on this calendar. Use the link in your confirmation email to reschedule or cancel one.": "already_have_upcoming_bookings_on_this",
+    "You are already on this plan.": "already_on_this_plan",
+    "You are not on the support team yet: add yourself under Settings > Team.": "not_on_support_team_yet_add",
+    "You can no longer answer this request.": "can_no_longer_answer_this_request",
+    "You can only delete logins of your own agency.": "can_only_delete_logins_own_agency",
+    "You can only manage users in your own agency.": "can_only_manage_users_in_own",
+    "You can only see opportunities assigned to you, so you cannot change stages that hold other people's opportunities.": "can_only_see_opportunities_assigned_so",
+    "You can only see opportunities assigned to you, so you cannot delete pipelines.": "can_only_see_opportunities_assigned_so_2",
+    "You can only see opportunities assigned to you, so you cannot give this one to someone else.": "can_only_see_opportunities_assigned_so_3",
+    "You can only see opportunities assigned to you, so you cannot move whole pipelines.": "can_only_see_opportunities_assigned_so_4",
+    "You can rate the support once the case is resolved.": "can_rate_support_once_case_resolved",
+    "You can't delete your own login here.": "ca_not_delete_own_login_here",
+    "You can't disable yourself or remove your own admin role. Ask another admin.": "ca_not_disable_yourself_or_remove",
+    "You cannot move a user out of your own agency.": "cannot_move_user_out_own_agency",
+    "You cannot remove yourself from the sub-account.": "cannot_remove_yourself_from_sub_account",
+    "You do not have access to one of these sub-accounts.": "do_not_have_access_one_these",
+    "You do not have access to this course.": "do_not_have_access_this_course",
+    "You do not have access to this file.": "do_not_have_access_this_file",
+    "You've sent a lot of access requests today. Please try again tomorrow.": "ve_sent_lot_access_requests_today",
+    "Your access has been disabled.": "access_has_disabled",
+    "Your account has not been approved yet.": "account_has_not_approved_yet",
+    "Your account is not active.": "account_not_active",
+    "Your account is not allowed to record calls.": "account_not_allowed_record_calls",
+    "Your account is not linked to an agency.": "account_not_linked_agency",
+    "Your account is suspended. Contact your administrator.": "account_suspended_contact_administrator",
+    "Your agency subscription is inactive, so sending is paused. Reactivate it in Settings → Billing.": "agency_subscription_inactive_so_sending_paused",
+    "Your agency subscription is inactive.": "agency_subscription_inactive",
+    "Your free trial has already been used. Choose a plan to continue.": "free_trial_has_already_used_choose",
+    "Your name is required.": "name_required",
+    "Your plan includes help articles and the assistant. Upgrade to Gold or Platinum to open support cases.": "plan_includes_help_articles_and_assistant",
+    "Your plan's payment is overdue, so support cases are paused. Help articles and the assistant are still available.": "plan_s_payment_overdue_so_support",
+    "Your profile has not been created yet.": "profile_has_not_created_yet",
+    "Your subscription is inactive. Reactivate it in Settings → Billing to continue.": "subscription_inactive_reactivate_in_settings_billing"
+  },
+  "patterns": [
+    {
+      "key": "not_sent_text_matches_dlt_template",
+      "english": "Not sent: the text matches DLT template \"{{name}}\", but that template is not linked to an MSG91 template yet. Add its MSG91 template ID in {{SETTINGS_HINT}}.",
+      "regex": "^Not sent: the text matches DLT template \"([\\s\\S]+?)\", but that template is not linked to an MSG91 template yet\\. Add its MSG91 template ID in ([\\s\\S]+?)\\.$",
+      "params": [
+        "name",
+        "SETTINGS_HINT"
+      ]
+    },
+    {
+      "key": "plan_name_plan_includes_limit_sub",
+      "english": "Your {{plan_name}} plan includes {{limit}} sub-account{{v3}} and you already have {{live}}. Delete another sub-account or upgrade your plan before restoring this one.",
+      "regex": "^Your ([\\s\\S]+?) plan includes ([\\s\\S]+?) sub-account([\\s\\S]+?) and you already have ([\\s\\S]+?)\\. Delete another sub-account or upgrade your plan before restoring this one\\.$",
+      "params": [
+        "plan_name",
+        "limit",
+        "v3",
+        "live"
+      ]
+    },
+    {
+      "key": "this_sub_account_already_has_account",
+      "english": "This sub-account already has {{account}} {{label}} running or waiting (at most {{account_}} at once). Wait for one to finish, or cancel one in Bulk Actions.",
+      "regex": "^This sub-account already has ([\\s\\S]+?) ([\\s\\S]+?) running or waiting \\(at most ([\\s\\S]+?) at once\\)\\. Wait for one to finish, or cancel one in Bulk Actions\\.$",
+      "params": [
+        "account",
+        "label",
+        "account_"
+      ]
+    },
+    {
+      "key": "this_agency_already_has_agency_label",
+      "english": "This agency already has {{agency}} {{label}} running or waiting across its sub-accounts (at most {{agency_}} at once). Wait for one to finish.",
+      "regex": "^This agency already has ([\\s\\S]+?) ([\\s\\S]+?) running or waiting across its sub-accounts \\(at most ([\\s\\S]+?) at once\\)\\. Wait for one to finish\\.$",
+      "params": [
+        "agency",
+        "label",
+        "agency_"
+      ]
+    },
+    {
+      "key": "media_storage_full_used_gb_limit",
+      "english": "Media Storage is full ({{used}} GB of {{limit}} GB used). Delete files you no longer need, or ask your agency for more space.",
+      "regex": "^Media Storage is full \\(([\\s\\S]+?) GB of ([\\s\\S]+?) GB used\\)\\. Delete files you no longer need, or ask your agency for more space\\.$",
+      "params": [
+        "used",
+        "limit"
+      ]
+    },
+    {
+      "key": "not_sent_template_name_uses_sender",
+      "english": "Not sent: template \"{{name}}\" uses sender header {{own}}, which is not one of your registered headers ({{registered}}). Fix it in {{SETTINGS_HINT}}.",
+      "regex": "^Not sent: template \"([\\s\\S]+?)\" uses sender header ([\\s\\S]+?), which is not one of your registered headers \\(([\\s\\S]+?)\\)\\. Fix it in ([\\s\\S]+?)\\.$",
+      "params": [
+        "name",
+        "own",
+        "registered",
+        "SETTINGS_HINT"
+      ]
+    },
+    {
+      "key": "label_connection_email_has_expired_or",
+      "english": "Your {{label}} connection ({{email}}) has expired or was revoked. Reconnect it from My Profile → Email Synchronization.",
+      "regex": "^Your ([\\s\\S]+?) connection \\(([\\s\\S]+?)\\) has expired or was revoked\\. Reconnect it from My Profile → Email Synchronization\\.$",
+      "params": [
+        "label",
+        "email"
+      ]
+    },
+    {
+      "key": "display_name_already_on_this_sub",
+      "english": "{{display_name}} is already on this sub-account's team. Open them from the list to change their role or permissions.",
+      "regex": "^([\\s\\S]+?) is already on this sub-account's team\\. Open them from the list to change their role or permissions\\.$",
+      "params": [
+        "display_name"
+      ]
+    },
+    {
+      "key": "email_has_already_signed_in_so",
+      "english": "{{email}} has already signed in, so no new invite is sent. They can use \"Forgot password\" on the login page.",
+      "regex": "^([\\s\\S]+?) has already signed in, so no new invite is sent\\. They can use \"Forgot password\" on the login page\\.$",
+      "params": [
+        "email"
+      ]
+    },
+    {
+      "key": "label_did_not_return_refresh_token",
+      "english": "{{label}} did not return a refresh token. Remove the CRM from your account's connected apps and try again.",
+      "regex": "^([\\s\\S]+?) did not return a refresh token\\. Remove the CRM from your account's connected apps and try again\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "phone_number_used_by_another_sub",
+      "english": "{{phone_number}} is used by another sub-account that still runs on the old system. Disconnect it there first.",
+      "regex": "^([\\s\\S]+?) is used by another sub-account that still runs on the old system\\. Disconnect it there first\\.$",
+      "params": [
+        "phone_number"
+      ]
+    },
+    {
+      "key": "none_length_contacts_can_emailed_no",
+      "english": "None of the {{length}} contacts can be emailed (no address, Do Not Disturb, suppressed or duplicates).",
+      "regex": "^None of the ([\\s\\S]+?) contacts can be emailed \\(no address, Do Not Disturb, suppressed or duplicates\\)\\.$",
+      "params": [
+        "length"
+      ]
+    },
+    {
+      "key": "plural_in_name_on_legal_hold",
+      "english": "{{plural}} in \"{{name}}\" {{v3}} on legal hold, so the agency cannot be deleted. Release the hold on each one first.",
+      "regex": "^([\\s\\S]+?) in \"([\\s\\S]+?)\" ([\\s\\S]+?) on legal hold, so the agency cannot be deleted\\. Release the hold on each one first\\.$",
+      "params": [
+        "plural",
+        "name",
+        "v3"
+      ]
+    },
+    {
+      "key": "what_not_available_online_payments_not",
+      "english": "{{what}} is not available: online payments are not connected. Record the payment by hand instead.",
+      "regex": "^([\\s\\S]+?) is not available: online payments are not connected\\. Record the payment by hand instead\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "send_permission_was_not_granted_tick",
+      "english": "Send permission was not granted. Tick \"Send email on your behalf\" on the {{label}} consent screen.",
+      "regex": "^Send permission was not granted\\. Tick \"Send email on your behalf\" on the ([\\s\\S]+?) consent screen\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "this_workspace_has_already_exported_per",
+      "english": "This workspace has already been exported {{perDay}} times in the last 24 hours. Try again tomorrow.",
+      "regex": "^This workspace has already been exported ([\\s\\S]+?) times in the last 24 hours\\. Try again tomorrow\\.$",
+      "params": [
+        "perDay"
+      ]
+    },
+    {
+      "key": "not_synchronized_for_user_connect_from",
+      "english": "{{v1}} is not synchronized for your user. Connect it from My Profile → Email Synchronization.",
+      "regex": "^([\\s\\S]+?) is not synchronized for your user\\. Connect it from My Profile → Email Synchronization\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "plan_name_plan_includes_limit_sub_2",
+      "english": "Your {{plan_name}} plan includes {{limit}} sub-account{{v3}}. Upgrade your plan in Settings → Billing to add more.",
+      "regex": "^Your ([\\s\\S]+?) plan includes ([\\s\\S]+?) sub-account([\\s\\S]+?)\\. Upgrade your plan in Settings → Billing to add more\\.$",
+      "params": [
+        "plan_name",
+        "limit",
+        "v3"
+      ]
+    },
+    {
+      "key": "cases_can_reopened_up_reopen_days",
+      "english": "Cases can be reopened up to {{reopenDays}} days after they were resolved. Open a new case instead.",
+      "regex": "^Cases can be reopened up to ([\\s\\S]+?) days after they were resolved\\. Open a new case instead\\.$",
+      "params": [
+        "reopenDays"
+      ]
+    },
+    {
+      "key": "this_invitation_restricted_specific_email_address",
+      "english": "This invitation is restricted to a specific email address ({{maskEmail}}). You are logged in as {{tokenEmail}}.",
+      "regex": "^This invitation is restricted to a specific email address \\(([\\s\\S]+?)\\)\\. You are logged in as ([\\s\\S]+?)\\.$",
+      "params": [
+        "maskEmail",
+        "tokenEmail"
+      ]
+    },
+    {
+      "key": "too_many_messages_at_most_sms",
+      "english": "Too many messages: at most {{SMS_RATE_LIMIT_PER_MINUTE}} a minute from this sub-account. Try again in a moment.",
+      "regex": "^Too many messages: at most ([\\s\\S]+?) a minute from this sub-account\\. Try again in a moment\\.$",
+      "params": [
+        "SMS_RATE_LIMIT_PER_MINUTE"
+      ]
+    },
+    {
+      "key": "held_call_recording_on_legal_hold",
+      "english": "{{held}} call recording{{v2}} on legal hold. Release the hold before deleting this sub-account.",
+      "regex": "^([\\s\\S]+?) call recording([\\s\\S]+?) on legal hold\\. Release the hold before deleting this sub-account\\.$",
+      "params": [
+        "held",
+        "v2"
+      ]
+    },
+    {
+      "key": "that_total_gb_download_at_most",
+      "english": "That is {{total}} GB. Download at most 2 GB at a time: choose fewer files or folders.",
+      "regex": "^That is ([\\s\\S]+?) GB\\. Download at most 2 GB at a time: choose fewer files or folders\\.$",
+      "params": [
+        "total"
+      ]
+    },
+    {
+      "key": "not_sent_add_dlt_entity_pe",
+      "english": "Not sent: add your DLT entity (PE) ID in {{SETTINGS_HINT}} before sending SMS through MSG91.",
+      "regex": "^Not sent: add your DLT entity \\(PE\\) ID in ([\\s\\S]+?) before sending SMS through MSG91\\.$",
+      "params": [
+        "SETTINGS_HINT"
+      ]
+    },
+    {
+      "key": "this_sub_account_using_ai_very",
+      "english": "This sub-account is using the AI very quickly. Wait {{retryAfter}} seconds and try again.",
+      "regex": "^This sub-account is using the AI very quickly\\. Wait ([\\s\\S]+?) seconds and try again\\.$",
+      "params": [
+        "retryAfter"
+      ]
+    },
+    {
+      "key": "business_hours_on_d_must_hh",
+      "english": "Business hours on {{d}} must be \"HH:MM\" from-to pairs, the end after the start.",
+      "regex": "^Business hours on ([\\s\\S]+?) must be \"HH:MM\" from-to pairs, the end after the start\\.$",
+      "params": [
+        "d"
+      ]
+    },
+    {
+      "key": "m_larger_than_max_mb_most",
+      "english": "{{M}} is larger than {{max}} MB, the most Media Storage keeps for this kind of file.",
+      "regex": "^([\\s\\S]+?) is larger than ([\\s\\S]+?) MB, the most Media Storage keeps for this kind of file\\.$",
+      "params": [
+        "M",
+        "max"
+      ]
+    },
+    {
+      "key": "this_request_was_closed_more_than",
+      "english": "This request was closed more than {{reopen_days}} days ago. Send a new request instead.",
+      "regex": "^This request was closed more than ([\\s\\S]+?) days ago\\. Send a new request instead\\.$",
+      "params": [
+        "reopen_days"
+      ]
+    },
+    {
+      "key": "sub_account_can_keep_at_most",
+      "english": "A sub-account can keep at most {{MAX_TEMPLATES}} templates. Delete unused ones first.",
+      "regex": "^A sub-account can keep at most ([\\s\\S]+?) templates\\. Delete unused ones first\\.$",
+      "params": [
+        "MAX_TEMPLATES"
+      ]
+    },
+    {
+      "key": "n_also_used_by_another_sub",
+      "english": "{{n}} is also used by another sub-account, so it can't be released here.",
+      "regex": "^([\\s\\S]+?) is also used by another sub-account, so it can't be released here\\.$",
+      "params": [
+        "n"
+      ]
+    },
+    {
+      "key": "login_could_not_deleted_right_now",
+      "english": "The login could not be deleted right now ({{message}}). Try again in a minute.",
+      "regex": "^The login could not be deleted right now \\(([\\s\\S]+?)\\)\\. Try again in a minute\\.$",
+      "params": [
+        "message"
+      ]
+    },
+    {
+      "key": "label_needs_reconnected_from_my_profile",
+      "english": "{{label}} needs to be reconnected from My Profile → Email Synchronization.",
+      "regex": "^([\\s\\S]+?) needs to be reconnected from My Profile → Email Synchronization\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "calendar_id_choose_valid_time_zone",
+      "english": "Calendar \"{{id}}\": choose a valid time zone (for example Asia/Kolkata).",
+      "regex": "^Calendar \"([\\s\\S]+?)\": choose a valid time zone \\(for example Asia/Kolkata\\)\\.$",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "key": "label_synchronization_not_configured_on_server",
+      "english": "{{label}} synchronization is not configured on the server yet (missing {{idEnv}}).",
+      "regex": "^([\\s\\S]+?) synchronization is not configured on the server yet \\(missing ([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "label",
+        "idEnv"
+      ]
+    },
+    {
+      "key": "outlook_rejected_send_m_reconnect_outlook",
+      "english": "Outlook rejected the send ({{m}}). Reconnect Outlook from My Profile.",
+      "regex": "^Outlook rejected the send \\(([\\s\\S]+?)\\)\\. Reconnect Outlook from My Profile\\.$",
+      "params": [
+        "m"
+      ]
+    },
+    {
+      "key": "reports_cover_up_max_accounts_sub",
+      "english": "Reports cover up to {{MAX_ACCOUNTS}} sub-accounts at once. Pick one sub-account.",
+      "regex": "^Reports cover up to ([\\s\\S]+?) sub-accounts at once\\. Pick one sub-account\\.$",
+      "params": [
+        "MAX_ACCOUNTS"
+      ]
+    },
+    {
+      "key": "using_ai_very_quickly_wait_retry",
+      "english": "You are using the AI very quickly. Wait {{retryAfter}} seconds and try again.",
+      "regex": "^You are using the AI very quickly\\. Wait ([\\s\\S]+?) seconds and try again\\.$",
+      "params": [
+        "retryAfter"
+      ]
+    },
+    {
+      "key": "another_site_already_uses_url_slug",
+      "english": "Another site already uses the URL \"{{slug}}\". Choose a different slug.",
+      "regex": "^Another site already uses the URL \"([\\s\\S]+?)\"\\. Choose a different slug\\.$",
+      "params": [
+        "slug"
+      ]
+    },
+    {
+      "key": "opportunities_name_must_move_stage_this",
+      "english": "The opportunities of \"{{name}}\" must move to a stage of this pipeline.",
+      "regex": "^The opportunities of \"([\\s\\S]+?)\" must move to a stage of this pipeline\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "label_has_more_than_max_distinct",
+      "english": "{{label}} has more than {{MAX_DISTINCT_TAGS}} different values: too many to make tags from.",
+      "regex": "^([\\s\\S]+?) has more than ([\\s\\S]+?) different values: too many to make tags from\\.$",
+      "params": [
+        "label",
+        "MAX_DISTINCT_TAGS"
+      ]
+    },
+    {
+      "key": "bulk_action_can_include_at_most",
+      "english": "A bulk action can include at most {{MAX_BULK_RECIPIENTS}} contacts. Filter the list.",
+      "regex": "^A bulk action can include at most ([\\s\\S]+?) contacts\\. Filter the list\\.$",
+      "params": [
+        "MAX_BULK_RECIPIENTS"
+      ]
+    },
+    {
+      "key": "name_plan_allows_limit_sub_accounts",
+      "english": "The {{name}} plan allows {{limit}} sub-accounts; you have {{n}}. Remove some first.",
+      "regex": "^The ([\\s\\S]+?) plan allows ([\\s\\S]+?) sub-accounts; you have ([\\s\\S]+?)\\. Remove some first\\.$",
+      "params": [
+        "name",
+        "limit",
+        "n"
+      ]
+    },
+    {
+      "key": "gmail_rejected_send_m_reconnect_gmail",
+      "english": "Gmail rejected the send ({{m}}). Reconnect Gmail from My Profile.",
+      "regex": "^Gmail rejected the send \\(([\\s\\S]+?)\\)\\. Reconnect Gmail from My Profile\\.$",
+      "params": [
+        "m"
+      ]
+    },
+    {
+      "key": "menu_option_digit_action_must_ring",
+      "english": "Menu option {{digit}}: the action must be ring, forward or voicemail.",
+      "regex": "^Menu option ([\\s\\S]+?): the action must be ring, forward or voicemail\\.$",
+      "params": [
+        "digit"
+      ]
+    },
+    {
+      "key": "dlt_template_template_id_already_saved",
+      "english": "DLT template {{template_id}} is already saved here. Edit that one instead.",
+      "regex": "^DLT template ([\\s\\S]+?) is already saved here\\. Edit that one instead\\.$",
+      "params": [
+        "template_id"
+      ]
+    },
+    {
+      "key": "only_parts_parts_parts_file_arrived",
+      "english": "Only {{parts}} of {{parts_}} parts of the file arrived. Send the file again.",
+      "regex": "^Only ([\\s\\S]+?) of ([\\s\\S]+?) parts of the file arrived\\. Send the file again\\.$",
+      "params": [
+        "parts",
+        "parts_"
+      ]
+    },
+    {
+      "key": "m_this_kind_file_ct_ca",
+      "english": "{{M}}: this kind of file ({{ct}}) can't be stored in Media Storage.",
+      "regex": "^([\\s\\S]+?): this kind of file \\(([\\s\\S]+?)\\) can't be stored in Media Storage\\.$",
+      "params": [
+        "M",
+        "ct"
+      ]
+    },
+    {
+      "key": "none_selected_contacts_can_receive_this",
+      "english": "None of the selected contacts can receive this email ({{describeSkips}}).",
+      "regex": "^None of the selected contacts can receive this email \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "describeSkips"
+      ]
+    },
+    {
+      "key": "that_link_ct_which_ca_not",
+      "english": "That link is a {{ct}}, which can't be stored in Media Storage.",
+      "regex": "^That link is a ([\\s\\S]+?), which can't be stored in Media Storage\\.$",
+      "params": [
+        "ct"
+      ]
+    },
+    {
+      "key": "code_could_not_emailed_error_use",
+      "english": "The code could not be emailed: {{error}}. Use the phone instead.",
+      "regex": "^The code could not be emailed: ([\\s\\S]+?)\\. Use the phone instead\\.$",
+      "params": [
+        "error"
+      ]
+    },
+    {
+      "key": "wait_retry_after_seconds_before_building",
+      "english": "Wait {{retryAfter}} seconds before building another workflow with AI.",
+      "regex": "^Wait ([\\s\\S]+?) seconds before building another workflow with AI\\.$",
+      "params": [
+        "retryAfter"
+      ]
+    },
+    {
+      "key": "phone_number_not_number_this_sub",
+      "english": "{{phoneNumber}} is not a number of this sub-account's Twilio account.",
+      "regex": "^([\\s\\S]+?) is not a number of this sub-account's Twilio account\\.$",
+      "params": [
+        "phoneNumber"
+      ]
+    },
+    {
+      "key": "code_could_not_texted_message_use",
+      "english": "The code could not be texted: {{message}}. Use the email instead.",
+      "regex": "^The code could not be texted: ([\\s\\S]+?)\\. Use the email instead\\.$",
+      "params": [
+        "message"
+      ]
+    },
+    {
+      "key": "what_for_people_who_belong_agency",
+      "english": "{{what}} for people who belong to an agency or a sub-account.",
+      "regex": "^([\\s\\S]+?) for people who belong to an agency or a sub-account\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "too_many_wrong_codes_try_again_2",
+      "english": "Too many wrong codes. Please try again in {{v1}} minute(s).",
+      "regex": "^Too many wrong codes\\. Please try again in ([\\s\\S]+?) minute\\(s\\)\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "label_connection_email_expired_or_was",
+      "english": "{{label}} connection ({{email}}) expired or was revoked. Reconnect it.",
+      "regex": "^([\\s\\S]+?) connection \\(([\\s\\S]+?)\\) expired or was revoked\\. Reconnect it\\.$",
+      "params": [
+        "label",
+        "email"
+      ]
+    },
+    {
+      "key": "case_number_was_itself_merged_merge",
+      "english": "Case #{{number}} was itself merged; merge into case #{{v2}} instead.",
+      "regex": "^Case #([\\s\\S]+?) was itself merged; merge into case #([\\s\\S]+?) instead\\.$",
+      "params": [
+        "number",
+        "v2"
+      ]
+    },
+    {
+      "key": "s_first_response_cannot_longer_than",
+      "english": "{{v1}} {{s}}: first response cannot be longer than resolution.",
+      "regex": "^([\\s\\S]+?) ([\\s\\S]+?): first response cannot be longer than resolution\\.$",
+      "params": [
+        "v1",
+        "s"
+      ]
+    },
+    {
+      "key": "daily_limit_limit_reached_try_again",
+      "english": "The daily limit of {{limit}} is reached. Try again tomorrow.",
+      "regex": "^The daily limit of ([\\s\\S]+?) is reached\\. Try again tomorrow\\.$",
+      "params": [
+        "limit"
+      ]
+    },
+    {
+      "key": "could_not_fetch_token_signing_certificates",
+      "english": "Could not fetch the token signing certificates ({{status}}).",
+      "regex": "^Could not fetch the token signing certificates \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "these_agency_fields_managed_by_platform",
+      "english": "These agency fields are managed by the platform: {{forbidden}}.",
+      "regex": "^These agency fields are managed by the platform: ([\\s\\S]+?)\\.$",
+      "params": [
+        "forbidden"
+      ]
+    },
+    {
+      "key": "billing_action_action_not_available_on",
+      "english": "Billing action \"{{action}}\" isn't available on the VPS yet.",
+      "regex": "^Billing action \"([\\s\\S]+?)\" isn't available on the VPS yet\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "give_article_title_at_least_title",
+      "english": "Give the article a title of at least {{titleMin}} characters.",
+      "regex": "^Give the article a title of at least ([\\s\\S]+?) characters\\.$",
+      "params": [
+        "titleMin"
+      ]
+    },
+    {
+      "key": "dashboard_covers_up_max_accounts_sub",
+      "english": "The dashboard covers up to {{MAX_ACCOUNTS}} sub-accounts at once.",
+      "regex": "^The dashboard covers up to ([\\s\\S]+?) sub-accounts at once\\.$",
+      "params": [
+        "MAX_ACCOUNTS"
+      ]
+    },
+    {
+      "key": "there_already_file_called_name_in",
+      "english": "There is already a file called \"{{name}}\" in this folder.",
+      "regex": "^There is already a file called \"([\\s\\S]+?)\" in this folder\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "razorpay_not_connected_on_this_server_2",
+      "english": "Razorpay is not connected on this server yet ({{problem}}).",
+      "regex": "^Razorpay is not connected on this server yet \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "problem"
+      ]
+    },
+    {
+      "key": "m_file_s_contents_do_not",
+      "english": "{{M}}: the file's contents do not match its type ({{ct}}).",
+      "regex": "^([\\s\\S]+?): the file's contents do not match its type \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "M",
+        "ct"
+      ]
+    },
+    {
+      "key": "not_phone_number_in_international_format",
+      "english": "{{v1}} is not a phone number in international format.",
+      "regex": "^([\\s\\S]+?) is not a phone number in international format\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "calendar_id_d_hours_must_look",
+      "english": "Calendar \"{{id}}\": {{d}} hours must look like 09:00-18:00.",
+      "regex": "^Calendar \"([\\s\\S]+?)\": ([\\s\\S]+?) hours must look like 09:00-18:00\\.$",
+      "params": [
+        "id",
+        "d"
+      ]
+    },
+    {
+      "key": "campaign_exceeds_max_recipient_dispatch_limit",
+      "english": "Campaign exceeds the {{max}} recipient dispatch limit.",
+      "regex": "^Campaign exceeds the ([\\s\\S]+?) recipient dispatch limit\\.$",
+      "params": [
+        "max"
+      ]
+    },
+    {
+      "key": "only_admin_this_sub_account_can",
+      "english": "Only an admin of this sub-account can change: {{notStaff}}.",
+      "regex": "^Only an admin of this sub-account can change: ([\\s\\S]+?)\\.$",
+      "params": [
+        "notStaff"
+      ]
+    },
+    {
+      "key": "these_fields_can_only_changed_by",
+      "english": "These fields can only be changed by an admin: {{bad}}.",
+      "regex": "^These fields can only be changed by an admin: ([\\s\\S]+?)\\.$",
+      "params": [
+        "bad"
+      ]
+    },
+    {
+      "key": "synchronization_not_set_up_on_this",
+      "english": "{{v1}} synchronization is not set up on this server.",
+      "regex": "^([\\s\\S]+?) synchronization is not set up on this server\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "sla_uses_calendar_that_does_not",
+      "english": "The {{v1}} SLA uses a calendar that does not exist.",
+      "regex": "^The ([\\s\\S]+?) SLA uses a calendar that does not exist\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "wait_cooldown_ms_seconds_before_asking",
+      "english": "Wait {{cooldownMs}} seconds before asking for another code.",
+      "regex": "^Wait ([\\s\\S]+?) seconds before asking for another code\\.$",
+      "params": [
+        "cooldownMs"
+      ]
+    },
+    {
+      "key": "phone_number_used_by_sub_account",
+      "english": "{{phone_number}} is used by a sub-account of another agency.",
+      "regex": "^([\\s\\S]+?) is used by a sub-account of another agency\\.$",
+      "params": [
+        "phone_number"
+      ]
+    },
+    {
+      "key": "filter_value_can_have_at_most",
+      "english": "A filter value can have at most {{text}} characters.",
+      "regex": "^A filter value can have at most ([\\s\\S]+?) characters\\.$",
+      "params": [
+        "text"
+      ]
+    },
+    {
+      "key": "choose_free_gold_or_platinum_for",
+      "english": "Choose Free, Gold or Platinum for the {{v1}} plan.",
+      "regex": "^Choose Free, Gold or Platinum for the ([\\s\\S]+?) plan\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "menu_option_digit_pick_number_forward",
+      "english": "Menu option {{digit}}: pick the number to forward to.",
+      "regex": "^Menu option ([\\s\\S]+?): pick the number to forward to\\.$",
+      "params": [
+        "digit"
+      ]
+    },
+    {
+      "key": "move_or_retire_n_this_category",
+      "english": "Move or retire the {{n}} {{v2}} of this category first.",
+      "regex": "^Move or retire the ([\\s\\S]+?) ([\\s\\S]+?) of this category first\\.$",
+      "params": [
+        "n",
+        "v2"
+      ]
+    },
+    {
+      "key": "sub_account_id_does_not_belong",
+      "english": "Sub-account {{id}} does not belong to this agency.",
+      "regex": "^Sub-account ([\\s\\S]+?) does not belong to this agency\\.$",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "key": "that_length_files_download_at_most",
+      "english": "That is {{length}} files. Download at most {{ZIP_MAX_FILES}} at a time.",
+      "regex": "^That is ([\\s\\S]+?) files\\. Download at most ([\\s\\S]+?) at a time\\.$",
+      "params": [
+        "length",
+        "ZIP_MAX_FILES"
+      ]
+    },
+    {
+      "key": "too_many_wrong_codes_try_again_3",
+      "english": "Too many wrong codes. Try again in {{locked}} minutes.",
+      "regex": "^Too many wrong codes\\. Try again in ([\\s\\S]+?) minutes\\.$",
+      "params": [
+        "locked"
+      ]
+    },
+    {
+      "key": "label_rejected_this_key_check_and",
+      "english": "{{label}} rejected this key. Check it and try again.",
+      "regex": "^([\\s\\S]+?) rejected this key\\. Check it and try again\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "n_not_one_this_sub_account",
+      "english": "{{n}} is not one of this sub-account's numbers.",
+      "regex": "^([\\s\\S]+?) is not one of this sub-account's numbers\\.$",
+      "params": [
+        "n"
+      ]
+    },
+    {
+      "key": "can_merge_at_most_max_merge",
+      "english": "You can merge at most {{MAX_MERGE_DUPLICATES}} duplicates at once.",
+      "regex": "^You can merge at most ([\\s\\S]+?) duplicates at once\\.$",
+      "params": [
+        "MAX_MERGE_DUPLICATES"
+      ]
+    },
+    {
+      "key": "there_already_folder_called_name_here",
+      "english": "There is already a folder called \"{{name}}\" here.",
+      "regex": "^There is already a folder called \"([\\s\\S]+?)\" here\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "these_fields_managed_by_server_forbidden",
+      "english": "These fields are managed by the server: {{forbidden}}.",
+      "regex": "^These fields are managed by the server: ([\\s\\S]+?)\\.$",
+      "params": [
+        "forbidden"
+      ]
+    },
+    {
+      "key": "too_many_attempts_try_again_in_2",
+      "english": "Too many attempts. Try again in {{retryAfter}} seconds.",
+      "regex": "^Too many attempts\\. Try again in ([\\s\\S]+?) seconds\\.$",
+      "params": [
+        "retryAfter"
+      ]
+    },
+    {
+      "key": "unknown_stage_stages_this_pipeline_stages",
+      "english": "Unknown stage. Stages of this pipeline: {{stages}}.",
+      "regex": "^Unknown stage\\. Stages of this pipeline: ([\\s\\S]+?)\\.$",
+      "params": [
+        "stages"
+      ]
+    },
+    {
+      "key": "use_min_password_max_password_characters",
+      "english": "Use {{MIN_PASSWORD}} to {{MAX_PASSWORD}} characters for the new password.",
+      "regex": "^Use ([\\s\\S]+?) to ([\\s\\S]+?) characters for the new password\\.$",
+      "params": [
+        "MIN_PASSWORD",
+        "MAX_PASSWORD"
+      ]
+    },
+    {
+      "key": "wallet_top_up_limits_in_cur",
+      "english": "Wallet top-up limits in {{CUR}} are not set yet.",
+      "regex": "^Wallet top-up limits in ([\\s\\S]+?) are not set yet\\.$",
+      "params": [
+        "CUR"
+      ]
+    },
+    {
+      "key": "n_not_number_this_twilio_account",
+      "english": "{{n}} is not a number of this Twilio account.",
+      "regex": "^([\\s\\S]+?) is not a number of this Twilio account\\.$",
+      "params": [
+        "n"
+      ]
+    },
+    {
+      "key": "s_must_between_1_minute_and",
+      "english": "{{v1}} {{s}} {{v3}} must be between 1 minute and 90 days.",
+      "regex": "^([\\s\\S]+?) ([\\s\\S]+?) ([\\s\\S]+?) must be between 1 minute and 90 days\\.$",
+      "params": [
+        "v1",
+        "s",
+        "v3"
+      ]
+    },
+    {
+      "key": "custom_value_called_name_already_exists",
+      "english": "A custom value called \"{{name}}\" already exists.",
+      "regex": "^A custom value called \"([\\s\\S]+?)\" already exists\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "delete_at_most_max_conversations_delete",
+      "english": "Delete at most {{MAX_CONVERSATIONS_DELETE}} conversations at a time.",
+      "regex": "^Delete at most ([\\s\\S]+?) conversations at a time\\.$",
+      "params": [
+        "MAX_CONVERSATIONS_DELETE"
+      ]
+    },
+    {
+      "key": "filter_type_does_not_take_operator",
+      "english": "Filter \"{{type}}\" does not take the operator \"{{op}}\".",
+      "regex": "^Filter \"([\\s\\S]+?)\" does not take the operator \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "type",
+        "op"
+      ]
+    },
+    {
+      "key": "can_credit_at_most_money_on",
+      "english": "You can credit at most {{money}} on this invoice.",
+      "regex": "^You can credit at most ([\\s\\S]+?) on this invoice\\.$",
+      "params": [
+        "money"
+      ]
+    },
+    {
+      "key": "label_oauth_not_configured_on_server",
+      "english": "{{label}} OAuth is not configured on the server.",
+      "regex": "^([\\s\\S]+?) OAuth is not configured on the server\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "did_not_answer_try_again_in",
+      "english": "{{v1}} did not answer. Try again in a moment.",
+      "regex": "^([\\s\\S]+?) did not answer\\. Try again in a moment\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "keep_description_under_max_prompt_chars",
+      "english": "Keep the description under {{MAX_PROMPT_CHARS}} characters.",
+      "regex": "^Keep the description under ([\\s\\S]+?) characters\\.$",
+      "params": [
+        "MAX_PROMPT_CHARS"
+      ]
+    },
+    {
+      "key": "tax_rate_name_must_between_0",
+      "english": "Tax rate \"{{name}}\" must be between 0 and 100%.",
+      "regex": "^Tax rate \"([\\s\\S]+?)\" must be between 0 and 100%\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "could_not_verify_sendgrid_key_http",
+      "english": "Could not verify SendGrid key (HTTP {{status}}).",
+      "regex": "^Could not verify SendGrid key \\(HTTP ([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "notice_can_at_most_max_notice",
+      "english": "The notice can be at most {{MAX_NOTICE_LENGTH}} characters.",
+      "regex": "^The notice can be at most ([\\s\\S]+?) characters\\.$",
+      "params": [
+        "MAX_NOTICE_LENGTH"
+      ]
+    },
+    {
+      "key": "provider_connects_with_api_key_not",
+      "english": "{{provider}} connects with an API key, not OAuth.",
+      "regex": "^([\\s\\S]+?) connects with an API key, not OAuth\\.$",
+      "params": [
+        "provider"
+      ]
+    },
+    {
+      "key": "provider_connects_with_oauth_not_api",
+      "english": "{{provider}} connects with OAuth, not an API key.",
+      "regex": "^([\\s\\S]+?) connects with OAuth, not an API key\\.$",
+      "params": [
+        "provider"
+      ]
+    },
+    {
+      "key": "what_must_list_at_most_1",
+      "english": "{{what}} must be a list of at most 1,000 ids.",
+      "regex": "^([\\s\\S]+?) must be a list of at most 1,000 ids\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "at_most_limit_requests_per_minute",
+      "english": "At most {{limit}} requests per minute per key.",
+      "regex": "^At most ([\\s\\S]+?) requests per minute per key\\.$",
+      "params": [
+        "limit"
+      ]
+    },
+    {
+      "key": "at_most_max_job_items_contacts",
+      "english": "At most {{MAX_JOB_ITEMS}} contacts in one bulk action.",
+      "regex": "^At most ([\\s\\S]+?) contacts in one bulk action\\.$",
+      "params": [
+        "MAX_JOB_ITEMS"
+      ]
+    },
+    {
+      "key": "label_could_not_refresh_access_token",
+      "english": "{{label}}: could not refresh access token ({{message}}).",
+      "regex": "^([\\s\\S]+?): could not refresh access token \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "label",
+        "message"
+      ]
+    },
+    {
+      "key": "ai_model_could_not_reached_message",
+      "english": "The AI model could not be reached: {{message}}.",
+      "regex": "^The AI model could not be reached: ([\\s\\S]+?)\\.$",
+      "params": [
+        "message"
+      ]
+    },
+    {
+      "key": "field_too_long_at_most_max",
+      "english": "{{field}} is too long (at most {{max}} characters).",
+      "regex": "^([\\s\\S]+?) is too long \\(at most ([\\s\\S]+?) characters\\)\\.$",
+      "params": [
+        "field",
+        "max"
+      ]
+    },
+    {
+      "key": "label_did_not_say_which_address",
+      "english": "{{label}} did not say which address this is.",
+      "regex": "^([\\s\\S]+?) did not say which address this is\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "coupon_with_code_code_already_exists",
+      "english": "A coupon with code {{code}} already exists.",
+      "regex": "^A coupon with code ([\\s\\S]+?) already exists\\.$",
+      "params": [
+        "code"
+      ]
+    },
+    {
+      "key": "amazon_ses_could_not_reached_message",
+      "english": "Amazon SES could not be reached ({{message}}).",
+      "regex": "^Amazon SES could not be reached \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "message"
+      ]
+    },
+    {
+      "key": "opportunities_cannot_sorted_by_sort",
+      "english": "Opportunities cannot be sorted by {{sort}}.",
+      "regex": "^Opportunities cannot be sorted by ([\\s\\S]+?)\\.$",
+      "params": [
+        "sort"
+      ]
+    },
+    {
+      "key": "filter_can_list_at_most_list",
+      "english": "A filter can list at most {{list}} values.",
+      "regex": "^A filter can list at most ([\\s\\S]+?) values\\.$",
+      "params": [
+        "list"
+      ]
+    },
+    {
+      "key": "send_at_most_max_contacts_contacts",
+      "english": "Send to at most {{MAX_CONTACTS}} contacts at once.",
+      "regex": "^Send to at most ([\\s\\S]+?) contacts at once\\.$",
+      "params": [
+        "MAX_CONTACTS"
+      ]
+    },
+    {
+      "key": "label_could_not_refresh_access_token_2",
+      "english": "{{label}}: could not refresh access token.",
+      "regex": "^([\\s\\S]+?): could not refresh access token\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "calendar_id_has_no_working_hours",
+      "english": "Calendar \"{{id}}\" has no working hours.",
+      "regex": "^Calendar \"([\\s\\S]+?)\" has no working hours\\.$",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "key": "contacts_ca_not_filtered_by_field",
+      "english": "Contacts can't be filtered by \"{{field}}\".",
+      "regex": "^Contacts can't be filtered by \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "field"
+      ]
+    },
+    {
+      "key": "could_not_verify_sendgrid_key_message",
+      "english": "Could not verify SendGrid key ({{message}}).",
+      "regex": "^Could not verify SendGrid key \\(([\\s\\S]+?)\\)\\.$",
+      "params": [
+        "message"
+      ]
+    },
+    {
+      "key": "could_not_send_invite_email_error",
+      "english": "Couldn't send the invite email. {{error}}.",
+      "regex": "^Couldn't send the invite email\\. ([\\s\\S]+?)\\.$",
+      "params": [
+        "error"
+      ]
+    },
+    {
+      "key": "unknown_day_d_in_business_hours",
+      "english": "Unknown day \"{{d}}\" in business hours.",
+      "regex": "^Unknown day \"([\\s\\S]+?)\" in business hours\\.$",
+      "params": [
+        "d"
+      ]
+    },
+    {
+      "key": "unknown_media_storage_action_action",
+      "english": "Unknown Media Storage action \"{{action}}\".",
+      "regex": "^Unknown Media Storage action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "remove_key_must_list_field_paths",
+      "english": "{{REMOVE_KEY}} must be a list of field paths.",
+      "regex": "^([\\s\\S]+?) must be a list of field paths\\.$",
+      "params": [
+        "REMOVE_KEY"
+      ]
+    },
+    {
+      "key": "site_can_have_at_most_pages",
+      "english": "A site can have at most {{pages}} pages.",
+      "regex": "^A site can have at most ([\\s\\S]+?) pages\\.$",
+      "params": [
+        "pages"
+      ]
+    },
+    {
+      "key": "companies_cannot_sorted_by_sort",
+      "english": "Companies cannot be sorted by {{sort}}.",
+      "regex": "^Companies cannot be sorted by ([\\s\\S]+?)\\.$",
+      "params": [
+        "sort"
+      ]
+    },
+    {
+      "key": "key_digit_used_twice_in_menu",
+      "english": "Key {{digit}} is used twice in the menu.",
+      "regex": "^Key ([\\s\\S]+?) is used twice in the menu\\.$",
+      "params": [
+        "digit"
+      ]
+    },
+    {
+      "key": "trial_length_must_min_trial_days",
+      "english": "Trial length must be {{MIN_TRIAL_DAYS}} to {{MAX_TRIAL_DAYS}} days.",
+      "regex": "^Trial length must be ([\\s\\S]+?) to ([\\s\\S]+?) days\\.$",
+      "params": [
+        "MIN_TRIAL_DAYS",
+        "MAX_TRIAL_DAYS"
+      ]
+    },
+    {
+      "key": "use_at_most_max_filter_conditions",
+      "english": "Use at most {{MAX_FILTER_CONDITIONS}} filter conditions.",
+      "regex": "^Use at most ([\\s\\S]+?) filter conditions\\.$",
+      "params": [
+        "MAX_FILTER_CONDITIONS"
+      ]
+    },
+    {
+      "key": "k_does_not_look_like_twilio",
+      "english": "{{k}} does not look like a Twilio {{v2}}.",
+      "regex": "^([\\s\\S]+?) does not look like a Twilio ([\\s\\S]+?)\\.$",
+      "params": [
+        "k",
+        "v2"
+      ]
+    },
+    {
+      "key": "contacts_cannot_sorted_by_sort",
+      "english": "Contacts cannot be sorted by {{sort}}.",
+      "regex": "^Contacts cannot be sorted by ([\\s\\S]+?)\\.$",
+      "params": [
+        "sort"
+      ]
+    },
+    {
+      "key": "label_must_date_yyyy_mm_dd",
+      "english": "{{label}} must be a date (YYYY-MM-DD).",
+      "regex": "^([\\s\\S]+?) must be a date \\(YYYY-MM-DD\\)\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "case_cannot_move_from",
+      "english": "A case cannot move from {{v1}} to {{v2}}.",
+      "regex": "^A case cannot move from ([\\s\\S]+?) to ([\\s\\S]+?)\\.$",
+      "params": [
+        "v1",
+        "v2"
+      ]
+    },
+    {
+      "key": "this_suggestion_was_already_status",
+      "english": "This suggestion was already {{status}}.",
+      "regex": "^This suggestion was already ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "top_up_must_between_fmt_money",
+      "english": "Top-up must be between {{fmtMoney}} and {{fmtMoney_}}.",
+      "regex": "^Top-up must be between ([\\s\\S]+?) and ([\\s\\S]+?)\\.$",
+      "params": [
+        "fmtMoney",
+        "fmtMoney_"
+      ]
+    },
+    {
+      "key": "key_cannot_changed_this_way",
+      "english": "{{key}} cannot be changed this way.",
+      "regex": "^([\\s\\S]+?) cannot be changed this way\\.$",
+      "params": [
+        "key"
+      ]
+    },
+    {
+      "key": "import_at_most_max_batch_label",
+      "english": "Import at most {{MAX_BATCH}} {{label}}s at a time.",
+      "regex": "^Import at most ([\\s\\S]+?) ([\\s\\S]+?)s at a time\\.$",
+      "params": [
+        "MAX_BATCH",
+        "label"
+      ]
+    },
+    {
+      "key": "key_settings_too_large",
+      "english": "The {{key}} settings are too large.",
+      "regex": "^The ([\\s\\S]+?) settings are too large\\.$",
+      "params": [
+        "key"
+      ]
+    },
+    {
+      "key": "label_undo_window_has_passed",
+      "english": "The {{label}} undo window has passed.",
+      "regex": "^The ([\\s\\S]+?) undo window has passed\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "file_larger_than_max_bytes_mb",
+      "english": "The file is larger than {{maxBytes}} MB.",
+      "regex": "^The file is larger than ([\\s\\S]+?) MB\\.$",
+      "params": [
+        "maxBytes"
+      ]
+    },
+    {
+      "key": "unknown_affiliate_action_action",
+      "english": "Unknown affiliate action \"{{action}}\".",
+      "regex": "^Unknown affiliate action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "key_not_valid_field_name",
+      "english": "{{key}} is not a valid field name.",
+      "regex": "^([\\s\\S]+?) is not a valid field name\\.$",
+      "params": [
+        "key"
+      ]
+    },
+    {
+      "key": "path_not_valid_field_path",
+      "english": "{{path}} is not a valid field path.",
+      "regex": "^([\\s\\S]+?) is not a valid field path\\.$",
+      "params": [
+        "path"
+      ]
+    },
+    {
+      "key": "unknown_filter_operator_op",
+      "english": "Unknown filter operator \"{{op}}\".",
+      "regex": "^Unknown filter operator \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "op"
+      ]
+    },
+    {
+      "key": "unknown_lead_ads_action_action",
+      "english": "Unknown Lead Ads action \"{{action}}\".",
+      "regex": "^Unknown Lead Ads action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "unknown_snapshot_action_action",
+      "english": "Unknown snapshot action \"{{action}}\".",
+      "regex": "^Unknown snapshot action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "key_must_iso_date_time",
+      "english": "{{key}} must be an ISO date-time.",
+      "regex": "^([\\s\\S]+?) must be an ISO date-time\\.$",
+      "params": [
+        "key"
+      ]
+    },
+    {
+      "key": "what_must_non_empty_list",
+      "english": "{{what}} must be a non-empty list.",
+      "regex": "^([\\s\\S]+?) must be a non-empty list\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "ring_mode_must_one_modes",
+      "english": "Ring mode must be one of {{MODES}}.",
+      "regex": "^Ring mode must be one of ([\\s\\S]+?)\\.$",
+      "params": [
+        "MODES"
+      ]
+    },
+    {
+      "key": "unknown_usage_category_category",
+      "english": "Unknown usage category \"{{category}}\".",
+      "regex": "^Unknown usage category \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "category"
+      ]
+    },
+    {
+      "key": "label_token_exchange_failed_error_description",
+      "english": "{{label}} token exchange failed: {{error_description}}.",
+      "regex": "^([\\s\\S]+?) token exchange failed: ([\\s\\S]+?)\\.$",
+      "params": [
+        "label",
+        "error_description"
+      ]
+    },
+    {
+      "key": "at_most_max_deals_deals_at",
+      "english": "At most {{MAX_DEALS}} deals at a time.",
+      "regex": "^At most ([\\s\\S]+?) deals at a time\\.$",
+      "params": [
+        "MAX_DEALS"
+      ]
+    },
+    {
+      "key": "case_number_already_merged",
+      "english": "Case #{{number}} is already merged.",
+      "regex": "^Case #([\\s\\S]+?) is already merged\\.$",
+      "params": [
+        "number"
+      ]
+    },
+    {
+      "key": "coupon_c_does_not_exist",
+      "english": "Coupon \"{{c}}\" does not exist.",
+      "regex": "^Coupon \"([\\s\\S]+?)\" does not exist\\.$",
+      "params": [
+        "c"
+      ]
+    },
+    {
+      "key": "this_message_already_status",
+      "english": "This message is already {{status}}.",
+      "regex": "^This message is already ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "k_cannot_changed_here",
+      "english": "{{k}} cannot be changed here.",
+      "regex": "^([\\s\\S]+?) cannot be changed here\\.$",
+      "params": [
+        "k"
+      ]
+    },
+    {
+      "key": "k_must_small_object",
+      "english": "{{k}} must be a small object.",
+      "regex": "^([\\s\\S]+?) must be a small object\\.$",
+      "params": [
+        "k"
+      ]
+    },
+    {
+      "key": "what_contains_invalid_id",
+      "english": "{{what}} contains an invalid id.",
+      "regex": "^([\\s\\S]+?) contains an invalid id\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "at_most_max_headers_sender_headers",
+      "english": "At most {{MAX_HEADERS}} sender headers.",
+      "regex": "^At most ([\\s\\S]+?) sender headers\\.$",
+      "params": [
+        "MAX_HEADERS"
+      ]
+    },
+    {
+      "key": "filter_type_needs_value",
+      "english": "Filter \"{{type}}\" needs a value.",
+      "regex": "^Filter \"([\\s\\S]+?)\" needs a value\\.$",
+      "params": [
+        "type"
+      ]
+    },
+    {
+      "key": "status_must_one_states",
+      "english": "Status must be one of: {{STATES}}.",
+      "regex": "^Status must be one of: ([\\s\\S]+?)\\.$",
+      "params": [
+        "STATES"
+      ]
+    },
+    {
+      "key": "case_already_at_level",
+      "english": "The case is already at {{level}}.",
+      "regex": "^The case is already at ([\\s\\S]+?)\\.$",
+      "params": [
+        "level"
+      ]
+    },
+    {
+      "key": "at_most_groups_filter_groups",
+      "english": "At most {{groups}} filter groups.",
+      "regex": "^At most ([\\s\\S]+?) filter groups\\.$",
+      "params": [
+        "groups"
+      ]
+    },
+    {
+      "key": "at_most_part_max_rows_rows",
+      "english": "At most {{PART_MAX_ROWS}} rows per part.",
+      "regex": "^At most ([\\s\\S]+?) rows per part\\.$",
+      "params": [
+        "PART_MAX_ROWS"
+      ]
+    },
+    {
+      "key": "what_must_object",
+      "english": "The {{what}} must be an object.",
+      "regex": "^The ([\\s\\S]+?) must be an object\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "unknown_filter_type_type",
+      "english": "Unknown filter type \"{{type}}\".",
+      "regex": "^Unknown filter type \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "type"
+      ]
+    },
+    {
+      "key": "provider_has_no_calendar_list",
+      "english": "{{provider}} has no calendar list.",
+      "regex": "^([\\s\\S]+?) has no calendar list\\.$",
+      "params": [
+        "provider"
+      ]
+    },
+    {
+      "key": "at_most_max_what_per_request",
+      "english": "At most {{max}} {{what}} per request.",
+      "regex": "^At most ([\\s\\S]+?) ([\\s\\S]+?) per request\\.$",
+      "params": [
+        "max",
+        "what"
+      ]
+    },
+    {
+      "key": "attach_at_most_max_attachments_files",
+      "english": "Attach at most {{MAX_ATTACHMENTS}} files.",
+      "regex": "^Attach at most ([\\s\\S]+?) files\\.$",
+      "params": [
+        "MAX_ATTACHMENTS"
+      ]
+    },
+    {
+      "key": "pick_1_max_bulk_delete_recordings",
+      "english": "Pick 1 to {{MAX_BULK_DELETE}} recordings.",
+      "regex": "^Pick 1 to ([\\s\\S]+?) recordings\\.$",
+      "params": [
+        "MAX_BULK_DELETE"
+      ]
+    },
+    {
+      "key": "can_refund_up_money",
+      "english": "You can refund up to {{money}}.",
+      "regex": "^You can refund up to ([\\s\\S]+?)\\.$",
+      "params": [
+        "money"
+      ]
+    },
+    {
+      "key": "k_must_past_date",
+      "english": "{{k}} must be a past date.",
+      "regex": "^([\\s\\S]+?) must be a past date\\.$",
+      "params": [
+        "k"
+      ]
+    },
+    {
+      "key": "label_must_reconnected",
+      "english": "{{label}} must be reconnected.",
+      "regex": "^([\\s\\S]+?) must be reconnected\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "name_larger_than_5_mb",
+      "english": "{{name}} is larger than 5 MB.",
+      "regex": "^([\\s\\S]+?) is larger than 5 MB\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
+      "key": "param_must_iso_date",
+      "english": "{{param}} must be an ISO date.",
+      "regex": "^([\\s\\S]+?) must be an ISO date\\.$",
+      "params": [
+        "param"
+      ]
+    },
+    {
+      "key": "choose_at_least_one_label",
+      "english": "Choose at least one {{label}}.",
+      "regex": "^Choose at least one ([\\s\\S]+?)\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "estimate_already_status",
+      "english": "Estimate is already {{status}}.",
+      "regex": "^Estimate is already ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "case_already",
+      "english": "The case is already {{v1}}.",
+      "regex": "^The case is already ([\\s\\S]+?)\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "unknown_time_zone_timezone",
+      "english": "Unknown time zone \"{{timezone}}\".",
+      "regex": "^Unknown time zone \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "timezone"
+      ]
+    },
+    {
+      "key": "k_cannot_restored",
+      "english": "{{k}} cannot be restored.",
+      "regex": "^([\\s\\S]+?) cannot be restored\\.$",
+      "params": [
+        "k"
+      ]
+    },
+    {
+      "key": "invoice_already_status",
+      "english": "Invoice is already {{status}}.",
+      "regex": "^Invoice is already ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "field_must_object",
+      "english": "{{field}} must be an object.",
+      "regex": "^([\\s\\S]+?) must be an object\\.$",
+      "params": [
+        "field"
+      ]
+    },
+    {
+      "key": "key_not_valid_id",
+      "english": "{{key}} is not a valid id.",
+      "regex": "^([\\s\\S]+?) is not a valid id\\.$",
+      "params": [
+        "key"
+      ]
+    },
+    {
+      "key": "what_too_large",
+      "english": "The {{what}} are too large.",
+      "regex": "^The ([\\s\\S]+?) are too large\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "this_key_may_not_access_resource",
+      "english": "This key may not {{access}} {{resource}}.",
+      "regex": "^This key may not ([\\s\\S]+?) ([\\s\\S]+?)\\.$",
+      "params": [
+        "access",
+        "resource"
+      ]
+    },
+    {
+      "key": "unknown_kind_action_action",
+      "english": "Unknown {{kind}} action \"{{action}}\".",
+      "regex": "^Unknown ([\\s\\S]+?) action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "kind",
+        "action"
+      ]
+    },
+    {
+      "key": "field_must_number",
+      "english": "{{field}} must be a number.",
+      "regex": "^([\\s\\S]+?) must be a number\\.$",
+      "params": [
+        "field"
+      ]
+    },
+    {
+      "key": "k_must_string",
+      "english": "{{k}} must be a string.",
+      "regex": "^([\\s\\S]+?) must be a string\\.$",
+      "params": [
+        "k"
+      ]
+    },
+    {
+      "key": "label_not_connected",
+      "english": "{{label}} is not connected.",
+      "regex": "^([\\s\\S]+?) is not connected\\.$",
+      "params": [
+        "label"
+      ]
+    },
+    {
+      "key": "what_too_large_2",
+      "english": "The {{what}} is too large.",
+      "regex": "^The ([\\s\\S]+?) is too large\\.$",
+      "params": [
+        "what"
+      ]
+    },
+    {
+      "key": "this_estimate_status",
+      "english": "This estimate is {{status}}.",
+      "regex": "^This estimate is ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "unknown_action_action",
+      "english": "Unknown action \"{{action}}\".",
+      "regex": "^Unknown action \"([\\s\\S]+?)\"\\.$",
+      "params": [
+        "action"
+      ]
+    },
+    {
+      "key": "at_most_conditions_filters",
+      "english": "At most {{conditions}} filters.",
+      "regex": "^At most ([\\s\\S]+?) filters\\.$",
+      "params": [
+        "conditions"
+      ]
+    },
+    {
+      "key": "this_invoice_status",
+      "english": "This invoice is {{status}}.",
+      "regex": "^This invoice is ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "twilio_answered_status",
+      "english": "Twilio answered {{status}}.",
+      "regex": "^Twilio answered ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "unknown_fields_unknown",
+      "english": "Unknown fields: {{unknown}}.",
+      "regex": "^Unknown fields: ([\\s\\S]+?)\\.$",
+      "params": [
+        "unknown"
+      ]
+    },
+    {
+      "key": "unknown_status_status",
+      "english": "Unknown status {{status}}.",
+      "regex": "^Unknown status ([\\s\\S]+?)\\.$",
+      "params": [
+        "status"
+      ]
+    },
+    {
+      "key": "connect_first",
+      "english": "Connect {{v1}} first.",
+      "regex": "^Connect ([\\s\\S]+?) first\\.$",
+      "params": [
+        "v1"
+      ]
+    },
+    {
+      "key": "unknown_field_field",
+      "english": "Unknown field {{field}}.",
+      "regex": "^Unknown field ([\\s\\S]+?)\\.$",
+      "params": [
+        "field"
+      ]
+    }
+  ]
+}
