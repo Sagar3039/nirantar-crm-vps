@@ -36,8 +36,6 @@
     "src/components/import/FieldPicker.jsx",
     "src/components/pipeline/ForecastTab.jsx",
     "src/components/pipeline/ImportOpportunitiesModal.jsx",
-    "src/components/pipeline/OpportunityModal.jsx",
-    "src/components/pipeline/PipelineBoard.jsx",
     "src/components/pipeline/forecast/forecastMath.js",
     "src/components/pipeline/manage/importModel.js",
     "src/components/platformMessages/MenuHighlightDot.jsx",

@@ -14,13 +14,15 @@ import { combineDeals } from "@/lib/crmModel";
 import { vpsListAssignees } from "@/lib/crmVpsApi";
 import { boardCustomFields, sortPipelines } from "./boardModel";
 import { readSubAccount } from "@/lib/tenancyWrites";
+import { t as tr } from "@/i18n";
 
 /** Plain words for a load error. */
-export function loadErrorMessage(err, what = "this pipeline") {
-  if (err?.code === "permission-denied") return `You do not have access to ${what}. Ask an admin to check your permissions.`;
-  if (err?.code === "unavailable") return "You seem to be offline. Check your connection and try again.";
-  if (err?.code === "failed-precondition") return `${what[0].toUpperCase()}${what.slice(1)} could not be loaded right now (the database is still being prepared). Try again in a few minutes.`;
-  return `Something went wrong while loading ${what}. Try again.`;
+export function loadErrorMessage(err, what = "pipelines") {
+  const key = what === "opportunities" ? "opportunities" : "pipelines";
+  if (err?.code === "permission-denied") return tr(`pipeline:board.load.denied_${key}`);
+  if (err?.code === "unavailable") return tr("pipeline:board.write.offline");
+  if (err?.code === "failed-precondition") return tr(`pipeline:board.load.busy_${key}`);
+  return tr(`pipeline:board.load.failed_${key}`);
 }
 
 const byOrder = (stages) => [...(Array.isArray(stages) ? stages : [])].sort((a, b) => (Number(a?.order) || 0) - (Number(b?.order) || 0));

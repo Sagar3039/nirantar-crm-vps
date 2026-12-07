@@ -94,7 +94,7 @@ export default function KanbanView({
           return (
             <section
               key={st.id}
-              aria-label={`${st.name}: ${col.count} ${col.count === 1 ? "opportunity" : "opportunities"}, ${formatMoney(col.total, currency)}`}
+              aria-label={`${st.name}: ${t("board.page.count", { count: col.count })}, ${formatMoney(col.total, currency)}`}
               onDragOver={canEdit ? (e) => onStageDragOver(e, st.id) : undefined}
               onDragLeave={canEdit ? (e) => onStageDragLeave(e, st.id) : undefined}
               onDrop={canEdit ? (e) => onDropOnStage(e, st) : undefined}

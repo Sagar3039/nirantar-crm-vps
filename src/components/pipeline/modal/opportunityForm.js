@@ -207,20 +207,20 @@ export function formSnapshot(form) {
  */
 export function validateForm(form, { hasContact = false } = {}) {
   const f = form || emptyForm();
-  if (!String(f.title || "").trim()) return { field: "opp-name", message: "Give the opportunity a name." };
+  if (!String(f.title || "").trim()) return { code: "name", field: "opp-name", message: "Give the opportunity a name." };
   if (!hasContact) {
     const n = f.newContact || emptyNewContact();
     const name = String(n.name || "").trim();
     const email = String(n.email || "").trim();
     const phone = String(n.phone || "").trim();
-    if (!name && !email && !phone) return { field: "opp-contact", message: "Pick a contact, or type a name to add a new one." };
-    if (!name) return { field: "opp-contact", message: "Type the new contact's name." };
-    if (!email && !phone) return { field: "opp-new-email", message: "Add an email or phone number for the new contact." };
-    if (email && !EMAIL_RE.test(email)) return { field: "opp-new-email", message: "That email address doesn't look right." };
+    if (!name && !email && !phone) return { code: "pick_contact", field: "opp-contact", message: "Pick a contact, or type a name to add a new one." };
+    if (!name) return { code: "new_name", field: "opp-contact", message: "Type the new contact's name." };
+    if (!email && !phone) return { code: "new_reach", field: "opp-new-email", message: "Add an email or phone number for the new contact." };
+    if (email && !EMAIL_RE.test(email)) return { code: "bad_email", field: "opp-new-email", message: "That email address doesn't look right." };
   }
-  if (!f.pipelineId) return { field: "opp-pipeline", message: "Pick a pipeline." };
-  if (f.status === "open" && probabilityInvalid(f.probability)) return { field: "opp-probability", message: "Win probability must be a number from 0 to 100." };
-  if (f.status === "lost" && !f.lostReason) return { field: "opp-lost-reason", message: "Pick why this opportunity was lost." };
+  if (!f.pipelineId) return { code: "pipeline", field: "opp-pipeline", message: "Pick a pipeline." };
+  if (f.status === "open" && probabilityInvalid(f.probability)) return { code: "probability", field: "opp-probability", message: "Win probability must be a number from 0 to 100." };
+  if (f.status === "lost" && !f.lostReason) return { code: "lost_reason", field: "opp-lost-reason", message: "Pick why this opportunity was lost." };
   return null;
 }
 

@@ -10,6 +10,8 @@
  *     status drop dock
  *   managing pipelines: the Pipelines list, the edit window (stages, lost reasons), the delete dialog
  *   the opportunity card (fields, smart tags, quick actions), Customize Card, the quick Create Contact dialog
+ *   the opportunity window (new: details form and a validation message; edit: title, status, tabs, footer)
+ *   the whole board page (header, tabs, pipeline menu, search, layout, totals, Kanban columns and cards)
  * Run: node tests/integration/pipeline-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -40,6 +42,8 @@ const { DeletePipelineDialog } = await t.server.ssrLoadModule('/src/components/p
 const OpportunityCard = await load('/src/components/pipeline/OpportunityCard.jsx');
 const CustomizeCardDrawer = await load('/src/components/pipeline/CustomizeCardDrawer.jsx');
 const QuickContactModal = await load('/src/components/pipeline/QuickContactModal.jsx');
+const OpportunityModal = await load('/src/components/pipeline/OpportunityModal.jsx');
+const PipelineBoard = await load('/src/components/pipeline/PipelineBoard.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { MemoryRouter, Routes, Route } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
@@ -164,6 +168,39 @@ noEnglish('Customize Card');
 await show(h(QuickContactModal, { open: true, onOpenChange: () => {}, accountId: ACCOUNT, onContactCreated: () => {} }));
 check('Create Contact dialog in Spanish', ['Crear contacto', 'Nombre', 'Apellido', 'Correo electrónico', 'Teléfono', 'Empresa', 'Guardar contacto'].every((x) => text().includes(x)), text().slice(0, 400));
 noEnglish('Create Contact dialog', ['Acme']);
+
+/* ---- the opportunity window ---- */
+await show(h(OpportunityModal, { open: true, onOpenChange: () => {}, pipelines: pipes2, activePipelineId: P.id, contacts: [], accountId: ACCOUNT, agencyId: 'ag1', user, onSave: async () => {} }));
+await waitFor(() => text().includes('Agregar oportunidad'));
+check('new opportunity window in Spanish', ['Agregar oportunidad', 'Contacto principal', 'Nombre de la oportunidad', 'Embudo', 'Etapa', 'Estado', 'Probabilidad de ganar (%)', 'Fecha de cierre prevista', 'Responsable', 'Seguidores', 'Etiquetas', 'Campos personalizados', 'Crear oportunidad', 'Cancelar'].every((x) => text().includes(x)), text().slice(0, 800));
+noEnglish('new opportunity window');
+await click(btn('Crear oportunidad'));
+await settle(5);
+check('new opportunity window: the validation message is Spanish', text().includes('Ponle nombre a la oportunidad.'), text().slice(0, 800));
+noEnglish('new opportunity window (validation)');
+
+await show(h(OpportunityModal, { open: true, onOpenChange: () => {}, deal: { ...deal, status: 'open' }, pipelines: pipes2, contacts: [contact], accountId: ACCOUNT, agencyId: 'ag1', user, onSave: async () => {}, onDelete: async () => {}, onApplyCardConfig: () => {} }));
+await waitFor(() => text().includes('Editar oportunidad'));
+await settle(10);
+check('edit opportunity window in Spanish: title, status, tabs, footer', ['Editar oportunidad', 'Abierta', 'Detalles', 'Notas', 'Tareas', 'Citas', 'Actividad', 'Eliminar', 'Campos de la tarjeta', 'Guardar cambios'].every((x) => text().includes(x)), text().slice(0, 800));
+noEnglish('edit opportunity window');
+
+/* ---- the whole board page ---- */
+await unmount();
+await mount(h(t.React.Fragment, null,
+  h(MemoryRouter, { initialEntries: [`/account/${ACCOUNT}/opportunities`] }, h(Routes, null,
+    h(Route, { path: '/account/:accountId/*', element: h(PipelineBoard, { accountId: ACCOUNT }) }))),
+  h(ConfirmHost)));
+await waitFor(() => [...document.querySelectorAll('article')].some((a) => a.textContent.includes('Implant plan')), { tries: 80 });
+await settle(5);
+check('board page in Spanish: header, tabs, tools', ['Oportunidades', 'Pronóstico', 'Embudos', 'Acciones masivas', 'Agregar oportunidad', 'Importar', 'Tablero', 'Lista', 'ponderado'].every((x) => text().includes(x)), text().slice(0, 800));
+check('board page: search box in Spanish', Boolean(document.querySelector('input[placeholder="Buscar nombre, contacto, teléfono, etiqueta…"]')), [...document.querySelectorAll('input')].map((i) => i.placeholder).join(' | '));
+noEnglish('board page');
+await click(btn('Agregar oportunidad'));
+await waitFor(() => text().includes('Crear oportunidad'));
+check('board page: Agregar oportunidad opens the Spanish window', text().includes('Contacto principal'), text().slice(-600));
+noEnglish('board page with the opportunity window');
+await unmount();
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();
