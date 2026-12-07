@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import { cleanData } from "@/lib/cleanData";
+import { useTranslation } from "@/i18n/react";
 import { currencyFor, dealWriteFields, findStage, formatMoney } from "@/lib/pipelineOps";
 import { canPerform, getScopedUser } from "@/lib/permissions";
 import { dealStageName } from "../pipelineConstants";
@@ -24,6 +25,7 @@ const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stage
  * or follow.
  */
 export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [] }) {
+  const { t } = useTranslation("pipeline");
   const access = useDealAccess(accountId);
   const contactId = contact?.id || null;
   const [pipelines, setPipelines] = useState([]);
@@ -35,7 +37,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
   const canCreate = canPerform(scopedUser, "opportunities", "create");
   const canEdit = canPerform(scopedUser, "opportunities", "edit");
   const canDelete = canPerform(scopedUser, "opportunities", "delete");
-  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
+  const lockReason = scopedUser?.isViewer ? t("modal.opps.viewer_lock") : undefined;
   const agencyId = subAccount?.agency_id || contact?.agency_id || null;
   const accountCurrency = currencyFor(subAccount);
 
@@ -49,9 +51,9 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
       setDeals(sortNewestFirst(list));
     } catch (err) {
       setDeals([]);
-      setError(errorText(err, "Opportunities could not be loaded."));
+      setError(errorText(err, t("modal.opps.load_failed")));
     }
-  }, [accountId, contactId, access.ready, access.uid, access.restricted]);
+  }, [accountId, contactId, access.ready, access.uid, access.restricted, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -60,7 +62,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
 
   const openNew = () => {
     if (!pipelines.length) {
-      toast.error("Set up a pipeline first", { description: "Open Opportunities once to create the default pipelines." });
+      toast.error(t("modal.opps.need_pipeline"), { description: t("modal.opps.need_pipeline_body") });
       return;
     }
     setModal({ open: true, deal: null, tab: "details" });
@@ -102,7 +104,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           );
         }
         if (!stageMoved && !statusChanged) log(`Opportunity Updated: ${saved.title}`, "Details edited from the contact page");
-        toast.success("Opportunity updated");
+        toast.success(t("modal.opps.updated"));
       } else {
         if (!access.uid) throw Object.assign(new Error("Not signed in"), { code: "permission-denied" });
         // firestore.rules: created_by is the caller; staff limited to "only assigned data" must own what they create.
@@ -125,14 +127,15 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           accountId,
           agencyId,
           user: access.user,
+          // i18n-ignore: stored activity text (data)
           title: `New Opportunity: ${created.title}`,
-          description: `Value: ${formatMoney(created.value, created.currency || accountCurrency)} in stage "${created.stage || ""}"`,
+          description: `Value: ${formatMoney(created.value, created.currency || accountCurrency)} in stage "${created.stage || ""}"`, // i18n-ignore: stored activity text (data)
         });
-        toast.success("Opportunity created");
+        toast.success(t("modal.opps.created"));
       }
     } catch (err) {
       console.error("Save opportunity error:", err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to save opportunities." : "Could not save the opportunity. Try again.");
+      toast.error(err?.code === "permission-denied" ? t("modal.opps.no_save_permission") : t("modal.opps.save_failed"));
       throw err;
     }
   };
@@ -142,9 +145,9 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
     try {
       await pgDeleteDeal(accountId, dealId);
       setDeals((list) => (list || []).filter((x) => x.id !== dealId));
-      toast.success("Opportunity deleted");
+      toast.success(t("modal.opps.deleted"));
     } catch (err) {
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to delete opportunities." : "Could not delete the opportunity.");
+      toast.error(err?.code === "permission-denied" ? t("modal.opps.no_delete_permission") : t("modal.opps.delete_failed"));
       throw err;
     }
   };
@@ -155,20 +158,20 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
     <section aria-labelledby="contact-opps-heading" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 id="contact-opps-heading" className="text-[13px] font-semibold text-ink">
-          Opportunities{deals ? <span className="ml-1 font-normal text-ink-3 tabular-nums">({count})</span> : null}
+          {t("modal.opps.heading")}{deals ? <span className="ml-1 font-normal text-ink-3 tabular-nums">({count})</span> : null}
         </h3>
         <div className="flex items-center gap-1.5">
           <Link to={`/account/${accountId}/opportunities`} className="rounded px-1 text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-            View Pipeline
+            {t("modal.opps.view_pipeline")}
           </Link>
           {canCreate ? (
             <Button type="button" size="sm" variant="outline" onClick={openNew} disabled={!deals}>
               <Plus aria-hidden="true" />
-              Add Opportunity
+              {t("modal.opps.add")}
             </Button>
           ) : access.ready && (
-            <LockedButton size="sm" icon={Plus} label="Create opportunities" requestKey="opportunities:create_deals" accountId={accountId} reason={lockReason}>
-              Add Opportunity
+            <LockedButton size="sm" icon={Plus} label={t("modal.opps.create_label")} requestKey="opportunities:create_deals" accountId={accountId} reason={lockReason}>
+              {t("modal.opps.add")}
             </LockedButton>
           )}
         </div>
@@ -176,16 +179,16 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
 
       {error && <TabError message={error} onRetry={load} />}
       {deals === null ? (
-        <TabLoading label="Loading opportunities…" />
+        <TabLoading label={t("modal.opps.loading")} />
       ) : deals.length === 0 ? (
         !error && (
           <div className="rounded-xl border border-dashed border-line-2">
             <EmptyState
               compact
               icon={Briefcase}
-              title="No opportunities yet"
-              body={canCreate ? "Track a deal with this contact through your pipeline." : "Deals with this contact show up here."}
-              action={canCreate ? <Button type="button" size="sm" onClick={openNew}><Plus aria-hidden="true" />Add Opportunity</Button> : null}
+              title={t("modal.opps.empty_title")}
+              body={canCreate ? t("modal.opps.empty_body_create") : t("modal.opps.empty_body")}
+              action={canCreate ? <Button type="button" size="sm" onClick={openNew}><Plus aria-hidden="true" />{t("modal.opps.add")}</Button> : null}
             />
           </div>
         )
@@ -194,23 +197,23 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           {deals.map((d) => {
             const pipe = pipelineById.get(d.pipeline_id);
             const status = dealStatusOf(d);
-            const stage = dealStageName(d, stagesOf(pipe)) || "No stage";
+            const stage = dealStageName(d, stagesOf(pipe)) || t("modal.opps.no_stage");
             return (
               <li key={d.id}>
                 <button
                   type="button"
                   onClick={() => setModal({ open: true, deal: d, tab: "details" })}
                   className="group flex w-full items-start justify-between gap-3 rounded-xl border border-line bg-surface-1 p-3 text-left transition-colors hover:border-line-2 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  aria-label={`Open opportunity ${d.title || "Untitled"}`}
+                  aria-label={t("modal.opps.open_label", { title: d.title || t("modal.opps.untitled") })}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-ink">{d.title || "Untitled opportunity"}</span>
+                    <span className="block truncate text-[13px] font-semibold text-ink">{d.title || t("modal.opps.untitled_opportunity")}</span>
                     <span className="mt-0.5 block truncate text-[12px] text-ink-3">
-                      {pipe?.name || "Unknown pipeline"} · {stage}
+                      {pipe?.name || t("modal.opps.unknown_pipeline")} · {stage}
                     </span>
                     <span className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <StatusPill tone={DEAL_STATUS_TONE[status]}>{DEAL_STATUS_LABEL[status]}</StatusPill>
-                      {status === "lost" && d.lost_reason && <span className="text-[12px] text-ink-3">Reason: {d.lost_reason}</span>}
+                      <StatusPill tone={DEAL_STATUS_TONE[status]}>{t(`modal.status.${status}`, { defaultValue: DEAL_STATUS_LABEL[status] })}</StatusPill>
+                      {status === "lost" && d.lost_reason && <span className="text-[12px] text-ink-3">{t("modal.opps.reason", { reason: d.lost_reason })}</span>}
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1">

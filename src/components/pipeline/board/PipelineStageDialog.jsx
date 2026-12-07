@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Pick a pipeline and one of its stages. Used to move selected opportunities to another pipeline and to choose
@@ -10,11 +11,12 @@ export default function PipelineStageDialog({
   onOpenChange,
   title,
   description,
-  submitText = "Move",
+  submitText,
   pipelines = [],
   danger = false,
   onSubmit
 }) {
+  const { t } = useTranslation("pipeline");
   const [pipelineId, setPipelineId] = useState("");
   const [stageId, setStageId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -39,7 +41,7 @@ export default function PipelineStageDialog({
       size="sm"
       title={title}
       description={description}
-      submitText={submitText}
+      submitText={submitText ?? t("dialogs.pick_stage.move")}
       submitting={saving}
       submitDisabled={!pipeline || !stage}
       danger={danger}
@@ -54,10 +56,10 @@ export default function PipelineStageDialog({
       }}
     >
       {pipelines.length === 0 ? (
-        <p className="text-[13px] text-ink-3">There is no other pipeline to move them to. Create one first.</p>
+        <p className="text-[13px] text-ink-3">{t("dialogs.pick_stage.no_target")}</p>
       ) : (
         <div className="space-y-4">
-          <Field label="Pipeline" required>
+          <Field label={t("dialogs.pick_stage.pipeline")} required>
             <NativeSelect
               value={pipelineId}
               onChange={(e) => {
@@ -67,10 +69,10 @@ export default function PipelineStageDialog({
               }}
               required
             >
-              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_default ? " (default)" : ""}</option>)}
+              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_default ? t("dialogs.pick_stage.default_suffix") : ""}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Stage" required>
+          <Field label={t("dialogs.pick_stage.stage")} required>
             <NativeSelect value={stageId} onChange={(e) => setStageId(e.target.value)} required>
               {(pipeline?.stages || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </NativeSelect>

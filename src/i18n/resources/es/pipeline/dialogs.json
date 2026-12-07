@@ -1,0 +1,45 @@
+{
+  "lost": {
+    "title": "¿Marcar la oportunidad como perdida?",
+    "desc_bulk": "Registra por qué se perdieron {{title}}. El motivo aparece en la tarjeta y en los informes.",
+    "desc_none": "Registra por qué se perdió esta oportunidad.",
+    "submit": "Marcar como perdida",
+    "reason": "Motivo de pérdida",
+    "reason_hint": "Elige el motivo que mejor encaje.",
+    "pick": "Elige un motivo",
+    "note": "Nota",
+    "note_hint": "Opcional. Se guarda con la oportunidad.",
+    "note_placeholder": "p. ej., Eligió un proveedor local más barato",
+    "desc_single": "Registra por qué se perdió «{{title}}». El motivo aparece en la tarjeta y en los informes."
+  },
+  "empty": {
+    "title": "Aún no hay oportunidades",
+    "prefix": "{{name}} está vacío. ",
+    "body_add_import": "{{prefix}}Agrega una oportunidad para seguir un negocio a lo largo de estas etapas, o importa negocios existentes desde un archivo CSV.",
+    "body_add": "{{prefix}}Agrega una oportunidad para seguir un negocio a lo largo de estas etapas.",
+    "body_none": "{{prefix}}Las oportunidades que agregue tu equipo aparecerán aquí.",
+    "add": "Agregar oportunidad",
+    "import": "Importar CSV",
+    "create_label": "Crear oportunidades"
+  },
+  "pick_stage": {
+    "move": "Mover",
+    "pipeline": "Embudo",
+    "default_suffix": " (predeterminado)",
+    "stage": "Etapa",
+    "no_target": "No hay otro embudo al que moverlas. Crea uno primero."
+  },
+  "move_stage": {
+    "this_stage": "esta etapa",
+    "title": "¿Eliminar «{{name}}»?",
+    "desc_unknown": "Las oportunidades de esta etapa se moverán a la etapa que elijas cuando guardes el embudo.",
+    "desc_one": "Hay {{count}} oportunidad en esta etapa. Se moverá a la etapa que elijas cuando guardes el embudo.",
+    "desc_many": "Hay {{count}} oportunidades en esta etapa. Se moverán a la etapa que elijas cuando guardes el embudo.",
+    "desc_other": "Hay {{count}} oportunidades en esta etapa. Se moverán a la etapa que elijas cuando guardes el embudo.",
+    "submit_move": "Mover {{n}} y eliminar la etapa",
+    "submit": "Eliminar etapa",
+    "to": "Mover oportunidades a",
+    "untitled": "Etapa sin título",
+    "note": "Nada cambia hasta que presiones Guardar. Cancela la edición del embudo para conservar la etapa."
+  }
+}

@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/app/kit";
 import { sortNewestFirst } from "./opportunityForm";
 import { pgDealActivity } from "@/lib/opportunitiesApi";
 import { TabLoading, TabError, formatWhen, errorText } from "./shared";
+import { useTranslation } from "@/i18n/react";
 
 const iconFor = (a) => {
   const t = String(a.title || "").toLowerCase();
@@ -20,6 +21,7 @@ const iconFor = (a) => {
  * won / lost, edited) plus a "created" line from the deal itself when no entry recorded it.
  */
 export default function ActivityTab({ accountId, deal }) {
+  const { t } = useTranslation("pipeline");
   const dealId = deal?.id || null;
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
@@ -43,21 +45,21 @@ export default function ActivityTab({ accountId, deal }) {
     const out = [...items];
     const createdAt = deal?.created_at || deal?.created_date;
     if (createdAt && !out.some((a) => String(a.title || "").toLowerCase().startsWith("new opportunity"))) {
-      out.push({ id: "__created", _created: true, title: "Opportunity created", description: deal?.created_by_name ? `By ${deal.created_by_name}` : "", created_date: createdAt });
+      out.push({ id: "__created", _created: true, title: t("modal.activity.created"), description: deal?.created_by_name ? t("modal.activity.by", { name: deal.created_by_name }) : "", created_date: createdAt });
     }
     return sortNewestFirst(out);
-  }, [items, deal]);
+  }, [items, deal, t]);
 
   if (error && !list?.length) return <TabError message={error} onRetry={load} />;
-  if (list === null) return <TabLoading label="Loading activity…" />;
+  if (list === null) return <TabLoading label={t("modal.activity.loading")} />;
   if (list.length === 0) {
-    return <EmptyState compact icon={History} title="No activity yet" body="Stage moves, status changes and edits to this opportunity show up here." />;
+    return <EmptyState compact icon={History} title={t("modal.activity.empty_title")} body={t("modal.activity.empty_body")} />;
   }
 
   return (
     <div className="space-y-3">
       {error && <TabError message={error} onRetry={load} />}
-      <ol className="relative" aria-label="Opportunity activity">
+      <ol className="relative" aria-label={t("modal.activity.list_label")}>
         {list.map((a, i) => {
           const Icon = iconFor(a);
           const last = i === list.length - 1;
@@ -69,11 +71,11 @@ export default function ActivityTab({ accountId, deal }) {
               </span>
               <div className="min-w-0 flex-1 pt-0.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <p className="text-[13px] font-medium text-ink">{a.title || "Update"}</p>
+                  <p className="text-[13px] font-medium text-ink">{a.title || t("modal.activity.update")}</p>
                   <time className="shrink-0 text-[12px] tabular-nums text-ink-3" dateTime={a.created_date || undefined}>{formatWhen(a.created_date)}</time>
                 </div>
                 {a.description && <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-5 text-ink-2">{a.description}</p>}
-                {(a.owner_name || a.owner_email) && <p className="mt-0.5 text-[12px] text-ink-4">By {a.owner_name || a.owner_email}</p>}
+                {(a.owner_name || a.owner_email) && <p className="mt-0.5 text-[12px] text-ink-4">{t("modal.activity.by", { name: a.owner_name || a.owner_email })}</p>}
               </div>
             </li>
           );

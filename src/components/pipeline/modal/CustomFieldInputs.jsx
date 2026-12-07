@@ -5,12 +5,14 @@ import { customFieldValue, normalizeCustomValue } from "./opportunityForm";
 import { fddHint, fddStatus, isFddDateField } from "./fddWaiting";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { controlKindOf } from "@/lib/customFieldTypes";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Inputs for the opportunity custom fields (definitions from Settings > Custom Fields, object "Opportunity").
  * Values live in deal.custom_fields keyed by field id. onChange(fieldDef, storedValue).
  */
 export default function CustomFieldInputs({ idBase, defs = [], values = {}, onChange }) {
+  const { t } = useTranslation("pipeline");
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {defs.map((cf) => {
@@ -37,7 +39,7 @@ export default function CustomFieldInputs({ idBase, defs = [], values = {}, onCh
           const options = Array.isArray(cf.options) ? cf.options.filter(Boolean) : [];
           control = (
             <NativeSelect id={id} value={value} onChange={(e) => onChange(cf, normalizeCustomValue(cf, e.target.value))}>
-              <option value="">Not set</option>
+              <option value="">{t("modal.fields.not_set")}</option>
               {value && !options.includes(value) && <option value={value}>{value}</option>}
               {options.map((o) => <option key={o} value={o}>{o}</option>)}
             </NativeSelect>
