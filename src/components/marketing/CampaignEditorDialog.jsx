@@ -19,6 +19,7 @@ import { SingleTagInput } from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import EmailBuilder from "./EmailBuilder";
 import { renderBlocksToHtml, starterBlocks } from "./emailBlocks";
+import { useTranslation } from "@/i18n/react";
 
 export const EDITABLE_STATUSES = ["draft", "scheduled", "paused", "failed"];
 
@@ -60,6 +61,7 @@ function initialState(campaign) {
 }
 
 export default function CampaignEditorDialog({ open, onOpenChange, accountId, campaign, templates = [], onSaved, onNavigateToTemplates }) {
+  const { t } = useTranslation("marketing");
   const editing = Boolean(campaign?.id);
   const readOnly = editing && !EDITABLE_STATUSES.includes(campaign.status || "draft");
   const [f, setF] = useState(() => initialState(campaign));
@@ -87,39 +89,39 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
   const setAb = (patch) => setF((prev) => ({ ...prev, ab: { ...prev.ab, ...patch } }));
 
   const loadTemplate = (id) => {
-    const t = templates.find((x) => x.id === id);
-    if (!t) return;
-    if (t.editor === "blocks" && Array.isArray(t.content_blocks)) {
-      set({ subject: t.subject || f.subject, editor: "blocks", blocks: t.content_blocks, design: t.design || null, html: t.body || "" });
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    if (tpl.editor === "blocks" && Array.isArray(tpl.content_blocks)) {
+      set({ subject: tpl.subject || f.subject, editor: "blocks", blocks: tpl.content_blocks, design: tpl.design || null, html: tpl.body || "" });
     } else {
-      set({ subject: t.subject || f.subject, editor: "html", content: t.body || t.content || "" });
+      set({ subject: tpl.subject || f.subject, editor: "html", content: tpl.body || tpl.content || "" });
     }
-    toast.info(`Loaded template "${t.name}"`);
+    toast.info(t("campaigns.editor.templateLoaded", { name: tpl.name }));
   };
 
   const recipientsLabel = useMemo(() => {
-    if (f.targetMode === "tagged") return f.targetTag ? `Contacts tagged "${f.targetTag}"` : "Contacts with a tag";
-    if (f.targetMode === "ids") return `${f.targetContacts.length} selected contacts`;
-    return "All contacts";
-  }, [f.targetMode, f.targetTag, f.targetContacts.length]);
+    if (f.targetMode === "tagged") return f.targetTag ? t("campaigns.editor.recipients.taggedWith", { tag: f.targetTag }) : t("campaigns.editor.recipients.tagged");
+    if (f.targetMode === "ids") return t("campaigns.editor.recipients.selected", { count: f.targetContacts.length });
+    return t("campaigns.editor.recipients.all");
+  }, [f.targetMode, f.targetTag, f.targetContacts.length, t]);
 
   const save = async () => {
     const errs = {};
-    if (!f.name.trim()) errs.name = "Enter a campaign name.";
+    if (!f.name.trim()) errs.name = t("campaigns.editor.errors.name");
     const isEmail = f.type === "email";
     const isBlocks = isEmail && f.editor === "blocks";
-    if (isBlocks ? !f.blocks.length : !f.content.trim()) errs.content = isBlocks ? "Add at least one block." : "Write the message.";
-    if (f.targetMode === "tagged" && !f.targetTag.trim()) errs.target = "Enter the tag to send to.";
-    if (f.targetMode === "ids" && !f.targetContacts.length) errs.target = "Select at least one contact.";
+    if (isBlocks ? !f.blocks.length : !f.content.trim()) errs.content = isBlocks ? t("campaigns.editor.errors.blocks") : t("campaigns.editor.errors.message");
+    if (f.targetMode === "tagged" && !f.targetTag.trim()) errs.target = t("campaigns.editor.errors.tag");
+    if (f.targetMode === "ids" && !f.targetContacts.length) errs.target = t("campaigns.editor.errors.contacts");
     let scheduledIso = null;
     if (f.scheduled) {
       const when = new Date(f.scheduled); // datetime-local is in the browser's time zone
-      if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 60000) errs.scheduled = "Pick a time at least a minute from now, or clear it to save a draft.";
+      if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 60000) errs.scheduled = t("campaigns.editor.errors.scheduled");
       else scheduledIso = when.toISOString();
     }
     if (isEmail && f.ab.enabled) {
-      if (!f.ab.subject_b.trim()) errs.subject_b = "Enter the second subject line.";
-      else if (f.ab.subject_b.trim() === (f.subject.trim() || f.name.trim())) errs.subject_b = "Subject B must differ from subject A.";
+      if (!f.ab.subject_b.trim()) errs.subject_b = t("campaigns.editor.errors.subjectB");
+      else if (f.ab.subject_b.trim() === (f.subject.trim() || f.name.trim())) errs.subject_b = t("campaigns.editor.errors.subjectBSame");
     }
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -152,12 +154,12 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
       // the VPS (src/lib/marketingApi.js) keeps the owner and the counters; a failed campaign that is edited
       // becomes a draft again (or scheduled), its error is cleared
       const saved = editing ? await pgUpdateCampaign(accountId, campaign.id, { ...fields, last_error: null }) : await pgCreateCampaign(accountId, fields);
-      toast.success(editing ? "Campaign saved" : scheduledIso ? "Campaign scheduled" : "Campaign saved as a draft");
+      toast.success(editing ? t("campaigns.editor.toasts.saved") : scheduledIso ? t("campaigns.editor.toasts.scheduled") : t("campaigns.editor.toasts.draft"));
       onSaved?.(saved, !editing);
       onOpenChange(false);
     } catch (err) {
       console.error("Failed to save campaign:", err);
-      toast.error(err?.message || "Could not save the campaign.");
+      toast.error(err?.message || t("campaigns.editor.toasts.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -171,30 +173,30 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
       onOpenChange={onOpenChange}
       size={wide ? "xl" : "lg"}
       className={wide ? "max-w-6xl" : undefined}
-      title={readOnly ? `${campaign?.name || "Campaign"} (sent)` : editing ? "Edit Campaign" : "Create Campaign"}
-      description={readOnly ? "Sent campaigns can't be changed. Duplicate it to send it again." : "Save as a draft, or pick a send time to schedule it."}
+      title={readOnly ? t("campaigns.editor.titleSent", { name: campaign?.name || t("campaigns.stats.campaign") }) : editing ? t("campaigns.editor.titleEdit") : t("campaigns.list.create")}
+      description={readOnly ? t("campaigns.editor.descSent") : t("campaigns.editor.desc")}
       onSubmit={readOnly ? undefined : save}
-      submitText={f.scheduled ? "Save and Schedule" : editing ? "Save Changes" : "Save Draft"}
+      submitText={f.scheduled ? t("campaigns.editor.saveSchedule") : editing ? t("common:actions.save_changes") : t("campaigns.editor.saveDraft")}
       submitting={saving}
-      cancelText={readOnly ? "Close" : "Cancel"}
+      cancelText={readOnly ? t("common:actions.close") : t("common:actions.cancel")}
     >
       <fieldset disabled={readOnly} className="space-y-4">
-        <Field label="Campaign name" required error={errors.name}>
-          <input type="text" className={inputCls} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Autumn Product Update" />
+        <Field label={t("campaigns.editor.fields.name")} required error={errors.name}>
+          <input type="text" className={inputCls} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("campaigns.editor.fields.namePlaceholder")} />
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Channel">
+          <Field label={t("campaigns.editor.fields.channel")}>
             <NativeSelect value={f.type} onChange={(e) => set({ type: e.target.value })} disabled={editing}>
-              <option value="email">Email</option>
+              <option value="email">{t("campaigns.editor.fields.email")}</option>
               <option value="sms">SMS</option>
             </NativeSelect>
           </Field>
           {f.type === "email" && templates.length > 0 && !readOnly ? (
-            <Field label="Start from a template" hint={onNavigateToTemplates ? undefined : "Replaces the subject and content."}>
+            <Field label={t("campaigns.editor.fields.template")} hint={onNavigateToTemplates ? undefined : t("campaigns.editor.fields.templateHint")}>
               <NativeSelect value="" onChange={(e) => loadTemplate(e.target.value)}>
-                <option value="">Choose a template…</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <option value="">{t("campaigns.editor.fields.templateChoose")}</option>
+                {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
               </NativeSelect>
             </Field>
           ) : null}
@@ -202,62 +204,62 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
 
         {f.type === "email" ? (
           <>
-            <Field label="Subject line">
+            <Field label={t("campaigns.editor.fields.subject")}>
               <div className="flex items-center gap-1.5">
-                <input type="text" className={inputCls} value={f.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="e.g. {{first_name}}, your update is inside" />
+                <input type="text" className={inputCls} value={f.subject} onChange={(e) => set({ subject: e.target.value })} placeholder={t("campaigns.editor.fields.subjectPlaceholder", { firstName: "{{first_name}}" })} />
                 {!readOnly && <AiAssistMenu accountId={accountId} value={f.subject || ""} onChange={(v) => set({ subject: v })} surface="campaigns" channel="email" field="subject" subjectSource={f.html || f.content || ""} />}
               </div>
             </Field>
-            <Field label="Preview text" hint="The short line inboxes show after the subject.">
+            <Field label={t("campaigns.editor.fields.preview")} hint={t("campaigns.editor.fields.previewHint")}>
               <input type="text" className={inputCls} value={f.preview_text} onChange={(e) => set({ preview_text: e.target.value })} maxLength={150} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Sender name"><input type="text" className={inputCls} value={f.from_name} onChange={(e) => set({ from_name: e.target.value })} placeholder="Your business" /></Field>
-              <Field label="Sender email" hint={mail.from ? `Leave empty to send from ${mail.from}. Another address must be on your verified domain. A connected mailbox always sends from its own address.` : "Must be on your verified domain. A connected mailbox always sends from its own address."}>
+              <Field label={t("campaigns.editor.fields.senderName")}><input type="text" className={inputCls} value={f.from_name} onChange={(e) => set({ from_name: e.target.value })} placeholder={t("campaigns.editor.fields.senderNamePlaceholder")} /></Field>
+              <Field label={t("campaigns.editor.fields.senderEmail")} hint={mail.from ? t("campaigns.editor.fields.senderEmailHintFrom", { from: mail.from }) : t("campaigns.editor.fields.senderEmailHint")}>
                 <input type="email" spellCheck={false} className={inputCls} value={f.from_email} onChange={(e) => set({ from_email: e.target.value })} placeholder={mail.from || "news@yourdomain.com"} />
               </Field>
             </div>
 
             {mail.known && mail.tone !== "green" && !readOnly ? (
-              <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">{mail.detail} See Settings → Email Services.</p>
+              <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">{mail.detail} {t("campaigns.editor.seeEmailSettings")}</p>
             ) : null}
 
             <div className="rounded-xl border border-line p-4 space-y-3">
               <label className="flex items-center gap-2 text-[13px] font-medium text-ink">
                 <input type="checkbox" className="accent-primary" checked={f.ab.enabled} onChange={(e) => setAb({ enabled: e.target.checked })} />
-                A/B test the subject line
+                {t("campaigns.editor.ab.toggle")}
               </label>
               {f.ab.enabled ? (
                 <>
-                  <Field label="Subject B" error={errors.subject_b}>
+                  <Field label={t("campaigns.editor.ab.subjectB")} error={errors.subject_b}>
                     <div className="flex items-center gap-1.5">
                       <input type="text" className={inputCls} value={f.ab.subject_b} onChange={(e) => setAb({ subject_b: e.target.value })} />
                       {!readOnly && <AiAssistMenu accountId={accountId} value={f.ab.subject_b || ""} onChange={(v) => setAb({ subject_b: v })} surface="campaigns" channel="email" field="subject" subjectSource={f.html || f.content || ""} />}
                     </div>
                   </Field>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Test group per subject" hint={`${f.ab.split_percent}% get A, ${f.ab.split_percent}% get B, ${Math.max(0, 100 - 2 * f.ab.split_percent)}% get the winner.`}>
+                    <Field label={t("campaigns.editor.ab.group")} hint={t("campaigns.editor.ab.groupHint", { percent: f.ab.split_percent, rest: Math.max(0, 100 - 2 * f.ab.split_percent) })}>
                       <NativeSelect value={f.ab.split_percent} onChange={(e) => setAb({ split_percent: Number(e.target.value) })}>
-                        {[10, 15, 20, 25, 30, 40, 50].map((n) => <option key={n} value={n}>{n}%</option>)}
+                        {[10, 15, 20, 25, 30, 40, 50].map((n) => <option key={n} value={n}>{t("campaigns.list.percent", { value: n })}</option>)}
                       </NativeSelect>
                     </Field>
-                    <Field label="Pick the winner after" hint="Winner = higher unique open rate.">
+                    <Field label={t("campaigns.editor.ab.winnerAfter")} hint={t("campaigns.editor.ab.winnerHint")}>
                       <NativeSelect value={f.ab.winner_after_hours} onChange={(e) => setAb({ winner_after_hours: Number(e.target.value) })}>
-                        {[1, 2, 4, 8, 12, 24, 48].map((n) => <option key={n} value={n}>{n} hour{n > 1 ? "s" : ""}</option>)}
+                        {[1, 2, 4, 8, 12, 24, 48].map((n) => <option key={n} value={n}>{t("campaigns.editor.ab.hours", { count: n })}</option>)}
                       </NativeSelect>
                     </Field>
                   </div>
                 </>
               ) : (
-                <p className="text-[12.5px] text-ink-3">Send two subject lines to a test group and the one with more opens to everyone else.</p>
+                <p className="text-[12.5px] text-ink-3">{t("campaigns.editor.ab.off")}</p>
               )}
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-ink-2">Content</span>
+              <span className="text-[12.5px] font-medium text-ink-2">{t("campaigns.editor.content")}</span>
               <Segmented
-                aria-label="Email editor"
-                items={[{ key: "blocks", label: "Block Builder" }, { key: "html", label: "HTML / Plain Text" }]}
+                aria-label={t("campaigns.editor.editor")}
+                items={[{ key: "blocks", label: t("campaigns.editor.blocks") }, { key: "html", label: t("campaigns.editor.html") }]}
                 value={f.editor}
                 onChange={(editor) => set({ editor, blocks: editor === "blocks" && !f.blocks.length ? starterBlocks() : f.blocks })}
               />
@@ -268,7 +270,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
                 {errors.content ? <p role="alert" className="text-[12px] text-red-400">{errors.content}</p> : null}
               </div>
             ) : (
-              <Field label="Message" error={errors.content} hint="HTML or plain text. Merge tags such as {{first_name}} and {{unsubscribe_link}} work.">
+              <Field label={t("campaigns.editor.message")} error={errors.content} hint={t("campaigns.editor.messageHintEmail", { firstName: "{{first_name}}", unsubscribeLink: "{{unsubscribe_link}}" })}>
                 <div>
                   {!readOnly && <div className="mb-1 flex justify-end"><AiAssistMenu accountId={accountId} value={f.content || ""} onChange={(v) => set({ content: v })} surface="campaigns" channel="email" label="AI" /></div>}
                   <textarea rows={8} className={cn(fieldClass, "py-2 font-mono text-[12.5px]")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
@@ -277,7 +279,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
             )}
           </>
         ) : (
-          <Field label="Message" error={errors.content} hint={`${f.content.length}/1600 characters. Merge tags such as {{first_name}} work.`}>
+          <Field label={t("campaigns.editor.message")} error={errors.content} hint={t("campaigns.editor.messageHintSms", { length: f.content.length, firstName: "{{first_name}}" })}>
             <div>
               {!readOnly && <div className="mb-1 flex justify-end"><AiAssistMenu accountId={accountId} value={f.content || ""} onChange={(v) => set({ content: v.slice(0, 1600) })} surface="campaigns" channel="sms" label="AI" /></div>}
               <textarea rows={5} maxLength={1600} className={cn(fieldClass, "py-2")} value={f.content} onChange={(e) => set({ content: e.target.value })} />
@@ -286,23 +288,23 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
         )}
 
         <div className="rounded-xl border border-line p-4 space-y-3">
-          <Field label="Recipients" error={errors.target} hint={recipientsLabel}>
+          <Field label={t("campaigns.editor.recipients.label")} error={errors.target} hint={recipientsLabel}>
             <NativeSelect value={f.targetMode} onChange={(e) => set({ targetMode: e.target.value })}>
-              <option value="all">All contacts</option>
-              <option value="tagged">Contacts with a tag</option>
-              <option value="ids">Specific contacts</option>
+              <option value="all">{t("campaigns.editor.recipients.all")}</option>
+              <option value="tagged">{t("campaigns.editor.recipients.tagged")}</option>
+              <option value="ids">{t("campaigns.editor.recipients.specific")}</option>
             </NativeSelect>
           </Field>
           {f.targetMode === "tagged" ? (
-            <Field label="Tag"><SingleTagInput inputClassName={inputCls} value={f.targetTag} onChange={(targetTag) => set({ targetTag })} tags={knownTags} placeholder="e.g. customer" /></Field>
+            <Field label={t("campaigns.editor.recipients.tag")}><SingleTagInput inputClassName={inputCls} value={f.targetTag} onChange={(targetTag) => set({ targetTag })} tags={knownTags} placeholder={t("campaigns.editor.recipients.tagPlaceholder")} /></Field>
           ) : null}
           {f.targetMode === "ids" ? (
             <AsyncContactPicker accountId={accountId} selected={f.targetContacts} onChange={(targetContacts) => set({ targetContacts })} />
           ) : null}
         </div>
 
-        <Field label="Send time (optional)" error={errors.scheduled} hint="Leave empty to save a draft you send manually.">
-          <DateTimePicker aria-label="Send time" value={f.scheduled} placeholder="Not scheduled" onChange={(scheduled) => set({ scheduled })} />
+        <Field label={t("campaigns.editor.sendTime")} error={errors.scheduled} hint={t("campaigns.editor.sendTimeHint")}>
+          <DateTimePicker aria-label={t("campaigns.editor.sendTimeAria")} value={f.scheduled} placeholder={t("campaigns.editor.notScheduled")} onChange={(scheduled) => set({ scheduled })} />
         </Field>
       </fieldset>
     </FormDialog>

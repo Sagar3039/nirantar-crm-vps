@@ -221,16 +221,16 @@ export function formatMoney(cents, currency = "usd") {
  * are filled (the server drops anything else, and always appends the sign-in link below the text).
  */
 export const WELCOME_TAGS = [
-  { tag: "{{membership.greeting}}", label: "Greeting", sample: "Hi Jane," },
-  { tag: "{{contact.first_name}}", label: "First name", sample: "Jane" },
-  { tag: "{{contact.last_name}}", label: "Last name", sample: "Doe" },
-  { tag: "{{contact.name}}", label: "Full name", sample: "Jane Doe" },
-  { tag: "{{contact.full_name}}", label: "Full name", sample: "Jane Doe", hidden: true },
-  { tag: "{{contact.email}}", label: "Email", sample: "jane@example.com", hidden: true },
-  { tag: "{{membership.offer_name}}", label: "Offer name" },
-  { tag: "{{location.name}}", label: "Business name" },
-  { tag: "{{location.phone}}", label: "Business phone", sample: "your business phone", hidden: true },
-  { tag: "{{location.email}}", label: "Business email", sample: "your business email", hidden: true },
+  { tag: "{{membership.greeting}}", label: "Greeting", sample: "Hi Jane," }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{contact.first_name}}", label: "First name", sample: "Jane" }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{contact.last_name}}", label: "Last name", sample: "Doe" }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{contact.name}}", label: "Full name", sample: "Jane Doe" }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{contact.full_name}}", label: "Full name", sample: "Jane Doe", hidden: true }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{contact.email}}", label: "Email", sample: "jane@example.com", hidden: true }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{membership.offer_name}}", label: "Offer name" }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{location.name}}", label: "Business name" }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{location.phone}}", label: "Business phone", sample: "your business phone", hidden: true }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
+  { tag: "{{location.email}}", label: "Business email", sample: "your business email", hidden: true }, // i18n-ignore: English fallback; shown through marketing:memberships.offers.tags
 ];
 export const DEFAULT_WELCOME_SUBJECT = "Your access to {{membership.offer_name}}";
 export const DEFAULT_WELCOME_BODY = "{{membership.greeting}}\n\nYou now have access to {{membership.offer_name}} from {{location.name}}.";

@@ -608,33 +608,33 @@ export function csvTemplate(tz = DEFAULT_TIMEZONE, now = Date.now()) {
 // ---- posts, status and the calendar -------------------------------------------------------------
 
 export const STATUS_META = {
-  draft: { label: "Draft", tone: "neutral" },
-  scheduled: { label: "Scheduled", tone: "blue" },
-  publishing: { label: "Publishing", tone: "amber" },
-  published: { label: "Published", tone: "green" },
-  partial: { label: "Partly published", tone: "amber" },
-  failed: { label: "Failed", tone: "red" },
-  queued: { label: "In queue", tone: "neutral" },
-  used: { label: "Used", tone: "neutral" },
-  recurring: { label: "Recurring", tone: "blue" },
-  ended: { label: "Ended", tone: "neutral" },
+  draft: { label: "Draft", tone: "neutral" }, // i18n-ignore: English fallback; shown through marketing:social
+  scheduled: { label: "Scheduled", tone: "blue" }, // i18n-ignore: English fallback; shown through marketing:social
+  publishing: { label: "Publishing", tone: "amber" }, // i18n-ignore: English fallback; shown through marketing:social
+  published: { label: "Published", tone: "green" }, // i18n-ignore: English fallback; shown through marketing:social
+  partial: { label: "Partly published", tone: "amber" }, // i18n-ignore: English fallback; shown through marketing:social
+  failed: { label: "Failed", tone: "red" }, // i18n-ignore: English fallback; shown through marketing:social
+  queued: { label: "In queue", tone: "neutral" }, // i18n-ignore: English fallback; shown through marketing:social
+  used: { label: "Used", tone: "neutral" }, // i18n-ignore: English fallback; shown through marketing:social
+  recurring: { label: "Recurring", tone: "blue" }, // i18n-ignore: English fallback; shown through marketing:social
+  ended: { label: "Ended", tone: "neutral" }, // i18n-ignore: English fallback; shown through marketing:social
 };
 
 export const TARGET_META = {
-  pending: { label: "Scheduled", tone: "blue" },
-  publishing: { label: "Publishing", tone: "amber" },
-  processing: { label: "Processing", tone: "amber" },
-  retrying: { label: "Retrying", tone: "amber" },
-  published: { label: "Published", tone: "green" },
-  failed: { label: "Failed", tone: "red" },
+  pending: { label: "Scheduled", tone: "blue" }, // i18n-ignore: English fallback; shown through marketing:social
+  publishing: { label: "Publishing", tone: "amber" }, // i18n-ignore: English fallback; shown through marketing:social
+  processing: { label: "Processing", tone: "amber" }, // i18n-ignore: English fallback; shown through marketing:social
+  retrying: { label: "Retrying", tone: "amber" }, // i18n-ignore: English fallback; shown through marketing:social
+  published: { label: "Published", tone: "green" }, // i18n-ignore: English fallback; shown through marketing:social
+  failed: { label: "Failed", tone: "red" }, // i18n-ignore: English fallback; shown through marketing:social
 };
 
 export const TABS = [
-  { key: "all", label: "All" },
-  { key: "drafts", label: "Drafts" },
-  { key: "scheduled", label: "Scheduled" },
-  { key: "published", label: "Published" },
-  { key: "failed", label: "Failed" },
+  { key: "all", label: "All" }, // i18n-ignore: English fallback; shown through marketing:social
+  { key: "drafts", label: "Drafts" }, // i18n-ignore: English fallback; shown through marketing:social
+  { key: "scheduled", label: "Scheduled" }, // i18n-ignore: English fallback; shown through marketing:social
+  { key: "published", label: "Published" }, // i18n-ignore: English fallback; shown through marketing:social
+  { key: "failed", label: "Failed" }, // i18n-ignore: English fallback; shown through marketing:social
 ];
 
 const TAB_STATUSES = {

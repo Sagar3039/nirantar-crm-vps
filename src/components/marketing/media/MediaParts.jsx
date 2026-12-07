@@ -1,5 +1,7 @@
 import { FileText, Film, Music, AlertCircle, CheckCircle2, Loader2, FileArchive, File as FileIcon, Folder } from "lucide-react";
-import { fileType, usageView } from "./mediaModel";
+import { fileType, usageView, formatBytes } from "./mediaModel";
+import { useTranslation } from "@/i18n/react";
+import { formatPercent } from "@/i18n/format";
 
 const KIND_ICON = { video: Film, audio: Music, document: FileText, other: FileArchive };
 
@@ -29,16 +31,17 @@ export function FolderGlyph({ className = "h-8 w-8" }) {
 
 /** Per-file progress rows for the upload queue. */
 export function UploadList({ uploads, onClear }) {
+  const { t } = useTranslation("marketing");
   if (!uploads.length) return null;
   const finished = uploads.some((u) => u.status !== "uploading");
   const active = uploads.filter((u) => u.status === "uploading").length;
   return (
     <div className="rounded-xl border border-line bg-surface-1" aria-live="polite">
       <div className="flex items-center justify-between border-b border-line px-4 py-2">
-        <span className="text-[12.5px] font-medium text-ink-3">{active ? `Uploading ${active} file${active === 1 ? "" : "s"}…` : "Uploads"}</span>
+        <span className="text-[12.5px] font-medium text-ink-3">{active ? t("media.uploads.active", { count: active }) : t("media.uploads.title")}</span>
         {finished && onClear ? (
           <button type="button" onClick={onClear} className="rounded text-[12px] text-ink-3 transition-colors hover:text-ink">
-            Clear finished
+            {t("media.uploads.clear")}
           </button>
         ) : null}
       </div>
@@ -54,10 +57,10 @@ export function UploadList({ uploads, onClear }) {
                 <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-red-400" />
               )}
               <span className="min-w-0 flex-1 truncate text-ink-2" title={u.name}>{u.name}</span>
-              <span className="tabular-nums text-[12px] text-ink-3">{u.status === "error" ? "Failed" : `${u.progress}%`}</span>
+              <span className="tabular-nums text-[12px] text-ink-3">{u.status === "error" ? t("media.uploads.failed") : formatPercent(u.progress, { fromPercent: true })}</span>
             </div>
             {u.status === "uploading" ? (
-              <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={u.progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${u.name}`}>
+              <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={u.progress} aria-valuemin={0} aria-valuemax={100} aria-label={t("media.uploads.one", { name: u.name })}>
                 <div className="h-full bg-primary transition-[width]" style={{ width: `${u.progress}%` }} />
               </div>
             ) : null}
@@ -74,16 +77,17 @@ export const ACCEPT_ATTR = { image: "image/*", video: "video/*", audio: "audio/*
 
 /** Storage used, with a bar when the plan has a limit. */
 export function UsageMeter({ usedBytes, limitBytes, className = "" }) {
+  const { t } = useTranslation("marketing");
   const u = usageView(usedBytes, limitBytes);
   const bar = u.tone === "full" ? "bg-red-500" : u.tone === "warn" ? "bg-amber-400" : "bg-primary";
   return (
     <div className={`min-w-[180px] ${className}`}>
       <p className="text-[12px] tabular-nums text-ink-3">
-        {u.label}
-        {u.unlimited ? " · no plan limit" : ` · ${u.percent}%`}
+        {u.unlimited ? t("media.meter.used", { used: formatBytes(usedBytes) }) : t("media.meter.usedOf", { used: formatBytes(usedBytes), limit: formatBytes(limitBytes) })}
+        {u.unlimited ? t("media.meter.noLimit") : ` · ${formatPercent(u.percent, { fromPercent: true })}`}
       </p>
       {!u.unlimited ? (
-        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-label="Storage used" aria-valuenow={u.percent} aria-valuemin={0} aria-valuemax={100}>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-label={t("media.meter.label")} aria-valuenow={u.percent} aria-valuemin={0} aria-valuemax={100}>
           <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.max(1, u.percent)}%` }} />
         </div>
       ) : null}

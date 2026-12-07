@@ -1,0 +1,66 @@
+{
+  "errors": {
+    "title": "Please enter a timer title",
+    "future": "Choose an expiration date and time in the future.",
+    "minutes": "Enter how many minutes each visitor gets.",
+    "url": "The expiry link must start with http:// or https://"
+  },
+  "toasts": {
+    "created": "Countdown timer created",
+    "createFailed": "Could not create timer",
+    "removed": "Timer removed",
+    "deleteFailed": "Could not delete timer",
+    "copied": "Embed HTML code copied to clipboard"
+  },
+  "intro": "Countdown widgets you can embed in emails and landing pages.",
+  "create": "Create Timer",
+  "stats": {
+    "total": "Total Timers",
+    "active": "Active Campaigns",
+    "expired": "Expired Timers"
+  },
+  "loading": "Loading countdown timers…",
+  "empty": {
+    "title": "No countdown timers yet",
+    "body": "Create a timer and paste its embed code into an email or landing page."
+  },
+  "badge": {
+    "expired": "Expired",
+    "fixed": "fixed",
+    "evergreen": "evergreen"
+  },
+  "units": {
+    "days": "Days",
+    "hours": "Hours",
+    "mins": "Mins",
+    "secs": "Secs"
+  },
+  "evergreen": "{{minutes}} min per visitor · your preview",
+  "evergreenEnded": "{{minutes}} min per visitor · your preview has ended",
+  "restart": "Restart preview",
+  "target": "Target: {{when}}",
+  "noDeadline": "No deadline set",
+  "copied": "Copied",
+  "copyCode": "Copy Code",
+  "viewEmbed": "View Embed Code",
+  "delete": "Delete Timer",
+  "form": {
+    "title": "Create Countdown Timer",
+    "name": "Timer Name",
+    "namePlaceholder": "e.g. Flash Sale 48-Hour Timer",
+    "type": "Timer Type",
+    "fixed": "Fixed Date / Deadline (All visitors share same deadline)",
+    "evergreen": "Evergreen / Per-visitor (starts when each visitor first sees it)",
+    "minutes": "Minutes each visitor gets",
+    "minutesHint": "The clock starts on a visitor's first view and is remembered in their browser.",
+    "expires": "Expiration Date & Time",
+    "expiresAria": "Expiration date and time",
+    "redirect": "Redirect URL on Expiry (Optional)",
+    "creating": "Creating…"
+  },
+  "embed": {
+    "title": "Embed HTML Code",
+    "body": "Paste this iframe into a web page or landing page. Email apps do not run scripts, so in emails link to a page that shows the timer instead:",
+    "copyClose": "Copy & Close"
+  }
+}

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useTranslation, Trans } from "@/i18n/react";
 
 /** Up to this many referred contacts are read; above that only the ones with a won opportunity. */
 const REFERRED_MAX = 2000;
@@ -73,6 +74,7 @@ async function withLiveStats(list, accountId, user = null) {
 }
 
 export default function AffiliateManagerView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const { user } = useAuth() || {};
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -120,7 +122,7 @@ export default function AffiliateManagerView({ accountId }) {
   const handleCreateAffiliate = async (e) => {
     e.preventDefault();
     if (!newName.trim() || !newEmail.trim()) {
-      toast.error("Please enter a name and email");
+      toast.error(t("affiliates.needNameEmail"));
       return;
     }
     const cleanCode = (newCode.trim() || newName.trim().replace(/\s+/g, "").toUpperCase().slice(0, 8)).toUpperCase();
@@ -140,14 +142,14 @@ export default function AffiliateManagerView({ accountId }) {
       };
       const docRef = await storeAdd("Affiliate", accountId, newAff);
       setAffiliates((prev) => [{ id: docRef.id, ...newAff }, ...prev]);
-      toast.success("Affiliate partner added successfully");
+      toast.success(t("affiliates.added"));
       setNewName("");
       setNewEmail("");
       setNewCode("");
       setShowAddModal(false);
     } catch (err) {
       console.error("Failed to add affiliate:", err);
-      toast.error("Could not add affiliate");
+      toast.error(t("affiliates.addFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -157,10 +159,10 @@ export default function AffiliateManagerView({ accountId }) {
     try {
       await storeDelete("Affiliate", accountId, id);
       setAffiliates((prev) => prev.filter((a) => a.id !== id));
-      toast.success("Affiliate removed");
+      toast.success(t("affiliates.removed"));
     } catch (err) {
       console.error(err);
-      toast.error("Could not remove affiliate");
+      toast.error(t("affiliates.removeFailed"));
     }
   };
 
@@ -171,17 +173,17 @@ export default function AffiliateManagerView({ accountId }) {
       setAffiliates((prev) =>
         prev.map((a) => (a.id === aff.id ? { ...a, status: nextStatus } : a))
       );
-      toast.success(`Affiliate status updated to ${nextStatus}`);
+      toast.success(t(nextStatus === "active" ? "affiliates.nowActive" : "affiliates.nowPaused"));
     } catch (err) {
       console.error(err);
-      toast.error("Could not update affiliate status");
+      toast.error(t("affiliates.statusFailed"));
     }
   };
 
   const handleCopyCode = (code) => {
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
-    toast.success(`Copied code "${code}" to clipboard`);
+    toast.success(t("affiliates.copied", { code }));
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
@@ -207,41 +209,41 @@ export default function AffiliateManagerView({ accountId }) {
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[72ch] text-[13px] text-ink-3">Give each partner a referral code. Leads that arrive with it are credited to them; sales and commission come from won opportunities.</p>
+        <p className="max-w-[72ch] text-[13px] text-ink-3">{t("affiliates.intro")}</p>
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setShowHow(true)}
           >
-            <ArrowUpRight aria-hidden="true" className="w-3.5 h-3.5" /> How Referrals Work
+            <ArrowUpRight aria-hidden="true" className="w-3.5 h-3.5" /> {t("affiliates.howButton")}
           </Button>
           <Button
             onClick={() => setShowAddModal(true)}
             size="sm"
           >
-            <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Affiliate
+            <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("affiliates.add")}
           </Button>
         </div>
       </div>
 
       {/* Real KPI Cards */}
       <StatGrid>
-        <StatCard label="Active Affiliates" icon={Users} value={totalAffiliates} />
-        <StatCard label="Total Referrals" icon={Handshake} value={totalReferrals} />
-        <StatCard label="Sales Generated" icon={DollarSign} value={money(totalSales)} hint={affiliates.some((a) => a.partialSales) ? "From opportunities you own or follow" : undefined} />
-        <StatCard label="Commission Payouts" icon={DollarSign} value={money(totalEarnings)} />
+        <StatCard label={t("affiliates.stat.active")} icon={Users} value={totalAffiliates} />
+        <StatCard label={t("affiliates.stat.referrals")} icon={Handshake} value={totalReferrals} />
+        <StatCard label={t("affiliates.stat.sales")} icon={DollarSign} value={money(totalSales)} hint={affiliates.some((a) => a.partialSales) ? t("affiliates.stat.partial") : undefined} />
+        <StatCard label={t("affiliates.stat.payouts")} icon={DollarSign} value={money(totalEarnings)} />
       </StatGrid>
 
       {/* Affiliates List */}
       <div className="panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-[14px] font-semibold text-ink">Affiliate Partners</h2>
+          <h2 className="text-[14px] font-semibold text-ink">{t("affiliates.partners")}</h2>
           <div className="relative w-full sm:w-64">
             <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
             <input
               type="text"
-              placeholder="Search by name, email, or code…"
+              placeholder={t("affiliates.search")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
@@ -252,15 +254,15 @@ export default function AffiliateManagerView({ accountId }) {
         {/* Table / Empty State */}
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-10 text-center text-[13px] text-ink-3">Loading affiliates…</p>
+            <p className="py-10 text-center text-[13px] text-ink-3">{t("affiliates.loading")}</p>
           ) : filteredAffiliates.length === 0 ? (
             <EmptyState
               icon={Handshake}
-              title="No affiliates yet"
-              body="Add a partner and share their code. Leads sent with ref=CODE are credited to them."
+              title={t("affiliates.none")}
+              body={t("affiliates.noneBody")}
               action={
                 <Button size="sm" variant="outline" onClick={() => setShowAddModal(true)}>
-                  <Plus aria-hidden="true" /> Add Affiliate
+                  <Plus aria-hidden="true" /> {t("affiliates.add")}
                 </Button>
               }
             />
@@ -268,14 +270,14 @@ export default function AffiliateManagerView({ accountId }) {
             <table className="w-full text-left text-[13px] [&_th:first-child]:pl-5 [&_td:first-child]:pl-5 [&_th:last-child]:pr-5 [&_td:last-child]:pr-5">
               <thead>
                 <tr className="border-b border-line text-[12px] text-ink-3">
-                  <th scope="col" className="h-9 px-3 font-medium">Partner</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Promo Code</th>
-                  <th scope="col" className="h-9 px-3 font-medium text-right">Referrals</th>
-                  <th scope="col" className="h-9 px-3 font-medium text-right">Sales Volume</th>
-                  <th scope="col" className="h-9 px-3 font-medium text-right">Commissions</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Commission Rate</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Status</th>
-                  <th scope="col" className="h-9 px-3 font-medium text-right">Actions</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("affiliates.col.partner")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("affiliates.col.code")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium text-right">{t("affiliates.col.referrals")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium text-right">{t("affiliates.col.sales")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium text-right">{t("affiliates.col.commissions")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("affiliates.rate")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("affiliates.col.status")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium text-right">{t("affiliates.col.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -292,7 +294,7 @@ export default function AffiliateManagerView({ accountId }) {
                         type="button"
                         onClick={() => handleCopyCode(aff.code)}
                         className="inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded-lg bg-surface-3 hover:bg-surface-2 text-ink transition-colors font-semibold"
-                        title="Click to copy promo code"
+                        title={t("affiliates.copyTitle")}
                       >
                         {aff.code}
                         {copiedCode === aff.code ? (
@@ -322,7 +324,7 @@ export default function AffiliateManagerView({ accountId }) {
                             : "bg-surface-3 text-ink-3"
                         }`}
                       >
-                        {aff.status || "active"}
+                        {t(`affiliates.status.${aff.status === "paused" ? "paused" : "active"}`)}
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-right">
@@ -333,13 +335,13 @@ export default function AffiliateManagerView({ accountId }) {
                           onClick={() => handleToggleStatus(aff)}
                           className="h-7 px-2 text-[11px]"
                         >
-                          {aff.status === "active" ? "Pause" : "Activate"}
+                          {aff.status === "active" ? t("affiliates.pause") : t("affiliates.activate")}
                         </Button>
-                        <button aria-label="Remove Affiliate"
+                        <button aria-label={t("affiliates.remove")}
                           type="button"
                           onClick={() => handleDeleteAffiliate(aff.id)}
                           className="p-1.5 text-ink-3 hover:text-destructive rounded-lg transition-colors"
-                          title="Remove Affiliate"
+                          title={t("affiliates.remove")}
                         >
                           <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                         </button>
@@ -358,8 +360,8 @@ export default function AffiliateManagerView({ accountId }) {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-surface-1 w-full max-w-md rounded-xl p-6 border border-line animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-[15px] font-semibold text-ink">Add Affiliate Partner</h3>
-              <button aria-label="Close"
+              <h3 className="text-[15px] font-semibold text-ink">{t("affiliates.addTitle")}</h3>
+              <button aria-label={t("common:actions.close")}
                 onClick={() => setShowAddModal(false)}
                 className="text-ink-3 hover:text-ink p-1 rounded-lg"
               >
@@ -368,19 +370,19 @@ export default function AffiliateManagerView({ accountId }) {
             </div>
             <form onSubmit={handleCreateAffiliate} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("affiliates.fullName")}</label>
                 <input
                   type="text"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                  placeholder="e.g. Alex Morgan"
+                  placeholder={t("affiliates.namePlaceholder")}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Email Address</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("affiliates.email")}</label>
                 <input spellCheck={false}
                   type="email"
                   required
@@ -392,28 +394,28 @@ export default function AffiliateManagerView({ accountId }) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Custom Promo Code (Optional)</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("affiliates.customCode")}</label>
                 <input
                   type="text"
                   value={newCode}
                   onChange={(e) => setNewCode(e.target.value.toUpperCase())}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas font-mono focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 uppercase"
-                  placeholder="e.g. ALEX20 (auto-generated if empty)"
+                  placeholder={t("affiliates.codePlaceholder")}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Commission Rate</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("affiliates.rate")}</label>
                 <select
                   value={newCommission}
                   onChange={(e) => setNewCommission(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  <option value="10%">10% Revenue Share</option>
-                  <option value="15%">15% Revenue Share</option>
-                  <option value="20%">20% Revenue Share (Standard)</option>
-                  <option value="25%">25% Revenue Share</option>
-                  <option value="30%">30% Revenue Share (VIP)</option>
+                  <option value="10%">{t("affiliates.share", { n: 10 })}</option>
+                  <option value="15%">{t("affiliates.share", { n: 15 })}</option>
+                  <option value="20%">{t("affiliates.shareStandard", { n: 20 })}</option>
+                  <option value="25%">{t("affiliates.share", { n: 25 })}</option>
+                  <option value="30%">{t("affiliates.shareVip", { n: 30 })}</option>
                 </select>
               </div>
 
@@ -425,10 +427,10 @@ export default function AffiliateManagerView({ accountId }) {
                   onClick={() => setShowAddModal(false)}
                   className="rounded-xl"
                 >
-                  Cancel
+                  {t("common:actions.cancel")}
                 </Button>
                 <Button type="submit" size="sm" disabled={submitting} className="rounded-xl">
-                  {submitting ? "Adding…" : "Add Affiliate"}
+                  {submitting ? t("affiliates.adding") : t("affiliates.add")}
                 </Button>
               </div>
             </form>
@@ -438,15 +440,15 @@ export default function AffiliateManagerView({ accountId }) {
       {/* no corner X here (Close button at the bottom), so the built-in one (last child) is hidden */}
       <Dialog open={showHow} onOpenChange={setShowHow}>
           <DialogContent aria-describedby={undefined} className="block w-[calc(100%-2rem)] max-w-lg rounded-xl sm:rounded-xl p-5 border-line space-y-3 text-sm [&>button:last-child]:hidden">
-            <DialogTitle className="text-[15px] font-semibold leading-normal tracking-normal text-ink">How referrals are tracked</DialogTitle>
-            <p className="text-ink-3">A lead is credited to an affiliate when it is created through an <strong>Inbound webhook</strong> (Automation → trigger “Inbound webhook”) and the posted data includes the affiliate's code as <code>ref</code>, <code>affiliate_code</code> or <code>referral_code</code>:</p>
+            <DialogTitle className="text-[15px] font-semibold leading-normal tracking-normal text-ink">{t("affiliates.how.title")}</DialogTitle>
+            <p className="text-ink-3"><Trans t={t} i18nKey="affiliates.how.body" components={{ strong: <strong />, code: <code /> }} /></p>
             <pre className="bg-surface-3 rounded-lg p-3 text-xs overflow-x-auto">{`{"first_name":"Asha","email":"asha@example.com","ref":"PRIYA10"}`}</pre>
             <ul className="list-disc pl-5 text-ink-3 space-y-1">
-              <li>Only codes of <em>active</em> affiliates in this sub-account count; the first referrer keeps the credit.</li>
-              <li><strong>Sales</strong> = value of Won opportunities of the referred contacts. <strong>Earnings</strong> = sales × the commission rate.</li>
-              <li>Paying commissions out is done outside the CRM.</li>
+              <li><Trans t={t} i18nKey="affiliates.how.active" components={{ em: <em /> }} /></li>
+              <li><Trans t={t} i18nKey="affiliates.how.sales" components={{ strong: <strong /> }} /></li>
+              <li>{t("affiliates.how.payouts")}</li>
             </ul>
-            <div className="text-right"><Button size="sm" variant="outline" className="rounded-xl" onClick={() => setShowHow(false)}>Close</Button></div>
+            <div className="text-right"><Button size="sm" variant="outline" className="rounded-xl" onClick={() => setShowHow(false)}>{t("common:actions.close")}</Button></div>
           </DialogContent>
       </Dialog>
     </div>

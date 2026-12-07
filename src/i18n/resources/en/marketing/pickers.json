@@ -1,0 +1,60 @@
+{
+  "contacts": {
+    "placeholder": "Search contacts by name, email, or phone…",
+    "search": "Search contacts",
+    "searching": "Searching…",
+    "none": "No contacts found",
+    "selected_one": "{{count}} contact selected",
+    "selected_other": "{{count}} contacts selected",
+    "remove": "Remove {{name}}"
+  },
+  "media": {
+    "title": {
+      "image": "Choose an image from Media Storage",
+      "video": "Choose a video from Media Storage",
+      "audio": "Choose an audio file from Media Storage",
+      "document": "Choose a document from Media Storage",
+      "any": "Choose a file from Media Storage"
+    },
+    "use": {
+      "image": "Use Image",
+      "video": "Use Video",
+      "audio": "Use Audio file",
+      "document": "Use Document",
+      "any": "Use File"
+    },
+    "useMany": {
+      "image_one": "Use {{count}} images",
+      "image_other": "Use {{count}} images",
+      "video_one": "Use {{count}} videos",
+      "video_other": "Use {{count}} videos",
+      "audio_one": "Use {{count}} audio files",
+      "audio_other": "Use {{count}} audio files",
+      "document_one": "Use {{count}} documents",
+      "document_other": "Use {{count}} documents",
+      "any_one": "Use {{count}} files",
+      "any_other": "Use {{count}} files"
+    },
+    "none": {
+      "image": "No image chosen yet.",
+      "video": "No video chosen yet.",
+      "audio": "No audio file chosen yet.",
+      "document": "No document chosen yet.",
+      "any": "No file chosen yet."
+    },
+    "desc": "Click to choose, double-click to use it right away. New uploads and imports are chosen for you.",
+    "noAccount": "Open a sub-account to use its Media Storage.",
+    "chosen": "Chosen: {{names}}"
+  },
+  "multi": {
+    "search": "Search contacts by name, email or phone…",
+    "searching": "Searching…",
+    "noMatch": "No contacts match “{{q}}”.",
+    "noEmail": "no email",
+    "noPhone": "no phone",
+    "skipped": "will be skipped",
+    "selected": "Selected contacts",
+    "remove": "Remove {{name}}",
+    "minChars": "Type at least {{n}} letters to find contacts."
+  }
+}

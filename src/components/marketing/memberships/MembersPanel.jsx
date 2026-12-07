@@ -10,13 +10,15 @@ import { downloadCsvFile } from "@/utils/csvHelper";
 import {
   callFn, portalUrl, findMemberByEmail, grantsForMembers, activeGrantsForOffer, membersByIds, listMembersPage,
 } from "./membershipsApi";
-import { isActiveGrant, isEmail, normalizeEmail, memberProgressPct, plural, sq, toMembersCsv } from "./membershipsModel";
+import { isActiveGrant, isEmail, normalizeEmail, memberProgressPct, sq, toMembersCsv } from "./membershipsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 import MemberDetailSheet from "./MemberDetailSheet";
 import ImportMembersDialog from "./ImportMembersDialog";
 
-const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
-const nf = new Intl.NumberFormat();
+const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" }; // i18n-ignore: permission name sent with the access request
+const fmtDate = (iso) => (iso ? formatDate(iso, { month: "short", day: "numeric", year: "numeric" }) : "");
+const nf = { format: (v) => formatNumber(v) };
 const EXPORT_CAP = 20000;
 
 /**
@@ -27,6 +29,7 @@ export default function MembersPanel({
   accountId, members, loading, loadingMore, hasMore, ordered, error, onLoadMore, onRetry, onMerge,
   stats, offers, courses, canEdit, onChanged,
 }) {
+  const { t } = useTranslation("marketing");
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "";
   const status = params.get("status") || "all";
@@ -146,18 +149,18 @@ export default function MembersPanel({
 
   const invite = async () => {
     const email = normalizeEmail(form.email);
-    if (!isEmail(email)) { toast.error("Enter a valid email address."); return; }
-    if (!form.offerId) { toast.error("Choose the offer to grant."); return; }
+    if (!isEmail(email)) { toast.error(t("memberships.members.badEmail")); return; }
+    if (!form.offerId) { toast.error(t("memberships.import.needOffer")); return; }
     setSaving(true);
     try {
       const res = await callFn("memberGrantAccess", { accountId, email, name: form.name.trim(), offerId: form.offerId, sendWelcomeEmail: form.sendWelcome });
-      const offerName = offerById.get(form.offerId)?.name || "the offer";
-      const mailNote = res?.welcome_email?.status === "failed" ? " The welcome email could not be sent; use Resend Login Link." : form.sendWelcome ? " A welcome email with their sign-in link is on its way." : "";
-      toast.success(`${email} now has ${sq(offerName)}.${mailNote}`);
+      const offerName = offerById.get(form.offerId)?.name || t("memberships.members.theOffer");
+      const mailNote = res?.welcome_email?.status === "failed" ? t("memberships.members.welcomeFailed") : form.sendWelcome ? t("memberships.members.welcomeSent") : "";
+      toast.success(t("memberships.members.granted", { email, offer: sq(offerName), note: mailNote }));
       setInviteOpen(false);
       setForm({ email: "", name: "", offerId: "", sendWelcome: true });
       refreshAll();
-    } catch (e) { toast.error(e.message || "Could not grant access."); } finally { setSaving(false); }
+    } catch (e) { toast.error(e.message || t("memberships.members.grantFailed")); } finally { setSaving(false); }
   };
 
   const openGrant = (member = null) => {
@@ -166,13 +169,13 @@ export default function MembersPanel({
   };
 
   const copyPortal = async () => {
-    try { await navigator.clipboard.writeText(portalUrl(accountId)); toast.success("Portal link copied"); } catch { toast.error("Could not copy. Select the link and copy it manually."); }
+    try { await navigator.clipboard.writeText(portalUrl(accountId)); toast.success(t("memberships.members.portalCopied")); } catch { toast.error(t("memberships.members.copyFailed")); }
   };
 
   /** Export every member matching the filters (loads the remaining pages first). */
   const exportCsv = async () => {
     setExporting(true);
-    const t = toast.loading("Preparing the export…");
+    const tid = toast.loading(t("memberships.members.exporting"));
     try {
       let all = [...members];
       if (hasMore) {
@@ -199,11 +202,11 @@ export default function MembersPanel({
         if (offerFilter && !(byMember[m.id] || []).some((g) => g.offer_id === offerFilter && isActiveGrant(g))) return false;
         return true;
       });
-      if (!out.length) { toast.error("No members match these filters.", { id: t }); return; }
+      if (!out.length) { toast.error(t("memberships.members.noMatchExport"), { id: tid }); return; }
       downloadCsvFile(toMembersCsv(out, { grantsByMember: byMember }), `members-${new Date().toISOString().slice(0, 10)}.csv`);
-      toast.success(`Exported ${plural(out.length, "member")}${all.length >= EXPORT_CAP ? ` (first ${nf.format(EXPORT_CAP)})` : ""}`, { id: t });
+      toast.success(all.length >= EXPORT_CAP ? t("memberships.members.exportedCapped", { count: out.length, n: nf.format(out.length), cap: nf.format(EXPORT_CAP) }) : t("memberships.members.exported", { count: out.length, n: nf.format(out.length) }), { id: tid });
     } catch (e) {
-      toast.error(e.message || "Could not export members.", { id: t });
+      toast.error(e.message || t("memberships.members.exportFailed"), { id: tid });
     } finally { setExporting(false); }
   };
 
@@ -217,36 +220,38 @@ export default function MembersPanel({
   };
 
   const grantButton = canEdit
-    ? <Button size="sm" onClick={() => openGrant()} disabled={!activeOffers.length} title={activeOffers.length ? undefined : "Create an active offer first"}><UserPlus aria-hidden="true" />Grant Access</Button>
-    : <LockedButton size="sm" icon={UserPlus} accountId={accountId} {...LOCK}>Grant Access</LockedButton>;
+    ? <Button size="sm" onClick={() => openGrant()} disabled={!activeOffers.length} title={activeOffers.length ? undefined : t("memberships.members.needOffer")}><UserPlus aria-hidden="true" />{t("memberships.members.grant")}</Button>
+    : <LockedButton size="sm" icon={UserPlus} accountId={accountId} {...LOCK}>{t("memberships.members.grant")}</LockedButton>;
   const importButton = canEdit
-    ? <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} disabled={!activeOffers.length}><FileUp aria-hidden="true" />Import CSV</Button>
-    : <LockedButton size="sm" icon={FileUp} accountId={accountId} {...LOCK}>Import CSV</LockedButton>;
+    ? <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} disabled={!activeOffers.length}><FileUp aria-hidden="true" />{t("memberships.members.importCsv")}</Button>
+    : <LockedButton size="sm" icon={FileUp} accountId={accountId} {...LOCK}>{t("memberships.members.importCsv")}</LockedButton>;
 
   const countLine = loading
-    ? "Loading members…"
+    ? t("memberships.members.loading")
     : filtered
-      ? `${plural(rows.length, "member")} match${rows.length === 1 ? "es" : ""}${hasMore ? " among those loaded" : ""}`
-      : `Showing ${nf.format(members.length)}${typeof total === "number" ? ` of ${nf.format(total)}` : hasMore ? "+" : ""} ${members.length === 1 && !hasMore ? "member" : "members"}`;
+      ? (hasMore ? t("memberships.members.matchesLoaded", { count: rows.length, n: nf.format(rows.length) }) : t("memberships.members.matches", { count: rows.length, n: nf.format(rows.length) }))
+      : typeof total === "number"
+        ? t("memberships.members.showingOf", { count: total, n: nf.format(members.length), total: nf.format(total) })
+        : t(hasMore ? "memberships.members.showingMore" : "memberships.members.showing", { count: hasMore ? 2 : members.length, n: nf.format(members.length) });
 
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Member Portal" description="Members sign in here with a one-time email link and see only the courses they have access to.">
+      <Section title={t("memberships.members.portal")} description={t("memberships.members.portalBody")}>
         <div className="flex flex-wrap items-center gap-2">
           <code className="min-w-0 flex-1 truncate rounded-lg border border-line bg-surface-3 px-3 py-2 font-mono text-[12.5px] text-ink-2">{portalUrl(accountId)}</code>
-          <Button variant="outline" size="sm" className="h-9" onClick={copyPortal}><Copy aria-hidden="true" />Copy Link</Button>
+          <Button variant="outline" size="sm" className="h-9" onClick={copyPortal}><Copy aria-hidden="true" />{t("media.item.copyLink")}</Button>
           <Button asChild variant="ghost" size="sm" className="h-9">
-            <a href={portalUrl(accountId)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open<span className="sr-only"> member portal (new tab)</span></a>
+            <a href={portalUrl(accountId)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />{t("common:actions.open")}<span className="sr-only"> {t("memberships.members.portalNewTab")}</span></a>
           </Button>
         </div>
       </Section>
 
       <Section
-        title="Members"
+        title={t("memberships.members.title")}
         actions={(
           <>
             <Button size="sm" variant="ghost" onClick={exportCsv} disabled={exporting || loading || !members.length}>
-              {exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}Export CSV
+              {exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}{t("memberships.members.exportCsv")}
             </Button>
             {importButton}
             {grantButton}
@@ -255,37 +260,37 @@ export default function MembersPanel({
         flush
       >
         <Toolbar className="flex-wrap border-y border-line px-5 py-3">
-          <SearchInput value={searchText} onChange={setSearchText} placeholder="Search name or email" size="sm" aria-label="Search members" />
-          <NativeSelect size="sm" className="w-[140px]" value={status} onChange={(e) => setParam("status", e.target.value === "all" ? "" : e.target.value)} aria-label="Filter by status">
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="revoked">Revoked</option>
+          <SearchInput value={searchText} onChange={setSearchText} placeholder={t("memberships.members.searchPlaceholder")} size="sm" aria-label={t("memberships.members.search")} />
+          <NativeSelect size="sm" className="w-[140px]" value={status} onChange={(e) => setParam("status", e.target.value === "all" ? "" : e.target.value)} aria-label={t("memberships.members.filterStatus")}>
+            <option value="all">{t("memberships.members.allStatuses")}</option>
+            <option value="active">{t("memberships.status.active")}</option>
+            <option value="revoked">{t("memberships.status.revoked")}</option>
           </NativeSelect>
-          <NativeSelect size="sm" className="w-[200px]" value={offerFilter} onChange={(e) => setParam("offer", e.target.value)} aria-label="Filter by offer">
-            <option value="">All offers</option>
-            {offers.map((o) => <option key={o.id} value={o.id}>{o.name}{o.status !== "active" ? " (inactive)" : ""}</option>)}
+          <NativeSelect size="sm" className="w-[200px]" value={offerFilter} onChange={(e) => setParam("offer", e.target.value)} aria-label={t("memberships.members.filterOffer")}>
+            <option value="">{t("memberships.members.allOffers")}</option>
+            {offers.map((o) => <option key={o.id} value={o.id}>{o.name}{o.status !== "active" ? ` ${t("memberships.members.inactive")}` : ""}</option>)}
           </NativeSelect>
-          {filtered && <Button variant="ghost" size="sm" onClick={clearFilters}>Clear Filters</Button>}
+          {filtered && <Button variant="ghost" size="sm" onClick={clearFilters}>{t("memberships.members.clearFilters")}</Button>}
           <p className="ml-auto text-[12px] tabular-nums text-ink-3" role="status">{countLine}</p>
         </Toolbar>
 
-        {!ordered && !loading && <p className="border-b border-line px-5 py-2 text-[12px] text-amber-300">Newest-first sorting isn’t available yet, so members load in a fixed order.</p>}
+        {!ordered && !loading && <p className="border-b border-line px-5 py-2 text-[12px] text-amber-300">{t("memberships.members.unordered")}</p>}
         {offerMembers?.error && <p role="alert" className="border-b border-line px-5 py-2 text-[12px] text-red-300">{offerMembers.error}</p>}
-        {lookup === "searching" && <p role="status" className="border-b border-line px-5 py-2 text-[12px] text-ink-3">Looking up {q}…</p>}
+        {lookup === "searching" && <p role="status" className="border-b border-line px-5 py-2 text-[12px] text-ink-3">{t("memberships.members.lookingUp", { q })}</p>}
 
         {loading || (offerFilter && (!offerMembers || offerMembers.loading || offerMembers.offerId !== offerFilter)) ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">Loading members…</p>
+          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">{t("memberships.members.loading")}</p>
         ) : error && !members.length ? (
-          <EmptyState compact icon={AlertTriangle} title="Members didn’t load" body={error} action={<Button size="sm" onClick={onRetry}><RotateCw aria-hidden="true" />Retry</Button>} />
+          <EmptyState compact icon={AlertTriangle} title={t("memberships.members.loadFailed")} body={error} action={<Button size="sm" onClick={onRetry}><RotateCw aria-hidden="true" />{t("common:actions.retry")}</Button>} />
         ) : rows.length === 0 ? (
           <EmptyState
             compact
             icon={Users}
-            title={filtered ? "No members match" : "No members yet"}
+            title={filtered ? t("memberships.members.noMatch") : t("memberships.members.none")}
             body={filtered
-              ? (lookup === "none" ? `No member uses ${q}.` : hasMore ? "Load more members, or search an exact email address." : "Try other filters.")
-              : activeOffers.length ? "Grant access by email, import a CSV, or share the portal link for free offers. Buyers of paid offers are added automatically." : "Create an offer first, then grant it to people."}
-            action={filtered ? <Button size="sm" variant="outline" onClick={clearFilters}>Clear Filters</Button> : null}
+              ? (lookup === "none" ? t("memberships.members.noneUses", { q }) : hasMore ? t("memberships.members.loadMoreHint") : t("memberships.members.tryFilters"))
+              : activeOffers.length ? t("memberships.members.emptyBody") : t("memberships.members.emptyNoOffer")}
+            action={filtered ? <Button size="sm" variant="outline" onClick={clearFilters}>{t("memberships.members.clearFilters")}</Button> : null}
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -300,20 +305,20 @@ export default function MembersPanel({
                     className="mr-auto min-w-0 flex-1 basis-48 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{m.name || m.email}</span>
-                    <span className="block truncate text-[12px] text-ink-3">{m.name ? `${m.email} · ` : ""}Joined {fmtDate(m.created_at)}</span>
+                    <span className="block truncate text-[12px] text-ink-3">{m.name ? `${m.email} · ` : ""}{t("memberships.members.joined", { date: fmtDate(m.created_at) })}</span>
                   </button>
-                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Offers">
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label={t("memberships.detail.offers")}>
                     {active.slice(0, 3).map((g) => (
-                      <StatusPill key={g.offer_id} tone={g.source === "purchase" ? "blue" : "neutral"}>{g.offer_name || offerById.get(g.offer_id)?.name || "Offer"}</StatusPill>
+                      <StatusPill key={g.offer_id} tone={g.source === "purchase" ? "blue" : "neutral"}>{g.offer_name || offerById.get(g.offer_id)?.name || t("memberships.import.offer")}</StatusPill>
                     ))}
                     {active.length > 3 && <span className="text-[12px] text-ink-4">+{active.length - 3}</span>}
                   </div>
-                  <span className="w-20 text-right text-[12px] tabular-nums text-ink-3" title="Lessons completed across their courses">
-                    {pct === null ? <span aria-label="No progress data">—</span> : `${pct}% done`}
+                  <span className="w-20 text-right text-[12px] tabular-nums text-ink-3" title={t("memberships.members.pctTitle")}>
+                    {pct === null ? <span aria-label={t("memberships.members.noPct")}>—</span> : t("memberships.members.pctDone", { pct })}
                   </span>
-                  <StatusPill tone={m.status === "active" ? "green" : "red"}>{m.status === "active" ? "Active" : "Revoked"}</StatusPill>
-                  <Button variant="ghost" size="sm" className="h-9" onClick={() => setParam("member", m.id)} aria-label={`View ${m.name || m.email}`}>
-                    View<ChevronRight aria-hidden="true" />
+                  <StatusPill tone={m.status === "active" ? "green" : "red"}>{m.status === "active" ? t("memberships.status.active") : t("memberships.status.revoked")}</StatusPill>
+                  <Button variant="ghost" size="sm" className="h-9" onClick={() => setParam("member", m.id)} aria-label={t("memberships.members.view", { name: m.name || m.email })}>
+                    {t("common:actions.view")}<ChevronRight aria-hidden="true" />
                   </Button>
                 </li>
               );
@@ -324,7 +329,7 @@ export default function MembersPanel({
         {!loading && hasMore && (
           <div className="flex justify-center border-t border-line px-5 py-3">
             <Button variant="outline" size="sm" className="h-9" onClick={onLoadMore} disabled={loadingMore}>
-              {loadingMore ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}Load More Members
+              {loadingMore ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}{t("memberships.members.loadMore")}
             </Button>
           </div>
         )}
@@ -349,31 +354,31 @@ export default function MembersPanel({
       <FormDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}
-        title="Grant Access"
-        description="The person signs in at the member portal with this email. No password is needed."
+        title={t("memberships.members.grant")}
+        description={t("memberships.members.grantBody")}
         onSubmit={invite}
         submitting={saving}
-        submitText="Grant Access"
+        submitText={t("memberships.members.grant")}
       >
         <div className="flex flex-col gap-4">
-          <Field label="Email" required>
+          <Field label={t("memberships.import.email")} required>
             <Input type="email" autoComplete="off" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </Field>
-          <Field label="Name">
+          <Field label={t("memberships.import.name")}>
             <Input autoComplete="off" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
-          <Field label="Offer" required>
+          <Field label={t("memberships.import.offer")} required>
             <NativeSelect value={form.offerId} onChange={(e) => setForm({ ...form, offerId: e.target.value })}>
-              <option value="">Choose an offer</option>
+              <option value="">{t("memberships.import.chooseOffer")}</option>
               {activeOffers.map((o) => {
                 const n = (o.course_ids || []).filter((id) => courses.some((c) => c.id === id)).length;
-                return <option key={o.id} value={o.id}>{o.name} ({plural(n, "course")})</option>;
+                return <option key={o.id} value={o.id}>{o.name} ({t("memberships.members.courses", { count: n, n: formatNumber(n) })})</option>;
               })}
             </NativeSelect>
           </Field>
           <label className="flex items-start gap-2 text-[13px] text-ink-2">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-blue-600" checked={form.sendWelcome} onChange={(e) => setForm({ ...form, sendWelcome: e.target.checked })} />
-            <span>Send the welcome email with their sign-in link</span>
+            <span>{t("memberships.members.sendWelcome")}</span>
           </label>
         </div>
       </FormDialog>

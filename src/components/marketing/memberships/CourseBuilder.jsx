@@ -14,13 +14,15 @@ import MediaPicker from "@/components/marketing/MediaPicker";
 import CoursePlayer from "@/pages/portal/CoursePlayer";
 import { cn } from "@/lib/utils";
 import { listDocs, createDoc, patchDoc, reorder, moveLessonToModule, deleteContent } from "./membershipsApi";
-import { byOrder, dq, sq, plural, isHttpsUrl, fileNameFromUrl, validateLesson } from "./membershipsModel";
+import { byOrder, dq, sq, isHttpsUrl, fileNameFromUrl, validateLesson } from "./membershipsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 // The Markdown parser only downloads when someone opens the preview.
 const ReactMarkdown = lazy(() => import("react-markdown"));
 
 const TYPE_ICON = { video: Film, text: FileText, file: Paperclip };
-const TYPE_LABEL = { video: "Video", text: "Text", file: "Files" };
+const LESSON_TYPES = ["video", "text", "file"];
 const EMPTY_LESSON = { title: "", type: "video", video_url: "", body: "", body_format: "plain", files: [], drip_days: "", module_id: "" };
 const LOCK_KEY = "settings:memberships";
 const UNASSIGNED = "__unassigned";
@@ -49,6 +51,7 @@ function IconBtn({ label, onClick, disabled, children, danger }) {
 
 /** URL input + "Media" button with a real label → input association (Field would label the wrapper). */
 function UrlField({ label, hint, required, value, onChange, onPick, pickIcon: PickIcon, pickLabel, disabled, invalid }) {
+  const { t } = useTranslation("marketing");
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   const errId = invalid ? `${id}-err` : undefined;
@@ -72,11 +75,11 @@ function UrlField({ label, hint, required, value, onChange, onPick, pickIcon: Pi
           aria-describedby={[hintId, errId].filter(Boolean).join(" ") || undefined}
         />
         <Button type="button" variant="outline" className="h-9 shrink-0" onClick={onPick} disabled={disabled} aria-label={pickLabel}>
-          <PickIcon aria-hidden="true" />Media
+          <PickIcon aria-hidden="true" />{t("memberships.course.media")}
         </Button>
       </div>
       {hint ? <p id={hintId} className="text-[12px] text-ink-3">{hint}</p> : null}
-      {invalid ? <p id={errId} role="alert" className="text-[12px] text-red-400">Use a link that starts with https://</p> : null}
+      {invalid ? <p id={errId} role="alert" className="text-[12px] text-red-400">{t("memberships.course.useHttps")}</p> : null}
     </div>
   );
 }
@@ -98,6 +101,8 @@ const mdComponents = {
 
 /** Course editor: details, modules and lessons (drag or arrow to reorder, move between modules, edit, delete). */
 export default function CourseBuilder({ accountId, agencyId, course, canEdit = true, canDelete = true, onBack, onChanged }) {
+  const { t } = useTranslation("marketing");
+  const lessonCount = (count) => t("memberships.course.lessons", { count, n: formatNumber(count) });
   const [details, setDetails] = useState(() => detailsOf(course));
   const [savedDetails, setSavedDetails] = useState(() => detailsOf(course));
   const [modules, setModules] = useState([]);
@@ -156,10 +161,10 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
   const goBack = async () => {
     if (detailsDirty) {
       const ok = await confirmAction({
-        title: "Leave without saving?",
-        description: "Your changes to the course details are not saved yet.",
-        confirmText: "Discard Changes",
-        cancelText: "Keep Editing",
+        title: t("memberships.course.leaveTitle"),
+        description: t("memberships.course.leaveBody"),
+        confirmText: t("memberships.course.discard"),
+        cancelText: t("memberships.course.keepEditing"),
         tone: "danger",
       });
       if (!ok) return;
@@ -169,71 +174,71 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
 
   const saveDetails = async () => {
     const title = details.title.trim();
-    if (!title) { toast.error("Give the course a title."); return; }
-    if (details.cover_url.trim() && !isHttpsUrl(details.cover_url)) { toast.error("The cover image link must start with https://."); return; }
+    if (!title) { toast.error(t("memberships.course.needTitle")); return; }
+    if (details.cover_url.trim() && !isHttpsUrl(details.cover_url)) { toast.error(t("memberships.course.coverHttps")); return; }
     setSavingDetails(true);
     try {
       const next = { ...details, title, cover_url: details.cover_url.trim() };
       await patchDoc("Course", course.id, next);
       setDetails(next);
       setSavedDetails(next);
-      toast.success("Course saved");
+      toast.success(t("memberships.course.saved"));
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not save the course."); } finally { setSavingDetails(false); }
+    } catch (e) { toast.error(e.message || t("memberships.course.saveFailed")); } finally { setSavingDetails(false); }
   };
 
   const addModule = async () => {
-    const title = await promptText({ title: "Add Module", label: "Module name", placeholder: "Getting started", confirmText: "Add Module" });
+    const title = await promptText({ title: t("memberships.course.addModule"), label: t("memberships.course.moduleName"), placeholder: t("memberships.course.modulePlaceholder"), confirmText: t("memberships.course.addModule") });
     if (!title) return;
     try {
       const id = await createDoc("CourseModule", { ...tenant, title, order: modules.length });
       setModules((list) => [...list, { id, ...tenant, title, order: list.length }]);
-      toast.success(`Added module ${dq(title)}`);
-    } catch (e) { toast.error(e.message || "Could not add the module."); }
+      toast.success(t("memberships.course.moduleAdded", { name: dq(title) }));
+    } catch (e) { toast.error(e.message || t("memberships.course.moduleAddFailed")); }
   };
 
   const renameModule = async (m) => {
-    const title = await promptText({ title: `Rename Module ${dq(m.title)}`, label: "Module name", defaultValue: m.title, confirmText: "Save" });
+    const title = await promptText({ title: t("memberships.course.renameModule", { name: dq(m.title) }), label: t("memberships.course.moduleName"), defaultValue: m.title, confirmText: t("common:actions.save") });
     if (!title || title === m.title) return;
     try {
       await patchDoc("CourseModule", m.id, { title });
       setModules((list) => list.map((x) => (x.id === m.id ? { ...x, title } : x)));
-    } catch (e) { toast.error(e.message || "Could not rename the module."); }
+    } catch (e) { toast.error(e.message || t("memberships.course.renameFailed")); }
   };
 
   const deleteModule = async (m) => {
     const inside = lessonsIn(m.id);
     const ok = await confirmAction({
-      title: `Delete module ${dq(m.title)}?`,
+      title: t("memberships.course.deleteModuleTitle", { name: dq(m.title) }),
       description: inside.length
-        ? `Its ${plural(inside.length, "lesson")} and every member’s progress on them are deleted too. This cannot be undone.`
-        : "The module is empty. This cannot be undone.",
-      confirmText: "Delete Module",
+        ? t("memberships.course.deleteModuleBody", { lessons: lessonCount(inside.length) })
+        : t("memberships.course.deleteModuleEmpty"),
+      confirmText: t("memberships.course.deleteModule"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await deleteContent(accountId, "module", m.id);
-      toast.success(`Deleted module ${dq(m.title)}`);
+      toast.success(t("memberships.course.moduleDeleted", { name: dq(m.title) }));
       await load();
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not delete the module."); }
+    } catch (e) { toast.error(e.message || t("memberships.course.moduleDeleteFailed")); }
   };
 
   const deleteLesson = async (l) => {
     const ok = await confirmAction({
-      title: `Delete lesson ${dq(l.title)}?`,
-      description: "Members lose it right away and their progress on it is deleted. This cannot be undone.",
-      confirmText: "Delete Lesson",
+      title: t("memberships.course.deleteLessonTitle", { name: dq(l.title) }),
+      description: t("memberships.course.deleteLessonBody"),
+      confirmText: t("memberships.course.deleteLesson"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await deleteContent(accountId, "lesson", l.id);
       setLessons((list) => list.filter((x) => x.id !== l.id));
-      toast.success(`Deleted lesson ${dq(l.title)}`);
+      toast.success(t("memberships.course.lessonDeleted", { name: dq(l.title) }));
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not delete the lesson."); }
+    } catch (e) { toast.error(e.message || t("memberships.course.lessonDeleteFailed")); }
   };
 
   /** Run one reorder write at a time; optimistic list first, reload on failure. */
@@ -245,7 +250,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
     try {
       await write();
     } catch (e) {
-      toast.error(e.message || "Could not save the new order.");
+      toast.error(e.message || t("memberships.course.orderFailed"));
       await load();
     } finally {
       movingRef.current = false;
@@ -317,10 +322,10 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
   const closeLesson = async () => {
     if (lessonDirty) {
       const ok = await confirmAction({
-        title: "Discard changes to this lesson?",
-        description: "Your edits to this lesson are not saved.",
-        confirmText: "Discard Changes",
-        cancelText: "Keep Editing",
+        title: t("memberships.course.discardLessonTitle"),
+        description: t("memberships.course.discardLessonBody"),
+        confirmText: t("memberships.course.discard"),
+        cancelText: t("memberships.course.keepEditing"),
         tone: "danger",
       });
       if (!ok) return;
@@ -332,7 +337,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
     const f = lessonForm;
     const problem = validateLesson(f);
     if (problem) { toast.error(problem); return; }
-    if (!f.module_id || !moduleIds.has(f.module_id)) { toast.error("Choose the module this lesson belongs to."); return; }
+    if (!f.module_id || !moduleIds.has(f.module_id)) { toast.error(t("memberships.course.needModule")); return; }
     const drip = f.drip_days === "" ? null : Math.max(0, Math.floor(Number(f.drip_days)));
     const data = {
       title: f.title.trim(), type: f.type, video_url: f.type === "video" ? f.video_url.trim() : "", body: f.body, body_format: f.body_format === "markdown" ? "markdown" : "plain",
@@ -351,29 +356,29 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
           await patchDoc("Lesson", prev.id, data);
           replaceLessons([{ ...prev, ...data }]);
         }
-        toast.success(moved ? `Saved and moved to ${dq(modules.find((m) => m.id === f.module_id)?.title)}` : "Lesson saved");
+        toast.success(moved ? t("memberships.course.savedMoved", { name: dq(modules.find((m) => m.id === f.module_id)?.title) }) : t("memberships.course.lessonSaved"));
       } else {
         const order = lessonsIn(f.module_id).length;
         const id = await createDoc("Lesson", { ...tenant, ...data, module_id: f.module_id, order });
         setLessons((list) => [...list, { id, ...tenant, ...data, module_id: f.module_id, order }]);
-        toast.success(`Added lesson ${dq(data.title)}`);
+        toast.success(t("memberships.course.lessonAdded", { name: dq(data.title) }));
       }
       setEditing(null);
       onChanged?.();
-    } catch (e) { toast.error(e.message || "Could not save the lesson."); } finally { setSavingLesson(false); }
+    } catch (e) { toast.error(e.message || t("memberships.course.lessonSaveFailed")); } finally { setSavingLesson(false); }
   };
 
   const onPicked = (file) => {
-    if (!isHttpsUrl(file?.url)) { toast.error("That file has no https link."); return; }
+    if (!isHttpsUrl(file?.url)) { toast.error(t("memberships.course.fileNoHttps")); return; }
     if (picker === "video") setLessonForm((f) => ({ ...f, video_url: file.url }));
     if (picker === "file") setLessonForm((f) => ({ ...f, files: [...f.files, { name: file.name || fileNameFromUrl(file.url), url: file.url }] }));
     if (picker === "cover") setDetails((d) => ({ ...d, cover_url: file.url }));
   };
 
   const addFileUrl = async () => {
-    const url = await promptText({ title: "Add File Link", label: "File URL", placeholder: "https://", inputType: "url", confirmText: "Add File" });
+    const url = await promptText({ title: t("memberships.course.addFileLink"), label: t("memberships.course.fileUrl"), placeholder: "https://", inputType: "url", confirmText: t("memberships.course.addFile") });
     if (!url) return;
-    if (!isHttpsUrl(url)) { toast.error("Enter a link that starts with https://"); return; }
+    if (!isHttpsUrl(url)) { toast.error(t("memberships.course.enterHttps")); return; }
     setLessonForm((f) => ({ ...f, files: [...f.files, { name: fileNameFromUrl(url), url: url.trim() }] }));
   };
 
@@ -404,12 +409,12 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
             className={cn("flex min-h-11 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg px-1.5 py-1 hover:bg-surface-2", snap.isDragging && "bg-surface-3 shadow-lg ring-1 ring-line-2")}
           >
             {!ro && (
-              <span {...dp.dragHandleProps} aria-label={`Drag lesson ${sq(l.title)}`} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              <span {...dp.dragHandleProps} aria-label={t("memberships.course.dragLesson", { name: sq(l.title) })} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
                 <GripVertical aria-hidden="true" className="h-4 w-4" />
               </span>
             )}
             <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-            <span className="sr-only">{TYPE_LABEL[l.type] || "Text"} lesson:</span>
+            <span className="sr-only">{t(`memberships.course.typeLesson.${LESSON_TYPES.includes(l.type) ? l.type : "text"}`)}</span>
             <button
               type="button"
               onClick={() => openLesson(moduleId, l)}
@@ -417,18 +422,18 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
             >
               {l.title}
             </button>
-            {l.drip_days ? <StatusPill tone="amber">Day {l.drip_days}</StatusPill> : null}
-            {l.body_format === "markdown" ? <StatusPill>Markdown</StatusPill> : null}
+            {l.drip_days ? <StatusPill tone="amber">{t("memberships.course.day", { day: l.drip_days })}</StatusPill> : null}
+            {l.body_format === "markdown" ? <StatusPill>Markdown{/* i18n-ignore */}</StatusPill> : null}
             <div className="flex items-center">
               {!ro && moduleId !== UNASSIGNED && (
                 <>
-                  <IconBtn label={`Move lesson ${sq(l.title)} up`} disabled={li === 0 || moving} onClick={() => moveLesson(moduleId, li, li - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
-                  <IconBtn label={`Move lesson ${sq(l.title)} down`} disabled={li === list.length - 1 || moving} onClick={() => moveLesson(moduleId, li, li + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                  <IconBtn label={t("memberships.course.lessonUp", { name: sq(l.title) })} disabled={li === 0 || moving} onClick={() => moveLesson(moduleId, li, li - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                  <IconBtn label={t("memberships.course.lessonDown", { name: sq(l.title) })} disabled={li === list.length - 1 || moving} onClick={() => moveLesson(moduleId, li, li + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
                 </>
               )}
               <IconBtn label={`${ro ? "View" : "Edit"} lesson ${sq(l.title)}`} onClick={() => openLesson(moduleId, l)}>{ro ? <Eye className="h-4 w-4" aria-hidden="true" /> : <Pencil className="h-4 w-4" aria-hidden="true" />}</IconBtn>
               {canDelete
-                ? <IconBtn label={`Delete lesson ${sq(l.title)}`} danger onClick={() => deleteLesson(l)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                ? <IconBtn label={t("memberships.course.deleteLessonOne", { name: sq(l.title) })} danger onClick={() => deleteLesson(l)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
                 : deleteLockedIcon(`Delete lesson ${sq(l.title)}`)}
             </div>
           </li>
@@ -443,7 +448,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
         <ul ref={lp.innerRef} {...lp.droppableProps} className={cn("mt-2 flex min-h-2 flex-col gap-0.5 rounded-lg sm:pl-5", lsnap.isDraggingOver && "bg-primary/5 ring-1 ring-primary/30")}>
           {list.map((l, li) => renderLesson(l, li, list, moduleId))}
           {lp.placeholder}
-          {list.length === 0 && !lsnap.isDraggingOver && <li className="px-2 py-1.5 text-[12.5px] text-ink-4">No lessons yet.</li>}
+          {list.length === 0 && !lsnap.isDraggingOver && <li className="px-2 py-1.5 text-[12.5px] text-ink-4">{t("memberships.course.noLessons")}</li>}
         </ul>
       )}
     </Droppable>
@@ -462,25 +467,25 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
                     <li ref={dp.innerRef} {...dp.draggableProps} className={cn("bg-surface-1 px-3 py-3 sm:px-5", snap.isDragging && "rounded-xl shadow-xl ring-1 ring-line-2")}>
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         {!ro && (
-                          <span {...dp.dragHandleProps} aria-label={`Drag module ${sq(m.title)}`} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                          <span {...dp.dragHandleProps} aria-label={t("memberships.course.dragModule", { name: sq(m.title) })} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
                             <GripVertical aria-hidden="true" className="h-4 w-4" />
                           </span>
                         )}
                         <span className="text-[12px] tabular-nums text-ink-4">{mi + 1}</span>
                         <h3 className="mr-auto min-w-0 flex-1 basis-40 break-words text-[13.5px] font-semibold text-ink">
                           {m.title}
-                          <span className="ml-2 text-[12px] font-normal text-ink-4">{plural(inside.length, "lesson")}</span>
+                          <span className="ml-2 text-[12px] font-normal text-ink-4">{lessonCount(inside.length)}</span>
                         </h3>
                         <div className="flex items-center">
                           {!ro && (
                             <>
-                              <IconBtn label={`Move module ${sq(m.title)} up`} disabled={mi === 0 || moving} onClick={() => moveModule(mi, mi - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
-                              <IconBtn label={`Move module ${sq(m.title)} down`} disabled={mi === modules.length - 1 || moving} onClick={() => moveModule(mi, mi + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
-                              <IconBtn label={`Rename module ${sq(m.title)}`} onClick={() => renameModule(m)}><Pencil className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                              <IconBtn label={t("memberships.course.moduleUp", { name: sq(m.title) })} disabled={mi === 0 || moving} onClick={() => moveModule(mi, mi - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                              <IconBtn label={t("memberships.course.moduleDown", { name: sq(m.title) })} disabled={mi === modules.length - 1 || moving} onClick={() => moveModule(mi, mi + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                              <IconBtn label={t("memberships.course.renameModuleOne", { name: sq(m.title) })} onClick={() => renameModule(m)}><Pencil className="h-4 w-4" aria-hidden="true" /></IconBtn>
                             </>
                           )}
                           {canDelete
-                            ? <IconBtn label={`Delete module ${sq(m.title)}`} danger onClick={() => deleteModule(m)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                            ? <IconBtn label={t("memberships.course.deleteModuleOne", { name: sq(m.title) })} danger onClick={() => deleteModule(m)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
                             : deleteLockedIcon(`Delete module ${sq(m.title)}`)}
                         </div>
                       </div>
@@ -488,7 +493,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
                       <div className="mt-1 sm:pl-5">
                         {ro
                           ? null
-                          : <Button variant="ghost" size="sm" className="h-9" onClick={() => openLesson(m.id)} aria-label={`Add lesson to ${sq(m.title)}`}><Plus aria-hidden="true" />Add Lesson</Button>}
+                          : <Button variant="ghost" size="sm" className="h-9" onClick={() => openLesson(m.id)} aria-label={t("memberships.course.addLessonTo", { name: sq(m.title) })}><Plus aria-hidden="true" />{t("memberships.course.addLesson")}</Button>}
                       </div>
                     </li>
                   )}
@@ -501,8 +506,8 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
       </Droppable>
       {unassigned.length > 0 && (
         <div className="border-t border-line px-3 py-3 sm:px-5">
-          <h3 className="text-[13.5px] font-semibold text-ink">Lessons Without a Module</h3>
-          <p className="text-[12px] text-ink-3">Members see these under “More lessons”. Open one and choose a module to move it.</p>
+          <h3 className="text-[13.5px] font-semibold text-ink">{t("memberships.course.unassigned")}</h3>
+          <p className="text-[12px] text-ink-3">{t("memberships.course.unassignedBody")}</p>
           {renderLessonList(UNASSIGNED, unassigned)}
         </div>
       )}
@@ -516,40 +521,40 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" className="h-9" onClick={goBack}><ArrowLeft aria-hidden="true" />All Courses</Button>
+        <Button variant="ghost" size="sm" className="h-9" onClick={goBack}><ArrowLeft aria-hidden="true" />{t("memberships.course.allCourses")}</Button>
         <div className="ml-auto flex items-center gap-2">
-          {detailsDirty && <span className="text-[12px] text-amber-300" role="status">Unsaved changes</span>}
-          <Button variant="outline" size="sm" className="h-9" onClick={() => setPreviewOpen(true)} disabled={loading}><Eye aria-hidden="true" />Preview as Member</Button>
+          {detailsDirty && <span className="text-[12px] text-amber-300" role="status">{t("memberships.course.unsaved")}</span>}
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setPreviewOpen(true)} disabled={loading}><Eye aria-hidden="true" />{t("memberships.course.previewAsMember")}</Button>
         </div>
       </div>
 
       <Section
-        title="Course Details"
+        title={t("memberships.course.details")}
         actions={canEdit
-          ? <Button size="sm" onClick={saveDetails} disabled={savingDetails || !detailsDirty}>{savingDetails ? "Saving…" : "Save Course"}</Button>
-          : lockedSmall("Edit memberships", null, "Save Course")}
+          ? <Button size="sm" onClick={saveDetails} disabled={savingDetails || !detailsDirty}>{savingDetails ? t("memberships.course.saving") : t("memberships.course.save")}</Button>
+          : lockedSmall("Edit memberships", null, t("memberships.course.save"))}
       >
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Title" required>
+          <Field label={t("memberships.course.title")} required>
             <Input value={details.title} onChange={(e) => setDetails({ ...details, title: e.target.value })} autoComplete="off" disabled={ro} />
           </Field>
-          <Field label="Status" hint="Members only see published courses.">
+          <Field label={t("memberships.offers.status")} hint={t("memberships.course.statusHint")}>
             <NativeSelect value={details.status} onChange={(e) => setDetails({ ...details, status: e.target.value })} disabled={ro}>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
+              <option value="draft">{t("memberships.status.draft")}</option>
+              <option value="published">{t("memberships.status.published")}</option>
             </NativeSelect>
           </Field>
-          <Field label="Description" className="md:col-span-2">
+          <Field label={t("memberships.offers.description")} className="md:col-span-2">
             <Textarea rows={3} value={details.description} onChange={(e) => setDetails({ ...details, description: e.target.value })} disabled={ro} />
           </Field>
           <div className="md:col-span-2">
             <UrlField
-              label="Cover Image URL"
+              label={t("memberships.course.cover")}
               value={details.cover_url}
               onChange={(v) => setDetails({ ...details, cover_url: v })}
               onPick={() => setPicker("cover")}
               pickIcon={ImagePlus}
-              pickLabel="Choose a cover image from Media Storage"
+              pickLabel={t("memberships.course.coverPick")}
               disabled={ro}
               invalid={coverInvalid}
             />
@@ -558,25 +563,25 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
       </Section>
 
       <Section
-        title="Modules and Lessons"
-        description={ro ? "Members work through modules top to bottom." : "Members work through modules top to bottom. Drag the handles, or use the arrows, to reorder; drag a lesson onto another module to move it."}
+        title={t("memberships.course.modules")}
+        description={ro ? t("memberships.course.modulesBodyRo") : t("memberships.course.modulesBody")}
         actions={canEdit
-          ? <Button size="sm" variant="outline" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button>
-          : lockedSmall("Edit memberships", Plus, "Add Module")}
+          ? <Button size="sm" variant="outline" onClick={addModule}><Plus aria-hidden="true" />{t("memberships.course.addModule")}</Button>
+          : lockedSmall("Edit memberships", Plus, t("memberships.course.addModule"))}
         flush
       >
-        {moving && <p className="sr-only" role="status">Saving the new order…</p>}
+        {moving && <p className="sr-only" role="status">{t("memberships.course.savingOrder")}</p>}
         {loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">Loading…</p>
+          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">{t("common:status.loading")}</p>
         ) : loadError ? (
-          <EmptyState compact icon={Library} title="Modules didn’t load" body={loadError} action={<Button size="sm" onClick={() => { setLoading(true); load(); }}>Try Again</Button>} />
+          <EmptyState compact icon={Library} title={t("memberships.course.loadFailed")} body={loadError} action={<Button size="sm" onClick={() => { setLoading(true); load(); }}>{t("common:actions.try_again")}</Button>} />
         ) : modules.length === 0 && unassigned.length === 0 ? (
           <EmptyState
             compact
             icon={Library}
-            title="No modules yet"
-            body="Add a module, then add video, text or file lessons to it."
-            action={canEdit ? <Button size="sm" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button> : null}
+            title={t("memberships.course.noModules")}
+            body={t("memberships.course.noModulesBody")}
+            action={canEdit ? <Button size="sm" onClick={addModule}><Plus aria-hidden="true" />{t("memberships.course.addModule")}</Button> : null}
           />
         ) : modulesList}
       </Section>
@@ -584,53 +589,53 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
       <FormDialog
         open={Boolean(editing)}
         onOpenChange={(o) => { if (!o) closeLesson(); }}
-        title={ro ? "Lesson" : editing?.lesson ? `Edit Lesson ${dq(editing.lesson.title)}` : "Add Lesson"}
+        title={ro ? t("memberships.detail.lesson") : editing?.lesson ? t("memberships.course.editLesson", { name: dq(editing.lesson.title) }) : t("memberships.course.addLesson")}
         onSubmit={ro ? undefined : saveLesson}
         submitting={savingLesson}
         submitDisabled={!lessonDirty && Boolean(editing?.lesson)}
-        submitText={editing?.lesson ? "Save Lesson" : "Add Lesson"}
-        cancelText={ro ? "Close" : "Cancel"}
+        submitText={editing?.lesson ? t("memberships.course.saveLesson") : t("memberships.course.addLesson")}
+        cancelText={ro ? t("common:actions.close") : t("common:actions.cancel")}
         size="lg"
       >
         <fieldset disabled={ro} className="flex min-w-0 flex-col gap-4">
-          <Field label="Title" required>
+          <Field label={t("memberships.course.title")} required>
             <Input value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} autoComplete="off" />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Module" required hint={editing?.lesson && lessonForm.module_id !== (editing.lesson.module_id || "") ? "Saving moves the lesson to the end of this module." : undefined}>
+            <Field label={t("memberships.course.module")} required hint={editing?.lesson && lessonForm.module_id !== (editing.lesson.module_id || "") ? t("memberships.course.movesHint") : undefined}>
               <NativeSelect value={lessonForm.module_id} onChange={(e) => setLessonForm({ ...lessonForm, module_id: e.target.value })}>
-                {!lessonForm.module_id && <option value="">Choose a module</option>}
+                {!lessonForm.module_id && <option value="">{t("memberships.course.chooseModule")}</option>}
                 {modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Lesson Type">
+            <Field label={t("memberships.course.lessonType")}>
               <NativeSelect value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value })}>
-                <option value="video">Video</option>
-                <option value="text">Text</option>
-                <option value="file">Files</option>
+                <option value="video">{t("memberships.course.types.video")}</option>
+                <option value="text">{t("memberships.course.types.text")}</option>
+                <option value="file">{t("memberships.course.types.file")}</option>
               </NativeSelect>
             </Field>
-            <Field label="Unlock After (Days)" hint="Drip: days after the member joins. Leave empty to open right away.">
+            <Field label={t("memberships.course.unlockAfter")} hint={t("memberships.course.unlockHint")}>
               <Input type="number" min="0" inputMode="numeric" value={lessonForm.drip_days} onChange={(e) => setLessonForm({ ...lessonForm, drip_days: e.target.value })} />
             </Field>
           </div>
           {lessonForm.type === "video" && (
             <UrlField
-              label="Video URL"
-              hint="YouTube, Vimeo or a direct .mp4 link (e.g. from Media Storage). Must start with https://."
+              label={t("memberships.course.videoUrl")}
+              hint={t("memberships.course.videoHint")}
               required
               value={lessonForm.video_url}
               onChange={(v) => setLessonForm({ ...lessonForm, video_url: v })}
               onPick={() => setPicker("video")}
               pickIcon={Film}
-              pickLabel="Choose a video from Media Storage"
+              pickLabel={t("memberships.course.videoPick")}
               disabled={ro}
               invalid={videoInvalid}
             />
           )}
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span id="lesson-body-label" className="mr-auto text-[12.5px] font-medium text-ink-2">{textLesson ? "Lesson Text" : "Notes (Optional)"}</span>
+              <span id="lesson-body-label" className="mr-auto text-[12.5px] font-medium text-ink-2">{textLesson ? t("memberships.course.lessonText") : t("memberships.course.notes")}</span>
               <label className="flex h-8 items-center gap-2 text-[12.5px] text-ink-2">
                 <input
                   type="checkbox"
@@ -638,17 +643,17 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
                   checked={lessonForm.body_format === "markdown"}
                   onChange={(e) => { setLessonForm({ ...lessonForm, body_format: e.target.checked ? "markdown" : "plain" }); if (!e.target.checked) setBodyView("write"); }}
                 />
-                Format with Markdown
+                {t("memberships.course.markdown")}
               </label>
               {lessonForm.body_format === "markdown" && (
-                <Segmented aria-label="Lesson text view" items={[{ key: "write", label: "Write" }, { key: "preview", label: "Preview" }]} value={bodyView} onChange={setBodyView} />
+                <Segmented aria-label={t("memberships.course.textView")} items={[{ key: "write", label: t("memberships.course.write") }, { key: "preview", label: t("memberships.offers.preview") }]} value={bodyView} onChange={setBodyView} />
               )}
             </div>
             {bodyView === "preview" && lessonForm.body_format === "markdown" ? (
               <div aria-labelledby="lesson-body-label" role="region" className="min-h-24 break-words rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] leading-6 text-ink-2">
                 {lessonForm.body.trim()
-                  ? <Suspense fallback={<p className="text-ink-4">Loading preview…</p>}><ReactMarkdown skipHtml components={mdComponents}>{lessonForm.body}</ReactMarkdown></Suspense>
-                  : <p className="text-ink-4">Nothing to preview yet.</p>}
+                  ? <Suspense fallback={<p className="text-ink-4">{t("memberships.course.loadingPreview")}</p>}><ReactMarkdown skipHtml components={mdComponents}>{lessonForm.body}</ReactMarkdown></Suspense>
+                  : <p className="text-ink-4">{t("memberships.course.nothingToPreview")}</p>}
               </div>
             ) : (
               <Textarea
@@ -660,27 +665,27 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
               />
             )}
             {lessonForm.body_format === "markdown" && (
-              <p id="lesson-body-hint" className="text-[12px] text-ink-3">**bold**, _italic_, # headings, - lists and [links](https://…). HTML is not shown to members.</p>
+              <p id="lesson-body-hint" className="text-[12px] text-ink-3">{t("memberships.course.markdownHint")}</p>
             )}
           </div>
           <div>
-            <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">Files</p>
+            <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">{t("memberships.course.types.file")}</p>
             {lessonForm.files.length > 0 && (
               <ul className="mb-2 divide-y divide-line rounded-lg border border-line">
                 {lessonForm.files.map((f, i) => (
                   <li key={`${f.url}-${i}`} className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-1 text-[13px]">
                     <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
                     <span className="mr-auto min-w-0 flex-1 break-all text-ink-2">{f.name}</span>
-                    {!isHttpsUrl(f.url) && <StatusPill tone="red">Needs https</StatusPill>}
-                    {!ro && <IconBtn label={`Remove file ${sq(f.name)}`} danger onClick={() => setLessonForm((s) => ({ ...s, files: s.files.filter((_, j) => j !== i) }))}><X className="h-4 w-4" aria-hidden="true" /></IconBtn>}
+                    {!isHttpsUrl(f.url) && <StatusPill tone="red">{t("memberships.course.needsHttps")}</StatusPill>}
+                    {!ro && <IconBtn label={t("memberships.course.removeFile", { name: sq(f.name) })} danger onClick={() => setLessonForm((s) => ({ ...s, files: s.files.filter((_, j) => j !== i) }))}><X className="h-4 w-4" aria-hidden="true" /></IconBtn>}
                   </li>
                 ))}
               </ul>
             )}
             {!ro && (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setPicker("file")}><Paperclip aria-hidden="true" />From Media Storage</Button>
-                <Button type="button" variant="ghost" size="sm" className="h-9" onClick={addFileUrl}><Plus aria-hidden="true" />Add Link</Button>
+                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setPicker("file")}><Paperclip aria-hidden="true" />{t("memberships.course.fromMedia")}</Button>
+                <Button type="button" variant="ghost" size="sm" className="h-9" onClick={addFileUrl}><Plus aria-hidden="true" />{t("memberships.course.addLink")}</Button>
               </div>
             )}
           </div>
@@ -690,9 +695,9 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
       <FormDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}
-        title={`Preview: ${details.title || course.title || "Course"}`}
-        description={`${savedDetails.status === "published" ? "Members with access see this course like this." : "Draft: members can’t see this course until it is published."} Every lesson is open here and nothing is tracked.`}
-        cancelText="Close Preview"
+        title={t("memberships.course.previewTitle", { name: details.title || course.title || t("memberships.course.course") })}
+        description={savedDetails.status === "published" ? t("memberships.course.previewPublished") : t("memberships.course.previewDraft")}
+        cancelText={t("memberships.course.closePreview")}
         size="xl"
       >
         {previewOpen && (
@@ -706,7 +711,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
               headingLevel={3}
             />
           ) : (
-            <EmptyState compact icon={Library} title="Nothing to preview yet" body="Add a module and a lesson first." />
+            <EmptyState compact icon={Library} title={t("memberships.course.nothingTitle")} body={t("memberships.course.nothingBody")} />
           )
         )}
       </FormDialog>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useContactPicker } from "@/hooks/useContactPicker";
+import { useTranslation } from "@/i18n/react";
 
 const contactLabel = (c) =>
   `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.name || c?.email || c?.phone || c?.label || "Contact";
@@ -20,6 +21,7 @@ const matchesText = (c, text) => {
  * source of truth and every change goes through `onChange`); otherwise it keeps its own list.
  */
 export default function AsyncContactPicker({ accountId, onChange, selected }) {
+  const { t } = useTranslation("marketing");
   const [q, setQ] = useState("");
   const [internalSel, setInternalSel] = useState(() => (Array.isArray(selected) ? selected : []));
   // A small sub-account's whole list (loaded once someone types), a Firestore search in a large one.
@@ -48,16 +50,16 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
         type="text"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search contacts by name, email, or phone…"
-        aria-label="Search contacts"
+        placeholder={t("pickers.contacts.placeholder")}
+        aria-label={t("pickers.contacts.search")}
         className="w-full border border-line rounded-lg px-3 py-1.5 text-xs bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
       />
       {show && (
         <div className="border border-line rounded-lg max-h-40 overflow-y-auto bg-surface-1">
           {loading ? (
-            <p className="text-xs text-ink-3 p-2">Searching…</p>
+            <p className="text-xs text-ink-3 p-2">{t("pickers.contacts.searching")}</p>
           ) : matches.length === 0 ? (
-            <p className="text-xs text-ink-3 p-2">No contacts found</p>
+            <p className="text-xs text-ink-3 p-2">{t("pickers.contacts.none")}</p>
           ) : (
             matches.map((c) => {
               const isSel = sel.some((x) => x.id === c.id);
@@ -77,7 +79,7 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
       )}
       {sel.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-xs text-ink-3">{sel.length} contact{sel.length > 1 ? "s" : ""} selected</p>
+          <p className="text-xs text-ink-3">{t("pickers.contacts.selected", { count: sel.length })}</p>
           <div className="flex flex-wrap gap-1.5">
             {sel.map((c) => (
               <span key={c.id} className="inline-flex items-center gap-1 rounded-md bg-surface-3 px-1.5 py-0.5 text-xs text-ink-2">
@@ -85,7 +87,7 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
                 <button
                   type="button"
                   onClick={() => toggle(c)}
-                  aria-label={`Remove ${contactLabel(c)}`}
+                  aria-label={t("pickers.contacts.remove", { name: contactLabel(c) })}
                   className="text-ink-4 hover:text-ink"
                 >
                   <X aria-hidden="true" className="h-3 w-3" />

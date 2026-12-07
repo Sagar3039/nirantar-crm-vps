@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 // Same clamp and storage key as the embed page (functions/src/tracking.js timerPage): an evergreen timer
 // stores each visitor's own deadline under "nrt_<timerId>" the first time they see it.
@@ -45,6 +47,7 @@ function evergreenEnd(timer, now) {
 const embedSnippet = (id, accountId) => `<iframe src="${countdownTimerEmbedUrl(id, accountId)}" width="100%" height="90" frameborder="0" scrolling="no" title="Countdown timer"></iframe>`;
 
 export default function CountdownTimersView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const [timers, setTimers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -96,7 +99,7 @@ export default function CountdownTimersView({ accountId }) {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!newTitle.trim()) {
-      toast.error("Please enter a timer title");
+      toast.error(t("timers.errors.title"));
       return;
     }
     setSubmitting(true);
@@ -105,19 +108,19 @@ export default function CountdownTimersView({ accountId }) {
       if (newType === "fixed") {
         const when = new Date(newEndDate); // datetime-local = the browser's time zone; stored as an absolute instant
         if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-          toast.error("Choose an expiration date and time in the future.");
+          toast.error(t("timers.errors.future"));
           setSubmitting(false);
           return;
         }
         targetEnd = when.toISOString();
       } else if (!(Number(newMinutes) >= 1)) {
-        toast.error("Enter how many minutes each visitor gets.");
+        toast.error(t("timers.errors.minutes"));
         setSubmitting(false);
         return;
       }
       let redirect = newRedirectUrl.trim();
       if (redirect && !/^https?:\/\//i.test(redirect)) {
-        toast.error("The expiry link must start with http:// or https://");
+        toast.error(t("timers.errors.url"));
         setSubmitting(false);
         return;
       }
@@ -134,14 +137,14 @@ export default function CountdownTimersView({ accountId }) {
       };
       const docRef = await storeAdd("CountdownTimer", accountId, newTimer);
       setTimers((prev) => [{ id: docRef.id, ...newTimer }, ...prev]);
-      toast.success("Countdown timer created");
+      toast.success(t("timers.toasts.created"));
       setNewTitle("");
       setNewEndDate("");
       setNewRedirectUrl("");
       setShowCreateModal(false);
     } catch (err) {
       console.error("Failed to create timer:", err);
-      toast.error("Could not create timer");
+      toast.error(t("timers.toasts.createFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -151,10 +154,10 @@ export default function CountdownTimersView({ accountId }) {
     try {
       await storeDelete("CountdownTimer", accountId, id);
       setTimers((prev) => prev.filter((t) => t.id !== id));
-      toast.success("Timer removed");
+      toast.success(t("timers.toasts.removed"));
     } catch (err) {
       console.error(err);
-      toast.error("Could not delete timer");
+      toast.error(t("timers.toasts.deleteFailed"));
     }
   };
 
@@ -162,7 +165,7 @@ export default function CountdownTimersView({ accountId }) {
     const embedCode = embedSnippet(timer.id, accountId);
     navigator.clipboard.writeText(embedCode);
     setCopiedId(timer.id);
-    toast.success("Embed HTML code copied to clipboard");
+    toast.success(t("timers.toasts.copied"));
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -179,34 +182,34 @@ export default function CountdownTimersView({ accountId }) {
     <div className="flex flex-col gap-6">
       {/* Header & Stats */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[72ch] text-[13px] text-ink-3">Countdown widgets you can embed in emails and landing pages.</p>
+        <p className="max-w-[72ch] text-[13px] text-ink-3">{t("timers.intro")}</p>
         <Button
           onClick={() => setShowCreateModal(true)}
           size="sm"
         >
-          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Create Timer
+          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("timers.create")}
         </Button>
       </div>
 
       {/* KPI Cards */}
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label="Total Timers" value={timers.length} />
-        <StatCard label="Active Campaigns" icon={Flame} value={activeCount} />
-        <StatCard label="Expired Timers" icon={Clock} value={expiredCount} />
+        <StatCard label={t("timers.stats.total")} value={timers.length} />
+        <StatCard label={t("timers.stats.active")} icon={Flame} value={activeCount} />
+        <StatCard label={t("timers.stats.expired")} icon={Clock} value={expiredCount} />
       </StatGrid>
 
       {/* Loading state or Empty State or Timers Grid */}
       {loading ? (
-        <p className="py-12 text-center text-[13px] text-ink-3">Loading countdown timers…</p>
+        <p className="py-12 text-center text-[13px] text-ink-3">{t("timers.loading")}</p>
       ) : timers.length === 0 ? (
         <section className="panel">
           <EmptyState
             icon={Timer}
-            title="No countdown timers yet"
-            body="Create a timer and paste its embed code into an email or landing page."
+            title={t("timers.empty.title")}
+            body={t("timers.empty.body")}
             action={
               <Button size="sm" variant="outline" onClick={() => setShowCreateModal(true)}>
-                <Plus aria-hidden="true" /> Create Timer
+                <Plus aria-hidden="true" /> {t("timers.create")}
               </Button>
             }
           />
@@ -240,7 +243,7 @@ export default function CountdownTimersView({ accountId }) {
                           : "bg-emerald-500/15 text-emerald-300"
                       }`}
                     >
-                      {isExpired ? "Expired" : timer.type || "fixed"}
+                      {isExpired ? t("timers.badge.expired") : t(`timers.badge.${timer.type === "evergreen" ? "evergreen" : "fixed"}`)}
                     </span>
                   </div>
 
@@ -249,19 +252,19 @@ export default function CountdownTimersView({ accountId }) {
                     <div className="grid grid-cols-4 gap-2 text-center">
                       <div className="bg-surface-1 rounded-lg p-2 border border-line">
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{days}</span>
-                        <p className="text-[11px] text-ink-3">Days</p>
+                        <p className="text-[11px] text-ink-3">{t("timers.units.days")}</p>
                       </div>
                       <div className="bg-surface-1 rounded-lg p-2 border border-line">
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{hours}</span>
-                        <p className="text-[11px] text-ink-3">Hours</p>
+                        <p className="text-[11px] text-ink-3">{t("timers.units.hours")}</p>
                       </div>
                       <div className="bg-surface-1 rounded-lg p-2 border border-line">
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{minutes}</span>
-                        <p className="text-[11px] text-ink-3">Mins</p>
+                        <p className="text-[11px] text-ink-3">{t("timers.units.mins")}</p>
                       </div>
                       <div className="bg-surface-1 rounded-lg p-2 border border-line">
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{seconds}</span>
-                        <p className="text-[11px] text-ink-3">Secs</p>
+                        <p className="text-[11px] text-ink-3">{t("timers.units.secs")}</p>
                       </div>
                     </div>
                   </div>
@@ -269,21 +272,21 @@ export default function CountdownTimersView({ accountId }) {
                   {isEvergreen ? (
                     <p className="flex items-center justify-between gap-2 text-[11px] text-ink-3">
                       <span className="truncate">
-                        {evergreenMinutes(timer)} min per visitor · your preview{diffMs === 0 ? " has ended" : ""}
+                        {diffMs === 0 ? t("timers.evergreenEnded", { minutes: evergreenMinutes(timer) }) : t("timers.evergreen", { minutes: evergreenMinutes(timer) })}
                       </span>
                       <button
                         type="button"
                         onClick={() => restartPreview(timer)}
                         className="shrink-0 rounded px-1 text-ink-2 transition-colors hover:text-ink"
                       >
-                        Restart preview
+                        {t("timers.restart")}
                       </button>
                     </p>
                   ) : (
                     <p className="text-[11px] text-ink-3 truncate">
                       {Number.isFinite(endMs)
-                        ? `Target: ${targetDate.toLocaleDateString()} ${targetDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                        : "No deadline set"}
+                        ? t("timers.target", { when: formatDateTime(targetDate) })
+                        : t("timers.noDeadline")}
                     </p>
                   )}
                 </div>
@@ -297,29 +300,29 @@ export default function CountdownTimersView({ accountId }) {
                   >
                     {copiedId === timer.id ? (
                       <>
-                        <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" /> Copied
+                        <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" /> {t("timers.copied")}
                       </>
                     ) : (
                       <>
-                        <Copy aria-hidden="true" className="w-3.5 h-3.5" /> Copy Code
+                        <Copy aria-hidden="true" className="w-3.5 h-3.5" /> {t("timers.copyCode")}
                       </>
                     )}
                   </Button>
 
                   <div className="flex items-center gap-1">
-                    <button aria-label="View Embed Code"
+                    <button aria-label={t("timers.viewEmbed")}
                       type="button"
                       onClick={() => setEmbedModalTimer(timer)}
                       className="p-1.5 text-ink-3 hover:text-ink rounded-lg transition-colors"
-                      title="View Embed Code"
+                      title={t("timers.viewEmbed")}
                     >
                       <Code2 aria-hidden="true" className="w-4 h-4" />
                     </button>
-                    <button aria-label="Delete Timer"
+                    <button aria-label={t("timers.delete")}
                       type="button"
                       onClick={() => handleDelete(timer.id)}
                       className="p-1.5 text-ink-3 hover:text-destructive rounded-lg transition-colors"
-                      title="Delete Timer"
+                      title={t("timers.delete")}
                     >
                       <Trash2 aria-hidden="true" className="w-4 h-4" />
                     </button>
@@ -336,8 +339,8 @@ export default function CountdownTimersView({ accountId }) {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-surface-1 w-full max-w-md rounded-xl p-6 border border-line animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-[15px] font-semibold text-ink">Create Countdown Timer</h3>
-              <button aria-label="Close"
+              <h3 className="text-[15px] font-semibold text-ink">{t("timers.form.title")}</h3>
+              <button aria-label={t("common:actions.close")}
                 onClick={() => setShowCreateModal(false)}
                 className="text-ink-3 hover:text-ink p-1 rounded-lg"
               >
@@ -346,44 +349,44 @@ export default function CountdownTimersView({ accountId }) {
             </div>
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Timer Name</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("timers.form.name")}</label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                  placeholder="e.g. Flash Sale 48-Hour Timer"
+                  placeholder={t("timers.form.namePlaceholder")}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Timer Type</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("timers.form.type")}</label>
                 <select
                   value={newType}
                   onChange={(e) => setNewType(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  <option value="fixed">Fixed Date / Deadline (All visitors share same deadline)</option>
-                  <option value="evergreen">Evergreen / Per-visitor (starts when each visitor first sees it)</option>
+                  <option value="fixed">{t("timers.form.fixed")}</option>
+                  <option value="evergreen">{t("timers.form.evergreen")}</option>
                 </select>
               </div>
 
               {newType === "evergreen" ? (
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Minutes each visitor gets</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("timers.form.minutes")}</label>
                 <input type="number" min="1" max="129600" value={newMinutes} onChange={(e) => setNewMinutes(e.target.value)} className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50" />
-                <p className="text-[11px] text-ink-3 mt-1">The clock starts on a visitor's first view and is remembered in their browser.</p>
+                <p className="text-[11px] text-ink-3 mt-1">{t("timers.form.minutesHint")}</p>
               </div>
               ) : (
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Expiration Date & Time</label>
-                <DateTimePicker aria-label="Expiration date and time" required value={newEndDate} onChange={setNewEndDate} />
+                <label className="block text-xs font-medium text-ink mb-1">{t("timers.form.expires")}</label>
+                <DateTimePicker aria-label={t("timers.form.expiresAria")} required value={newEndDate} onChange={setNewEndDate} />
               </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Redirect URL on Expiry (Optional)</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("timers.form.redirect")}</label>
                 <input
                   type="url"
                   value={newRedirectUrl}
@@ -401,10 +404,10 @@ export default function CountdownTimersView({ accountId }) {
                   onClick={() => setShowCreateModal(false)}
                   className="rounded-xl"
                 >
-                  Cancel
+                  {t("common:actions.cancel")}
                 </Button>
                 <Button type="submit" size="sm" disabled={submitting} className="rounded-xl">
-                  {submitting ? "Creating…" : "Create Timer"}
+                  {submitting ? t("timers.form.creating") : t("timers.create")}
                 </Button>
               </div>
             </form>
@@ -418,9 +421,9 @@ export default function CountdownTimersView({ accountId }) {
           <div className="bg-surface-1 w-full max-w-lg rounded-xl p-6 border border-line animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-[15px] font-semibold text-ink flex items-center gap-2">
-                <Code2 aria-hidden="true" className="w-4 h-4 text-primary" /> Embed HTML Code
+                <Code2 aria-hidden="true" className="w-4 h-4 text-primary" /> {t("timers.embed.title")}
               </h3>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 onClick={() => setEmbedModalTimer(null)}
                 className="text-ink-3 hover:text-ink p-1 rounded-lg"
               >
@@ -428,7 +431,7 @@ export default function CountdownTimersView({ accountId }) {
               </button>
             </div>
             <p className="text-xs text-ink-3 mb-3">
-              Paste this iframe into a web page or landing page. Email apps do not run scripts, so in emails link to a page that shows the timer instead:
+              {t("timers.embed.body")}
             </p>
             <div className="bg-surface-3 p-3 rounded-xl border border-line font-mono text-xs break-all select-all text-ink">
               {embedSnippet(embedModalTimer.id, accountId)}
@@ -441,7 +444,7 @@ export default function CountdownTimersView({ accountId }) {
                   setEmbedModalTimer(null);
                 }}
               >
-                Copy & Close
+                {t("timers.embed.copyClose")}
               </Button>
             </div>
           </div>

@@ -1,0 +1,70 @@
+{
+  "funnel": {
+    "delivered": "Delivered",
+    "opened": "Opened",
+    "clicked": "Clicked",
+    "title": "Engagement Funnel",
+    "desc": "Recipients from delivery to click."
+  },
+  "kpi": {
+    "delivered": "Email Delivered",
+    "deliveredSub": "Delivery rate",
+    "bounced": "Bounced",
+    "bouncedSub": "Hard & soft bounces",
+    "unsubscribed": "Unsubscribed",
+    "unsubscribedSub": "Opt-outs",
+    "spam": "Spam Complaints",
+    "spamSub": "Reported as spam",
+    "about": "About {{label}}"
+  },
+  "filters": {
+    "campaign": "Campaign",
+    "allCampaigns": "All Campaigns ({{count}})",
+    "dateRange": "Date range",
+    "last7": "Last 7 Days",
+    "last30": "Last 30 Days",
+    "thisMonth": "This Month",
+    "last90": "Last 90 Days",
+    "allTime": "All Time"
+  },
+  "empty": {
+    "title": "No campaigns sent yet",
+    "body": "Send your first campaign to see delivery, opens, clicks and conversions here."
+  },
+  "trend": {
+    "title": "Trend",
+    "desc": "How the selected rate moved over the period.",
+    "metric": "Metric",
+    "average": "Period average",
+    "rate": "Rate: {{rate}}%",
+    "events": "Events: {{count}} / {{total}}"
+  },
+  "metrics": {
+    "openRate": "Open Rate",
+    "clickRate": "Click Rate",
+    "bounceRate": "Bounce Rate",
+    "unsubscribeRate": "Unsubscribe Rate"
+  },
+  "top": {
+    "title": "Top Performing Emails",
+    "search": "Search emails",
+    "searchPlaceholder": "Search emails…",
+    "showCounts": "Show counts",
+    "sortBy": "Sort by",
+    "sortOpen": "Sort: Open Rate",
+    "sortClick": "Sort: Click Rate",
+    "sortDelivered": "Sort: Delivered",
+    "sortDate": "Sort: Date",
+    "emptyTitle": "No emails to rank",
+    "emptyNone": "Send a campaign and its results will appear here.",
+    "emptyNoMatch": "No campaigns match your search or filters.",
+    "columns": {
+      "title": "Title",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "type": "Type"
+    },
+    "untitled": "Untitled Campaign",
+    "emailCampaign": "Email Campaign"
+  }
+}

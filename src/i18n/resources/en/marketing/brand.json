@@ -1,0 +1,40 @@
+{
+  "toasts": {
+    "copied": "Copied {{hex}} to clipboard",
+    "saved": "Brand board style guidelines saved",
+    "saveFailed": "Could not save brand guidelines"
+  },
+  "intro": "Your colours, fonts, logo and voice rules in one place for templates and pages.",
+  "save": "Save Brand Board",
+  "readOnly": "You have view-only access, so the brand board can't be changed here. You can still copy colour codes.",
+  "loading": "Loading brand settings…",
+  "palette": {
+    "title": "Brand Color Palette",
+    "hintCopy": "Click a hex code to copy it",
+    "hintPick": "Click the color box to pick custom hex codes",
+    "add": "Add Swatch",
+    "change": "Change",
+    "name": "Swatch name",
+    "remove": "Remove Swatch"
+  },
+  "type": {
+    "title": "Typography Standards",
+    "headline": "Headline Font Family",
+    "body": "Body Font Family",
+    "font": "{{font}} ({{style}})",
+    "styles": {
+      "geometric": "Modern Geometric",
+      "systemSans": "Clean System Sans",
+      "display": "Bold Display",
+      "serif": "Editorial Serif",
+      "readable": "Optimal Screen Readability",
+      "clean": "Standard Clean",
+      "friendly": "Friendly Sans"
+    }
+  },
+  "voice": {
+    "title": "Brand Voice & Copywriting Tone",
+    "aria": "Brand voice and copywriting tone",
+    "placeholder": "Enter tone guidelines for your brand (e.g. professional, direct, customer-centric)…"
+  }
+}

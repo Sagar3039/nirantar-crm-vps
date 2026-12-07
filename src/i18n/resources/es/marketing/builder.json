@@ -1,0 +1,72 @@
+{
+  "align": {
+    "label": "Alineación",
+    "left": "Izquierda",
+    "center": "Centro",
+    "right": "Derecha"
+  },
+  "image": {
+    "url": "URL de la imagen",
+    "urlHint": "Elige de Almacenamiento de medios o pega un enlace https://.",
+    "media": "Medios",
+    "alt": "Texto alternativo",
+    "altHint": "Se muestra cuando las imágenes están bloqueadas y lo leen los lectores de pantalla.",
+    "link": "Enlace (opcional)",
+    "width": "Ancho ({{width}} %)"
+  },
+  "heading": {
+    "text": "Texto del encabezado",
+    "size": "Tamaño",
+    "large": "Grande",
+    "medium": "Mediano",
+    "small": "Pequeño"
+  },
+  "text": {
+    "label": "Texto",
+    "hint": "Aquí funcionan etiquetas de combinación como {{firstName}}."
+  },
+  "button": {
+    "label": "Texto del botón",
+    "link": "Enlace",
+    "linkHint": "https://, mailto: o una etiqueta de combinación como {{tag}}.",
+    "color": "Color"
+  },
+  "divider": "Una línea fina que separa secciones.",
+  "columns": {
+    "left": "Columna izquierda",
+    "right": "Columna derecha",
+    "image": "Imagen"
+  },
+  "social": {
+    "network": "Red",
+    "url": "URL del perfil",
+    "remove": "Quitar enlace",
+    "add": "Agregar enlace"
+  },
+  "footer": {
+    "text": "Texto del pie",
+    "hint": "Incluye el nombre de tu negocio y tu dirección postal (lo exigen las leyes contra el spam).",
+    "unsubscribe": "Mostrar enlace para cancelar la suscripción"
+  },
+  "addBlock": "Agregar un bloque",
+  "blockTypes": {
+    "heading": "Encabezado",
+    "text": "Texto",
+    "image": "Imagen",
+    "button": "Botón",
+    "divider": "Separador",
+    "columns": "Dos columnas",
+    "social": "Redes sociales",
+    "footer": "Pie"
+  },
+  "design": {
+    "background": "Fondo",
+    "accent": "Acento"
+  },
+  "empty": "Agrega un bloque para empezar tu correo.",
+  "moveUp": "Subir {{label}}",
+  "moveDown": "Bajar {{label}}",
+  "duplicate": "Duplicar {{label}}",
+  "delete": "Eliminar {{label}}",
+  "previewFrame": "Vista previa del correo"
+}

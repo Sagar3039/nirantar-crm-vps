@@ -1,0 +1,40 @@
+{
+  "toasts": {
+    "copied": "{{hex}} copiado al portapapeles",
+    "saved": "Guía de estilo de la marca guardada",
+    "saveFailed": "No se pudo guardar la guía de la marca"
+  },
+  "intro": "Tus colores, fuentes, logotipo y reglas de tono en un solo lugar para plantillas y páginas.",
+  "save": "Guardar tablero de marca",
+  "readOnly": "Tienes acceso de solo lectura, así que aquí no puedes cambiar el tablero de marca. Aún puedes copiar los códigos de color.",
+  "loading": "Cargando la configuración de la marca…",
+  "palette": {
+    "title": "Paleta de colores de la marca",
+    "hintCopy": "Haz clic en un código hexadecimal para copiarlo",
+    "hintPick": "Haz clic en el cuadro de color para elegir códigos hexadecimales",
+    "add": "Agregar muestra",
+    "change": "Cambiar",
+    "name": "Nombre de la muestra",
+    "remove": "Quitar muestra"
+  },
+  "type": {
+    "title": "Normas tipográficas",
+    "headline": "Fuente de los títulos",
+    "body": "Fuente del cuerpo",
+    "font": "{{font}} ({{style}})",
+    "styles": {
+      "geometric": "Geométrica moderna",
+      "systemSans": "Sans de sistema limpia",
+      "display": "Display en negrita",
+      "serif": "Serif editorial",
+      "readable": "Legibilidad óptima en pantalla",
+      "clean": "Limpia y estándar",
+      "friendly": "Sans amigable"
+    }
+  },
+  "voice": {
+    "title": "Voz de la marca y tono de redacción",
+    "aria": "Voz de la marca y tono de redacción",
+    "placeholder": "Escribe las pautas de tono de tu marca (p. ej., profesional, directo, centrado en el cliente)…"
+  }
+}

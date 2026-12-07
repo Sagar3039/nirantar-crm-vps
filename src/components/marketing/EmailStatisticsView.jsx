@@ -39,11 +39,14 @@ import {
   campaignSentAt,
   campaignRowMetrics,
 } from "./marketingConstants";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 
 export default function EmailStatisticsView({
   accountId,
   onNavigateToCampaigns,
 }) {
+  const { t } = useTranslation("marketing");
   // Filter States
   const [campaignFilter, setCampaignFilter] = useState("all");
   const [dateRangeFilter, setDateRangeFilter] = useState("last_30_days");
@@ -123,73 +126,73 @@ export default function EmailStatisticsView({
   const funnelStages = useMemo(() => [
     {
       key: "delivered",
-      label: "Delivered",
+      label: t("stats.funnel.delivered"),
       count: kpis.delivered,
       percentage: funnelPercentages.delivered,
       color: "bg-primary",
     },
     {
       key: "opened",
-      label: "Opened",
+      label: t("stats.funnel.opened"),
       count: kpis.opened,
       percentage: funnelPercentages.opened,
       color: "bg-primary",
     },
     {
       key: "clicked",
-      label: "Clicked",
+      label: t("stats.funnel.clicked"),
       count: kpis.clicked,
       percentage: funnelPercentages.clicked,
       color: "bg-primary",
     },
     // No "Ordered" stage: orders are not attributed to email campaigns, so it could only ever show 0.
-  ], [kpis, funnelPercentages]);
+  ], [kpis, funnelPercentages, t]);
 
   // KPI Cards Data from real production metrics
   const kpiCards = useMemo(() => {
     return [
       {
         id: "delivered",
-        label: "Email Delivered",
+        label: t("stats.kpi.delivered"),
         count: kpis.delivered,
         rate: kpis.deliveryRate,
-        subtext: "Delivery rate",
+        subtext: t("stats.kpi.deliveredSub"),
         tooltip: KPI_CARD_TOOLTIPS.delivered,
         icon: CheckCircle2,
         color: "text-blue-400",
       },
       {
         id: "bounced",
-        label: "Bounced",
+        label: t("stats.kpi.bounced"),
         count: kpis.bounced,
         rate: kpis.bounceRate,
-        subtext: "Hard & soft bounces",
+        subtext: t("stats.kpi.bouncedSub"),
         tooltip: KPI_CARD_TOOLTIPS.bounced,
         icon: AlertOctagon,
         color: "text-rose-400",
       },
       {
         id: "unsubscribed",
-        label: "Unsubscribed",
+        label: t("stats.kpi.unsubscribed"),
         count: kpis.unsubscribed,
         rate: kpis.unsubscribeRate,
-        subtext: "Opt-outs",
+        subtext: t("stats.kpi.unsubscribedSub"),
         tooltip: KPI_CARD_TOOLTIPS.unsubscribed,
         icon: UserMinus,
         color: "text-amber-400",
       },
       {
         id: "spam",
-        label: "Spam Complaints",
+        label: t("stats.kpi.spam"),
         count: kpis.spam,
         rate: kpis.spamRate,
-        subtext: "Reported as spam",
+        subtext: t("stats.kpi.spamSub"),
         tooltip: KPI_CARD_TOOLTIPS.spam,
         icon: ShieldAlert,
         color: "text-red-400",
       },
     ];
-  }, [kpis]);
+  }, [kpis, t]);
 
   // Real Trend Series computed dynamically from real campaigns
   const trendData = useMemo(() => {
@@ -339,36 +342,36 @@ export default function EmailStatisticsView({
     <div className="flex flex-col gap-6">
       {/* Filters */}
       <Toolbar>
-        <label htmlFor="stats-campaign-filter" className="sr-only">Campaign</label>
+        <label htmlFor="stats-campaign-filter" className="sr-only">{t("stats.filters.campaign")}</label>
         <select
           id="stats-campaign-filter"
           value={campaignFilter}
           onChange={(e) => setCampaignFilter(e.target.value)}
           className={cn(selectCls, "max-w-[260px]")}
         >
-          <option value="all">All Campaigns ({realCampaigns.length})</option>
+          <option value="all">{t("stats.filters.allCampaigns", { count: realCampaigns.length })}</option>
           {realCampaigns.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name || c.title || c.id}
             </option>
           ))}
         </select>
-        <label htmlFor="stats-date-filter" className="sr-only">Date range</label>
+        <label htmlFor="stats-date-filter" className="sr-only">{t("stats.filters.dateRange")}</label>
         <select
           id="stats-date-filter"
           value={dateRangeFilter}
           onChange={(e) => setDateRangeFilter(e.target.value)}
           className={selectCls}
         >
-          <option value="last_7_days">Last 7 Days</option>
-          <option value="last_30_days">Last 30 Days</option>
-          <option value="this_month">This Month</option>
-          <option value="last_90_days">Last 90 Days</option>
-          <option value="all_time">All Time</option>
+          <option value="last_7_days">{t("stats.filters.last7")}</option>
+          <option value="last_30_days">{t("stats.filters.last30")}</option>
+          <option value="this_month">{t("stats.filters.thisMonth")}</option>
+          <option value="last_90_days">{t("stats.filters.last90")}</option>
+          <option value="all_time">{t("stats.filters.allTime")}</option>
         </select>
         <div className="ml-auto">
           <Button size="sm" onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}>
-            <Plus aria-hidden="true" /> Create Campaign
+            <Plus aria-hidden="true" /> {t("campaigns.list.create")}
           </Button>
         </div>
       </Toolbar>
@@ -378,11 +381,11 @@ export default function EmailStatisticsView({
           <EmptyState
             compact
             icon={Mail}
-            title="No campaigns sent yet"
-            body="Send your first campaign to see delivery, opens, clicks and conversions here."
+            title={t("stats.empty.title")}
+            body={t("stats.empty.body")}
             action={
               <Button size="sm" variant="outline" onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}>
-                <Plus aria-hidden="true" /> Create Campaign
+                <Plus aria-hidden="true" /> {t("campaigns.list.create")}
               </Button>
             }
           />
@@ -402,7 +405,7 @@ export default function EmailStatisticsView({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        aria-label={`About ${kpi.label}`}
+                        aria-label={t("stats.kpi.about", { label: kpi.label })}
                         className="rounded-md p-0.5 text-ink-4 transition-colors hover:text-ink"
                       >
                         <Info aria-hidden="true" className="w-4 h-4" />
@@ -428,28 +431,28 @@ export default function EmailStatisticsView({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* Trend */}
         <Section
-          title="Trend"
-          description="How the selected rate moved over the period."
+          title={t("stats.trend.title")}
+          description={t("stats.trend.desc")}
           actions={
             <>
-              <label htmlFor="trend-metric-select" className="sr-only">Metric</label>
+              <label htmlFor="trend-metric-select" className="sr-only">{t("stats.trend.metric")}</label>
               <select
                 id="trend-metric-select"
                 value={trendMetric}
                 onChange={(e) => setTrendMetric(e.target.value)}
                 className={selectCls}
               >
-                <option value="open_rate">Open Rate</option>
-                <option value="click_rate">Click Rate</option>
-                <option value="bounce_rate">Bounce Rate</option>
-                <option value="unsubscribe_rate">Unsubscribe Rate</option>
+                <option value="open_rate">{t("stats.metrics.openRate")}</option>
+                <option value="click_rate">{t("stats.metrics.clickRate")}</option>
+                <option value="bounce_rate">{t("stats.metrics.bounceRate")}</option>
+                <option value="unsubscribe_rate">{t("stats.metrics.unsubscribeRate")}</option>
               </select>
             </>
           }
         >
           <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
             <div>
-              <dt className="text-[12px] text-ink-3">Period average</dt>
+              <dt className="text-[12px] text-ink-3">{t("stats.trend.average")}</dt>
               <dd className="mt-0.5 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">{headlineMetrics.rate}</dd>
             </div>
             <div>
@@ -480,9 +483,9 @@ export default function EmailStatisticsView({
                       return (
                         <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px]">
                           <p className="font-medium text-ink">{label}</p>
-                          <p className="mt-0.5 tabular-nums text-ink-2">Rate: {data.rate}%</p>
+                          <p className="mt-0.5 tabular-nums text-ink-2">{t("stats.trend.rate", { rate: formatNumber(Number(data.rate) || 0) })}</p>
                           <p className="tabular-nums text-ink-3">
-                            Events: {Number(data.count || 0).toLocaleString()} / {Number(data.total || 0).toLocaleString()}
+                            {t("stats.trend.events", { count: formatNumber(Number(data.count || 0)), total: formatNumber(Number(data.total || 0)) })}
                           </p>
                         </div>
                       );
@@ -506,7 +509,7 @@ export default function EmailStatisticsView({
         </Section>
 
         {/* Funnel */}
-        <Section title="Engagement Funnel" description="Recipients from delivery to click.">
+        <Section title={t("stats.funnel.title")} description={t("stats.funnel.desc")}>
           <ul className="flex flex-col gap-4">
             {funnelStages.map((stage) => (
               <li key={stage.key} className="flex flex-col gap-1.5">
@@ -530,14 +533,14 @@ export default function EmailStatisticsView({
       </div>
 
       {/* Top emails */}
-      <Section title="Top Performing Emails" flush>
+      <Section title={t("stats.top.title")} flush>
         <Toolbar className="border-y border-line px-5 py-2.5">
           <div className="relative w-full sm:w-64">
             <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
               type="search"
-              aria-label="Search emails"
-              placeholder="Search emails…"
+              aria-label={t("stats.top.search")}
+              placeholder={t("stats.top.searchPlaceholder")}
               autoComplete="off"
               value={tableSearchQuery}
               onChange={(e) => setTableSearchQuery(e.target.value)}
@@ -548,15 +551,15 @@ export default function EmailStatisticsView({
             <div className="flex items-center gap-2">
               <Switch id="stats-in-numbers" checked={showStatsInNumbers} onCheckedChange={setShowStatsInNumbers} />
               <label htmlFor="stats-in-numbers" className="cursor-pointer select-none text-[12.5px] text-ink-3">
-                Show counts
+                {t("stats.top.showCounts")}
               </label>
             </div>
-            <label htmlFor="stats-sort" className="sr-only">Sort by</label>
+            <label htmlFor="stats-sort" className="sr-only">{t("stats.top.sortBy")}</label>
             <select id="stats-sort" value={tableSortMetric} onChange={(e) => setTableSortMetric(e.target.value)} className={selectCls}>
-              <option value="open_rate">Sort: Open Rate</option>
-              <option value="click_rate">Sort: Click Rate</option>
-              <option value="delivered">Sort: Delivered</option>
-              <option value="execution_date">Sort: Date</option>
+              <option value="open_rate">{t("stats.top.sortOpen")}</option>
+              <option value="click_rate">{t("stats.top.sortClick")}</option>
+              <option value="delivered">{t("stats.top.sortDelivered")}</option>
+              <option value="execution_date">{t("stats.top.sortDate")}</option>
             </select>
           </div>
         </Toolbar>
@@ -565,11 +568,11 @@ export default function EmailStatisticsView({
           <EmptyState
             compact
             icon={Send}
-            title="No emails to rank"
+            title={t("stats.top.emptyTitle")}
             body={
               realCampaigns.length === 0
-                ? "Send a campaign and its results will appear here."
-                : "No campaigns match your search or filters."
+                ? t("stats.top.emptyNone")
+                : t("stats.top.emptyNoMatch")
             }
           />
         ) : (
@@ -577,21 +580,21 @@ export default function EmailStatisticsView({
             <table className="w-full text-left text-[13px]">
               <thead>
                 <tr className="border-b border-line text-[12px] text-ink-3">
-                  <th scope="col" className="h-9 px-5 font-medium">Title</th>
-                  <th scope="col" className="h-9 px-4 font-medium">Sent</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Delivered</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Open Rate</th>
-                  <th scope="col" className="h-9 px-4 text-right font-medium">Click Rate</th>
-                  <th scope="col" className="h-9 px-5 text-right font-medium">Type</th>
+                  <th scope="col" className="h-9 px-5 font-medium">{t("stats.top.columns.title")}</th>
+                  <th scope="col" className="h-9 px-4 font-medium">{t("stats.top.columns.sent")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("stats.top.columns.delivered")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("stats.metrics.openRate")}</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">{t("stats.metrics.clickRate")}</th>
+                  <th scope="col" className="h-9 px-5 text-right font-medium">{t("stats.top.columns.type")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {tableCampaigns.map((email) => {
-                  const title = email.title || email.name || "Untitled Campaign";
+                  const title = email.title || email.name || t("stats.top.untitled");
                   const date = campaignSentAt(email);
-                  const formattedDate = date ? new Date(date).toLocaleDateString() : "—";
+                  const formattedDate = date ? formatDate(date) : "—";
                   const { delivered, opened: openCount, clicked: clickCount, openRate, clickRate } = campaignRowMetrics(email);
-                  const campaignType = email.type ? (email.type === "email" ? "Email Campaign" : email.type) : "Email Campaign";
+                  const campaignType = email.type && email.type !== "email" ? t(`campaigns.types.${email.type}`, { defaultValue: email.type }) : t("stats.top.emailCampaign");
 
                   return (
                     <tr key={email.id} className="transition-colors hover:bg-surface-2">
@@ -600,7 +603,7 @@ export default function EmailStatisticsView({
                         {email.subject && <p className="line-clamp-1 text-[12px] text-ink-3">{email.subject}</p>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-ink-3">{formattedDate}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">{Number(delivered).toLocaleString()}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">{formatNumber(Number(delivered))}</td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">
                         {formatTableMetric(openCount, openRate, showStatsInNumbers)}
                       </td>

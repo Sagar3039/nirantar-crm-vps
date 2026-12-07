@@ -1,0 +1,66 @@
+{
+  "contacts": {
+    "placeholder": "Busca contactos por nombre, correo o teléfono…",
+    "search": "Buscar contactos",
+    "searching": "Buscando…",
+    "none": "No se encontraron contactos",
+    "selected_one": "{{count}} contacto seleccionado",
+    "selected_many": "{{count}} contactos seleccionados",
+    "selected_other": "{{count}} contactos seleccionados",
+    "remove": "Quitar a {{name}}"
+  },
+  "media": {
+    "title": {
+      "image": "Elige una imagen de Almacenamiento de medios",
+      "video": "Elige un video de Almacenamiento de medios",
+      "audio": "Elige un archivo de audio de Almacenamiento de medios",
+      "document": "Elige un documento de Almacenamiento de medios",
+      "any": "Elige un archivo de Almacenamiento de medios"
+    },
+    "use": {
+      "image": "Usar imagen",
+      "video": "Usar video",
+      "audio": "Usar archivo de audio",
+      "document": "Usar documento",
+      "any": "Usar archivo"
+    },
+    "useMany": {
+      "image_one": "Usar {{count}} imagen",
+      "image_many": "Usar {{count}} imágenes",
+      "image_other": "Usar {{count}} imágenes",
+      "video_one": "Usar {{count}} video",
+      "video_many": "Usar {{count}} videos",
+      "video_other": "Usar {{count}} videos",
+      "audio_one": "Usar {{count}} archivo de audio",
+      "audio_many": "Usar {{count}} archivos de audio",
+      "audio_other": "Usar {{count}} archivos de audio",
+      "document_one": "Usar {{count}} documento",
+      "document_many": "Usar {{count}} documentos",
+      "document_other": "Usar {{count}} documentos",
+      "any_one": "Usar {{count}} archivo",
+      "any_many": "Usar {{count}} archivos",
+      "any_other": "Usar {{count}} archivos"
+    },
+    "none": {
+      "image": "Aún no has elegido ninguna imagen.",
+      "video": "Aún no has elegido ningún video.",
+      "audio": "Aún no has elegido ningún archivo de audio.",
+      "document": "Aún no has elegido ningún documento.",
+      "any": "Aún no has elegido ningún archivo."
+    },
+    "desc": "Haz clic para elegir; doble clic para usarlo de inmediato. Las subidas e importaciones nuevas se eligen automáticamente.",
+    "noAccount": "Abre una subcuenta para usar su Almacenamiento de medios.",
+    "chosen": "Elegidos: {{names}}"
+  },
+  "multi": {
+    "search": "Buscar contactos por nombre, correo o teléfono…",
+    "searching": "Buscando…",
+    "noMatch": "Ningún contacto coincide con “{{q}}”.",
+    "noEmail": "sin correo",
+    "noPhone": "sin teléfono",
+    "skipped": "se omitirá",
+    "selected": "Contactos seleccionados",
+    "remove": "Quitar a {{name}}",
+    "minChars": "Escribe al menos {{n}} letras para buscar contactos."
+  }
+}

@@ -1,4 +1,5 @@
 import EmailTemplatesView from "./EmailTemplatesView";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Marketing → Emails → Templates.
@@ -6,10 +7,11 @@ import EmailTemplatesView from "./EmailTemplatesView";
  * reusable SMS content is a Text Snippet - there is no separate SMS-template list.
  */
 export default function TemplatesHubView({ accountId }) {
+  const { t } = useTranslation("marketing");
   return (
     <div className="flex flex-col gap-4">
       <p className="max-w-[80ch] text-[13px] text-ink-3">
-        Full emails you reuse in campaigns, bulk email and workflows, with merge tags and trigger links. Short replies for conversations are Snippets.
+        {t("templates.hubIntro")}
       </p>
       <EmailTemplatesView accountId={accountId} />
     </div>

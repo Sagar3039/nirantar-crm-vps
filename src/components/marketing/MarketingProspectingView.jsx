@@ -16,12 +16,15 @@ import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import { forgetContactCount, searchContacts } from "@/lib/contactsData";
 import { createContact, deleteContact } from "@/lib/contactsWrite";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 const PROSPECT_SOURCE = "Marketing Prospecting";
 /** At most this many prospects are listed; above that the search box asks the server. */
 const PROSPECTS_MAX = 1000;
 
 export default function MarketingProspectingView({ accountId }) {
+  const { t } = useTranslation("marketing");
   const [prospects, setProspects] = useState([]);
   const [total, setTotal] = useState(null); // how many there are when not all are listed
   const [loading, setLoading] = useState(true);
@@ -79,7 +82,7 @@ export default function MarketingProspectingView({ accountId }) {
   const handleAddProspect = async (e) => {
     e.preventDefault();
     if (!newName.trim() && !newCompany.trim()) {
-      toast.error("Please enter a contact name or company name");
+      toast.error(t("prospecting.needName"));
       return;
     }
     setSubmitting(true);
@@ -110,7 +113,7 @@ export default function MarketingProspectingView({ accountId }) {
       const docRef = await createContact(accountId, newContact);
       forgetContactCount(accountId);
       setProspects((prev) => [{ id: docRef.id, ...newContact }, ...prev]);
-      toast.success("Prospect added directly to Contacts");
+      toast.success(t("prospecting.added"));
       setNewName("");
       setNewCompany("");
       setNewPhone("");
@@ -119,7 +122,7 @@ export default function MarketingProspectingView({ accountId }) {
       setShowAddModal(false);
     } catch (err) {
       console.error("Failed to add prospect:", err);
-      toast.error("Could not add prospect");
+      toast.error(t("prospecting.addFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -129,10 +132,10 @@ export default function MarketingProspectingView({ accountId }) {
     try {
       await deleteContact(accountId, id);
       setProspects((prev) => prev.filter((p) => p.id !== id));
-      toast.success("Prospect removed from CRM");
+      toast.success(t("prospecting.removed"));
     } catch (err) {
       console.error(err);
-      toast.error("Could not remove prospect");
+      toast.error(t("prospecting.removeFailed"));
     }
   };
 
@@ -152,12 +155,12 @@ export default function MarketingProspectingView({ accountId }) {
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[72ch] text-[13px] text-ink-3">Add prospective business leads by hand; each one is saved straight into Contacts so you can follow up. There is no lead database or email verification behind this screen</p>
+        <p className="max-w-[72ch] text-[13px] text-ink-3">{t("prospecting.intro")}</p>
         <Button
           onClick={() => setShowAddModal(true)}
           size="sm"
         >
-          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Prospect
+          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("prospecting.add")}
         </Button>
       </div>
 
@@ -165,18 +168,18 @@ export default function MarketingProspectingView({ accountId }) {
       <div className="panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-[14px] font-semibold text-ink">Discovered Prospects</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{t("prospecting.title")}</h2>
             <p className="text-xs text-ink-3">
               {total !== null
-                ? `${total.toLocaleString()} leads in prospecting queue · ${PROSPECTS_MAX.toLocaleString()} listed, search to find the others`
-                : `${prospects.length} leads in prospecting queue`}
+                ? t("prospecting.queueCapped", { count: total, n: formatNumber(total), max: formatNumber(PROSPECTS_MAX) })
+                : t("prospecting.queue", { count: prospects.length })}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
             <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
             <input
               type="text"
-              placeholder="Search by company, name, city…"
+              placeholder={t("prospecting.search")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
@@ -186,15 +189,15 @@ export default function MarketingProspectingView({ accountId }) {
 
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-10 text-center text-[13px] text-ink-3">Loading prospects…</p>
+            <p className="py-10 text-center text-[13px] text-ink-3">{t("prospecting.loading")}</p>
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={UserSearch}
-              title="No prospects yet"
-              body="Add a business lead by hand. Each one is saved to Contacts so you can follow up."
+              title={t("prospecting.none")}
+              body={t("prospecting.noneBody")}
               action={
                 <Button size="sm" variant="outline" onClick={() => setShowAddModal(true)}>
-                  <Plus aria-hidden="true" /> Add Prospect
+                  <Plus aria-hidden="true" /> {t("prospecting.add")}
                 </Button>
               }
             />
@@ -202,12 +205,12 @@ export default function MarketingProspectingView({ accountId }) {
             <table className="w-full text-left text-[13px] [&_th:first-child]:pl-5 [&_td:first-child]:pl-5 [&_th:last-child]:pr-5 [&_td:last-child]:pr-5">
               <thead>
                 <tr className="border-b border-line text-[12px] text-ink-3">
-                  <th scope="col" className="h-9 px-3 font-medium">Prospect / Company</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Category</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Location</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Phone</th>
-                  <th scope="col" className="h-9 px-3 font-medium">Email</th>
-                  <th scope="col" className="h-9 px-3 font-medium text-right">Actions</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("prospecting.col.prospect")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("prospecting.col.category")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("prospecting.col.location")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("prospecting.col.phone")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium">{t("prospecting.col.email")}</th>
+                  <th scope="col" className="h-9 px-3 font-medium text-right">{t("prospecting.col.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -223,7 +226,7 @@ export default function MarketingProspectingView({ accountId }) {
                     </td>
                     <td className="px-3 py-2.5">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface-3 text-ink-3">
-                        {pros.category || "General"}
+                        {pros.category || t("prospecting.general")}
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-ink-3 whitespace-nowrap">
@@ -248,11 +251,11 @@ export default function MarketingProspectingView({ accountId }) {
                       ) : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <button aria-label="Remove Prospect"
+                      <button aria-label={t("prospecting.remove")}
                         type="button"
                         onClick={() => handleDeleteProspect(pros.id)}
                         className="p-1.5 text-ink-3 hover:text-destructive rounded-lg transition-colors"
-                        title="Remove Prospect"
+                        title={t("prospecting.remove")}
                       >
                         <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
@@ -270,8 +273,8 @@ export default function MarketingProspectingView({ accountId }) {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-surface-1 w-full max-w-md rounded-xl p-6 border border-line animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-[15px] font-semibold text-ink">Add Business Prospect</h3>
-              <button aria-label="Close"
+              <h3 className="text-[15px] font-semibold text-ink">{t("prospecting.addTitle")}</h3>
+              <button aria-label={t("common:actions.close")}
                 onClick={() => setShowAddModal(false)}
                 className="text-ink-3 hover:text-ink p-1 rounded-lg"
               >
@@ -280,47 +283,47 @@ export default function MarketingProspectingView({ accountId }) {
             </div>
             <form onSubmit={handleAddProspect} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Company / Organization</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.company")}</label>
                 <input
                   type="text"
                   required
                   value={newCompany}
                   onChange={(e) => setNewCompany(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                  placeholder="e.g. Acme Corporation"
+                  placeholder={t("prospecting.companyPlaceholder")}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Contact Name (Optional)</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.contactName")}</label>
                 <input
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                  placeholder="e.g. John Doe (Decision Maker)"
+                  placeholder={t("prospecting.contactPlaceholder")}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Industry / Category</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.industry")}</label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  <option value="Technology & SaaS">Technology & SaaS</option>
-                  <option value="Real Estate & Property">Real Estate & Property</option>
-                  <option value="Healthcare & Dental">Healthcare & Dental</option>
-                  <option value="Home Services & Construction">Home Services & Construction</option>
-                  <option value="Finance & Insurance">Finance & Insurance</option>
-                  <option value="Retail & E-commerce">Retail & E-commerce</option>
+                  <option value="Technology & SaaS">{t("prospecting.category.tech")}</option>
+                  <option value="Real Estate & Property">{t("prospecting.category.realEstate")}</option>
+                  <option value="Healthcare & Dental">{t("prospecting.category.health")}</option>
+                  <option value="Home Services & Construction">{t("prospecting.category.home")}</option>
+                  <option value="Finance & Insurance">{t("prospecting.category.finance")}</option>
+                  <option value="Retail & E-commerce">{t("prospecting.category.retail")}</option>
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-ink mb-1">Email</label>
+                  <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.col.email")}</label>
                   <input spellCheck={false}
                     type="email"
                     value={newEmail}
@@ -330,7 +333,7 @@ export default function MarketingProspectingView({ accountId }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-ink mb-1">Phone</label>
+                  <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.col.phone")}</label>
                   <input
                     type="tel"
                     value={newPhone}
@@ -342,13 +345,13 @@ export default function MarketingProspectingView({ accountId }) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-ink mb-1">Location / City</label>
+                <label className="block text-xs font-medium text-ink mb-1">{t("prospecting.city")}</label>
                 <input
                   type="text"
                   value={newCity}
                   onChange={(e) => setNewCity(e.target.value)}
                   className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
-                  placeholder="e.g. New York, NY"
+                  placeholder={t("prospecting.cityPlaceholder")}
                 />
               </div>
 
@@ -360,10 +363,10 @@ export default function MarketingProspectingView({ accountId }) {
                   onClick={() => setShowAddModal(false)}
                   className="rounded-xl"
                 >
-                  Cancel
+                  {t("common:actions.cancel")}
                 </Button>
                 <Button type="submit" size="sm" disabled={submitting} className="rounded-xl">
-                  {submitting ? "Saving…" : "Save to Contacts"}
+                  {submitting ? t("prospecting.saving") : t("prospecting.save")}
                 </Button>
               </div>
             </form>
