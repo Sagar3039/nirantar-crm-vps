@@ -1,0 +1,104 @@
+{
+  "password": {
+    "toasts": {
+      "enter_current": "Ingresa tu contraseña actual",
+      "enter_new": "Ingresa tu nueva contraseña",
+      "too_short": "La nueva contraseña debe tener al menos 6 caracteres",
+      "mismatch": "Las contraseñas no coinciden",
+      "updated": "¡Contraseña actualizada!",
+      "wrong_current": "La contraseña actual es incorrecta",
+      "failed": "No se pudo actualizar la contraseña"
+    },
+    "title": "Cambiar contraseña",
+    "description": "Usa al menos 6 caracteres. Seguirás con la sesión iniciada en este dispositivo.",
+    "current": "Contraseña actual",
+    "current_placeholder": "Ingresa tu contraseña actual",
+    "hide": "Ocultar contraseña",
+    "show": "Mostrar contraseña",
+    "new": "Nueva contraseña",
+    "new_placeholder": "Al menos 6 caracteres",
+    "confirm": "Confirmar nueva contraseña",
+    "confirm_placeholder": "Repite la nueva contraseña",
+    "forgot": "¿Olvidaste tu contraseña actual? Cámbiala con un código",
+    "updating": "Actualizando…",
+    "submit": "Actualizar contraseña"
+  },
+  "profile": {
+    "roles": {
+      "platform_admin": "Administrador de la plataforma",
+      "account_admin": "Administrador de la cuenta",
+      "viewer": "Lector",
+      "staff": "Miembro del equipo"
+    },
+    "page_title": "Perfil y contraseña",
+    "page_description": "Tus datos en esta subcuenta y la contraseña con la que inicias sesión.",
+    "must_change": {
+      "title": "Crea una contraseña personal",
+      "body": "Tu cuenta se creó con una contraseña temporal. Elige una nueva abajo."
+    },
+    "title": "Perfil",
+    "description": "Contacta a un administrador para cambiar tu correo electrónico o tu rol. Verifica tu correo o teléfono para poder restablecer tu contraseña con un código.",
+    "your_profile": "Tu perfil",
+    "role": "Rol",
+    "status": "Estado",
+    "email": "Correo electrónico",
+    "phone": "Teléfono"
+  },
+  "tabs": {
+    "pipelines": {
+      "title": "Oportunidades y embudos",
+      "description": "Los embudos, sus etapas y los motivos que tu equipo puede indicar cuando se pierde un negocio."
+    },
+    "email_sync": {
+      "title": "Sincronización de correo",
+      "description": "Conecta un buzón para que los correos que envías desde {{brand}} salgan de tu propia dirección."
+    },
+    "phone": {
+      "title": "Sistema telefónico",
+      "description": "Administra los números de teléfono de Twilio desde los que esta subcuenta llama y envía mensajes."
+    },
+    "whatsapp": {
+      "description": "Envía y recibe mensajes de WhatsApp a través de Twilio o de WhatsApp Business Platform (Meta Cloud API)."
+    },
+    "sms": {
+      "title": "Proveedor de SMS",
+      "description": "Elige quién envía los mensajes de texto de esta subcuenta: Twilio, o MSG91 para India con plantillas DLT."
+    },
+    "compliance": {
+      "title": "Cumplimiento",
+      "description": "Registro ante operadores para los SMS comerciales de esta subcuenta: plantillas DLT de India y datos de A2P 10DLC de EE. UU."
+    },
+    "media": {
+      "title": "Uso del almacenamiento de medios",
+      "description": "Cuánto almacenamiento de archivos usa esta subcuenta."
+    },
+    "data": {
+      "title": "Exportar y eliminar datos",
+      "description": "Obtén una copia completa de este espacio de trabajo, recupera contactos eliminados o solicita que el espacio de trabajo se elimine de forma permanente."
+    },
+    "scoring": {
+      "title": "Administrar puntuación",
+      "description": "Puntúa los contactos automáticamente para que tu equipo se centre en los prospectos más interesados."
+    },
+    "domains": {
+      "title": "Dominios y redirecciones de URL",
+      "description": "Redirige enlaces antiguos o cortos en los dominios de tus sitios."
+    },
+    "providers": {
+      "title": "Proveedores de conversaciones",
+      "description": "Los servicios de mensajería conectados y cómo se envían los mensajes de esta subcuenta."
+    },
+    "chat_widget": {
+      "title": "Widget de chat",
+      "description": "Agrega una burbuja de chat a tu sitio web. Los mensajes de los visitantes llegan a Conversaciones y respondes desde allí."
+    },
+    "tracking": {
+      "title": "Seguimiento externo",
+      "description": "Píxeles de analítica y de anuncios para las páginas públicas de esta subcuenta."
+    },
+    "brand_boards": {
+      "title": "Tableros de marca",
+      "description": "Colores, fuentes y logotipo de la marca que se usan en las plantillas y páginas de esta subcuenta."
+    }
+  }
+}

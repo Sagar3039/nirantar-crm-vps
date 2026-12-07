@@ -135,7 +135,6 @@
     "src/pages/account/AccountPhoneSystem.jsx",
     "src/pages/account/AccountRecordings.jsx",
     "src/pages/account/AccountReporting.jsx",
-    "src/pages/account/AccountSettings.jsx",
     "src/pages/account/AccountSuggestions.jsx",
     "src/pages/account/AccountWorkflowBuilder.jsx",
     "src/pages/account/Launchpad.jsx",

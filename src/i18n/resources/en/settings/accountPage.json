@@ -1,0 +1,104 @@
+{
+  "password": {
+    "toasts": {
+      "enter_current": "Please enter your current password",
+      "enter_new": "Please enter your new password",
+      "too_short": "New password must be at least 6 characters",
+      "mismatch": "Passwords do not match",
+      "updated": "Password updated successfully!",
+      "wrong_current": "Current password is incorrect",
+      "failed": "Failed to update password"
+    },
+    "title": "Change Password",
+    "description": "Use at least 6 characters. You stay signed in on this device.",
+    "current": "Current Password",
+    "current_placeholder": "Enter your current password",
+    "hide": "Hide password",
+    "show": "Show password",
+    "new": "New Password",
+    "new_placeholder": "At least 6 characters",
+    "confirm": "Confirm New Password",
+    "confirm_placeholder": "Repeat the new password",
+    "forgot": "Forgot your current password? Change it with a code instead",
+    "updating": "Updating…",
+    "submit": "Update Password"
+  },
+  "profile": {
+    "roles": {
+      "platform_admin": "Platform Admin",
+      "account_admin": "Account Admin",
+      "viewer": "Viewer",
+      "staff": "Staff Member"
+    },
+    "page_title": "Profile & Password",
+    "page_description": "Your details in this sub-account and the password you sign in with.",
+    "must_change": {
+      "title": "Set a personal password",
+      "body": "Your account was created with a temporary password. Choose a new one below."
+    },
+    "title": "Profile",
+    "description": "Contact an administrator to change your email or role. Verify your email or phone so you can reset your password with a code.",
+    "your_profile": "Your Profile",
+    "role": "Role",
+    "status": "Status",
+    "email": "Email",
+    "phone": "Phone"
+  },
+  "tabs": {
+    "pipelines": {
+      "title": "Opportunities & Pipelines",
+      "description": "Pipelines, their stages, and the reasons your team can give when a deal is lost."
+    },
+    "email_sync": {
+      "title": "Email Synchronization",
+      "description": "Connect a mailbox so emails you send from {{brand}} come from your own address."
+    },
+    "phone": {
+      "title": "Phone System",
+      "description": "Manage the Twilio phone numbers this sub-account calls and texts from."
+    },
+    "whatsapp": {
+      "description": "Send and receive WhatsApp messages through Twilio or the WhatsApp Business Platform (Meta Cloud API)."
+    },
+    "sms": {
+      "title": "SMS Provider",
+      "description": "Choose who sends this sub-account's text messages: Twilio, or MSG91 for India with DLT templates."
+    },
+    "compliance": {
+      "title": "Compliance",
+      "description": "Carrier registration for this sub-account's business SMS: India DLT templates and US A2P 10DLC details."
+    },
+    "media": {
+      "title": "Media Storage Usage",
+      "description": "How much file storage this sub-account uses."
+    },
+    "data": {
+      "title": "Export & Delete Data",
+      "description": "Take a full copy of this workspace, bring back deleted contacts, or have the workspace permanently deleted."
+    },
+    "scoring": {
+      "title": "Manage Scoring",
+      "description": "Score contacts automatically so your team can focus on the warmest leads."
+    },
+    "domains": {
+      "title": "Domains & URL Redirects",
+      "description": "Redirect old or short links on your site domains."
+    },
+    "providers": {
+      "title": "Conversation Providers",
+      "description": "Connected messaging services and how this sub-account's messages are sent."
+    },
+    "chat_widget": {
+      "title": "Chat Widget",
+      "description": "Add a chat bubble to your website. Visitors' messages arrive in Conversations and you reply from there."
+    },
+    "tracking": {
+      "title": "External Tracking",
+      "description": "Analytics and ad pixels for this sub-account's public pages."
+    },
+    "brand_boards": {
+      "title": "Brand Boards",
+      "description": "Brand colours, fonts and logo used across this sub-account's templates and pages."
+    }
+  }
+}

@@ -47,6 +47,7 @@ import { useMyContactStatus, VerifiedPill, EmailVerifyControl, PhoneVerifyContro
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
+import { useTranslation } from "@/i18n/react";
 
 
 
@@ -69,6 +70,7 @@ function AuditLogs({ accountId, timeZone }) {
 
 
 function ProfilePasswordSection({ user, isAdmin, isViewer }) {
+  const { t } = useTranslation("settings");
   const { clearMustChangePassword, refreshUserProfile } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -85,19 +87,19 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (!currentPassword) {
-      toast.error("Please enter your current password");
+      toast.error(t("accountPage.password.toasts.enter_current"));
       return;
     }
     if (!newPassword) {
-      toast.error("Please enter your new password");
+      toast.error(t("accountPage.password.toasts.enter_new"));
       return;
     }
     if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters");
+      toast.error(t("accountPage.password.toasts.too_short"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match");
+      toast.error(t("accountPage.password.toasts.mismatch"));
       return;
     }
 
@@ -117,16 +119,16 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
-        toast.success("Password updated successfully!");
+        toast.success(t("accountPage.password.toasts.updated"));
       } else {
         throw new Error("No active user session found");
       }
     } catch (err) {
       console.error("Password update error:", err);
       if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
-        toast.error("Current password is incorrect");
+        toast.error(t("accountPage.password.toasts.wrong_current"));
       } else {
-        toast.error(err.message || "Failed to update password");
+        toast.error(err.message || t("accountPage.password.toasts.failed"));
       }
     } finally {
       setLoading(false);
@@ -135,45 +137,45 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
 
   // The role in THIS sub-account, as the layout (and the server) decide it: scoped role first, owner by owner_uid only.
   const roleLabel =
-    user?.isPlatformAdmin || user?.role === "platform_admin" ? "Platform Admin" :
-    isAdmin ? "Account Admin" :
-    isViewer ? "Viewer" : "Staff Member";
+    user?.isPlatformAdmin || user?.role === "platform_admin" ? t("accountPage.profile.roles.platform_admin") :
+    isAdmin ? t("accountPage.profile.roles.account_admin") :
+    isViewer ? t("accountPage.profile.roles.viewer") : t("accountPage.profile.roles.staff");
 
   return (
     <>
-      <PageHeader title="Profile & Password" description="Your details in this sub-account and the password you sign in with." />
+      <PageHeader title={t("accountPage.profile.page_title")} description={t("accountPage.profile.page_description")} />
 
       {user?.must_change_password && (
         <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
           <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <div>
-            <p className="text-[13px] font-medium text-amber-300">Set a personal password</p>
-            <p className="mt-0.5 text-[12.5px] text-ink-2">Your account was created with a temporary password. Choose a new one below.</p>
+            <p className="text-[13px] font-medium text-amber-300">{t("accountPage.profile.must_change.title")}</p>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">{t("accountPage.profile.must_change.body")}</p>
           </div>
         </div>
       )}
 
-      <Section title="Profile" description="Contact an administrator to change your email or role. Verify your email or phone so you can reset your password with a code.">
+      <Section title={t("accountPage.profile.title")} description={t("accountPage.profile.description")}>
         <div className="flex items-center gap-3 pb-4 border-b border-line">
           <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-semibold text-ink-2">
             {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
           </div>
           <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-ink truncate">{user?.name || "Your Profile"}</p>
+            <p className="text-[14px] font-semibold text-ink truncate">{user?.name || t("accountPage.profile.your_profile")}</p>
             <p className="text-[12.5px] text-ink-3 truncate">{user?.email}</p>
           </div>
         </div>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-4 pt-4 sm:grid-cols-2">
           <div>
-            <dt className="text-[12px] font-medium text-ink-3">Role</dt>
+            <dt className="text-[12px] font-medium text-ink-3">{t("accountPage.profile.role")}</dt>
             <dd className="mt-1"><StatusPill tone="blue" dot={false}><ShieldCheck aria-hidden="true" className="w-3 h-3" />{roleLabel}</StatusPill></dd>
           </div>
           <div>
-            <dt className="text-[12px] font-medium text-ink-3">Status</dt>
-            <dd className="mt-1"><StatusPill tone="green">Active</StatusPill></dd>
+            <dt className="text-[12px] font-medium text-ink-3">{t("accountPage.profile.status")}</dt>
+            <dd className="mt-1"><StatusPill tone="green">{t("common:status.active")}</StatusPill></dd>
           </div>
           <div>
-            <dt className="text-[12px] font-medium text-ink-3">Email</dt>
+            <dt className="text-[12px] font-medium text-ink-3">{t("accountPage.profile.email")}</dt>
             <dd className="mt-1 font-mono text-[12.5px] text-ink-2 break-all">{user?.email || "—"}</dd>
             {contact?.email && (
               <dd className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="email-verification">
@@ -183,7 +185,7 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
             )}
           </div>
           <div>
-            <dt className="text-[12px] font-medium text-ink-3">Phone</dt>
+            <dt className="text-[12px] font-medium text-ink-3">{t("accountPage.profile.phone")}</dt>
             <dd className="mt-1 font-mono text-[12.5px] text-ink-2">{contact?.phone || user?.phone_number || "—"}</dd>
             <dd className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="phone-verification">
               {(contact?.phone || user?.phone_number) && <VerifiedPill verified={Boolean(contact?.phoneVerified)} what="Phone" />}
@@ -195,27 +197,27 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
 
       <section className="panel">
         <div className="px-5 pt-4 pb-3">
-          <h2 className="text-[14px] font-semibold text-ink">Change Password</h2>
-          <p className="mt-0.5 text-[12.5px] text-ink-3">Use at least 6 characters. You stay signed in on this device.</p>
+          <h2 className="text-[14px] font-semibold text-ink">{t("accountPage.password.title")}</h2>
+          <p className="mt-0.5 text-[12.5px] text-ink-3">{t("accountPage.password.description")}</p>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 gap-4 px-5 pb-5 sm:grid-cols-2">
             <div className="sm:col-span-2 sm:max-w-[calc(50%-8px)]">
               <div className="space-y-1.5">
-                <label htmlFor="current-password" className="block text-[12.5px] font-medium text-ink-2">Current Password</label>
+                <label htmlFor="current-password" className="block text-[12.5px] font-medium text-ink-2">{t("accountPage.password.current")}</label>
                 <div className="relative">
                   <Input id="current-password" name="current-password" autoComplete="current-password"
                     type={showCurrent ? "text" : "password"}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter your current password"
+                    placeholder={t("accountPage.password.current_placeholder")}
                     className="pr-10"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowCurrent(!showCurrent)}
-                    aria-label={showCurrent ? "Hide password" : "Show password"}
+                    aria-label={showCurrent ? t("accountPage.password.hide") : t("accountPage.password.show")}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
                   >
                     {showCurrent ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
@@ -224,20 +226,20 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
               </div>
             </div>
               <div className="space-y-1.5">
-                <label htmlFor="new-password" className="block text-[12.5px] font-medium text-ink-2">New Password</label>
+                <label htmlFor="new-password" className="block text-[12.5px] font-medium text-ink-2">{t("accountPage.password.new")}</label>
                 <div className="relative">
                   <Input id="new-password" name="new-password" autoComplete="new-password"
                     type={showNew ? "text" : "password"}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder={t("accountPage.password.new_placeholder")}
                     className="pr-10"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowNew(!showNew)}
-                    aria-label={showNew ? "Hide password" : "Show password"}
+                    aria-label={showNew ? t("accountPage.password.hide") : t("accountPage.password.show")}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
                   >
                     {showNew ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
@@ -245,20 +247,20 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="confirm-password" className="block text-[12.5px] font-medium text-ink-2">Confirm New Password</label>
+                <label htmlFor="confirm-password" className="block text-[12.5px] font-medium text-ink-2">{t("accountPage.password.confirm")}</label>
                 <div className="relative">
                   <Input id="confirm-password" name="confirm-password" autoComplete="new-password"
                     type={showConfirm ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repeat the new password"
+                    placeholder={t("accountPage.password.confirm_placeholder")}
                     className="pr-10"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirm(!showConfirm)}
-                    aria-label={showConfirm ? "Hide password" : "Show password"}
+                    aria-label={showConfirm ? t("accountPage.password.hide") : t("accountPage.password.show")}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
                   >
                     {showConfirm ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
@@ -268,10 +270,10 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
             <button type="button" onClick={() => setCodeChangeOpen(true)} className="text-left text-[12px] font-medium text-blue-500 hover:underline">
-              Forgot your current password? Change it with a code instead
+              {t("accountPage.password.forgot")}
             </button>
             <Button type="submit" size="sm" disabled={loading}>
-              {loading ? "Updating…" : "Update Password"}
+              {loading ? t("accountPage.password.updating") : t("accountPage.password.submit")}
             </Button>
           </div>
         </form>
@@ -295,6 +297,7 @@ const WIDE_TABS = new Set(["business-profile", "audit-logs", "billing", "my-staf
 const ADMIN_DEPENDENT_TABS = new Set(["my-profile", "calendars", "email-services", "phone", "whatsapp", "chat-widget", "version-history"]);
 
 export default function AccountSettings() {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
@@ -354,7 +357,7 @@ export default function AccountSettings() {
           {tab === "my-staff" && <MyStaff accountId={accountId} />}
           {tab === "opportunities-pipelines" && (
             <>
-              <PageHeader title="Opportunities & Pipelines" description="Pipelines, their stages, and the reasons your team can give when a deal is lost." />
+              <PageHeader title={t("accountPage.tabs.pipelines.title")} description={t("accountPage.tabs.pipelines.description")} />
               <PipelinesSettings accountId={accountId} canEdit={canEditHere} />
             </>
           )}
@@ -362,37 +365,37 @@ export default function AccountSettings() {
           {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} canEdit={isAdmin} />}
           {tab === "email-sync" && (
             <>
-              <PageHeader title="Email Synchronization" description={`Connect a mailbox so emails you send from ${BRAND.name} come from your own address.`} />
+              <PageHeader title={t("accountPage.tabs.email_sync.title")} description={t("accountPage.tabs.email_sync.description", { brand: BRAND.name })} />
               <EmailSynchronizationSection currentUserEmail={user?.email} />
             </>
           )}
           {tab === "phone" && (
             <>
-              <PageHeader title="Phone System" description="Manage the Twilio phone numbers this sub-account calls and texts from." />
+              <PageHeader title={t("accountPage.tabs.phone.title")} description={t("accountPage.tabs.phone.description")} />
               <SubAccountPhoneSystem canEdit={isAdmin} />
             </>
           )}
           {tab === "whatsapp" && (
             <>
-              <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through Twilio or the WhatsApp Business Platform (Meta Cloud API)." />
+              <PageHeader title="WhatsApp" description={t("accountPage.tabs.whatsapp.description")} />
               <WhatsAppChannelSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}
           {tab === "sms-provider" && (
             <>
-              <PageHeader title="SMS Provider" description="Choose who sends this sub-account's text messages: Twilio, or MSG91 for India with DLT templates." />
+              <PageHeader title={t("accountPage.tabs.sms.title")} description={t("accountPage.tabs.sms.description")} />
               <SmsProviderSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}
           {tab === "compliance" && (
             <>
-              <PageHeader title="Compliance" description="Carrier registration for this sub-account's business SMS: India DLT templates and US A2P 10DLC details." />
+              <PageHeader title={t("accountPage.tabs.compliance.title")} description={t("accountPage.tabs.compliance.description")} />
               <ComplianceSettings accountId={accountId} canEdit={isAdmin} />
             </>
           )}
           {tab === "media-usage" && (
             <>
-              <PageHeader title="Media Storage Usage" description="How much file storage this sub-account uses." />
+              <PageHeader title={t("accountPage.tabs.media.title")} description={t("accountPage.tabs.media.description")} />
               <MediaStorageUsage accountId={accountId} />
             </>
           )}
@@ -401,7 +404,7 @@ export default function AccountSettings() {
           {tab === "import-data" && <ImportDataSection accountId={accountId} />}
           {tab === "data" && (
             <>
-              <PageHeader title="Export & Delete Data" description="Take a full copy of this workspace, bring back deleted contacts, or have the workspace permanently deleted." />
+              <PageHeader title={t("accountPage.tabs.data.title")} description={t("accountPage.tabs.data.description")} />
               <ExportDataSection accountId={accountId} />
               <RecycleBinView accountId={accountId} canPurge={isAdmin} embedded />
               <WorkspaceDeletionSection accountId={accountId} />
@@ -409,19 +412,19 @@ export default function AccountSettings() {
           )}
           {tab === "manage-scoring" && (
             <>
-              <PageHeader title="Manage Scoring" description="Score contacts automatically so your team can focus on the warmest leads." />
+              <PageHeader title={t("accountPage.tabs.scoring.title")} description={t("accountPage.tabs.scoring.description")} />
               <ScoringRules accountId={accountId} canEdit={isAdmin} />
             </>
           )}
           {tab === "domains" && (
             <>
-              <PageHeader title="Domains & URL Redirects" description="Redirect old or short links on your site domains." />
+              <PageHeader title={t("accountPage.tabs.domains.title")} description={t("accountPage.tabs.domains.description")} />
               <UrlRedirects accountId={accountId} canEdit={canEditHere} />
             </>
           )}
           {tab === "conversation-providers" && (
             <>
-              <PageHeader title="Conversation Providers" description="Connected messaging services and how this sub-account's messages are sent." />
+              <PageHeader title={t("accountPage.tabs.providers.title")} description={t("accountPage.tabs.providers.description")} />
               <ConversationProviders accountId={accountId} canEdit={isAdmin} />
             </>
           )}
@@ -429,13 +432,13 @@ export default function AccountSettings() {
           {tab === "tags" && <TagsSection accountId={accountId} />}
           {tab === "chat-widget" && (
             <>
-              <PageHeader title="Chat Widget" description="Add a chat bubble to your website. Visitors' messages arrive in Conversations and you reply from there." />
+              <PageHeader title={t("accountPage.tabs.chat_widget.title")} description={t("accountPage.tabs.chat_widget.description")} />
               <ChatWidgetSettings accountId={accountId} agencyId={account?.agency_id} canEdit={canEditHere} canDelete={isAdmin} />
             </>
           )}
           {tab === "external-tracking" && (
             <>
-              <PageHeader title="External Tracking" description="Analytics and ad pixels for this sub-account's public pages." />
+              <PageHeader title={t("accountPage.tabs.tracking.title")} description={t("accountPage.tabs.tracking.description")} />
               <ExternalTracking accountId={accountId} canEdit={isAdmin} />
             </>
           )}
@@ -443,7 +446,7 @@ export default function AccountSettings() {
           {tab === "version-history" && <VersionHistory />}
           {tab === "brand-boards" && (
             <>
-              <PageHeader title="Brand Boards" description="Brand colours, fonts and logo used across this sub-account's templates and pages." />
+              <PageHeader title={t("accountPage.tabs.brand_boards.title")} description={t("accountPage.tabs.brand_boards.description")} />
               <BrandBoardsView accountId={accountId} />
             </>
           )}
