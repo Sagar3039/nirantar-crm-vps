@@ -77,5 +77,40 @@
     "published": "(publicado)",
     "willFail": "Su paso “Enviar correo” fallará hasta que elijas otra plantilla."
   },
-  "hubIntro": "Correos completos que reutilizas en campañas, correos masivos y flujos de trabajo, con etiquetas de combinación y enlaces de seguimiento. Las respuestas cortas para las conversaciones son fragmentos."
+  "hubIntro": "Correos completos que reutilizas en campañas, correos masivos y flujos de trabajo, con etiquetas de combinación y enlaces de seguimiento. Las respuestas cortas para las conversaciones son fragmentos.",
+  "system": {
+    "sys_welcome_clean": {
+      "name": "Correo de bienvenida limpio",
+      "desc": "Bienvenida cercana con una llamada a la acción destacada y pasos para empezar."
+    },
+    "sys_promo_flash": {
+      "name": "Venta relámpago y oferta limitada",
+      "desc": "Diseño promocional de alta conversión con portada llamativa, detalles de la oferta y aviso de vencimiento."
+    },
+    "sys_newsletter_classic": {
+      "name": "Boletín mensual de novedades",
+      "desc": "Plantilla de boletín editorial con artículos destacados, consejos y una nota del equipo."
+    },
+    "sys_followup_call": {
+      "name": "Seguimiento tras la reunión",
+      "desc": "Resumen profesional de la consulta con tareas pendientes y enlace a la propuesta."
+    },
+    "sys_webinar_invite": {
+      "name": "Registro a webinar y evento",
+      "desc": "Plantilla de invitación con biografía del ponente, puntos clave y confirmación con un clic."
+    },
+    "sys_review_request": {
+      "name": "Reseña y opinión del cliente",
+      "desc": "Solicitud amable de reseña que pide opinión en Google o Trustpilot."
+    },
+    "category": {
+      "all": "Todas las categorías",
+      "welcome": "Bienvenida e incorporación",
+      "promo": "Promociones y ofertas",
+      "newsletter": "Boletines y resúmenes",
+      "nurture": "Nutrición y seguimiento",
+      "events": "Eventos y webinars",
+      "feedback": "Opiniones y reseñas"
+    }
+  }
 }

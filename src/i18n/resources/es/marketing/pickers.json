@@ -51,5 +51,16 @@
     "desc": "Haz clic para elegir; doble clic para usarlo de inmediato. Las subidas e importaciones nuevas se eligen automáticamente.",
     "noAccount": "Abre una subcuenta para usar su Almacenamiento de medios.",
     "chosen": "Elegidos: {{names}}"
+  },
+  "multi": {
+    "search": "Buscar contactos por nombre, correo o teléfono…",
+    "searching": "Buscando…",
+    "noMatch": "Ningún contacto coincide con “{{q}}”.",
+    "noEmail": "sin correo",
+    "noPhone": "sin teléfono",
+    "skipped": "se omitirá",
+    "selected": "Contactos seleccionados",
+    "remove": "Quitar a {{name}}",
+    "minChars": "Escribe al menos {{n}} letras para buscar contactos."
   }
 }

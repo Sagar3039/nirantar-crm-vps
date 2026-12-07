@@ -45,5 +45,16 @@
     "desc": "Click to choose, double-click to use it right away. New uploads and imports are chosen for you.",
     "noAccount": "Open a sub-account to use its Media Storage.",
     "chosen": "Chosen: {{names}}"
+  },
+  "multi": {
+    "search": "Search contacts by name, email or phone…",
+    "searching": "Searching…",
+    "noMatch": "No contacts match “{{q}}”.",
+    "noEmail": "no email",
+    "noPhone": "no phone",
+    "skipped": "will be skipped",
+    "selected": "Selected contacts",
+    "remove": "Remove {{name}}",
+    "minChars": "Type at least {{n}} letters to find contacts."
   }
 }

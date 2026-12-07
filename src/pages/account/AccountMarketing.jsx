@@ -17,8 +17,10 @@ import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import AdManagerView from "@/components/marketing/AdManagerView";
 import MarketingProspectingView from "@/components/marketing/MarketingProspectingView";
 import { Page, PageHeader, PageTabs, Segmented } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 export default function AccountMarketing() {
+  const { t } = useTranslation("marketing");
   const { accountId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -78,16 +80,16 @@ export default function AccountMarketing() {
     [setSearchParams]
   );
 
-  const currentTab = MARKETING_TABS.find((t) => t.id === activeTab);
+  const currentTab = MARKETING_TABS.find((mt) => mt.id === activeTab);
 
   return (
     <Page>
       <PageHeader
-        title="Marketing"
-        description={currentTab?.description ? `${currentTab.description}.` : undefined}
+        title={t("hub.title")}
+        description={currentTab?.description ? `${t(`hub.tabs.${currentTab.id}.description`, { defaultValue: currentTab.description })}.` : undefined}
       >
         <PageTabs
-          items={MARKETING_TABS.map((t) => ({ key: t.id, label: t.label }))}
+          items={MARKETING_TABS.map((mt) => ({ key: mt.id, label: t(`hub.tabs.${mt.id}.label`, { defaultValue: mt.label }) }))}
           value={activeTab}
           onChange={handleTabChange}
         />
@@ -96,7 +98,7 @@ export default function AccountMarketing() {
       {activeTab === "emails" && (
         <Segmented
           className="self-start"
-          items={EMAIL_SUB_PILLS.map((pill) => ({ key: pill.id, label: pill.label }))}
+          items={EMAIL_SUB_PILLS.map((pill) => ({ key: pill.id, label: t(`hub.pills.${pill.id}`, { defaultValue: pill.label }) }))}
           value={activeView}
           onChange={handleEmailViewChange}
         />

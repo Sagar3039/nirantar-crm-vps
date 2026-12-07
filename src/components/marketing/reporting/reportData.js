@@ -85,12 +85,12 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
 export const RANGE_PRESETS = [
-  { key: "7d", label: "Last 7 days" },
-  { key: "30d", label: "Last 30 days" },
-  { key: "90d", label: "Last 90 days" },
-  { key: "year", label: "This year" },
-  { key: "all", label: "All time" },
-  { key: "custom", label: "Custom" },
+  { key: "7d", label: "Last 7 days" }, // i18n-ignore: English fallback; shown through marketing:reports.range
+  { key: "30d", label: "Last 30 days" }, // i18n-ignore: English fallback; shown through marketing:reports.range
+  { key: "90d", label: "Last 90 days" }, // i18n-ignore: English fallback; shown through marketing:reports.range
+  { key: "year", label: "This year" }, // i18n-ignore: English fallback; shown through marketing:reports.range
+  { key: "all", label: "All time" }, // i18n-ignore: English fallback; shown through marketing:reports.range
+  { key: "custom", label: "Custom" }, // i18n-ignore: English fallback; shown through marketing:reports.range
 ];
 
 /** { from: Date|null, to: Date|null } for a preset (or custom "YYYY-MM-DD" strings). */

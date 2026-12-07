@@ -1,0 +1,46 @@
+{
+  "title": "Marketing",
+  "tabs": {
+    "emails": {
+      "label": "Emails",
+      "description": "Email marketing analytics, campaigns, and templates"
+    },
+    "social": {
+      "label": "Social Planner",
+      "description": "Plan posts by channel; connect accounts to auto-publish"
+    },
+    "snippets": {
+      "label": "Snippets",
+      "description": "Reusable text snippets for messaging and templates"
+    },
+    "countdown-timers": {
+      "label": "Countdown Timers",
+      "description": "Visual countdown timers for marketing campaigns and funnels"
+    },
+    "trigger-links": {
+      "label": "Trigger Links",
+      "description": "Trackable links with automated triggers on click"
+    },
+    "affiliate-manager": {
+      "label": "Affiliate Manager",
+      "description": "Manage affiliate partners, referral links, and commission payouts"
+    },
+    "brand-boards": {
+      "label": "Brand Boards",
+      "description": "Brand colors, fonts, assets, and voice guidelines"
+    },
+    "ad-manager": {
+      "label": "Ad Manager",
+      "description": "Record ad spend and results from Google, Meta and LinkedIn"
+    },
+    "prospecting": {
+      "label": "Prospecting",
+      "description": "Add prospective business leads by hand and follow up from Contacts"
+    }
+  },
+  "pills": {
+    "statistics": "Statistics",
+    "campaigns": "Campaigns",
+    "templates": "Templates"
+  }
+}

@@ -16,78 +16,78 @@ import {
 export const MARKETING_TABS = [
   {
     id: "emails",
-    label: "Emails",
+    label: "Emails", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Mail,
-    description: "Email marketing analytics, campaigns, and templates",
+    description: "Email marketing analytics, campaigns, and templates", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "social",
-    label: "Social Planner",
+    label: "Social Planner", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Share2,
-    description: "Plan posts by channel; connect accounts to auto-publish",
+    description: "Plan posts by channel; connect accounts to auto-publish", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "snippets",
-    label: "Snippets",
+    label: "Snippets", // i18n-ignore: English fallback; shown through marketing:hub
     icon: FileText,
-    description: "Reusable text snippets for messaging and templates",
+    description: "Reusable text snippets for messaging and templates", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "countdown-timers",
-    label: "Countdown Timers",
+    label: "Countdown Timers", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Timer,
-    description: "Visual countdown timers for marketing campaigns and funnels",
+    description: "Visual countdown timers for marketing campaigns and funnels", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "trigger-links",
-    label: "Trigger Links",
+    label: "Trigger Links", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Link2,
-    description: "Trackable links with automated triggers on click",
+    description: "Trackable links with automated triggers on click", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "affiliate-manager",
-    label: "Affiliate Manager",
+    label: "Affiliate Manager", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Handshake,
-    description: "Manage affiliate partners, referral links, and commission payouts",
+    description: "Manage affiliate partners, referral links, and commission payouts", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "brand-boards",
-    label: "Brand Boards",
+    label: "Brand Boards", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Palette,
-    description: "Brand colors, fonts, assets, and voice guidelines",
+    description: "Brand colors, fonts, assets, and voice guidelines", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "ad-manager",
-    label: "Ad Manager",
+    label: "Ad Manager", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Target,
-    description: "Record ad spend and results from Google, Meta and LinkedIn",
+    description: "Record ad spend and results from Google, Meta and LinkedIn", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "prospecting",
-    label: "Prospecting",
+    label: "Prospecting", // i18n-ignore: English fallback; shown through marketing:hub
     icon: UserSearch,
-    description: "Add prospective business leads by hand and follow up from Contacts",
+    description: "Add prospective business leads by hand and follow up from Contacts", // i18n-ignore: English fallback; shown through marketing:hub
   },
 ];
 
 export const EMAIL_SUB_PILLS = [
   {
     id: "statistics",
-    label: "Statistics",
+    label: "Statistics", // i18n-ignore: English fallback; shown through marketing:hub
     icon: BarChart2,
-    description: "Campaign delivery, open, and click performance metrics",
+    description: "Campaign delivery, open, and click performance metrics", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "campaigns",
-    label: "Campaigns",
+    label: "Campaigns", // i18n-ignore: English fallback; shown through marketing:hub
     icon: Send,
-    description: "Manage, create, and dispatch email campaigns",
+    description: "Manage, create, and dispatch email campaigns", // i18n-ignore: English fallback; shown through marketing:hub
   },
   {
     id: "templates",
-    label: "Templates",
+    label: "Templates", // i18n-ignore: English fallback; shown through marketing:hub
     icon: FileText,
-    description: "Centralized email template library",
+    description: "Centralized email template library", // i18n-ignore: English fallback; shown through marketing:hub
   },
 ];
 
@@ -223,25 +223,25 @@ export const SAMPLE_EMAIL_STATISTICS = {
 
   // Funnel Stages: Delivered (100%), Opened (38%), Clicked (11%), Ordered (1%)
   funnel: [
-    { key: "delivered", label: "Delivered", count: 24580, percentage: 100, color: "bg-blue-600" },
-    { key: "opened", label: "Opened", count: 9232, percentage: 38, color: "bg-blue-400" },
-    { key: "clicked", label: "Clicked", count: 2704, percentage: 11, color: "bg-emerald-600" },
-    { key: "ordered", label: "Ordered", count: 246, percentage: 1, color: "bg-amber-600" },
+    { key: "delivered", label: "Delivered", count: 24580, percentage: 100, color: "bg-blue-600" }, // i18n-ignore: sample statistics data
+    { key: "opened", label: "Opened", count: 9232, percentage: 38, color: "bg-blue-400" }, // i18n-ignore: sample statistics data
+    { key: "clicked", label: "Clicked", count: 2704, percentage: 11, color: "bg-emerald-600" }, // i18n-ignore: sample statistics data
+    { key: "ordered", label: "Ordered", count: 246, percentage: 1, color: "bg-amber-600" }, // i18n-ignore: sample statistics data
   ],
 
   // Channel Distribution
   channels: [
-    { key: "email_campaign", label: "Email Campaign", count: 14200, percentage: 57.8, color: "#3b82f6" },
-    { key: "workflow_campaign", label: "Workflow Campaign", count: 5800, percentage: 23.6, color: "#60a5fa" },
-    { key: "bulk_action", label: "Bulk Action Campaign", count: 3200, percentage: 13.0, color: "#10b981" },
-    { key: "email_sequences", label: "Email sequences", count: 1380, percentage: 5.6, color: "#f59e0b" },
+    { key: "email_campaign", label: "Email Campaign", count: 14200, percentage: 57.8, color: "#3b82f6" }, // i18n-ignore: sample statistics data
+    { key: "workflow_campaign", label: "Workflow Campaign", count: 5800, percentage: 23.6, color: "#60a5fa" }, // i18n-ignore: sample statistics data
+    { key: "bulk_action", label: "Bulk Action Campaign", count: 3200, percentage: 13.0, color: "#10b981" }, // i18n-ignore: sample statistics data
+    { key: "email_sequences", label: "Email sequences", count: 1380, percentage: 5.6, color: "#f59e0b" }, // i18n-ignore: sample statistics data
   ],
 
   // 4 KPI Cards
   kpiCards: [
     {
       id: "delivered",
-      label: "Email Delivered",
+      label: "Email Delivered", // i18n-ignore: sample statistics data
       count: 24580,
       rate: "98.40%",
       subtext: "Delivery rate",
@@ -251,7 +251,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "bounced",
-      label: "Bounced",
+      label: "Bounced", // i18n-ignore: sample statistics data
       count: 398,
       rate: "1.60%",
       subtext: "Hard & soft bounces",
@@ -261,7 +261,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "unsubscribed",
-      label: "Unsubscribed",
+      label: "Unsubscribed", // i18n-ignore: sample statistics data
       count: 42,
       rate: "0.17%",
       subtext: "Opt-outs",
@@ -271,7 +271,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "spam",
-      label: "Spam Complaints",
+      label: "Spam Complaints", // i18n-ignore: sample statistics data
       count: 3,
       rate: "0.01%",
       subtext: "Reported as spam",
@@ -285,7 +285,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
   topPerformingEmails: [
     {
       id: "camp-001",
-      title: "Summer Promo Blast - 40% Off VIP Early Access",
+      title: "Summer Promo Blast - 40% Off VIP Early Access", // i18n-ignore: sample statistics data
       subject: "Exclusive 40% VIP Discount Inside 🔥",
       executionDate: "2026-10-04",
       delivered: 6850,
@@ -298,7 +298,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "camp-002",
-      title: "Customer Onboarding Sequence - Welcome & Setup Guide",
+      title: "Customer Onboarding Sequence - Welcome & Setup Guide", // i18n-ignore: sample statistics data
       subject: `Welcome to ${BRAND.name}! Here's how to get started`,
       executionDate: "2026-10-02",
       delivered: 5420,
@@ -311,7 +311,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "camp-003",
-      title: "Weekly Product Digest - Autumn Feature Drop",
+      title: "Weekly Product Digest - Autumn Feature Drop", // i18n-ignore: sample statistics data
       subject: "What's new this week in your dashboard",
       executionDate: "2026-09-28",
       delivered: 5100,
@@ -324,7 +324,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "camp-004",
-      title: "Re-engagement Flash Sale - We Miss You",
+      title: "Re-engagement Flash Sale - We Miss You", // i18n-ignore: sample statistics data
       subject: "Still looking for an all-in-one CRM solution?",
       executionDate: "2026-09-24",
       delivered: 4210,
@@ -337,7 +337,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
     },
     {
       id: "camp-005",
-      title: "VIP Exclusive Webinar Invite - Scaling Sales Pipeline",
+      title: "VIP Exclusive Webinar Invite - Scaling Sales Pipeline", // i18n-ignore: sample statistics data
       subject: "Invitation: Live Masterclass with Growth Leaders",
       executionDate: "2026-09-20",
       delivered: 3000,

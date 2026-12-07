@@ -1,0 +1,61 @@
+{
+  "needNameEmail": "Escribe un nombre y un correo",
+  "added": "Afiliado agregado",
+  "addFailed": "No se pudo agregar el afiliado",
+  "removed": "Afiliado eliminado",
+  "removeFailed": "No se pudo eliminar el afiliado",
+  "nowActive": "El afiliado ahora está activo",
+  "nowPaused": "El afiliado ahora está en pausa",
+  "statusFailed": "No se pudo actualizar el estado del afiliado",
+  "copied": "Se copió el código \"{{code}}\" al portapapeles",
+  "intro": "Da a cada socio un código de referido. Los leads que llegan con él se le acreditan; las ventas y la comisión salen de las oportunidades ganadas.",
+  "howButton": "Cómo funcionan los referidos",
+  "add": "Agregar afiliado",
+  "stat": {
+    "active": "Afiliados activos",
+    "referrals": "Referidos totales",
+    "sales": "Ventas generadas",
+    "partial": "De las oportunidades que tienes o sigues",
+    "payouts": "Comisiones a pagar"
+  },
+  "partners": "Socios afiliados",
+  "search": "Buscar por nombre, correo o código…",
+  "loading": "Cargando afiliados…",
+  "none": "Aún no hay afiliados",
+  "noneBody": "Agrega un socio y comparte su código. Los leads enviados con ref=CODE se le acreditan.",
+  "col": {
+    "partner": "Socio",
+    "code": "Código promocional",
+    "referrals": "Referidos",
+    "sales": "Volumen de ventas",
+    "commissions": "Comisiones",
+    "status": "Estado",
+    "actions": "Acciones"
+  },
+  "rate": "Tasa de comisión",
+  "copyTitle": "Haz clic para copiar el código promocional",
+  "status": {
+    "active": "activo",
+    "paused": "en pausa"
+  },
+  "pause": "Pausar",
+  "activate": "Activar",
+  "remove": "Eliminar afiliado",
+  "addTitle": "Agregar socio afiliado",
+  "fullName": "Nombre completo",
+  "namePlaceholder": "p. ej., Alex Morgan",
+  "email": "Correo",
+  "customCode": "Código promocional propio (opcional)",
+  "codePlaceholder": "p. ej., ALEX20 (se genera solo si lo dejas vacío)",
+  "share": "{{n}} % de los ingresos",
+  "shareStandard": "{{n}} % de los ingresos (estándar)",
+  "shareVip": "{{n}} % de los ingresos (VIP)",
+  "adding": "Agregando…",
+  "how": {
+    "title": "Cómo se registran los referidos",
+    "body": "Un lead se acredita a un afiliado cuando se crea mediante un <strong>webhook entrante</strong> (Automatización → disparador “Webhook entrante”) y los datos enviados incluyen el código del afiliado como <code>ref</code>, <code>affiliate_code</code> o <code>referral_code</code>:",
+    "active": "Solo cuentan los códigos de afiliados <em>activos</em> de esta subcuenta; el primer referente conserva el crédito.",
+    "sales": "<strong>Ventas</strong> = valor de las oportunidades ganadas de los contactos referidos. <strong>Ganancias</strong> = ventas × la tasa de comisión.",
+    "payouts": "El pago de comisiones se hace fuera del CRM."
+  }
+}

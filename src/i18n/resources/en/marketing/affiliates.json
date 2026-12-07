@@ -1,0 +1,61 @@
+{
+  "needNameEmail": "Please enter a name and email",
+  "added": "Affiliate partner added successfully",
+  "addFailed": "Could not add affiliate",
+  "removed": "Affiliate removed",
+  "removeFailed": "Could not remove affiliate",
+  "nowActive": "Affiliate status updated to active",
+  "nowPaused": "Affiliate status updated to paused",
+  "statusFailed": "Could not update affiliate status",
+  "copied": "Copied code \"{{code}}\" to clipboard",
+  "intro": "Give each partner a referral code. Leads that arrive with it are credited to them; sales and commission come from won opportunities.",
+  "howButton": "How Referrals Work",
+  "add": "Add Affiliate",
+  "stat": {
+    "active": "Active Affiliates",
+    "referrals": "Total Referrals",
+    "sales": "Sales Generated",
+    "partial": "From opportunities you own or follow",
+    "payouts": "Commission Payouts"
+  },
+  "partners": "Affiliate Partners",
+  "search": "Search by name, email, or code…",
+  "loading": "Loading affiliates…",
+  "none": "No affiliates yet",
+  "noneBody": "Add a partner and share their code. Leads sent with ref=CODE are credited to them.",
+  "col": {
+    "partner": "Partner",
+    "code": "Promo Code",
+    "referrals": "Referrals",
+    "sales": "Sales Volume",
+    "commissions": "Commissions",
+    "status": "Status",
+    "actions": "Actions"
+  },
+  "rate": "Commission Rate",
+  "copyTitle": "Click to copy promo code",
+  "status": {
+    "active": "active",
+    "paused": "paused"
+  },
+  "pause": "Pause",
+  "activate": "Activate",
+  "remove": "Remove Affiliate",
+  "addTitle": "Add Affiliate Partner",
+  "fullName": "Full Name",
+  "namePlaceholder": "e.g. Alex Morgan",
+  "email": "Email Address",
+  "customCode": "Custom Promo Code (Optional)",
+  "codePlaceholder": "e.g. ALEX20 (auto-generated if empty)",
+  "share": "{{n}}% Revenue Share",
+  "shareStandard": "{{n}}% Revenue Share (Standard)",
+  "shareVip": "{{n}}% Revenue Share (VIP)",
+  "adding": "Adding…",
+  "how": {
+    "title": "How referrals are tracked",
+    "body": "A lead is credited to an affiliate when it is created through an <strong>Inbound webhook</strong> (Automation → trigger “Inbound webhook”) and the posted data includes the affiliate's code as <code>ref</code>, <code>affiliate_code</code> or <code>referral_code</code>:",
+    "active": "Only codes of <em>active</em> affiliates in this sub-account count; the first referrer keeps the credit.",
+    "sales": "<strong>Sales</strong> = value of Won opportunities of the referred contacts. <strong>Earnings</strong> = sales × the commission rate.",
+    "payouts": "Paying commissions out is done outside the CRM."
+  }
+}

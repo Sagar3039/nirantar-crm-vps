@@ -17,6 +17,9 @@ import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgS
 import { scopedList } from "@/lib/accountDocs";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 import { SYSTEM_EMAIL_TEMPLATES, TEMPLATE_CATEGORIES } from "./systemEmailTemplates";
+
+/** Translation key of a built-in template category ("Welcome & Onboarding" -> welcome). */
+const CATEGORY_KEYS = { "All Categories": "all", "Welcome & Onboarding": "welcome", "Promotional & Offers": "promo", "Newsletter & Digest": "newsletter", "Nurture & Follow-Up": "nurture", "Events & Webinars": "events", "Feedback & Reviews": "feedback" }; // i18n-ignore: lookup keys, labels come from marketing:templates.system.category
 import { useTranslation, Trans } from "@/i18n/react";
 import { formatDate } from "@/i18n/format";
 
@@ -319,7 +322,7 @@ export default function EmailTemplatesView({ accountId }) {
                     : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"
                 }`}
               >
-                {cat}
+                {t(`templates.system.category.${CATEGORY_KEYS[cat]}`, { defaultValue: cat })}
               </button>
             ))}
           </div>
@@ -341,13 +344,13 @@ export default function EmailTemplatesView({ accountId }) {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">
-                      {tmpl.category}
+                      {CATEGORY_KEYS[tmpl.category] ? t(`templates.system.category.${CATEGORY_KEYS[tmpl.category]}`) : tmpl.category}
                     </span>
                     <span className="text-[11px] text-ink-4">{t("templates.dragDrop")}</span>
                   </div>
-                  <h4 className="text-[14px] font-semibold text-ink line-clamp-1">{tmpl.name}</h4>
+                  <h4 className="text-[14px] font-semibold text-ink line-clamp-1">{t(`templates.system.${tmpl.id}.name`, { defaultValue: tmpl.name })}</h4>
                   <p className="text-[12px] text-ink-3 font-mono line-clamp-1">{tmpl.subject}</p>
-                  <p className="text-[12.5px] text-ink-3 line-clamp-2 leading-relaxed">{tmpl.desc}</p>
+                  <p className="text-[12.5px] text-ink-3 line-clamp-2 leading-relaxed">{t(`templates.system.${tmpl.id}.desc`, { defaultValue: tmpl.desc })}</p>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-line/60 pt-3 mt-4 gap-2">

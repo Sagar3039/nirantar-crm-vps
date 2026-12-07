@@ -1,0 +1,46 @@
+{
+  "title": "Marketing",
+  "tabs": {
+    "emails": {
+      "label": "Correos",
+      "description": "Analítica de email marketing, campañas y plantillas"
+    },
+    "social": {
+      "label": "Planificador social",
+      "description": "Planifica publicaciones por canal; conecta cuentas para publicar automáticamente"
+    },
+    "snippets": {
+      "label": "Fragmentos",
+      "description": "Fragmentos de texto reutilizables para mensajes y plantillas"
+    },
+    "countdown-timers": {
+      "label": "Temporizadores",
+      "description": "Temporizadores de cuenta regresiva para campañas y embudos"
+    },
+    "trigger-links": {
+      "label": "Enlaces disparadores",
+      "description": "Enlaces rastreables que disparan automatizaciones al hacer clic"
+    },
+    "affiliate-manager": {
+      "label": "Gestor de afiliados",
+      "description": "Gestiona socios afiliados, enlaces de referido y pagos de comisiones"
+    },
+    "brand-boards": {
+      "label": "Tableros de marca",
+      "description": "Colores, fuentes, recursos y pautas de tono de la marca"
+    },
+    "ad-manager": {
+      "label": "Gestor de anuncios",
+      "description": "Registra el gasto y los resultados de anuncios de Google, Meta y LinkedIn"
+    },
+    "prospecting": {
+      "label": "Prospección",
+      "description": "Agrega a mano posibles clientes y dales seguimiento desde Contactos"
+    }
+  },
+  "pills": {
+    "statistics": "Estadísticas",
+    "campaigns": "Campañas",
+    "templates": "Plantillas"
+  }
+}
