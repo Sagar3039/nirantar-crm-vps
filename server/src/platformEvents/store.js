@@ -102,6 +102,9 @@ export async function userById(db, id) {
 }
 
 /** The people one action of a rule goes to, for one event (deduplicated, capped). */
+/** Ticket and SLA events are about one requester: with no login they are reached by e-mail only, never via their agency's admins. */
+const aboutARequester = (topic) => /^(ticket|sla)\./.test(String(topic || ""));
+
 export async function recipientsFor(db, to, ev) {
   const out = [];
   const p = ev.payload || {};
@@ -110,6 +113,7 @@ export async function recipientsFor(db, to, ev) {
       const u = await userById(db, ev.user_id);
       if (u) out.push(u);
       else if (p.invitee?.email) out.push({ id: null, email: String(p.invitee.email), name: p.invitee.name || "", first_name: String(p.invitee.name || "").split(" ")[0] || "", role: null });
+      else if (aboutARequester(ev.topic)) { if (p.requester?.email) out.push({ id: null, email: String(p.requester.email), name: p.requester.name || "", first_name: String(p.requester.name || "").split(" ")[0] || "", role: null }); }
       else if (ev.sub_account_id && p.scope === "sub_account") out.push(...(await subAccountAdmins(db, ev.sub_account_id)));
       else if (ev.agency_id) out.push(...(await agencyAdmins(db, ev.agency_id)));
     } else if (who === "actor") {

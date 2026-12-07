@@ -35,7 +35,8 @@ export const BRAND = Object.freeze({
     landing: "https://inasuitcase.com",
     app: "https://crm.inasuitcase.com",
     support: "https://support.inasuitcase.com",
-    docs: "https://docs.inasuitcase.com",
+    docs: "https://docs.inasuitcase.com", // the old static help site (docs-site/build.mjs SITE.url); people are sent to helpCenter
+    helpCenter: "https://inasuitcase.com/help-desk", // the public Help Center (src/pages/public/helpdesk), linked as /help-desk
     status: "https://status.inasuitcase.com",
   }),
   colors: Object.freeze({

@@ -39,6 +39,7 @@ export const CATALOGUE = Object.freeze([
   ev("ticket.resolved", "ticket", "Ticket resolved", "A request was marked solved.", "The requester", TICKET_FIELDS),
   ev("ticket.closed", "ticket", "Ticket closed", "A request was closed.", "The requester", TICKET_FIELDS, { note: "Emitted once the support desk has a Closed status." }),
   ev("ticket.reopened", "ticket", "Ticket reopened", "A solved or closed request was opened again.", "The requester", TICKET_FIELDS),
+  ev("sla.breached", "ticket", "SLA breached", "A support case missed its first-response or resolution time.", "The requester", [...TICKET_FIELDS, "sla.milestone"], { note: "No built-in rule: the customer is not told; add a rule for the support team." }),
   ev("account.invited", "account", "Invitation sent", "Someone was invited to an agency or sub-account.", "The invited person", INVITE_FIELDS),
   ev("account.invitation_accepted", "account", "Invitation accepted", "An invited person joined.", "The person who joined", INVITE_FIELDS),
   ev("account.invitation_expiring", "account", "Invitation expiring", "An invitation link expires within 2 days and was not used.", "The invited person", INVITE_FIELDS),

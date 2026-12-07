@@ -185,11 +185,22 @@ The settings are stored in `platform_settings` under the id `support_desk`.
 - `ticket.closed`
 - `ticket.reopened`
 
-Today they go straight to the support mailer (`directDelivery`). To move them to platform events, replace this one line in `createTicketEvents`:
+The customer e-mails go straight to the support mailer (`directDelivery`). Each event is also a platform event (`platformEventOf` in `events.js`), so the System workflows run for it:
 
-```js
-return await deliver(type, payload); // Phase 2: return emitPlatformEvent(db, type, payload);
-```
+| Desk event | Platform event |
+|---|---|
+| `ticket.updated`, an agent's answer | `ticket.replied`. Built-in rule: the "Support replied" highlight. |
+| `ticket.resolved` | `ticket.resolved`. Built-in rule: the "Ticket resolved" pop-up. |
+| `ticket.created` / `ticket.closed` / `ticket.reopened` | The same name. |
+| `ticket.updated`, a customer message | `ticket.updated` |
+| `ticket.updated`, an SLA breach | `sla.breached`. No built-in rule. |
+| `ticket.updated`, a status move or escalation | None. These are internal. |
+
+- **No second event.** Every case has a request thread row in `app_support_requests`. The widget, e-mail-to-case and the web form all write one. That table's triggers (`999zz_platform_events.sql`) already raise the `ticket.*` events. So the desk sends those only for a case without the row (`legacy_thread` false). Two events would mean two pop-ups.
+- **SLA breaches always go out.** The old table has no SLA events.
+- **Scope and dedupe key.** The scope is the requester's login, the agency and the sub-account. The dedupe key is `desk:<event>:<case>:<when>`.
+- **A requester with no login** (`ticket.*` / `sla.*`) is reached at their e-mail address only. It never falls back to the agency's admins.
+- **No duplicate e-mails.** The built-in ticket rules are in-app only, so the customer is never e-mailed twice. `server/test/support-desk-platform-events.test.js` checks this.
 
 The e-mails:
 
@@ -251,4 +262,3 @@ The two sides stay in sync both ways: the old inbox's replies, notes and status 
 - Auto-close of cases left Waiting on Customer with no answer.
 - Linking the billing webhook to `past_due_since`.
 - Retiring the old inbox.
-- Moving the ticket events to `emitPlatformEvent` once the platform-events branch lands.

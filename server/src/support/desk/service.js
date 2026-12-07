@@ -241,6 +241,14 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       return null;
     }
   }
+  /** Opened from the in-app Support page: its old request row's triggers already raise the platform events. */
+  async function hasLegacyThread(id) {
+    try {
+      return Boolean((await pool.query("SELECT 1 FROM app_support_requests WHERE parent_id = '' AND id = $1 LIMIT 1", [id])).rows[0]);
+    } catch {
+      return false;
+    }
+  }
   async function tell(type, c, extra = {}) {
     const s = await settings();
     const payload = {
@@ -250,6 +258,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
       ...extra,
     };
     payload.case.resolution_summary = c.resolution_summary || "";
+    payload.legacy_thread = await hasLegacyThread(c.id);
     return emit(pool, type, payload);
   }
 
@@ -453,6 +462,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
   async function onCustomerMessage(caseId, actor, { skipLegacy = true, channel = "widget" } = {}) {
     const c = await caseOf(caseId);
     await event(pool, caseId, actor, "customer_reply", { payload: { channel } });
+    if (!M.DONE_STATES.includes(c.status)) await tell("ticket.updated", c, { silent: true, change: "customer_reply" });
     if (c.status === "waiting_on_customer") return transition(caseId, "in_progress", { actor, skipLegacy });
     if (M.DONE_STATES.includes(c.status)) return transition(caseId, "reopened", { actor, skipLegacy });
     await pool.query("UPDATE support_cases SET updated_at = now() WHERE id = $1", [caseId]);
@@ -953,7 +963,8 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
         const what = m.kind === "first_response" ? "first response" : "resolution";
         if (alert === "breach") {
           await alerts({ kind: "breach", uids: await managers(), case: { id: m.case_id, number: Number(m.number), subject: m.subject, severity: m.case_severity, tier: m.case_tier }, title: `SLA breached: ${what} on case #${m.number}`, body: `${m.case_severity} · ${m.subject}`.slice(0, 200) });
-          await emit(pool, "ticket.updated", { case: { id: m.case_id, number: Number(m.number), subject: m.subject }, change: "sla_breach", milestone: m.kind, silent: true });
+          const bc = await findCase(m.case_id).catch(() => null);
+          await emit(pool, "ticket.updated", { case: bc ? present(bc) : { id: m.case_id, number: Number(m.number), subject: m.subject }, change: "sla_breach", milestone: m.kind, silent: true });
         } else if (m.assignee_uid) {
           await alerts({ kind: "warning", uids: [m.assignee_uid], case: { id: m.case_id, number: Number(m.number), subject: m.subject }, title: `SLA ${s.warn_pct}%: ${what} on case #${m.number}`, body: m.subject.slice(0, 200) });
         }
