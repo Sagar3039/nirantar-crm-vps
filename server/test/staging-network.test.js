@@ -159,3 +159,7 @@ test("rollout.sh refuses a staging release while the isolated staging's database
   assert.ok(r.includes(`if [ "$env" = staging ] && ! grep -q 'name: nirantar_backend' "$DIR/docker-compose.yml" && [ ! -e /etc/nirantar/staging-own-pg ]; then`));
   assert.ok(r.indexOf("run staging/staging-db.sh move first") < r.indexOf('dc run --rm --no-deps "$MIGRATE"'));
 });
+
+test("staging-db.sh is executable on the VPS (install.sh chmods it; the runbook runs it directly)", () => {
+  assert.match(read("install.sh"), /^chmod 700 \.\/\*\.sh postgres\/roles\.sh staging\/\*\.sh;/m);
+});
