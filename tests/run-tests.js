@@ -141,6 +141,7 @@ const waveFiles = [
   'quill-fork.test.js',
   'caddy-hsts.test.js',
   'rls-trial-script.test.js',
+  'zod-4.test.js',
   'subaccount-admin-scope.test.js',
   'team-permissions.test.js',
   'error-reporting.test.js',
