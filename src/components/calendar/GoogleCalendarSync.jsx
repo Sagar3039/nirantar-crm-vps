@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Calendar, Check, Loader2, Link2, RefreshCw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import {
   connectGoogleCalendar,
   disconnectGoogleCalendar,
@@ -14,6 +15,7 @@ import {
  * Provides real OAuth connection, live event synchronization, and token management.
  */
 export default function GoogleCalendarSync({ subAccountId, onEvents, onConnectedChange }) {
+  const { t } = useTranslation("calendar");
   const [connected, setConnected] = useState(false);
   const [connectedEmail, setConnectedEmail] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -31,7 +33,7 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
     } catch (err) {
       console.warn("Failed to fetch Google Calendar events:", err);
       if (err.message?.includes("expired")) {
-        toast.error("Google Calendar session expired. Please reconnect.");
+        toast.error(t("google_sync.toasts.expired"));
         setConnected(false);
         onConnectedChange?.(false);
         onEvents?.([]);
@@ -63,7 +65,7 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
       setConnectedEmail(email);
       await syncEvents(accessToken);
     } catch (err) {
-      toast.error(err.message || "Failed to connect to Google Calendar");
+      toast.error(err.message || t("google_sync.toasts.connect_failed"));
     } finally {
       setConnecting(false);
     }
@@ -77,9 +79,9 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
       setEventCount(0);
       onConnectedChange?.(false);
       onEvents?.([]);
-      toast.success("Google Calendar disconnected");
+      toast.success(t("google_sync.toasts.disconnected"));
     } catch (err) {
-      toast.error("Failed to disconnect");
+      toast.error(t("google_sync.toasts.disconnect_failed"));
     }
   };
 
@@ -92,27 +94,27 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h4 className="text-xs font-semibold text-ink">
-              Google Calendar Sync
+              {t("google_sync.title")}
             </h4>
             {connected && (
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                <Check aria-hidden="true" className="w-3 h-3" /> Connected
+                <Check aria-hidden="true" className="w-3 h-3" /> {t("google_sync.connected")}
               </span>
             )}
           </div>
           <p className="text-xs text-ink-3 truncate">
             {loading
-              ? "Checking calendar sync…"
+              ? t("google_sync.checking")
               : connected
-              ? `Syncing ${eventCount} event${eventCount === 1 ? "" : "s"} from ${connectedEmail || "Google"}`
-              : "Connect your Google account to sync meetings and appointments bi-directionally."}
+              ? t("google_sync.syncing", { count: eventCount, source: connectedEmail || "Google" }) // i18n-ignore
+              : t("google_sync.connect_hint")}
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-2 flex-shrink-0">
         {connected && (
-          <button aria-label="Refresh events from Google"
+          <button aria-label={t("google_sync.refresh")}
             type="button"
             onClick={() => {
               const stored = getStoredGoogleCalendarToken();
@@ -120,7 +122,7 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
             }}
             disabled={loading}
             className="p-2 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
-            title="Refresh events from Google"
+            title={t("google_sync.refresh")}
           >
             <RefreshCw aria-hidden="true" className={cn("w-4 h-4", loading && "animate-spin")} />
           </button>
@@ -132,7 +134,7 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
             onClick={handleDisconnect}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-line rounded-xl text-ink-3 hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 transition-colors cursor-pointer"
           >
-            <X aria-hidden="true" className="w-3.5 h-3.5" /> Disconnect
+            <X aria-hidden="true" className="w-3.5 h-3.5" /> {t("google_sync.disconnect")}
           </button>
         ) : (
           <button
@@ -146,7 +148,7 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
             ) : (
               <Link2 aria-hidden="true" className="w-3.5 h-3.5" />
             )}
-            <span>{connecting ? "Connecting…" : "Connect Google Calendar"}</span>
+            <span>{connecting ? t("google_sync.connecting") : t("google_sync.connect")}</span>
           </button>
         )}
       </div>

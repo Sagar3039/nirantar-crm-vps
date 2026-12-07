@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 710 | 346 | 6008 | 14285 | 70.4% |
+| 868 | 713 | 349 | 5948 | 14359 | 70.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14787 | 14787 | 100% | 205 | 0 | 0 |
+| es | 14858 | 14858 | 100% | 205 | 0 | 0 |
 
 ## Modules
 
@@ -40,7 +40,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | portal | 4 | 1 | 65 | 0 | 0% |
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
 | account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
-| calendar | 7 | 4 | 60 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
@@ -78,6 +77,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
 | bulk | 6 | 6 | 0 | 83 | 100% |
+| calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
@@ -347,16 +347,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountDashboard.jsx | 60 | 0 | baseline |
-
-</details>
-
-<details><summary>calendar: 60 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/calendar/CalendarIntegrations.jsx | 34 | 0 | baseline |
-| src/components/calendar/GoogleCalendarSync.jsx | 14 | 0 | baseline |
-| src/components/calendar/SlotPicker.jsx | 12 | 0 | baseline |
 
 </details>
 

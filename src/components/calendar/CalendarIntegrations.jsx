@@ -14,8 +14,8 @@ import {
   updateCalendarSettings
 } from "@/lib/calendarSyncApi";
 import { confirmAction } from "@/components/app/confirm";
-
-const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 /**
  * Calendar connections for the CRM Calendars page: Google Calendar (two-way),
@@ -23,6 +23,8 @@ const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "mediu
  * the CRM calendar, so `onSynced` just asks the page to reload them.
  */
 export default function CalendarIntegrations({ accountId, onSynced, onConnections, userId }) {
+  const { t } = useTranslation("calendar");
+  const fmt = (iso) => (iso ? formatDateTime(iso) : t("integrations.never"));
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [connections, setConnections] = useState([]);
@@ -52,7 +54,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
     const err = p.get("calendar_error");
     if (ok || err) {
       if (ok) {
-        toast.success(`Connected ${CALENDAR_PROVIDERS[ok]?.label || "calendar"} (${p.get("calendar_email") || ""})`);
+        toast.success(t("integrations.toasts.connected", { provider: CALENDAR_PROVIDERS[ok]?.label || t("integrations.calendar_fallback"), email: p.get("calendar_email") || "" }));
         setOpen(true);
         onSynced?.();
       } else toast.error(err);
@@ -75,7 +77,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
       await load();
       onSynced?.();
     } catch (err) {
-      toast.error(err.message || "Something went wrong");
+      toast.error(err.message || t("integrations.toasts.generic_error"));
     } finally {
       setBusy(null);
     }
@@ -88,7 +90,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
       setCalendars((c) => ({ ...c, [provider]: r.calendars || [] }));
       setCalError((e) => ({ ...e, [provider]: null }));
     } catch (err) {
-      setCalError((e) => ({ ...e, [provider]: err.message || "Could not load calendars" }));
+      setCalError((e) => ({ ...e, [provider]: err.message || t("integrations.toasts.load_calendars_failed") }));
     } finally {
       setBusy(null);
     }
@@ -97,13 +99,13 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
   const toggleRead = (conn, calId) => {
     const set = new Set(conn.read_calendar_ids);
     set.has(calId) ? set.delete(calId) : set.add(calId);
-    run(conn.provider, () => updateCalendarSettings(accountId, conn.provider, { read_calendar_ids: [...set] }), () => "Calendars updated");
+    run(conn.provider, () => updateCalendarSettings(accountId, conn.provider, { read_calendar_ids: [...set] }), () => t("integrations.toasts.calendars_updated"));
   };
 
   const summaryText = (r) => {
     const s = r?.results ? Object.values(r.results)[0] : r?.summary;
-    if (!s || s.error) return s?.error || "Synced";
-    return `Synced: ${s.created || 0} new, ${s.updated || 0} updated, ${s.cancelled || 0} cancelled`;
+    if (!s || s.error) return s?.error || t("integrations.synced");
+    return t("integrations.synced_summary", { created: s.created || 0, updated: s.updated || 0, cancelled: s.cancelled || 0 });
   };
 
   return (
@@ -119,20 +121,20 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
           </div>
           <div className="min-w-0">
             <h4 className="text-xs font-semibold text-ink flex items-center gap-2">
-              Calendar Sync
+              {t("integrations.title")}
               {connectedCount > 0 && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                  <Check aria-hidden="true" className="w-3 h-3" /> {connectedCount} connected
+                  <Check aria-hidden="true" className="w-3 h-3" /> {t("integrations.connected_count", { count: connectedCount })}
                 </span>
               )}
               {needsAttention && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30">
-                  <AlertTriangle aria-hidden="true" className="w-3 h-3" /> needs attention
+                  <AlertTriangle aria-hidden="true" className="w-3 h-3" /> {t("integrations.needs_attention")}
                 </span>
               )}
             </h4>
             <p className="text-xs text-ink-3 truncate">
-              Your CRM calendar, plus Google and Outlook (two-way), Cal.com and Calendly.
+              {t("integrations.subtitle")}
             </p>
           </div>
         </div>
@@ -152,29 +154,29 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-ink">{p.label}</span>
                       <span className="text-[10px] font-semibold text-ink-3 bg-surface-3 px-2 py-0.5 rounded-full">
-                        {p.twoWay ? "Two-way" : "Import only"}
+                        {p.twoWay ? t("integrations.two_way") : t("integrations.import_only")}
                       </span>
-                      {conn && !bad && <span className="text-[10px] font-semibold text-emerald-400">Connected</span>}
-                      {bad && <span className="text-[10px] font-semibold text-amber-300">{conn.status === "needs_reauth" ? "Reconnect needed" : "Sync error"}</span>}
+                      {conn && !bad && <span className="text-[10px] font-semibold text-emerald-400">{t("integrations.connected")}</span>}
+                      {bad && <span className="text-[10px] font-semibold text-amber-300">{conn.status === "needs_reauth" ? t("integrations.reconnect_needed") : t("integrations.sync_error")}</span>}
                     </div>
                     <p className="text-xs text-ink-3 mt-0.5">
                       {conn
-                        ? `${conn.email || "Account"} · last synced ${fmt(conn.last_synced_at)}`
+                        ? t("integrations.last_synced", { account: conn.email || t("integrations.account_fallback"), when: fmt(conn.last_synced_at) })
                         : p.twoWay
-                        ? "Events appear in the CRM calendar; appointments you create or edit here are written back to this calendar."
-                        : "Bookings made on your page are imported and matched to contacts by email."}
+                        ? t("integrations.two_way_hint")
+                        : t("integrations.import_hint")}
                     </p>
                     {bad && conn.last_error && <p className="text-xs text-destructive mt-1">{conn.last_error}</p>}
                   </div>
 
                   <div className="flex items-center gap-2 flex-shrink-0">
                     {conn && (
-                      <button aria-label="Sync now"
+                      <button aria-label={t("integrations.sync_now")}
                         type="button"
                         disabled={working}
                         onClick={() => run(p.id, () => syncCalendarNow(accountId, p.id), summaryText)}
                         className="p-2 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-xl disabled:opacity-50 cursor-pointer"
-                        title="Sync now"
+                        title={t("integrations.sync_now")}
                       >
                         <RefreshCw aria-hidden="true" className={cn("w-4 h-4", working && "animate-spin")} />
                       </button>
@@ -184,12 +186,12 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                         type="button"
                         disabled={working}
                         onClick={async () => {
-                          if (await confirmAction({ title: `Disconnect ${p.label}?`, description: "Already-synced appointments stay in the CRM but stop syncing.", confirmText: "Disconnect" }))
-                            run(p.id, () => disconnectCalendar(accountId, p.id), () => `${p.label} disconnected`);
+                          if (await confirmAction({ title: t("integrations.disconnect_confirm.title", { provider: p.label }), description: t("integrations.disconnect_confirm.body"), confirmText: t("integrations.disconnect") }))
+                            run(p.id, () => disconnectCalendar(accountId, p.id), () => t("integrations.toasts.disconnected", { provider: p.label }));
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-line rounded-xl text-ink-3 hover:text-destructive hover:border-destructive/40 cursor-pointer"
                       >
-                        <X aria-hidden="true" className="w-3.5 h-3.5" /> Disconnect
+                        <X aria-hidden="true" className="w-3.5 h-3.5" /> {t("integrations.disconnect")}
                       </button>
                     ) : null}
                     {(!conn || conn.status === "needs_reauth") && p.auth === "oauth" && (
@@ -200,7 +202,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-primary text-white rounded-lg hover:bg-[#3b76f6] disabled:opacity-60 cursor-pointer active:scale-[0.98]"
                       >
                         {working ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2 aria-hidden="true" className="w-3.5 h-3.5" />}
-                        {conn ? "Reconnect" : "Connect"}
+                        {conn ? t("integrations.reconnect") : t("integrations.connect")}
                       </button>
                     )}
                   </div>
@@ -209,11 +211,11 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                 {conn?.status === "connected" && (
                   <div className="rounded-xl border border-line bg-surface-2 p-3 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                      <label className="text-[11px] font-semibold text-ink w-28 flex-shrink-0">Sync mode</label>
+                      <label className="text-[11px] font-semibold text-ink w-28 flex-shrink-0">{t("integrations.sync_mode")}</label>
                       <select
                         value={conn.sync_mode}
                         disabled={working}
-                        onChange={(e) => run(p.id, () => updateCalendarSettings(accountId, p.id, { sync_mode: e.target.value }), () => "Sync mode updated")}
+                        onChange={(e) => run(p.id, () => updateCalendarSettings(accountId, p.id, { sync_mode: e.target.value }), () => t("integrations.toasts.sync_mode_updated"))}
                         className="h-8 px-2 text-xs rounded-lg border border-input bg-canvas"
                       >
                         {SYNC_MODES.map((m) => (
@@ -232,7 +234,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                             onChange={(e) => run(p.id, () => updateCalendarSettings(accountId, p.id, { push_enabled: e.target.checked }))}
                             className="rounded h-4 w-4 cursor-pointer"
                           />
-                          Write CRM appointments to this calendar
+                          {t("integrations.push_enabled")}
                         </label>
                         <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer select-none">
                           <input
@@ -241,24 +243,24 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                             onChange={(e) => run(p.id, () => updateCalendarSettings(accountId, p.id, { all_day_blocks: e.target.checked }))}
                             className="rounded h-4 w-4 cursor-pointer"
                           />
-                          All-day events block availability
+                          {t("integrations.all_day_blocks")}
                         </label>
 
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold text-ink">Calendars</span>
+                            <span className="text-[11px] font-semibold text-ink">{t("integrations.calendars")}</span>
                             <button
                               type="button"
                               disabled={working}
                               onClick={() => loadCalendars(p.id)}
                               className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer"
                             >
-                              {calendars[p.id] ? "Refresh list" : "Choose calendars"}
+                              {calendars[p.id] ? t("integrations.refresh_list") : t("integrations.choose_calendars")}
                             </button>
                           </div>
                           {calError[p.id] && <p className="text-[11px] text-destructive">{calError[p.id]}</p>}
                           {conn.can_list_calendars === false && !calendars[p.id] && (
-                            <p className="text-[11px] text-amber-300">Reconnect to allow listing your calendars. Until then only your primary calendar syncs.</p>
+                            <p className="text-[11px] text-amber-300">{t("integrations.reconnect_to_list")}</p>
                           )}
                           {(calendars[p.id] || []).map((c) => {
                             const isWrite = (conn.write_calendar_id || (c.primary ? c.id : null)) === c.id;
@@ -271,9 +273,9 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                                   disabled={isWrite || working}
                                   onChange={() => toggleRead(conn, c.id)}
                                   className="rounded h-4 w-4 cursor-pointer"
-                                  title="Read this calendar for busy time and events"
+                                  title={t("integrations.read_calendar")}
                                 />
-                                <span className="truncate flex-1">{c.name}{c.primary ? " (primary)" : ""}</span>
+                                <span className="truncate flex-1">{c.primary ? t("integrations.primary_name", { name: c.name }) : c.name}</span>
                                 {c.writable && (
                                   <label className="flex items-center gap-1 text-[11px] text-ink-3 cursor-pointer">
                                     <input
@@ -281,16 +283,16 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                                       name={`write-${p.id}`}
                                       checked={isWrite}
                                       disabled={working}
-                                      onChange={() => run(p.id, () => updateCalendarSettings(accountId, p.id, { write_calendar_id: c.id }), () => "Booking calendar updated")}
+                                      onChange={() => run(p.id, () => updateCalendarSettings(accountId, p.id, { write_calendar_id: c.id }), () => t("integrations.toasts.booking_calendar_updated"))}
                                     />
-                                    Bookings go here
+                                    {t("integrations.bookings_go_here")}
                                   </label>
                                 )}
                               </div>
                             );
                           })}
                           <p className="text-[11px] text-ink-3">
-                            Checked calendars are read for events and busy time. "Bookings go here" is where new CRM appointments are written.
+                            {t("integrations.calendars_hint")}
                           </p>
                         </div>
                       </>
@@ -303,7 +305,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                     className="flex flex-col sm:flex-row gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      run(p.id, () => connectCalendarApiKey(accountId, p.id, keyInput[p.id] || ""), (r) => `Connected ${p.label}. ${summaryText(r)}`).then(() =>
+                      run(p.id, () => connectCalendarApiKey(accountId, p.id, keyInput[p.id] || ""), (r) => t("integrations.toasts.connected_key", { provider: p.label, summary: summaryText(r) })).then(() =>
                         setKeyInput((k) => ({ ...k, [p.id]: "" }))
                       );
                     }}
@@ -321,7 +323,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                       disabled={working || !(keyInput[p.id] || "").trim()}
                       className="h-9 px-4 text-xs font-semibold bg-primary text-white rounded-lg hover:bg-[#3b76f6] disabled:opacity-60 cursor-pointer"
                     >
-                      {working ? "Connecting…" : "Connect"}
+                      {working ? t("integrations.connecting") : t("integrations.connect")}
                     </button>
                     <span className="text-[11px] text-ink-3 self-center">{p.keyHelp}</span>
                   </form>
