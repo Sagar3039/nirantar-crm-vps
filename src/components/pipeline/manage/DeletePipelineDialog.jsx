@@ -5,9 +5,8 @@ import { confirmAction } from "@/components/app/confirm";
 import { countDeals } from "@/lib/pipelineOps";
 import { followBulkAction, startPipelineJob } from "@/lib/bulkActions";
 import { stagesForEditing } from "./stageModel";
+import { useTranslation } from "@/i18n/react";
 import { setDefaultPipelineDirect, deletePipelineDirect, friendlyError } from "./pipelineAdmin";
-
-const plural = (n) => `${n} ${n === 1 ? "opportunity" : "opportunities"}`;
 
 /**
  * Asks where a pipeline's opportunities should go before it is deleted.
@@ -15,6 +14,7 @@ const plural = (n) => `${n} ${n === 1 ? "opportunity" : "opportunities"}`;
  *   onConfirm({ pipeline, stage }) -> Promise (the dialog stays open, busy, until it settles)
  */
 export function DeletePipelineDialog({ open, onOpenChange, pipeline, count = null, others = [], onConfirm }) {
+  const { t } = useTranslation("pipeline");
   const [destId, setDestId] = useState("");
   const [stageId, setStageId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,39 +56,35 @@ export function DeletePipelineDialog({ open, onOpenChange, pipeline, count = nul
       open={open}
       onOpenChange={(v) => { if (!busy) onOpenChange?.(v); }}
       size="md"
-      title={`Delete “${pipeline.name || "this pipeline"}”?`}
-      description={
-        count === null
-          ? "This pipeline may still have opportunities. Choose where they should go, then the pipeline is deleted."
-          : `${plural(count)} ${count === 1 ? "is" : "are"} in this pipeline. Choose where to move ${count === 1 ? "it" : "them"}, then the pipeline is deleted.`
-      }
-      submitText={count ? `Move ${plural(count)} & Delete` : "Move & Delete Pipeline"}
+      title={t("manage.delete.title", { name: pipeline.name || t("manage.delete.this_pipeline") })}
+      description={count === null ? t("manage.delete.desc_unknown") : t("manage.delete.desc", { count })}
+      submitText={count ? t("manage.delete.submit", { count }) : t("manage.delete.submit")}
       submitting={busy}
       submitDisabled={!dest || !stage}
       danger
       onSubmit={submit}
     >
       <div className="space-y-4">
-        <Field label="Move to pipeline" required>
+        <Field label={t("manage.delete.to_pipeline")} required>
           <NativeSelect value={destId} onChange={(e) => setDestId(e.target.value)} disabled={busy}>
             {others.map((p) => (
-              <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}{p.is_default ? " (default)" : ""}</option>
+              <option key={p.id} value={p.id}>{p.name || t("manage.delete.untitled")}{p.is_default ? t("manage.delete.default_suffix") : ""}</option>
             ))}
           </NativeSelect>
         </Field>
-        <Field label="Stage" required>
+        <Field label={t("manage.delete.stage")} required>
           <NativeSelect value={stageId} onChange={(e) => setStageId(e.target.value)} disabled={busy || !destStages.length}>
             {destStages.map((s, i) => (
-              <option key={s.id || `${s.name}-${i}`} value={s.id || s.name}>{s.name || `Stage ${i + 1}`}</option>
+              <option key={s.id || `${s.name}-${i}`} value={s.id || s.name}>{s.name || t("manage.delete.stage_n", { n: i + 1 })}</option>
             ))}
           </NativeSelect>
         </Field>
         {nextDefault && (
           <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
-            This is your default pipeline. &ldquo;{nextDefault.name}&rdquo; will become the default.
+            {t("manage.delete.next_default", { name: nextDefault.name })}
           </p>
         )}
-        <p className="text-[12px] text-ink-3">Opportunities keep their value, contact, owner and history. Deleting the pipeline can&apos;t be undone.</p>
+        <p className="text-[12px] text-ink-3">{t("manage.delete.keeps")}</p>
       </div>
     </FormDialog>
   );
@@ -110,6 +106,7 @@ export function DeletePipelineDialog({ open, onOpenChange, pipeline, count = nul
  * new default), so requestDelete just calls it.
  */
 export function usePipelineDelete({ accountId = null, pipelines = [], deals = null, onDeletePipeline, onSetDefaultPipeline, onDeleted, confirmsDelete = false } = {}) {
+  const { t } = useTranslation("pipeline");
   const [pending, setPending] = useState(null); // { pipeline, count }
   const [checkingId, setCheckingId] = useState(null);
 
@@ -123,19 +120,19 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
         // Opportunities to move: a SERVER job moves them all, then deletes the pipeline (and makes the destination the
         // default when this one was). It runs on its own (Bulk Actions tray): closing the window or the tab doesn't
         // stop it, and the pipeline is only deleted once every opportunity is out of it.
-        if (!acc) throw new Error("No sub-account selected.");
+        if (!acc) throw new Error(t("manage.delete.no_account"));
         const job = await startPipelineJob({ accountId: acc, op: "move_pipeline", pipelineId: pipeline.id, toPipelineId: dest.pipeline.id, toStageId: dest.stage.id, toStage: dest.stage.name, deletePipeline: true });
-        toast.success(`Moving the opportunities of “${pipeline.name}” to “${dest.pipeline.name}” › ${dest.stage.name}, then deleting it.`, {
-          description: "It runs on the server and shows under Bulk Actions. You can close this window.",
+        toast.success(t("manage.delete.moving", { name: pipeline.name, to: dest.pipeline.name, stage: dest.stage.name }), {
+          description: t("manage.delete.moving_body"),
         });
         followBulkAction(job.actionId).then((final) => {
           if (!final) return;
           const n = Number(final.stats?.moved) || 0;
           if (final.pipeline_deleted) {
-            toast.success(`Deleted “${pipeline.name}”. Moved ${plural(n)} to “${dest.pipeline.name}” › ${dest.stage.name}.`);
+            toast.success(t("manage.delete.deleted_moved", { name: pipeline.name, count: n, to: dest.pipeline.name, stage: dest.stage.name }));
             onDeleted?.(pipeline);
           } else if (final.status !== "cancelled" || final.pipeline_kept) {
-            toast.warning(final.pipeline_kept || final.last_error || `“${pipeline.name}” was not deleted.`);
+            toast.warning(final.pipeline_kept || final.last_error || t("manage.delete.not_deleted", { name: pipeline.name }));
           }
         });
         return;
@@ -147,11 +144,11 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
       }
       const res = onDeletePipeline ? await onDeletePipeline(pipeline.id, { confirmed: true, moved: 0 }) : await deletePipelineDirect(pipeline.id, acc);
       if (res === false) return;
-      toast.success(`Deleted “${pipeline.name}”.`);
+      toast.success(t("manage.delete.deleted", { name: pipeline.name }));
       onDeleted?.(pipeline);
     } catch (err) {
       console.error("Pipeline delete failed:", err);
-      toast.error(friendlyError(err, "Could not delete the pipeline."));
+      toast.error(friendlyError(err, t("manage.delete.failed")));
       throw err;
     }
   };
@@ -164,14 +161,14 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
         const res = await onDeletePipeline(pipeline.id);
         if (res !== false) onDeleted?.(pipeline);
       } catch (err) {
-        toast.error(friendlyError(err, "Could not delete the pipeline."));
+        toast.error(friendlyError(err, t("manage.delete.failed")));
       } finally {
         setCheckingId(null);
       }
       return;
     }
     if (pipelines.length <= 1) {
-      toast.error("You need at least one pipeline. Create another one before deleting this.");
+      toast.error(t("manage.delete.need_pipeline"));
       return;
     }
     const acc = accountId || pipeline.sub_account_id || null;
@@ -188,9 +185,9 @@ export function usePipelineDelete({ accountId = null, pipelines = [], deals = nu
     if (count === 0) {
       const rest = pipelines.filter((p) => p.id !== pipeline.id);
       const ok = await confirmAction({
-        title: `Delete “${pipeline.name || "this pipeline"}”?`,
-        description: `It has no opportunities.${pipeline.is_default ? ` “${rest[0]?.name}” will become your default pipeline.` : ""} This can't be undone.`,
-        confirmText: "Delete Pipeline",
+        title: t("manage.delete.title", { name: pipeline.name || t("manage.delete.this_pipeline") }),
+        description: pipeline.is_default ? t("manage.delete.confirm_body_default", { next: rest[0]?.name }) : t("manage.delete.confirm_body"),
+        confirmText: t("manage.delete.confirm"),
         tone: "danger"
       });
       if (ok) await perform(pipeline, null).catch(() => null);

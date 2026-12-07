@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { normalizeStages } from "@/lib/pipelineOps";
 import { formatCurrency } from "./pipelineConstants";
+import { useTranslation } from "@/i18n/react";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { usePipelineDelete } from "./manage/DeletePipelineDialog";
 import { stagesForEditing } from "./manage/stageModel";
@@ -56,6 +57,7 @@ export default function PipelinesTab({
   lockReason,
   confirmsDelete = false
 }) {
+  const { t } = useTranslation("pipeline");
   const { requestDelete, checkingId, dialog } = usePipelineDelete({
     accountId,
     pipelines,
@@ -90,25 +92,25 @@ export default function PipelinesTab({
   return (
     <Section
       flush
-      title="Pipelines"
-      description="Each pipeline has its own stages. Open one on the board, or edit its name and stages."
+      title={t("manage.list.title")}
+      description={t("manage.list.description")}
       actions={
         canCreate && onCreatePipeline ? (
           <Button size="sm" onClick={onCreatePipeline}>
             <Plus aria-hidden="true" />
-            Create Pipeline
+            {t("manage.list.create")}
           </Button>
         ) : !canCreate ? (
           <LockedButton
             variant="default"
             size="sm"
             icon={Plus}
-            label="Create pipelines"
+            label={t("manage.list.create_label")}
             requestKey={canManage ? "opportunities:create_deals" : "opportunities:edit_deals"}
             accountId={accountId}
             reason={lockReason}
           >
-            Create Pipeline
+            {t("manage.list.create")}
           </LockedButton>
         ) : null
       }
@@ -116,19 +118,19 @@ export default function PipelinesTab({
       {pipelines.length === 0 ? (
         <EmptyState
           icon={Layers}
-          title="No Pipelines Yet"
-          body="Create a pipeline to define the stages your deals move through."
+          title={t("manage.list.empty")}
+          body={t("manage.list.empty_body")}
         />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead className="border-y border-line text-[12px] text-ink-3">
               <tr className="h-9 whitespace-nowrap">
-                <th scope="col" className="px-5 font-medium">Pipeline</th>
-                <th scope="col" className="px-3 font-medium">Stages</th>
-                <th scope="col" className="px-3 text-right font-medium">Opportunities</th>
-                <th scope="col" className="px-3 text-right font-medium">Open Value</th>
-                <th scope="col" className="px-5 text-right font-medium"><span className="sr-only">Actions</span></th>
+                <th scope="col" className="px-5 font-medium">{t("manage.list.col_pipeline")}</th>
+                <th scope="col" className="px-3 font-medium">{t("manage.list.col_stages")}</th>
+                <th scope="col" className="px-3 text-right font-medium">{t("manage.list.col_opps")}</th>
+                <th scope="col" className="px-3 text-right font-medium">{t("manage.list.col_value")}</th>
+                <th scope="col" className="px-5 text-right font-medium"><span className="sr-only">{t("manage.list.col_actions")}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -158,11 +160,11 @@ export default function PipelinesTab({
                         >
                           {p.name}
                         </button>
-                        {isDefault && <StatusPill tone="neutral" dot={false} className="shrink-0 whitespace-nowrap">Default</StatusPill>}
-                        {isSelected && <StatusPill tone="blue" className="shrink-0 whitespace-nowrap">On Board</StatusPill>}
+                        {isDefault && <StatusPill tone="neutral" dot={false} className="shrink-0 whitespace-nowrap">{t("manage.list.default")}</StatusPill>}
+                        {isSelected && <StatusPill tone="blue" className="shrink-0 whitespace-nowrap">{t("manage.list.on_board")}</StatusPill>}
                       </div>
                       <p className="mt-0.5 text-[12px] text-ink-4 tabular-nums">
-                        {stagesCount} {stagesCount === 1 ? "stage" : "stages"}
+                        {t("manage.list.stages", { count: stagesCount })}
                       </p>
                     </td>
 
@@ -178,14 +180,14 @@ export default function PipelinesTab({
                           </span>
                         ))}
                         {stagesCount > 5 && (
-                          <span className="pl-1 text-ink-4 tabular-nums">+{stagesCount - 5} more</span>
+                          <span className="pl-1 text-ink-4 tabular-nums">{t("manage.list.more", { n: stagesCount - 5 })}</span>
                         )}
                       </div>
                     </td>
 
                     <td className="px-3 text-right tabular-nums">
                       <span className="text-ink-2">{s.total}</span>
-                      {s.total > 0 && <span className="block text-[11.5px] text-ink-4">{s.open} open</span>}
+                      {s.total > 0 && <span className="block text-[11.5px] text-ink-4">{t("manage.list.open", { n: s.open })}</span>}
                     </td>
                     <td className="px-3 text-right font-medium text-ink tabular-nums">
                       {formatCurrency(s.openValue, currency || s.currency || "USD")}
@@ -194,32 +196,32 @@ export default function PipelinesTab({
                     <td className="px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {canManage && onEditPipeline && (
-                          <Button variant="ghost" size="sm" onClick={() => onEditPipeline(p)} title="Edit name and stages">
+                          <Button variant="ghost" size="sm" onClick={() => onEditPipeline(p)} title={t("manage.list.edit_title")}>
                             <Edit2 aria-hidden="true" className="text-ink-3" />
-                            Edit
+                            {t("manage.list.edit")}
                           </Button>
                         )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button aria-label={`More actions for ${p.name}`} variant="ghost" size="icon" className="h-8 w-8" disabled={deleting}>
+                            <Button aria-label={t("manage.list.more_actions", { name: p.name })} variant="ghost" size="icon" className="h-8 w-8" disabled={deleting}>
                               {deleting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <MoreHorizontal aria-hidden="true" />}
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-48">
                             <DropdownMenuItem onClick={() => onSelectPipeline(p.id)} className="gap-2">
                               <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                              Open on Board
+                              {t("manage.list.open_board")}
                             </DropdownMenuItem>
                             {!isDefault && canManage && onSetDefaultPipeline && (
                               <DropdownMenuItem onClick={() => onSetDefaultPipeline(p.id)} className="gap-2">
                                 <Star aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                                Set as Default
+                                {t("manage.list.set_default")}
                               </DropdownMenuItem>
                             )}
                             {canCreate && onDuplicatePipeline && (
                               <DropdownMenuItem onClick={() => duplicate(p)} className="gap-2">
                                 <Copy aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                                Duplicate Pipeline
+                                {t("manage.list.duplicate")}
                               </DropdownMenuItem>
                             )}
                             {!canDelete && pipelines.length > 1 && (
@@ -227,12 +229,12 @@ export default function PipelinesTab({
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                   disabled
-                                  title="Locked - ask an admin for 'Delete pipelines'"
+                                  title={t("manage.list.locked")}
                                   className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto"
                                 >
                                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                  Delete Pipeline…
-                                  <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span>
+                                  {t("manage.list.delete")}
+                                  <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">{t("manage.list.locked_sr")}</span>
                                 </DropdownMenuItem>
                               </>
                             )}
@@ -244,7 +246,7 @@ export default function PipelinesTab({
                                   className="gap-2 text-red-300 focus:bg-red-500/10 focus:text-red-300"
                                 >
                                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                  Delete Pipeline…
+                                  {t("manage.list.delete")}
                                 </DropdownMenuItem>
                               </>
                             )}

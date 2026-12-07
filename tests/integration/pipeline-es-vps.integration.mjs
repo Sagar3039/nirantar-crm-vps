@@ -8,6 +8,7 @@
  *   the dialogs: lost reason, empty pipeline, move a stage's deals, pick a pipeline and stage
  *   the board's tools: list view, sort menu, status and filter buttons, filter chips, saved views, bulk action bar,
  *     status drop dock
+ *   managing pipelines: the Pipelines list, the edit window (stages, lost reasons), the delete dialog
  * Run: node tests/integration/pipeline-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -32,6 +33,9 @@ const SavedViews = await load('/src/components/pipeline/board/SavedViews.jsx');
 const BulkActionBar = await load('/src/components/pipeline/board/BulkActionBar.jsx');
 const BottomStatusDropDock = await load('/src/components/pipeline/BottomStatusDropDock.jsx');
 const { default: FilterBar, StatusFilterMenu, ActiveFilterChips } = await t.server.ssrLoadModule('/src/components/pipeline/board/FilterBar.jsx');
+const PipelineManagerModal = await load('/src/components/pipeline/PipelineManagerModal.jsx');
+const PipelinesTab = await load('/src/components/pipeline/PipelinesTab.jsx');
+const { DeletePipelineDialog } = await t.server.ssrLoadModule('/src/components/pipeline/manage/DeletePipelineDialog.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
 const { MemoryRouter, Routes, Route } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
@@ -123,6 +127,24 @@ await show(h('div', null,
   h(BottomStatusDropDock, { isVisible: true, showDelete: true })));
 check('bulk bar and drop dock in Spanish', ['2 seleccionadas', 'Etiquetas', 'Exportar', 'Eliminar', 'Ganada', 'Suelta para marcarla como perdida'].every((s) => text().includes(s)), text().slice(0, 500));
 noEnglish('bulk bar and drop dock');
+
+/* ---- managing pipelines ---- */
+const other = (await api('POST', `${A}/pipelines`, { name: 'Renewals', stages: [{ name: 'Due' }, { name: 'Renewed' }] })).pipeline;
+const pipes2 = (await api('GET', `${A}/pipelines`)).pipelines;
+DATA.push(...pipes2.flatMap((p) => [p.name, ...(p.stages || []).map((st) => st.name)]));
+await show(h(PipelinesTab, { pipelines: pipes2, deals: [deal], accountId: ACCOUNT, activePipelineId: P.id, currency: 'USD', onSelectPipeline: () => {}, onCreatePipeline: () => {}, onEditPipeline: () => {}, onDeletePipeline: async () => true, onSetDefaultPipeline: () => {}, onDuplicatePipeline: () => {}, canCreate: true, canManage: true, canDelete: true }));
+check('pipelines list in Spanish', ['Embudos', 'Crear embudo', 'Etapas', 'Oportunidades', 'Valor abierto', 'Predeterminado', 'En el tablero', 'Editar'].every((x) => text().includes(x)), text().slice(0, 500));
+noEnglish('pipelines list');
+
+await show(h(PipelineManagerModal, { open: true, onOpenChange: () => {}, pipeline: P, pipelines: pipes2, accountId: ACCOUNT, onSavePipeline: async () => ({}), onCreatePipeline: async () => ({}), onDeletePipeline: async () => true }));
+await waitFor(() => text().includes('Nombre del embudo'));
+const lostDefaults = [...document.querySelectorAll('ul[aria-label="Motivos de pérdida de la cuenta"] li')].map((li) => li.textContent.trim()); // the account's lost reasons: data
+check('pipeline window in Spanish: name, stages, lost reasons, buttons', ['Administrar embudos', 'Nombre del embudo', 'Etapas', 'Probabilidad de ganar', 'Estancada tras', 'Agregar etapa', 'Motivos de pérdida', 'Guardar embudo', 'Cancelar'].every((x) => text().includes(x)), text().slice(0, 600));
+noEnglish('pipeline window', lostDefaults);
+
+await show(h(DeletePipelineDialog, { open: true, onOpenChange: () => {}, pipeline: other, count: 3, others: [P], onConfirm: async () => {} }));
+check('delete pipeline dialog: Spanish plural and button', text().includes('Hay 3 oportunidades en este embudo') && text().includes('Mover 3 oportunidades y eliminar'), text().slice(0, 400));
+noEnglish('delete pipeline dialog');
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();
