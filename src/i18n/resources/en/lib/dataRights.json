@@ -1,0 +1,14 @@
+{
+  "release_hold": {
+    "no_retention": "After that it can be deleted again by an admin. Nothing deletes it automatically.",
+    "retention": "After that it can be deleted again by an admin, and by the {{days}}-day retention period.",
+    "overdue": "It is older than the {{days}}-day retention period of this account, so it will be deleted automatically within a day of releasing the hold.",
+    "deletes_in_one": "After that it can be deleted again by an admin, and the {{days}}-day retention period deletes it in {{count}} day.",
+    "deletes_in_other": "After that it can be deleted again by an admin, and the {{days}}-day retention period deletes it in {{count}} days."
+  },
+  "hold_placed": {
+    "when_who": "Placed {{when}} by {{who}}",
+    "when": "Placed {{when}}",
+    "who": "Placed by {{who}}"
+  }
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Loader2, Save, ShieldCheck, Info, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -21,10 +22,11 @@ const sameSettings = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * onSaved(settings) runs after a successful save.
  */
 export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSaved }) {
+  const { t } = useTranslation("recordings");
   const [settings, setSettings] = useState(null);
   const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState(null); // { key } or { message } (server text)
   const [saveError, setSaveError] = useState("");
   const [loadNonce, setLoadNonce] = useState(0);
   const legendId = useId();
@@ -32,7 +34,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
   useEffect(() => {
     let cancelled = false;
     setSettings(null);
-    setLoadError("");
+    setLoadError(null);
     loadRecordingSettings(accountId)
       .then((s) => {
         if (cancelled) return;
@@ -42,8 +44,8 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
       .catch((e) => {
         if (cancelled) return;
         setLoadError(e?.code === "permission-denied"
-          ? "You don't have permission to view recording settings."
-          : e?.message || "Could not load recording settings.");
+          ? { key: "settings.load_denied" }
+          : e?.message ? { message: e.message } : { key: "settings.load_failed" });
       });
     return () => {
       cancelled = true;
@@ -79,10 +81,10 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
   if (loadError) {
     return (
       <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/25 bg-red-500/10 px-4 py-3">
-        <p className="text-[13px] text-red-300">{loadError}</p>
+        <p className="text-[13px] text-red-300">{loadError.key ? t(loadError.key) : loadError.message}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => setLoadNonce((n) => n + 1)}>
           <RotateCw aria-hidden="true" />
-          Retry
+          {t("common:actions.retry")}
         </Button>
       </div>
     );
@@ -90,7 +92,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
   if (!settings) {
     return (
       <div className="space-y-3" role="status">
-        <span className="sr-only">Loading recording settings…</span>
+        <span className="sr-only">{t("settings.loading")}</span>
         <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-surface-2" />
         <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-surface-2" />
       </div>
@@ -108,9 +110,9 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
       setSettings(next);
       setSaved(next);
       onSaved?.(next);
-      toast.success("Recording settings saved");
+      toast.success(t("settings.saved"));
     } catch (e) {
-      const message = e?.message || "Could not save recording settings.";
+      const message = e?.message || t("settings.save_failed");
       setSaveError(message);
       toast.error(message);
     } finally {
@@ -121,7 +123,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
   return (
     <div className="space-y-6">
       <fieldset>
-        <legend id={legendId} className="mb-2 text-[13px] font-medium text-ink">Automatic recording</legend>
+        <legend id={legendId} className="mb-2 text-[13px] font-medium text-ink">{t("settings.mode_title")}</legend>
         <div role="radiogroup" aria-labelledby={legendId} className="grid gap-2 sm:grid-cols-2">
           {RECORDING_MODES.map((m) => {
             const active = settings.mode === m.value;
@@ -155,7 +157,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
         </div>
         <p className="mt-2 flex items-start gap-1.5 text-[12.5px] text-ink-3">
           <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          Agents can always start a recording by hand from the dialer, whatever this is set to.
+          {t("settings.manual_hint")}
         </p>
       </fieldset>
 
@@ -164,11 +166,10 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
           <span>
             <span className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
               <ShieldCheck aria-hidden="true" className="h-4 w-4 text-ink-3" />
-              Announce recording to the other person
+              {t("settings.notice_title")}
             </span>
             <span className="mt-0.5 block text-[12.5px] leading-5 text-ink-3">
-              Plays at the start of every call while automatic recording is on (even calls it doesn&rsquo;t record). Many countries and US states require everyone on a
-              call to be told, so keep this on unless your legal advice says otherwise.
+              {t("settings.notice_hint")}
             </span>
           </span>
           <input
@@ -182,7 +183,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
         </label>
         {settings.notice && (
           <div>
-            <label htmlFor="rec-notice-text" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">Announcement wording</label>
+            <label htmlFor="rec-notice-text" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">{t("settings.notice_text_label")}</label>
             <Textarea
               id="rec-notice-text"
               value={settings.noticeText}
@@ -194,18 +195,18 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
               className="resize-none"
             />
             <p id="rec-notice-text-hint" className="mt-1 flex justify-between text-[12px] text-ink-3">
-              <span>Leave blank to use the standard wording.</span>
+              <span>{t("settings.notice_text_hint")}</span>
               <span className="tabular-nums">{settings.noticeText.length}/300</span>
             </p>
           </div>
         )}
         <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">
-          Recordings you start by hand are not announced automatically. Tell the person on the call that you are recording.
+          {t("settings.manual_warning")}
         </p>
       </div>
 
       <div>
-        <label htmlFor="rec-retention" className="mb-1.5 block text-[13px] font-medium text-ink">Delete recordings automatically after</label>
+        <label htmlFor="rec-retention" className="mb-1.5 block text-[13px] font-medium text-ink">{t("settings.retention_label")}</label>
         <select
           id="rec-retention"
           value={settings.retentionDays}
@@ -214,7 +215,7 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
           className="h-9 rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
         >
           {RETENTION_OPTIONS.some((o) => o.value === settings.retentionDays) ? null : (
-            <option value={settings.retentionDays}>{settings.retentionDays} days</option>
+            <option value={settings.retentionDays}>{t("settings.retention_days", { count: settings.retentionDays })}</option>
           )}
           {RETENTION_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
@@ -222,9 +223,9 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
         </select>
         <div id="rec-retention-hint" className="mt-1.5 space-y-1 text-[12.5px] text-ink-3">
           <p>
-            Permanently removes the audio (from Twilio too) once it is older than this. Runs daily. “Keep forever” never deletes anything.
+            {t("settings.retention_hint")}
           </p>
-          <p>Recordings on hold are never auto-deleted.</p>
+          <p>{t("settings.retention_hold_hint")}</p>
         </div>
       </div>
 
@@ -235,15 +236,15 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
       )}
 
       <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-        {dirty && <span className="mr-auto text-[12.5px] text-amber-300">Unsaved changes</span>}
+        {dirty && <span className="mr-auto text-[12.5px] text-amber-300">{t("settings.unsaved")}</span>}
         {dirty && (
           <Button type="button" variant="ghost" onClick={() => { setSaveError(""); setSettings(saved); }} disabled={saving}>
-            Discard Changes
+            {t("settings.discard")}
           </Button>
         )}
         <Button type="button" onClick={save} disabled={!dirty || saving}>
           {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Save aria-hidden="true" />}
-          {saving ? "Saving…" : "Save Settings"}
+          {saving ? t("settings.saving") : t("settings.save")}
         </Button>
       </div>
     </div>

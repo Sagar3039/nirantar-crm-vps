@@ -1,0 +1,15 @@
+{
+  "call_not_ready": "La llamada aún no está lista. Inténtalo de nuevo en un momento.",
+  "already_recording": "Esta llamada ya se está grabando.",
+  "locked_label": "Grabar llamadas",
+  "record_call": "Grabar llamada",
+  "record_this_call": "Grabar esta llamada",
+  "available_when_connected": "Disponible cuando la llamada se conecte",
+  "started": "Grabación iniciada. Avisa a la otra persona de que esta llamada se está grabando.",
+  "stopped": "Grabación detenida y guardada.",
+  "state_paused": "Grabación en pausa",
+  "state_recording": "Grabando",
+  "resume": "Reanudar grabación",
+  "pause": "Pausar grabación",
+  "stop": "Detener grabación"
+}

@@ -2,6 +2,7 @@
  * Pure helpers for the recording player, the in-call recording control and the places that show a recording
  * next to a call (conversations, contact timeline, dialer tabs). No Firebase imports, so the node tests load it.
  */
+import { lt } from "./libText.js";
 
 /** A recording still "in progress" / "processing" after this long never finished: show it as failed. */
 export const RECORDING_STALE_MS = 24 * 60 * 60 * 1000;
@@ -32,7 +33,12 @@ export function classifyRecordingStatus(recording, now = Date.now()) {
   return age === null ? "failed" : "processing";
 }
 
-const unit = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const UNIT_TEXT = {
+  hour: { one: "{{count}} hour", other: "{{count}} hours" },
+  minute: { one: "{{count}} minute", other: "{{count}} minutes" },
+  second: { one: "{{count}} second", other: "{{count}} seconds" },
+};
+const unit = (n, word) => lt(`recordingPlayback.duration.${word}`, { count: n }, UNIT_TEXT[word]);
 
 /** 65 -> "1 minute 5 seconds", 180 -> "3 minutes", 0 -> "0 seconds". */
 export function formatSpokenDuration(totalSeconds) {
@@ -51,7 +57,7 @@ export function formatSpokenDuration(totalSeconds) {
 export function seekValueText(current, total) {
   const now = formatSpokenDuration(current);
   const length = Math.floor(Number(total) || 0);
-  return length > 0 ? `${now} of ${formatSpokenDuration(length)}` : now;
+  return length > 0 ? lt("recordingPlayback.seek_of", { now, length: formatSpokenDuration(length) }, "{{now}} of {{length}}") : now;
 }
 
 /** Playback speeds the keyboard steps through (Shift+< slower, Shift+> faster). */
@@ -146,8 +152,8 @@ export function elapsedSince(startedAt, now = Date.now()) {
 export const recordingStartFrom = (res) => res?.startedAt || res?.started_at || res?.startTime || res?.start_time || null;
 
 /** Text for a failed recording action: the server's own message (consent, admin-only stop...) when it gave one. */
-export function recordingErrorMessage(err, fallback = "Recording action failed. Please try again.") {
+export function recordingErrorMessage(err, fallback) {
   const msg = typeof err?.message === "string" ? err.message.replace(/^[A-Z_]+:\s*/, "").trim() : "";
-  if (!msg || /^(internal|unknown)$/i.test(msg)) return fallback;
+  if (!msg || /^(internal|unknown)$/i.test(msg)) return fallback ?? lt("recordingPlayback.action_failed", {}, "Recording action failed. Please try again.");
   return msg;
 }

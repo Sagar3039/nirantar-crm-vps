@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime, formatNumber } from "@/i18n/format";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import { listAssignees } from "@/lib/crmApi";
@@ -28,22 +30,20 @@ import {
   fetchRecordingStats, getRecording, deleteRecordings, loadRecordingContext, formatDuration,
 } from "@/lib/recordingService";
 import {
-  RANGE_OPTIONS, EXPORT_MAX_ROWS, parseRecordingParams, writeRecordingParams, filtersFromParams, matchesText,
-  mergeRecordings, carryOverflow, summarizeRows, retentionBadge, isDeletable, deleteInBatches, recordingsToCsv,
-  exportFileName, triggerLabel, agentLabel, isValidTimeZone,
+  RANGE_VALUES, EXPORT_MAX_ROWS, parseRecordingParams, writeRecordingParams, filtersFromParams, matchesText,
+  mergeRecordings, carryOverflow, summarizeRows, retentionDaysLeft, isDeletable, deleteInBatches, recordingsToCsv,
+  exportFileName, triggerKey, agentLabel, isValidTimeZone,
 } from "@/components/recordings/recordingsQuery";
 
 const PAGE_SIZE = 25;
 const EMPTY_MORE = { items: [], cursor: null, hasMore: false, loaded: false };
-const ADMIN_ONLY_HELP = "Only account admins can delete or export recordings.";
-
 function formatWhen(iso, timeZone) {
   const d = iso ? new Date(iso) : null;
   if (!d || Number.isNaN(d.getTime())) return "—";
   const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
   if (isValidTimeZone(timeZone)) opts.timeZone = timeZone;
-  return new Intl.DateTimeFormat(undefined, opts).format(d);
+  return formatDateTime(d, opts) || "—";
 }
 
 /** yyyy-mm-dd for today + offset days (local). */
@@ -66,28 +66,30 @@ function downloadCsv(text, fileName) {
   setTimeout(() => URL.revokeObjectURL(href), 2000);
 }
 
-function loadErrorMessage(err) {
-  if (err?.code === "permission-denied") return "You don't have permission to view call recordings.";
-  if (err?.code === "unavailable") return "Can't reach the server. Check your connection and try again.";
-  return "Could not load recordings.";
+/** The page.load_errors key for a failed listener. */
+function loadErrorKey(err) {
+  if (err?.code === "permission-denied") return "denied";
+  if (err?.code === "unavailable") return "unavailable";
+  return "failed";
 }
 
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
-
-function durationText(r) {
+function durationText(r, t) {
   if (r.status === "completed" || r.status === undefined) return formatDuration(r.duration_seconds);
-  if (r.status === "failed") return "Failed";
-  if (r.status === "absent") return "No audio";
+  if (r.status === "failed") return t("labels.status.failed");
+  if (r.status === "absent") return t("labels.status.absent");
   return "…";
 }
 
 function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, onHoldChange, accountId, timeZone, agentName, retentionDays }) {
+  const { t } = useTranslation("recordings");
   const isVm = r.kind === "voicemail";
   const DirIcon = isVm ? Voicemail : r.direction === "inbound" ? PhoneIncoming : PhoneOutgoing;
   const number = r.direction === "inbound" ? r.from_number : r.to_number;
-  const name = r.contact_name || number || "Unknown";
+  const name = r.contact_name || number || t("page.row.unknown_contact");
   const held = r.legal_hold === true;
-  const badge = retentionBadge(r, retentionDays);
+  const daysLeft = retentionDaysLeft(r, retentionDays);
+  const badge = daysLeft === null || daysLeft > 7 ? null
+    : daysLeft === 0 ? t("labels.retention.deletes_today") : t("labels.retention.deletes_in_short", { days: daysLeft });
   const agent = agentLabel(r, agentName);
   const detailsId = `rec-details-${r.id}`;
   return (
@@ -99,8 +101,8 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
             checked={checked}
             disabled={held}
             onChange={onCheck}
-            aria-label={held ? `Recording with ${name} is on hold and can't be deleted` : `Select recording with ${name}`}
-            title={held ? "On hold - can't be deleted" : undefined}
+            aria-label={held ? t("page.row.select_held", { name }) : t("page.row.select", { name })}
+            title={held ? t("page.row.on_hold_title") : undefined}
             className="h-4 w-4 shrink-0 cursor-pointer rounded accent-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40"
           />
         )}
@@ -115,7 +117,7 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13.5px] font-medium text-ink">{name}</span>
-              {held && <StatusPill tone="blue" dot={false} className="shrink-0">On hold</StatusPill>}
+              {held && <StatusPill tone="blue" dot={false} className="shrink-0">{t("page.row.on_hold")}</StatusPill>}
               {badge && <StatusPill tone="amber" dot={false} className="shrink-0">{badge}</StatusPill>}
             </span>
             <span className="block truncate text-[12px] text-ink-3">
@@ -123,7 +125,7 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
             </span>
           </span>
           <span className="hidden shrink-0 flex-col items-end gap-0.5 sm:flex">
-            <span className="text-[12px] text-ink-3">{triggerLabel(r)}</span>
+            <span className="text-[12px] text-ink-3">{t(`labels.trigger.${triggerKey(r)}`)}</span>
             {agent && (
               <span className="flex items-center gap-1 text-[11.5px] text-ink-4">
                 <User aria-hidden="true" className="h-3 w-3" />
@@ -131,15 +133,15 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
               </span>
             )}
           </span>
-          <span className="w-16 shrink-0 text-right text-[13px] tabular-nums text-ink-2">{durationText(r)}</span>
+          <span className="w-16 shrink-0 text-right text-[13px] tabular-nums text-ink-2">{durationText(r, t)}</span>
           {open
             ? <ChevronUp aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
             : <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
         </button>
         {isAdmin && (held ? (
-          <span className="grid h-8 w-8 shrink-0 place-items-center text-ink-4" title="On hold - can't be deleted">
+          <span className="grid h-8 w-8 shrink-0 place-items-center text-ink-4" title={t("page.row.on_hold_title")}>
             <Lock aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="sr-only">On hold, can't be deleted</span>
+            <span className="sr-only">{t("page.row.on_hold_sr")}</span>
           </span>
         ) : (
           <Button
@@ -147,8 +149,8 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
             size="icon"
             className="h-8 w-8 shrink-0 hover:text-red-300"
             onClick={onDelete}
-            title="Delete recording"
-            aria-label={`Delete recording with ${name}`}
+            title={t("page.row.delete_title")}
+            aria-label={t("page.row.delete_label", { name })}
           >
             <Trash2 aria-hidden="true" />
           </Button>
@@ -173,6 +175,7 @@ function RecordingRow({ r, open, isAdmin, checked, onCheck, onToggle, onDelete, 
 }
 
 export default function AccountRecordings() {
+  const { t } = useTranslation("recordings");
   const { accountId, recordingId: routeRecordingId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -221,11 +224,11 @@ export default function AccountRecordings() {
   useEffect(() => {
     const next = searchText.trim().slice(0, 100);
     if (next === pushedQ.current) return undefined;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       pushedQ.current = next;
       setParams({ q: next });
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [searchText, setParams]);
 
   // ---- Sub-account context (retention, time zone, name) and team list ----
@@ -301,7 +304,7 @@ export default function AccountRecordings() {
       },
       (err) => {
         console.error("Recordings listener failed:", err);
-        setError(loadErrorMessage(err));
+        setError(loadErrorKey(err));
         setPage1((p) => p || { items: [], cursor: null, hasMore: false, degraded: false });
       }
     );
@@ -329,7 +332,7 @@ export default function AccountRecordings() {
       moreLoadedRef.current = true;
       setMore((m) => ({ items: mergeRecordings(m.items, res.items), cursor: res.cursor || cursor, hasMore: res.hasMore, loaded: true }));
     } catch (err) {
-      if (token === queryToken.current) toast.error(err?.message || "Could not load more recordings.");
+      if (token === queryToken.current) toast.error(err?.message || t("page.list.load_more_failed"));
     } finally {
       if (token === queryToken.current) setLoadingMore(false);
     }
@@ -446,10 +449,10 @@ export default function AccountRecordings() {
         setRemovedIds((prev) => new Set([...prev, ...res.deletedIds]));
         if (res.deletedIds.includes(openId)) openRecording("");
       }
-      if (res.deleted > 0) toast.success(`Deleted ${plural(res.deleted, "recording")}`);
+      if (res.deleted > 0) toast.success(t("page.delete_dialog.deleted", { count: res.deleted, n: formatNumber(res.deleted) }));
       if (res.failed.length > 0) {
-        toast.error(`${plural(res.failed.length, "recording")} could not be deleted.`, {
-          description: res.failed[0]?.error || "Try again.",
+        toast.error(t("page.delete_dialog.failed", { count: res.failed.length, n: formatNumber(res.failed.length) }), {
+          description: res.failed[0]?.error || t("page.delete_dialog.try_again"),
         });
       }
       setSelected(new Set());
@@ -472,15 +475,15 @@ export default function AccountRecordings() {
       );
       const list = items.filter((r) => matchesText(r, textQuery));
       if (!list.length) {
-        toast.info("No recordings match these filters.");
+        toast.info(t("page.export.none"));
         return;
       }
       downloadCsv(recordingsToCsv(list, { timeZone, agentName }), exportFileName(ctx?.name || accountId));
-      toast.success(`Exported ${plural(list.length, "recording")}`, truncated
-        ? { description: `Only the newest ${EXPORT_MAX_ROWS.toLocaleString()} are included. Narrow the date range to export the rest.` }
+      toast.success(t("page.export.done", { count: list.length, n: formatNumber(list.length) }), truncated
+        ? { description: t("page.export.truncated", { max: formatNumber(EXPORT_MAX_ROWS) }) }
         : undefined);
     } catch (err) {
-      toast.error(err?.message || "Could not export recordings.");
+      toast.error(err?.message || t("page.export.failed"));
     } finally {
       setExporting(null);
     }
@@ -492,10 +495,10 @@ export default function AccountRecordings() {
     if (key === tab) return;
     if (tab === "settings" && settingsDirty) {
       const ok = await confirmAction({
-        title: "Discard unsaved changes?",
-        description: "Your recording settings haven't been saved.",
-        confirmText: "Discard Changes",
-        cancelText: "Keep Editing",
+        title: t("page.settings_confirm.title"),
+        description: t("page.settings_confirm.description"),
+        confirmText: t("page.settings_confirm.confirm"),
+        cancelText: t("page.settings_confirm.cancel"),
         tone: "danger",
       });
       if (!ok) return;
@@ -510,12 +513,12 @@ export default function AccountRecordings() {
   if (!allowed) {
     return (
       <AccessWall
-        label="Call Recordings"
+        label={t("page.title")}
         requestKey="recordings"
         accountId={accountId}
         icon={ListMusic}
-        reason="Listening to call recordings isn’t part of your role."
-        help="An account admin can grant 'Access Call Recordings' in Settings > My Staff."
+        reason={t("page.access.reason")}
+        help={t("page.access.help")}
       />
     );
   }
@@ -530,40 +533,40 @@ export default function AccountRecordings() {
     else setParams({ range: value });
   };
   const contactName = params.contact
-    ? rows?.find((r) => r.contact_id === params.contact)?.contact_name || "this contact"
+    ? rows?.find((r) => r.contact_id === params.contact)?.contact_name || t("page.filters.contact_fallback")
     : "";
 
   const headerActions = tab !== "recordings" ? null : isAdmin ? (
     <Button variant="outline" size="sm" onClick={exportCsv} disabled={exporting !== null || !page1}>
       {exporting !== null ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}
-      {exporting !== null ? `Exporting… ${exporting.toLocaleString()}` : "Export CSV"}
+      {exporting !== null ? t("page.export.exporting", { n: formatNumber(exporting) }) : t("page.export.button")}
     </Button>
   ) : (
     <>
-      <LockedButton icon={Download} label="Export call log" requestKey="recordings" accountId={accountId} help={ADMIN_ONLY_HELP} size="sm">
-        Export CSV
+      <LockedButton icon={Download} label={t("page.export.locked_label")} requestKey="recordings" accountId={accountId} help={t("page.admin_only_help")} size="sm">
+        {t("page.export.button")}
       </LockedButton>
-      <LockedButton icon={Trash2} label="Delete recordings" requestKey="recordings" accountId={accountId} help={ADMIN_ONLY_HELP} size="sm">
-        Delete
+      <LockedButton icon={Trash2} label={t("page.delete_locked_label")} requestKey="recordings" accountId={accountId} help={t("page.admin_only_help")} size="sm">
+        {t("page.delete")}
       </LockedButton>
     </>
   );
 
-  const statValue = (v, fmt = (x) => x.toLocaleString()) => (stats && v !== null && v !== undefined ? fmt(v) : "—");
-  const partialHint = statsPartial ? "Loaded results only" : textQuery ? "Name search not applied" : undefined;
+  const statValue = (v, fmt = (x) => formatNumber(x)) => (stats && v !== null && v !== undefined ? fmt(v) : "—");
+  const partialHint = statsPartial ? t("page.stats.partial") : textQuery ? t("page.stats.name_search") : undefined;
 
   return (
     <Page>
       <PageHeader
-        title="Call Recordings"
-        description="Listen to, download and manage call recordings and voicemails."
+        title={t("page.title")}
+        description={t("page.description")}
         actions={headerActions}
       >
         {isAdmin && (
           <PageTabs
             items={[
-              { key: "recordings", label: "Recordings", icon: ListMusic, count: server ? server.total : undefined },
-              { key: "settings", label: "Settings", icon: Settings2 },
+              { key: "recordings", label: t("page.tabs.recordings"), icon: ListMusic, count: server ? server.total : undefined },
+              { key: "settings", label: t("page.tabs.settings"), icon: Settings2 },
             ]}
             value={tab}
             onChange={switchTab}
@@ -572,7 +575,7 @@ export default function AccountRecordings() {
       </PageHeader>
 
       {tab === "settings" ? (
-        <Section title="Recording Settings" description="Choose what gets recorded and who can hear it.">
+        <Section title={t("page.settings_section.title")} description={t("page.settings_section.description")}>
           <RecordingSettingsPanel accountId={accountId} onDirtyChange={setSettingsDirty} onSaved={onSettingsSaved} />
         </Section>
       ) : (
@@ -581,41 +584,41 @@ export default function AccountRecordings() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface-1 px-4 py-2.5 text-[12.5px] text-ink-3">
               <Timer aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
               <span>
-                Recordings are deleted automatically after {retentionDays} days. Recordings on hold are kept.
+                {t("page.retention_banner", { count: retentionDays })}
               </span>
               {isAdmin && (
                 <button type="button" onClick={() => switchTab("settings")} className="font-medium text-blue-300 hover:underline">
-                  Change
+                  {t("page.change")}
                 </button>
               )}
             </div>
           )}
 
           <StatGrid>
-            <StatCard icon={Mic} label="Recordings" value={statValue(stats?.total)} hint={partialHint} />
-            <StatCard icon={Clock} label="Recorded Time" value={statValue(stats?.seconds, formatDuration)} />
-            <StatCard icon={Voicemail} label="Voicemails" value={statValue(stats?.voicemails)} />
-            <StatCard icon={Gauge} label="Average Length" value={statValue(stats?.average, formatDuration)} />
+            <StatCard icon={Mic} label={t("page.stats.recordings")} value={statValue(stats?.total)} hint={partialHint} />
+            <StatCard icon={Clock} label={t("page.stats.recorded_time")} value={statValue(stats?.seconds, formatDuration)} />
+            <StatCard icon={Voicemail} label={t("page.stats.voicemails")} value={statValue(stats?.voicemails)} />
+            <StatCard icon={Gauge} label={t("page.stats.average_length")} value={statValue(stats?.average, formatDuration)} />
           </StatGrid>
 
           {error && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3">
-              <p className="text-[13px] text-red-300">{error}</p>
+              <p className="text-[13px] text-red-300">{t(`page.load_errors.${error}`)}</p>
               <Button variant="outline" size="sm" onClick={() => setReloadNonce((n) => n + 1)}>
                 <RotateCw aria-hidden="true" />
-                Retry
+                {t("common:actions.retry")}
               </Button>
             </div>
           )}
 
           {openId && !openInList && (
             <Section
-              title={pinnedRec ? pinnedRec.contact_name || pinnedRec.from_number || pinnedRec.to_number || "Recording" : "Recording"}
-              description={pinnedRec ? `Linked recording · ${formatWhen(pinnedRec.created_date, timeZone)}` : "Linked recording"}
+              title={pinnedRec ? pinnedRec.contact_name || pinnedRec.from_number || pinnedRec.to_number || t("page.linked.fallback_title") : t("page.linked.fallback_title")}
+              description={pinnedRec ? t("page.linked.description_when", { when: formatWhen(pinnedRec.created_date, timeZone) }) : t("page.linked.description")}
               actions={
                 <Button variant="ghost" size="sm" onClick={() => openRecording("")}>
                   <X aria-hidden="true" />
-                  Close
+                  {t("common:actions.close")}
                 </Button>
               }
             >
@@ -631,15 +634,15 @@ export default function AccountRecordings() {
                 />
               ) : linked.id !== openId || linked.status === "loading" ? (
                 <div role="status" className="space-y-2">
-                  <span className="sr-only">Loading recording…</span>
+                  <span className="sr-only">{t("page.linked.loading")}</span>
                   <div aria-hidden="true" className="h-9 animate-pulse rounded-lg bg-surface-2" />
                   <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-surface-2" />
                 </div>
               ) : (
                 <p className="text-[13px] text-ink-3">
                   {linked.status === "error"
-                    ? "Could not load this recording. Try again in a moment."
-                    : "This recording was deleted or isn't in this sub-account."}
+                    ? t("page.linked.failed")
+                    : t("page.linked.missing")}
                 </p>
               )}
             </Section>
@@ -650,47 +653,47 @@ export default function AccountRecordings() {
               <SearchInput
                 value={searchText}
                 onChange={(v) => setSearchText(v)}
-                placeholder="Search name or number…"
-                aria-label="Search recordings by name or phone number"
+                placeholder={t("page.filters.search_placeholder")}
+                aria-label={t("page.filters.search_label")}
                 className="w-full sm:w-72"
               />
               <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                 <Segmented
-                  aria-label="Recording type"
-                  items={[{ key: "all", label: "All" }, { key: "call", label: "Calls" }, { key: "voicemail", label: "Voicemails" }]}
+                  aria-label={t("page.filters.kind_label")}
+                  items={[{ key: "all", label: t("page.filters.kind_all") }, { key: "call", label: t("page.filters.kind_call") }, { key: "voicemail", label: t("page.filters.kind_voicemail") }]}
                   value={params.kind}
                   onChange={(v) => setParams({ kind: v })}
                 />
                 <Segmented
-                  aria-label="Call direction"
-                  items={[{ key: "all", label: "Any Direction" }, { key: "inbound", label: "Inbound" }, { key: "outbound", label: "Outbound" }]}
+                  aria-label={t("page.filters.direction_label")}
+                  items={[{ key: "all", label: t("page.filters.direction_all") }, { key: "inbound", label: t("page.filters.direction_inbound") }, { key: "outbound", label: t("page.filters.direction_outbound") }]}
                   value={params.dir}
                   onChange={(v) => setParams({ dir: v })}
                 />
-                <NativeSelect size="sm" aria-label="Date range" value={params.range} onChange={(e) => changeRange(e.target.value)} className="w-[150px]">
-                  {RANGE_OPTIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                <NativeSelect size="sm" aria-label={t("page.filters.range_label")} value={params.range} onChange={(e) => changeRange(e.target.value)} className="w-[150px]">
+                  {RANGE_VALUES.map((value) => <option key={value} value={value}>{t(`labels.range.${value}`)}</option>)}
                 </NativeSelect>
                 <NativeSelect
                   size="sm"
-                  aria-label="Agent"
+                  aria-label={t("page.filters.agent_label")}
                   aria-describedby={agentHintId}
-                  title="Agent attribution starts with new calls"
+                  title={t("page.filters.agent_title")}
                   value={params.agent}
                   onChange={(e) => setParams({ agent: e.target.value })}
                   className="w-[170px]"
                 >
-                  <option value="">Any agent</option>
-                  {agents.map((a) => <option key={a.id} value={a.id}>{a.name || a.email || "Team member"}</option>)}
-                  {params.agent && !agentById.has(params.agent) && <option value={params.agent}>Unknown agent</option>}
+                  <option value="">{t("page.filters.agent_any")}</option>
+                  {agents.map((a) => <option key={a.id} value={a.id}>{a.name || a.email || t("page.filters.agent_team_member")}</option>)}
+                  {params.agent && !agentById.has(params.agent) && <option value={params.agent}>{t("page.filters.agent_unknown")}</option>}
                 </NativeSelect>
-                <span id={agentHintId} className="sr-only">Agent attribution starts with new calls.</span>
+                <span id={agentHintId} className="sr-only">{t("page.filters.agent_hint")}</span>
               </div>
             </Toolbar>
 
             {params.range === "custom" && (
               <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-2.5 text-[12.5px] text-ink-3">
                 <label className="flex items-center gap-2">
-                  From
+                  {t("page.filters.from")}
                   <input
                     type="date"
                     value={params.from}
@@ -700,7 +703,7 @@ export default function AccountRecordings() {
                   />
                 </label>
                 <label className="flex items-center gap-2">
-                  To
+                  {t("page.filters.to")}
                   <input
                     type="date"
                     value={params.to}
@@ -716,30 +719,30 @@ export default function AccountRecordings() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-5 py-2 text-[12px] text-ink-3">
                 {params.contact && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-line-2 bg-surface-2 py-0.5 pl-2.5 pr-1 text-ink-2">
-                    Contact: {contactName}
+                    {t("page.filters.contact", { name: contactName })}
                     <button
                       type="button"
                       onClick={() => setParams({ contact: "" })}
-                      aria-label="Clear contact filter"
+                      aria-label={t("page.filters.clear_contact")}
                       className="grid h-4 w-4 place-items-center rounded-full text-ink-4 hover:bg-surface-3 hover:text-ink"
                     >
                       <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </span>
                 )}
-                {params.agent && <span>Agent attribution starts with new calls, so older recordings don&apos;t show under an agent.</span>}
-                {degraded && <span className="text-amber-300">Some filters are still being set up, so matching happens in your browser for now.</span>}
+                {params.agent && <span>{t("page.filters.agent_note")}</span>}
+                {degraded && <span className="text-amber-300">{t("page.filters.degraded")}</span>}
               </div>
             )}
 
             {isAdmin && selected.size > 0 && (
               <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-2 px-5 py-2">
-                <span className="text-[13px] font-medium text-ink">{selected.size} selected</span>
+                <span className="text-[13px] font-medium text-ink">{t("page.selection.selected", { count: selected.size })}</span>
                 <div className="flex items-center gap-1.5">
-                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>{t("common:actions.clear")}</Button>
                   <Button variant="destructive" size="sm" onClick={() => setConfirmIds([...selected])}>
                     <Trash2 aria-hidden="true" />
-                    Delete Selected
+                    {t("page.selection.delete_selected")}
                   </Button>
                 </div>
               </div>
@@ -747,7 +750,7 @@ export default function AccountRecordings() {
 
             {visibleRows === null ? (
               <div role="status">
-                <span className="sr-only">Loading recordings…</span>
+                <span className="sr-only">{t("page.list.loading")}</span>
                 <ul aria-hidden="true" className="divide-y divide-line">
                   {[0, 1, 2, 3].map((i) => (
                     <li key={i} className="flex items-center gap-3 px-5 py-3.5">
@@ -762,15 +765,15 @@ export default function AccountRecordings() {
               error ? null : (
                 <EmptyState
                   icon={Mic}
-                  title={filtersActive ? "No recordings match these filters" : "No recordings yet"}
+                  title={filtersActive ? t("page.list.empty_filtered") : t("page.list.empty")}
                   body={
                     textQuery && hasMore
-                      ? "Name search only looks at the recordings loaded so far. Load more, or search by full phone number."
+                      ? t("page.list.empty_name_search")
                       : filtersActive
-                        ? "Clear the search or pick a wider date range."
-                        : "Press Record during a call in the dialer, or turn on automatic recording in Settings. Voicemails show up here too."
+                        ? t("page.list.empty_filtered_body")
+                        : t("page.list.empty_body")
                   }
-                  action={filtersActive ? <Button variant="outline" size="sm" onClick={clearFilters}>Clear Filters</Button> : null}
+                  action={filtersActive ? <Button variant="outline" size="sm" onClick={clearFilters}>{t("page.list.clear_filters")}</Button> : null}
                 />
               )
             ) : (
@@ -783,12 +786,12 @@ export default function AccountRecordings() {
                       checked={allSelected}
                       disabled={selectable.length === 0}
                       onChange={toggleSelectAll}
-                      aria-label="Select all recordings on this page"
+                      aria-label={t("page.selection.select_all")}
                       className="h-4 w-4 cursor-pointer rounded accent-[#2563eb] disabled:cursor-not-allowed disabled:opacity-40"
                     />
                   )}
                   <span className="tabular-nums">
-                    {plural(visibleRows.length, "recording")} shown{hasMore ? " · more available" : ""}
+                    {t("page.list.shown", { count: visibleRows.length, n: formatNumber(visibleRows.length) })}{hasMore ? t("page.list.more_available") : ""}
                   </span>
                 </div>
                 <ul className="divide-y divide-line">
@@ -817,13 +820,13 @@ export default function AccountRecordings() {
               <div className="flex justify-center border-t border-line p-2">
                 <Button variant="ghost" size="sm" onClick={loadMore} disabled={loadingMore}>
                   {loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />}
-                  {loadingMore ? "Loading…" : "Load More"}
+                  {loadingMore ? t("page.list.loading_more") : t("page.list.load_more")}
                 </Button>
               </div>
             )}
           </Section>
           <p className="sr-only" role="status" aria-live="polite">
-            {exporting !== null ? `Exporting recordings, ${exporting} loaded` : ""}
+            {exporting !== null ? t("page.export.progress", { n: exporting }) : ""}
           </p>
         </>
       )}
@@ -832,25 +835,25 @@ export default function AccountRecordings() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {confirmIds?.length === 1 ? "this recording" : `${confirmIds?.length} recordings`}?
+              {t("page.delete_dialog.title", { count: confirmIds?.length ?? 0 })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              The audio is permanently deleted, including from Twilio. This can&apos;t be undone.
+              {t("page.delete_dialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleting && deleting.total > 100 && (
             <p role="status" className="text-[12.5px] text-ink-3 tabular-nums">
-              Deleted {deleting.done.toLocaleString()} of {deleting.total.toLocaleString()}…
+              {t("page.delete_dialog.progress", { done: formatNumber(deleting.done), total: formatNumber(deleting.total) })}
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={Boolean(deleting)}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={Boolean(deleting)}>{t("common:actions.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={Boolean(deleting)}
               onClick={(e) => { e.preventDefault(); confirmDelete(); }}
               className="bg-red-600 text-white hover:bg-red-700"
             >
-              {deleting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : "Delete"}
+              {deleting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : t("page.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

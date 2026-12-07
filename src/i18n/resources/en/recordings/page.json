@@ -1,0 +1,128 @@
+{
+  "title": "Call Recordings",
+  "description": "Listen to, download and manage call recordings and voicemails.",
+  "admin_only_help": "Only account admins can delete or export recordings.",
+  "access": {
+    "reason": "Listening to call recordings isn’t part of your role.",
+    "help": "An account admin can grant 'Access Call Recordings' in Settings > My Staff."
+  },
+  "load_errors": {
+    "denied": "You don't have permission to view call recordings.",
+    "unavailable": "Can't reach the server. Check your connection and try again.",
+    "failed": "Could not load recordings."
+  },
+  "tabs": {
+    "recordings": "Recordings",
+    "settings": "Settings"
+  },
+  "settings_section": {
+    "title": "Recording Settings",
+    "description": "Choose what gets recorded and who can hear it."
+  },
+  "retention_banner_one": "Recordings are deleted automatically after {{count}} day. Recordings on hold are kept.",
+  "retention_banner_other": "Recordings are deleted automatically after {{count}} days. Recordings on hold are kept.",
+  "change": "Change",
+  "stats": {
+    "recordings": "Recordings",
+    "recorded_time": "Recorded Time",
+    "voicemails": "Voicemails",
+    "average_length": "Average Length",
+    "partial": "Loaded results only",
+    "name_search": "Name search not applied"
+  },
+  "export": {
+    "button": "Export CSV",
+    "exporting": "Exporting… {{n}}",
+    "locked_label": "Export call log",
+    "none": "No recordings match these filters.",
+    "done_one": "Exported {{n}} recording",
+    "done_other": "Exported {{n}} recordings",
+    "truncated": "Only the newest {{max}} are included. Narrow the date range to export the rest.",
+    "failed": "Could not export recordings.",
+    "progress": "Exporting recordings, {{n}} loaded"
+  },
+  "delete_locked_label": "Delete recordings",
+  "delete": "Delete",
+  "linked": {
+    "fallback_title": "Recording",
+    "description": "Linked recording",
+    "description_when": "Linked recording · {{when}}",
+    "loading": "Loading recording…",
+    "failed": "Could not load this recording. Try again in a moment.",
+    "missing": "This recording was deleted or isn't in this sub-account."
+  },
+  "filters": {
+    "search_placeholder": "Search name or number…",
+    "search_label": "Search recordings by name or phone number",
+    "kind_label": "Recording type",
+    "kind_all": "All",
+    "kind_call": "Calls",
+    "kind_voicemail": "Voicemails",
+    "direction_label": "Call direction",
+    "direction_all": "Any Direction",
+    "direction_inbound": "Inbound",
+    "direction_outbound": "Outbound",
+    "range_label": "Date range",
+    "agent_label": "Agent",
+    "agent_title": "Agent attribution starts with new calls",
+    "agent_any": "Any agent",
+    "agent_team_member": "Team member",
+    "agent_unknown": "Unknown agent",
+    "agent_hint": "Agent attribution starts with new calls.",
+    "from": "From",
+    "to": "To",
+    "contact": "Contact: {{name}}",
+    "contact_fallback": "this contact",
+    "clear_contact": "Clear contact filter",
+    "agent_note": "Agent attribution starts with new calls, so older recordings don't show under an agent.",
+    "degraded": "Some filters are still being set up, so matching happens in your browser for now."
+  },
+  "selection": {
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "delete_selected": "Delete Selected",
+    "select_all": "Select all recordings on this page"
+  },
+  "list": {
+    "loading": "Loading recordings…",
+    "empty_filtered": "No recordings match these filters",
+    "empty": "No recordings yet",
+    "empty_name_search": "Name search only looks at the recordings loaded so far. Load more, or search by full phone number.",
+    "empty_filtered_body": "Clear the search or pick a wider date range.",
+    "empty_body": "Press Record during a call in the dialer, or turn on automatic recording in Settings. Voicemails show up here too.",
+    "clear_filters": "Clear Filters",
+    "shown_one": "{{n}} recording shown",
+    "shown_other": "{{n}} recordings shown",
+    "more_available": " · more available",
+    "loading_more": "Loading…",
+    "load_more": "Load More",
+    "load_more_failed": "Could not load more recordings."
+  },
+  "row": {
+    "unknown_contact": "Unknown",
+    "on_hold": "On hold",
+    "on_hold_title": "On hold - can't be deleted",
+    "on_hold_sr": "On hold, can't be deleted",
+    "select_held": "Recording with {{name}} is on hold and can't be deleted",
+    "select": "Select recording with {{name}}",
+    "delete_title": "Delete recording",
+    "delete_label": "Delete recording with {{name}}"
+  },
+  "settings_confirm": {
+    "title": "Discard unsaved changes?",
+    "description": "Your recording settings haven't been saved.",
+    "confirm": "Discard Changes",
+    "cancel": "Keep Editing"
+  },
+  "delete_dialog": {
+    "title_one": "Delete this recording?",
+    "title_other": "Delete {{count}} recordings?",
+    "description": "The audio is permanently deleted, including from Twilio. This can't be undone.",
+    "progress": "Deleted {{done}} of {{total}}…",
+    "deleted_one": "Deleted {{n}} recording",
+    "deleted_other": "Deleted {{n}} recordings",
+    "failed_one": "{{n}} recording could not be deleted.",
+    "failed_other": "{{n}} recordings could not be deleted.",
+    "try_again": "Try again."
+  }
+}

@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Link2, Loader2, MessageSquare, ShieldCheck, ShieldOff, User } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime, isEnglish } from "@/i18n/format";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/app/kit";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
@@ -12,8 +14,7 @@ import { setRecordingLegalHold } from "@/lib/dataRightsApi";
 import { holdPlacedText, releaseHoldConsequence } from "@/lib/dataRightsModel";
 import { fetchCallActivity, formatDuration } from "@/lib/recordingService";
 import {
-  agentLabel, channelsLabel, directionLabel, formatRecordingDate, noticeLabel, retentionDaysLeft, statusLabel,
-  triggerLabel,
+  agentLabel, channelsKey, directionKey, isValidTimeZone, noticeKey, retentionDaysLeft, statusKey, triggerKey,
 } from "@/components/recordings/recordingsQuery";
 
 /** Absolute deep link to one recording. */
@@ -31,7 +32,13 @@ function Meta({ label, children, wide = false }) {
   );
 }
 
-const HOLD_HELP = "Only admins of this account can place or release a legal hold.";
+/** "Nov 19, 2026, 2:05 PM EST" in the sub-account's time zone when it has one, in the interface language. */
+export function recordedAtText(iso, timeZone) {
+  return formatDateTime(iso, {
+    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+    ...(isValidTimeZone(timeZone) ? { timeZone } : {}),
+  }) || "—";
+}
 
 /**
  * Everything about one recording: player, numbers, agent, trigger, caller notice, timing, retention, legal hold, and
@@ -42,6 +49,7 @@ const HOLD_HELP = "Only admins of this account can place or release a legal hold
 export default function RecordingDetails({
   recording, accountId, timeZone, agentName, retentionDays = 0, id, className, canManage = false, onHoldChange,
 }) {
+  const { t, i18n } = useTranslation("recordings");
   const [activity, setActivity] = useState(null);
   const [holdPatch, setHoldPatch] = useState(null); // { id, patch } after a change made here
   const [holdBusy, setHoldBusy] = useState(false);
@@ -65,9 +73,9 @@ export default function RecordingDetails({
     const url = recordingLink(accountId, r.id);
     try {
       await navigator.clipboard.writeText(url);
-      toast.success("Link copied");
+      toast.success(t("details.link_copied"));
     } catch {
-      toast.error("Could not copy the link. Copy it from the address bar instead.");
+      toast.error(t("details.copy_failed"));
     }
   };
 
@@ -75,19 +83,19 @@ export default function RecordingDetails({
   const changeHold = async () => {
     const reason = await promptText(held
       ? {
-        title: "Release the legal hold?",
+        title: t("details.release.title"),
         description: releaseHoldConsequence(r, retentionDays),
-        label: "Why is the hold being released? (optional, saved in the audit log)",
-        placeholder: "For example: case closed",
-        confirmText: "Release Hold",
+        label: t("details.release.label"),
+        placeholder: t("details.release.placeholder"),
+        confirmText: t("details.release.confirm"),
         required: false,
       }
       : {
-        title: "Place a legal hold",
-        description: "While on hold, this recording cannot be deleted by anyone, is skipped by the retention period, and is kept even if this account is deleted. This account cannot be deleted while it is on hold.",
-        label: "Reason (optional, shown here and saved in the audit log)",
-        placeholder: "For example: dispute with the customer, case 2291",
-        confirmText: "Place Hold",
+        title: t("details.place.title"),
+        description: t("details.place.description"),
+        label: t("details.place.label"),
+        placeholder: t("details.place.placeholder"),
+        confirmText: t("details.place.confirm"),
         required: false,
       });
     if (reason === null) return;
@@ -97,19 +105,21 @@ export default function RecordingDetails({
       const patch = Object.fromEntries(Object.entries(res || {}).filter(([k]) => k.startsWith("legal_hold")));
       setHoldPatch({ id: r.id, patch });
       onHoldChange?.(r.id, patch);
-      toast.success(held ? "Legal hold released" : "Recording placed on legal hold");
+      toast.success(held ? t("details.hold_released") : t("details.hold_placed"));
     } catch (e) {
-      toast.error(e?.message || "Could not change the legal hold");
+      toast.error(e?.message || t("details.hold_failed"));
     } finally {
       setHoldBusy(false);
     }
   };
   const HoldIcon = held ? ShieldOff : ShieldCheck;
-  const holdLabel = held ? "Release Legal Hold" : "Place Legal Hold";
+  const holdLabel = held ? t("details.release_action") : t("details.place_action");
 
   const agent = agentLabel(r, agentName);
-  const notice = noticeLabel(r);
+  const notice = noticeKey(r);
   const daysLeft = retentionDaysLeft(r, retentionDays);
+  // The hold date keeps its en-GB format in English; other languages get their own date format.
+  const placedText = holdPlacedText(r, timeZone, isEnglish() ? undefined : i18n.resolvedLanguage || i18n.language);
   const durationKnown = r.duration_seconds !== undefined && r.duration_seconds !== null;
 
   return (
@@ -117,42 +127,42 @@ export default function RecordingDetails({
       <RecordingPlayer recording={r} />
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3">
-        <Meta label="From">{r.from_number || "—"}</Meta>
-        <Meta label="To">{r.to_number || "—"}</Meta>
-        <Meta label="Direction">{directionLabel(r)}</Meta>
-        <Meta label="Agent">
-          {agent || <span className="text-ink-4">Not recorded</span>}
+        <Meta label={t("details.fields.from")}>{r.from_number || "—"}</Meta>
+        <Meta label={t("details.fields.to")}>{r.to_number || "—"}</Meta>
+        <Meta label={t("details.fields.direction")}>{t(`labels.direction.${directionKey(r)}`)}</Meta>
+        <Meta label={t("details.fields.agent")}>
+          {agent || <span className="text-ink-4">{t("details.agent_not_recorded")}</span>}
         </Meta>
-        <Meta label="Trigger">{triggerLabel(r)}</Meta>
-        <Meta label="Caller notice">
-          <StatusPill tone={notice === "Announced" ? "green" : notice === "Not announced" ? "amber" : "neutral"}>
-            {notice}
+        <Meta label={t("details.fields.trigger")}>{t(`labels.trigger.${triggerKey(r)}`)}</Meta>
+        <Meta label={t("details.fields.notice")}>
+          <StatusPill tone={notice === "announced" ? "green" : notice === "not_announced" ? "amber" : "neutral"}>
+            {t(`labels.notice.${notice}`)}
           </StatusPill>
         </Meta>
-        <Meta label="Recorded">{formatRecordingDate(r.created_date, timeZone)}</Meta>
-        <Meta label="Duration">{durationKnown ? formatDuration(r.duration_seconds) : "—"}</Meta>
-        <Meta label="Status">{statusLabel(r)}</Meta>
-        <Meta label="Channels">{channelsLabel(r)}</Meta>
-        <Meta label="Retention">
+        <Meta label={t("details.fields.recorded")}>{recordedAtText(r.created_date, timeZone)}</Meta>
+        <Meta label={t("details.fields.duration")}>{durationKnown ? formatDuration(r.duration_seconds) : "—"}</Meta>
+        <Meta label={t("details.fields.status")}>{t(`labels.status.${statusKey(r)}`)}</Meta>
+        <Meta label={t("details.fields.channels")}>{t(`labels.channels.${channelsKey(r)}`)}</Meta>
+        <Meta label={t("details.fields.retention")}>
           {r.legal_hold === true ? (
-            <StatusPill tone="blue">On hold - never auto-deleted</StatusPill>
+            <StatusPill tone="blue">{t("details.retention_on_hold")}</StatusPill>
           ) : daysLeft === null ? (
-            "Kept until deleted"
+            t("details.retention_kept")
           ) : daysLeft === 0 ? (
-            "Deletes today"
+            t("details.retention_today")
           ) : (
-            `Deletes in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`
+            t("details.retention_in_days", { count: daysLeft })
           )}
         </Meta>
         {held ? (
-          <Meta label="Legal hold" wide>
-            {r.legal_hold_reason ? <span className="whitespace-pre-wrap">{r.legal_hold_reason}</span> : <span className="text-ink-4">No reason given</span>}
-            {holdPlacedText(r, timeZone) ? <span className="block text-[11.5px] text-ink-4">{holdPlacedText(r, timeZone)}</span> : null}
+          <Meta label={t("details.fields.legal_hold")} wide>
+            {r.legal_hold_reason ? <span className="whitespace-pre-wrap">{r.legal_hold_reason}</span> : <span className="text-ink-4">{t("details.no_reason")}</span>}
+            {placedText ? <span className="block text-[11.5px] text-ink-4">{placedText}</span> : null}
           </Meta>
         ) : null}
-        {activity?.disposition ? <Meta label="Disposition">{activity.disposition}</Meta> : null}
+        {activity?.disposition ? <Meta label={t("details.fields.disposition")}>{activity.disposition}</Meta> : null}
         {activity?.notes ? (
-          <Meta label="Call notes" wide>
+          <Meta label={t("details.fields.notes")} wide>
             <span className="whitespace-pre-wrap">{activity.notes}</span>
           </Meta>
         ) : null}
@@ -164,20 +174,20 @@ export default function RecordingDetails({
             <Button asChild variant="outline" size="sm">
               <Link to={`/account/${accountId}/contacts/${encodeURIComponent(r.contact_id)}`}>
                 <User aria-hidden="true" />
-                Open Contact
+                {t("details.open_contact")}
               </Link>
             </Button>
             <Button asChild variant="outline" size="sm">
               <Link to={`/account/${accountId}/conversations?contactId=${encodeURIComponent(r.contact_id)}`}>
                 <MessageSquare aria-hidden="true" />
-                Open Conversation
+                {t("details.open_conversation")}
               </Link>
             </Button>
           </>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={copyLink}>
           <Link2 aria-hidden="true" />
-          Copy Link
+          {t("details.copy_link")}
         </Button>
         {canManage ? (
           <Button type="button" variant="ghost" size="sm" disabled={holdBusy} onClick={changeHold}>
@@ -185,7 +195,7 @@ export default function RecordingDetails({
             {holdLabel}
           </Button>
         ) : (
-          <LockedButton variant="ghost" size="sm" icon={HoldIcon} label="Legal hold" requestKey="recordings" accountId={accountId} help={HOLD_HELP}>
+          <LockedButton variant="ghost" size="sm" icon={HoldIcon} label={t("details.legal_hold_locked")} requestKey="recordings" accountId={accountId} help={t("details.hold_help")}>
             {holdLabel}
           </LockedButton>
         )}
