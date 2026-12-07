@@ -1,0 +1,120 @@
+{
+  "fields": {
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "full_name": "Nombre completo",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "company": "Nombre de la empresa",
+    "job_title": "Cargo",
+    "status": "Tipo de contacto",
+    "source": "Origen del contacto",
+    "created_source": "Tipo de origen",
+    "assigned_to": "Responsable",
+    "address": "Dirección",
+    "city": "Ciudad",
+    "state": "Estado/Provincia",
+    "postal_code": "Código postal",
+    "country": "País",
+    "website": "Sitio web",
+    "timezone": "Zona horaria",
+    "date_of_birth": "Fecha de nacimiento",
+    "lead_score": "Puntuación del prospecto",
+    "tags": "Etiqueta",
+    "created": "Creado",
+    "created_by": "Creado por",
+    "updated_by": "Última actualización por",
+    "dnd": "No molestar (DND) en todo",
+    "dnd_sms": "DND de SMS",
+    "dnd_email": "DND de correo",
+    "dnd_calls": "DND de llamadas y buzón de voz",
+    "dnd_whatsapp": "DND de WhatsApp",
+    "import_list": "Importación",
+    "last_activity": "Última actividad",
+    "last_activity_type": "Tipo de última actividad",
+    "updated": "Actualizado"
+  },
+  "operators": {
+    "date": {
+      "today": "es hoy",
+      "yesterday": "fue ayer",
+      "tomorrow": "es mañana",
+      "this_week": "es esta semana",
+      "last_week": "fue la semana pasada",
+      "this_month": "es este mes",
+      "last_month": "fue el mes pasado",
+      "this_quarter": "es este trimestre",
+      "this_year": "es este año",
+      "last_year": "fue el año pasado",
+      "before": "es anterior a",
+      "after": "es posterior a",
+      "within_last": "en los últimos (días)",
+      "more_than_days_ago": "hace más de N días",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "is": "es el",
+      "is_not": "no es el",
+      "between": "está entre",
+      "within_next": "en los próximos (días)"
+    },
+    "text": {
+      "is": "es",
+      "is_not": "no es",
+      "contains": "contiene",
+      "not_contains": "no contiene",
+      "starts_with": "empieza por",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "ends_with": "termina en",
+      "is_any_of": "es alguno de",
+      "is_none_of": "no es ninguno de"
+    },
+    "select": {
+      "is": "es",
+      "is_not": "no es",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "is_any_of": "es alguno de",
+      "is_none_of": "no es ninguno de"
+    },
+    "multi": {
+      "has_any": "tiene alguno de",
+      "has_all": "tiene todos",
+      "has_none": "no tiene ninguno de",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío"
+    },
+    "number": {
+      "eq": "es igual a",
+      "gt": "mayor que",
+      "lt": "menor que",
+      "is_empty": "está vacío",
+      "is_not_empty": "no está vacío",
+      "neq": "no es igual a",
+      "gte": "mayor o igual que",
+      "lte": "menor o igual que",
+      "between": "está entre"
+    },
+    "tags": {
+      "has_any": "tiene alguno de",
+      "has_all": "tiene todos",
+      "has_none": "no tiene ninguno de",
+      "is_empty": "no tiene etiquetas",
+      "is_not_empty": "tiene alguna etiqueta"
+    },
+    "boolean": {
+      "is_true": "está activado",
+      "is_false": "está desactivado"
+    },
+    "presence": {
+      "is_not_empty": "tiene un valor",
+      "is_empty": "está vacío"
+    }
+  },
+  "visibility": {
+    "everyone": "Todos en esta subcuenta",
+    "private": "Solo yo",
+    "shared": "Yo y los miembros del equipo elegidos"
+  },
+  "custom_field": "Campo personalizado"
+}

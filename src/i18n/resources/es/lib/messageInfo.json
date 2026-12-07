@@ -1,0 +1,149 @@
+{
+  "sms_errors": {
+    "other": "el operador no pudo entregarlo (error {{code}}).",
+    "21610": "la persona respondió STOP, así que no se le pueden enviar mensajes.",
+    "21614": "el número no es un móvil.",
+    "30003": "el teléfono estaba apagado o fuera de cobertura.",
+    "30004": "el número ha bloqueado los mensajes.",
+    "30005": "el número no existe o ya no está en servicio.",
+    "30006": "el número es un fijo o no puede recibir mensajes de texto.",
+    "30007": "el operador lo filtró como spam.",
+    "30008": "el operador no pudo entregarlo.",
+    "63016": "WhatsApp solo permite un mensaje de plantilla fuera de la ventana de respuesta de 24 horas."
+  },
+  "providers": {
+    "email_service": "Servicio de correo",
+    "live_chat": "Widget de chat del sitio web",
+    "facebook": "Facebook Messenger (Meta)",
+    "instagram": "Instagram (Meta)",
+    "whatsapp": "WhatsApp Business Platform (Meta)"
+  },
+  "provider_id": {
+    "call_sid": "SID de la llamada",
+    "message_id": "ID del mensaje",
+    "message_sid": "SID del mensaje",
+    "whatsapp": "ID del mensaje de WhatsApp",
+    "request_id": "ID de la solicitud",
+    "other": "ID del mensaje del proveedor"
+  },
+  "our_chat": {
+    "live_chat": "Tu chat del sitio web",
+    "facebook": "Tu página de Facebook",
+    "instagram": "Tu cuenta de Instagram"
+  },
+  "parties": {
+    "contact": "Contacto",
+    "from": "De",
+    "to": "Para",
+    "your_number": "Tu número",
+    "your_mailbox": "Tu buzón",
+    "your_sender": "Tu dirección de remitente",
+    "reply_to": "Responder a",
+    "cc": "CC",
+    "bcc": "CCO",
+    "not_recorded": "No registrado",
+    "not_recorded_hint": "Este mensaje antiguo no guardó el número desde el que se envió"
+  },
+  "origin": {
+    "workflow": "Abrir flujo de trabajo",
+    "bulk": "Abrir acción masiva",
+    "campaign": "Abrir campaña",
+    "ai": "Abrir agentes de IA"
+  },
+  "sender": {
+    "ai_agent": "Agente de IA",
+    "ai_automatic": "Enviado automáticamente por un agente de IA",
+    "a_team_member": "un miembro del equipo",
+    "ai_drafted": "Redactado por un agente de IA, enviado por {{who}}",
+    "workflow": "Flujo de trabajo",
+    "workflow_detail": "Enviado por un flujo de trabajo",
+    "bulk": "Acción masiva",
+    "bulk_detail_by": "Acción masiva iniciada por {{person}}",
+    "bulk_detail": "Acción masiva iniciada",
+    "campaign": "Campaña",
+    "campaign_detail_by": "Campaña enviada por {{person}}",
+    "campaign_detail": "Campaña enviada",
+    "scheduled": "Envío programado",
+    "team_member": "Miembro del equipo"
+  },
+  "call_status": {
+    "completed": "Completada",
+    "no_answer": "Sin respuesta",
+    "missed": "Perdida",
+    "busy": "Ocupado",
+    "failed": "Fallida",
+    "canceled": "Cancelada",
+    "ringing": "Sonando",
+    "initiated": "Marcando",
+    "in_progress": "En curso",
+    "voicemail": "Buzón de voz"
+  },
+  "timeline": {
+    "added": "Agregado",
+    "received": "Recibido",
+    "sending": "Enviando",
+    "queued": "En cola",
+    "sent": "Enviado",
+    "delivered": "Entregado",
+    "read": "Leído",
+    "opened": "Abierto",
+    "clicked": "Enlace con clic",
+    "unsubscribed": "Suscripción cancelada",
+    "spam": "Marcado como spam",
+    "canceled": "Cancelado",
+    "delayed": "Retrasado, se sigue intentando",
+    "call_received": "Llamada recibida",
+    "call_placed": "Llamada realizada",
+    "queued_dlt": "Los SMS promocionales se envían entre las 10:00 y las 21:00 IST (normas DLT de la India).",
+    "bounced": "Rebotado",
+    "bounced_temporary": "Rebotado (temporal)",
+    "not_delivered": "No entregado",
+    "failed": "Fallido"
+  },
+  "direction": {
+    "inbound": "Entrante",
+    "outbound": "Saliente",
+    "internal": "Interno"
+  },
+  "heading": {
+    "note": "Nota interna",
+    "call": {
+      "inbound": "Llamada entrante",
+      "outbound": "Llamada saliente",
+      "internal": "Llamada interna"
+    },
+    "email": {
+      "inbound": "{{channel}} entrante",
+      "outbound": "{{channel}} saliente",
+      "internal": "{{channel}} interno"
+    },
+    "message": {
+      "inbound": "Mensaje de {{channel}} entrante",
+      "outbound": "Mensaje de {{channel}} saliente",
+      "internal": "Mensaje de {{channel}} interno"
+    }
+  },
+  "details": {
+    "length": "Longitud",
+    "sms_length_one": "{{characters}} caracteres · {{count}} segmento ({{encoding}})",
+    "sms_length_many": "{{characters}} caracteres · {{count}} segmentos ({{encoding}})",
+    "sms_length_other": "{{characters}} caracteres · {{count}} segmentos ({{encoding}})",
+    "characters": "{{characters}} caracteres",
+    "dlt": "ID de plantilla DLT",
+    "wa_template": "Plantilla de WhatsApp",
+    "subject": "Asunto",
+    "duration": "Duración",
+    "duration_value": "{{m}} min {{s}} s",
+    "keyword": "Palabra clave",
+    "opt_out": "Baja (STOP): No molestar activado",
+    "opt_in": "Alta (START): No molestar desactivado",
+    "attachment": "Adjunto {{n}}"
+  },
+  "menu": {
+    "info": "Información del mensaje",
+    "copy": "Copiar texto",
+    "reply": "Responder",
+    "resend": "Reenviar",
+    "activity": "Ver en Actividad"
+  }
+}

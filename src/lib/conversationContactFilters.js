@@ -18,44 +18,45 @@
  */
 import { tagKey } from "./tagNames.js";
 
+import { lt } from "./libText.js";
 export const CONTACT_TYPES = [
-  { value: "lead", label: "Lead" },
-  { value: "prospect", label: "Prospect" },
-  { value: "customer", label: "Customer" },
-  { value: "churned", label: "Churned" },
-  { value: "unqualified", label: "Unqualified" },
+  { value: "lead", get label() { return lt("conversationContactFilters.contact_types.lead", {}, "Lead"); } },
+  { value: "prospect", get label() { return lt("conversationContactFilters.contact_types.prospect", {}, "Prospect"); } },
+  { value: "customer", get label() { return lt("conversationContactFilters.contact_types.customer", {}, "Customer"); } },
+  { value: "churned", get label() { return lt("conversationContactFilters.contact_types.churned", {}, "Churned"); } },
+  { value: "unqualified", get label() { return lt("conversationContactFilters.contact_types.unqualified", {}, "Unqualified"); } },
 ];
 export const CONTACT_SOURCES = ["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"].map((v) => ({
   value: v,
-  label: v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()),
+  get label() { return lt(`conversationContactFilters.sources.${v}`, {}, v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())); },
 }));
 export const FILTER_CHANNELS = [
   { value: "sms", label: "SMS" },
   { value: "whatsapp", label: "WhatsApp" },
-  { value: "email", label: "Email" },
-  { value: "call", label: "Calls" },
-  { value: "live_chat", label: "Website chat" },
+  { value: "email", get label() { return lt("conversationContactFilters.filter_channels.email", {}, "Email"); } },
+  { value: "call", get label() { return lt("conversationContactFilters.filter_channels.call", {}, "Calls"); } },
+  { value: "live_chat", get label() { return lt("conversationContactFilters.filter_channels.live_chat", {}, "Website chat"); } },
   { value: "facebook", label: "Facebook" },
   { value: "instagram", label: "Instagram" },
 ];
-export const DIRECTIONS = [{ value: "inbound", label: "Inbound" }, { value: "outbound", label: "Outbound" }];
-export const DND_VALUES = [{ value: "on", label: "On (any channel)" }, { value: "off", label: "Off" }];
+export const DIRECTIONS = [{ value: "inbound", get label() { return lt("conversationContactFilters.directions.inbound", {}, "Inbound"); } }, { value: "outbound", get label() { return lt("conversationContactFilters.directions.outbound", {}, "Outbound"); } }];
+export const DND_VALUES = [{ value: "on", get label() { return lt("conversationContactFilters.dnd_values.on", {}, "On (any channel)"); } }, { value: "off", get label() { return lt("conversationContactFilters.dnd_values.off", {}, "Off"); } }];
 
-const IS = [{ value: "is", label: "Is" }, { value: "is_not", label: "Is not" }];
-const WHEN = [{ value: "after", label: "After" }, { value: "before", label: "Before" }];
+const IS = [{ value: "is", get label() { return lt("conversationContactFilters.is.is", {}, "Is"); } }, { value: "is_not", get label() { return lt("conversationContactFilters.is.is_not", {}, "Is not"); } }];
+const WHEN = [{ value: "after", get label() { return lt("conversationContactFilters.when.after", {}, "After"); } }, { value: "before", get label() { return lt("conversationContactFilters.when.before", {}, "Before"); } }];
 
 /** The filter types, in the drawer's order. `values`: fixed choices; "tag" / "assigned" get theirs from the page. */
 export const FILTER_TYPES = [
-  { type: "assigned", label: "Assigned", ops: IS },
-  { type: "tag", label: "Tag", ops: IS },
-  { type: "mention", label: "Mention", ops: [{ value: "is", label: "Is" }] },
-  { type: "channel", label: "Last Message Channel", ops: IS, values: FILTER_CHANNELS },
-  { type: "direction", label: "Last Message Direction", ops: IS, values: DIRECTIONS },
-  { type: "status", label: "Contact Type", ops: IS, values: CONTACT_TYPES },
-  { type: "source", label: "Source", ops: IS, values: CONTACT_SOURCES },
-  { type: "dnd", label: "DND", ops: [{ value: "is", label: "Is" }], values: DND_VALUES },
-  { type: "last_message", label: "Last Message Date", ops: WHEN, date: true },
-  { type: "created", label: "Contact Created", ops: WHEN, date: true },
+  { type: "assigned", get label() { return lt("conversationContactFilters.filter_types.assigned", {}, "Assigned"); }, ops: IS },
+  { type: "tag", get label() { return lt("conversationContactFilters.filter_types.tag", {}, "Tag"); }, ops: IS },
+  { type: "mention", get label() { return lt("conversationContactFilters.filter_types.mention", {}, "Mention"); }, ops: [{ value: "is", get label() { return lt("conversationContactFilters.filter_types.is", {}, "Is"); } }] },
+  { type: "channel", get label() { return lt("conversationContactFilters.filter_types.channel", {}, "Last Message Channel"); }, ops: IS, values: FILTER_CHANNELS },
+  { type: "direction", get label() { return lt("conversationContactFilters.filter_types.direction", {}, "Last Message Direction"); }, ops: IS, values: DIRECTIONS },
+  { type: "status", get label() { return lt("conversationContactFilters.filter_types.status", {}, "Contact Type"); }, ops: IS, values: CONTACT_TYPES },
+  { type: "source", get label() { return lt("conversationContactFilters.filter_types.source", {}, "Source"); }, ops: IS, values: CONTACT_SOURCES },
+  { type: "dnd", label: "DND", ops: [{ value: "is", get label() { return lt("conversationContactFilters.filter_types.is", {}, "Is"); } }], values: DND_VALUES },
+  { type: "last_message", get label() { return lt("conversationContactFilters.filter_types.last_message", {}, "Last Message Date"); }, ops: WHEN, date: true },
+  { type: "created", get label() { return lt("conversationContactFilters.filter_types.created", {}, "Contact Created"); }, ops: WHEN, date: true },
 ];
 export const filterTypeOf = (type) => FILTER_TYPES.find((t) => t.type === type) || null;
 export const MAX_CONDITIONS = 12;

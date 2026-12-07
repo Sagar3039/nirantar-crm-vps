@@ -142,6 +142,7 @@ const waveFiles = [
   'caddy-framing.test.js',
   'quill-fork.test.js',
   'server-error-text.test.js',
+  'lib-text.test.js',
   'caddy-hsts.test.js',
   'rls-trial-script.test.js',
   'zod-4.test.js',

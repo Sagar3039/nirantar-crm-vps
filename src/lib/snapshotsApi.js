@@ -5,6 +5,7 @@
  */
 import { vpsCallable } from "@/lib/vpsCallable";
 
+import { lt } from "./libText.js";
 const callable = (name) => vpsCallable(name);
 
 async function invoke(name, payload) {
@@ -20,16 +21,16 @@ async function invoke(name, payload) {
 
 /** Choices offered when capturing a snapshot (server key -> label). */
 export const SNAPSHOT_COMPONENT_GROUPS = [
-  { key: "workflows", label: "Workflows", hint: "With their folders. Deployed as drafts." },
-  { key: "templates", label: "Email & SMS templates", hint: "Email templates, SMS templates and snippets." },
-  { key: "pipelines", label: "Pipelines", hint: "Pipelines and their stages." },
-  { key: "calendars", label: "Calendars", hint: "Booking calendars and calendar groups (no staff or sync connections)." },
-  { key: "custom_fields", label: "Custom fields & values", hint: "Custom fields, their folders and custom values." },
-  { key: "tags", label: "Tags", hint: "Tag names, colours and categories." },
-  { key: "trigger_links", label: "Trigger links", hint: "New tracking URLs are generated in each sub-account." },
-  { key: "forms", label: "Forms", hint: "Forms and surveys (notification e-mails are not copied)." },
-  { key: "smart_lists", label: "Smart lists", hint: "Saved filters only, never the contacts." },
-  { key: "sites", label: "Sites & funnels", hint: "Copied as unpublished drafts without domains." },
+  { key: "workflows", get label() { return lt("snapshots.snapshot_component_groups.workflows", {}, "Workflows"); }, get hint() { return lt("snapshots.snapshot_component_groups.workflows_hint", {}, "With their folders. Deployed as drafts."); } },
+  { key: "templates", get label() { return lt("snapshots.snapshot_component_groups.templates", {}, "Email & SMS templates"); }, get hint() { return lt("snapshots.snapshot_component_groups.templates_hint", {}, "Email templates, SMS templates and snippets."); } },
+  { key: "pipelines", get label() { return lt("snapshots.snapshot_component_groups.pipelines", {}, "Pipelines"); }, get hint() { return lt("snapshots.snapshot_component_groups.pipelines_hint", {}, "Pipelines and their stages."); } },
+  { key: "calendars", get label() { return lt("snapshots.snapshot_component_groups.calendars", {}, "Calendars"); }, get hint() { return lt("snapshots.snapshot_component_groups.calendars_hint", {}, "Booking calendars and calendar groups (no staff or sync connections)."); } },
+  { key: "custom_fields", get label() { return lt("snapshots.snapshot_component_groups.custom_fields", {}, "Custom fields & values"); }, get hint() { return lt("snapshots.snapshot_component_groups.custom_fields_hint", {}, "Custom fields, their folders and custom values."); } },
+  { key: "tags", get label() { return lt("snapshots.snapshot_component_groups.tags", {}, "Tags"); }, get hint() { return lt("snapshots.snapshot_component_groups.tags_hint", {}, "Tag names, colours and categories."); } },
+  { key: "trigger_links", get label() { return lt("snapshots.snapshot_component_groups.trigger_links", {}, "Trigger links"); }, get hint() { return lt("snapshots.snapshot_component_groups.trigger_links_hint", {}, "New tracking URLs are generated in each sub-account."); } },
+  { key: "forms", get label() { return lt("snapshots.snapshot_component_groups.forms", {}, "Forms"); }, get hint() { return lt("snapshots.snapshot_component_groups.forms_hint", {}, "Forms and surveys (notification e-mails are not copied)."); } },
+  { key: "smart_lists", get label() { return lt("snapshots.snapshot_component_groups.smart_lists", {}, "Smart lists"); }, get hint() { return lt("snapshots.snapshot_component_groups.smart_lists_hint", {}, "Saved filters only, never the contacts."); } },
+  { key: "sites", get label() { return lt("snapshots.snapshot_component_groups.sites", {}, "Sites & funnels"); }, get hint() { return lt("snapshots.snapshot_component_groups.sites_hint", {}, "Copied as unpublished drafts without domains."); } },
 ];
 
 /** Stats key -> label, used for snapshot contents. */

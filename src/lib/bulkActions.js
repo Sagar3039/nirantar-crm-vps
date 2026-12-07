@@ -199,7 +199,7 @@ export async function startBrowserBulkAction({
   if (accountId && me.uid && TYPES[type]) {
     const record = {
       schema_version: 2, sub_account_id: accountId, ...(agencyId ? { agency_id: agencyId } : {}),
-      type, module: module || TYPES[type].module, title: String(title || TYPES[type].label).slice(0, 200), runner: "browser",
+      type, module: module || TYPES[type].module, title: String(title || TYPES[type].en).slice(0, 200), runner: "browser",
       status: "in_progress", total: tracker.total, stats: tracker.stats, errors: [], error_count: 0,
       created_by: me, created_by_uid: me.uid, created_at: nowIso, started_at: nowIso, updated_at: nowIso, heartbeat_at: nowIso,
       cancellable: Boolean(cancellable), params: params || null, needs_audit: true,

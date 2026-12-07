@@ -1,0 +1,120 @@
+{
+  "fields": {
+    "first_name": "First Name",
+    "last_name": "Last Name",
+    "full_name": "Full Name",
+    "email": "Email",
+    "phone": "Phone",
+    "company": "Business Name",
+    "job_title": "Job Title",
+    "status": "Contact Type",
+    "source": "Contact Source",
+    "created_source": "Source Type",
+    "assigned_to": "Owner",
+    "address": "Street Address",
+    "city": "City",
+    "state": "State",
+    "postal_code": "Postal Zip Code",
+    "country": "Country",
+    "website": "Website",
+    "timezone": "Timezone",
+    "date_of_birth": "Date of Birth",
+    "lead_score": "Lead Score",
+    "tags": "Tag",
+    "created": "Created",
+    "created_by": "Created By",
+    "updated_by": "Last Updated By",
+    "dnd": "DND All",
+    "dnd_sms": "SMS DND",
+    "dnd_email": "Email DND",
+    "dnd_calls": "Calls & Voicemails DND",
+    "dnd_whatsapp": "WhatsApp DND",
+    "import_list": "Import",
+    "last_activity": "Last Activity",
+    "last_activity_type": "Last Activity Type",
+    "updated": "Updated"
+  },
+  "operators": {
+    "date": {
+      "today": "is today",
+      "yesterday": "is yesterday",
+      "tomorrow": "is tomorrow",
+      "this_week": "is this week",
+      "last_week": "is last week",
+      "this_month": "is this month",
+      "last_month": "is last month",
+      "this_quarter": "is this quarter",
+      "this_year": "is this year",
+      "last_year": "is last year",
+      "before": "is before",
+      "after": "is after",
+      "within_last": "within the last (days)",
+      "more_than_days_ago": "more than N days ago",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "is": "is on",
+      "is_not": "is not on",
+      "between": "is between",
+      "within_next": "within the next (days)"
+    },
+    "text": {
+      "is": "is",
+      "is_not": "is not",
+      "contains": "contains",
+      "not_contains": "does not contain",
+      "starts_with": "starts with",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "ends_with": "ends with",
+      "is_any_of": "is any of",
+      "is_none_of": "is none of"
+    },
+    "select": {
+      "is": "is",
+      "is_not": "is not",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "is_any_of": "is any of",
+      "is_none_of": "is none of"
+    },
+    "multi": {
+      "has_any": "has any of",
+      "has_all": "has all of",
+      "has_none": "has none of",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty"
+    },
+    "number": {
+      "eq": "equals",
+      "gt": "greater than",
+      "lt": "less than",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "neq": "does not equal",
+      "gte": "greater than or equal to",
+      "lte": "less than or equal to",
+      "between": "is between"
+    },
+    "tags": {
+      "has_any": "has any of",
+      "has_all": "has all of",
+      "has_none": "has none of",
+      "is_empty": "has no tags",
+      "is_not_empty": "has any tag"
+    },
+    "boolean": {
+      "is_true": "is enabled",
+      "is_false": "is disabled"
+    },
+    "presence": {
+      "is_not_empty": "has a value",
+      "is_empty": "is empty"
+    }
+  },
+  "visibility": {
+    "everyone": "Everyone in this sub-account",
+    "private": "Only me",
+    "shared": "Me and chosen team members"
+  },
+  "custom_field": "Custom field"
+}

@@ -1,0 +1,51 @@
+{
+  "contact_types": {
+    "lead": "Lead",
+    "prospect": "Prospect",
+    "customer": "Customer",
+    "churned": "Churned",
+    "unqualified": "Unqualified"
+  },
+  "filter_channels": {
+    "email": "Email",
+    "call": "Calls",
+    "live_chat": "Website chat"
+  },
+  "directions": {
+    "inbound": "Inbound",
+    "outbound": "Outbound"
+  },
+  "dnd_values": {
+    "on": "On (any channel)",
+    "off": "Off"
+  },
+  "is": {
+    "is": "Is",
+    "is_not": "Is not"
+  },
+  "when": {
+    "after": "After",
+    "before": "Before"
+  },
+  "filter_types": {
+    "assigned": "Assigned",
+    "tag": "Tag",
+    "mention": "Mention",
+    "is": "Is",
+    "channel": "Last Message Channel",
+    "direction": "Last Message Direction",
+    "status": "Contact Type",
+    "source": "Source",
+    "last_message": "Last Message Date",
+    "created": "Contact Created"
+  },
+  "sources": {
+    "website": "Website",
+    "referral": "Referral",
+    "social_media": "Social media",
+    "cold_outreach": "Cold outreach",
+    "paid_ads": "Paid ads",
+    "event": "Event",
+    "other": "Other"
+  }
+}

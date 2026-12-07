@@ -6,70 +6,74 @@
  * Unknown tags render empty, like the server. Known tags whose data this browser does not have (custom values,
  * trigger links, the sub-account's address, ...) are KEPT, so the server fills them in when the message is sent.
  */
+import { lt } from "./libText.js";
+
+/** "contact.first_name" / "trigger.answers.<question key>" -> "contact_first_name" / "trigger_answers" (a dictionary key). */
+export const tagKey = (tag) => String(tag || "").replace(/<[^>]*>/g, "").replace(/\./g, "_").replace(/[^a-z0-9_]/gi, "").replace(/^_+|_+$/g, "");
 
 export const MERGE_TAGS = [
   // Contact tags (GoHighLevel format)
-  { tag: "contact.name", label: "Contact Full Name" },
-  { tag: "contact.first_name", label: "Contact First Name" },
-  { tag: "contact.last_name", label: "Contact Last Name" },
-  { tag: "contact.email", label: "Contact Email" },
-  { tag: "contact.phone", label: "Contact Phone" },
-  { tag: "contact.company_name", label: "Contact Company Name" },
-  { tag: "contact.address", label: "Contact Address" },
-  { tag: "contact.city", label: "Contact City" },
-  { tag: "contact.state", label: "Contact State" },
-  { tag: "contact.postal_code", label: "Contact Postal Code" },
+  { tag: "contact.name", en: "Contact Full Name" },
+  { tag: "contact.first_name", en: "Contact First Name" },
+  { tag: "contact.last_name", en: "Contact Last Name" },
+  { tag: "contact.email", en: "Contact Email" },
+  { tag: "contact.phone", en: "Contact Phone" },
+  { tag: "contact.company_name", en: "Contact Company Name" },
+  { tag: "contact.address", en: "Contact Address" },
+  { tag: "contact.city", en: "Contact City" },
+  { tag: "contact.state", en: "Contact State" },
+  { tag: "contact.postal_code", en: "Contact Postal Code" },
 
   // Shorthand tags
-  { tag: "first_name", label: "First Name" },
-  { tag: "last_name", label: "Last Name" },
-  { tag: "full_name", label: "Full Name" },
-  { tag: "name", label: "Name" },
-  { tag: "email", label: "Email" },
-  { tag: "phone", label: "Phone" },
-  { tag: "company", label: "Company" },
-  { tag: "company_name", label: "Company Name" },
-  { tag: "job_title", label: "Job Title" },
+  { tag: "first_name", en: "First Name" },
+  { tag: "last_name", en: "Last Name" },
+  { tag: "full_name", en: "Full Name" },
+  { tag: "name", en: "Name" },
+  { tag: "email", en: "Email" },
+  { tag: "phone", en: "Phone" },
+  { tag: "company", en: "Company" },
+  { tag: "company_name", en: "Company Name" },
+  { tag: "job_title", en: "Job Title" },
 
   // User / Agent tags (the contact's assigned user)
-  { tag: "user.name", label: "User Name" },
-  { tag: "user.first_name", label: "User First Name" },
-  { tag: "user.last_name", label: "User Last Name" },
-  { tag: "user.email", label: "User Email" },
-  { tag: "user.phone", label: "User Phone" },
+  { tag: "user.name", en: "User Name" },
+  { tag: "user.first_name", en: "User First Name" },
+  { tag: "user.last_name", en: "User Last Name" },
+  { tag: "user.email", en: "User Email" },
+  { tag: "user.phone", en: "User Phone" },
 
   // Location / Business tags
-  { tag: "location.name", label: "Location Name" },
-  { tag: "location.email", label: "Location Email" },
-  { tag: "location.phone", label: "Location Phone" },
-  { tag: "location.address", label: "Location Address" },
-  { tag: "location.full_address", label: "Location Full Address" },
-  { tag: "location.website", label: "Location Website" },
+  { tag: "location.name", en: "Location Name" },
+  { tag: "location.email", en: "Location Email" },
+  { tag: "location.phone", en: "Location Phone" },
+  { tag: "location.address", en: "Location Address" },
+  { tag: "location.full_address", en: "Location Full Address" },
+  { tag: "location.website", en: "Location Website" },
 
   // Date & Time tags
-  { tag: "right_now.date", label: "Current Date" },
-  { tag: "right_now.time", label: "Current Time" },
-  { tag: "right_now.year", label: "Current Year" },
+  { tag: "right_now.date", en: "Current Date" },
+  { tag: "right_now.time", en: "Current Time" },
+  { tag: "right_now.year", en: "Current Year" },
   // Workflows started by an opportunity (or that created/updated one) fill these in on the server.
-  { tag: "opportunity.name", label: "Opportunity Name" },
-  { tag: "opportunity.value", label: "Opportunity Value" },
-  { tag: "opportunity.stage", label: "Opportunity Stage" },
-  { tag: "opportunity.pipeline", label: "Opportunity Pipeline" },
-  { tag: "opportunity.status", label: "Opportunity Status" },
-  { tag: "opportunity.owner", label: "Opportunity Owner" },
-  { tag: "opportunity.source", label: "Opportunity Source" },
-  { tag: "opportunity.lost_reason", label: "Opportunity Lost Reason" },
+  { tag: "opportunity.name", en: "Opportunity Name" },
+  { tag: "opportunity.value", en: "Opportunity Value" },
+  { tag: "opportunity.stage", en: "Opportunity Stage" },
+  { tag: "opportunity.pipeline", en: "Opportunity Pipeline" },
+  { tag: "opportunity.status", en: "Opportunity Status" },
+  { tag: "opportunity.owner", en: "Opportunity Owner" },
+  { tag: "opportunity.source", en: "Opportunity Source" },
+  { tag: "opportunity.lost_reason", en: "Opportunity Lost Reason" },
   // Workflows only: the appointment that started the workflow (else the contact's next one), in the account's time zone.
-  { tag: "appointment.title", label: "Appointment Title" },
-  { tag: "appointment.start_time", label: "Appointment Date & Time" },
-  { tag: "appointment.start_date", label: "Appointment Date" },
-  { tag: "appointment.only_start_time", label: "Appointment Time" },
-  { tag: "appointment.calendar_name", label: "Appointment Calendar" },
-  { tag: "appointment.location", label: "Appointment Location" },
-  { tag: "appointment.meeting_link", label: "Appointment Meeting Link" },
-  { tag: "appointment.status", label: "Appointment Status" },
+  { tag: "appointment.title", en: "Appointment Title" },
+  { tag: "appointment.start_time", en: "Appointment Date & Time" },
+  { tag: "appointment.start_date", en: "Appointment Date" },
+  { tag: "appointment.only_start_time", en: "Appointment Time" },
+  { tag: "appointment.calendar_name", en: "Appointment Calendar" },
+  { tag: "appointment.location", en: "Appointment Location" },
+  { tag: "appointment.meeting_link", en: "Appointment Meeting Link" },
+  { tag: "appointment.status", en: "Appointment Status" },
   // Workflows only: the text the last AI step wrote.
-  { tag: "ai.output", label: "AI Step Output" },
+  { tag: "ai.output", en: "AI Step Output" },
 ];
 
 /**
@@ -77,11 +81,15 @@ export const MERGE_TAGS = [
  * workflow builder's tag picker (the path depends on the form / webhook).
  */
 export const TRIGGER_DATA_TAGS = [
-  { tag: "trigger.answers.<question key>", label: "Form answer (Form submitted trigger)" },
-  { tag: "trigger.body.<key>", label: "Posted value (Inbound webhook trigger)" },
-  { tag: "trigger.tag", label: "Tag that was added (Tag added trigger)" },
-  { tag: "trigger.channel", label: "Reply channel (Customer replied trigger)" },
+  { tag: "trigger.answers.<question key>", en: "Form answer (Form submitted trigger)" },
+  { tag: "trigger.body.<key>", en: "Posted value (Inbound webhook trigger)" },
+  { tag: "trigger.tag", en: "Tag that was added (Tag added trigger)" },
+  { tag: "trigger.channel", en: "Reply channel (Customer replied trigger)" },
 ];
+// `en` is the English name (mergeFieldCatalog.js shortens it); `label` is the name in the person's language.
+for (const [list, section] of [[MERGE_TAGS, "tags"], [TRIGGER_DATA_TAGS, "trigger_tags"]]) {
+  for (const t of list) Object.defineProperty(t, "label", { enumerable: true, get: () => lt(`templateRender.${section}.${tagKey(t.tag)}`, {}, t.en) });
+}
 
 // "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
 export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;

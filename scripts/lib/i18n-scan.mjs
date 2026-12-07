@@ -8,7 +8,7 @@
  *   expr        words in a JSX expression shown as text:         {saving ? "Saving..." : "Save"}
  *   toast       the message of toast(), alert(), confirm():      toast.success("Contact saved")
  *   prop        a label-like property in an object:              { value: "lead", label: "Lead" }
- * Not counted: anything inside t("...") / i18n.t / <Trans>, class names, ids and other code-looking values
+ * Not counted: anything inside t("...") / i18n.t / lt("...") (src/lib/libText.js) / <Trans>, class names, ids and other code-looking values
  * (all lower-case without spaces, URLs, e-mail addresses), acronyms (SMS, CSV), brand names, symbols and numbers.
  *
  * To leave a string out on purpose (a brand, a sample value, a developer-only screen), put `i18n-ignore` in a comment
@@ -104,7 +104,7 @@ const calleeName = (callee) => {
 const isTranslateCall = (node) => {
   if (node.type !== "CallExpression") return false;
   const n = calleeName(node.callee);
-  return n === "t" || n.endsWith(".t") || n === "i18next.t" || n === "tr";
+  return n === "t" || n.endsWith(".t") || n === "i18next.t" || n === "tr" || n === "lt";
 };
 
 /** String pieces of an expression that would be shown: literals, template text, both branches of ?: and ||/&&/??. */
@@ -154,7 +154,9 @@ export function scanSource(code, file = "file.jsx") {
     if (isTranslateCall(node)) {
       const a0 = node.arguments[0];
       if (a0 && (a0.type === "StringLiteral" || a0.type === "TemplateLiteral" || a0.type === "ArrayExpression")) translated++;
-      if (a0?.type === "StringLiteral") usedKeys.push({ key: a0.value, line: a0.loc?.start?.line || 0 });
+      // lt("key", values, "English") (src/lib/libText.js, plain modules) always reads the `lib` namespace
+      const lib = calleeName(node.callee) === "lt" && !String(a0?.value ?? "").includes(":");
+      if (a0?.type === "StringLiteral") usedKeys.push({ key: lib ? `lib:${a0.value}` : a0.value, line: a0.loc?.start?.line || 0 });
       return false;
     }
     if (node.type === "JSXElement" && node.openingElement.name.type === "JSXIdentifier" && ["Trans", "Tr"].includes(node.openingElement.name.name)) {

@@ -9,6 +9,7 @@
  * normalizeAction() turns that - or a record written before it existed (imports, tags, opportunity edits, old bulk
  * messages) - into one shape the tab, the drawer and the floating tray use.
  */
+import { lt } from "./libText.js";
 
 export const RUNNING_STATUSES = ["queued", "preparing", "scheduled", "in_progress", "paused"];
 export const FINAL_STATUSES = ["completed", "completed_with_errors", "failed", "cancelled"];
@@ -24,69 +25,74 @@ export const BROWSER_STALE_MS = 2 * 60 * 1000;
 export const ERROR_SAMPLE_MAX = 100;
 
 export const TYPES = {
-  contacts_import: { label: "Import contacts", module: "contacts", category: "import", noun: "rows" },
-  contacts_delete: { label: "Delete contacts", module: "contacts", category: "delete", noun: "contacts" },
-  contacts_add_tags: { label: "Add tags", module: "contacts", category: "tags", noun: "contacts" },
-  contacts_remove_tags: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
-  contacts_update_field: { label: "Update contacts", module: "contacts", category: "update", noun: "contacts" },
-  contacts_add_to_workflow: { label: "Add to workflow", module: "contacts", category: "workflow", noun: "contacts" },
-  contacts_remove_from_workflow: { label: "Remove from workflow", module: "contacts", category: "workflow", noun: "contacts" },
-  contacts_export: { label: "Export contacts", module: "contacts", category: "export", noun: "contacts" },
-  contacts_verify_email: { label: "Verify email addresses", module: "contacts", category: "update", noun: "contacts" },
-  contacts_restore: { label: "Restore contacts", module: "contacts", category: "recycle_bin", noun: "contacts" },
-  contacts_purge: { label: "Delete contacts forever", module: "contacts", category: "recycle_bin", noun: "contacts" },
-  contacts_bin_empty: { label: "Empty Recycle Bin", module: "contacts", category: "recycle_bin", noun: "contacts" },
-  tags_rename: { label: "Rename tag", module: "contacts", category: "tags", noun: "contacts" },
-  tags_delete: { label: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
-  companies_import: { label: "Import companies", module: "contacts", category: "import", noun: "rows" },
-  opportunities_create: { label: "Create opportunities", module: "contacts", category: "opportunities", noun: "contacts" },
-  opportunities_import: { label: "Import opportunities", module: "opportunities", category: "import", noun: "rows" },
-  opportunities_update: { label: "Update opportunities", module: "opportunities", category: "update", noun: "opportunities" },
-  opportunities_delete: { label: "Delete opportunities", module: "opportunities", category: "delete", noun: "opportunities" },
-  opportunities_stage_move: { label: "Move opportunities", module: "opportunities", category: "update", noun: "opportunities" },
-  conversations_delete: { label: "Delete conversations", module: "contacts", category: "delete", noun: "messages" },
-  members_import: { label: "Import members", module: "contacts", category: "import", noun: "rows" },
-  send_sms: { label: "Send SMS", module: "contacts", category: "messages", noun: "contacts" },
-  send_email: { label: "Send email", module: "contacts", category: "messages", noun: "contacts" },
-  send_whatsapp: { label: "Send WhatsApp", module: "contacts", category: "messages", noun: "contacts" },
+  contacts_import: { en: "Import contacts", module: "contacts", category: "import", noun: "rows" },
+  contacts_delete: { en: "Delete contacts", module: "contacts", category: "delete", noun: "contacts" },
+  contacts_add_tags: { en: "Add tags", module: "contacts", category: "tags", noun: "contacts" },
+  contacts_remove_tags: { en: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
+  contacts_update_field: { en: "Update contacts", module: "contacts", category: "update", noun: "contacts" },
+  contacts_add_to_workflow: { en: "Add to workflow", module: "contacts", category: "workflow", noun: "contacts" },
+  contacts_remove_from_workflow: { en: "Remove from workflow", module: "contacts", category: "workflow", noun: "contacts" },
+  contacts_export: { en: "Export contacts", module: "contacts", category: "export", noun: "contacts" },
+  contacts_verify_email: { en: "Verify email addresses", module: "contacts", category: "update", noun: "contacts" },
+  contacts_restore: { en: "Restore contacts", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  contacts_purge: { en: "Delete contacts forever", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  contacts_bin_empty: { en: "Empty Recycle Bin", module: "contacts", category: "recycle_bin", noun: "contacts" },
+  tags_rename: { en: "Rename tag", module: "contacts", category: "tags", noun: "contacts" },
+  tags_delete: { en: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
+  companies_import: { en: "Import companies", module: "contacts", category: "import", noun: "rows" },
+  opportunities_create: { en: "Create opportunities", module: "contacts", category: "opportunities", noun: "contacts" },
+  opportunities_import: { en: "Import opportunities", module: "opportunities", category: "import", noun: "rows" },
+  opportunities_update: { en: "Update opportunities", module: "opportunities", category: "update", noun: "opportunities" },
+  opportunities_delete: { en: "Delete opportunities", module: "opportunities", category: "delete", noun: "opportunities" },
+  opportunities_stage_move: { en: "Move opportunities", module: "opportunities", category: "update", noun: "opportunities" },
+  conversations_delete: { en: "Delete conversations", module: "contacts", category: "delete", noun: "messages" },
+  members_import: { en: "Import members", module: "contacts", category: "import", noun: "rows" },
+  send_sms: { en: "Send SMS", module: "contacts", category: "messages", noun: "contacts" },
+  send_email: { en: "Send email", module: "contacts", category: "messages", noun: "contacts" },
+  send_whatsapp: { en: "Send WhatsApp", module: "contacts", category: "messages", noun: "contacts" },
 };
+// `en` is the English name the records save as their title (src/lib/bulkActions.js, the server's bulkActionRecord.js);
+// `label` is that name in the person's language, for the screens.
+for (const [id, def] of Object.entries(TYPES)) {
+  Object.defineProperty(def, "label", { enumerable: true, get: () => lt(`bulkAction.types.${id}`, {}, def.en) });
+}
 
 export const CATEGORY_FILTERS = [
-  { value: "all", label: "Any type" },
-  { value: "import", label: "Imports" },
-  { value: "messages", label: "Messages (SMS, email, WhatsApp)" },
-  { value: "delete", label: "Deletes" },
-  { value: "tags", label: "Tags" },
-  { value: "update", label: "Field updates" },
-  { value: "workflow", label: "Add to workflow" },
-  { value: "export", label: "Exports" },
-  { value: "recycle_bin", label: "Recycle Bin" },
-  { value: "opportunities", label: "Create opportunities" },
+  { value: "all", get label() { return lt("bulkAction.categories.all", {}, "Any type"); } },
+  { value: "import", get label() { return lt("bulkAction.categories.import", {}, "Imports"); } },
+  { value: "messages", get label() { return lt("bulkAction.categories.messages", {}, "Messages (SMS, email, WhatsApp)"); } },
+  { value: "delete", get label() { return lt("bulkAction.categories.delete", {}, "Deletes"); } },
+  { value: "tags", get label() { return lt("bulkAction.categories.tags", {}, "Tags"); } },
+  { value: "update", get label() { return lt("bulkAction.categories.update", {}, "Field updates"); } },
+  { value: "workflow", get label() { return lt("bulkAction.categories.workflow", {}, "Add to workflow"); } },
+  { value: "export", get label() { return lt("bulkAction.categories.export", {}, "Exports"); } },
+  { value: "recycle_bin", get label() { return lt("bulkAction.categories.recycle_bin", {}, "Recycle Bin"); } },
+  { value: "opportunities", get label() { return lt("bulkAction.categories.opportunities", {}, "Create opportunities"); } },
 ];
 
 export const STATUS_FILTERS = [
-  { value: "all", label: "Any status" },
-  { value: "running", label: "Running" },
-  { value: "completed", label: "Completed" },
-  { value: "completed_with_errors", label: "Completed with errors" },
-  { value: "failed", label: "Failed" },
-  { value: "cancelled", label: "Cancelled" },
+  { value: "all", get label() { return lt("bulkAction.status_filters.all", {}, "Any status"); } },
+  { value: "running", get label() { return lt("bulkAction.status_filters.running", {}, "Running"); } },
+  { value: "completed", get label() { return lt("bulkAction.status_filters.completed", {}, "Completed"); } },
+  { value: "completed_with_errors", get label() { return lt("bulkAction.status_filters.completed_with_errors", {}, "Completed with errors"); } },
+  { value: "failed", get label() { return lt("bulkAction.status_filters.failed", {}, "Failed"); } },
+  { value: "cancelled", get label() { return lt("bulkAction.status_filters.cancelled", {}, "Cancelled"); } },
 ];
 
 const STATUS_META = {
-  queued: { label: "Queued", tone: "neutral" },
-  preparing: { label: "Preparing", tone: "neutral" },
-  scheduled: { label: "Scheduled", tone: "neutral" },
-  in_progress: { label: "In progress", tone: "blue" },
-  paused: { label: "Paused", tone: "amber" },
-  completed: { label: "Completed", tone: "green" },
-  completed_with_errors: { label: "Completed with errors", tone: "amber" },
-  failed: { label: "Failed", tone: "red" },
-  cancelled: { label: "Cancelled", tone: "neutral" },
+  queued: { get label() { return lt("bulkAction.statuses.queued", {}, "Queued"); }, tone: "neutral" },
+  preparing: { get label() { return lt("bulkAction.statuses.preparing", {}, "Preparing"); }, tone: "neutral" },
+  scheduled: { get label() { return lt("bulkAction.statuses.scheduled", {}, "Scheduled"); }, tone: "neutral" },
+  in_progress: { get label() { return lt("bulkAction.statuses.in_progress", {}, "In progress"); }, tone: "blue" },
+  paused: { get label() { return lt("bulkAction.statuses.paused", {}, "Paused"); }, tone: "amber" },
+  completed: { get label() { return lt("bulkAction.statuses.completed", {}, "Completed"); }, tone: "green" },
+  completed_with_errors: { get label() { return lt("bulkAction.statuses.completed_with_errors", {}, "Completed with errors"); }, tone: "amber" },
+  failed: { get label() { return lt("bulkAction.statuses.failed", {}, "Failed"); }, tone: "red" },
+  cancelled: { get label() { return lt("bulkAction.statuses.cancelled", {}, "Cancelled"); }, tone: "neutral" },
 };
 
 export function statusMeta(status, { cancelRequested = false } = {}) {
-  if (cancelRequested && isRunningStatus(status)) return { label: "Cancelling…", tone: "amber" };
+  if (cancelRequested && isRunningStatus(status)) return { label: lt("bulkAction.statuses.cancelling", {}, "Cancelling…"), tone: "amber" };
   return STATUS_META[status] || { label: String(status || "Unknown").replace(/_/g, " "), tone: "neutral" };
 }
 
@@ -152,7 +158,7 @@ export function normalizeAction(raw) {
   const a = raw || {};
   const legacy = !a.schema_version;
   const type = legacy ? legacyType(a) : a.type;
-  const def = TYPES[type] || { label: a.operation || "Bulk action", module: "contacts", category: "other", noun: "items" };
+  const def = TYPES[type] || { label: a.operation || lt("bulkAction.types.unknown", {}, "Bulk action"), module: "contacts", category: "other", noun: "items" };
   const status = String(a.status || "completed").toLowerCase() === "complete" ? "completed" : String(a.status || "completed").toLowerCase();
   let total = num(a.total);
   let stats = { processed: 0, succeeded: 0, failed: 0, skipped: 0, ...(a.stats || {}) };
@@ -239,20 +245,23 @@ export function scheduleLine(view, { now = Date.now() } = {}) {
   const tz = view.schedule?.tz || null;
   const next = view.nextRunAt;
   const drip = view.mode === "drip";
-  const batch = view.batch && view.batch.total > 0 ? `Batch ${Math.max(view.batch.current, 1).toLocaleString("en-US")} of ${view.batch.total.toLocaleString("en-US")}` : "";
+  const n = (x) => x.toLocaleString("en-US");
+  const batch = view.batch && view.batch.total > 0 ? lt("bulkAction.schedule.batch", { current: n(Math.max(view.batch.current, 1)), total: n(view.batch.total) }, "Batch {{current}} of {{total}}") : "";
   if (view.status === "paused") {
-    if (view.pausedReason === "wallet") return "Paused: wallet balance too low. Add funds, then resume.";
-    if (["account", "deliverability", "attachment"].includes(view.pausedReason) && view.lastError) return `Paused: ${view.lastError}`;
-    return drip && view.batch?.current ? `Paused after batch ${view.batch.current} of ${view.batch.total}` : "Paused";
+    if (view.pausedReason === "wallet") return lt("bulkAction.schedule.paused_wallet", {}, "Paused: wallet balance too low. Add funds, then resume.");
+    if (["account", "deliverability", "attachment"].includes(view.pausedReason) && view.lastError) return lt("bulkAction.schedule.paused_error", { error: view.lastError }, "Paused: {{error}}");
+    return drip && view.batch?.current
+      ? lt("bulkAction.schedule.paused_after", { current: view.batch.current, total: view.batch.total }, "Paused after batch {{current}} of {{total}}")
+      : lt("bulkAction.statuses.paused", {}, "Paused");
   }
-  if (!view.running) return drip && view.batch?.total ? `${view.batch.total.toLocaleString("en-US")} batch${view.batch.total === 1 ? "" : "es"}` : "";
-  if (view.status === "scheduled") return next ? `Starts ${formatInZone(next, tz)}` : "Scheduled";
+  if (!view.running) return drip && view.batch?.total ? lt("bulkAction.schedule.batches", { count: view.batch.total, n: n(view.batch.total) }, { one: "{{n}} batch", other: "{{n}} batches" }) : "";
+  if (view.status === "scheduled") return next ? lt("bulkAction.schedule.starts", { when: formatInZone(next, tz) }, "Starts {{when}}") : lt("bulkAction.statuses.scheduled", {}, "Scheduled");
   if (drip && view.batch) {
-    if (view.batch.open || !view.batch.current) return `${batch || "Batch 1"} sending…`;
-    if (next && next > now + 30000) return `${batch} done · next batch ${formatInZone(next, tz)}`;
-    return `${batch} done · next batch starting`;
+    if (view.batch.open || !view.batch.current) return lt("bulkAction.schedule.sending", { batch: batch || lt("bulkAction.schedule.batch_first", {}, "Batch 1") }, "{{batch}} sending…");
+    if (next && next > now + 30000) return lt("bulkAction.schedule.next_batch", { batch, when: formatInZone(next, tz) }, "{{batch}} done · next batch {{when}}");
+    return lt("bulkAction.schedule.next_batch_starting", { batch }, "{{batch}} done · next batch starting");
   }
-  if (next && next > now + 90000) return `Waiting until ${formatInZone(next, tz)}`;
+  if (next && next > now + 90000) return lt("bulkAction.schedule.waiting", { when: formatInZone(next, tz) }, "Waiting until {{when}}");
   return "";
 }
 
@@ -266,7 +275,6 @@ export function progressOf(view) {
   return { done: Number.isFinite(done) ? done : 0, total, percent };
 }
 
-const plural = (n, one, many = `${one}s`) => `${num(n).toLocaleString("en-US")} ${num(n) === 1 ? one : many}`;
 
 /**
  * The numbers worth showing for this type, in order: [{ key, label, value, tone }].
@@ -275,41 +283,41 @@ const plural = (n, one, many = `${one}s`) => `${num(n).toLocaleString("en-US")} 
 export function statTiles(view) {
   const s = view?.stats || {};
   const t = view?.type || "";
-  const tiles = [{ key: "total", label: `Total ${view?.noun || "items"}`, value: num(view?.total), tone: "neutral" }];
+  const tiles = [{ key: "total", label: lt(`bulkAction.tiles.total.${view?.noun || "items"}`, {}, `Total ${view?.noun || "items"}`), value: num(view?.total), tone: "neutral" }];
   if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
     tiles.push(
-      { key: "created", label: "Created", value: num(s.created ?? (view?.legacy ? s.succeeded : 0)), tone: "green" },
-      { key: "updated", label: "Updated", value: num(s.updated), tone: "blue" },
-      { key: "duplicates", label: "Duplicates skipped", value: num(s.duplicates ?? (t === "opportunities_import" ? 0 : s.skipped)), tone: "amber" },
+      { key: "created", label: lt("bulkAction.tiles.created", {}, "Created"), value: num(s.created ?? (view?.legacy ? s.succeeded : 0)), tone: "green" },
+      { key: "updated", label: lt("bulkAction.tiles.updated", {}, "Updated"), value: num(s.updated), tone: "blue" },
+      { key: "duplicates", label: lt("bulkAction.tiles.duplicates", {}, "Duplicates skipped"), value: num(s.duplicates ?? (t === "opportunities_import" ? 0 : s.skipped)), tone: "amber" },
     );
-    if (num(s.no_match)) tiles.push({ key: "no_match", label: "No matching contact", value: num(s.no_match), tone: "amber" });
+    if (num(s.no_match)) tiles.push({ key: "no_match", label: lt("bulkAction.tiles.no_match", {}, "No matching contact"), value: num(s.no_match), tone: "amber" });
     // The duplicate rule (server/src/lib/contactMatch.js): updated by email / left unchanged by a phone match.
-    if (t === "contacts_import" && num(s.updated_by_email)) tiles.push({ key: "updated_by_email", label: "Updated by email", value: num(s.updated_by_email), tone: "blue" });
-    if (t === "contacts_import" && num(s.unchanged_by_phone)) tiles.push({ key: "unchanged_by_phone", label: "Left unchanged (phone match)", value: num(s.unchanged_by_phone), tone: "neutral" });
-    if (t === "opportunities_import" && num(s.skipped)) tiles.push({ key: "skipped", label: "Skipped", value: num(s.skipped), tone: "amber" });
+    if (t === "contacts_import" && num(s.updated_by_email)) tiles.push({ key: "updated_by_email", label: lt("bulkAction.tiles.updated_by_email", {}, "Updated by email"), value: num(s.updated_by_email), tone: "blue" });
+    if (t === "contacts_import" && num(s.unchanged_by_phone)) tiles.push({ key: "unchanged_by_phone", label: lt("bulkAction.tiles.unchanged_by_phone", {}, "Left unchanged (phone match)"), value: num(s.unchanged_by_phone), tone: "neutral" });
+    if (t === "opportunities_import" && num(s.skipped)) tiles.push({ key: "skipped", label: lt("bulkAction.tiles.skipped", {}, "Skipped"), value: num(s.skipped), tone: "amber" });
     // Imported rows where a value didn't fit its field (not a date, not an option, ...): that value was left out.
-    if (num(s.warnings)) tiles.push({ key: "warnings", label: "Values left out", value: num(s.warnings), tone: "amber" });
-    tiles.push({ key: "failed", label: "Failed", value: num(s.failed), tone: "red" });
+    if (num(s.warnings)) tiles.push({ key: "warnings", label: lt("bulkAction.tiles.warnings", {}, "Values left out"), value: num(s.warnings), tone: "amber" });
+    tiles.push({ key: "failed", label: lt("bulkAction.tiles.failed", {}, "Failed"), value: num(s.failed), tone: "red" });
     return tiles;
   }
   if (/^send_/.test(t)) {
     tiles.push(
-      { key: "sent", label: "Sent", value: num(s.sent), tone: "green" },
-      { key: "delivered", label: "Delivered", value: num(s.delivered), tone: "green" },
+      { key: "sent", label: lt("bulkAction.tiles.sent", {}, "Sent"), value: num(s.sent), tone: "green" },
+      { key: "delivered", label: lt("bulkAction.tiles.delivered", {}, "Delivered"), value: num(s.delivered), tone: "green" },
     );
-    if (num(s.undelivered)) tiles.push({ key: "undelivered", label: "Undelivered", value: num(s.undelivered), tone: "red" });
+    if (num(s.undelivered)) tiles.push({ key: "undelivered", label: lt("bulkAction.tiles.undelivered", {}, "Undelivered"), value: num(s.undelivered), tone: "red" });
     if (t === "send_email") {
       tiles.push(
-        { key: "opened", label: "Opened", value: num(s.opened), tone: "blue" },
-        { key: "clicked", label: "Clicked", value: num(s.clicked), tone: "blue" },
-        { key: "unsubscribed", label: "Unsubscribed", value: num(s.unsubscribed), tone: "amber" },
+        { key: "opened", label: lt("bulkAction.tiles.opened", {}, "Opened"), value: num(s.opened), tone: "blue" },
+        { key: "clicked", label: lt("bulkAction.tiles.clicked", {}, "Clicked"), value: num(s.clicked), tone: "blue" },
+        { key: "unsubscribed", label: lt("bulkAction.tiles.unsubscribed", {}, "Unsubscribed"), value: num(s.unsubscribed), tone: "amber" },
       );
     } else {
-      tiles.push({ key: "replied", label: "Replied", value: num(s.replied), tone: "blue" });
+      tiles.push({ key: "replied", label: lt("bulkAction.tiles.replied", {}, "Replied"), value: num(s.replied), tone: "blue" });
     }
     tiles.push(
-      { key: "failed", label: "Failed", value: num(s.failed), tone: "red" },
-      { key: "skipped", label: "Skipped (DND, no address, duplicates)", value: num(s.skipped), tone: "amber" },
+      { key: "failed", label: lt("bulkAction.tiles.failed", {}, "Failed"), value: num(s.failed), tone: "red" },
+      { key: "skipped", label: lt("bulkAction.tiles.skipped_messages", {}, "Skipped (DND, no address, duplicates)"), value: num(s.skipped), tone: "amber" },
     );
     return tiles;
   }
@@ -319,11 +327,11 @@ export function statTiles(view) {
     contacts_restore: "Restored", contacts_purge: "Deleted forever", contacts_bin_empty: "Deleted forever", tags_rename: "Renamed", tags_delete: "Removed",
     conversations_delete: "Messages deleted", opportunities_stage_move: "Changed", members_import: "Got access",
   }[t] || "Done";
-  tiles.push({ key: "succeeded", label: doneLabel, value: num(s.succeeded), tone: "green" });
-  if (s.changed !== undefined) tiles.push({ key: "changed", label: "Actually changed", value: num(s.changed), tone: "blue" });
+  tiles.push({ key: "succeeded", label: lt(`bulkAction.tiles.done.${doneLabel === "Done" ? "other" : t}`, {}, doneLabel), value: num(s.succeeded), tone: "green" });
+  if (s.changed !== undefined) tiles.push({ key: "changed", label: lt("bulkAction.tiles.changed", {}, "Actually changed"), value: num(s.changed), tone: "blue" });
   tiles.push(
-    { key: "failed", label: "Failed", value: num(s.failed), tone: "red" },
-    { key: "skipped", label: SKIPPED_LABEL[t] || "Skipped (not found)", value: num(s.skipped), tone: "amber" },
+    { key: "failed", label: lt("bulkAction.tiles.failed", {}, "Failed"), value: num(s.failed), tone: "red" },
+    { key: "skipped", label: SKIPPED_LABEL[t] ? lt(`bulkAction.tiles.skipped_by_type.${t}`, {}, SKIPPED_LABEL[t]) : lt("bulkAction.tiles.skipped_not_found", {}, "Skipped (not found)"), value: num(s.skipped), tone: "amber" },
   );
   return tiles;
 }
@@ -343,28 +351,30 @@ export function summaryLine(view) {
   const s = view.stats || {};
   const parts = [];
   const t = view.type;
+  // "7 created": a count and its word, in the person's language (the number as the English screens show it)
+  const part = (key, count, english) => lt(`bulkAction.summary.${key}`, { count: num(count), n: num(count).toLocaleString("en-US") }, english);
   if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
-    if (num(s.created) || !view.legacy) parts.push(`${num(s.created).toLocaleString("en-US")} created`);
-    else parts.push(`${num(s.succeeded).toLocaleString("en-US")} imported`);
-    if (num(s.updated)) parts.push(`${num(s.updated).toLocaleString("en-US")} updated`);
-    if (num(s.duplicates)) parts.push(plural(s.duplicates, "duplicate"));
-    else if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
-    if (num(s.warnings)) parts.push(`${num(s.warnings).toLocaleString("en-US")} ${num(s.warnings) === 1 ? "row" : "rows"} with values left out`);
+    if (num(s.created) || !view.legacy) parts.push(part("created", s.created, "{{n}} created"));
+    else parts.push(part("imported", s.succeeded, "{{n}} imported"));
+    if (num(s.updated)) parts.push(part("updated", s.updated, "{{n}} updated"));
+    if (num(s.duplicates)) parts.push(part("duplicates", s.duplicates, { one: "{{n}} duplicate", other: "{{n}} duplicates" }));
+    else if (num(s.skipped)) parts.push(part("skipped", s.skipped, "{{n}} skipped"));
+    if (num(s.warnings)) parts.push(part("warnings", s.warnings, { one: "{{n}} row with values left out", other: "{{n}} rows with values left out" }));
   } else if (/^send_/.test(t)) {
-    parts.push(`${num(s.sent).toLocaleString("en-US")} sent`);
-    if (num(s.delivered)) parts.push(`${num(s.delivered).toLocaleString("en-US")} delivered`);
-    if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
+    parts.push(part("sent", s.sent, "{{n}} sent"));
+    if (num(s.delivered)) parts.push(part("delivered", s.delivered, "{{n}} delivered"));
+    if (num(s.skipped)) parts.push(part("skipped", s.skipped, "{{n}} skipped"));
   } else {
     const verb = {
       contacts_delete: "deleted", opportunities_delete: "deleted", contacts_add_to_workflow: "added", opportunities_create: "created",
       contacts_remove_from_workflow: "removed", contacts_export: "exported", contacts_verify_email: "checked",
       contacts_restore: "restored", contacts_purge: "deleted forever", contacts_bin_empty: "deleted forever", tags_rename: "renamed", tags_delete: "removed",
       conversations_delete: "messages deleted", opportunities_stage_move: "changed", members_import: "got access",
-    }[t] || "done";
-    parts.push(`${num(s.succeeded).toLocaleString("en-US")} ${verb}`);
-    if (num(s.skipped)) parts.push(`${num(s.skipped).toLocaleString("en-US")} skipped`);
+    }[t];
+    parts.push(part(`done.${verb ? t : "other"}`, s.succeeded, `{{n}} ${verb || "done"}`));
+    if (num(s.skipped)) parts.push(part("skipped", s.skipped, "{{n}} skipped"));
   }
-  if (num(s.failed)) parts.push(`${num(s.failed).toLocaleString("en-US")} failed`);
+  if (num(s.failed)) parts.push(part("failed", s.failed, "{{n}} failed"));
   return parts.join(" · ");
 }
 
@@ -569,10 +579,11 @@ const RUNNING_WORD = { queued: "Starting", preparing: "Preparing", scheduled: "S
 
 /** "Running · 4,000 of 79,999 (5%)" for a running (normalized) action; just the status word when it has no total. */
 export function runningProgressLine(v) {
-  const word = RUNNING_WORD[v?.status] || "Running";
+  const status = RUNNING_WORD[v?.status] ? v.status : "in_progress";
+  const word = lt(`bulkAction.running.${status}`, {}, RUNNING_WORD[status]);
   const total = Number(v?.total) || 0;
   if (!total) return word;
   const done = Math.min(total, Number(v.stats?.processed) || 0);
   const f = (x) => x.toLocaleString("en-US");
-  return `${word} · ${f(done)} of ${f(total)} (${Math.floor((done / total) * 100)}%)`;
+  return lt("bulkAction.running.progress", { word, done: f(done), total: f(total), percent: Math.floor((done / total) * 100) }, "{{word}} · {{done}} of {{total}} ({{percent}}%)");
 }

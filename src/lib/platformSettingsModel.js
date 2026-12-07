@@ -2,35 +2,36 @@
  * Platform Settings: the sections, how they are grouped in the menu, what the search box finds, and the status words of
  * the Overview. Pure (no React, no Firebase): importable from Node tests (tests/platform-settings.test.js).
  */
+import { lt } from "./libText.js";
 
 /** Every section of the page. `keywords`: what people type when they look for it (lower case). */
 export const SECTIONS = [
-  { id: "overview", label: "Overview", group: "platform", summary: "Health of every service at a glance.", keywords: ["status", "health", "dashboard", "summary", "errors", "problems"] },
-  { id: "access", label: "Sign-ups & Maintenance", group: "platform", summary: "Who can sign up, and maintenance mode.", keywords: ["sign up", "signup", "registration", "register", "maintenance", "downtime", "banner", "closed", "invite"] },
-  { id: "defaults", label: "New Agency Defaults", group: "platform", summary: "Free trial length, founding offer and plan limits.", keywords: ["trial", "free trial", "founding", "offer", "limit", "limits", "plans", "sub-accounts", "subaccounts", "default", "new agency", "quota", "seats"] },
-  { id: "legal", label: "Legal Links", group: "platform", summary: "Terms, privacy and refund policy links agencies see.", keywords: ["legal", "terms", "terms of service", "privacy", "privacy policy", "refund", "cancellation", "policy", "links", "razorpay kyc"] },
-  { id: "support", label: "Customer Support", group: "platform", summary: "How agencies reach your team.", keywords: ["support", "help", "contact", "email", "phone", "whatsapp", "hours", "help centre", "help center"] },
-  { id: "email", label: "Email (AWS SES)", group: "messaging", summary: "The AWS account every email goes out through.", keywords: ["email", "mail", "aws", "ses", "smtp", "sender", "from address", "dns", "domain", "bounce", "iam", "role", "test email"] },
-  { id: "sms", label: "SMS & Calls", group: "messaging", summary: "The platform's Twilio account and sign-in codes.", keywords: ["sms", "text", "twilio", "phone", "calls", "voice", "otp", "verify", "sign-in codes", "dlt"] },
+  { id: "overview", get label() { return lt("platformSettings.sections.overview", {}, "Overview"); }, group: "platform", summary: "Health of every service at a glance.", keywords: ["status", "health", "dashboard", "summary", "errors", "problems"] },
+  { id: "access", get label() { return lt("platformSettings.sections.access", {}, "Sign-ups & Maintenance"); }, group: "platform", summary: "Who can sign up, and maintenance mode.", keywords: ["sign up", "signup", "registration", "register", "maintenance", "downtime", "banner", "closed", "invite"] },
+  { id: "defaults", get label() { return lt("platformSettings.sections.defaults", {}, "New Agency Defaults"); }, group: "platform", summary: "Free trial length, founding offer and plan limits.", keywords: ["trial", "free trial", "founding", "offer", "limit", "limits", "plans", "sub-accounts", "subaccounts", "default", "new agency", "quota", "seats"] },
+  { id: "legal", get label() { return lt("platformSettings.sections.legal", {}, "Legal Links"); }, group: "platform", summary: "Terms, privacy and refund policy links agencies see.", keywords: ["legal", "terms", "terms of service", "privacy", "privacy policy", "refund", "cancellation", "policy", "links", "razorpay kyc"] },
+  { id: "support", get label() { return lt("platformSettings.sections.support", {}, "Customer Support"); }, group: "platform", summary: "How agencies reach your team.", keywords: ["support", "help", "contact", "email", "phone", "whatsapp", "hours", "help centre", "help center"] },
+  { id: "email", get label() { return lt("platformSettings.sections.email", {}, "Email (AWS SES)"); }, group: "messaging", summary: "The AWS account every email goes out through.", keywords: ["email", "mail", "aws", "ses", "smtp", "sender", "from address", "dns", "domain", "bounce", "iam", "role", "test email"] },
+  { id: "sms", get label() { return lt("platformSettings.sections.sms", {}, "SMS & Calls"); }, group: "messaging", summary: "The platform's Twilio account and sign-in codes.", keywords: ["sms", "text", "twilio", "phone", "calls", "voice", "otp", "verify", "sign-in codes", "dlt"] },
   { id: "whatsapp", label: "WhatsApp", group: "messaging", summary: "WhatsApp Business Platform through the Meta app.", keywords: ["whatsapp", "wa", "embedded signup", "cloud api", "meta"] },
-  { id: "system-workflows", label: "System Workflows", group: "messaging", summary: "Automatic emails, notifications, pop-ups and banners when platform events happen.", keywords: ["workflows", "system workflows", "automation", "events", "triggers", "rules", "invitation", "ticket", "notifications", "popup", "pop-up", "highlight"] },
-  { id: "broadcasts", label: "Broadcasts", group: "messaging", summary: "Announcements to your users: maintenance notices, offers, new features, newsletters.", keywords: ["broadcast", "announcement", "announce", "newsletter", "offer", "promotion", "feature", "release", "outage", "unsubscribe"] },
-  { id: "delivery-log", label: "Delivery Log", group: "messaging", summary: "Every platform message: queued, sent, failed, skipped or read.", keywords: ["delivery", "delivery log", "sent", "failed", "read", "messages", "who got"] },
+  { id: "system-workflows", get label() { return lt("platformSettings.sections.system_workflows", {}, "System Workflows"); }, group: "messaging", summary: "Automatic emails, notifications, pop-ups and banners when platform events happen.", keywords: ["workflows", "system workflows", "automation", "events", "triggers", "rules", "invitation", "ticket", "notifications", "popup", "pop-up", "highlight"] },
+  { id: "broadcasts", get label() { return lt("platformSettings.sections.broadcasts", {}, "Broadcasts"); }, group: "messaging", summary: "Announcements to your users: maintenance notices, offers, new features, newsletters.", keywords: ["broadcast", "announcement", "announce", "newsletter", "offer", "promotion", "feature", "release", "outage", "unsubscribe"] },
+  { id: "delivery-log", get label() { return lt("platformSettings.sections.delivery_log", {}, "Delivery Log"); }, group: "messaging", summary: "Every platform message: queued, sent, failed, skipped or read.", keywords: ["delivery", "delivery log", "sent", "failed", "read", "messages", "who got"] },
   { id: "meta", label: "Facebook & Instagram", group: "apps", summary: "The Meta app sub-accounts connect Pages through.", keywords: ["meta", "facebook", "instagram", "messenger", "app id", "app secret", "graph", "webhook", "verify token", "oauth"] },
-  { id: "lead-ads", label: "Lead Ads", group: "apps", summary: "Leads from Facebook and Instagram ad forms.", keywords: ["lead ads", "leads", "leadgen", "facebook", "instagram", "forms"] },
-  { id: "social", label: "Social Planner Apps", group: "apps", summary: "LinkedIn, Google, Threads, Pinterest and TikTok apps.", keywords: ["social", "planner", "linkedin", "google", "youtube", "business profile", "threads", "pinterest", "tiktok", "client id", "client secret", "publishing"] },
-  { id: "media", label: "Media Storage Apps", group: "apps", summary: "Google Drive and Canva imports in Media Storage.", keywords: ["media", "media storage", "google drive", "drive", "picker", "canva", "canva connect", "api key", "client id", "client secret", "import"] },
-  { id: "payments", label: "Payments (Razorpay)", group: "billing", summary: "How agencies pay the platform.", keywords: ["payments", "razorpay", "stripe", "billing", "subscription", "keys", "test mode", "live mode", "webhook", "upi", "card"] },
-  { id: "gst", label: "GST Invoices", group: "billing", summary: "The platform's GST registration and GSTR-1 files.", keywords: ["gst", "gstin", "tax", "invoice", "invoices", "gstr", "gstr-1", "sac", "lut", "credit note"] },
-  { id: "history", label: "Change History", group: "security", summary: "Who changed which setting, and when.", keywords: ["audit", "history", "log", "changes", "who changed", "activity"] },
+  { id: "lead-ads", get label() { return lt("platformSettings.sections.lead_ads", {}, "Lead Ads"); }, group: "apps", summary: "Leads from Facebook and Instagram ad forms.", keywords: ["lead ads", "leads", "leadgen", "facebook", "instagram", "forms"] },
+  { id: "social", get label() { return lt("platformSettings.sections.social", {}, "Social Planner Apps"); }, group: "apps", summary: "LinkedIn, Google, Threads, Pinterest and TikTok apps.", keywords: ["social", "planner", "linkedin", "google", "youtube", "business profile", "threads", "pinterest", "tiktok", "client id", "client secret", "publishing"] },
+  { id: "media", get label() { return lt("platformSettings.sections.media", {}, "Media Storage Apps"); }, group: "apps", summary: "Google Drive and Canva imports in Media Storage.", keywords: ["media", "media storage", "google drive", "drive", "picker", "canva", "canva connect", "api key", "client id", "client secret", "import"] },
+  { id: "payments", get label() { return lt("platformSettings.sections.payments", {}, "Payments (Razorpay)"); }, group: "billing", summary: "How agencies pay the platform.", keywords: ["payments", "razorpay", "stripe", "billing", "subscription", "keys", "test mode", "live mode", "webhook", "upi", "card"] },
+  { id: "gst", get label() { return lt("platformSettings.sections.gst", {}, "GST Invoices"); }, group: "billing", summary: "The platform's GST registration and GSTR-1 files.", keywords: ["gst", "gstin", "tax", "invoice", "invoices", "gstr", "gstr-1", "sac", "lut", "credit note"] },
+  { id: "history", get label() { return lt("platformSettings.sections.history", {}, "Change History"); }, group: "security", summary: "Who changed which setting, and when.", keywords: ["audit", "history", "log", "changes", "who changed", "activity"] },
 ];
 
 export const GROUPS = [
-  { id: "platform", label: "Platform" },
-  { id: "messaging", label: "Messaging" },
-  { id: "apps", label: "Apps" },
-  { id: "billing", label: "Billing" },
-  { id: "security", label: "Security" },
+  { id: "platform", get label() { return lt("platformSettings.groups.platform", {}, "Platform"); } },
+  { id: "messaging", get label() { return lt("platformSettings.groups.messaging", {}, "Messaging"); } },
+  { id: "apps", get label() { return lt("platformSettings.groups.apps", {}, "Apps"); } },
+  { id: "billing", get label() { return lt("platformSettings.groups.billing", {}, "Billing"); } },
+  { id: "security", get label() { return lt("platformSettings.groups.security", {}, "Security"); } },
 ];
 
 export const DEFAULT_SECTION = "overview";
@@ -105,9 +106,9 @@ export const accessToSave = (f) => ({
 export const LEGAL_URL_MAX = 300;
 export const DEFAULT_LEGAL = Object.freeze({ terms_url: "/terms", privacy_url: "/privacy", refund_url: "" });
 export const LEGAL_FIELDS = [
-  { key: "terms_url", label: "Terms of service", hint: "Leave empty to use this site's own /terms page." },
-  { key: "privacy_url", label: "Privacy policy", hint: "Leave empty to use this site's own /privacy page." },
-  { key: "refund_url", label: "Refund & cancellation policy", hint: "Razorpay asks for one before it approves live payments. Hidden while empty." },
+  { key: "terms_url", get label() { return lt("platformSettings.legal_fields.terms_url", {}, "Terms of service"); }, get hint() { return lt("platformSettings.legal_fields.terms_url_hint", {}, "Leave empty to use this site's own /terms page."); } },
+  { key: "privacy_url", get label() { return lt("platformSettings.legal_fields.privacy_url", {}, "Privacy policy"); }, get hint() { return lt("platformSettings.legal_fields.privacy_url_hint", {}, "Leave empty to use this site's own /privacy page."); } },
+  { key: "refund_url", get label() { return lt("platformSettings.legal_fields.refund_url", {}, "Refund & cancellation policy"); }, get hint() { return lt("platformSettings.legal_fields.refund_url_hint", {}, "Razorpay asks for one before it approves live payments. Hidden while empty."); } },
 ];
 
 /** An https:// link (no user:password) or a path on this site ("/terms"); "" for anything else. */
@@ -173,10 +174,10 @@ export function trialErrors(form, { claimed = 0, limits = TRIAL_LIMITS } = {}) {
 
 /** The Show filter of Change History (the platform's audit log, auditLogs callable). */
 export const HISTORY_FILTERS = [
-  { id: "settings", label: "Platform settings changes", filters: { action: "platform.settings_updated" } },
-  { id: "social", label: "Social Planner apps", filters: { action: "platform.social_app_saved" } },
-  { id: "media", label: "Media Storage apps", filters: { action: "platform.media_app_saved" } },
-  { id: "all", label: "Everything your team did", filters: {} },
+  { id: "settings", get label() { return lt("platformSettings.history_filters.settings", {}, "Platform settings changes"); }, filters: { action: "platform.settings_updated" } },
+  { id: "social", get label() { return lt("platformSettings.history_filters.social", {}, "Social Planner apps"); }, filters: { action: "platform.social_app_saved" } },
+  { id: "media", get label() { return lt("platformSettings.history_filters.media", {}, "Media Storage apps"); }, filters: { action: "platform.media_app_saved" } },
+  { id: "all", get label() { return lt("platformSettings.history_filters.all", {}, "Everything your team did"); }, filters: {} },
 ];
 export const historyFilter = (id) => (HISTORY_FILTERS.find((f) => f.id === id) || HISTORY_FILTERS[0]).filters;
 
@@ -281,18 +282,18 @@ export function overviewCards({ health = null, catalog = null, now = Date.now() 
   const unlimitedStorage = plans.length > 0 && plans.every((p) => Number(p?.limits?.media_storage_gb) < 0);
   const trial = h.trial && !h.trial.error ? h.trial : null;
   const cards = [
-    { id: "access", label: "Platform access", section: "access", ...(failed(cfg) ? UNKNOWN : cfg.maintenance ? { tone: "amber", status: "Maintenance on", detail: "Everyone but platform admins is locked out." } : { tone: "green", status: "Open", detail: cfg.signups_open ? "New agencies can sign up." : "Sign-ups closed: invited people only." }) },
-    { id: "email", label: "Email", section: "email", ...emailCard(h.email) },
-    { id: "sms", label: "SMS & sign-in codes", section: "sms", ...smsCard(h.sms) },
-    { id: "payments", label: "Payments", section: "payments", ...paymentsCard(catalog, h.payments) },
-    { id: "webhooks", label: "Payment webhooks", section: "payments", ...webhooksCard(h.webhooks, now) },
+    { id: "access", get label() { return lt("platformSettings.overview_cards.access", {}, "Platform access"); }, section: "access", ...(failed(cfg) ? UNKNOWN : cfg.maintenance ? { tone: "amber", status: "Maintenance on", detail: "Everyone but platform admins is locked out." } : { tone: "green", status: "Open", detail: cfg.signups_open ? "New agencies can sign up." : "Sign-ups closed: invited people only." }) },
+    { id: "email", get label() { return lt("platformSettings.overview_cards.email", {}, "Email"); }, section: "email", ...emailCard(h.email) },
+    { id: "sms", get label() { return lt("platformSettings.overview_cards.sms", {}, "SMS & sign-in codes"); }, section: "sms", ...smsCard(h.sms) },
+    { id: "payments", get label() { return lt("platformSettings.overview_cards.payments", {}, "Payments"); }, section: "payments", ...paymentsCard(catalog, h.payments) },
+    { id: "webhooks", get label() { return lt("platformSettings.overview_cards.webhooks", {}, "Payment webhooks"); }, section: "payments", ...webhooksCard(h.webhooks, now) },
     { id: "meta", label: "Facebook & Instagram", section: "meta", ...(appsFailed ? UNKNOWN : apps.meta?.configured ? { tone: "green", status: "Set up", detail: apps.meta.lead_ads ? "Messenger, Instagram and Lead Ads." : "Messenger and Instagram." } : { tone: "neutral", status: "Not set up", detail: "Sub-accounts can't connect Pages yet." }) },
     { id: "whatsapp", label: "WhatsApp", section: "whatsapp", ...(appsFailed ? UNKNOWN : apps.whatsapp?.embedded_signup && apps.meta?.configured ? { tone: "green", status: "Embedded Signup", detail: "Sub-accounts connect their own number in a few clicks." } : apps.meta?.configured ? { tone: "amber", status: "Manual only", detail: "Add an Embedded Signup configuration ID for the easy way." } : { tone: "neutral", status: "Needs the Meta app", detail: "Set up Facebook & Instagram first." }) },
-    { id: "social", label: "Social Planner", section: "social", ...socialCard(h.apps) },
-    { id: "gst", label: "GST invoices", section: "gst", ...(failed(h.gst) ? UNKNOWN : h.gst.enabled ? { tone: "green", status: "On", detail: h.gst.registration === "regular" ? "Tax invoices with GST." : "Bills of supply, no GST." } : { tone: "neutral", status: "Off", detail: "Agency invoices carry no GST." }) },
-    { id: "defaults", label: "New agencies", section: "defaults", tone: "neutral", status: catalog?.trial_days ? `${catalog.trial_days}-day trial` : trial?.trial_days ? `${trial.trial_days}-day trial` : "Default trial", detail: trial?.founding_enabled && trial.founding_left > 0 ? `Founding offer open: ${plural(trial.founding_left, "place")} left.` : "Founding-member offer closed or full." },
-    { id: "ai", label: "AI (Anthropic)", section: null, ...(h.ai ? (h.ai.anthropic ? { tone: "green", status: "Key found", detail: "AI agents, AI workflow steps and caption ideas work." } : { tone: "amber", status: "No key", detail: "Set ANTHROPIC_API_KEY for the functions to turn AI on." }) : UNKNOWN) },
-    { id: "storage", label: "Media storage", section: null, ...(plans.length ? { tone: "neutral", status: unlimitedStorage ? "Unlimited" : "Limited by plan", detail: unlimitedStorage ? "No storage limit on any plan; files up to 500 MB each." : "Each plan sets its own storage limit." } : UNKNOWN) },
+    { id: "social", get label() { return lt("platformSettings.overview_cards.social", {}, "Social Planner"); }, section: "social", ...socialCard(h.apps) },
+    { id: "gst", get label() { return lt("platformSettings.overview_cards.gst", {}, "GST invoices"); }, section: "gst", ...(failed(h.gst) ? UNKNOWN : h.gst.enabled ? { tone: "green", status: "On", detail: h.gst.registration === "regular" ? "Tax invoices with GST." : "Bills of supply, no GST." } : { tone: "neutral", status: "Off", detail: "Agency invoices carry no GST." }) },
+    { id: "defaults", get label() { return lt("platformSettings.overview_cards.defaults", {}, "New agencies"); }, section: "defaults", tone: "neutral", status: catalog?.trial_days ? `${catalog.trial_days}-day trial` : trial?.trial_days ? `${trial.trial_days}-day trial` : "Default trial", detail: trial?.founding_enabled && trial.founding_left > 0 ? `Founding offer open: ${plural(trial.founding_left, "place")} left.` : "Founding-member offer closed or full." },
+    { id: "ai", get label() { return lt("platformSettings.overview_cards.ai", {}, "AI (Anthropic)"); }, section: null, ...(h.ai ? (h.ai.anthropic ? { tone: "green", status: "Key found", detail: "AI agents, AI workflow steps and caption ideas work." } : { tone: "amber", status: "No key", detail: "Set ANTHROPIC_API_KEY for the functions to turn AI on." }) : UNKNOWN) },
+    { id: "storage", get label() { return lt("platformSettings.overview_cards.storage", {}, "Media storage"); }, section: null, ...(plans.length ? { tone: "neutral", status: unlimitedStorage ? "Unlimited" : "Limited by plan", detail: unlimitedStorage ? "No storage limit on any plan; files up to 500 MB each." : "Each plan sets its own storage limit." } : UNKNOWN) },
   ];
   return cards;
 }

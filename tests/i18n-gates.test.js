@@ -154,6 +154,19 @@ describe('no new hard-coded strings in translated files', () => {
   });
 });
 
+describe('plain-module labels (src/lib/libText.js)', () => {
+  test('lt("key", values, "English") counts as translated and its key is checked in the lib namespace', () => {
+    const src = `
+      import { lt } from "./libText.js";
+      export const OPS = [{ key: "is", get label() { return lt("smartListFilter.operators.is", {}, "is equal to"); } }];
+      export const other = [{ key: "x", label: "Not translated" }];`;
+    const r = scanSource(src, 'src/lib/x.js');
+    assert.deepEqual(r.findings.map((f) => `${f.kind}:${f.text}`), ['prop:Not translated']);
+    assert.equal(r.translated, 1);
+    assert.deepEqual(r.usedKeys.map((k) => k.key), ['lib:smartListFilter.operators.is']);
+  });
+});
+
 describe('coverage report', () => {
   test('prints dictionary and module coverage; launch languages are complete', (t) => {
     const en = loadLanguage(root, 'en');
