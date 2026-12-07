@@ -6,6 +6,7 @@ import { Page, PageHeader, PageTabs, Section, NativeSelect, EmptyState } from "@
 import { REPORT_TABS, RangePicker, ReportBody, ReportSkeleton, useReportState, ExportButton, DataTable } from "@/components/marketing/reporting/ReportViews";
 import { fmtCurrency } from "@/components/marketing/reporting/reportData";
 import { loadReport, reportErrorMessage } from "@/components/marketing/reporting/reportApi";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Agency Reports: the same report as a sub-account's Reporting page, over every sub-account in scope (or one chosen
@@ -13,6 +14,7 @@ import { loadReport, reportErrorMessage } from "@/components/marketing/reporting
  * person can reach every sub-account asked for.
  */
 export default function Reports() {
+  const { t } = useTranslation("pages");
   const { user } = useAuth();
   const uid = user?.uid || null;
   const state = useReportState();
@@ -55,24 +57,24 @@ export default function Reports() {
   const perAccount = report && accountFilter === "all" ? report.perAccount || [] : [];
 
   const accountCols = [
-    { key: "name", label: "Sub-account" },
-    { key: "contacts", label: "New contacts", num: true },
-    { key: "opportunities", label: "Opportunities", num: true },
-    { key: "won", label: "Won value", num: true, format: (v, row) => fmtCurrency(v, row.currency) },
-    { key: "appointments", label: "Appointments", num: true },
-    { key: "calls", label: "Calls", num: true },
-    { key: "campaignSent", label: "Campaign messages", num: true },
+    { key: "name", label: t("agency.reports.col_name") },
+    { key: "contacts", label: t("agency.reports.col_contacts"), num: true },
+    { key: "opportunities", label: t("agency.reports.col_opportunities"), num: true },
+    { key: "won", label: t("agency.reports.col_won"), num: true, format: (v, row) => fmtCurrency(v, row.currency) },
+    { key: "appointments", label: t("agency.reports.col_appointments"), num: true },
+    { key: "calls", label: t("agency.reports.col_calls"), num: true },
+    { key: "campaignSent", label: t("agency.reports.col_campaign"), num: true },
   ];
 
   return (
     <Page>
       <PageHeader
-        title="Reports"
-        description="Attribution, appointments, calls, messaging and sales across your sub-accounts."
+        title={t("agency.reports.title")}
+        description={t("agency.reports.desc")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect size="sm" aria-label="Sub-account" className="w-52" value={accountFilter} onChange={(e) => state.set({ account: e.target.value === "all" ? null : e.target.value })}>
-              <option value="all">All sub-accounts</option>
+            <NativeSelect size="sm" aria-label={t("agency.reports.account")} className="w-52" value={accountFilter} onChange={(e) => state.set({ account: e.target.value === "all" ? null : e.target.value })}>
+              <option value="all">{t("agency.reports.all")}</option>
               {(subAccounts || []).map((s) => <option key={s.id} value={s.id}>{s.name || s.id}</option>)}
             </NativeSelect>
             <RangePicker state={state} />
@@ -88,13 +90,13 @@ export default function Reports() {
 
       {subAccounts && subAccounts.length === 0 ? (
         <Section>
-          <EmptyState icon={Building2} title="No sub-accounts yet" body="Create a sub-account and its activity is reported here." />
+          <EmptyState icon={Building2} title={t("agency.reports.none")} body={t("agency.reports.none_body")} />
         </Section>
       ) : report ? (
         <>
           <ReportBody tab={state.tab} report={report} prefix={accountFilter === "all" ? "agency-report" : `report-${accountFilter}`} />
           {state.tab === "overview" && accountFilter === "all" && (
-            <Section title="By Sub-account" description="Each sub-account's numbers for the selected range" flush actions={<ExportButton filename={`agency-subaccounts-${new Date().toISOString().slice(0, 10)}.csv`} rows={perAccount} columns={accountCols} />}>
+            <Section title={t("agency.reports.by_account")} description={t("agency.reports.by_account_desc")} flush actions={<ExportButton filename={`agency-subaccounts-${new Date().toISOString().slice(0, 10)}.csv`} rows={perAccount} columns={accountCols} />}>
               <DataTable columns={accountCols} rows={perAccount} empty={null} />
             </Section>
           )}

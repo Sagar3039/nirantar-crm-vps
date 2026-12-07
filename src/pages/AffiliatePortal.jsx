@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyAffiliate } from "@/lib/agencyApi";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 /**
  * Agency referral link. Agencies that sign up through /signup?ref=<code> are attributed to this agency
  * (Agency.referred_by_agency_id, set server-side in ensureUserProfile). Commission payouts are not automated.
  */
 export default function AffiliatePortal() {
+  const { t } = useTranslation("pages");
   const { user, activeAgencyId } = useAuth();
   const agencyId = activeAgencyId || user?.agency_id || null;
   const [data, setData] = useState(null);
@@ -41,34 +44,34 @@ export default function AffiliatePortal() {
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
-      toast.success("Referral link copied.");
+      toast.success(t("agency.affiliate.copied_toast"));
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Could not copy. Select the link and copy it by hand.");
+      toast.error(t("agency.affiliate.copy_failed"));
     }
   };
 
   return (
     <Page>
       <PageHeader
-        title="Affiliate Portal"
-        description="Share your referral link. Agencies that sign up with it are credited to you."
+        title={t("agency.affiliate.title")}
+        description={t("agency.affiliate.desc")}
       />
 
       {loading ? (
-        <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>
+        <Section><p className="text-[13px] text-ink-3">{t("agency.affiliate.loading")}</p></Section>
       ) : error ? (
-        <Section><EmptyState icon={Handshake} title="Could not load your referral link" body={`${error} Refresh the page to try again.`} /></Section>
+        <Section><EmptyState icon={Handshake} title={t("agency.affiliate.load_failed")} body={t("agency.affiliate.load_failed_body", { error })} /></Section>
       ) : (
         <>
           <StatGrid className="lg:grid-cols-2">
-            <StatCard label="Referred sign-ups" value={data.total} icon={Users} />
-            <StatCard label="Active referred agencies" value={data.active} icon={UserCheck} />
+            <StatCard label={t("agency.affiliate.stat_signups")} value={data.total} icon={Users} />
+            <StatCard label={t("agency.affiliate.stat_active")} value={data.active} icon={UserCheck} />
           </StatGrid>
 
-          <Section title="Your referral link" description="Anyone who creates an agency from this link is attributed to you.">
+          <Section title={t("agency.affiliate.link_title")} description={t("agency.affiliate.link_desc")}>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <label htmlFor="ref-link" className="sr-only">Referral link</label>
+              <label htmlFor="ref-link" className="sr-only">{t("agency.affiliate.link_label")}</label>
               <input
                 id="ref-link"
                 readOnly
@@ -77,32 +80,32 @@ export default function AffiliatePortal() {
                 className="h-9 flex-1 rounded-lg border border-line-2 bg-surface-3 px-3 font-mono text-[12.5px] text-ink"
               />
               <Button size="sm" onClick={copy}>
-                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copied ? "Copied" : "Copy Link"}
+                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copied ? t("agency.affiliate.copied") : t("agency.affiliate.copy")}
               </Button>
             </div>
             <p className="mt-2 text-[12.5px] text-ink-3">
-              Code <span className="font-mono text-ink-2">{data.code}</span>. Commissions are not paid out automatically: use this list to settle referrals with your partners.
+              <Trans t={t} i18nKey="agency.affiliate.code_note" values={{ code: data.code }} components={{ code: <span className="font-mono text-ink-2" /> }} />
             </p>
           </Section>
 
-          <Section title="Referred agencies" flush>
+          <Section title={t("agency.affiliate.referred")} flush>
             {data.signups.length === 0 ? (
-              <EmptyState icon={Handshake} title="No referrals yet" body="Share your link. Agencies that sign up with it appear here." />
+              <EmptyState icon={Handshake} title={t("agency.affiliate.none")} body={t("agency.affiliate.none_body")} />
             ) : (
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-line">
-                    <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Agency</th>
-                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Status</th>
-                    <th scope="col" className="px-5 py-2.5 text-right text-[12px] font-medium text-ink-3">Signed up</th>
+                    <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">{t("agency.affiliate.col_agency")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("agency.affiliate.col_status")}</th>
+                    <th scope="col" className="px-5 py-2.5 text-right text-[12px] font-medium text-ink-3">{t("agency.affiliate.col_signed")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.signups.map((s, i) => (
                     <tr key={`${s.agency_name}-${i}`} className="h-11 border-b border-line last:border-0">
                       <td className="px-5 text-[13px] text-ink">{s.agency_name}</td>
-                      <td className="px-3"><StatusPill tone={s.status === "active" ? "green" : "amber"}>{s.status === "active" ? "Active" : "Suspended"}</StatusPill></td>
-                      <td className="px-5 text-right text-[12.5px] tabular-nums text-ink-3">{s.created_at ? new Date(s.created_at).toLocaleDateString() : "—"}</td>
+                      <td className="px-3"><StatusPill tone={s.status === "active" ? "green" : "amber"}>{s.status === "active" ? t("agency.affiliate.active") : t("agency.affiliate.suspended")}</StatusPill></td>
+                      <td className="px-5 text-right text-[12.5px] tabular-nums text-ink-3">{s.created_at ? formatDate(s.created_at, { year: "numeric", month: "numeric", day: "numeric" }) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

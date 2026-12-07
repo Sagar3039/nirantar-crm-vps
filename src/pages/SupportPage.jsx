@@ -15,6 +15,7 @@ import SupportForm from "@/components/support/SupportForm";
 import AssistantPanel from "@/components/support/kb/AssistantPanel";
 import { RequestStatus, SkeletonRows, UnreadDot, When } from "@/components/support/parts";
 import LegalLinks from "@/components/app/LegalLinks";
+import { useTranslation } from "@/i18n/react";
 
 /** My own requests, newest activity first. Read again every time the list is shown. */
 function useRequests(shown) {
@@ -48,17 +49,18 @@ function useRequests(shown) {
 }
 
 function RequestList({ list, onOpen, onNew }) {
+  const { t } = useTranslation("pages");
   return (
-    <Section title="My requests" description={`Only you and the ${BRAND.name} support team can read them.`} flush>
+    <Section title={t("misc.support.mine")} description={t("misc.support.mine_desc", { brand: BRAND.name })} flush>
       <div className="border-t border-line" aria-busy={list.loading}>
         {list.loading && list.items.length === 0 ? (
-          <SkeletonRows label="Loading your requests…" />
+          <SkeletonRows label={t("misc.support.loading")} />
         ) : list.error ? (
-          <EmptyState icon={LifeBuoy} title="Could not load your requests" body={list.error.message} action={<Button size="sm" variant="outline" onClick={list.load}><RotateCcw aria-hidden="true" /> Try Again</Button>} />
+          <EmptyState icon={LifeBuoy} title={t("misc.support.load_failed")} body={list.error.message} action={<Button size="sm" variant="outline" onClick={list.load}><RotateCcw aria-hidden="true" /> {t("misc.support.try_again")}</Button>} />
         ) : list.items.length === 0 ? (
-          <EmptyState icon={Inbox} title="You have not sent a request yet" body="Messages you send us, and our answers, show up here." action={<Button size="sm" variant="outline" onClick={onNew}>Send a Message</Button>} />
+          <EmptyState icon={Inbox} title={t("misc.support.none")} body={t("misc.support.none_body")} action={<Button size="sm" variant="outline" onClick={onNew}>{t("misc.support.send")}</Button>} />
         ) : (
-          <ul className={cn("divide-y divide-line transition-opacity", list.loading && "opacity-60")} aria-label="My requests">
+          <ul className={cn("divide-y divide-line transition-opacity", list.loading && "opacity-60")} aria-label={t("misc.support.mine")}>
             {list.items.map((r) => (
               <li key={r.id}>
                 <button type="button" onClick={() => onOpen(r.id)} className="flex w-full items-center gap-3 px-5 py-3.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2">
@@ -67,7 +69,7 @@ function RequestList({ list, onOpen, onNew }) {
                       {r.unread && <UnreadDot />}
                       <span className={cn("truncate text-[13.5px] text-ink", r.unread ? "font-semibold" : "font-medium")}>{r.subject}</span>
                     </span>
-                    <span className="mt-0.5 block text-[12px] text-ink-3">{topicLabel(r.topic)} · Request {r.ref} · {r.message_count === 1 ? "1 message" : `${r.message_count} messages`} · <When at={r.updated_at} /></span>
+                    <span className="mt-0.5 block text-[12px] text-ink-3">{topicLabel(r.topic)} · {t("misc.support.request_ref", { ref: r.ref })} · {t("misc.support.messages", { count: r.message_count })} · <When at={r.updated_at} /></span>
                   </span>
                   <RequestStatus status={r.status} className="flex-shrink-0" />
                 </button>
@@ -78,7 +80,7 @@ function RequestList({ list, onOpen, onNew }) {
       </div>
       {list.cursor && !list.error && (
         <div className="border-t border-line px-5 py-3 text-center">
-          <Button size="sm" variant="outline" onClick={list.loadMore} disabled={list.loadingMore || list.loading}>{list.loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} Load More</Button>
+          <Button size="sm" variant="outline" onClick={list.loadMore} disabled={list.loadingMore || list.loading}>{list.loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} {t("misc.support.load_more")}</Button>
         </div>
       )}
     </Section>
@@ -91,6 +93,7 @@ function RequestList({ list, onOpen, onNew }) {
  * `state.from` of the link that led here is the page somebody needs help with.
  */
 export default function SupportPage() {
+  const { t } = useTranslation("pages");
   const { accountId } = useParams();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -118,10 +121,10 @@ export default function SupportPage() {
 
   return (
     <Page>
-      <PageHeader title="Customer Support" description="Ask a question, report a problem, or pick up where you left off.">
+      <PageHeader title={t("misc.support.title")} description={t("misc.support.desc")}>
         {!openId && (
           <PageTabs
-            items={[{ key: "new", label: "Send a Message" }, { key: "requests", label: "My Requests", count: list.unread || undefined }]}
+            items={[{ key: "new", label: t("misc.support.tab_new") }, { key: "requests", label: t("misc.support.tab_mine"), count: list.unread || undefined }]}
             value={tab}
             onChange={(key) => go({ tab: key === "requests" ? key : "" })}
           />
@@ -138,12 +141,12 @@ export default function SupportPage() {
           </div>
           {!openId && tab === "requests" && <RequestList list={list} onOpen={open} onNew={() => go({ tab: "" })} />}
         </div>
-        {groups.length > 0 && <aside className={cn("min-w-0 lg:order-none", !openId && tab === "new" && "order-first")} aria-label="Contact details"><ContactCard groups={groups} /></aside>}
+        {groups.length > 0 && <aside className={cn("min-w-0 lg:order-none", !openId && tab === "new" && "order-first")} aria-label={t("misc.support.contact_details")}><ContactCard groups={groups} /></aside>}
         {config.error && (
-          <aside className="min-w-0" aria-label="Contact details">
+          <aside className="min-w-0" aria-label={t("misc.support.contact_details")}>
             <Section>
-              <p className="text-[12.5px] text-ink-3">Contact details could not be loaded.</p>
-              <Button size="sm" variant="outline" className="mt-3" onClick={loadConfig}><RotateCcw aria-hidden="true" /> Try Again</Button>
+              <p className="text-[12.5px] text-ink-3">{t("misc.support.contact_failed")}</p>
+              <Button size="sm" variant="outline" className="mt-3" onClick={loadConfig}><RotateCcw aria-hidden="true" /> {t("misc.support.try_again")}</Button>
             </Section>
           </aside>
         )}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, BellOff, CheckCheck, Loader2, MailOpen, Mail, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,6 @@ async function settle(write, ids) {
   }
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function FilterChip({ active, onClick, children }) {
   return (
@@ -53,6 +53,7 @@ function FilterChip({ active, onClick, children }) {
  * /account/:accountId/notifications inside a sub-account).
  */
 export default function Notifications() {
+  const { t } = useTranslation("pages");
   const { user } = useAuth();
   const uid = user?.uid || null;
   const navigate = useNavigate();
@@ -80,8 +81,8 @@ export default function Notifications() {
   // The bell's settings link lands on #preferences.
   useEffect(() => {
     if (location.hash !== "#preferences") return undefined;
-    const t = setTimeout(() => document.getElementById("preferences")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => document.getElementById("preferences")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    return () => clearTimeout(timer);
   }, [location.hash]);
 
   useEffect(() => {
@@ -128,9 +129,9 @@ export default function Notifications() {
     if (!ids.length) return;
     if (ask) {
       const ok = await confirmAction({
-        title: `Delete ${plural(ids.length, "notification")}?`,
-        description: "They are removed for you only. This can't be undone.",
-        confirmText: "Delete",
+        title: t("notifications.delete_title", { count: ids.length }),
+        description: t("notifications.delete_body"),
+        confirmText: t("notifications.delete"),
         tone: "danger",
       });
       if (!ok) return;
@@ -145,7 +146,7 @@ export default function Notifications() {
       feed.patchItems((list) => mergePages(list, removed.filter((n) => failed.has(n.id))));
       toast.error(writeFailureMessage(res, "remove"));
     } else if (res.done.length > 1) {
-      toast.success(`Deleted ${plural(res.done.length, "notification")}.`);
+      toast.success(t("notifications.deleted", { count: res.done.length }));
     }
   };
 
@@ -174,10 +175,10 @@ export default function Notifications() {
       const { count, failed } = await markAllNotificationsRead(uid);
       if (!failed.length) feed.patchItems((list) => list.map((n) => (n.read ? n : { ...n, read: true })));
       if (failed.length) toast.error(writeFailureMessage({ done: Array(count).fill(""), failed }, "read"));
-      else toast.success(count ? `Marked ${plural(count, "notification")} as read.` : "Everything is already read.");
+      else toast.success(count ? t("notifications.marked", { count }) : t("notifications.all_read"));
     } catch (err) {
       console.warn("[notifications] mark all read failed:", err?.code || err?.message);
-      toast.error("Couldn't mark notifications as read.");
+      toast.error(t("notifications.mark_failed"));
     } finally {
       setBusy("");
     }
@@ -187,19 +188,19 @@ export default function Notifications() {
     try {
       await feed.loadMore();
     } catch {
-      toast.error("Couldn't load older notifications.");
+      toast.error(t("notifications.older_failed"));
     }
   };
 
   const tabs = [
-    { key: "all", label: "All" },
-    { key: "unread", label: "Unread", count: unreadCount ? unreadLabel(unreadCount) : null },
+    { key: "all", label: t("notifications.tabs.all") },
+    { key: "unread", label: t("notifications.tabs.unread"), count: unreadCount ? unreadLabel(unreadCount) : null },
   ];
 
   const loadMoreButton = (
     <Button variant="outline" size="sm" onClick={loadMore} disabled={feed.loadingMore}>
       {feed.loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />}
-      Load more
+      {t("notifications.load_more")}
     </Button>
   );
 
@@ -209,16 +210,16 @@ export default function Notifications() {
   if (feed.loading || switchingToFallback) {
     body = (
       <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading notifications…
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("notifications.loading")}
       </div>
     );
   } else if (feed.error) {
     body = (
       <EmptyState
         icon={AlertTriangle}
-        title="Couldn't load notifications"
-        body={isIndexMissing(feed.error) ? "Notifications are still being set up. Try again in a few minutes." : "Check your connection and try again."}
-        action={<Button variant="outline" size="sm" onClick={feed.retry}>Try again</Button>}
+        title={t("notifications.load_failed")}
+        body={isIndexMissing(feed.error) ? t("notifications.setting_up") : t("notifications.check_connection")}
+        action={<Button variant="outline" size="sm" onClick={feed.retry}>{t("notifications.try_again")}</Button>}
       />
     );
   } else if (visible.length === 0) {
@@ -227,14 +228,14 @@ export default function Notifications() {
     let title;
     let text;
     if (filtered) {
-      title = tab === "unread" ? `No unread ${label} notifications` : `No ${label} notifications`;
-      text = feed.hasMore ? "Load more to search older notifications." : "Nothing of this type yet.";
+      title = tab === "unread" ? t("notifications.none_unread_type", { label }) : t("notifications.none_type", { label });
+      text = feed.hasMore ? t("notifications.load_more_search") : t("notifications.none_of_type");
     } else if (tab === "unread") {
-      title = "You're all caught up";
-      text = feed.hasMore ? "Load more to search older notifications." : "No unread notifications.";
+      title = t("notifications.caught_up");
+      text = feed.hasMore ? t("notifications.load_more_search") : t("notifications.no_unread");
     } else {
-      title = "No notifications yet";
-      text = "New leads, replies, bookings, tasks and payments for you show up here as they happen.";
+      title = t("notifications.none");
+      text = t("notifications.none_body");
     }
     body = (
       <EmptyState
@@ -270,7 +271,7 @@ export default function Notifications() {
           </div>
         ))}
         <div className="flex items-center justify-center border-t border-line px-4 py-3">
-          {feed.hasMore ? loadMoreButton : <p className="text-[12px] text-ink-4">No older notifications.</p>}
+          {feed.hasMore ? loadMoreButton : <p className="text-[12px] text-ink-4">{t("notifications.no_older")}</p>}
         </div>
       </>
     );
@@ -281,12 +282,12 @@ export default function Notifications() {
   return (
     <Page>
       <PageHeader
-        title="Notifications"
-        description="New leads, replies, bookings, tasks, payments and requests for you, across your sub-accounts."
+        title={t("notifications.title")}
+        description={t("notifications.desc")}
         actions={
           <Button variant="outline" size="sm" onClick={markAllRead} disabled={!unreadCount || busy === "all"}>
             {busy === "all" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <CheckCheck aria-hidden="true" />}
-            Mark all read
+            {t("notifications.mark_all")}
           </Button>
         }
       >
@@ -295,8 +296,8 @@ export default function Notifications() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
-          <div role="group" aria-label="Filter by type" className="flex flex-wrap items-center gap-1.5">
-            <FilterChip active={category === "all"} onClick={() => setCategory("all")}>All types</FilterChip>
+          <div role="group" aria-label={t("notifications.filter_label")} className="flex flex-wrap items-center gap-1.5">
+            <FilterChip active={category === "all"} onClick={() => setCategory("all")}>{t("notifications.all_types")}</FilterChip>
             {NOTIFICATION_CATEGORIES.map((c) => (
               <FilterChip key={c.key} active={category === c.key} onClick={() => setCategory(c.key)}>
                 {c.label}
@@ -311,23 +312,23 @@ export default function Notifications() {
                   <Checkbox
                     checked={allSelected ? true : someSelected ? "indeterminate" : false}
                     onCheckedChange={(v) => toggleAll(v === true)}
-                    aria-label={allSelected ? "Clear selection" : "Select all shown"}
+                    aria-label={allSelected ? t("notifications.clear_selection") : t("notifications.select_all")}
                     className="border-line-2 data-[state=checked]:border-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary"
                   />
-                  {selectedVisible.length ? `${selectedVisible.length} selected` : `${plural(visible.length, "notification")} shown`}
+                  {selectedVisible.length ? t("notifications.selected", { n: selectedVisible.length }) : t("notifications.shown", { count: visible.length })}
                 </label>
                 {selectedVisible.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1">
                     <Button variant="ghost" size="sm" onClick={() => bulk("read")} disabled={Boolean(busy)}>
-                      <MailOpen aria-hidden="true" /> Mark read
+                      <MailOpen aria-hidden="true" /> {t("notifications.mark_read")}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => bulk("unread")} disabled={Boolean(busy)}>
-                      <Mail aria-hidden="true" /> Mark unread
+                      <Mail aria-hidden="true" /> {t("notifications.mark_unread")}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => bulk("delete")} disabled={Boolean(busy)} className="text-red-300 hover:text-red-200">
-                      <Trash2 aria-hidden="true" /> Delete
+                      <Trash2 aria-hidden="true" /> {t("notifications.delete")}
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())} aria-label="Clear selection">
+                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())} aria-label={t("notifications.clear_selection")}>
                       <X aria-hidden="true" />
                     </Button>
                   </div>

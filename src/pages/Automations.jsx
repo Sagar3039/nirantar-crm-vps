@@ -13,12 +13,15 @@ import { listScoped } from "@/lib/tenantScope";
 import { hasUnpublishedChanges, matchesSearch, sortWorkflows, triggerSummary, triggersOf, workflowCounts } from "@/components/automation/list/workflowListModel";
 import { NumCell, RowMenu, SortTh, TableSkeleton, thClass } from "@/components/automation/list/ListUi";
 import { CopyToAccountsDialog } from "@/components/automation/list/TransferDialogs";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /**
  * Agency view of every workflow in every sub-account the person can see. Workflows are built inside a sub-account;
  * from here they open in that sub-account's builder. Agency owners can copy workflows into other sub-accounts.
  */
 export default function Automations() {
+  const { t } = useTranslation("pages");
   const navigate = useNavigate();
   const { user } = useAuth();
   const canCopy = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
@@ -49,15 +52,15 @@ export default function Automations() {
       setAccounts(liveAccounts.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
       setItems(docs.filter((w) => !w.deleted_at && ids.has(w.sub_account_id)));
     } catch (err) {
-      setError(err?.message || "Could not load workflows.");
+      setError(err?.message || t("agency.automations.load_error"));
     } finally {
       setLoading(false);
     }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const accountName = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a.name || "Untitled sub-account"])), [accounts]);
-  const nameOf = useCallback((w) => accountName[w.sub_account_id] || "Unknown sub-account", [accountName]);
+  const accountName = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a.name || t("agency.automations.untitled_account")])), [accounts, t]);
+  const nameOf = useCallback((w) => accountName[w.sub_account_id] || t("agency.automations.unknown_account"), [accountName, t]);
 
   const rows = useMemo(() => {
     let list = items;
@@ -92,65 +95,65 @@ export default function Automations() {
   return (
     <Page>
       <PageHeader
-        title="Automations"
-        description="Workflows across all your sub-accounts. Open one to edit it in its sub-account's builder."
-        actions={<Button size="sm" onClick={openCreate} disabled={loading || accounts.length === 0}><Plus aria-hidden="true" /> Create Workflow</Button>}
+        title={t("agency.automations.title")}
+        description={t("agency.automations.desc")}
+        actions={<Button size="sm" onClick={openCreate} disabled={loading || accounts.length === 0}><Plus aria-hidden="true" /> {t("agency.automations.create")}</Button>}
       />
 
       {!loading && !error && (
         <StatGrid>
-          <StatCard label="Workflows" value={items.length} icon={Zap} />
-          <StatCard label="Published" value={totals.published} icon={Play} />
-          <StatCard label="Contacts in Workflows Now" value={totals.active.toLocaleString()} hint={`${totals.enrolled.toLocaleString()} enrolled all time`} icon={Users} />
-          <StatCard label="Sub-accounts Using Workflows" value={new Set(items.map((w) => w.sub_account_id)).size} icon={Activity} />
+          <StatCard label={t("agency.automations.stat_workflows")} value={items.length} icon={Zap} />
+          <StatCard label={t("agency.automations.stat_published")} value={totals.published} icon={Play} />
+          <StatCard label={t("agency.automations.stat_active")} value={formatNumber(totals.active)} hint={t("agency.automations.stat_enrolled", { n: formatNumber(totals.enrolled) })} icon={Users} />
+          <StatCard label={t("agency.automations.stat_accounts")} value={new Set(items.map((w) => w.sub_account_id)).size} icon={Activity} />
         </StatGrid>
       )}
 
       <Section flush>
         <Toolbar className="border-b border-line px-4 py-3">
-          <SearchInput value={search} onChange={setSearch} placeholder="Search workflows, triggers or sub-accounts…" size="sm" className="w-full sm:w-80" />
+          <SearchInput value={search} onChange={setSearch} placeholder={t("agency.automations.search")} size="sm" className="w-full sm:w-80" />
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <label htmlFor="agency-wf-account" className="sr-only">Sub-account</label>
+            <label htmlFor="agency-wf-account" className="sr-only">{t("agency.automations.sub_account")}</label>
             <NativeSelect id="agency-wf-account" size="sm" className="w-48" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
-              <option value="all">All sub-accounts</option>
+              <option value="all">{t("agency.automations.all_accounts")}</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}
             </NativeSelect>
-            <label htmlFor="agency-wf-status" className="sr-only">Status</label>
+            <label htmlFor="agency-wf-status" className="sr-only">{t("agency.automations.status")}</label>
             <NativeSelect id="agency-wf-status" size="sm" className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">All Statuses</option>
-              <option value="published">Published</option>
-              <option value="draft">Draft</option>
-              <option value="changes">Unpublished Changes</option>
+              <option value="all">{t("agency.automations.all_statuses")}</option>
+              <option value="published">{t("agency.automations.published")}</option>
+              <option value="draft">{t("agency.automations.draft")}</option>
+              <option value="changes">{t("agency.automations.changes")}</option>
             </NativeSelect>
-            <label htmlFor="agency-wf-trigger" className="sr-only">Trigger</label>
+            <label htmlFor="agency-wf-trigger" className="sr-only">{t("agency.automations.trigger")}</label>
             <NativeSelect id="agency-wf-trigger" size="sm" className="w-48" value={triggerFilter} onChange={(e) => setTriggerFilter(e.target.value)}>
-              <option value="">Any trigger</option>
-              {TRIGGER_CATALOG.map((g) => <optgroup key={g.group} label={g.group}>{g.items.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}</optgroup>)}
+              <option value="">{t("agency.automations.any_trigger")}</option>
+              {TRIGGER_CATALOG.map((g) => <optgroup key={g.group} label={g.group}>{g.items.map((trig) => <option key={trig.type} value={trig.type}>{trig.label}</option>)}</optgroup>)}
             </NativeSelect>
           </div>
         </Toolbar>
 
         {canCopy && selected.size > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-5 py-2 text-[13px] text-ink-2" role="region" aria-label="Bulk actions">
-            <span className="mr-2 font-medium tabular-nums text-ink">{selected.size} selected</span>
-            <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => startCopy(items.filter((w) => selected.has(w.id)))}><Share2 aria-hidden="true" className="!size-3.5" /> Copy to Sub-accounts</Button>
-            <Button variant="ghost" size="sm" className="ml-auto h-7 px-2" onClick={() => setSelected(new Set())}>Clear Selection</Button>
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-5 py-2 text-[13px] text-ink-2" role="region" aria-label={t("agency.automations.bulk_label")}>
+            <span className="mr-2 font-medium tabular-nums text-ink">{t("agency.automations.selected", { n: selected.size })}</span>
+            <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => startCopy(items.filter((w) => selected.has(w.id)))}><Share2 aria-hidden="true" className="!size-3.5" /> {t("agency.automations.copy")}</Button>
+            <Button variant="ghost" size="sm" className="ml-auto h-7 px-2" onClick={() => setSelected(new Set())}>{t("agency.automations.clear_selection")}</Button>
           </div>
         )}
 
         {loading ? (
           <TableSkeleton />
         ) : error ? (
-          <EmptyState icon={Zap} title="Couldn't load workflows" body={`${error} Check your connection, then try again.`} action={<Button variant="outline" size="sm" onClick={load}><RotateCcw aria-hidden="true" className="!size-3.5" /> Try Again</Button>} />
+          <EmptyState icon={Zap} title={t("agency.automations.load_failed")} body={t("agency.automations.load_failed_body", { error })} action={<Button variant="outline" size="sm" onClick={load}><RotateCcw aria-hidden="true" className="!size-3.5" /> {t("agency.automations.try_again")}</Button>} />
         ) : accounts.length === 0 ? (
-          <EmptyState icon={Zap} title="No sub-accounts yet" body="Workflows live inside sub-accounts. Create a sub-account first." action={<Button asChild size="sm" variant="outline"><Link to="/sub-accounts">Open Sub-Accounts</Link></Button>} />
+          <EmptyState icon={Zap} title={t("agency.automations.no_accounts")} body={t("agency.automations.no_accounts_body")} action={<Button asChild size="sm" variant="outline"><Link to="/sub-accounts">{t("agency.automations.open_accounts")}</Link></Button>} />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Zap}
-            title={items.length === 0 ? "No workflows yet" : "No workflows match"}
-            body={items.length === 0 ? "Pick a sub-account and build your first workflow there - or start from a recipe." : "Clear the search or filters."}
-            action={items.length === 0 ? <Button size="sm" variant="outline" onClick={openCreate}><Plus aria-hidden="true" /> Create Workflow</Button> : filtersOn ? (
-              <Button size="sm" variant="ghost" onClick={() => { setSearch(""); setAccountFilter("all"); setStatusFilter("all"); setTriggerFilter(""); }}>Clear Filters</Button>
+            title={items.length === 0 ? t("agency.automations.none") : t("agency.automations.none_match")}
+            body={items.length === 0 ? t("agency.automations.none_body") : t("agency.automations.none_match_body")}
+            action={items.length === 0 ? <Button size="sm" variant="outline" onClick={openCreate}><Plus aria-hidden="true" /> {t("agency.automations.create")}</Button> : filtersOn ? (
+              <Button size="sm" variant="ghost" onClick={() => { setSearch(""); setAccountFilter("all"); setStatusFilter("all"); setTriggerFilter(""); }}>{t("agency.automations.clear_filters")}</Button>
             ) : null}
           />
         ) : (
@@ -161,19 +164,19 @@ export default function Automations() {
                   <tr>
                     {canCopy && (
                       <th scope="col" className="h-9 w-10 pl-5 pr-2 text-left">
-                        <input type="checkbox" className="accent-[#2563eb]" aria-label="Select all on this page" checked={allOnPage} onChange={() => setSelected(allOnPage ? new Set() : new Set(pageRows.map((w) => w.id)))} />
+                        <input type="checkbox" className="accent-[#2563eb]" aria-label={t("agency.automations.select_page")} checked={allOnPage} onChange={() => setSelected(allOnPage ? new Set() : new Set(pageRows.map((w) => w.id)))} />
                       </th>
                     )}
-                    <SortTh label="Name" k="name" sort={sort} onSort={toggleSort} className={canCopy ? "" : "pl-5"} />
-                    <SortTh label="Sub-account" k="folder" sort={sort} onSort={toggleSort} />
-                    <SortTh label="Status" k="status" sort={sort} onSort={toggleSort} />
-                    <SortTh label="Trigger" k="trigger" sort={sort} onSort={toggleSort} />
-                    <SortTh label="Enrolled" k="enrolled" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Active" k="active" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Completed" k="completed" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Goal" k="goal" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Last Updated" k="updated_at" sort={sort} onSort={toggleSort} />
-                    <th scope="col" className={`${thClass} w-12 pr-3`}><span className="sr-only">Actions</span></th>
+                    <SortTh label={t("agency.automations.col.name")} k="name" sort={sort} onSort={toggleSort} className={canCopy ? "" : "pl-5"} />
+                    <SortTh label={t("agency.automations.col.folder")} k="folder" sort={sort} onSort={toggleSort} />
+                    <SortTh label={t("agency.automations.col.status")} k="status" sort={sort} onSort={toggleSort} />
+                    <SortTh label={t("agency.automations.col.trigger")} k="trigger" sort={sort} onSort={toggleSort} />
+                    <SortTh label={t("agency.automations.col.enrolled")} k="enrolled" sort={sort} onSort={toggleSort} align="right" />
+                    <SortTh label={t("agency.automations.col.active")} k="active" sort={sort} onSort={toggleSort} align="right" />
+                    <SortTh label={t("agency.automations.col.completed")} k="completed" sort={sort} onSort={toggleSort} align="right" />
+                    <SortTh label={t("agency.automations.col.goal")} k="goal" sort={sort} onSort={toggleSort} align="right" />
+                    <SortTh label={t("agency.automations.col.updated")} k="updated_at" sort={sort} onSort={toggleSort} />
+                    <th scope="col" className={`${thClass} w-12 pr-3`}><span className="sr-only">{t("agency.automations.col.actions")}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -182,15 +185,15 @@ export default function Automations() {
                     const path = `/account/${w.sub_account_id}/automation/${w.id}`;
                     return (
                       <tr key={w.id} className="transition-colors hover:bg-surface-2">
-                        {canCopy && <td className="pl-5 pr-2"><input type="checkbox" className="accent-[#2563eb]" aria-label={`Select ${w.name || "workflow"}`} checked={selected.has(w.id)} onChange={() => toggleRow(w.id)} /></td>}
+                        {canCopy && <td className="pl-5 pr-2"><input type="checkbox" className="accent-[#2563eb]" aria-label={t("agency.automations.select_row", { name: w.name || t("agency.automations.workflow") })} checked={selected.has(w.id)} onChange={() => toggleRow(w.id)} /></td>}
                         <td className={`max-w-[300px] px-3 py-2.5 ${canCopy ? "" : "pl-5"}`}>
-                          <Link to={path} className="block truncate font-medium text-ink underline-offset-2 hover:underline">{w.name || "Untitled workflow"}</Link>
+                          <Link to={path} className="block truncate font-medium text-ink underline-offset-2 hover:underline">{w.name || t("agency.automations.untitled")}</Link>
                           {w.description ? <span className="block truncate text-[12px] text-ink-3">{w.description}</span> : null}
                         </td>
                         <td className="max-w-[200px] truncate px-3 py-2.5"><Link to={`/account/${w.sub_account_id}/automation`} className="text-ink-2 underline-offset-2 hover:underline">{nameOf(w)}</Link></td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          <StatusPill status={isPublished(w) ? "published" : "draft"}>{isPublished(w) ? "Published" : "Draft"}</StatusPill>
-                          {hasUnpublishedChanges(w) && <span className="mt-1 block text-[11.5px] font-medium text-amber-300">Unpublished changes</span>}
+                          <StatusPill status={isPublished(w) ? "published" : "draft"}>{isPublished(w) ? t("agency.automations.published") : t("agency.automations.draft")}</StatusPill>
+                          {hasUnpublishedChanges(w) && <span className="mt-1 block text-[11.5px] font-medium text-amber-300">{t("agency.automations.unpublished")}</span>}
                         </td>
                         <td className="max-w-[200px] truncate px-3 py-2.5 text-ink-2" title={triggerSummary(w)}>{triggerSummary(w)}</td>
                         <NumCell value={c.enrolled} />
@@ -200,12 +203,12 @@ export default function Automations() {
                         <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-3">{formatDateTime(w.updated_at || w.created_at)}</td>
                         <td className="pr-3 text-right">
                           <RowMenu
-                            label={`Actions for ${w.name || "workflow"}`}
+                            label={t("agency.automations.row_actions", { name: w.name || t("agency.automations.workflow") })}
                             items={[
-                              { label: "Open in Builder", icon: ArrowUpRight, onSelect: () => navigate(path) },
-                              { label: "Open Sub-account's Workflows", icon: Zap, onSelect: () => navigate(`/account/${w.sub_account_id}/automation`) },
+                              { label: t("agency.automations.open_builder"), icon: ArrowUpRight, onSelect: () => navigate(path) },
+                              { label: t("agency.automations.open_account"), icon: Zap, onSelect: () => navigate(`/account/${w.sub_account_id}/automation`) },
                               { separator: true, hidden: !canCopy },
-                              { label: "Copy to Sub-accounts…", icon: Share2, onSelect: () => startCopy([w]), hidden: !canCopy },
+                              { label: t("agency.automations.copy_row"), icon: Share2, onSelect: () => startCopy([w]), hidden: !canCopy },
                             ]}
                           />
                         </td>
@@ -223,14 +226,14 @@ export default function Automations() {
       <FormDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="Create Workflow"
-        description="Every workflow belongs to one sub-account. Pick it and you will continue in that sub-account's Workflows page, where you can start from scratch or from a recipe."
-        submitText="Continue"
+        title={t("agency.automations.create")}
+        description={t("agency.automations.create_desc")}
+        submitText={t("agency.automations.continue")}
         submitDisabled={!target}
         onSubmit={() => { setCreateOpen(false); navigate(`/account/${target}/automation`); }}
         size="sm"
       >
-        <Field label="Sub-account" required>
+        <Field label={t("agency.automations.sub_account")} required>
           <NativeSelect value={target} onChange={(e) => setTarget(e.target.value)}>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name || a.id}</option>)}
           </NativeSelect>

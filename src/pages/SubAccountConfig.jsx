@@ -11,18 +11,20 @@ import { ArrowLeft, Loader2, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, PageTabs } from "@/components/app/kit";
 import { _getDoc } from "@/lib/firestoreCrud";
+import { useTranslation } from "@/i18n/react";
 
 // Every tab is a real editor; the full list of sub-account settings lives in the sub-account's own Settings page.
 const TABS = [
-  { id: "basic", label: "Basic Details" },
-  { id: "features_limits", label: "Features and Limits" },
-  { id: "pipelines", label: "Pipelines" },
-  { id: "calendar", label: "Calendar Settings" },
-  { id: "compliance", label: "Compliance" },
-  { id: "storage", label: "Storage" },
+  { id: "basic" },
+  { id: "features_limits" },
+  { id: "pipelines" },
+  { id: "calendar" },
+  { id: "compliance" },
+  { id: "storage" },
 ];
 
 export default function SubAccountConfig() {
+  const { t } = useTranslation("pages");
   const { accountId } = useParams();
   const navigate = useNavigate();
   const [account, setAccount] = useState(null);
@@ -47,7 +49,7 @@ export default function SubAccountConfig() {
     return (
       <div className="flex items-center justify-center py-24">
         <Loader2 className="w-5 h-5 animate-spin text-ink-4" aria-hidden="true" />
-        <span className="sr-only">Loading…</span>
+        <span className="sr-only">{t("common:status.loading")}</span>
       </div>
     );
   }
@@ -55,23 +57,23 @@ export default function SubAccountConfig() {
   return (
     <Page>
       <PageHeader
-        eyebrow="Sub-account"
-        title={account?.name || "Sub-account"}
-        description="Configure details, limits and defaults for this sub-account."
+        eyebrow={t("agency.config.eyebrow")}
+        title={account?.name || t("agency.config.fallback_title")}
+        description={t("agency.config.desc")}
         actions={
           <div className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => navigate(-1)}>
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> {t("common:actions.back")}
             </Button>
             <Button size="sm" variant="outline" asChild>
               <Link to={`/account/${accountId}/settings-account?tab=business-profile`}>
-                All Settings <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                {t("agency.config.all_settings")} <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
               </Link>
             </Button>
           </div>
         }
       >
-        <PageTabs items={TABS.map((t) => ({ key: t.id, label: t.label }))} value={tab} onChange={setTab} />
+        <PageTabs items={TABS.map((tb) => ({ key: tb.id, label: t(`agency.config.tab_${tb.id}`) }))} value={tab} onChange={setTab} />
       </PageHeader>
 
       {tab === "basic" && (

@@ -6,9 +6,11 @@ import { AddonsList } from "@/components/billing/AgencyBilling";
 import { Loading, ErrorBox, useAsync } from "@/components/billing/shared";
 import { Page, PageHeader } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/i18n/react";
 
 /** Agency Add-Ons: monthly extras billed with the subscription (prorated when enabled mid-cycle). */
 export default function AddOns() {
+  const { t } = useTranslation("pages");
   const { user } = useAuth();
   const navigate = useNavigate();
   const target = useMemo(() => agencyTarget(user), [user?.agencyId]);  
@@ -20,13 +22,13 @@ export default function AddOns() {
   return (
     <Page>
       <PageHeader
-        title="Add-Ons"
-        description="Optional features for your agency. They are billed with your subscription and prorated for the current period."
+        title={t("agency.addons.title")}
+        description={t("agency.addons.desc")}
         actions={
-          <Button variant="outline" size="sm" onClick={() => navigate("/settings?tab=billing")}>Manage Billing</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate("/settings?tab=billing")}>{t("agency.addons.manage")}</Button>
         }
       />
-      {!target.agencyId ? <ErrorBox message="Select an agency in the top bar to see its add-ons." /> : loading && !data ? <Loading /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
+      {!target.agencyId ? <ErrorBox message={t("agency.addons.pick_agency")} /> : loading && !data ? <Loading /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
         <AddonsList target={target} account={data.overview.account} catalog={data.cat} reload={reload} />
       )}
     </Page>
