@@ -105,13 +105,16 @@ export function flattenCourse(course) {
 }
 
 /** Lessons grouped under their modules, in the caller's order; lessons with no known module go last. */
-export function groupLessons(modules, lessons) {
+// `labels`: the fallback group titles in the visitor's language (CoursePlayer passes them; English by default).
+export function groupLessons(modules, lessons, labels = {}) {
   const list = Array.isArray(lessons) ? lessons : [];
   const mods = Array.isArray(modules) ? modules : [];
   const known = new Set(mods.map((m) => m.id));
-  const groups = mods.map((m) => ({ id: m.id, title: m.title || "Module", lessons: list.filter((l) => l.module_id === m.id) }));
+  const moduleTitle = labels.module || "Module"; // i18n-ignore (English default; translated by the caller)
+  const looseTitle = labels.more || "More Lessons"; // i18n-ignore (English default; translated by the caller)
+  const groups = mods.map((m) => ({ id: m.id, title: m.title || moduleTitle, lessons: list.filter((l) => l.module_id === m.id) }));
   const loose = list.filter((l) => !known.has(l.module_id));
-  if (loose.length) groups.push({ id: "_loose", title: "More Lessons", lessons: loose });
+  if (loose.length) groups.push({ id: "_loose", title: looseTitle, lessons: loose });
   return groups;
 }
 

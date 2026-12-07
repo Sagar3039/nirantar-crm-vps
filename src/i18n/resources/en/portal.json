@@ -1,0 +1,108 @@
+{
+  "member": {
+    "header": {
+      "eyebrow": "Member Portal",
+      "sign_out": "Sign Out"
+    },
+    "auth_errors": {
+      "not_enabled": "Email sign-in isn’t turned on for this portal yet. Contact the business.",
+      "too_many_emails": "Too many sign-in emails. Wait a few minutes and try again.",
+      "invalid_email": "Enter a valid email address.",
+      "network": "Could not reach the server. Check your connection and try again.",
+      "link_expired": "This sign-in link has expired or was already used. Request a new one.",
+      "domain_not_approved": "This portal’s address isn’t approved for sign-in yet. Contact the business.",
+      "email_mismatch": "That email doesn’t match the sign-in link. Enter the address the link was sent to.",
+      "sign_in_failed": "Could not sign you in. Try again.",
+      "send_unavailable": "We couldn’t send the sign-in link right now. Try again in a few minutes.",
+      "send_failed": "Could not send the link. Try again.",
+      "email_first": "Enter your email above first.",
+      "join_failed": "Could not join. Try again."
+    },
+    "offers": {
+      "join_free": "Join Free",
+      "buy": "Buy",
+      "title": "Get Access",
+      "free_hint": "New here? Free offers use the email above.",
+      "paid_hint": "New here? Buy access to get started.",
+      "no_member_hint": "Buy access to start learning."
+    },
+    "card": {
+      "progress_label": "{{title}} progress",
+      "complete": "{{pct}}% complete",
+      "done": "Done"
+    },
+    "toasts": {
+      "link_resent": "Asked for a new sign-in link. Check your inbox.",
+      "course_finished": "You finished “{{title}}”.",
+      "this_course": "this course"
+    },
+    "not_found": {
+      "title": "Portal not found",
+      "error_title": "Couldn’t open this portal",
+      "try_again": "Try Again"
+    },
+    "sign_in": {
+      "title": "Sign In",
+      "confirm_title": "Confirm Your Email",
+      "confirm_description": "Enter the email the sign-in link was sent to.",
+      "description": "We email you a one-time sign-in link. No password needed.",
+      "signing_in": "Signing you in…",
+      "loading": "Loading…",
+      "sent": "If <b>{{email}}</b> has access here, we sent it a sign-in link. Open it on this device. It can take a minute to arrive.",
+      "resend_in": "Resend Link in {{seconds}}s",
+      "resend": "Resend Link",
+      "different_email": "Use a Different Email",
+      "email": "Email",
+      "name": "Name (for new members)",
+      "submit_confirm": "Sign In",
+      "submit": "Email Me a Sign-In Link"
+    },
+    "courses": {
+      "no_member_title": "No membership found for this email",
+      "no_member_body": "{{email}} has no access here. Sign out and use the email you joined with, or contact the business.",
+      "this_account": "This account",
+      "error_title": "Couldn’t load your courses",
+      "try_again": "Try Again",
+      "loading": "Loading your courses…",
+      "back": "My Courses",
+      "title": "My Courses",
+      "empty_title": "No courses yet",
+      "empty_body": "Your membership is active, but no published courses are in it yet. Check back soon."
+    }
+  },
+  "player": {
+    "progress_label": "Course progress",
+    "new_tab": " (opens in a new tab)",
+    "video_title": "{{title}} video",
+    "watch_video": "Watch the Video",
+    "files": "Files",
+    "module": "Module",
+    "more_lessons": "More Lessons",
+    "course": "Course",
+    "preview": "Preview",
+    "done_count": "{{done}} of {{total}} done",
+    "empty_title": "No lessons yet",
+    "empty_body": "This course has no lessons yet. Check back soon.",
+    "drip_note_one": "Members can open this lesson {{count}} day after they join.",
+    "drip_note_other": "Members can open this lesson {{count}} days after they join.",
+    "locked_title": "This lesson isn’t open yet",
+    "opens_on": "It opens on {{date}}.",
+    "opens_later": "It opens later in your membership.",
+    "try_again": "Try Again",
+    "complete_continue": "Complete & Continue",
+    "mark_complete": "Mark Complete",
+    "next_lesson": "Next Lesson",
+    "mark_not_done": "Mark as Not Done",
+    "lesson_finished": "You’ve finished this lesson.",
+    "saving": "Saving your progress…",
+    "marked_complete": "“{{title}}” marked complete.",
+    "marked_not_done": "“{{title}}” marked as not done.",
+    "save_failed": "Could not save your progress.",
+    "lessons_count": "Lessons ({{n}})",
+    "lessons": "Lessons",
+    "completed": "(completed)",
+    "opens": "Opens {{date}}",
+    "locked": "Locked",
+    "day": "Day {{day}}"
+  }
+}
