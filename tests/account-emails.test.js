@@ -146,7 +146,8 @@ describe('pages (source)', () => {
     assert.match(read('src/components/auth/ResetPasswordDialog.jsx'), /if \(!sent\) \{ setError\(t\("reset\.errors\.reset_email_failed"\)\)/);
     assert.match(read('src/components/auth/sendResetLink.js'), /if \(!sent\) \{\n\s*toast\.error\(t\("auth:reset_link\.send_failed"\)\)/);
     assert.match(read('src/components/settings/SubAccountStaffManager.jsx'), /const handleForgotPassword = \(\) => sendResetLink\(userForm\.email\);/);
-    assert.match(read('src/pages/portal/MemberPortal.jsx'), /if \(!sent\) throw new Error\("We couldn’t send the sign-in link/);
+    assert.match(read('src/pages/portal/MemberPortal.jsx'), /if \(!sent\) throw new Error\(t\("member\.auth_errors\.send_unavailable"\)\)/);
+    assert.match(read('src/i18n/resources/en/portal.json'), /"send_unavailable": "We couldn’t send the sign-in link/);
   });
 
   it('the server callable the pages use is deployed to a listed region', () => {
