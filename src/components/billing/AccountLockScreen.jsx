@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, subTarget, catalog as fetchCatalog } from "@/lib/billingApi";
-import { chargeOutcome, isRazorpay, normalizeProvider, PENDING_MESSAGE, providerFrom } from "@/lib/billingProviderModel";
+import { chargeOutcome, isRazorpay, normalizeProvider, providerFrom } from "@/lib/billingProviderModel";
 import { CardDialog, fmtDate } from "./shared";
 import { ProcessingNotice, STAGE_LABEL, busyButtonProps, useChargeAction, useMandateSetup, usePayInvoice, usePendingRefresh } from "./razorpay";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
 import ExportDataSection from "@/components/settings/ExportDataSection";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /**
  * What a locked-out user sees (GoHighLevel behaviour):
@@ -21,39 +23,33 @@ import ExportDataSection from "@/components/settings/ExportDataSection";
  *    phone + email
  *  - suspended accounts: contact support
  */
-const COPY = {
-  setup_required: { icon: CreditCard, title: "Start your free trial", body: "Add a card to start your free trial." },
-  trial_expired: { icon: Clock, title: "Your free trial has ended", body: "Choose a plan to keep using your agency and all its sub-accounts. Your data is safe." },
-  payment_failed: { icon: AlertTriangle, title: "Account locked: payment failed", body: "We could not collect your subscription payment, so your agency and its sub-accounts are locked. Update your card and pay the open invoice to restore access instantly." },
-  canceled: { icon: AlertTriangle, title: "Your subscription is cancelled", body: "Your agency and all its sub-accounts are locked. Reactivate any time to get everything back exactly as you left it." },
-  paused: { icon: PauseCircle, title: "Your account is paused", body: "You are on the Pause plan, so nobody can use the agency or its sub-accounts. Your data is kept. Reactivate to restore access immediately." },
-  suspended: { icon: ShieldAlert, title: "Account suspended", body: "This account has been suspended. Contact support to restore access." },
-  platform_suspended: { icon: ShieldAlert, title: "Account suspended", body: "This agency has been suspended by the platform. Contact support to restore access." },
-  agency_inactive: { icon: AlertTriangle, title: "This account is unavailable", body: "This account's subscription is inactive, so it is paused for now. Please contact your agency." },
-  subaccount_paused: { icon: PauseCircle, title: "This account is paused", body: "Your agency has paused this account. Please contact your agency to restore access." },
-  subaccount_deleted: { icon: AlertTriangle, title: "This account is being deleted", body: "This account is scheduled for permanent deletion, so it is locked. If this is a mistake, contact your agency or an admin of this account: they can undo it until the deletion date." },
-  saas_payment_failed: { icon: CreditCard, title: "Payment failed", body: "Your subscription payment failed, so this account is paused. Update your card to restore access instantly." },
-  saas_canceled: { icon: AlertTriangle, title: "Subscription cancelled", body: "Your subscription has ended, so this account is paused." },
+/** Icon per lock reason; the words are lock.copy.<reason>.title / .body. */
+const COPY_ICON = {
+  setup_required: CreditCard, trial_expired: Clock, payment_failed: AlertTriangle, canceled: AlertTriangle, paused: PauseCircle,
+  suspended: ShieldAlert, platform_suspended: ShieldAlert, agency_inactive: AlertTriangle, subaccount_paused: PauseCircle,
+  subaccount_deleted: AlertTriangle, saas_payment_failed: CreditCard, saas_canceled: AlertTriangle,
 };
 
 /**
  * For people who cannot fix the lock themselves: one click tells whoever can (kind "plan" goes to the agency owner,
  * see src/lib/accessRequests.js). Suspensions are handled by support, so they get no request.
  */
-const AGENCY_ASK = { key: "billing:reactivate", label: "Reactivate the subscription", cta: "Tell my agency" };
+/** labelKey / ctaKey: lock.ask.<key>. */
+const AGENCY_ASK = { key: "billing:reactivate", labelKey: "reactivate", ctaKey: "tell_agency" };
 const ASK = {
   agency_inactive: AGENCY_ASK,
-  trial_expired: { ...AGENCY_ASK, cta: "Tell the agency owner" },
-  payment_failed: { ...AGENCY_ASK, cta: "Tell the agency owner" },
-  canceled: { ...AGENCY_ASK, cta: "Tell the agency owner" },
-  paused: { ...AGENCY_ASK, cta: "Tell the agency owner" },
-  saas_payment_failed: { ...AGENCY_ASK, label: "Update the card and reactivate" },
+  trial_expired: { ...AGENCY_ASK, ctaKey: "tell_owner" },
+  payment_failed: { ...AGENCY_ASK, ctaKey: "tell_owner" },
+  canceled: { ...AGENCY_ASK, ctaKey: "tell_owner" },
+  paused: { ...AGENCY_ASK, ctaKey: "tell_owner" },
+  saas_payment_failed: { ...AGENCY_ASK, labelKey: "update_card_reactivate" },
   saas_canceled: AGENCY_ASK,
-  subaccount_paused: { key: "billing:resume_account", label: "Resume this account", cta: "Ask to resume" },
-  subaccount_deleted: { key: "billing:keep_account", label: "Keep this account", cta: "Ask to keep it" },
+  subaccount_paused: { key: "billing:resume_account", labelKey: "resume_account", ctaKey: "ask_resume" },
+  subaccount_deleted: { key: "billing:keep_account", labelKey: "keep_account", ctaKey: "ask_keep" },
 };
 
 export default function AccountLockScreen({ accountId = null }) {
+  const { t } = useTranslation("billing");
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const ent = useEntitlements();
@@ -61,8 +57,8 @@ export default function AccountLockScreen({ accountId = null }) {
   const [cardOpen, setCardOpen] = useState(false);
   const [testCards, setTestCards] = useState({});
   const reason = ent.lockReason || "agency_inactive";
-  const copy = COPY[reason] || COPY.agency_inactive;
-  const Icon = copy.icon;
+  const copyKey = COPY_ICON[reason] ? reason : "agency_inactive";
+  const Icon = COPY_ICON[copyKey];
 
   const isAgencyLock = ["trial_expired", "payment_failed", "canceled", "paused"].includes(reason);
   const ownerCanFix = isAgencyLock && Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
@@ -82,7 +78,7 @@ export default function AccountLockScreen({ accountId = null }) {
   const reactivatePaused = async () => {
     setBusy(true);
     try {
-      await resume.run(() => bill(agencyT, "resume"), { success: "Account reactivated - welcome back", returnFocusTo: reactivateRef.current });
+      await resume.run(() => bill(agencyT, "resume"), { success: t("lock.toasts.reactivated"), returnFocusTo: reactivateRef.current });
     } finally { setBusy(false); }
   };
   const openCard = async () => {
@@ -90,10 +86,10 @@ export default function AccountLockScreen({ accountId = null }) {
     setCardOpen(true);
   };
   const saasPay = async (card) => {
-    const t = subTarget(accountId);
-    await bill(t, "add_card", { card, makeDefault: true });
-    try { await bill(t, "saas_reactivate"); } catch (e) { if (!/already active/i.test(e.message)) throw e; }
-    toast.success("Payment succeeded - your account is active again");
+    const st = subTarget(accountId);
+    await bill(st, "add_card", { card, makeDefault: true });
+    try { await bill(st, "saas_reactivate"); } catch (e) { if (!/already active/i.test(e.message)) throw e; }
+    toast.success(t("lock.toasts.paid_active"));
     ent.refresh?.();
   };
 
@@ -122,12 +118,12 @@ export default function AccountLockScreen({ accountId = null }) {
     try {
       const res = await bill(subT, "saas_reactivate");
       const out = chargeOutcome(res);
-      if (out.kind === "succeeded") toast.success("Payment succeeded - your account is active again");
+      if (out.kind === "succeeded") toast.success(t("lock.toasts.paid_active"));
       else if (out.kind === "failed") toast.error(out.message);
       else if (out.kind === "requires_action" && res?.invoice?.id) await payInv.pay(res.invoice, { returnFocusTo: fixRef.current });
-      else toast(out.message || PENDING_MESSAGE);
+      else toast(out.message || t("razorpay.pending"));
     } catch (e) {
-      if (/already active/i.test(e.message)) toast.success("Your account is active again");
+      if (/already active/i.test(e.message)) toast.success(t("lock.toasts.active_again"));
       else toast.error(e.message);
     } finally {
       setBusy(false);
@@ -139,22 +135,22 @@ export default function AccountLockScreen({ accountId = null }) {
   const primary = ownerCanFix && reason === "paused"
     ? (
       <Button ref={reactivateRef} {...busyButtonProps(busy)} onClick={() => { if (!busy) reactivatePaused(); }}>
-        {busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {resume.paying ? STAGE_LABEL[resume.stage] : "Reactivate Account"}
+        {busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {resume.paying ? STAGE_LABEL[resume.stage] : t("lock.reactivate_account")}
       </Button>
     )
     : ownerCanFix
-      ? <Button onClick={() => navigate("/settings?tab=billing")}>{reason === "payment_failed" ? "Update Card and Pay" : "Reactivate Account"}</Button>
+      ? <Button onClick={() => navigate("/settings?tab=billing")}>{reason === "payment_failed" ? t("lock.update_card_and_pay") : t("lock.reactivate_account")}</Button>
       : rzFix
         ? (
           <Button ref={fixRef} {...busyButtonProps(rzBusy)} onClick={() => { if (!rzBusy) saasPayRazorpay(); }}>
             {rzBusy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
-            {mandate.busy ? STAGE_LABEL[mandate.stage] : payInv.busy ? STAGE_LABEL[payInv.stage] : reason === "saas_canceled" ? "Reactivate Subscription" : "Set Up AutoPay and Pay"}
+            {mandate.busy ? STAGE_LABEL[mandate.stage] : payInv.busy ? STAGE_LABEL[payInv.stage] : reason === "saas_canceled" ? t("lock.reactivate_subscription") : t("lock.autopay_and_pay")}
           </Button>
         )
       : saasCanFix
-        ? <Button disabled={busy} onClick={openCard}>{reason === "saas_canceled" ? "Reactivate Subscription" : "Update Card and Pay"}</Button>
+        ? <Button disabled={busy} onClick={openCard}>{reason === "saas_canceled" ? t("lock.reactivate_subscription") : t("lock.update_card_and_pay")}</Button>
         : ask
-          ? <RequestAccessButton accountId={accountId} kind="plan" requestKey={ask.key} label={ask.label}>{ask.cta}</RequestAccessButton>
+          ? <RequestAccessButton accountId={accountId} kind="plan" requestKey={ask.key} label={t(`lock.ask.${ask.labelKey}`)}>{t(`lock.ask.${ask.ctaKey}`)}</RequestAccessButton>
           : null;
 
   return (
@@ -163,15 +159,15 @@ export default function AccountLockScreen({ accountId = null }) {
         <div className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-xl border border-line bg-surface-2">
           <Icon aria-hidden="true" className={calm ? "w-5 h-5 text-ink-3" : "w-5 h-5 text-red-300"} />
         </div>
-        <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">{copy.title}</h1>
-        <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">{copy.body}</p>
+        <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">{t(`lock.copy.${copyKey}.title`)}</h1>
+        <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">{t(`lock.copy.${copyKey}.body`)}</p>
         {resume.pendingInvoice && <ProcessingNotice className="mt-5 text-left" onRefresh={() => ent.refresh?.()} />}
 
         {deletionAdmin && (
           <div className="mt-5 space-y-4 text-left">
             <WorkspaceDeletionSection compact accountId={accountId} onChanged={() => ent.refresh?.()} />
             <div className="panel p-4">
-              <p className="mb-2 text-[13px] font-semibold text-ink">Export all data</p>
+              <p className="mb-2 text-[13px] font-semibold text-ink">{t("lock.export_all")}</p>
               <ExportDataSection compact accountId={accountId} />
             </div>
           </div>
@@ -179,23 +175,23 @@ export default function AccountLockScreen({ accountId = null }) {
 
         {ent.deletionAt && (ownerCanFix || ent.agencyWide) && (
           <p className="mt-5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-left text-[12.5px] leading-5 text-red-200">
-            All agency data will be <b className="font-semibold">permanently deleted on {fmtDate(ent.deletionAt)}</b> ({ent.deletionDaysLeft} day{ent.deletionDaysLeft === 1 ? "" : "s"} left) unless you reactivate.
+            <Trans t={t} i18nKey="lock.deletion" values={{ date: fmtDate(ent.deletionAt), count: ent.deletionDaysLeft, n: formatNumber(ent.deletionDaysLeft) }} components={{ b: <b className="font-semibold" /> }} />
           </p>
         )}
 
         <div className="mt-6 flex flex-col items-center gap-2">
           {primary && <div className="flex w-full justify-center [&>button]:w-full [&>button]:max-w-[280px]">{primary}</div>}
-          {ask && <p className="text-[12px] leading-5 text-ink-4">Sends {contact?.name || "your agency"} a notification in the app. You&rsquo;ll get back in as soon as they fix it.</p>}
+          {ask && <p className="text-[12px] leading-5 text-ink-4">{t("lock.ask_note", { name: contact?.name || t("lock.your_agency") })}</p>}
           <div className="flex flex-wrap items-center justify-center gap-1">
-            {ownerCanFix && reason === "paused" && <Button variant="ghost" size="sm" onClick={() => navigate("/settings?tab=billing")}>Open Billing</Button>}
-            {saasCanFix && subBilling && <Button variant="ghost" size="sm" onClick={() => navigate(subBilling)}>Open Billing</Button>}
-            <Button variant={primary ? "ghost" : "outline"} size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> Log Out</Button>
+            {ownerCanFix && reason === "paused" && <Button variant="ghost" size="sm" onClick={() => navigate("/settings?tab=billing")}>{t("lock.open_billing")}</Button>}
+            {saasCanFix && subBilling && <Button variant="ghost" size="sm" onClick={() => navigate(subBilling)}>{t("lock.open_billing")}</Button>}
+            <Button variant={primary ? "ghost" : "outline"} size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.log_out")}</Button>
           </div>
         </div>
 
         {showContact && contact && (contact.email || contact.phone) && (
           <div className="panel mt-8 p-4 text-left">
-            <p className="eyebrow mb-2.5">Contact {contact.name || "your agency"}</p>
+            <p className="eyebrow mb-2.5">{t("lock.contact", { name: contact.name || t("lock.your_agency") })}</p>
             {contact.email && <a href={`mailto:${contact.email}`} className="flex items-center gap-2 rounded-md py-1 text-[13px] text-ink-2 transition-colors hover:text-ink"><Mail aria-hidden="true" className="w-4 h-4 text-ink-4" />{contact.email}</a>}
             {contact.phone && <a href={`tel:${contact.phone}`} className="flex items-center gap-2 rounded-md py-1 text-[13px] text-ink-2 tabular-nums transition-colors hover:text-ink"><Phone aria-hidden="true" className="w-4 h-4 text-ink-4" />{contact.phone}</a>}
           </div>
@@ -204,7 +200,7 @@ export default function AccountLockScreen({ accountId = null }) {
 
       {saasCanFix && !rzFix && (
         <CardDialog open={cardOpen} onClose={() => setCardOpen(false)} onSubmit={saasPay} testCards={testCards}
-          title="Update Payment Method" cta="Save Card and Pay" />
+          title={t("lock.update_method")} cta={t("lock.save_card_and_pay")} />
       )}
     </div>
   );

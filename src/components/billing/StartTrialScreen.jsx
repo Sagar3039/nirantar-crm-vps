@@ -13,6 +13,8 @@ import { Segmented, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import LegalLinks from "@/components/app/LegalLinks";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /**
  * GoHighLevel signup step 2: pick a plan and add a payment method to start the free trial.
@@ -23,6 +25,7 @@ import LegalLinks from "@/components/app/LegalLinks";
  * with that method. Stripe / mock: the card form, as before.
  */
 export default function StartTrialScreen() {
+  const { t } = useTranslation("billing");
   const { user, logout } = useAuth();
   const { accountId = null } = useParams();
   const ent = useEntitlements();
@@ -56,21 +59,21 @@ export default function StartTrialScreen() {
           <div className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-xl border border-line bg-surface-2">
             <Clock aria-hidden="true" className="h-5 w-5 text-ink-3" />
           </div>
-          <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">Your agency hasn&rsquo;t started its subscription yet</h1>
+          <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">{t("trial.waiting.title")}</h1>
           <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">
-            Nothing can be used until the agency owner picks a plan and starts the free trial. Let them know you&rsquo;re waiting; you&rsquo;ll get in as soon as they do.
+            {t("trial.waiting.body")}
           </p>
           <div className="mt-6 flex flex-col items-center gap-2">
-            <RequestAccessButton accountId={accountId} kind="plan" requestKey="billing:start_trial" label="Start the free trial" className="w-full max-w-[280px]">
-              Tell the agency owner
+            <RequestAccessButton accountId={accountId} kind="plan" requestKey="billing:start_trial" label={t("trial.waiting.request_label")} className="w-full max-w-[280px]">
+              {t("trial.waiting.tell_owner")}
             </RequestAccessButton>
-            <Button variant="ghost" size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> Log Out</Button>
+            <Button variant="ghost" size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.log_out")}</Button>
           </div>
         </div>
       </div>
     );
   }
-  if (!cat) return <Loading label="Loading plans…" />;
+  if (!cat) return <Loading label={t("trial.loading")} />;
 
   const plan = cat.plans.find((p) => p.id === planId) || cat.plans[0];
   const price = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
@@ -86,7 +89,7 @@ export default function StartTrialScreen() {
 
   const start = async (card) => {
     await bill(agencyTarget(user), "start_trial", { planId: plan.id, interval, card });
-    toast.success(`Your ${trialDays}-day free trial has started`);
+    toast.success(t("trial.started", { days: trialDays }));
     ent.refresh?.();
   };
 
@@ -113,7 +116,7 @@ export default function StartTrialScreen() {
     setStarting(true);
     try {
       await bill(target, "start_trial", { planId: plan.id, interval, paymentMethodId: methodId && methodId !== "on_file" ? methodId : undefined });
-      toast.success(`Your ${trialDays}-day free trial has started`);
+      toast.success(t("trial.started", { days: trialDays }));
       ent.refresh?.();
     } catch (e) {
       toast.error(e.message);
@@ -126,7 +129,7 @@ export default function StartTrialScreen() {
     setJoining(true);
     try {
       await bill(agencyTarget(user), "start_trial", { planId: plan.id, interval, founding: true });
-      toast.success("Welcome, founding member! Your free year has started.");
+      toast.success(t("trial.founding.welcome"));
       ent.refresh?.();
     } catch (e) { toast.error(e.message); } finally { setJoining(false); }
   };
@@ -138,33 +141,33 @@ export default function StartTrialScreen() {
         {showFounding && (
           <div className="panel mb-8 flex flex-col items-start justify-between gap-4 border-primary/40 p-5 sm:flex-row sm:items-center">
             <div className="text-[13px] text-ink-2">
-              <p className="text-[15px] font-semibold text-ink">Founding member offer: {founding.days / 365 >= 1 ? "1 year" : `${founding.days} days`} free, no card needed</p>
+              <p className="text-[15px] font-semibold text-ink">{founding.days / 365 >= 1 ? t("trial.founding.title_year") : t("trial.founding.title_days", { count: founding.days, n: formatNumber(founding.days) })}</p>
               <p className="mt-1 text-[12.5px] text-ink-3">
-                <span className="tabular-nums text-ink">{founding.left}</span> of {founding.seats} places left. You get the {plan.name} plan free for a year. We remind you before it ends; you add a card only if you stay, and you can export your data any time.
+                <Trans t={t} i18nKey="trial.founding.body" values={{ left: formatNumber(founding.left), seats: formatNumber(founding.seats), plan: plan.name }} components={{ n: <span className="tabular-nums text-ink" /> }} />
               </p>
             </div>
-            <Button className="shrink-0" disabled={joining} onClick={joinFounding}>{joining ? "Starting…" : "Claim My Free Year"}</Button>
+            <Button className="shrink-0" disabled={joining} onClick={joinFounding}>{joining ? t("trial.starting") : t("trial.founding.claim")}</Button>
           </div>
         )}
         <div className="mx-auto max-w-[480px] text-center">
-          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">Start Your {trialDays}-Day Free Trial</h1>
+          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{t("trial.title", { days: trialDays })}</h1>
           <p className="mt-2 text-[13.5px] leading-6 text-ink-3">
             {rz
-              ? <>Pick a plan and set up AutoPay. Your plan isn&rsquo;t charged until {fmtDate(firstCharge)}, and you can cancel any time before then.</>
-              : <>Pick a plan and add a card. You pay $0 today and can cancel any time before {fmtDate(firstCharge)}.</>}
+              ? t("trial.intro_autopay", { date: fmtDate(firstCharge) })
+              : t("trial.intro_card", { zero: fmtMoney(0, planCurrency, { trimZeros: true }), date: fmtDate(firstCharge) })}
           </p>
           <div className="mt-5 flex justify-center">
             <Segmented
               value={interval}
               onChange={setInterval_}
-              items={[{ key: "monthly", label: "Monthly" }, { key: "yearly", label: `Yearly · ${cat.yearly_discount_months} months free` }]}
+              items={[{ key: "monthly", label: t("agency.plan.monthly") }, { key: "yearly", label: t("agency.plan.yearly_free_months", { count: cat.yearly_discount_months, n: formatNumber(cat.yearly_discount_months) }) }]}
             />
           </div>
         </div>
 
         <TestModeNotice provider={provider} className="mt-6" />
 
-        <div role="radiogroup" aria-label="Plan" className="mt-8 grid gap-3 md:grid-cols-3">
+        <div role="radiogroup" aria-label={t("trial.plan")} className="mt-8 grid gap-3 md:grid-cols-3">
           {cat.plans.map((p) => {
             const selected = p.id === plan.id;
             const amt = interval === "yearly" ? p.price_yearly : p.price_monthly;
@@ -176,16 +179,16 @@ export default function StartTrialScreen() {
                 )}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="text-[15px] font-semibold text-ink">{p.name}</span>
-                  {p.id === "unlimited" && <StatusPill tone="neutral" dot={false}>Most Popular</StatusPill>}
+                  {p.id === "unlimited" && <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill>}
                 </span>
                 <span className="mt-1 min-h-10 text-[12.5px] text-ink-3">{p.tagline}</span>
                 <span className="mt-4 flex items-baseline gap-1">
                   <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(amt, planCurrency, { trimZeros: true })}</span>
-                  <span className="text-[12.5px] text-ink-3">/ {interval === "yearly" ? "year" : "month"} after trial</span>
+                  <span className="text-[12.5px] text-ink-3">{interval === "yearly" ? t("trial.per_year_after") : t("trial.per_month_after")}</span>
                 </span>
                 <span className="mt-4 flex flex-col gap-1.5 border-t border-line pt-4 text-[12.5px] text-ink-2">
-                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.sub_accounts === -1 ? "Unlimited sub-accounts" : `Up to ${p.limits.sub_accounts} sub-accounts`}</span>
-                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />Unlimited users and contacts</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.sub_accounts === -1 ? t("agency.limits.sub_accounts_unlimited") : t("trial.up_to_sub_accounts", { count: p.limits.sub_accounts, n: formatNumber(p.limits.sub_accounts) })}</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{t("trial.unlimited_users_contacts")}</span>
                 </span>
               </button>
             );
@@ -194,19 +197,19 @@ export default function StartTrialScreen() {
 
         <div className="panel mt-6 flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
           <div className="text-[13px] text-ink-2">
-            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{fmtMoney(price, planCurrency)} / {interval === "yearly" ? "year" : "month"}</span></p>
-            <p className="mt-0.5 text-[12.5px] text-ink-3">{rz ? "Due today for the plan" : "Due today"}: <span className="text-ink tabular-nums">{fmtMoney(0, planCurrency)}</span>. First charge on {fmtDate(firstCharge)} unless you cancel. Your wallet pays for usage (SMS, calls, email).</p>
+            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{interval === "yearly" ? t("agency.plan.price_per_year", { price: fmtMoney(price, planCurrency) }) : t("agency.plan.price_per_month", { price: fmtMoney(price, planCurrency) })}</span></p>
+            <p className="mt-0.5 text-[12.5px] text-ink-3"><Trans t={t} i18nKey={rz ? "trial.due_today_plan" : "trial.due_today"} values={{ amount: fmtMoney(0, planCurrency), date: fmtDate(firstCharge) }} components={{ n: <span className="text-ink tabular-nums" /> }} /></p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-4 h-4" /> Log Out</Button>
+            <Button variant="ghost" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-4 h-4" /> {t("trial.log_out")}</Button>
             {!rz ? (
-              <Button onClick={() => setCardOpen(true)}>Add Card and Start Trial</Button>
+              <Button onClick={() => setCardOpen(true)}>{t("trial.add_card_and_start")}</Button>
             ) : setupUi.locked && !existingMethodId ? (
-              <LockedAction lock={setupUi.locked} label="Set up AutoPay" variant="default" size="default">Set Up AutoPay and Start Trial</LockedAction>
+              <LockedAction lock={setupUi.locked} label={t("razorpay.set_up_autopay_label")} variant="default" size="default">{t("trial.autopay_and_start")}</LockedAction>
             ) : (
               <Button ref={startRef} onClick={startWithAutoPay} {...busyButtonProps(busy)}>
                 {busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
-                {mandate.busy ? STAGE_LABEL[mandate.stage] : starting ? "Starting…" : existingMethodId ? "Start Free Trial" : "Set Up AutoPay and Start Trial"}
+                {mandate.busy ? STAGE_LABEL[mandate.stage] : starting ? t("trial.starting") : existingMethodId ? t("trial.start_free_trial") : t("trial.autopay_and_start")}
               </Button>
             )}
           </div>
@@ -215,21 +218,21 @@ export default function StartTrialScreen() {
           <div className="mt-3 flex flex-col gap-3">
             {autopayPending && (
               <ProcessingNotice>
-                Payment processing — we&rsquo;ll update this when your bank confirms. Once AutoPay is confirmed, press Start Free Trial.
+                {t("trial.autopay_pending")}
               </ProcessingNotice>
             )}
-            <p className="flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Razorpay opens to set up AutoPay with a card, UPI or netbanking. It shows any amount your bank needs to verify AutoPay before you approve.</p>
+            <p className="flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.razorpay_opens")}</p>
             <AutoPayExplainer />
           </div>
         ) : (
-          <p className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> We verify your card but do not charge it until your trial ends.</p>
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.card_verified")}</p>
         )}
       </div>
-      <LegalLinks lead="By starting the trial you agree to the" className="mt-4 text-center" />
+      <LegalLinks lead={t("trial.legal_lead")} className="mt-4 text-center" />
 
       {!rz && (
         <CardDialog open={cardOpen} onClose={() => setCardOpen(false)} onSubmit={start} testCards={cat.test_cards}
-          title={`Start Your ${trialDays}-Day Free Trial`} cta="Start Free Trial" />
+          title={t("trial.title", { days: trialDays })} cta={t("trial.start_free_trial")} />
       )}
     </div>
   );

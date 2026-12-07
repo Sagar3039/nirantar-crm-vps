@@ -23,6 +23,8 @@ import {
 } from "./razorpay";
 import { Segmented, StatCard, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 const SELECT_CLS = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink transition-colors hover:border-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
 
@@ -33,6 +35,7 @@ const SELECT_CLS = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3
 
 /* ============================================================ payment methods */
 export function PaymentMethodsPanel({ target, methods, testCards, reload, locked = false, provider = null, currency = "USD", canManage = true, accountId = null }) {
+  const { t } = useTranslation("billing");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(null);
   const ui = paymentSetupUi(provider, { canManage });
@@ -54,13 +57,13 @@ export function PaymentMethodsPanel({ target, methods, testCards, reload, locked
   };
 
   const addAction = ui.flow === "razorpay"
-    ? <SetUpAutoPayButton target={target} provider={provider} currency={currency} onSaved={reload} lock={ui.locked} accountId={accountId} icon={Plus} label={methods.length ? "Add Another Method" : ui.addLabel} variant="default" />
+    ? <SetUpAutoPayButton target={target} provider={provider} currency={currency} onSaved={reload} lock={ui.locked} accountId={accountId} icon={Plus} label={methods.length ? t("panels.methods.add_another") : ui.addLabel} variant="default" />
     : ui.locked
-      ? <LockedAction lock={ui.locked} label="Add a card" accountId={accountId} variant="default" icon={Plus}>{ui.addLabel}</LockedAction>
+      ? <LockedAction lock={ui.locked} label={t("panels.methods.add_card_label")} accountId={accountId} variant="default" icon={Plus}>{ui.addLabel}</LockedAction>
       : <Button size="sm" onClick={() => setAdding(true)} disabled={locked}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> {ui.addLabel}</Button>;
 
   return (
-    <Panel title="Payment Methods" desc={ui.panelDesc} flush actions={addAction}>
+    <Panel title={t("panels.methods.title")} desc={ui.panelDesc} flush actions={addAction}>
       {methods.length === 0 ? (
         <Empty icon={CreditCard} title={ui.emptyTitle} desc={ui.emptyDesc} />
       ) : (
@@ -71,23 +74,23 @@ export function PaymentMethodsPanel({ target, methods, testCards, reload, locked
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-ink">
                   <span className="tabular-nums">{d.title}</span>
-                  {m.is_default && <StatusPill tone="neutral" dot={false}>Default</StatusPill>}
-                  {d.status === "pending" && <StatusPill tone="amber">Waiting for bank</StatusPill>}
-                  {d.status === "inactive" && <StatusPill tone="red">Inactive</StatusPill>}
+                  {m.is_default && <StatusPill tone="neutral" dot={false}>{t("panels.methods.default")}</StatusPill>}
+                  {d.status === "pending" && <StatusPill tone="amber">{t("panels.methods.waiting_for_bank")}</StatusPill>}
+                  {d.status === "inactive" && <StatusPill tone="red">{t("panels.methods.inactive")}</StatusPill>}
                 </p>
                 {d.detail && <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">{d.detail}</p>}
               </div>
               {!m.is_default && d.status === "active" && (
-                <Button size="sm" variant="ghost" disabled={busy === m.id || locked || !canManage} onClick={() => act(m.id, "set_default_card", ui.flow === "card" ? "Default card updated" : "Default payment method updated")}><Star aria-hidden="true" className="w-3.5 h-3.5" /> Make Default</Button>
+                <Button size="sm" variant="ghost" disabled={busy === m.id || locked || !canManage} onClick={() => act(m.id, "set_default_card", ui.flow === "card" ? t("panels.methods.default_card_updated") : t("panels.methods.default_method_updated"))}><Star aria-hidden="true" className="w-3.5 h-3.5" /> {t("panels.methods.make_default")}</Button>
               )}
-              <Button size="sm" variant="ghost" aria-label={`Remove ${d.title}`} className="text-ink-3 hover:bg-red-500/10 hover:text-red-300" disabled={busy === m.id || locked || !canManage} onClick={() => act(m.id, "remove_card", ui.flow === "card" ? "Card removed" : "Payment method removed")}>
+              <Button size="sm" variant="ghost" aria-label={t("panels.methods.remove_named", { name: d.title })} className="text-ink-3 hover:bg-red-500/10 hover:text-red-300" disabled={busy === m.id || locked || !canManage} onClick={() => act(m.id, "remove_card", ui.flow === "card" ? t("panels.methods.card_removed") : t("panels.methods.method_removed"))}>
                 {busy === m.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
               </Button>
             </li>
           ))}
         </ul>
       )}
-      {waiting && <p role="status" className="border-t border-line px-5 py-3 text-[12.5px] text-amber-200">Your bank is confirming AutoPay. This page updates when it does; it can take a few minutes.</p>}
+      {waiting && <p role="status" className="border-t border-line px-5 py-3 text-[12.5px] text-amber-200">{t("panels.methods.bank_confirming")}</p>}
       {ui.showAutopayExplainer && <div className="border-t border-line px-5 py-4"><AutoPayExplainer /></div>}
       {ui.flow === "card" && (
         <CardDialog
@@ -96,7 +99,7 @@ export function PaymentMethodsPanel({ target, methods, testCards, reload, locked
           testCards={testCards}
           onSubmit={async (card) => {
             await bill(target, "add_card", { card, makeDefault: methods.length === 0 });
-            toast.success("Card added");
+            toast.success(t("panels.card_added"));
             await reload();
           }}
         />
@@ -107,6 +110,7 @@ export function PaymentMethodsPanel({ target, methods, testCards, reload, locked
 
 /* ================================================================== invoices */
 export function InvoicesPanel({ target, account, onChanged, provider = null, currency, canManage = true, accountId = null }) {
+  const { t } = useTranslation("billing");
   const { data, loading, error, reload } = useAsync(() => bill(target, "invoices"), [target.agencyId, target.accountId]);
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState(null);
@@ -122,14 +126,14 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
     const inv = all.find((i) => i.id === awaiting);
     if (!inv || isInvoiceProcessing(inv)) return;
     setAwaiting(null);
-    if (inv.status === "paid") toast.success(inv.number ? `Invoice ${inv.number} paid` : "Invoice paid");
+    if (inv.status === "paid") toast.success(inv.number ? t("panels.invoices.paid_named", { number: inv.number }) : t("panels.invoices.paid"));
   }, [data]);
 
   const retry = async (inv) => {
     setBusy(inv.id);
     try {
       await bill(target, "retry_payment");
-      toast.success("Payment succeeded");
+      toast.success(t("panels.invoices.payment_succeeded"));
       await reload();
       onChanged?.();
     } catch (e) {
@@ -166,25 +170,25 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
     <div className="flex flex-col gap-4">
       {processing && <ProcessingNotice onRefresh={refreshAll} refreshing={loading} />}
       <Panel
-        title="Invoices"
-        desc="Every charge attempt for this account. Failed payments stay open until paid."
+        title={t("panels.invoices.title")}
+        desc={t("panels.invoices.description")}
         flush
         actions={
           <Segmented
             value={filter}
             onChange={setFilter}
-            items={[{ key: "all", label: "All" }, { key: "paid", label: "Paid" }, { key: "open", label: "Open" }, { key: "void", label: "Void" }]}
+            items={[{ key: "all", label: t("panels.invoices.filter.all") }, { key: "paid", label: t("panels.invoices.filter.paid") }, { key: "open", label: t("panels.invoices.filter.open") }, { key: "void", label: t("panels.invoices.filter.void") }]}
           />
         }
       >
         {rows.length === 0 ? (
-          <Empty icon={Receipt} title={filter === "all" ? "No invoices yet" : `No ${filter} invoices`} desc={filter === "all" ? "Invoices appear here after your first charge." : "Switch the filter to All to see every invoice."} />
+          <Empty icon={Receipt} title={filter === "all" ? t("panels.invoices.empty") : t(`panels.invoices.empty_filtered.${filter}`)} desc={filter === "all" ? t("panels.invoices.empty_hint") : t("panels.invoices.empty_filtered_hint")} />
         ) : (
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full">
               <thead>
                 <tr>
-                  <th className={TH}>Invoice</th><th className={TH}>Date</th><th className={TH}>Description</th><th className={TH}>Method</th><th className={cn(TH, "text-right")}>Amount</th><th className={TH}>Status</th><th className={TH}><span className="sr-only">Actions</span></th>
+                  <th className={TH}>{t("panels.invoices.col.invoice")}</th><th className={TH}>{t("panels.col.date")}</th><th className={TH}>{t("panels.col.description")}</th><th className={TH}>{t("panels.invoices.col.method")}</th><th className={cn(TH, "text-right")}>{t("panels.col.amount")}</th><th className={TH}>{t("panels.invoices.col.status")}</th><th className={TH}><span className="sr-only">{t("panels.col.actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -208,13 +212,13 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
                             <PayInvoiceButton target={target} provider={provider} invoice={inv} canPay={canManage} accountId={accountId} onDone={paid} variant={inv.status === "requires_action" ? "default" : "outline"} />
                           )}
                           {a.action === "retry" && (a.locked
-                            ? <LockedAction lock={a.locked} label="Retry payment" accountId={accountId}>Retry Payment</LockedAction>
+                            ? <LockedAction lock={a.locked} label={t("panels.invoices.retry_label")} accountId={accountId}>{t("panels.invoices.retry")}</LockedAction>
                             : (
                               <Button size="sm" variant="outline" disabled={busy === inv.id} onClick={() => retry(inv)}>
-                                {busy === inv.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />} Retry Payment
+                                {busy === inv.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />} {t("panels.invoices.retry")}
                               </Button>
                             ))}
-                          <Button size="sm" variant="ghost" aria-label={`Download invoice ${inv.tax_number || inv.number} as PDF`} title={inv.tax_number ? "Download the tax invoice (PDF)" : "Download the invoice (PDF)"} disabled={busy === `pdf_${inv.id}`} onClick={() => download(inv)}>
+                          <Button size="sm" variant="ghost" aria-label={t("panels.invoices.download_label", { number: inv.tax_number || inv.number })} title={inv.tax_number ? t("panels.invoices.download_tax") : t("panels.invoices.download")} disabled={busy === `pdf_${inv.id}`} onClick={() => download(inv)}>
                             {busy === `pdf_${inv.id}` ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />}
                           </Button>
                         </div>
@@ -235,6 +239,7 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
 /* ============================================================= credit notes */
 /** Credit notes issued against this account's GST invoices (refunds). Shown only when there are some. */
 function CreditNotesPanel({ target, currency, refreshKey }) {
+  const { t } = useTranslation("billing");
   const { data, error } = useAsync(() => bill(target, "credit_notes"), [target.agencyId, target.accountId, refreshKey]);
   const [busy, setBusy] = useState(null);
   const notes = data?.credit_notes || [];
@@ -250,10 +255,10 @@ function CreditNotesPanel({ target, currency, refreshKey }) {
     }
   };
   return (
-    <Panel title="Credit Notes" desc="Issued when a paid tax invoice is refunded. Keep them with your invoices for GST." flush>
+    <Panel title={t("panels.credit_notes.title")} desc={t("panels.credit_notes.description")} flush>
       <div className="overflow-x-auto border-t border-line">
         <table className="w-full">
-          <thead><tr><th className={TH}>Credit note</th><th className={TH}>Date</th><th className={TH}>Against invoice</th><th className={TH}>Reason</th><th className={cn(TH, "text-right")}>Amount</th><th className={TH}><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th className={TH}>{t("panels.credit_notes.col.number")}</th><th className={TH}>{t("panels.col.date")}</th><th className={TH}>{t("panels.credit_notes.col.invoice")}</th><th className={TH}>{t("panels.credit_notes.col.reason")}</th><th className={cn(TH, "text-right")}>{t("panels.col.amount")}</th><th className={TH}><span className="sr-only">{t("panels.col.actions")}</span></th></tr></thead>
           <tbody>
             {notes.map((n) => (
               <tr key={n.id} className={TR}>
@@ -263,7 +268,7 @@ function CreditNotesPanel({ target, currency, refreshKey }) {
                 <td className={TD}>{n.reason}</td>
                 <td className={cn(TD, "text-right font-medium text-ink tabular-nums")}>{fmtMoney(n.total_minor, String(n.currency || currency || "usd").toUpperCase())}</td>
                 <td className={cn(TD, "text-right")}>
-                  <Button size="sm" variant="ghost" aria-label={`Download credit note ${n.number} as PDF`} disabled={busy === n.id} onClick={() => download(n)}>
+                  <Button size="sm" variant="ghost" aria-label={t("panels.credit_notes.download_label", { number: n.number })} disabled={busy === n.id} onClick={() => download(n)}>
                     {busy === n.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />}
                   </Button>
                 </td>
@@ -277,7 +282,8 @@ function CreditNotesPanel({ target, currency, refreshKey }) {
 }
 
 /* =================================================================== wallet */
-const TYPE_LABEL = { topup: "Top-up", auto_recharge: "Auto-recharge", usage: "Usage", usage_refund: "Usage refund", adjustment: "Adjustment", refund: "Refund" };
+/** Ledger entry types with a label (panels.wallet.type.<type>); an unknown type shows as it is. */
+const TX_TYPES = new Set(["topup", "auto_recharge", "usage", "usage_refund", "adjustment", "refund"]);
 
 /**
  * `walletLimits`: catalog.prices.wallet (the server's top-up limits). `canChangeSpendBlock`: only whoever issues the
@@ -285,6 +291,7 @@ const TYPE_LABEL = { topup: "Top-up", auto_recharge: "Auto-recharge", usage: "Us
  * enforces it; this only explains it).
  */
 export function WalletPanel({ target, account, methods, testCards, reload, isAgency, provider = null, currency = "USD", canManage = true, accountId = null, walletLimits = null, canChangeSpendBlock = false }) {
+  const { t } = useTranslation("billing");
   const { data, loading, error, reload: reloadTx } = useAsync(() => bill(target, "transactions", { limit: 100 }), [target.agencyId, target.accountId, account.wallet.balance_micros]);
   const rz = isRazorpay(provider);
   const opts = topUpOptions(currency, walletLimits);
@@ -320,7 +327,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
   usePendingRefresh(Boolean(pendingTopUp), reload);
   useEffect(() => {
     if (pendingTopUp && topUpCredited(pendingTopUp, data?.transactions)) {
-      toast.success(`${fmtMoney(pendingTopUp.minor, currency)} added to wallet`);
+      toast.success(t("panels.wallet.added", { amount: fmtMoney(pendingTopUp.minor, currency) }));
       setPendingTopUp(null);
     }
   }, [data]);
@@ -350,7 +357,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (out.truncated) toast.message(`Exported the newest ${out.rows.toLocaleString()} rows.`);
+      if (out.truncated) toast.message(t("panels.wallet.export_truncated", { count: out.rows, n: formatNumber(out.rows) }));
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -362,7 +369,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
     setBusy(true);
     try {
       await bill(target, "top_up", { amountCents: cents, paymentMethodId: pm });
-      toast.success(`${fmtMoney(cents, currency)} added to wallet`);
+      toast.success(t("panels.wallet.added", { amount: fmtMoney(cents, currency) }));
       setTopUp(false); setCustom("");
       await reload(); reloadTx();
     } catch (e) {
@@ -388,7 +395,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
       beforeOpen: async () => { setTopUp(false); setCustom(""); await waitForDialogsToClose(); },
     });
     if (outcome.kind === "error" && outcome.stage === "start") { toast.error(outcome.message); return; } // dialog still open: fix and retry
-    const kind = announceOutcome(outcome, { success: `${fmtMoney(minor, currency)} added to wallet` });
+    const kind = announceOutcome(outcome, { success: t("panels.wallet.added", { amount: fmtMoney(minor, currency) }) });
     if (kind === "pending") setPendingTopUp({ invoiceId, minor, since });
     if (!["busy", "dismissed"].includes(kind)) { await reload(); reloadTx(); }
   };
@@ -397,7 +404,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
     setSavingAr(true);
     try {
       await bill(target, "auto_recharge", { settings: { enabled: ar.enabled, threshold_cents: Number(ar.threshold_cents), amount_cents: Number(ar.amount_cents) } });
-      toast.success(ar.enabled ? "Auto-recharge enabled" : "Auto-recharge disabled");
+      toast.success(ar.enabled ? t("panels.wallet.ar_enabled") : t("panels.wallet.ar_disabled"));
       await reload();
     } catch (e) {
       toast.error(e.message);
@@ -422,50 +429,50 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
     <div className="flex flex-col gap-6">
       {low && (
         <Notice tone="amber" icon={AlertTriangle}>
-          {balance <= 0 ? "Your wallet is empty." : "Your wallet balance is low."} {account.wallet.block_on_empty ? "Outbound messages are blocked until you add funds." : "Add funds or turn on auto-recharge to avoid interruptions."}
+          {balance <= 0 ? t("panels.wallet.empty") : t("panels.wallet.low")} {account.wallet.block_on_empty ? t("panels.wallet.blocked") : t("panels.wallet.add_or_auto")}
         </Notice>
       )}
       {pendingTopUp && (
         <ProcessingNotice onRefresh={() => { reload(); reloadTx(); }}>
-          Payment processing — we&rsquo;ll update this when your bank confirms. Your {fmtMoney(pendingTopUp.minor, currency)} top-up appears in the balance as soon as it does.
+          {t("panels.wallet.pending_top_up", { amount: fmtMoney(pendingTopUp.minor, currency) })}
         </ProcessingNotice>
       )}
 
       <div className="grid gap-3 md:grid-cols-3">
         <section className="panel flex flex-col p-5">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><WalletIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" /> {isAgency ? "Agency wallet" : "Wallet balance"}</p>
+          <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><WalletIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" /> {isAgency ? t("panels.wallet.agency_wallet") : t("panels.wallet.balance")}</p>
           <p className="mt-2 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMicros(balance, 2, currency)}</p>
-          <p className="mt-1 text-[12px] text-ink-3">Pays for AI replies, premium workflow actions and email sent through the platform. SMS and calls on your own Twilio are billed by Twilio.</p>
+          <p className="mt-1 text-[12px] text-ink-3">{t("panels.wallet.pays_for")}</p>
           <div className="mt-auto pt-4">
             {lock
-              ? <LockedAction lock={lock} label="Add funds" accountId={accountId} size="default" variant="default" className="w-full" icon={Plus}>Add Funds</LockedAction>
+              ? <LockedAction lock={lock} label={t("panels.wallet.add_funds_label")} accountId={accountId} size="default" variant="default" className="w-full" icon={Plus}>{t("panels.wallet.add_funds")}</LockedAction>
               : (
                 <Button ref={addRef} onClick={() => { if (!checkout.busy) setTopUp(true); }} {...busyButtonProps(checkout.busy, "w-full")}>
                   {checkout.busy ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Plus aria-hidden="true" className="w-4 h-4" />}
-                  {checkout.busy ? STAGE_LABEL[checkout.stage] : "Add Funds"}
+                  {checkout.busy ? STAGE_LABEL[checkout.stage] : t("panels.wallet.add_funds")}
                 </Button>
               )}
           </div>
         </section>
-        <Panel title="Auto-Recharge" desc="Top up automatically so campaigns never stop mid-send." className="md:col-span-2" flush>
+        <Panel title={t("panels.wallet.ar_title")} desc={t("panels.wallet.ar_description")} className="md:col-span-2" flush>
           <div className="border-t border-line px-5">
             {needsAutoPay && (
               <Notice tone="neutral" icon={Info} className="mt-3.5"
                 action={<SetUpAutoPayButton target={target} provider={provider} currency={currency} onSaved={reload} lock={paymentSetupUi(provider, { canManage }).locked} accountId={accountId} variant="outline" />}>
-                Auto-recharge uses AutoPay. Set it up once, then turn auto-recharge on.
+                {t("panels.wallet.ar_needs_autopay")}
               </Notice>
             )}
             <div className="flex items-center justify-between gap-4 py-3.5">
-              <Label htmlFor="ar-enabled" className="text-[13px] font-medium text-ink">Top up my wallet automatically</Label>
+              <Label htmlFor="ar-enabled" className="text-[13px] font-medium text-ink">{t("panels.wallet.ar_toggle")}</Label>
               <Switch id="ar-enabled" checked={Boolean(ar.enabled)} onCheckedChange={(v) => setAr({ ...ar, enabled: v })} />
             </div>
             <div className={cn("grid grid-cols-2 gap-3 pb-4", !ar.enabled && "opacity-50 pointer-events-none")}>
               <div className="space-y-1.5">
-                <Label htmlFor="ar-threshold" className="text-[12.5px] font-medium text-ink-2">When balance falls below ({sym})</Label>
+                <Label htmlFor="ar-threshold" className="text-[12.5px] font-medium text-ink-2">{t("panels.wallet.ar_threshold", { symbol: sym })}</Label>
                 <Input id="ar-threshold" type="number" inputMode="decimal" min="5" className="tabular-nums" value={fromMinor(ar.threshold_cents || 0, currency)} onChange={(e) => setAr({ ...ar, threshold_cents: toMinor(e.target.value, currency) || 0 })} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ar-amount" className="text-[12.5px] font-medium text-ink-2">Recharge by ({sym})</Label>
+                <Label htmlFor="ar-amount" className="text-[12.5px] font-medium text-ink-2">{t("panels.wallet.ar_amount", { symbol: sym })}</Label>
                 <Input id="ar-amount" type="number" inputMode="decimal" min="10" className="tabular-nums" aria-describedby={arHints.length ? "ar-hints" : undefined} value={fromMinor(ar.amount_cents || 0, currency)} onChange={(e) => setAr({ ...ar, amount_cents: toMinor(e.target.value, currency) || 0 })} />
               </div>
             </div>
@@ -474,46 +481,46 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
                 {arHints.map((h, i) => <li key={h} className={i > 0 ? "text-amber-200" : undefined}>{h}</li>)}
               </ul>
             )}
-            {ar.last_error && <p role="alert" className="-mt-2 pb-3 text-[12px] text-red-300">Last auto-recharge failed: {ar.last_error}</p>}
+            {ar.last_error && <p role="alert" className="-mt-2 pb-3 text-[12px] text-red-300">{t("panels.wallet.ar_last_error", { error: ar.last_error })}</p>}
             <div className="flex items-center justify-between gap-4 border-t border-line py-3.5">
               <div>
-                <Label htmlFor="ar-block" className="text-[13px] font-medium text-ink">Pause sending when the balance is empty</Label>
+                <Label htmlFor="ar-block" className="text-[13px] font-medium text-ink">{t("panels.wallet.block_title")}</Label>
                 <p className="mt-0.5 text-[12px] text-ink-3">
-                  Paid sending stops at {zero} instead of going negative.
-                  {!canChangeSpendBlock && (isAgency ? " Only the platform can change this." : " Only your agency can change this.")}
+                  {t("panels.wallet.block_hint", { zero })}
+                  {!canChangeSpendBlock && ` ${isAgency ? t("panels.wallet.block_platform_only") : t("panels.wallet.block_agency_only")}`}
                 </p>
               </div>
               <Switch id="ar-block" checked={account.wallet.block_on_empty} onCheckedChange={toggleBlock} disabled={!canChangeSpendBlock} />
             </div>
           </div>
           <div className="flex justify-end border-t border-line px-5 py-3">
-            <Button size="sm" onClick={saveAr} disabled={savingAr}>{savingAr && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {savingAr ? "Saving…" : "Save Auto-Recharge"}</Button>
+            <Button size="sm" onClick={saveAr} disabled={savingAr}>{savingAr && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {savingAr ? t("common:status.saving") : t("panels.wallet.ar_save")}</Button>
           </div>
         </Panel>
       </div>
 
       <Panel
-        title="Transactions" desc="A permanent ledger of every credit and debit, newest first." flush
+        title={t("panels.wallet.tx_title")} desc={t("panels.wallet.tx_description")} flush
         actions={rows.length > 0 ? (
           <Button size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>
-            {exporting ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />} Export CSV
+            {exporting ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Download aria-hidden="true" className="w-3.5 h-3.5" />} {t("panels.wallet.export_csv")}
           </Button>
         ) : null}
       >
         {loading ? <Loading /> : error ? <div className="px-5 pb-5"><ErrorBox message={error} onRetry={reloadTx} /></div> : (rows.length === 0 ? (
-          <Empty icon={WalletIcon} title="No transactions yet" desc="Top-ups and usage charges appear here." />
+          <Empty icon={WalletIcon} title={t("panels.wallet.tx_empty")} desc={t("panels.wallet.tx_empty_hint")} />
         ) : (
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full">
-              <thead><tr><th className={TH}>Date</th><th className={TH}>Type</th><th className={TH}>Description</th><th className={cn(TH, "text-right")}>Amount</th><th className={cn(TH, "text-right")}>Balance</th></tr></thead>
+              <thead><tr><th className={TH}>{t("panels.col.date")}</th><th className={TH}>{t("panels.wallet.col_type")}</th><th className={TH}>{t("panels.col.description")}</th><th className={cn(TH, "text-right")}>{t("panels.col.amount")}</th><th className={cn(TH, "text-right")}>{t("panels.wallet.col_balance")}</th></tr></thead>
               <tbody>
-                {rows.map((t) => (
-                  <tr key={t.id} className={TR}>
-                    <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(t.created_at, true)}</td>
-                    <td className={TD}><span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2">{t.amount_micros >= 0 ? <ArrowDownLeft aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <ArrowUpRight aria-hidden="true" className="w-3 h-3 text-ink-4" />}{TYPE_LABEL[t.type] || t.type}</span></td>
-                    <td className={TD}>{t.description}</td>
-                    <td className={cn(TD, "text-right tabular-nums", t.amount_micros >= 0 ? "text-emerald-300" : "text-ink")}>{t.amount_micros >= 0 ? "+" : ""}{fmtMicros(t.amount_micros, "auto", t.currency || currency)}</td>
-                    <td className={cn(TD, "text-right tabular-nums text-ink-3")}>{fmtMicros(t.balance_after_micros, 2, t.currency || currency)}</td>
+                {rows.map((tx) => (
+                  <tr key={tx.id} className={TR}>
+                    <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{fmtDate(tx.created_at, true)}</td>
+                    <td className={TD}><span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2">{tx.amount_micros >= 0 ? <ArrowDownLeft aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <ArrowUpRight aria-hidden="true" className="w-3 h-3 text-ink-4" />}{TX_TYPES.has(tx.type) ? t(`panels.wallet.type.${tx.type}`) : tx.type}</span></td>
+                    <td className={TD}>{tx.description}</td>
+                    <td className={cn(TD, "text-right tabular-nums", tx.amount_micros >= 0 ? "text-emerald-300" : "text-ink")}>{tx.amount_micros >= 0 ? "+" : ""}{fmtMicros(tx.amount_micros, "auto", tx.currency || currency)}</td>
+                    <td className={cn(TD, "text-right tabular-nums text-ink-3")}>{fmtMicros(tx.balance_after_micros, 2, tx.currency || currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -521,7 +528,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
             {nextCursor && (
               <div className="flex justify-center border-t border-line px-5 py-3">
                 <Button size="sm" variant="outline" onClick={loadMore} disabled={more.busy}>
-                  {more.busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Load older transactions
+                  {more.busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("panels.wallet.load_older")}
                 </Button>
               </div>
             )}
@@ -532,14 +539,14 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
       <Dialog open={topUp} onOpenChange={(v) => !payBusy && setTopUp(v)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Add Funds to Wallet</DialogTitle>
-            <DialogDescription>{rz ? "You pay in Razorpay's secure window with a card, UPI or netbanking." : "Funds are available immediately."}</DialogDescription>
+            <DialogTitle>{t("panels.wallet.top_up_title")}</DialogTitle>
+            <DialogDescription>{rz ? t("panels.wallet.top_up_razorpay") : t("panels.wallet.top_up_immediate")}</DialogDescription>
           </DialogHeader>
           {opts.unavailable ? (
             <Notice tone="amber" icon={AlertTriangle}>{picked.error}</Notice>
           ) : (
             <>
-              <div role="radiogroup" aria-label="Amount" className="grid grid-cols-4 gap-2">
+              <div role="radiogroup" aria-label={t("panels.col.amount")} className="grid grid-cols-4 gap-2">
                 {opts.presets.map((a) => {
                   const sel = !custom && amount === a;
                   return (
@@ -552,24 +559,24 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="topup-custom" className="text-[12.5px] font-medium text-ink-2">
-                  Custom amount ({fmtMoney(opts.min, currency, { trimZeros: true })} to {fmtMoney(opts.max, currency, { trimZeros: true })})
+                  {t("panels.wallet.custom_amount", { min: fmtMoney(opts.min, currency, { trimZeros: true }), max: fmtMoney(opts.max, currency, { trimZeros: true }) })}
                 </Label>
-                <Input id="topup-custom" type="text" inputMode="decimal" autoComplete="off" className="tabular-nums" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other amount"
+                <Input id="topup-custom" type="text" inputMode="decimal" autoComplete="off" className="tabular-nums" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={t("panels.wallet.other_amount")}
                   aria-invalid={picked.error ? true : undefined} aria-describedby={picked.error ? "topup-custom-err" : undefined} />
                 {picked.error && <p id="topup-custom-err" role="alert" className="text-[12px] text-red-300">{picked.error}</p>}
               </div>
               {account.tax?.charges_gst && (
                 <p className="text-[12px] text-ink-3">
-                  {account.tax.rate}% GST is added at payment: the wallet gets the amount you pick and you receive a tax invoice for the total.
+                  {t("panels.wallet.gst_note", { rate: formatNumber(account.tax.rate) })}
                 </p>
               )}
             </>
           )}
           {!rz && (
             <div className="space-y-1.5">
-              <Label htmlFor="topup-method" className="text-[12.5px] font-medium text-ink-2">Pay with</Label>
+              <Label htmlFor="topup-method" className="text-[12.5px] font-medium text-ink-2">{t("panels.wallet.pay_with")}</Label>
               {methods.length === 0 ? (
-                <Button variant="outline" className="w-full" onClick={() => setNewCard(true)}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add a Card First</Button>
+                <Button variant="outline" className="w-full" onClick={() => setNewCard(true)}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("panels.wallet.add_card_first")}</Button>
               ) : (
                 <select id="topup-method" value={pm} onChange={(e) => setPm(e.target.value)} className={SELECT_CLS}>
                   {methods.map((m) => <option key={m.id} value={m.id}>{describePaymentMethod(m, currency).title}</option>)}
@@ -578,20 +585,20 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setTopUp(false)} disabled={payBusy}>Cancel</Button>
+            <Button variant="outline" onClick={() => setTopUp(false)} disabled={payBusy}>{t("common:actions.cancel")}</Button>
             {rz ? (
               <Button onClick={doRazorpayTopUp} disabled={payBusy || !cents || Boolean(picked.error)} aria-busy={checkout.busy || undefined}>
-                {checkout.busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {checkout.busy ? STAGE_LABEL[checkout.stage] : `Continue to Pay ${fmtMoney(cents || 0, currency)}`}
+                {checkout.busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {checkout.busy ? STAGE_LABEL[checkout.stage] : t("panels.wallet.continue_to_pay", { amount: fmtMoney(cents || 0, currency) })}
               </Button>
             ) : (
-              <Button onClick={doTopUp} disabled={busy || !pm || !(cents >= opts.min) || Boolean(picked.error)}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Pay {fmtMoney(cents || 0, currency)}</Button>
+              <Button onClick={doTopUp} disabled={busy || !pm || !(cents >= opts.min) || Boolean(picked.error)}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {t("panels.wallet.pay", { amount: fmtMoney(cents || 0, currency) })}</Button>
             )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
       {!rz && (
         <CardDialog open={newCard} onClose={() => setNewCard(false)} testCards={testCards}
-          onSubmit={async (card) => { await bill(target, "add_card", { card, makeDefault: true }); toast.success("Card added"); await reload(); }} />
+          onSubmit={async (card) => { await bill(target, "add_card", { card, makeDefault: true }); toast.success(t("panels.card_added")); await reload(); }} />
       )}
     </div>
   );
@@ -600,6 +607,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
 /* ==================================================================== usage */
 /** `usageBilling`: catalog.usage_billing - who pays the provider per usage type (own Twilio / email account usage costs the wallet nothing). */
 export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateCurrency, usageBilling = null }) {
+  const { t } = useTranslation("billing");
   const { data, loading, error, reload } = useAsync(() => bill(target, "usage", { periods: 6 }), [target.agencyId, target.accountId]);
   const [idx, setIdx] = useState(0);
   if (loading) return <Loading />;
@@ -615,53 +623,53 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Label htmlFor="usage-period" className="text-[12.5px] font-medium text-ink-3">Period</Label>
+          <Label htmlFor="usage-period" className="text-[12.5px] font-medium text-ink-3">{t("panels.usage.period")}</Label>
           <select id="usage-period" value={idx} onChange={(e) => setIdx(Number(e.target.value))} className={cn(SELECT_CLS, "w-48")}>
             {data.periods.map((x, i) => <option key={x.period} value={i}>{periodLabel(x.period)}</option>)}
           </select>
         </div>
-        <Button variant="outline" size="sm" onClick={reload}><RefreshCw aria-hidden="true" className="w-3.5 h-3.5" /> Refresh</Button>
+        <Button variant="outline" size="sm" onClick={reload}><RefreshCw aria-hidden="true" className="w-3.5 h-3.5" /> {t("common:actions.refresh")}</Button>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="Total usage" value={micros(p.total_micros, 2)} hint={periodLabel(p.period)} />
-        <StatCard label="Messages sent" value={((p.by_category.sms_outbound?.units || 0) + (p.by_category.whatsapp?.units || 0) + (p.by_category.email?.units || 0)).toLocaleString()} hint="SMS, WhatsApp and email" />
-        <StatCard label="Call minutes" value={((p.by_category.call_outbound?.units || 0) + (p.by_category.call_inbound?.units || 0)).toLocaleString()} hint="Inbound and outbound" />
+        <StatCard label={t("panels.usage.total")} value={micros(p.total_micros, 2)} hint={periodLabel(p.period)} />
+        <StatCard label={t("panels.usage.messages")} value={formatNumber((p.by_category.sms_outbound?.units || 0) + (p.by_category.whatsapp?.units || 0) + (p.by_category.email?.units || 0))} hint={t("panels.usage.messages_hint")} />
+        <StatCard label={t("panels.usage.call_minutes")} value={formatNumber((p.by_category.call_outbound?.units || 0) + (p.by_category.call_inbound?.units || 0))} hint={t("panels.usage.call_minutes_hint")} />
       </div>
-      <Panel title="Usage by Type" desc="What was used and charged to the wallet this period. Usage on your own Twilio or email account is counted at no wallet charge.">
-        {cats.length === 0 ? <Empty icon={BarChart3} title="No usage this period" desc="Usage appears here as messages, calls and AI replies are sent." /> : (
+      <Panel title={t("panels.usage.by_type")} desc={t("panels.usage.by_type_hint")}>
+        {cats.length === 0 ? <Empty icon={BarChart3} title={t("panels.usage.empty")} desc={t("panels.usage.empty_hint")} /> : (
           <div className="space-y-4">
             {cats.map(([cat, v]) => (
               <div key={cat}>
                 <div className="mb-2 flex items-baseline justify-between gap-3 text-[12.5px]">
                   <span className="font-medium text-ink-2">{rateCard?.[cat]?.label || cat}</span>
-                  <span className="tabular-nums text-ink-3">{v.units.toLocaleString()} {rateCard?.[cat]?.unit || "unit"}{v.units === 1 ? "" : "s"} · <span className="font-medium text-ink">{micros(v.cost_micros)}</span></span>
+                  <span className="tabular-nums text-ink-3">{rateCard?.[cat]?.unit ? t("panels.usage.units_named", { count: v.units, n: formatNumber(v.units), unit: rateCard[cat].unit }) : t("panels.usage.units", { count: v.units, n: formatNumber(v.units) })} · <span className="font-medium text-ink">{micros(v.cost_micros)}</span></span>
                 </div>
-                <Meter label={`${rateCard?.[cat]?.label || cat} share of usage`} pct={Math.max((v.cost_micros / max) * 100, 2)} tone="bg-primary" />
+                <Meter label={t("panels.usage.share", { name: rateCard?.[cat]?.label || cat })} pct={Math.max((v.cost_micros / max) * 100, 2)} tone="bg-primary" />
               </div>
             ))}
           </div>
         )}
       </Panel>
       {isAgency && accounts.length > 0 && (
-        <Panel title="Usage by Sub-account" flush>
+        <Panel title={t("panels.usage.by_sub_account")} flush>
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full">
-              <thead><tr><th className={TH}>Sub-account</th><th className={cn(TH, "text-right")}>Units</th><th className={cn(TH, "text-right")}>Cost</th></tr></thead>
+              <thead><tr><th className={TH}>{t("panels.usage.col_sub_account")}</th><th className={cn(TH, "text-right")}>{t("panels.usage.col_units")}</th><th className={cn(TH, "text-right")}>{t("panels.usage.col_cost")}</th></tr></thead>
               <tbody>{accounts.map(([id, v]) => (
-                <tr key={id} className={TR}><td className={cn(TD, "text-ink")}>{data.names?.[id] || id}</td><td className={cn(TD, "text-right tabular-nums")}>{v.units.toLocaleString()}</td><td className={cn(TD, "text-right tabular-nums")}>{micros(v.cost_micros)}</td></tr>
+                <tr key={id} className={TR}><td className={cn(TD, "text-ink")}>{data.names?.[id] || id}</td><td className={cn(TD, "text-right tabular-nums")}>{formatNumber(v.units)}</td><td className={cn(TD, "text-right tabular-nums")}>{micros(v.cost_micros)}</td></tr>
               ))}</tbody>
             </table>
           </div>
         </Panel>
       )}
-      <Panel title="Rates" desc="Per-unit rates charged to the wallet when the platform provides the service.">
+      <Panel title={t("panels.usage.rates")} desc={t("panels.usage.rates_hint")}>
         <dl className="grid gap-x-8 sm:grid-cols-2">
           {Object.entries(rateCard || {}).map(([k, r]) => {
             const note = usageBillingNote(usageBilling?.[k]);
             return (
               <div key={k} className="flex justify-between gap-3 border-b border-line py-2 text-[13px]">
                 <dt className="text-ink-2">{r.label}{note && <span className="block text-[11.5px] text-ink-4">{note}</span>}</dt>
-                <dd className="tabular-nums text-ink-3"><span className="text-ink">{rate(r.micros)}</span> / {r.unit}</dd>
+                <dd className="tabular-nums text-ink-3"><Trans t={t} i18nKey="panels.usage.rate_per_unit" values={{ rate: rate(r.micros), unit: r.unit }} components={{ n: <span className="text-ink" /> }} /></dd>
               </div>
             );
           })}
@@ -673,6 +681,7 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
 
 /* ================================================================== details */
 export function BillingDetailsPanel({ target, account, reload }) {
+  const { t } = useTranslation("billing");
   const d = account.billing_details || {};
   const isAgency = target.scope === "agency";
   const [f, setF] = useState({
@@ -693,7 +702,7 @@ export function BillingDetailsPanel({ target, account, reload }) {
       const details = { ...f, state_code: fromGstin || f.state_code };
       if (!isAgency) delete details.gst_seller;
       await bill(target, "update_details", { details });
-      toast.success("Billing details saved");
+      toast.success(t("panels.details.saved"));
       await reload();
     } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
@@ -704,25 +713,25 @@ export function BillingDetailsPanel({ target, account, reload }) {
     </div>
   );
   return (
-    <Panel title="Billing Details" desc="Shown on your invoices and receipts." flush>
+    <Panel title={t("panels.details.title")} desc={t("panels.details.description")} flush>
       <div className="border-t border-line px-5 py-5">
         <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
-          {field("bd-name", "Company or name", { name: "organization", autoComplete: "organization", value: f.name || "", onChange: (e) => set("name", e.target.value) })}
-          {field("bd-email", "Billing email", { type: "email", name: "email", autoComplete: "email", spellCheck: false, value: f.email || "", onChange: (e) => set("email", e.target.value) })}
-          {field("bd-phone", "Phone", { type: "tel", name: "tel", autoComplete: "tel", value: f.phone || "", onChange: (e) => set("phone", e.target.value) })}
-          {field("bd-tax", inIndia ? "Other tax ID (optional)" : "Tax ID (VAT, EIN…)", { name: "tax-id", autoComplete: "off", spellCheck: false, className: "font-mono", value: f.tax_id || "", onChange: (e) => set("tax_id", e.target.value) })}
+          {field("bd-name", t("panels.details.name"), { name: "organization", autoComplete: "organization", value: f.name || "", onChange: (e) => set("name", e.target.value) })}
+          {field("bd-email", t("panels.details.email"), { type: "email", name: "email", autoComplete: "email", spellCheck: false, value: f.email || "", onChange: (e) => set("email", e.target.value) })}
+          {field("bd-phone", t("panels.details.phone"), { type: "tel", name: "tel", autoComplete: "tel", value: f.phone || "", onChange: (e) => set("phone", e.target.value) })}
+          {field("bd-tax", inIndia ? t("panels.details.other_tax_id") : t("panels.details.tax_id"), { name: "tax-id", autoComplete: "off", spellCheck: false, className: "font-mono", value: f.tax_id || "", onChange: (e) => set("tax_id", e.target.value) })}
           <div className="sm:col-span-2">
-            {field("bd-line1", "Address", { name: "address-line1", autoComplete: "address-line1", value: f.address?.line1 || "", onChange: (e) => setA("line1", e.target.value) })}
+            {field("bd-line1", t("panels.details.address"), { name: "address-line1", autoComplete: "address-line1", value: f.address?.line1 || "", onChange: (e) => setA("line1", e.target.value) })}
           </div>
-          {field("bd-city", "City", { name: "address-level2", autoComplete: "address-level2", value: f.address?.city || "", onChange: (e) => setA("city", e.target.value) })}
-          {field("bd-state", "State", { name: "address-level1", autoComplete: "address-level1", value: f.address?.state || "", onChange: (e) => setA("state", e.target.value) })}
-          {field("bd-postal", "Postal code", { name: "postal-code", autoComplete: "postal-code", value: f.address?.postal_code || "", onChange: (e) => setA("postal_code", e.target.value) })}
-          {field("bd-country", "Country (2-letter code)", { name: "country", autoComplete: "country", maxLength: 2, placeholder: "IN", className: "uppercase", value: f.address?.country || "", onChange: (e) => setA("country", e.target.value.toUpperCase()) })}
+          {field("bd-city", t("panels.details.city"), { name: "address-level2", autoComplete: "address-level2", value: f.address?.city || "", onChange: (e) => setA("city", e.target.value) })}
+          {field("bd-state", t("panels.details.state"), { name: "address-level1", autoComplete: "address-level1", value: f.address?.state || "", onChange: (e) => setA("state", e.target.value) })}
+          {field("bd-postal", t("panels.details.postal_code"), { name: "postal-code", autoComplete: "postal-code", value: f.address?.postal_code || "", onChange: (e) => setA("postal_code", e.target.value) })}
+          {field("bd-country", t("panels.details.country"), { name: "country", autoComplete: "country", maxLength: 2, placeholder: "IN", className: "uppercase", value: f.address?.country || "", onChange: (e) => setA("country", e.target.value.toUpperCase()) })}
         </div>
         {inIndia && (
           <div className="mt-5 border-t border-line pt-4">
-            <p className="text-[13px] font-medium text-ink">GST details</p>
-            <p className="mt-0.5 text-[12px] text-ink-3">Printed on your tax invoices. With a GSTIN you get a B2B invoice and can claim input tax credit; the state decides CGST + SGST or IGST.</p>
+            <p className="text-[13px] font-medium text-ink">{t("panels.details.gst_title")}</p>
+            <p className="mt-0.5 text-[12px] text-ink-3">{t("panels.details.gst_hint")}</p>
             <div className="mt-3 grid gap-x-4 gap-y-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="bd-gstin" className="text-[12.5px] font-medium text-ink-2">GSTIN</Label>
@@ -730,11 +739,11 @@ export function BillingDetailsPanel({ target, account, reload }) {
                   aria-invalid={gstinErr ? true : undefined} aria-describedby={gstinErr ? "bd-gstin-err" : undefined} />
                 {gstinErr && <p id="bd-gstin-err" role="alert" className="text-[12px] text-red-300">{gstinErr}</p>}
               </div>
-              {field("bd-legal", "Legal name (as on the GST registration)", { autoComplete: "organization", value: f.legal_name || "", onChange: (e) => set("legal_name", e.target.value) })}
+              {field("bd-legal", t("panels.details.legal_name"), { autoComplete: "organization", value: f.legal_name || "", onChange: (e) => set("legal_name", e.target.value) })}
               <div className="space-y-1.5">
-                <Label htmlFor="bd-gst-state" className="text-[12.5px] font-medium text-ink-2">State (place of supply)</Label>
+                <Label htmlFor="bd-gst-state" className="text-[12.5px] font-medium text-ink-2">{t("panels.details.place_of_supply")}</Label>
                 <select id="bd-gst-state" className={SELECT_CLS} value={fromGstin || f.state_code || ""} disabled={Boolean(fromGstin)} onChange={(e) => set("state_code", e.target.value)}>
-                  <option value="">Not set</option>
+                  <option value="">{t("panels.details.not_set")}</option>
                   {STATE_OPTIONS.map(([c, n]) => <option key={c} value={c}>{c} - {n}</option>)}
                 </select>
               </div>
@@ -745,39 +754,39 @@ export function BillingDetailsPanel({ target, account, reload }) {
           <div className="mt-5 border-t border-line pt-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[13px] font-medium text-ink">Invoice your clients with GST</p>
-                <p className="mt-0.5 text-[12px] text-ink-3">You are the seller on your clients&apos; SaaS plan and wallet invoices. GST is added to their charges and each paid invoice gets your own number series.</p>
+                <p className="text-[13px] font-medium text-ink">{t("panels.details.seller_title")}</p>
+                <p className="mt-0.5 text-[12px] text-ink-3">{t("panels.details.seller_hint")}</p>
               </div>
-              <Switch aria-label="Invoice your clients with GST" checked={Boolean(f.gst_seller.enabled)} onCheckedChange={(v) => setS({ enabled: v })} />
+              <Switch aria-label={t("panels.details.seller_title")} checked={Boolean(f.gst_seller.enabled)} onCheckedChange={(v) => setS({ enabled: v })} />
             </div>
             {f.gst_seller.enabled && (
               <div className="mt-3 grid gap-x-4 gap-y-4 sm:grid-cols-3">
                 <div className="space-y-1.5 sm:col-span-3">
-                  <Label htmlFor="bd-reg" className="text-[12.5px] font-medium text-ink-2">Registration</Label>
+                  <Label htmlFor="bd-reg" className="text-[12.5px] font-medium text-ink-2">{t("panels.details.registration")}</Label>
                   <select id="bd-reg" className={SELECT_CLS} value={f.gst_seller.registration} onChange={(e) => setS({ registration: e.target.value })}>
-                    <option value="regular">Registered (regular): tax invoices with GST</option>
-                    <option value="composition">Composition scheme: bills of supply, no GST</option>
-                    <option value="unregistered">Not registered: bills of supply, no GST</option>
+                    <option value="regular">{t("panels.details.reg_regular")}</option>
+                    <option value="composition">{t("panels.details.reg_composition")}</option>
+                    <option value="unregistered">{t("panels.details.reg_unregistered")}</option>
                   </select>
                 </div>
-                {field("bd-inv-prefix", "Invoice number prefix", { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.invoice_prefix || "", onChange: (e) => setS({ invoice_prefix: e.target.value.toUpperCase() }) })}
-                {field("bd-cn-prefix", "Credit note prefix", { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.credit_note_prefix || "", onChange: (e) => setS({ credit_note_prefix: e.target.value.toUpperCase() }) })}
-                {field("bd-sac", "SAC code", { className: "font-mono", inputMode: "numeric", maxLength: 8, value: f.gst_seller.default_sac || "", onChange: (e) => setS({ default_sac: e.target.value.replace(/\D/g, "") }) })}
+                {field("bd-inv-prefix", t("panels.details.invoice_prefix"), { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.invoice_prefix || "", onChange: (e) => setS({ invoice_prefix: e.target.value.toUpperCase() }) })}
+                {field("bd-cn-prefix", t("panels.details.credit_note_prefix"), { className: "font-mono uppercase", maxLength: 5, value: f.gst_seller.credit_note_prefix || "", onChange: (e) => setS({ credit_note_prefix: e.target.value.toUpperCase() }) })}
+                {field("bd-sac", t("panels.details.sac"), { className: "font-mono", inputMode: "numeric", maxLength: 8, value: f.gst_seller.default_sac || "", onChange: (e) => setS({ default_sac: e.target.value.replace(/\D/g, "") }) })}
                 <div className="space-y-1.5">
-                  <Label htmlFor="bd-rate" className="text-[12.5px] font-medium text-ink-2">GST rate</Label>
+                  <Label htmlFor="bd-rate" className="text-[12.5px] font-medium text-ink-2">{t("panels.details.gst_rate")}</Label>
                   <select id="bd-rate" className={SELECT_CLS} value={String(f.gst_seller.default_gst_rate ?? 18)} onChange={(e) => setS({ default_gst_rate: Number(e.target.value) })}>
-                    {GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
+                    {GST_RATES.map((r) => <option key={r} value={r}>{t("panels.details.rate_option", { rate: formatNumber(r) })}</option>)}
                   </select>
                 </div>
-                {field("bd-lut", "LUT reference (exports)", { className: "font-mono uppercase", maxLength: 40, value: f.gst_seller.lut_arn || "", onChange: (e) => setS({ lut_arn: e.target.value.toUpperCase() }) })}
-                <p className="self-end text-[12px] text-ink-3 sm:col-span-1">Numbers look like {(f.gst_seller.invoice_prefix || "INV").toUpperCase()}/26-27/0001 and restart every April.</p>
+                {field("bd-lut", t("panels.details.lut"), { className: "font-mono uppercase", maxLength: 40, value: f.gst_seller.lut_arn || "", onChange: (e) => setS({ lut_arn: e.target.value.toUpperCase() }) })}
+                <p className="self-end text-[12px] text-ink-3 sm:col-span-1">{t("panels.details.numbers_look_like", { example: `${(f.gst_seller.invoice_prefix || "INV").toUpperCase()}/26-27/0001` })}</p>
               </div>
             )}
           </div>
         )}
       </div>
       <div className="flex justify-end border-t border-line px-5 py-3">
-        <Button onClick={save} disabled={busy || Boolean(gstinErr)}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {busy ? "Saving…" : "Save Details"}</Button>
+        <Button onClick={save} disabled={busy || Boolean(gstinErr)}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {busy ? t("common:status.saving") : t("panels.details.save")}</Button>
       </div>
       {isAgency && d.gst_seller?.enabled && <GstReturnsBlock target={target} />}
     </Panel>
@@ -786,6 +795,7 @@ export function BillingDetailsPanel({ target, account, reload }) {
 
 /** GSTR-1 CSVs (one zip) of the agency's invoices and credit notes to its own clients, for a date range. */
 function GstReturnsBlock({ target }) {
+  const { t } = useTranslation("billing");
   const [r, setR] = useState(() => ({ ...previousMonth(new Date().toISOString().slice(0, 10)), busy: false, result: null }));
   const download = async () => {
     setR((x) => ({ ...x, busy: true, result: null }));
@@ -793,7 +803,7 @@ function GstReturnsBlock({ target }) {
       const out = await bill(target, "gstr1_export", { from: r.from, to: r.to });
       saveBase64File(out, "application/zip");
       setR((x) => ({ ...x, busy: false, result: out }));
-      toast.success(`GSTR-1 files downloaded: ${out.summary.invoices} invoices, ${out.summary.credit_notes} credit notes.`);
+      toast.success(t("panels.gst_returns.downloaded", { invoices: formatNumber(out.summary.invoices), notes: formatNumber(out.summary.credit_notes) }));
     } catch (e) {
       toast.error(e.message);
       setR((x) => ({ ...x, busy: false }));
@@ -801,12 +811,12 @@ function GstReturnsBlock({ target }) {
   };
   return (
     <div className="border-t border-line px-5 py-4">
-      <p className="text-[13px] font-medium text-ink">GST returns</p>
-      <p className="mt-0.5 text-[12px] text-ink-3">Your invoices and credit notes to your clients as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN, documents issued).</p>
+      <p className="text-[13px] font-medium text-ink">{t("panels.gst_returns.title")}</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">{t("panels.gst_returns.description")}</p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5"><Label htmlFor="gr-from" className="text-[12.5px] font-medium text-ink-2">From</Label><Input id="gr-from" type="date" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} /></div>
-        <div className="space-y-1.5"><Label htmlFor="gr-to" className="text-[12.5px] font-medium text-ink-2">To</Label><Input id="gr-to" type="date" value={r.to} onChange={(e) => setR({ ...r, to: e.target.value })} /></div>
-        <Button variant="outline" onClick={download} disabled={r.busy || !r.from || !r.to}>{r.busy ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Download aria-hidden="true" className="w-4 h-4" />} Download GSTR-1</Button>
+        <div className="space-y-1.5"><Label htmlFor="gr-from" className="text-[12.5px] font-medium text-ink-2">{t("panels.gst_returns.from")}</Label><Input id="gr-from" type="date" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} /></div>
+        <div className="space-y-1.5"><Label htmlFor="gr-to" className="text-[12.5px] font-medium text-ink-2">{t("panels.gst_returns.to")}</Label><Input id="gr-to" type="date" value={r.to} onChange={(e) => setR({ ...r, to: e.target.value })} /></div>
+        <Button variant="outline" onClick={download} disabled={r.busy || !r.from || !r.to}>{r.busy ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Download aria-hidden="true" className="w-4 h-4" />} {t("panels.gst_returns.download")}</Button>
       </div>
       {r.result?.warnings?.length > 0 && <div className="mt-2 space-y-0.5 text-[12px] text-amber-300">{r.result.warnings.slice(0, 6).map((w) => <p key={w}>{w}</p>)}</div>}
     </div>

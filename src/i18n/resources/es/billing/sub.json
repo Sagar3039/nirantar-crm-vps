@@ -1,0 +1,23 @@
+{
+  "tabs": {
+    "subscription": "Suscripción"
+  },
+  "description": "Tu billetera, uso y métodos de pago de esta cuenta.",
+  "agency_pays": "Tu agencia paga el uso de la plataforma, como respuestas de IA y acciones premium de flujos de trabajo, así que esta cuenta no tiene billetera que gestionar. Los SMS y llamadas los factura la cuenta de Twilio en la que se ejecutan.",
+  "plan": {
+    "title": "Tu plan",
+    "description": "Tu agencia te proporciona esta suscripción.",
+    "no_plan": "Tu agencia gestiona tu acceso, así que esta cuenta no tiene una suscripción propia que gestionar.",
+    "trial_ends": "La prueba termina el {{date}}",
+    "ends": "Termina el {{date}}",
+    "renews": "Se renueva el {{date}}",
+    "reactivated": "Suscripción reactivada",
+    "keep_my_subscription": "Mantener mi suscripción",
+    "cancel_title": "¿Cancelar tu suscripción?",
+    "cancel_body": "Conservas el acceso hasta el {{date}}.",
+    "keep_subscription": "Mantener suscripción",
+    "past_due_razorpay": "Tu último pago no se completó. Paga la factura pendiente con Pagar ahora en Facturas, o vuelve a configurar AutoPay en Métodos de pago.",
+    "past_due_card": "Tu último pago falló. Actualiza tu tarjeta en Métodos de pago y vuelve a intentarlo desde Facturas.",
+    "contact_agency": "Contacta a tu agencia para cambiar o cancelar este plan."
+  }
+}

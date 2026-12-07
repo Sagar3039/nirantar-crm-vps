@@ -1,0 +1,38 @@
+{
+  "waiting": {
+    "title": "Your agency hasn’t started its subscription yet",
+    "body": "Nothing can be used until the agency owner picks a plan and starts the free trial. Let them know you’re waiting; you’ll get in as soon as they do.",
+    "request_label": "Start the free trial",
+    "tell_owner": "Tell the agency owner"
+  },
+  "log_out": "Log Out",
+  "loading": "Loading plans…",
+  "started": "Your {{days}}-day free trial has started",
+  "starting": "Starting…",
+  "founding": {
+    "welcome": "Welcome, founding member! Your free year has started.",
+    "title_year": "Founding member offer: 1 year free, no card needed",
+    "title_days_one": "Founding member offer: {{n}} day free, no card needed",
+    "title_days_other": "Founding member offer: {{n}} days free, no card needed",
+    "body": "<n>{{left}}</n> of {{seats}} places left. You get the {{plan}} plan free for a year. We remind you before it ends; you add a card only if you stay, and you can export your data any time.",
+    "claim": "Claim My Free Year"
+  },
+  "title": "Start Your {{days}}-Day Free Trial",
+  "intro_autopay": "Pick a plan and set up AutoPay. Your plan isn’t charged until {{date}}, and you can cancel any time before then.",
+  "intro_card": "Pick a plan and add a card. You pay {{zero}} today and can cancel any time before {{date}}.",
+  "plan": "Plan",
+  "per_year_after": "/ year after trial",
+  "per_month_after": "/ month after trial",
+  "up_to_sub_accounts_one": "Up to {{n}} sub-account",
+  "up_to_sub_accounts_other": "Up to {{n}} sub-accounts",
+  "unlimited_users_contacts": "Unlimited users and contacts",
+  "due_today_plan": "Due today for the plan: <n>{{amount}}</n>. First charge on {{date}} unless you cancel. Your wallet pays for usage (SMS, calls, email).",
+  "due_today": "Due today: <n>{{amount}}</n>. First charge on {{date}} unless you cancel. Your wallet pays for usage (SMS, calls, email).",
+  "add_card_and_start": "Add Card and Start Trial",
+  "autopay_and_start": "Set Up AutoPay and Start Trial",
+  "start_free_trial": "Start Free Trial",
+  "autopay_pending": "Payment processing — we’ll update this when your bank confirms. Once AutoPay is confirmed, press Start Free Trial.",
+  "razorpay_opens": "Razorpay opens to set up AutoPay with a card, UPI or netbanking. It shows any amount your bank needs to verify AutoPay before you approve.",
+  "card_verified": "We verify your card but do not charge it until your trial ends.",
+  "legal_lead": "By starting the trial you agree to the"
+}

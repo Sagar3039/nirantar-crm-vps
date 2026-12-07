@@ -6,10 +6,17 @@ import LockedButton from "@/components/access/LockedButton";
 import { bill } from "@/lib/billingApi";
 import { openCheckout } from "@/lib/razorpayCheckout";
 import {
-  actionOutcome, autopayExplainer, chargeOutcome, describePaymentMethod, invoiceActions, runCheckoutFlow, testModeNotice, PENDING_MESSAGE,
+  actionOutcome, chargeOutcome, describePaymentMethod, invoiceActions, isRazorpay, runCheckoutFlow, testModeNotice,
+  AFA_LIMIT_MINOR_INR, PRE_DEBIT_NOTICE_HOURS,
 } from "@/lib/billingProviderModel";
-import { Notice } from "./shared";
+import { Notice, fmtMoney } from "./shared";
 import { cn } from "@/lib/utils";
+import { t as translate } from "@/i18n";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
+
+/** "Payment processing — we'll update this when your bank confirms." in the interface language. */
+const pendingMessage = () => translate("billing:razorpay.pending");
 
 /**
  * Razorpay pieces shared by the billing screens: the Checkout round trip as a hook (one payment at a time, focus
@@ -17,8 +24,12 @@ import { cn } from "@/lib/utils";
  * payment processing). Rules live in src/lib/billingProviderModel.js; this file only wires them to React.
  */
 
-/** Button text while a payment is in flight. */
-export const STAGE_LABEL = { starting: "Preparing…", paying: "Waiting for Razorpay…", confirming: "Confirming…" };
+/** Button text while a payment is in flight (read at render time, so it follows the interface language). */
+export const STAGE_LABEL = {
+  get starting() { return translate("billing:razorpay.stage.starting"); },
+  get paying() { return translate("billing:razorpay.stage.paying"); },
+  get confirming() { return translate("billing:razorpay.stage.confirming"); },
+};
 
 /**
  * Props for a button that opens Razorpay while its payment is in flight. It stays focusable (aria-disabled, not
@@ -84,14 +95,14 @@ export function useCheckoutFlow(provider) {
  * Toasts for an outcome; returns the outcome kind ("succeeded" | "pending" | "requires_action" | "failed" |
  * "dismissed" | "error" | "busy"). Closing the Razorpay window says nothing.
  */
-export function announceOutcome(outcome, { success = "Payment received" } = {}) {
+export function announceOutcome(outcome, { success = translate("billing:razorpay.payment_received") } = {}) {
   if (!outcome || outcome.kind === "busy" || outcome.kind === "dismissed") return outcome?.kind || "busy";
   if (outcome.kind === "error") {
     if (outcome.message) toast.error(outcome.message);
     return "error";
   }
   if (outcome.kind === "pending") {
-    toast(outcome.message || PENDING_MESSAGE);
+    toast(outcome.message || pendingMessage());
     return "pending";
   }
   const res = chargeOutcome(outcome.result);
@@ -114,33 +125,42 @@ export function usePendingRefresh(active, refresh, schedule = [4000, 10000, 2000
 
 /* ------------------------------------------------------------------ notes */
 
+/** The model decides whether to show it (testModeNotice); the words are the interface language's. */
 export function TestModeNotice({ provider, className }) {
-  const note = testModeNotice(provider);
-  if (!note) return null;
-  return <Notice tone="amber" icon={FlaskConical} title={note.title} className={className}>{note.body}</Notice>;
+  const { t } = useTranslation("billing");
+  if (!testModeNotice(provider)) return null;
+  return (
+    <Notice tone="amber" icon={FlaskConical} title={t("razorpay.test_mode.title")} className={className}>
+      {isRazorpay(provider) ? t("razorpay.test_mode.body_razorpay") : t("razorpay.test_mode.body")}
+    </Notice>
+  );
 }
 
+/** The AutoPay rules (src/lib/billingProviderModel.js autopayExplainer), in the interface language. */
 export function AutoPayExplainer({ className }) {
-  const e = autopayExplainer();
+  const { t } = useTranslation("billing");
+  const values = { hours: formatNumber(PRE_DEBIT_NOTICE_HOURS), limit: fmtMoney(AFA_LIMIT_MINOR_INR, "INR", { trimZeros: true }) };
+  const points = [t("razorpay.explainer.charged"), t("razorpay.explainer.notice", values), t("razorpay.explainer.approval", values)];
   return (
     <div className={cn("rounded-xl border border-line bg-surface-2 px-4 py-3", className)}>
-      <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-ink-3" /> {e.title}</p>
+      <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("razorpay.explainer.title")}</p>
       <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[12.5px] leading-5 text-ink-2">
-        {e.points.map((p) => <li key={p}>{p}</li>)}
+        {points.map((p) => <li key={p}>{p}</li>)}
       </ul>
     </div>
   );
 }
 
 export function ProcessingNotice({ children, onRefresh, refreshing = false, className }) {
+  const { t } = useTranslation("billing");
   return (
-    <Notice tone="amber" icon={Clock} title="Payment processing" className={className}
+    <Notice tone="amber" icon={Clock} title={t("razorpay.processing_title")} className={className}
       action={onRefresh ? (
         <Button size="sm" variant="outline" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />} Refresh
+          {refreshing ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />} {t("common:actions.refresh")}
         </Button>
       ) : null}>
-      <span role="status">{children || PENDING_MESSAGE}</span>
+      <span role="status">{children || pendingMessage()}</span>
     </Notice>
   );
 }
@@ -162,6 +182,7 @@ export function LockedAction({ lock, label, children, accountId = null, size = "
  * choices) -> payment_method_setup_complete. Resolves { ok, paymentMethod } and toasts the result.
  */
 export function useMandateSetup({ target, provider, currency, onSaved }) {
+  const { t } = useTranslation("billing");
   const { run, stage, busy } = useCheckoutFlow(provider);
   const setUp = useCallback(async ({ returnFocusTo, beforeOpen, method } = {}) => {
     const outcome = await run({
@@ -178,47 +199,47 @@ export function useMandateSetup({ target, provider, currency, onSaved }) {
     }
     const pm = outcome.result?.paymentMethod || outcome.result?.payment_method || null;
     const d = describePaymentMethod(pm, currency);
-    if (d?.status === "pending") toast("AutoPay is waiting for your bank to confirm. We'll update this when it does.");
-    else toast.success(d ? `AutoPay set up: ${d.label}` : "AutoPay set up");
+    if (d?.status === "pending") toast(t("razorpay.autopay_waiting"));
+    else toast.success(d ? t("razorpay.autopay_set_up_named", { method: d.label }) : t("razorpay.autopay_set_up"));
     await onSaved?.(pm);
     return { ok: true, paymentMethod: pm };
-  }, [run, target, currency, onSaved]);
+  }, [run, target, currency, onSaved, t]);
   return { setUp, stage, busy };
 }
 
-export const AUTOPAY_METHODS = [
-  { value: "card", label: "Card" },
-  { value: "upi", label: "UPI AutoPay" },
-  { value: "emandate", label: "Bank account (eMandate)" },
-];
+/** The kinds of AutoPay Razorpay can set up; labels are razorpay.methods.<value>. */
+export const AUTOPAY_METHODS = [{ value: "card" }, { value: "upi" }, { value: "emandate" }];
 
 /** Which kind of AutoPay to set up. Razorpay needs a separate authorisation for each kind. */
 export function AutoPayMethodSelect({ value, onChange, disabled }) {
+  const { t } = useTranslation("billing");
   const id = useRef(`autopay-method-${Math.random().toString(36).slice(2, 8)}`).current;
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <label htmlFor={id}>AutoPay method</label>
+      <label htmlFor={id}>{t("razorpay.method_label")}</label>
       <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
         className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
-        {AUTOPAY_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        {AUTOPAY_METHODS.map((m) => <option key={m.value} value={m.value}>{t(`razorpay.methods.${m.value}`)}</option>)}
       </select>
     </span>
   );
 }
 
 /** "Set Up AutoPay" button with a method picker (or a LockedButton saying why it can't be used). */
-export function SetUpAutoPayButton({ target, provider, currency, onSaved, lock, accountId = null, label = "Set Up AutoPay", size = "sm", variant = "default", className, icon: Icon }) {
+export function SetUpAutoPayButton({ target, provider, currency, onSaved, lock, accountId = null, label: labelProp, size = "sm", variant = "default", className, icon: Icon }) {
+  const { t } = useTranslation("billing");
+  const label = labelProp || t("razorpay.set_up_autopay");
   const ref = useRef(null);
   const [method, setMethod] = useState("card");
   const { setUp, stage, busy } = useMandateSetup({ target, provider, currency, onSaved });
-  if (lock) return <LockedAction lock={lock} label="Set up AutoPay" accountId={accountId} size={size} variant={variant} className={className} icon={Icon}>{label}</LockedAction>;
+  if (lock) return <LockedAction lock={lock} label={t("razorpay.set_up_autopay_label")} accountId={accountId} size={size} variant={variant} className={className} icon={Icon}>{label}</LockedAction>;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <AutoPayMethodSelect value={method} onChange={setMethod} disabled={busy} />
       <Button ref={ref} size={size} variant={variant} {...busyButtonProps(busy, className)}
         onClick={() => { if (!busy) setUp({ returnFocusTo: ref.current, method }); }}>
         {busy ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5" /> : null}
-        {busy ? STAGE_LABEL[stage] || "Working…" : label}
+        {busy ? STAGE_LABEL[stage] || t("razorpay.working") : label}
       </Button>
     </span>
   );
@@ -231,6 +252,7 @@ export function SetUpAutoPayButton({ target, provider, currency, onSaved, lock, 
  * onDone(kind, outcome) is called after every attempt that may have changed something (not after a dismiss).
  */
 export function usePayInvoice({ target, provider, onDone }) {
+  const { t } = useTranslation("billing");
   const { run, stage, busy } = useCheckoutFlow(provider);
   // `success` replaces the "Invoice paid" toast when the invoice pays for an action (e.g. "Account paused").
   const pay = useCallback(async (invoice, { returnFocusTo, beforeOpen, success } = {}) => {
@@ -240,10 +262,10 @@ export function usePayInvoice({ target, provider, onDone }) {
       returnFocusTo,
       beforeOpen,
     });
-    const kind = announceOutcome(outcome, { success: success || (invoice.number ? `Invoice ${invoice.number} paid` : "Invoice paid") });
+    const kind = announceOutcome(outcome, { success: success || (invoice.number ? t("razorpay.invoice_paid_named", { number: invoice.number }) : t("razorpay.invoice_paid")) });
     if (!["busy", "dismissed"].includes(kind)) await onDone?.(kind, outcome, invoice);
     return kind;
-  }, [run, target, onDone]);
+  }, [run, target, onDone, t]);
   return { pay, stage, busy };
 }
 
@@ -280,7 +302,7 @@ export function useChargeAction({ target, provider, onDone }) {
       try {
         res = await call();
       } catch (e) {
-        toast.error(e?.message || "Something went wrong. Please try again.");
+        toast.error(e?.message || translate("common:errors.generic"));
         return "error";
       }
       const out = actionOutcome(res);
@@ -291,7 +313,7 @@ export function useChargeAction({ target, provider, onDone }) {
       } else if (out.kind === "failed") toast.error(out.message);
       else if (out.kind === "pending") {
         setPendingInvoice(res?.invoice || {});
-        toast(out.message || PENDING_MESSAGE);
+        toast(out.message || pendingMessage());
       }
       await done(out.kind, res);
       if (out.kind !== "requires_action") return out.kind;
@@ -311,18 +333,19 @@ export function useChargeAction({ target, provider, onDone }) {
 }
 
 export function PayInvoiceButton({ target, provider, invoice, canPay = true, onDone, accountId = null, size = "sm", variant = "outline", className, label }) {
+  const { t } = useTranslation("billing");
   const ref = useRef(null);
   const { pay, stage, busy } = usePayInvoice({ target, provider, onDone });
   const a = invoiceActions(invoice, provider, { canPay });
   if (a.action !== "pay_now") return null;
   const text = label || a.label;
-  if (a.locked) return <LockedAction lock={a.locked} label={`Pay invoice ${invoice.number || ""}`.trim()} accountId={accountId} size={size} variant={variant} className={className}>{text}</LockedAction>;
+  if (a.locked) return <LockedAction lock={a.locked} label={invoice.number ? t("razorpay.pay_invoice_named", { number: invoice.number }) : t("razorpay.pay_invoice")} accountId={accountId} size={size} variant={variant} className={className}>{text}</LockedAction>;
   return (
     <Button ref={ref} size={size} variant={variant} {...busyButtonProps(busy, className)}
-      aria-label={invoice.number && !busy ? `${text}: invoice ${invoice.number}` : undefined}
+      aria-label={invoice.number && !busy ? t("razorpay.pay_invoice_aria", { action: text, number: invoice.number }) : undefined}
       onClick={() => { if (!busy) pay(invoice, { returnFocusTo: ref.current }); }}>
       {busy && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
-      {busy ? STAGE_LABEL[stage] || "Working…" : text}
+      {busy ? STAGE_LABEL[stage] || t("razorpay.working") : text}
     </Button>
   );
 }

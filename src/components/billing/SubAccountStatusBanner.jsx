@@ -3,12 +3,14 @@ import { vpsCallable } from "@/lib/vpsCallable";
 import { toast } from "sonner";
 import { PauseCircle, Trash2 } from "lucide-react";
 import { useEntitlements } from "@/lib/EntitlementsContext";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * GHL: when an agency pauses (or schedules deletion of) a sub-account, its own users are locked
  * out but agency admins can still open it - with this banner saying so.
  */
 export default function SubAccountStatusBanner({ accountId }) {
+  const { t } = useTranslation("billing");
   const ent = useEntitlements();
   const [busy, setBusy] = useState(false);
   if (!ent.accountPaused || !ent.agencyWide) return null;
@@ -32,12 +34,12 @@ export default function SubAccountStatusBanner({ accountId }) {
       {deleting ? <Trash2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-red-300" /> : <PauseCircle aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-ink-3" />}
       <span className="flex-1 text-ink-2">
         {deleting
-          ? "This sub-account is scheduled for deletion. Its users are locked out and its data will be permanently deleted when the undo window ends (see Sub-Accounts for the date)."
-          : "This sub-account is paused. Its users cannot log in and its published workflows were moved to draft. You can still open it as an agency admin."}
+          ? t("banner.sub_account.deleting")
+          : t("banner.sub_account.paused")}
       </span>
-      <button type="button" disabled={busy} onClick={() => (deleting ? act("undo_delete", "Deletion undone") : act("resume", "Sub-account resumed"))}
+      <button type="button" disabled={busy} onClick={() => (deleting ? act("undo_delete", t("banner.sub_account.deletion_undone")) : act("resume", t("banner.sub_account.resumed")))}
         className="whitespace-nowrap rounded-md px-2 py-1 font-medium text-ink transition-colors hover:bg-surface-3 disabled:opacity-50">
-        {busy ? "Working…" : deleting ? "Undo Delete" : "Resume Sub-account"}
+        {busy ? t("banner.sub_account.working") : deleting ? t("banner.sub_account.undo_delete") : t("banner.sub_account.resume")}
       </button>
     </div>
   );

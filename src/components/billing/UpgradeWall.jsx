@@ -6,6 +6,7 @@ import { useEntitlements, usePlanCatalog } from "@/lib/EntitlementsContext";
 import { ADDON_FOR, FEATURE_BLURB, FEATURE_LABEL, MODULE_BLURB, MODULE_LABEL } from "@/lib/planAccess";
 import { Page } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
+import { Trans, useTranslation } from "@/i18n/react";
 
 /** Smallest plan that includes a feature or module, e.g. "Agency Pro". */
 function minimumPlan(catalog, kind, key) {
@@ -24,6 +25,8 @@ const Em = ({ children }) => <span className="font-medium text-ink-2">{children}
  *     owner (src/lib/accessRequests.js, kind "plan")
  */
 export default function UpgradeWall({ kind = "feature", featureKey, title, restricted = false, saasClient = false }) {
+  const { t } = useTranslation("billing");
+  const em = { em: <Em /> };
   const navigate = useNavigate();
   const { accountId = null } = useParams();
   const { user } = useAuth();
@@ -37,21 +40,19 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
       <WallFrame
         icon={AlertTriangle}
         tone="red"
-        title="Subscription Inactive"
-        label="This area"
-        body={canBuy
-          ? "Your plan has expired or a payment failed, so this area is paused. Your data is safe. Reactivate to continue."
-          : "This account's subscription is inactive, so this area is paused. Your data is safe. Your agency can reactivate it, and we'll let them know you're waiting."}
+        title={t("wall.inactive.title")}
+        label={t("wall.inactive.label")}
+        body={canBuy ? t("wall.inactive.body_buyer") : t("wall.inactive.body_user")}
         actions={canBuy
-          ? <Button onClick={() => navigate("/settings?tab=billing")}>Open Billing</Button>
-          : <RequestAccessButton accountId={accountId} kind="plan" requestKey="billing:reactivate" label="Reactivate subscription">Tell my agency</RequestAccessButton>}
+          ? <Button onClick={() => navigate("/settings?tab=billing")}>{t("lock.open_billing")}</Button>
+          : <RequestAccessButton accountId={accountId} kind="plan" requestKey="billing:reactivate" label={t("wall.inactive.request_label")}>{t("lock.ask.tell_agency")}</RequestAccessButton>}
       />
     );
   }
 
   const need = minimumPlan(catalog, kind, featureKey);
   const addon = ADDON_FOR[featureKey];
-  const label = title || (kind === "module" ? MODULE_LABEL[featureKey] : FEATURE_LABEL[featureKey]) || "This feature";
+  const label = title || (kind === "module" ? MODULE_LABEL[featureKey] : FEATURE_LABEL[featureKey]) || t("wall.this_feature");
   const blurb = kind === "module" ? MODULE_BLURB[featureKey] : FEATURE_BLURB[featureKey];
   const ask = (
     <RequestAccessButton
@@ -60,7 +61,7 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
       requestKey={kind === "module" ? `module:${featureKey}` : `feature:${featureKey}`}
       label={label}
     >
-      Ask to upgrade
+      {t("wall.ask_to_upgrade")}
     </RequestAccessButton>
   );
 
@@ -68,46 +69,36 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
   let body;
   let actions;
   if (canBuy) {
-    heading = `${label} is not in your plan`;
+    heading = t("wall.not_in_your_plan", { label });
     body = (
       <>
-        You are on the <Em>{ent.planName || "current"}</Em> plan.
-        {need ? <> {label} is included in <Em>{need}</Em> and above.</> : null}
-        {addon ? <> You can also unlock it with the <Em>{addon}</Em> add-on.</> : null}
+        <Trans t={t} i18nKey="wall.buyer.on_plan" values={{ plan: ent.planName || t("wall.current") }} components={em} />
+        {need ? <>{" "}<Trans t={t} i18nKey="wall.buyer.included_in" values={{ label, plan: need }} components={em} /></> : null}
+        {addon ? <>{" "}<Trans t={t} i18nKey="wall.buyer.addon" values={{ addon }} components={em} /></> : null}
       </>
     );
     actions = (
       <>
-        <Button onClick={() => navigate("/settings?tab=billing")}>Compare Plans</Button>
-        {addon && <Button variant="ghost" onClick={() => navigate("/add-ons")}>View Add-ons</Button>}
+        <Button onClick={() => navigate("/settings?tab=billing")}>{t("wall.compare_plans")}</Button>
+        {addon && <Button variant="ghost" onClick={() => navigate("/add-ons")}>{t("wall.view_addons")}</Button>}
       </>
     );
   } else if (saasClient && isBuyer) {
     // The agency looking into one of its SaaS clients: the client's plan is the agency's to change.
-    heading = `${label} is not in this client's plan`;
-    body = (
-      <>
-        This account is on the <Em>{ent.saasPlanName || "SaaS"}</Em> plan you sell, which doesn&rsquo;t include {label}.
-        {" "}Add it to that plan, or move the client to another plan, in Reselling.
-      </>
-    );
-    actions = <Button onClick={() => navigate("/reselling")}>Open Reselling</Button>;
+    heading = t("wall.not_in_client_plan", { label });
+    body = <Trans t={t} i18nKey="wall.agency_view.body" values={{ plan: ent.saasPlanName || "SaaS", label }} components={em} />;
+    actions = <Button onClick={() => navigate("/reselling")}>{t("wall.open_reselling")}</Button>;
   } else if (saasClient) {
-    heading = `${label} is not in your plan`;
-    body = (
-      <>
-        You are on the <Em>{ent.saasPlanName || "current"}</Em> plan, which doesn&rsquo;t include {label}.
-        {" "}Your agency manages your plan. Ask them to add it and they&rsquo;ll get a notification.
-      </>
-    );
+    heading = t("wall.not_in_your_plan", { label });
+    body = <Trans t={t} i18nKey="wall.saas_client.body" values={{ plan: ent.saasPlanName || t("wall.current"), label }} components={em} />;
     actions = ask;
   } else if (accountId) {
-    heading = `${label} is not in this account's plan`;
-    body = <>Your agency manages this account&rsquo;s plan. Ask them to add {label} and they&rsquo;ll get a notification.</>;
+    heading = t("wall.not_in_account_plan", { label });
+    body = t("wall.sub_account.body", { label });
     actions = ask;
   } else {
-    heading = `${label} is not in your agency's plan`;
-    body = <>Your agency owner manages the plan. Ask them to add {label} and they&rsquo;ll get a notification.</>;
+    heading = t("wall.not_in_agency_plan", { label });
+    body = t("wall.agency_user.body", { label });
     actions = ask;
   }
 
@@ -116,15 +107,16 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
 
 /** Centred, calm wall in the kit EmptyState style: neutral icon, one title, one line, one primary action. */
 function WallFrame({ icon: Icon, tone, title, label, body, blurb, actions }) {
+  const { t } = useTranslation("billing");
   return (
     <Page width="narrow" className="min-h-[60vh] justify-center">
-      <div className="mx-auto flex w-full max-w-[440px] flex-col items-center text-center" role="region" aria-label={`${label} is locked`}>
+      <div className="mx-auto flex w-full max-w-[440px] flex-col items-center text-center" role="region" aria-label={t("wall.locked_region", { label })}>
         <Icon aria-hidden="true" className={tone === "red" ? "mb-3 h-6 w-6 text-red-300" : "mb-3 h-6 w-6 text-ink-3"} />
         <h1 className="text-[15px] font-semibold leading-6 text-ink">{title}</h1>
         <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-ink-3">{body}</p>
         {blurb && (
           <p className="mt-3 max-w-[46ch] rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] leading-5 text-ink-3">
-            <Em>What you get with {label}:</Em> {blurb}
+            <Em>{t("wall.what_you_get", { label })}</Em> {blurb}
           </p>
         )}
         {actions && <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{actions}</div>}

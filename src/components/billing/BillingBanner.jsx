@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, Clock, XCircle } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill } from "@/lib/billingApi";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 
 /**
  * Global billing status strip shown to agency owners / platform admins above
@@ -18,6 +20,7 @@ const TONE = {
 };
 
 export default function BillingBanner() {
+  const { t } = useTranslation("billing");
   const { user } = useAuth();
   const [acc, setAcc] = useState(null);
   const agencyId = user?.agencyId;
@@ -36,28 +39,28 @@ export default function BillingBanner() {
   const s = acc.status;
   const e = acc.entitlements || {};
   const left = e.trial_days_left ?? 0;
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const days = (n) => ({ count: n, n: formatNumber(n) });
   const autopay = acc.provider_name === "razorpay"; // Razorpay accounts pay by AutoPay (card, UPI or eMandate)
-  const deletion = e.deletion_at ? ` All data will be permanently deleted in ${plural(e.deletion_days_left, "day")} unless you reactivate.` : "";
+  const deletion = e.deletion_at ? ` ${t("banner.deletion", days(e.deletion_days_left))}` : "";
   let tone = null;
   let text = null;
   let Icon = Clock;
   if (s === "incomplete") return null; // the start-trial screen already says what to do
-  if (e.lock_reason === "platform_suspended" || s === "suspended") { tone = TONE.red; Icon = XCircle; text = "Your account is suspended. Contact support to restore access."; }
-  else if (s === "trialing" && left <= 7) { tone = TONE.blue; text = `Your free trial ends in ${plural(left, "day")}. Your ${autopay ? "AutoPay method" : "card"} will be charged for ${acc.plan_name || "your plan"} unless you cancel.`; }
-  else if (s === "past_due" && e.state === "grace") { tone = TONE.amber; Icon = AlertTriangle; text = `Your last payment failed. ${autopay ? "Pay the open invoice" : "Update your card"} within ${plural(e.grace_days_left, "day")} to avoid losing access to your agency and sub-accounts.`; }
-  else if (s === "past_due" || s === "unpaid") { tone = TONE.red; Icon = XCircle; text = `Your account is locked because a payment failed.${deletion}`; }
-  else if (s === "paused") { tone = TONE.neutral; text = "Your account is paused. Reactivate to restore access for your team and sub-accounts."; }
-  else if (["canceled", "trial_expired"].includes(s)) { tone = TONE.red; Icon = XCircle; text = `${s === "trial_expired" ? "Your free trial has ended." : "Your subscription is cancelled."}${deletion}`; }
-  else if (acc.cancel_at_period_end) { tone = TONE.amber; Icon = AlertTriangle; text = `Your subscription ends on ${new Date(acc.current_period_end).toLocaleDateString()}. Resume it to keep access.`; }
-  else if (acc.wallet && acc.wallet.balance_micros <= 0 && acc.wallet.block_on_empty) { tone = TONE.amber; Icon = AlertTriangle; text = "Your wallet is empty, so SMS, calls and email are paused. Add funds to keep sending."; }
+  if (e.lock_reason === "platform_suspended" || s === "suspended") { tone = TONE.red; Icon = XCircle; text = t("banner.suspended"); }
+  else if (s === "trialing" && left <= 7) { tone = TONE.blue; text = t(autopay ? "banner.trial_ends_autopay" : "banner.trial_ends_card", { ...days(left), plan: acc.plan_name || t("banner.your_plan") }); }
+  else if (s === "past_due" && e.state === "grace") { tone = TONE.amber; Icon = AlertTriangle; text = t(autopay ? "banner.grace_autopay" : "banner.grace_card", days(e.grace_days_left)); }
+  else if (s === "past_due" || s === "unpaid") { tone = TONE.red; Icon = XCircle; text = `${t("banner.locked")}${deletion}`; }
+  else if (s === "paused") { tone = TONE.neutral; text = t("banner.paused"); }
+  else if (["canceled", "trial_expired"].includes(s)) { tone = TONE.red; Icon = XCircle; text = `${s === "trial_expired" ? t("banner.trial_ended") : t("banner.cancelled")}${deletion}`; }
+  else if (acc.cancel_at_period_end) { tone = TONE.amber; Icon = AlertTriangle; text = t("banner.ends_on", { date: formatDate(acc.current_period_end) }); }
+  else if (acc.wallet && acc.wallet.balance_micros <= 0 && acc.wallet.block_on_empty) { tone = TONE.amber; Icon = AlertTriangle; text = t("banner.wallet_empty"); }
   if (!tone) return null;
 
   return (
     <div role="status" className={`flex min-h-9 items-center gap-2.5 border-b px-4 py-1.5 text-[12.5px] ${tone.bar}`}>
       <Icon aria-hidden="true" className={`w-3.5 h-3.5 shrink-0 ${tone.icon}`} />
       <span className="flex-1 text-ink-2">{text}</span>
-      <Link to="/settings?tab=billing" className="whitespace-nowrap rounded-md px-2 py-1 font-medium text-ink transition-colors hover:bg-surface-3">Manage Billing</Link>
+      <Link to="/settings?tab=billing" className="whitespace-nowrap rounded-md px-2 py-1 font-medium text-ink transition-colors hover:bg-surface-3">{t("banner.manage")}</Link>
     </div>
   );
 }

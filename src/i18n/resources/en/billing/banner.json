@@ -1,0 +1,30 @@
+{
+  "deletion_one": "All data will be permanently deleted in {{n}} day unless you reactivate.",
+  "deletion_other": "All data will be permanently deleted in {{n}} days unless you reactivate.",
+  "suspended": "Your account is suspended. Contact support to restore access.",
+  "your_plan": "your plan",
+  "trial_ends_autopay_one": "Your free trial ends in {{n}} day. Your AutoPay method will be charged for {{plan}} unless you cancel.",
+  "trial_ends_autopay_other": "Your free trial ends in {{n}} days. Your AutoPay method will be charged for {{plan}} unless you cancel.",
+  "trial_ends_card_one": "Your free trial ends in {{n}} day. Your card will be charged for {{plan}} unless you cancel.",
+  "trial_ends_card_other": "Your free trial ends in {{n}} days. Your card will be charged for {{plan}} unless you cancel.",
+  "grace_autopay_one": "Your last payment failed. Pay the open invoice within {{n}} day to avoid losing access to your agency and sub-accounts.",
+  "grace_autopay_other": "Your last payment failed. Pay the open invoice within {{n}} days to avoid losing access to your agency and sub-accounts.",
+  "grace_card_one": "Your last payment failed. Update your card within {{n}} day to avoid losing access to your agency and sub-accounts.",
+  "grace_card_other": "Your last payment failed. Update your card within {{n}} days to avoid losing access to your agency and sub-accounts.",
+  "locked": "Your account is locked because a payment failed.",
+  "paused": "Your account is paused. Reactivate to restore access for your team and sub-accounts.",
+  "trial_ended": "Your free trial has ended.",
+  "cancelled": "Your subscription is cancelled.",
+  "ends_on": "Your subscription ends on {{date}}. Resume it to keep access.",
+  "wallet_empty": "Your wallet is empty, so SMS, calls and email are paused. Add funds to keep sending.",
+  "manage": "Manage Billing",
+  "sub_account": {
+    "deleting": "This sub-account is scheduled for deletion. Its users are locked out and its data will be permanently deleted when the undo window ends (see Sub-Accounts for the date).",
+    "paused": "This sub-account is paused. Its users cannot log in and its published workflows were moved to draft. You can still open it as an agency admin.",
+    "deletion_undone": "Deletion undone",
+    "resumed": "Sub-account resumed",
+    "working": "Working…",
+    "undo_delete": "Undo Delete",
+    "resume": "Resume Sub-account"
+  }
+}

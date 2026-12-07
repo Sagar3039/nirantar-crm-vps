@@ -9,31 +9,39 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { PageHeader as KitPageHeader, PageTabs, StatCard, EmptyState, StatusPill } from "@/components/app/kit";
+import { t as translate, currentLanguage } from "@/i18n";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, isEnglish } from "@/i18n/format";
 
 /* ------------------------------------------------------------- formatting */
+/**
+ * The locale for money: English keeps the currency's own convention (src/lib/money.js: "₹1,23,456.00", "$97.00");
+ * any other interface language writes amounts its own way ("1.234,50 US$").
+ */
+const moneyLocale = () => (isEnglish() ? undefined : currentLanguage());
 /** Minor units (cents, paise) in a currency: "₹1,23,456.00", "$97.00". See src/lib/money.js. */
-export const fmtMoney = (minor, currency = "USD", opts = {}) => formatMoney(minor, currency, undefined, opts);
+export const fmtMoney = (minor, currency = "USD", opts = {}) => formatMoney(minor, currency, moneyLocale(), opts);
 /** USD cents (the Payments module and older screens). */
 export const fmtUsd = (cents, { sign = false } = {}) => formatMoney(cents, "USD", "en-US", { sign });
 /**
  * Wallet / usage amounts are micro-units of the currency. Default "auto": 2 decimals ("$30.00"), more only when the
  * amount has sub-cent precision so a 0.79c SMS stays visible ("$0.0079"). Balances pass 2.
  */
-export const fmtMicros = (micros, digits = "auto", currency = "USD") => formatMicros(micros, currency, undefined, { digits });
+export const fmtMicros = (micros, digits = "auto", currency = "USD") => formatMicros(micros, currency, moneyLocale(), { digits });
 // Date-only values (due dates, expiry dates: "2026-11-22") are that calendar day; new Date("2026-11-22") is UTC midnight,
 // which printed the day before for viewers west of UTC.
 export const fmtDate = (iso, withTime = false) => {
   if (!iso) return "-";
   const d = parseCalendarDay(iso);
   if (!d) return "-";
-  return d.toLocaleString("en-US", withTime
+  return formatDate(d, withTime
     ? { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }
     : { month: "short", day: "numeric", year: "numeric" });
 };
 export const daysUntil = (iso) => (iso ? Math.max(Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000), 0) : 0);
 export const periodLabel = (p) => {
   const y = Number(String(p).slice(0, 4)); const m = Number(String(p).slice(4, 6));
-  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  return formatDate(new Date(Date.UTC(y, m - 1, 1)), { month: "long", year: "numeric", timeZone: "UTC" });
 };
 
 /* ---------------------------------------------------------------- data hook */
@@ -76,19 +84,21 @@ export function Panel({ title, desc, actions, children, className, flush = false
   );
 }
 
-export function Loading({ label = "Loading…" }) {
+export function Loading({ label }) {
+  const { t } = useTranslation("billing");
   return (
     <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-      <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> {label}
+      <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> {label || t("common:status.loading")}
     </div>
   );
 }
 
 export function ErrorBox({ message, onRetry }) {
+  const { t } = useTranslation("billing");
   return (
     <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
       <span className="flex items-center gap-2"><AlertTriangle aria-hidden="true" className="w-4 h-4 shrink-0" />{message}</span>
-      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Try Again</Button>}
+      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}>{t("shared.try_again")}</Button>}
     </div>
   );
 }
@@ -126,12 +136,18 @@ const STATUS_TONE = {
   unpaid: "red", failed: "red", canceled: "red", trial_expired: "red", suspended: "red",
   draft: "neutral", none: "neutral", void: "neutral", inactive: "neutral", incomplete: "neutral", paused: "neutral",
 };
-const STATUS_LABEL = { past_due: "Past due", trial_expired: "Trial ended", trialing: "Trial", none: "No plan", incomplete: "Card needed", requires_action: "Approval needed", pending: "Processing", processing: "Processing" };
+/** Statuses with a label of their own (shared.status.<status>); anything else shows the status itself, capitalised. */
+const STATUS_KEYS = new Set([
+  "active", "paid", "succeeded", "trialing", "sent", "refunded", "past_due", "open", "requires_action", "pending", "processing",
+  "unpaid", "failed", "canceled", "trial_expired", "suspended", "draft", "none", "void", "inactive", "incomplete", "paused",
+]);
 export function StatusBadge({ status, className }) {
-  const label = STATUS_LABEL[status] || String(status || "-").replace(/_/g, " ");
+  const { t } = useTranslation("billing");
+  const raw = String(status || "-").replace(/_/g, " ");
+  const label = STATUS_KEYS.has(status) ? t(`shared.status.${status}`) : raw.charAt(0).toUpperCase() + raw.slice(1);
   return (
     <StatusPill tone={STATUS_TONE[status] || "neutral"} className={className}>
-      {label.charAt(0).toUpperCase() + label.slice(1)}
+      {label}
     </StatusPill>
   );
 }
@@ -173,7 +189,10 @@ const fmtExpiry = (v) => {
 // Stripe Elements is only downloaded when the server runs live Stripe.
 const StripeCardForm = lazy(() => import("./StripeCardForm"));
 
-export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Method", cta = "Save Card", testCards = {}, extra = null }) {
+export function CardDialog({ open, onClose, onSubmit, title: titleProp, cta: ctaProp, testCards = {}, extra = null }) {
+  const { t } = useTranslation("billing");
+  const title = titleProp || t("shared.card.title");
+  const cta = ctaProp || t("shared.card.save");
   const [f, setF] = useState({ number: "", expiry: "", cvc: "", name: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -202,43 +221,43 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
     }
   };
 
-  const fillTest = (n) => setF({ number: fmtCardNumber(n), expiry: "12 / 34", cvc: n.startsWith("37") ? "1234" : "123", name: f.name || "Test User" });
+  const fillTest = (n) => setF({ number: fmtCardNumber(n), expiry: "12 / 34", cvc: n.startsWith("37") ? "1234" : "123", name: f.name || "Test User" }); // i18n-ignore: sample cardholder name
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><CreditCard aria-hidden="true" className="w-4 h-4 text-ink-3" /> {title}</DialogTitle>
-          <DialogDescription>Your card details go straight to the payment processor. We never store them.</DialogDescription>
+          <DialogDescription>{t("shared.card.description")}</DialogDescription>
         </DialogHeader>
         {extra}
         {!setup ? (
-          <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Preparing the card form…</p>
+          <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("shared.card.preparing")}</p>
         ) : setup.mode === "error" ? (
-          <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{setup.message || "The card form could not be loaded."}</p>
+          <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{setup.message || t("shared.card.load_failed")}</p>
         ) : live ? (
           setup.publishable_key ? (
-            <Suspense fallback={<p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading the secure card form…</p>}>
+            <Suspense fallback={<p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("shared.card.loading_secure")}</p>}>
               <StripeCardForm publishableKey={setup.publishable_key} clientSecret={setup.client_secret} cta={cta} onCancel={onClose}
                 onSubmit={async (card) => { await onSubmit(card); onClose(); }} />
             </Suspense>
           ) : (
-            <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">Card payments aren't set up yet: the server needs STRIPE_PUBLISHABLE_KEY. Ask your platform admin.</p>
+            <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{t("shared.card.not_set_up", { key: "STRIPE_PUBLISHABLE_KEY" })}</p>
           )
         ) : (
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="cc-name" className="text-[12.5px] font-medium text-ink-2">Name on card</Label>
-            <Input id="cc-name" name="cc-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Jane Doe" autoComplete="cc-name" />
+            <Label htmlFor="cc-name" className="text-[12.5px] font-medium text-ink-2">{t("shared.card.name")}</Label>
+            <Input id="cc-name" name="cc-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t("shared.card.name_placeholder")} autoComplete="cc-name" />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="cc-number" className="text-[12.5px] font-medium text-ink-2">Card number</Label>
+            <Label htmlFor="cc-number" className="text-[12.5px] font-medium text-ink-2">{t("shared.card.number")}</Label>
             <Input id="cc-number" name="cc-number" className="font-mono tabular-nums" value={f.number} onChange={(e) => setF({ ...f, number: fmtCardNumber(e.target.value) })} placeholder="1234 1234 1234 1234" inputMode="numeric" autoComplete="cc-number" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="cc-exp" className="text-[12.5px] font-medium text-ink-2">Expiry</Label>
-              <Input id="cc-exp" name="cc-exp" className="tabular-nums" value={f.expiry} onChange={(e) => setF({ ...f, expiry: fmtExpiry(e.target.value) })} placeholder="MM / YY" inputMode="numeric" autoComplete="cc-exp" />
+              <Label htmlFor="cc-exp" className="text-[12.5px] font-medium text-ink-2">{t("shared.card.expiry")}</Label>
+              <Input id="cc-exp" name="cc-exp" className="tabular-nums" value={f.expiry} onChange={(e) => setF({ ...f, expiry: fmtExpiry(e.target.value) })} placeholder={t("shared.card.expiry_placeholder")} inputMode="numeric" autoComplete="cc-exp" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cc-csc" className="text-[12.5px] font-medium text-ink-2">CVC</Label>
@@ -249,7 +268,7 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
           {Object.keys(testCards).length > 0 && (
             <div className="rounded-lg border border-dashed border-line-2 bg-surface-2 p-3">
               <p className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-ink-2">
-                <StatusPill tone="amber" dot={false}>Test mode</StatusPill> Pick a test card to fill the form
+                <StatusPill tone="amber" dot={false}>{t("shared.card.test_mode")}</StatusPill> {t("shared.card.pick_test_card")}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(testCards).map(([num, meta]) => (
@@ -265,9 +284,9 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
         )}
         {setup && setup.mode === "test" && (
         <DialogFooter className="items-center sm:justify-between">
-          <span className="flex items-center gap-1 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Encrypted and PCI compliant</span>
+          <span className="flex items-center gap-1 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> {t("shared.card.encrypted")}</span>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="outline" onClick={onClose} disabled={busy}>{t("common:actions.cancel")}</Button>
             <Button onClick={submit} disabled={busy || !f.number || !f.expiry || !f.cvc}>
               {busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {cta}
             </Button>
@@ -280,5 +299,5 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
 }
 
 export const CardBrand = ({ brand }) => (
-  <span className="inline-flex h-7 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-surface-3 text-[9.5px] font-semibold uppercase tracking-wide text-ink-2">{brand || "card"}</span>
+  <span className="inline-flex h-7 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-surface-3 text-[9.5px] font-semibold uppercase tracking-wide text-ink-2">{brand || translate("billing:shared.card.brand_fallback")}</span>
 );

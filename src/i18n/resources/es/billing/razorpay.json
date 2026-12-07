@@ -1,0 +1,38 @@
+{
+  "pending": "Pago en proceso: lo actualizaremos cuando tu banco lo confirme.",
+  "payment_received": "Pago recibido",
+  "stage": {
+    "starting": "Preparando…",
+    "paying": "Esperando a Razorpay…",
+    "confirming": "Confirmando…"
+  },
+  "test_mode": {
+    "title": "Los pagos están en modo de prueba",
+    "body_razorpay": "Razorpay está en modo de prueba, así que no se mueve dinero real. Usa las tarjetas o los ID de UPI de prueba de Razorpay; nada de lo que pagues aquí cobra a una cuenta real.",
+    "body": "No se mueve dinero real. Los pagos aquí son simulados y nunca cobran a una tarjeta real."
+  },
+  "explainer": {
+    "title": "Cómo funciona AutoPay",
+    "charged": "Las renovaciones y recargas de la billetera se cobran automáticamente al método que apruebes aquí.",
+    "notice": "Tu banco o app de UPI te envía un aviso al menos {{hours}} horas antes de cada débito automático, y puedes omitir un débito desde ese aviso.",
+    "approval": "Los débitos de más de {{limit}} requieren tu aprobación cada vez. Cuando eso pasa, la factura muestra un botón Pagar ahora."
+  },
+  "processing_title": "Pago en proceso",
+  "autopay_waiting": "AutoPay está esperando la confirmación de tu banco. Lo actualizaremos cuando llegue.",
+  "autopay_set_up_named": "AutoPay configurado: {{method}}",
+  "autopay_set_up": "AutoPay configurado",
+  "method_label": "Método de AutoPay",
+  "methods": {
+    "card": "Tarjeta",
+    "upi": "UPI AutoPay",
+    "emandate": "Cuenta bancaria (eMandate)"
+  },
+  "set_up_autopay": "Configurar AutoPay",
+  "set_up_autopay_label": "Configurar AutoPay",
+  "working": "Procesando…",
+  "invoice_paid_named": "Factura {{number}} pagada",
+  "invoice_paid": "Factura pagada",
+  "pay_invoice_named": "Pagar la factura {{number}}",
+  "pay_invoice": "Pagar factura",
+  "pay_invoice_aria": "{{action}}: factura {{number}}"
+}
