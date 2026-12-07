@@ -14,6 +14,7 @@
  */
 import { DEFAULT_ROLES, FIELD_KINDS, fieldsOf, newBlock, newId } from "../documentModel.js";
 import { MERGE_TAGS } from "../../../lib/templateRender.js";
+import { tr } from "./docText.js";
 
 /* ------------------------------------------------------------------ value ------------------------------------------------------------------ */
 
@@ -37,47 +38,53 @@ export const snapshotOf = (v) => {
 /* ------------------------------------------------------------------ menu ------------------------------------------------------------------ */
 
 export const BLOCK_GROUPS = [
-  { key: "content", label: "Content" },
-  { key: "fields", label: "Fields to fill" },
-  { key: "layout", label: "Layout" },
+  { key: "content", get label() { return tr("documents:editor.model.group.content", {}, "Content"); } },
+  { key: "fields", get label() { return tr("documents:editor.model.group.fields", {}, "Fields to fill"); } },
+  { key: "layout", get label() { return tr("documents:editor.model.group.layout", {}, "Layout"); } },
 ];
 
 export const BLOCK_MENU = [
-  { key: "heading", label: "Heading", group: "content" },
-  { key: "text", label: "Text", group: "content" },
-  { key: "image", label: "Image", group: "content" },
-  { key: "table", label: "Table", group: "content" },
-  { key: "pricing", label: "Pricing table", group: "content" },
-  { key: "field:signature", label: "Signature", group: "fields" },
-  { key: "field:initials", label: "Initials", group: "fields" },
-  { key: "field:date_signed", label: "Date signed", group: "fields" },
-  { key: "field:text", label: "Text field", group: "fields" },
-  { key: "field:date", label: "Date field", group: "fields" },
-  { key: "field:checkbox", label: "Checkbox", group: "fields" },
-  { key: "divider", label: "Divider", group: "layout" },
-  { key: "page_break", label: "Page break", group: "layout" },
+  { key: "heading", get label() { return tr("documents:editor.model.menu.heading", {}, "Heading"); }, group: "content" },
+  { key: "text", get label() { return tr("documents:editor.model.menu.text", {}, "Text"); }, group: "content" },
+  { key: "image", get label() { return tr("documents:editor.model.menu.image", {}, "Image"); }, group: "content" },
+  { key: "table", get label() { return tr("documents:editor.model.menu.table", {}, "Table"); }, group: "content" },
+  { key: "pricing", get label() { return tr("documents:editor.model.menu.pricing", {}, "Pricing table"); }, group: "content" },
+  { key: "field:signature", get label() { return tr("documents:editor.model.menu.signature", {}, "Signature"); }, group: "fields" },
+  { key: "field:initials", get label() { return tr("documents:editor.model.menu.initials", {}, "Initials"); }, group: "fields" },
+  { key: "field:date_signed", get label() { return tr("documents:editor.model.menu.date_signed", {}, "Date signed"); }, group: "fields" },
+  { key: "field:text", get label() { return tr("documents:editor.model.menu.text_field", {}, "Text field"); }, group: "fields" },
+  { key: "field:date", get label() { return tr("documents:editor.model.menu.date_field", {}, "Date field"); }, group: "fields" },
+  { key: "field:checkbox", get label() { return tr("documents:editor.model.menu.checkbox", {}, "Checkbox"); }, group: "fields" },
+  { key: "divider", get label() { return tr("documents:editor.model.menu.divider", {}, "Divider"); }, group: "layout" },
+  { key: "page_break", get label() { return tr("documents:editor.model.menu.page_break", {}, "Page break"); }, group: "layout" },
 ];
 
 /** What a new field of each kind starts with. */
 export const FIELD_DEFAULTS = {
-  signature: { label: "Signature", required: true },
-  initials: { label: "Initials", required: true },
-  date_signed: { label: "Date signed", required: true },
-  text: { label: "Text", required: false, placeholder: "" },
-  date: { label: "Date", required: false },
-  checkbox: { label: "I agree to the terms above", required: true },
+  signature: { get label() { return tr("documents:editor.model.field.signature", {}, "Signature"); }, required: true },
+  initials: { get label() { return tr("documents:editor.model.field.initials", {}, "Initials"); }, required: true },
+  date_signed: { get label() { return tr("documents:editor.model.field.date_signed", {}, "Date signed"); }, required: true },
+  text: { get label() { return tr("documents:editor.model.field.text", {}, "Text"); }, required: false, placeholder: "" },
+  date: { get label() { return tr("documents:editor.model.field.date", {}, "Date"); }, required: false },
+  checkbox: { get label() { return tr("documents:editor.model.field.checkbox", {}, "I agree to the terms above"); }, required: true },
 };
 
-export const fieldKindLabel = (kind) => FIELD_KINDS.find((k) => k.value === kind)?.label || "Field";
+export const fieldKindLabel = (kind) => FIELD_KINDS.find((k) => k.value === kind)?.label || tr("documents:editor.model.fieldWord", {}, "Field");
 
 const TYPE_LABEL = {
-  heading: "Heading", text: "Text", image: "Image", table: "Table", pricing: "Pricing table", divider: "Divider", page_break: "Page break",
+  heading: () => tr("documents:editor.model.menu.heading", {}, "Heading"),
+  text: () => tr("documents:editor.model.menu.text", {}, "Text"),
+  image: () => tr("documents:editor.model.menu.image", {}, "Image"),
+  table: () => tr("documents:editor.model.menu.table", {}, "Table"),
+  pricing: () => tr("documents:editor.model.menu.pricing", {}, "Pricing table"),
+  divider: () => tr("documents:editor.model.menu.divider", {}, "Divider"),
+  page_break: () => tr("documents:editor.model.menu.page_break", {}, "Page break"),
 };
 
 /** "Text", "Pricing table", "Signature field", ... */
 export function blockTypeLabel(block) {
-  if (block?.type === "field") return `${fieldKindLabel(block.field?.kind)} field`;
-  return TYPE_LABEL[block?.type] || "Block";
+  if (block?.type === "field") return tr("documents:editor.model.kindField", { kind: fieldKindLabel(block.field?.kind) }, "{{kind}} field");
+  return TYPE_LABEL[block?.type]?.() || tr("documents:editor.model.block", {}, "Block");
 }
 
 /** A new block for a BLOCK_MENU key. Fields go to `roleId` (else the first role, else "client"). */
@@ -282,7 +289,7 @@ export function productToPricingItem(product = {}) {
   else if (Number.isFinite(Number(product.price))) price = Number(product.price);
   return newPricingItem({
     product_id: product.id || null,
-    name: String(product.name || "Product"),
+    name: String(product.name || tr("documents:editor.model.product", {}, "Product")),
     description: String(product.description || ""),
     unit_price: round2(Math.max(0, price)),
   });
@@ -338,7 +345,7 @@ export function addRole(roles = [], label = "") {
   const taken = new Set(list.map((r) => String(r.label || "").trim().toLowerCase()));
   let base = String(label || "").trim();
   let name = base;
-  if (!base) { base = "Signer"; name = `Signer ${list.length + 1}`; }
+  if (!base) { base = tr("documents:editor.model.signer", {}, "Signer"); name = `${base} ${list.length + 1}`; }
   for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
   const used = new Set(list.map((r) => String(r.color || "").toLowerCase()));
   const color = ROLE_COLORS.find((c) => !used.has(c)) || ROLE_COLORS[list.length % ROLE_COLORS.length];
@@ -404,8 +411,12 @@ export function fieldsSummary(blocks = [], roles = []) {
 }
 
 const KIND_WORDS = {
-  signature: ["signature", "signatures"], initials: ["initials", "initials"], date_signed: ["signing date", "signing dates"],
-  text: ["text field", "text fields"], date: ["date field", "date fields"], checkbox: ["checkbox", "checkboxes"],
+  signature: (n) => tr("documents:editor.model.kinds.signature", { count: n }, { one: "{{count}} signature", other: "{{count}} signatures" }),
+  initials: (n) => tr("documents:editor.model.kinds.initials", { count: n }, { one: "{{count}} initials", other: "{{count}} initials" }),
+  date_signed: (n) => tr("documents:editor.model.kinds.date_signed", { count: n }, { one: "{{count}} signing date", other: "{{count}} signing dates" }),
+  text: (n) => tr("documents:editor.model.kinds.text", { count: n }, { one: "{{count}} text field", other: "{{count}} text fields" }),
+  date: (n) => tr("documents:editor.model.kinds.date", { count: n }, { one: "{{count}} date field", other: "{{count}} date fields" }),
+  checkbox: (n) => tr("documents:editor.model.kinds.checkbox", { count: n }, { one: "{{count}} checkbox", other: "{{count}} checkboxes" }),
 };
 
 /** "2 signatures, 1 text field" for a group's `kinds`. */
@@ -413,8 +424,7 @@ export function kindSummary(kinds = {}) {
   return FIELD_KINDS.filter((k) => kinds[k.value])
     .map((k) => {
       const n = kinds[k.value];
-      const [one, many] = KIND_WORDS[k.value] || [k.label.toLowerCase(), `${k.label.toLowerCase()}s`];
-      return `${n} ${n === 1 ? one : many}`;
+      return KIND_WORDS[k.value] ? KIND_WORDS[k.value](n) : `${n} ${String(k.label).toLowerCase()}`;
     })
     .join(", ");
 }
@@ -434,42 +444,42 @@ export function validationHints(value) {
   const fieldBlocks = v.blocks.filter((b) => b?.type === "field" && b.field);
   const roleIds = new Set(v.roles.map((r) => r.id));
 
-  if (!String(v.name).trim()) hints.push({ id: "name", tone: "warn", text: "Give the document a name." });
-  if (!v.blocks.length) hints.push({ id: "empty", tone: "warn", text: "The document is empty. Add a heading or some text to start." });
-  if (!v.roles.length) hints.push({ id: "no-roles", tone: "warn", text: "Add a role (for example Client) so fields have someone to fill them." });
+  if (!String(v.name).trim()) hints.push({ id: "name", tone: "warn", text: tr("documents:editor.model.hint.name", {}, "Give the document a name.") });
+  if (!v.blocks.length) hints.push({ id: "empty", tone: "warn", text: tr("documents:editor.model.hint.empty", {}, "The document is empty. Add a heading or some text to start.") });
+  if (!v.roles.length) hints.push({ id: "no-roles", tone: "warn", text: tr("documents:editor.model.hint.noRoles", {}, "Add a role (for example Client) so fields have someone to fill them.") });
 
   v.roles.forEach((role, i) => {
     const label = String(role.label || "").trim();
-    if (!label) hints.push({ id: `role-name-${role.id}`, tone: "warn", text: `Role ${i + 1} needs a name.`, roleId: role.id });
+    if (!label) hints.push({ id: `role-name-${role.id}`, tone: "warn", text: tr("documents:editor.model.hint.roleName", { n: i + 1 }, "Role {{n}} needs a name."), roleId: role.id });
     const own = fields.filter((f) => f.role_id === role.id);
     if (own.length && !own.some(isSigning)) {
       const first = fieldBlocks.find((b) => b.field.role_id === role.id);
-      hints.push({ id: `sign-${role.id}`, tone: "warn", text: `Add a signature field for ${label || `role ${i + 1}`}.`, roleId: role.id, blockId: first?.id });
+      hints.push({ id: `sign-${role.id}`, tone: "warn", text: label ? tr("documents:editor.model.hint.signFor", { label }, "Add a signature field for {{label}}.") : tr("documents:editor.model.hint.signForN", { n: i + 1 }, "Add a signature field for role {{n}}."), roleId: role.id, blockId: first?.id });
     }
   });
   if (v.roles.length && !fields.some(isSigning) && !fields.some((f) => f.role_id === v.roles[0].id)) {
-    const label = String(v.roles[0].label || "").trim() || "the first role";
-    hints.push({ id: `sign-${v.roles[0].id}`, tone: "warn", text: `Add a signature field for ${label}.`, roleId: v.roles[0].id });
+    const label = String(v.roles[0].label || "").trim();
+    hints.push({ id: `sign-${v.roles[0].id}`, tone: "warn", text: label ? tr("documents:editor.model.hint.signFor", { label }, "Add a signature field for {{label}}.") : tr("documents:editor.model.hint.signFirst", {}, "Add a signature field for the first role."), roleId: v.roles[0].id });
   }
 
   const orphans = fieldBlocks.filter((b) => !roleIds.has(b.field.role_id));
   if (orphans.length) {
     hints.push({ id: "orphans", tone: "warn", blockId: orphans[0].id,
-      text: orphans.length === 1 ? "A field belongs to a role that no longer exists. Pick a role for it." : `${orphans.length} fields belong to a role that no longer exists. Pick a role for them.` });
+      text: tr("documents:editor.model.hint.orphans", { count: orphans.length }, { one: "A field belongs to a role that no longer exists. Pick a role for it.", other: "{{count}} fields belong to a role that no longer exists. Pick a role for them." }) });
   }
   const unlabelled = fieldBlocks.find((b) => !String(b.field.label || "").trim());
-  if (unlabelled) hints.push({ id: "field-label", tone: "warn", text: "A field has no label, so signers won't know what to enter.", blockId: unlabelled.id });
+  if (unlabelled) hints.push({ id: "field-label", tone: "warn", text: tr("documents:editor.model.hint.fieldLabel", {}, "A field has no label, so signers won't know what to enter."), blockId: unlabelled.id });
 
   for (const b of v.blocks) {
-    if (b?.type === "pricing" && !(b.items || []).length) hints.push({ id: `pricing-${b.id}`, tone: "warn", text: "A pricing table has no line items yet.", blockId: b.id });
-    else if (b?.type === "pricing" && (b.items || []).some((i) => !String(i.name || "").trim())) hints.push({ id: `pricing-name-${b.id}`, tone: "warn", text: "A pricing line item has no name.", blockId: b.id });
-    if (b?.type === "image" && !String(b.url || "").trim()) hints.push({ id: `image-${b.id}`, tone: "warn", text: "An image block has no picture yet.", blockId: b.id });
-    if (b?.type === "image" && String(b.url || "").trim() && !String(b.alt || "").trim()) hints.push({ id: `alt-${b.id}`, tone: "info", text: "Describe the image in its alt text for people using screen readers.", blockId: b.id });
+    if (b?.type === "pricing" && !(b.items || []).length) hints.push({ id: `pricing-${b.id}`, tone: "warn", text: tr("documents:editor.model.hint.pricingEmpty", {}, "A pricing table has no line items yet."), blockId: b.id });
+    else if (b?.type === "pricing" && (b.items || []).some((i) => !String(i.name || "").trim())) hints.push({ id: `pricing-name-${b.id}`, tone: "warn", text: tr("documents:editor.model.hint.pricingName", {}, "A pricing line item has no name."), blockId: b.id });
+    if (b?.type === "image" && !String(b.url || "").trim()) hints.push({ id: `image-${b.id}`, tone: "warn", text: tr("documents:editor.model.hint.imageEmpty", {}, "An image block has no picture yet."), blockId: b.id });
+    if (b?.type === "image" && String(b.url || "").trim() && !String(b.alt || "").trim()) hints.push({ id: `alt-${b.id}`, tone: "info", text: tr("documents:editor.model.hint.imageAlt", {}, "Describe the image in its alt text for people using screen readers."), blockId: b.id });
   }
 
   v.roles.forEach((role) => {
     if (String(role.label || "").trim() && !fields.some((f) => f.role_id === role.id) && fields.length) {
-      hints.push({ id: `idle-${role.id}`, tone: "info", text: `${role.label} has no fields, so they won't be asked to sign.`, roleId: role.id });
+      hints.push({ id: `idle-${role.id}`, tone: "info", text: tr("documents:editor.model.hint.idle", { label: role.label }, "{{label}} has no fields, so they won't be asked to sign."), roleId: role.id });
     }
   });
 
@@ -481,20 +491,20 @@ export function validationHints(value) {
 /* ------------------------------------------------------------------ merge tags ------------------------------------------------------------------ */
 
 const TAG_GROUPS = [
-  ["contact.", "Contact"],
-  ["user.", "Your team member"],
-  ["location.", "Business"],
-  ["right_now.", "Date"],
-  ["opportunity.", "Opportunity"],
+  ["contact.", () => tr("documents:editor.model.tags.contact", {}, "Contact")],
+  ["user.", () => tr("documents:editor.model.tags.user", {}, "Your team member")],
+  ["location.", () => tr("documents:editor.model.tags.location", {}, "Business")],
+  ["right_now.", () => tr("documents:editor.model.tags.date", {}, "Date")],
+  ["opportunity.", () => tr("documents:editor.model.tags.opportunity", {}, "Opportunity")],
 ];
 
 /** The merge tags a document can use, grouped (workflow-only tags like appointment.* and ai.* are left out). */
 export function documentMergeTags(search = "") {
   const q = String(search || "").trim().toLowerCase();
   return TAG_GROUPS.map(([prefix, group]) => ({
-    group,
-    tags: MERGE_TAGS.filter((t) => t.tag.startsWith(prefix))
-      .filter((t) => !q || t.label.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q)),
+    group: group(),
+    tags: MERGE_TAGS.filter((mt) => mt.tag.startsWith(prefix))
+      .filter((mt) => !q || mt.label.toLowerCase().includes(q) || mt.tag.toLowerCase().includes(q)),
   })).filter((g) => g.tags.length);
 }
 

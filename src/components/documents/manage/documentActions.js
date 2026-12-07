@@ -4,6 +4,7 @@
  * its own confirmation / toast and resolves a small result.
  */
 import { toast } from "sonner";
+import { t as tr } from "@/i18n";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import {
   canDeleteDocument, canVoidDocument, duplicateDocumentData, templateFromDocument, pendingSigners,
@@ -14,26 +15,26 @@ import {
 } from "./documentsData";
 
 export async function remindAction({ accountId, doc, recipient = null }) {
-  const id = toast.loading(recipient ? `Reminding ${recipient.name || "recipient"}…` : "Sending reminders…");
+  const id = toast.loading(recipient ? tr("documents:manage.actions.reminding", { name: recipient.name || tr("documents:manage.actions.recipient") }) : tr("documents:manage.actions.sendingReminders"));
   try {
     const res = await remindDocument({ accountId, documentId: doc.id, recipientId: recipient?.id || null });
     const n = Number(res?.reminded);
     const failed = Array.isArray(res?.failed) ? res.failed : [];
     if (failed.length) {
       // The reminder didn't reach them: the reason, not "Reminder sent".
-      const who = failed.map((f) => f.name || "the recipient").join(", ");
-      toast.error(`Reminder not delivered to ${who}. ${failed[0].error || ""}`.trim(), { id, duration: 12000 });
+      const who = failed.map((f) => f.name || tr("documents:manage.actions.theRecipient")).join(", ");
+      toast.error(`${tr("documents:manage.actions.notDelivered", { who })} ${failed[0].error || ""}`.trim(), { id, duration: 12000 });
       return false;
     }
     toast.success(
-      recipient ? `Reminder sent to ${recipient.name || "the recipient"}.`
-        : Number.isFinite(n) ? (n ? `Reminder sent to ${n} recipient${n === 1 ? "" : "s"}.` : "Nobody needs a reminder right now.")
-        : "Reminders sent.",
+      recipient ? tr("documents:manage.actions.remindedOne", { name: recipient.name || tr("documents:manage.actions.theRecipient") })
+        : Number.isFinite(n) ? (n ? tr("documents:manage.actions.remindedN", { count: n }) : tr("documents:manage.actions.nobodyToRemind"))
+        : tr("documents:manage.actions.remindersSent"),
       { id }
     );
     return true;
   } catch (err) {
-    toast.error(errorMessage(err, "Could not send the reminder."), { id });
+    toast.error(errorMessage(err, tr("documents:manage.actions.remindFailed")), { id });
     return false;
   }
 }
@@ -46,41 +47,41 @@ export async function copyLinkAction({ accountId, doc, recipient = null }) {
   let target = recipient;
   if (!target) {
     const current = pendingSigners(doc, { onlyCurrent: true });
-    if (!current.length) { toast.info("Everyone has already signed or declined."); return "none"; }
+    if (!current.length) { toast.info(tr("documents:manage.actions.allDone")); return "none"; }
     if (current.length > 1) return "pick";
     [target] = current;
   }
   try {
     const { url, copied } = await copySigningLink({ accountId, documentId: doc.id, recipientId: target.id });
     if (copied) {
-      toast.success(`Signing link for ${target.name || "the recipient"} copied. Older links for them no longer work.`);
+      toast.success(tr("documents:manage.actions.linkCopied", { name: target.name || tr("documents:manage.actions.theRecipient") }));
     } else {
       await promptText({
-        title: "Signing link",
-        description: `Copy this link for ${target.name || "the recipient"}. Anyone with it can sign as them, so share it only with them.`,
-        label: "Link",
+        title: tr("documents:manage.actions.linkTitle"),
+        description: tr("documents:manage.actions.linkBody", { name: target.name || tr("documents:manage.actions.theRecipient") }),
+        label: tr("documents:manage.actions.link"),
         defaultValue: url,
         inputType: "url",
-        confirmText: "Done",
+        confirmText: tr("common:actions.done"),
         required: false,
       });
     }
     return "copied";
   } catch (err) {
-    toast.error(errorMessage(err, "Could not get the signing link."));
+    toast.error(errorMessage(err, tr("documents:manage.actions.linkFailed")));
     return "error";
   }
 }
 
 export async function downloadAction({ accountId, doc }) {
-  const id = toast.loading("Preparing the PDF…");
+  const id = toast.loading(tr("documents:manage.actions.pdfPreparing"));
   try {
     await downloadDocumentPdf(accountId, doc);
-    toast.success("PDF downloaded", { id });
+    toast.success(tr("documents:manage.actions.pdfDone"), { id });
     return true;
   } catch (err) {
     console.error("PDF export failed:", err);
-    toast.error(err?.message && !String(err.message).includes("Failed to fetch") ? err.message : "Could not create the PDF. Please try again.", { id });
+    toast.error(err?.message && !String(err.message).includes("Failed to fetch") ? err.message : tr("documents:manage.actions.pdfFailed"), { id });
     return false;
   }
 }
@@ -88,21 +89,21 @@ export async function downloadAction({ accountId, doc }) {
 export async function voidAction({ accountId, doc }) {
   if (!canVoidDocument(doc)) return false;
   const reason = await promptText({
-    title: "Void this document?",
-    description: "Recipients can no longer open or sign it, and signatures already given are cancelled. This can't be undone.",
-    label: "Reason (recipients see this)",
-    placeholder: "e.g. Terms changed, a new version is on its way",
-    confirmText: "Void Document",
+    title: tr("documents:manage.actions.voidTitle"),
+    description: tr("documents:manage.actions.voidBody"),
+    label: tr("documents:manage.actions.voidReason"),
+    placeholder: tr("documents:manage.actions.voidPlaceholder"),
+    confirmText: tr("documents:manage.actions.voidConfirm"),
     tone: "danger",
   });
   if (!reason) return false;
-  const id = toast.loading("Voiding…");
+  const id = toast.loading(tr("documents:manage.actions.voiding"));
   try {
     await voidDocument({ accountId, documentId: doc.id, reason: reason.slice(0, 500) });
-    toast.success("Document voided", { id });
+    toast.success(tr("documents:manage.actions.voided"), { id });
     return true;
   } catch (err) {
-    toast.error(errorMessage(err, "Could not void the document."), { id });
+    toast.error(errorMessage(err, tr("documents:manage.actions.voidFailed")), { id });
     return false;
   }
 }
@@ -110,17 +111,17 @@ export async function voidAction({ accountId, doc }) {
 export async function deleteAction({ doc }) {
   if (!canDeleteDocument(doc)) return false;
   const ok = await confirmAction({
-    title: `Delete "${doc.name || "Untitled document"}"?`,
-    description: doc.status === "voided" ? "The voided document and its history are removed for good." : "The draft is removed for good.",
-    confirmText: "Delete Document",
+    title: tr("documents:manage.actions.deleteTitle", { name: doc.name || tr("documents:manage.untitled") }),
+    description: doc.status === "voided" ? tr("documents:manage.actions.deleteVoided") : tr("documents:manage.actions.deleteDraft"),
+    confirmText: tr("documents:manage.actions.deleteConfirm"),
   });
   if (!ok) return false;
   try {
     await deleteDocumentRecord(doc.id, doc.sub_account_id);
-    toast.success("Document deleted");
+    toast.success(tr("documents:manage.actions.deleted"));
     return true;
   } catch (err) {
-    toast.error(errorMessage(err, "Could not delete the document."));
+    toast.error(errorMessage(err, tr("documents:manage.actions.deleteFailed")));
     return false;
   }
 }
@@ -129,10 +130,10 @@ export async function deleteAction({ doc }) {
 export async function duplicateAction({ doc, uid }) {
   try {
     const id = await createDocument(duplicateDocumentData(doc, { uid }));
-    toast.success("Copy created as a draft");
+    toast.success(tr("documents:manage.actions.duplicated"));
     return id;
   } catch (err) {
-    toast.error(errorMessage(err, "Could not duplicate the document."));
+    toast.error(errorMessage(err, tr("documents:manage.actions.duplicateFailed")));
     return null;
   }
 }
@@ -141,10 +142,10 @@ export async function duplicateAction({ doc, uid }) {
 export async function saveAsTemplateAction({ doc, uid }) {
   try {
     const id = await createTemplate(templateFromDocument(doc, { uid }));
-    toast.success("Saved as a template");
+    toast.success(tr("documents:manage.actions.templated"));
     return id;
   } catch (err) {
-    toast.error(errorMessage(err, "Could not save the template."));
+    toast.error(errorMessage(err, tr("documents:manage.actions.templateFailed")));
     return null;
   }
 }

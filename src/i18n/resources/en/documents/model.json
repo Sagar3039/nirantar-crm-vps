@@ -1,0 +1,62 @@
+{
+  "kind": {
+    "contract": "Contract",
+    "proposal": "Proposal",
+    "agreement": "Agreement",
+    "other": "Other"
+  },
+  "status": {
+    "draft": "Draft",
+    "sent": "Sent",
+    "viewed": "Viewed",
+    "partially_signed": "Partially signed",
+    "completed": "Completed",
+    "declined": "Declined",
+    "voided": "Voided",
+    "expired": "Expired"
+  },
+  "recipientStatus": {
+    "pending": "Not sent yet",
+    "sent": "Sent",
+    "viewed": "Viewed",
+    "signed": "Signed",
+    "declined": "Declined",
+    "undelivered": "Not delivered"
+  },
+  "bucket": {
+    "all": "All",
+    "drafts": "Drafts",
+    "waiting": "Waiting for others",
+    "completed": "Completed",
+    "closed": "Declined / Voided / Expired"
+  },
+  "fieldKind": {
+    "signature": "Signature",
+    "initials": "Initials",
+    "date_signed": "Date signed",
+    "text": "Text",
+    "date": "Date",
+    "checkbox": "Checkbox"
+  },
+  "role": {
+    "client": "Client",
+    "company": "Company"
+  },
+  "progress": "{{signed}}/{{total}} signed",
+  "noRecipients": "No recipients",
+  "event": {
+    "created": "Created",
+    "sent": "Sent",
+    "viewed": "Viewed",
+    "signed": "Signed",
+    "declined": "Declined",
+    "completed": "Completed",
+    "voided": "Voided",
+    "expired": "Expired",
+    "reminder": "Reminder sent",
+    "resent": "Sent again",
+    "downloaded": "Downloaded",
+    "paid": "Paid",
+    "paidAmount": "Paid {{amount}}"
+  }
+}

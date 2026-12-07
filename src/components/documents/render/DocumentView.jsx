@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PenLine } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import SignaturePad from "./SignaturePad";
 import { fieldsForRole } from "../documentModel";
 import {
@@ -24,7 +25,8 @@ import {
 } from "./renderModel";
 
 const EMPTY = Object.freeze({});
-const KIND_LABEL = { signature: "Signature", initials: "Initials", date_signed: "Date signed", text: "Text", date: "Date", checkbox: "Checkbox" };
+// keys of the documents namespace (labels of the editor's field kinds)
+const KIND_LABEL = { signature: "editor.model.menu.signature", initials: "editor.model.menu.initials", date_signed: "editor.model.menu.date_signed", text: "editor.model.field.text", date: "editor.model.field.date", checkbox: "editor.model.menu.checkbox" };
 
 const DOC_CSS = `
 .docv{color:#1f2937;color-scheme:light;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.65;overflow-wrap:break-word;text-align:left}
@@ -126,8 +128,9 @@ function RichText({ html }) {
 }
 
 function ImageBlock({ block, mode, forPrint }) {
+  const { t } = useTranslation("documents");
   const src = safeUrl(block.url, { image: true });
-  if (!src) return mode === "preview" ? <div className="docv-img-missing">Image</div> : null;
+  if (!src) return mode === "preview" ? <div className="docv-img-missing">{t("editor.model.menu.image")}</div> : null;
   return (
     <img
       src={src}
@@ -162,21 +165,22 @@ function TableBlock({ block }) {
 }
 
 function PricingBlock({ block, values, currency, canToggle, onToggle }) {
+  const { t } = useTranslation("documents");
   const priced = effectivePricing(block, values);
   const cur = block.currency || currency || "USD";
-  const t = priced.totals;
+  const tot = priced.totals;
   const tax = Number(block.tax_percent) || 0;
-  if (!priced.items.length) return <p className="docv-hint">No items yet.</p>;
+  if (!priced.items.length) return <p className="docv-hint">{t("render.noItems")}</p>;
   return (
     <div>
       <div className="docv-scroll">
         <table className="docv-table">
           <thead>
             <tr>
-              <th scope="col">Item</th>
-              <th scope="col" className="docv-num">Qty</th>
-              <th scope="col" className="docv-num">Price</th>
-              <th scope="col" className="docv-num">Amount</th>
+              <th scope="col">{t("editor.pricing.item")}</th>
+              <th scope="col" className="docv-num">{t("editor.pricing.qty")}</th>
+              <th scope="col" className="docv-num">{t("editor.pricing.price")}</th>
+              <th scope="col" className="docv-num">{t("editor.pricing.amount")}</th>
             </tr>
           </thead>
           <tbody>
@@ -201,7 +205,7 @@ function PricingBlock({ block, values, currency, canToggle, onToggle }) {
                       ) : (
                         <span>{name}</span>
                       )}
-                      {item.optional ? <span className="docv-optional">{included ? "Optional" : "Optional · not included"}</span> : null}
+                      {item.optional ? <span className="docv-optional">{included ? t("editor.pricing.optional") : t("render.optionalOut")}</span> : null}
                     </div>
                     {item.description ? <div className="docv-item-desc">{String(item.description)}</div> : null}
                   </td>
@@ -216,10 +220,10 @@ function PricingBlock({ block, values, currency, canToggle, onToggle }) {
       </div>
       {block.show_total !== false ? (
         <dl className="docv-totals" aria-live={canToggle ? "polite" : undefined}>
-          <div><dt>Subtotal</dt><dd>{formatMoney(t.subtotal, cur)}</dd></div>
-          {t.discount > 0 ? <div><dt>Discount</dt><dd>-{formatMoney(t.discount, cur)}</dd></div> : null}
-          {tax > 0 ? <div><dt>Tax ({tax}%)</dt><dd>{formatMoney(t.tax, cur)}</dd></div> : null}
-          <div className="docv-total"><dt>Total</dt><dd>{formatMoney(t.total, cur)}</dd></div>
+          <div><dt>{t("editor.pricing.subtotal")}</dt><dd>{formatMoney(tot.subtotal, cur)}</dd></div>
+          {tot.discount > 0 ? <div><dt>{t("editor.pricing.discount")}</dt><dd>-{formatMoney(tot.discount, cur)}</dd></div> : null}
+          {tax > 0 ? <div><dt>{t("editor.pricing.taxN", { n: tax })}</dt><dd>{formatMoney(tot.tax, cur)}</dd></div> : null}
+          <div className="docv-total"><dt>{t("editor.pricing.total")}</dt><dd>{formatMoney(tot.total, cur)}</dd></div>
         </dl>
       ) : null}
     </div>
@@ -237,12 +241,13 @@ function SignatureMark({ sig, alt }) {
 
 /** A filled-in value as it appears on the signed copy. */
 function FilledValue({ field, raw, signer, label }) {
+  const { t } = useTranslation("documents");
   const value = readValue(raw).value;
   if (field.kind === "signature" || field.kind === "initials") {
     const sig = normalizeSignature(value);
     return (
       <div>
-        <div className="docv-sig">{sig ? <SignatureMark sig={sig} alt={`${label} of ${signer?.name || "signer"}`} /> : null}</div>
+        <div className="docv-sig">{sig ? <SignatureMark sig={sig} alt={t("render.sigOf", { label, name: signer?.name || t("render.signerLower") })} /> : null}</div>
         {signer?.name || signer?.date ? (
           <div className="docv-sig-meta">
             {signer?.name ? <div>{signer.name}</div> : null}
@@ -256,7 +261,7 @@ function FilledValue({ field, raw, signer, label }) {
     const on = value === true || value === "true";
     return (
       <div className="docv-check" style={{ cursor: "default" }}>
-        <span className="docv-box" role="img" aria-label={on ? "Checked" : "Not checked"}>{on ? "✓" : ""}</span>
+        <span className="docv-box" role="img" aria-label={on ? t("render.checked") : t("render.unchecked")}>{on ? "✓" : ""}</span>
         <span>{label}</span>
       </div>
     );
@@ -266,9 +271,10 @@ function FilledValue({ field, raw, signer, label }) {
 }
 
 function FieldBlock({ field, mode, mine, viewerRole, role, raw, signer, error, onChange, onSign, forPrint }) {
+  const { t } = useTranslation("documents");
   const color = role?.color || "#64748b";
-  const roleLabel = role?.label || "Signer";
-  const label = field.label || KIND_LABEL[field.kind] || "Field";
+  const roleLabel = role?.label || t("render.signer");
+  const label = field.label || (KIND_LABEL[field.kind] ? t(KIND_LABEL[field.kind]) : t("editor.model.fieldWord"));
   const isSig = field.kind === "signature" || field.kind === "initials";
   const inputId = `docinput-${field.id}`;
   const errId = error ? `docerr-${field.id}` : undefined;
@@ -297,7 +303,7 @@ function FieldBlock({ field, mode, mine, viewerRole, role, raw, signer, error, o
   if (mode === "sign" && mine) {
     if (isSig) {
       const sig = normalizeSignature(value);
-      const action = field.kind === "initials" ? "Add initials" : "Click to sign";
+      const action = field.kind === "initials" ? t("render.addInitials") : t("render.clickToSign");
       return (
         <div {...wrap}>
           <div className="docv-field-label">{label}{req}</div>
@@ -305,7 +311,7 @@ function FieldBlock({ field, mode, mine, viewerRole, role, raw, signer, error, o
             type="button"
             data-field-focus
             onClick={() => onSign(field)}
-            aria-label={sig ? `${label}: added. Select to change it.` : `${label}${field.required ? " (required)" : ""}: select to ${field.kind === "initials" ? "add your initials" : "sign"}`}
+            aria-label={sig ? t("render.sigAdded", { label }) : t(field.kind === "initials" ? (field.required ? "render.toInitialsReq" : "render.toInitials") : (field.required ? "render.toSignReq" : "render.toSign"), { label })}
             aria-invalid={error ? true : undefined}
             aria-describedby={errId}
             className={cn("docv-sign-btn", error && "docv-invalid")}
@@ -322,7 +328,7 @@ function FieldBlock({ field, mode, mine, viewerRole, role, raw, signer, error, o
         <div {...wrap}>
           <div className="docv-field-label">{label}</div>
           <span className="docv-static" data-field-focus tabIndex={-1}>{formatDate(value || todayIso())}</span>
-          <p className="docv-hint">Filled in for you when you sign.</p>
+          <p className="docv-hint">{t("render.autoDate")}</p>
         </div>
       );
     }
@@ -381,11 +387,11 @@ function FieldBlock({ field, mode, mine, viewerRole, role, raw, signer, error, o
       {filled ? (
         <FilledValue field={field} raw={raw} signer={signer} label={label} />
       ) : mode === "sign" ? (
-        <div className="docv-waiting">{viewerRole || `Waiting for ${roleLabel}`}</div>
+        <div className="docv-waiting">{viewerRole || t("render.waiting", { role: roleLabel })}</div>
       ) : field.kind === "checkbox" ? (
         <FilledValue field={field} raw={false} signer={null} label={label} />
       ) : isSig ? (
-        <div className="docv-sig"><span className="docv-hint">Not signed</span></div>
+        <div className="docv-sig"><span className="docv-hint">{t("render.model.cert.notSigned")}</span></div>
       ) : (
         <span className="docv-static">-</span>
       )}
@@ -406,6 +412,7 @@ export default function DocumentView({
   forPrint = false,
   className,
 }) {
+  const { t } = useTranslation("documents");
   const blocks = useMemo(() => (Array.isArray(doc?.blocks) ? doc.blocks : []), [doc?.blocks]);
   const roles = doc?.roles || [];
   const recipients = doc?.recipients || [];
@@ -505,17 +512,17 @@ export default function DocumentView({
       case "page_break":
         return forPrint
           ? <div data-page-break="true" style={{ height: 0 }} />
-          : <div role="separator" aria-label="Page break" className="docv-pagebreak">{mode === "preview" ? "Page break" : ""}</div>;
+          : <div role="separator" aria-label={t("editor.model.menu.page_break")} className="docv-pagebreak">{mode === "preview" ? t("editor.model.menu.page_break") : ""}</div>;
       default:
         return null;
     }
   };
 
   return (
-    <article className={cn("docv", forPrint ? "docv-print" : "docv-sheet", className)} aria-label={doc?.name || "Document"}>
+    <article className={cn("docv", forPrint ? "docv-print" : "docv-sheet", className)} aria-label={doc?.name || t("render.model.fileName")}>
       <style>{DOC_CSS}</style>
       {blocks.length === 0 ? (
-        <p className="docv-empty">This document is empty.</p>
+        <p className="docv-empty">{t("render.empty")}</p>
       ) : (
         blocks.map((b, i) => (
           <div key={b.id || i} data-doc-block={b.type} className="docv-block">

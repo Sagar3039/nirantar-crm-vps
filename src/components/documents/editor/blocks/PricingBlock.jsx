@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Field, SearchInput, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { pricingTotals } from "../../documentModel";
 import {
   addPricingItem, formatAmount, newPricingItem, productToPricingItem, removePricingItem, toAmountInput, updatePricingItem,
@@ -18,6 +19,7 @@ import { useDocumentProducts } from "../useDocumentProducts";
 const numberInput = cn(paperInputClass, "text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none");
 
 function ProductsPopover({ accountId, products, currency, onAdd }) {
+  const { t } = useTranslation("documents");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const { items, loading, error } = useDocumentProducts({ accountId, products, enabled: open });
@@ -30,19 +32,19 @@ function ProductsPopover({ accountId, products, currency, onAdd }) {
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQ(""); }}>
       <PopoverTrigger asChild>
         <Button type="button" size="sm" variant="outline">
-          <Package aria-hidden="true" /> Add from products
+          <Package aria-hidden="true" /> {t("editor.pricing.fromProducts")}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[320px] p-0">
         <div className="border-b border-line p-2">
-          <SearchInput value={q} onChange={setQ} placeholder="Search products…" aria-label="Search products" autoFocus />
+          <SearchInput value={q} onChange={setQ} placeholder={t("editor.pricing.searchHint")} aria-label={t("editor.pricing.search")} autoFocus />
         </div>
         <div className="max-h-[300px] overflow-y-auto p-1" aria-busy={loading || undefined}>
-          {loading ? <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">Loading products…</p> : null}
+          {loading ? <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">{t("editor.pricing.loading")}</p> : null}
           {!loading && error ? <p role="alert" className="px-2 py-6 text-center text-[12.5px] text-red-300">{error}</p> : null}
           {!loading && !error && !visible.length ? (
             <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">
-              {(items || []).length ? `No products match “${q}”.` : "No products yet. Add the things you sell under Payments > Products."}
+              {(items || []).length ? t("editor.pricing.noMatch", { q }) : t("editor.pricing.noProducts")}
             </p>
           ) : null}
           {!loading && !error ? visible.map((p) => {
@@ -61,7 +63,7 @@ function ProductsPopover({ accountId, products, currency, onAdd }) {
                 </span>
                 <span className="shrink-0 text-right text-[12.5px] tabular-nums text-ink-2">
                   {formatAmount(item.unit_price, currency)}
-                  {recurring ? <span className="block text-[11px] text-ink-3">per {p.interval}</span> : null}
+                  {recurring ? <span className="block text-[11px] text-ink-3">{t(`editor.pricing.per.${p.interval}`, { defaultValue: t("editor.pricing.perOther", { interval: p.interval }) })}</span> : null}
                 </span>
               </button>
             );
@@ -73,6 +75,7 @@ function ProductsPopover({ accountId, products, currency, onAdd }) {
 }
 
 export default function PricingBlock({ block, selected, readOnly, onChange, currency, accountId, products }) {
+  const { t } = useTranslation("documents");
   const cur = block.currency || currency || "USD";
   const items = block.items || [];
   const totals = pricingTotals(block);
@@ -88,28 +91,28 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
       <div data-block-content>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] border-collapse text-[14px]">
-            <caption className="sr-only">Pricing</caption>
+            <caption className="sr-only">{t("editor.pricing.caption")}</caption>
             <thead>
               <tr className="border-b-2 border-zinc-800 text-left text-[11.5px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
-                <th scope="col" className="py-2 pr-3">Item</th>
-                <th scope="col" className="w-20 px-2 py-2 text-right">Qty</th>
-                <th scope="col" className="w-32 px-2 py-2 text-right">Price</th>
-                <th scope="col" className="w-32 py-2 pl-2 text-right">Amount</th>
-                {editing ? <th scope="col" className="w-9"><span className="sr-only">Actions</span></th> : null}
+                <th scope="col" className="py-2 pr-3">{t("editor.pricing.item")}</th>
+                <th scope="col" className="w-20 px-2 py-2 text-right">{t("editor.pricing.qty")}</th>
+                <th scope="col" className="w-32 px-2 py-2 text-right">{t("editor.pricing.price")}</th>
+                <th scope="col" className="w-32 py-2 pl-2 text-right">{t("editor.pricing.amount")}</th>
+                {editing ? <th scope="col" className="w-9"><span className="sr-only">{t("editor.pricing.actions")}</span></th> : null}
               </tr>
             </thead>
             <tbody>
               {!items.length ? (
                 <tr>
                   <td colSpan={cols} className="py-6 text-center text-[13px] text-zinc-400">
-                    No line items yet{readOnly ? "." : ". Add one in the pricing settings below."}
+                    {readOnly ? t("editor.pricing.noItems") : t("editor.pricing.noItemsEdit")}
                   </td>
                 </tr>
               ) : null}
               {items.map((it, i) => {
                 const excluded = it.optional && !it.selected;
                 const amount = (Number(it.quantity) || 0) * (Number(it.unit_price) || 0);
-                const name = String(it.name || "").trim() || `Item ${i + 1}`;
+                const name = String(it.name || "").trim() || t("editor.pricing.itemN", { n: i + 1 });
                 return (
                   <tr key={it.id} className="border-b border-zinc-200 align-top">
                     <td className="py-2 pr-3">
@@ -122,15 +125,15 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                         <>
                           <input
                             type="text"
-                            aria-label={`Item ${i + 1} name`}
-                            placeholder="Item name"
+                            aria-label={t("editor.pricing.nameOf", { n: i + 1 })}
+                            placeholder={t("editor.pricing.itemName")}
                             value={it.name || ""}
                             onChange={(e) => patchItem(it.id, { name: e.target.value })}
                             className={cn(paperInputClass, "font-medium")}
                           />
                           <AutoGrowTextarea
-                            aria-label={`Item ${i + 1} description`}
-                            placeholder="Description (optional)"
+                            aria-label={t("editor.pricing.descOf", { n: i + 1 })}
+                            placeholder={t("editor.pricing.desc")}
                             value={it.description || ""}
                             onChange={(e) => patchItem(it.id, { description: e.target.value })}
                             className={cn(paperInputClass, "text-[13px] text-zinc-500")}
@@ -141,18 +144,18 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-zinc-600">
                           <label className="inline-flex items-center gap-1.5">
                             <input type="checkbox" className="h-3.5 w-3.5 accent-blue-600" checked={Boolean(it.optional)} onChange={(e) => patchItem(it.id, { optional: e.target.checked }, false)} />
-                            Optional
+                            {t("editor.pricing.optional")}
                           </label>
                           {it.optional ? (
                             <label className="inline-flex items-center gap-1.5">
                               <input type="checkbox" className="h-3.5 w-3.5 accent-blue-600" checked={Boolean(it.selected)} onChange={(e) => patchItem(it.id, { selected: e.target.checked }, false)} />
-                              Selected by default
+                              {t("editor.pricing.selectedDefault")}
                             </label>
                           ) : null}
                         </div>
                       ) : it.optional ? (
                         <span className="mt-1 inline-block rounded bg-zinc-100 px-1.5 py-0.5 text-[11.5px] text-zinc-600">
-                          Optional{it.selected ? ", selected by default" : ""}
+                          {it.selected ? t("editor.pricing.optionalSelected") : t("editor.pricing.optional")}
                         </span>
                       ) : null}
                     </td>
@@ -163,7 +166,7 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                           inputMode="decimal"
                           min="0"
                           step="any"
-                          aria-label={`${name} quantity`}
+                          aria-label={t("editor.pricing.qtyOf", { name })}
                           value={it.quantity ?? ""}
                           onChange={(e) => patchItem(it.id, { quantity: toAmountInput(e.target.value) })}
                           className={numberInput}
@@ -177,7 +180,7 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                           inputMode="decimal"
                           min="0"
                           step="0.01"
-                          aria-label={`${name} unit price (${cur})`}
+                          aria-label={t("editor.pricing.priceOf", { name, cur })}
                           value={it.unit_price ?? ""}
                           onChange={(e) => patchItem(it.id, { unit_price: toAmountInput(e.target.value) })}
                           className={numberInput}
@@ -186,13 +189,13 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                     </td>
                     <td className={cn("py-2.5 pl-2 text-right tabular-nums text-zinc-900", excluded && "text-zinc-400 line-through")}>
                       {formatAmount(amount, cur)}
-                      {excluded ? <span className="sr-only"> (not included unless selected)</span> : null}
+                      {excluded ? <span className="sr-only"> {t("editor.pricing.excluded")}</span> : null}
                     </td>
                     {editing ? (
                       <td className="py-2 pl-1 text-right">
                         <button
                           type="button"
-                          aria-label={`Remove ${name}`}
+                          aria-label={t("editor.pricing.remove", { name })}
                           onClick={() => onChange((b) => removePricingItem(b, it.id))}
                           className="grid h-7 w-7 place-items-center rounded text-zinc-400 hover:bg-red-50 hover:text-red-600"
                         >
@@ -208,35 +211,35 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
         </div>
 
         <dl className="ml-auto mt-3 w-full max-w-[300px] space-y-1 text-[14px] text-zinc-700">
-          <div className="flex justify-between gap-4"><dt>Subtotal</dt><dd className="tabular-nums">{formatAmount(totals.subtotal, cur)}</dd></div>
+          <div className="flex justify-between gap-4"><dt>{t("editor.pricing.subtotal")}</dt><dd className="tabular-nums">{formatAmount(totals.subtotal, cur)}</dd></div>
           {totals.discount > 0 ? (
-            <div className="flex justify-between gap-4"><dt>Discount</dt><dd className="tabular-nums">−{formatAmount(totals.discount, cur)}</dd></div>
+            <div className="flex justify-between gap-4"><dt>{t("editor.pricing.discount")}</dt><dd className="tabular-nums">−{formatAmount(totals.discount, cur)}</dd></div>
           ) : null}
           {tax > 0 ? (
-            <div className="flex justify-between gap-4"><dt>Tax ({tax}%)</dt><dd className="tabular-nums">{formatAmount(totals.tax, cur)}</dd></div>
+            <div className="flex justify-between gap-4"><dt>{t("editor.pricing.taxN", { n: tax })}</dt><dd className="tabular-nums">{formatAmount(totals.tax, cur)}</dd></div>
           ) : null}
           <div className="flex justify-between gap-4 border-t-2 border-zinc-800 pt-2 text-[15px] font-semibold text-zinc-900">
-            <dt>Total</dt><dd className="tabular-nums">{formatAmount(totals.total, cur)}</dd>
+            <dt>{t("editor.pricing.total")}</dt><dd className="tabular-nums">{formatAmount(totals.total, cur)}</dd>
           </div>
         </dl>
       </div>
 
       {editing ? (
-        <SettingsBar label="Pricing options" className="space-y-3">
+        <SettingsBar label={t("editor.pricing.options")} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="outline" onClick={() => onChange((b) => addPricingItem(b, newPricingItem()))}>
-              <Plus aria-hidden="true" /> Add line item
+              <Plus aria-hidden="true" /> {t("editor.pricing.addItem")}
             </Button>
             {canAddProducts ? (
               <ProductsPopover accountId={accountId} products={products} currency={cur} onAdd={(item) => onChange((b) => addPricingItem(b, item))} />
             ) : null}
-            <span className="ml-auto text-[12px] text-ink-3">Prices in {cur}</span>
+            <span className="ml-auto text-[12px] text-ink-3">{t("editor.pricing.pricesIn", { cur })}</span>
             {currency && block.currency && block.currency !== currency ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => onChange({ currency })}>Use {currency}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => onChange({ currency })}>{t("editor.pricing.use", { cur: currency })}</Button>
             ) : null}
           </div>
           <div className="grid grid-cols-2 gap-3 sm:max-w-[360px]">
-            <Field label="Tax (%)">
+            <Field label={t("editor.pricing.tax")}>
               <input
                 type="number"
                 inputMode="decimal"
@@ -248,7 +251,7 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
                 onChange={(e) => { const v = toAmountInput(e.target.value); onChange({ tax_percent: v === "" ? "" : Math.min(100, v) }, { typing: true }); }}
               />
             </Field>
-            <Field label={`Discount (${cur})`}>
+            <Field label={t("editor.pricing.discountIn", { cur })}>
               <input
                 type="number"
                 inputMode="decimal"
@@ -260,7 +263,7 @@ export default function PricingBlock({ block, selected, readOnly, onChange, curr
               />
             </Field>
           </div>
-          <p className="text-[12px] text-ink-3">Optional items count toward the total only when they are selected.</p>
+          <p className="text-[12px] text-ink-3">{t("editor.pricing.optionalHint")}</p>
         </SettingsBar>
       ) : null}
     </>

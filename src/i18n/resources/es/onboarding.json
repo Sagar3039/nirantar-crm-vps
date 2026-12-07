@@ -112,5 +112,183 @@
   "footer": {
     "finishing": "Finalizando…",
     "finish": "Finalizar configuración"
+  },
+  "launchpad": {
+    "steps": {
+      "business_profile": {
+        "title": "Completa el perfil de tu negocio",
+        "description": "Agrega el nombre de la empresa, el correo, el teléfono, la dirección y la zona horaria que se usan en reservas y mensajes.",
+        "category": "Cuenta",
+        "action": "Editar perfil"
+      },
+      "twilio_phone": {
+        "title": "Asigna un número de teléfono",
+        "description": "Usa un número de Twilio para hacer y recibir llamadas desde el navegador y enviar SMS bidireccionales.",
+        "category": "Voz y SMS",
+        "action": "Configurar teléfono"
+      },
+      "first_contact": {
+        "title": "Agrega tu primer contacto",
+        "description": "Crea un contacto o importa un CSV con etiquetas y campos personalizados.",
+        "category": "Contactos",
+        "action": "Agregar contactos"
+      },
+      "first_opportunity": {
+        "title": "Crea una oportunidad",
+        "description": "Sigue un negocio en el tablero del pipeline con su valor y fecha de cierre.",
+        "category": "Pipeline",
+        "action": "Abrir pipeline"
+      },
+      "first_conversation": {
+        "title": "Envía un mensaje o haz una llamada",
+        "description": "Envía un SMS o un mensaje de WhatsApp, o llama desde el navegador, para comprobar que las conversaciones se registran.",
+        "category": "Conversaciones",
+        "action": "Abrir conversaciones"
+      },
+      "automation_workflow": {
+        "title": "Configura un flujo de trabajo de seguimiento",
+        "description": "Responde automáticamente a los nuevos clientes potenciales y muévelos entre etapas del pipeline.",
+        "category": "Automatización",
+        "action": "Crear flujo de trabajo"
+      },
+      "email_settings": {
+        "title": "Verifica un remitente de correo",
+        "description": "Define la dirección de remitente verificada que se usa en notificaciones y campañas de correo.",
+        "category": "Correo",
+        "action": "Configurar correo"
+      },
+      "team_staff": {
+        "title": "Agrega un miembro del equipo",
+        "description": "Invita a personal o asigna a un compañero de la agencia para repartir los clientes potenciales.",
+        "category": "Equipo",
+        "action": "Asignar personal"
+      }
+    },
+    "badge": {
+      "profileComplete": "Perfil completo",
+      "profileIncomplete": "Perfil incompleto",
+      "activeNumber": "Número activo",
+      "noNumber": "Aún no hay número",
+      "contacts_one": "{{n}} contacto",
+      "contacts_many": "{{n}} contactos",
+      "contacts_other": "{{n}} contactos",
+      "noContacts": "Aún no hay contactos",
+      "opportunities_one": "{{n}} oportunidad",
+      "opportunities_many": "{{n}} oportunidades",
+      "opportunities_other": "{{n}} oportunidades",
+      "noOpportunities": "Aún no hay oportunidades",
+      "conversations_one": "{{n}} conversación registrada",
+      "conversations_many": "{{n}} conversaciones registradas",
+      "conversations_other": "{{n}} conversaciones registradas",
+      "noConversations": "Aún no hay nada registrado",
+      "workflow": "Flujo de trabajo configurado",
+      "noWorkflow": "Aún no hay flujo de trabajo",
+      "noSender": "Aún no hay remitente",
+      "team_one": "{{n}} miembro del equipo",
+      "team_many": "{{n}} miembros del equipo",
+      "team_other": "{{n}} miembros del equipo",
+      "noTeam": "Aún no hay miembros del equipo"
+    },
+    "updated": "Lista actualizada",
+    "copied": "¡{{field}} copiado al portapapeles!",
+    "title": "Inicio rápido",
+    "description": "Completa estos pasos para dejar lista esta cuenta. Los pasos se marcan solos cuando se detecta la configuración.",
+    "checking": "Comprobando…",
+    "checkAgain": "Comprobar de nuevo",
+    "filter": {
+      "all": "Todos {{n}}",
+      "pending": "Pendientes {{n}}",
+      "done": "Hechos {{n}}"
+    },
+    "perm": {
+      "tasks": "Crear tareas",
+      "viewer": "Los lectores pueden ver, pero no cambiar nada.",
+      "invite": "Invitar a miembros del equipo",
+      "inviteHelp": "Solo los administradores de la cuenta pueden invitar y gestionar al personal."
+    },
+    "progress": "Progreso de la configuración",
+    "stepsDone_one": "{{done}} de {{count}} paso hecho",
+    "stepsDone_many": "{{done}} de {{count}} pasos hechos",
+    "stepsDone_other": "{{done}} de {{count}} pasos hechos",
+    "percent": "{{n}} %",
+    "count": {
+      "conversations": "Conversaciones",
+      "tasks": "Tareas",
+      "contacts": "Contactos",
+      "opportunities": "Oportunidades"
+    },
+    "stepsTitle": "Pasos de configuración",
+    "stepsBody": "Haz clic en el círculo para marcar tú mismo un paso como hecho.",
+    "empty": {
+      "noneDone": "Aún no hay pasos hechos",
+      "allDone": "Todos los pasos están hechos",
+      "noneDoneBody": "Los pasos que termines aparecen aquí.",
+      "allDoneBody": "Esta cuenta está configurada. Puedes volver a cualquier paso."
+    },
+    "showAll": "Mostrar todos los pasos",
+    "done": "Hecho",
+    "notDone": "Aún no está hecho",
+    "next": "Siguiente",
+    "detected": "Detectado",
+    "task": {
+      "needTitle": "Escribe un título para la tarea",
+      "created": "¡Tarea creada!",
+      "failed": "No se pudo crear la tarea",
+      "new": "Nueva tarea",
+      "intro": "Agrega una tarea pendiente para esta cuenta.",
+      "title": "Título",
+      "placeholder": "Dar seguimiento a la propuesta…",
+      "due": "Fecha de vencimiento",
+      "priority": "Prioridad",
+      "low": "Baja",
+      "medium": "Media",
+      "high": "Alta",
+      "create": "Crear tarea"
+    },
+    "invite": {
+      "needEmail": "Escribe una dirección de correo",
+      "addedNoEmail": "Se agregó a {{email}}, pero no se pudo enviar el correo de invitación. Reenvíalo desde Mi personal.",
+      "sent": "Invitación enviada a {{email}}",
+      "access": "{{email}} ahora tiene acceso a esta cuenta",
+      "failed": "No se pudo invitar al miembro del personal",
+      "title": "Asignar personal",
+      "intro": "Invita a alguien nuevo o da acceso a esta cuenta a un compañero de la agencia.",
+      "addedTitle": "Miembro agregado e invitado",
+      "accessTitle": "El miembro ahora tiene acceso",
+      "emailedNew": "Enviamos a {{email}} un enlace para crear su contraseña.",
+      "emailedExisting": "Avisamos a {{email}} por correo.",
+      "emailFailed": "No se pudo enviar el correo a {{email}}. Reenvíalo desde Mi personal.",
+      "email": "Correo",
+      "copyEmail": "Copiar correo",
+      "tempPassword": "Contraseña temporal",
+      "copyPassword": "Copiar contraseña temporal",
+      "password": "Contraseña",
+      "new": "Invitar nuevo",
+      "existing": "Miembro existente",
+      "existingN": "Miembro existente ({{n}})",
+      "first": "Nombre",
+      "last": "Apellido",
+      "workEmail": "Correo de trabajo",
+      "mobile": "Móvil (opcional)",
+      "role": "Rol",
+      "salesRep": "Representante de ventas",
+      "manager": "Gerente",
+      "sending": "Enviando…",
+      "send": "Enviar invitación"
+    },
+    "assign": {
+      "needMember": "Selecciona un miembro del equipo",
+      "done": "¡Miembro del equipo asignado a este espacio de trabajo!",
+      "failed": "No se pudo asignar al miembro del equipo",
+      "ownerOnly": "Solo el propietario de la agencia puede ver el equipo de la agencia",
+      "ownerOnlyBody": "Pide al propietario de la agencia que asigne aquí a un compañero existente, o cambia a Invitar nuevo.",
+      "none": "No hay otros miembros en la agencia",
+      "noneBody": "Cambia a Invitar nuevo para agregar a un colega.",
+      "member": "Miembro del equipo",
+      "pick": "Selecciona un miembro del equipo…",
+      "already": "ya asignado",
+      "assigning": "Asignando…",
+      "submit": "Asignar miembro"
+    }
   }
 }

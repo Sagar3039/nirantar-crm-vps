@@ -29,14 +29,14 @@ import { editorValueOf, isDraft, isSignDocument, canDeleteDocument, flattenField
 import { useLiveRecord, useLiveTemplates, useSubAccountInfo, useContactsById, softDeleteTemplate, updateDocument, updateTemplate } from "./documentsData";
 import { duplicateAction, saveAsTemplateAction, downloadAction, deleteAction } from "./documentActions";
 import { DocumentEditor } from "./external";
-import { DocStatusPill, SaveIndicator, PreviewDialog, fmtDate } from "./ui";
+import { DocStatusPill, SaveIndicator, PreviewDialog, fmtDate, KIND_LABEL } from "./ui";
 import SendDocumentDialog from "./SendDocumentDialog";
 import DocumentDetailDrawer from "./DocumentDetailDrawer";
 import NewDocumentDialog from "./NewDocumentDialog";
 import { reportBoundaryError } from "@/lib/errorReporting";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
 
-// Anyone who can see documents can edit them unless they are a viewer.
-const LOCK_REASON = "Viewers can look but not change anything.";
 const AUTOSAVE_MS = 800;
 const RETRY_MS = 5000;
 /** Firestore rejects `undefined`; the JSON round trip drops it (blocks are plain JSON anyway). */
@@ -49,6 +49,9 @@ export default function DocumentEditorRoute() {
 }
 
 function DocumentEditorPage() {
+  const { t } = useTranslation("documents");
+  // Anyone who can see documents can edit them unless they are a viewer.
+  const LOCK_REASON = t("manage.perm.viewers");
   const { accountId, documentId, templateId } = useParams();
   const isTemplate = Boolean(templateId);
   const id = isTemplate ? templateId : documentId;
@@ -132,24 +135,24 @@ function DocumentEditorPage() {
     } catch (err) {
       if (err?.code === "permission-denied") {
         setSaveState(editableRef.current ? "denied" : "locked");
-        toast.error(editableRef.current ? "You don't have permission to change this, so your edits can't be saved." : "This document was already sent, so it can't be changed.", { id: "doc-save" });
+        toast.error(editableRef.current ? tr("documents:manage.editor.saveDenied") : tr("documents:manage.editor.saveSent"), { id: "doc-save" });
         return false;
       }
       if (err?.code === "not-found" || err?.status === 404) {
         setSaveState("error");
-        toast.error("This was deleted, so your changes can't be saved.", { id: "doc-save" });
+        toast.error(tr("documents:manage.editor.saveDeleted"), { id: "doc-save" });
         return false;
       }
       if (err?.code === "invalid-argument") {
         // A request that can never succeed: report it once instead of retrying every few seconds.
         console.error("Autosave failed:", err);
         setSaveState("error");
-        toast.error("Your changes can't be saved here. Reload the page and try again.", { id: "doc-save" });
+        toast.error(tr("documents:manage.editor.saveInvalid"), { id: "doc-save" });
         return false;
       }
       console.error("Autosave failed:", err);
       setSaveState("error");
-      toast.error("Could not save changes. Check your connection - we'll keep trying.", { id: "doc-save" });
+      toast.error(tr("documents:manage.editor.saveFailed"), { id: "doc-save" });
       clearTimeout(timer.current);
       timer.current = setTimeout(() => saveRef.current?.(), RETRY_MS);
       return false;
@@ -192,7 +195,7 @@ function DocumentEditorPage() {
   const leave = async (to) => {
     if (editableRef.current && pending()) {
       const ok = await flushSave();
-      if (!ok && !(await confirmAction({ title: "Leave without saving?", description: "Your latest changes could not be saved. If you leave now, they are lost.", confirmText: "Leave Anyway" }))) return;
+      if (!ok && !(await confirmAction({ title: tr("documents:manage.editor.leaveTitle"), description: tr("documents:manage.editor.leaveBody"), confirmText: tr("documents:manage.editor.leaveConfirm") }))) return;
     }
     navigate(to);
   };
@@ -204,33 +207,33 @@ function DocumentEditorPage() {
 
   const openSend = async () => {
     const ok = await flushSave();
-    if (!ok) { toast.error("Your latest changes aren't saved yet. Fix that first."); return; }
+    if (!ok) { toast.error(t("manage.editor.notSaved")); return; }
     setSendOpen(true);
   };
 
   if (!canSee) {
     return (
       <AccessWall
-        label="Documents & Contracts"
+        label={t("manage.moduleName")}
         requestKey="payments"
         accountId={accountId}
         icon={isTemplate ? LayoutTemplate : Info}
-        reason="Documents & Contracts are part of the Payments permission, which your role doesn't include."
-        help="An account admin can turn on Payments for you in Settings > My Staff."
+        reason={t("manage.editor.wallReason")}
+        help={t("manage.editor.wallHelp")}
       />
     );
   }
   if (loadState === "loading" || (remote && !value)) {
-    return <Shell><div role="status" aria-label="Loading" className="flex items-center gap-2 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading…</div></Shell>;
+    return <Shell><div role="status" aria-label={t("manage.editor.loading")} className="flex items-center gap-2 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("manage.editor.loading")}…</div></Shell>;
   }
   if (loadState !== "ready" || !remote) {
     return (
       <Shell>
         <EmptyState
           icon={isTemplate ? LayoutTemplate : Info}
-          title={loadState === "denied" ? "You don't have access to this" : loadState === "error" ? "This couldn't be loaded" : isTemplate ? "Template not found" : "Document not found"}
-          body={loadState === "error" ? "Check your connection and try again." : "It may have been deleted, or it belongs to another account."}
-          action={<Button asChild variant="outline"><Link to={backTo}><ArrowLeft aria-hidden="true" /> Back to {isTemplate ? "templates" : "documents"}</Link></Button>}
+          title={loadState === "denied" ? t("manage.editor.denied") : loadState === "error" ? t("manage.editor.loadFailed") : isTemplate ? t("manage.editor.templateMissing") : t("manage.editor.docMissing")}
+          body={loadState === "error" ? t("manage.checkConnection") : t("manage.editor.missingBody")}
+          action={<Button asChild variant="outline"><Link to={backTo}><ArrowLeft aria-hidden="true" /> {isTemplate ? t("manage.editor.backTemplates") : t("manage.editor.backDocuments")}</Link></Button>}
         />
       </Shell>
     );
@@ -243,20 +246,20 @@ function DocumentEditorPage() {
   const moreItems = isTemplate
     ? [
         !deletedTemplate && {
-          label: "Delete template", icon: Trash2, danger: true, locked: !canEdit && "Delete templates",
+          label: t("manage.editor.deleteTemplate"), icon: Trash2, danger: true, locked: !canEdit && t("manage.perm.deleteTemplates"),
           onSelect: async () => {
-            if (!(await confirmAction({ title: `Delete "${remote.name || "Untitled template"}"?`, description: "Documents already made from it are not affected.", confirmText: "Delete Template" }))) return;
-            try { await softDeleteTemplate(remote.id, remote.sub_account_id); toast.success("Template deleted"); navigate(backTo); } catch { toast.error("Could not delete the template."); }
+            if (!(await confirmAction({ title: t("manage.templates.deleteTitle", { name: remote.name || t("manage.templates.untitled") }), description: t("manage.templates.deleteBody"), confirmText: t("manage.templates.deleteConfirm") }))) return;
+            try { await softDeleteTemplate(remote.id, remote.sub_account_id); toast.success(t("manage.templates.deleted")); navigate(backTo); } catch { toast.error(t("manage.templates.deleteFailed")); }
           },
         },
       ]
     : [
-        canCreate && { label: "Duplicate", icon: Copy, onSelect: async () => { if (editable) await flushSave(); const nid = await duplicateAction({ doc: current, uid }); if (nid) navigate(`/account/${accountId}/documents/${nid}`); } },
-        canEdit && { label: "Save as template", icon: FilePlus2, onSelect: async () => { if (editable) await flushSave(); await saveAsTemplateAction({ doc: current, uid }); } },
-        { label: "Download PDF", icon: Download, onSelect: () => downloadAction({ accountId, doc: current }) },
+        canCreate && { label: t("manage.duplicate"), icon: Copy, onSelect: async () => { if (editable) await flushSave(); const nid = await duplicateAction({ doc: current, uid }); if (nid) navigate(`/account/${accountId}/documents/${nid}`); } },
+        canEdit && { label: t("manage.list.saveTemplate"), icon: FilePlus2, onSelect: async () => { if (editable) await flushSave(); await saveAsTemplateAction({ doc: current, uid }); } },
+        { label: t("manage.list.pdf"), icon: Download, onSelect: () => downloadAction({ accountId, doc: current }) },
         canDeleteDocument(remote) && { separator: true },
         canDeleteDocument(remote) && {
-          label: "Delete", icon: Trash2, danger: true, locked: !canEdit && "Delete documents",
+          label: t("common:actions.delete"), icon: Trash2, danger: true, locked: !canEdit && t("manage.perm.deleteDocs"),
           onSelect: async () => { clearTimeout(timer.current); editSeq.current = savedSeq.current; if (await deleteAction({ doc: remote })) navigate(backTo); },
         },
       ];
@@ -271,52 +274,52 @@ function DocumentEditorPage() {
           onClick={() => leave(backTo)}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
         >
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> <span className="max-sm:sr-only">{isTemplate ? "Templates" : "Documents"}</span>
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> <span className="max-sm:sr-only">{isTemplate ? t("manage.templates.title") : t("manage.list.title")}</span>
         </button>
         <div className="flex min-w-0 flex-1 items-center gap-2 max-md:order-last max-md:basis-full">
           {editable ? (
             <input
-              aria-label={isTemplate ? "Template name" : "Document name"}
+              aria-label={isTemplate ? t("manage.editor.templateName") : t("manage.new.name")}
               value={value.name}
               maxLength={160}
-              placeholder="Untitled"
+              placeholder={t("manage.editor.untitled")}
               onChange={(e) => onChange({ ...valueRef.current, name: e.target.value })}
               className="h-8 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-[14px] font-semibold text-ink transition-colors hover:border-line-2 focus:border-primary/60 focus:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 sm:max-w-[420px]"
             />
           ) : (
-            <h1 className="min-w-0 truncate px-2 text-[14px] font-semibold text-ink">{value.name || "Untitled"}</h1>
+            <h1 className="min-w-0 truncate px-2 text-[14px] font-semibold text-ink">{value.name || t("manage.editor.untitled")}</h1>
           )}
           {editable ? (
-            <NativeSelect size="sm" aria-label="Type" className="w-[130px] shrink-0" value={value.kind} onChange={(e) => onChange({ ...valueRef.current, kind: e.target.value })}>
-              {DOCUMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+            <NativeSelect size="sm" aria-label={t("manage.new.type")} className="w-[130px] shrink-0" value={value.kind} onChange={(e) => onChange({ ...valueRef.current, kind: e.target.value })}>
+              {DOCUMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{KIND_LABEL[k.value]}</option>)}
             </NativeSelect>
           ) : null}
           {isTemplate ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-2 bg-surface-3 px-2 py-0.5 text-[11.5px] font-medium text-ink-2"><LayoutTemplate aria-hidden="true" className="h-3 w-3" /> {deletedTemplate ? "Deleted template" : "Template"}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-2 bg-surface-3 px-2 py-0.5 text-[11.5px] font-medium text-ink-2"><LayoutTemplate aria-hidden="true" className="h-3 w-3" /> {deletedTemplate ? t("manage.editor.deletedTemplate") : t("manage.editor.template")}</span>
           ) : (
             <DocStatusPill status={remote.status} className="shrink-0" />
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
           {editable && <SaveIndicator state={saveState} onRetry={flushSave} />}
-          <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setPreviewOpen(true)}><Eye aria-hidden="true" /> <span className="max-sm:sr-only">Preview</span></Button>
+          <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setPreviewOpen(true)}><Eye aria-hidden="true" /> <span className="max-sm:sr-only">{t("manage.preview")}</span></Button>
           {!isTemplate && sentDoc && (
-            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setDetailsOpen(true)}><PanelRight aria-hidden="true" /> <span className="max-sm:sr-only">Details</span></Button>
+            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setDetailsOpen(true)}><PanelRight aria-hidden="true" /> <span className="max-sm:sr-only">{t("manage.editor.details")}</span></Button>
           )}
           {!isTemplate && !sentDoc && (canEdit ? (
-            <Button type="button" size="sm" className="h-8" onClick={openSend} disabled={saveState === "saving"}><Send aria-hidden="true" /> Send</Button>
+            <Button type="button" size="sm" className="h-8" onClick={openSend} disabled={saveState === "saving"}><Send aria-hidden="true" /> {t("manage.list.send")}</Button>
           ) : (
-            <LockedButton variant="default" size="sm" className="h-8" icon={Send} label="Send documents" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Send</LockedButton>
+            <LockedButton variant="default" size="sm" className="h-8" icon={Send} label={t("manage.perm.send")} requestKey="payments" accountId={accountId} reason={LOCK_REASON}>{t("manage.list.send")}</LockedButton>
           ))}
           {isTemplate && !deletedTemplate && (canCreate ? (
-            <Button type="button" size="sm" className="h-8" onClick={async () => { if (editable) await flushSave(); setUseOpen(true); }}>Use template</Button>
+            <Button type="button" size="sm" className="h-8" onClick={async () => { if (editable) await flushSave(); setUseOpen(true); }}>{t("manage.templates.use")}</Button>
           ) : (
-            <LockedButton variant="default" size="sm" className="h-8" label="Create documents" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Use template</LockedButton>
+            <LockedButton variant="default" size="sm" className="h-8" label={t("manage.perm.createDocs")} requestKey="payments" accountId={accountId} reason={LOCK_REASON}>{t("manage.templates.use")}</LockedButton>
           ))}
           {menu.length > 0 && (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <button type="button" aria-label="More actions" className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink data-[state=open]:bg-surface-3">
+                <button type="button" aria-label={t("manage.editor.more")} className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink data-[state=open]:bg-surface-3">
                   <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                 </button>
               </DropdownMenuTrigger>
@@ -325,12 +328,12 @@ function DocumentEditorPage() {
                   <DropdownMenuItem
                     key={m.label}
                     disabled={Boolean(m.locked)}
-                    title={m.locked ? `Locked - ask an admin for '${m.locked}'` : undefined}
+                    title={m.locked ? t("manage.editor.lockedItem", { what: m.locked }) : undefined}
                     onSelect={() => m.onSelect()}
                     className={cn("text-[13px]", m.danger && "text-red-300 focus:text-red-200", m.locked && "cursor-not-allowed data-[disabled]:pointer-events-auto")}
                   >
                     <m.icon aria-hidden="true" className="h-4 w-4 opacity-80" /> {m.label}
-                    {m.locked && <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span></>}
+                    {m.locked && <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">{t("manage.contact.locked")}</span></>}
                   </DropdownMenuItem>
                 )))}
               </DropdownMenuContent>
@@ -343,23 +346,23 @@ function DocumentEditorPage() {
         <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-[13px] text-ink-2">
           <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
           {sentDoc
-            ? <span className="min-w-0 flex-1">Sent{toMillis(remote.sent_at) ? ` on ${fmtDate(remote.sent_at)}` : ""}, so it can't be changed. To make changes, void it and send an updated copy.</span>
+            ? <span className="min-w-0 flex-1">{toMillis(remote.sent_at) ? t("manage.editor.sentOnLocked", { date: fmtDate(remote.sent_at) }) : t("manage.editor.sentLocked")}</span>
             : deletedTemplate
-              ? <span className="min-w-0 flex-1">This template was deleted. You can still look at it.</span>
-              : <span className="min-w-0 flex-1">View only. {LOCK_REASON} An admin can give you edit access.</span>}
-          {sentDoc && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setDetailsOpen(true)}>Details and activity</Button>}
+              ? <span className="min-w-0 flex-1">{t("manage.editor.deletedBanner")}</span>
+              : <span className="min-w-0 flex-1">{t("manage.editor.viewOnly", { reason: LOCK_REASON })}</span>}
+          {sentDoc && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setDetailsOpen(true)}>{t("manage.list.details")}</Button>}
           {!sentDoc && !deletedTemplate && !canEdit && (
-            <RequestAccessButton variant="outline" size="sm" className="h-7 px-2" accountId={accountId} requestKey="payments" label="Edit documents">
-              Request edit access
+            <RequestAccessButton variant="outline" size="sm" className="h-7 px-2" accountId={accountId} requestKey="payments" label={t("manage.perm.edit")}>
+              {t("manage.editor.requestEdit")}
             </RequestAccessButton>
           )}
         </div>
       )}
 
       {/* editor */}
-      <main className="min-h-0 flex-1 overflow-auto p-2 sm:p-3" aria-label={isTemplate ? "Template editor" : "Document editor"}>
+      <main className="min-h-0 flex-1 overflow-auto p-2 sm:p-3" aria-label={isTemplate ? t("manage.editor.templateEditor") : t("manage.editor.documentEditor")}>
         <EditorBoundary>
-          <Suspense fallback={<div role="status" aria-label="Loading editor" className="flex items-center justify-center py-20"><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-ink-3" /></div>}>
+          <Suspense fallback={<div role="status" aria-label={t("manage.editor.loadingEditor")} className="flex items-center justify-center py-20"><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-ink-3" /></div>}>
             <DocumentEditor
               value={value}
               onChange={onChange}
@@ -374,8 +377,8 @@ function DocumentEditorPage() {
       <PreviewDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}
-        title={`Preview: ${value.name || "Untitled"}`}
-        description={isTemplate || isDraft(remote) ? "This is what recipients see. Merge tags are filled in when it is sent." : undefined}
+        title={t("manage.editor.previewTitle", { name: value.name || t("manage.editor.untitled") })}
+        description={isTemplate || isDraft(remote) ? t("manage.editor.previewBody") : undefined}
         doc={current}
         values={flattenFieldValues(remote.field_values)}
       />
@@ -408,7 +411,7 @@ function DocumentEditorPage() {
           open={useOpen}
           onOpenChange={setUseOpen}
           accountId={accountId}
-          templates={templatesState.templates.some((t) => t.id === remote.id) ? templatesState.templates : [{ ...current }, ...templatesState.templates]}
+          templates={templatesState.templates.some((tpl) => tpl.id === remote.id) ? templatesState.templates : [{ ...current }, ...templatesState.templates]}
           templatesLoading={templatesState.loading}
           info={info}
           uid={uid}
@@ -433,9 +436,9 @@ class EditorBoundary extends Component {
     if (this.state.failed) {
       return (
         <div className="flex flex-col items-center gap-3 py-20 text-center">
-          <p className="text-[14px] font-semibold text-ink">The editor couldn't be shown</p>
-          <p className="max-w-sm text-[13px] text-ink-3">Your saved work is safe. Reload the page to try again.</p>
-          <Button variant="outline" onClick={() => window.location.reload()}>Reload</Button>
+          <p className="text-[14px] font-semibold text-ink">{tr("documents:manage.editor.crashTitle")}</p>
+          <p className="max-w-sm text-[13px] text-ink-3">{tr("documents:manage.editor.crashBody")}</p>
+          <Button variant="outline" onClick={() => window.location.reload()}>{tr("documents:manage.editor.reload")}</Button>
         </div>
       );
     }

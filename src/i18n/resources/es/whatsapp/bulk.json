@@ -1,0 +1,20 @@
+{
+  "startFailed": "No se pudo iniciar el envío masivo de WhatsApp.",
+  "title": "WhatsApp masivo",
+  "subtitleTemplate_one": "Enviar una plantilla aprobada a {{n}} contacto seleccionado",
+  "subtitleTemplate_many": "Enviar una plantilla aprobada a {{n}} contactos seleccionados",
+  "subtitleTemplate_other": "Enviar una plantilla aprobada a {{n}} contactos seleccionados",
+  "subtitleMessage_one": "Enviar un mensaje de WhatsApp a {{n}} contacto seleccionado",
+  "subtitleMessage_many": "Enviar un mensaje de WhatsApp a {{n}} contactos seleccionados",
+  "subtitleMessage_other": "Enviar un mensaje de WhatsApp a {{n}} contactos seleccionados",
+  "avatarsTitle": "Enviar WhatsApp a los contactos seleccionados",
+  "checking": "Comprobando quién puede recibirlo…",
+  "loadingSettings": "Cargando la configuración de WhatsApp…",
+  "message": "Mensaje de WhatsApp",
+  "placeholder": "Escribe tu mensaje aquí",
+  "twilioHint": "Twilio entrega WhatsApp de texto libre solo a contactos que te escribieron en las últimas 24 horas.",
+  "previewFor": "Vista previa para {{name}}:",
+  "firstContact": "el primer contacto",
+  "sendTemplate": "Enviar plantilla",
+  "send": "Enviar WhatsApp"
+}

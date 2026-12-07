@@ -1,11 +1,11 @@
 /** The dashboard's date range presets -> { from, to, tz } (ISO). Pure: Node tests import it. */
 export const RANGE_PRESETS = [
-  { key: "today", label: "Today" },
-  { key: "7d", label: "7 days" },
-  { key: "30d", label: "30 days" },
-  { key: "90d", label: "90 days" },
-  { key: "month", label: "This month" },
-  { key: "custom", label: "Custom" },
+  { key: "today", label: "Today" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
+  { key: "7d", label: "7 days" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
+  { key: "30d", label: "30 days" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
+  { key: "90d", label: "90 days" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
+  { key: "month", label: "This month" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
+  { key: "custom", label: "Custom" }, // i18n-ignore: English fallback; shown through dashboard:range.preset
 ];
 
 const startOfLocalDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

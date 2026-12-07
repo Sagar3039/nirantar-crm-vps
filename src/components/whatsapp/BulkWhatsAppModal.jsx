@@ -13,6 +13,8 @@ import { ActionNameField, ConsentCheckbox, MessageToolbar, SelectedAvatars } fro
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import TemplatePicker from "./TemplatePicker";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 import { useWhatsAppStatus, useWhatsAppTemplates } from "./useWhatsApp";
 
 /**
@@ -23,6 +25,7 @@ import { useWhatsAppStatus, useWhatsAppTemplates } from "./useWhatsApp";
  *   contacts (optional): the selected contact records, for the avatars and the preview.
  */
 export default function BulkWhatsAppModal({ accountId, contactIds, contacts = null, selection: given = null, onClose, onStarted, timeZone: knownTz = null }) {
+  const { t } = useTranslation("whatsapp");
   const { status, loading: statusLoading, error: statusError } = useWhatsAppStatus(accountId);
   const meta = status?.provider === "meta";
   const { templates, loading } = useWhatsAppTemplates(accountId, meta);
@@ -36,7 +39,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   const textRef = useRef(null);
-  const selected = templates.find((t) => t.id === value.template_id);
+  const selected = templates.find((tpl) => tpl.id === value.template_id);
   const list = useMemo(() => (Array.isArray(contacts) && contacts.length ? contacts : contactIds.map((id) => ({ id }))), [contacts, contactIds]);
   const known = Array.isArray(contacts) && contacts.length > 0;
   const selection = useMemo(() => given || { contactIds, spec: null, total: contactIds.length }, [given, contactIds]);
@@ -74,7 +77,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
       }));
       onStarted?.(res);
     } catch (e) {
-      toast.error(e?.message || "Could not start the WhatsApp broadcast.");
+      toast.error(e?.message || t("bulk.startFailed"));
       setBusy(false);
     }
   };
@@ -84,28 +87,28 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
     <Dialog open onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
       <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 p-0">
         <div className="px-6 pb-2 pt-5 pr-12">
-          <DialogTitle className="text-[18px] font-semibold text-ink">Bulk WhatsApp</DialogTitle>
-          <DialogDescription className="mt-1 text-[13px] text-ink-3">{meta ? "Send an approved template" : "Send a WhatsApp message"} to {n} selected contact{n === 1 ? "" : "s"}</DialogDescription>
+          <DialogTitle className="text-[18px] font-semibold text-ink">{t("bulk.title")}</DialogTitle>
+          <DialogDescription className="mt-1 text-[13px] text-ink-3">{t(meta ? "bulk.subtitleTemplate" : "bulk.subtitleMessage", { count: n, n: formatNumber(n) })}</DialogDescription>
         </div>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          <SelectedAvatars contacts={list} total={n} title="Send WhatsApp to selected contacts" summary={summary} />
-          {checking && <p className="text-[12px] text-ink-3">Checking who can receive it…</p>}
+          <SelectedAvatars contacts={list} total={n} title={t("bulk.avatarsTitle")} summary={summary} />
+          {checking && <p className="text-[12px] text-ink-3">{t("bulk.checking")}</p>}
           <ActionNameField id="bulk-wa-name" value={actionName} onChange={setActionName} disabled={busy} />
           {statusLoading ? (
-            <p className="text-[13px] text-ink-3">Loading WhatsApp settings…</p>
+            <p className="text-[13px] text-ink-3">{t("bulk.loadingSettings")}</p>
           ) : statusError ? (
             <p role="alert" className="text-[13px] text-red-300">{statusError}</p>
           ) : meta ? (
             <TemplatePicker accountId={accountId} templates={templates} loading={loading} value={value} onChange={setValue} idPrefix="wa-bulk" />
           ) : (
             <div className="space-y-1.5">
-              <label htmlFor="bulk-whatsapp" className="block text-[12.5px] font-medium text-ink-2">WhatsApp Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <label htmlFor="bulk-whatsapp" className="block text-[12.5px] font-medium text-ink-2">{t("bulk.message")}<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
               <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
-                <textarea id="bulk-whatsapp" ref={textRef} rows={5} maxLength={MAX_SMS_LENGTH} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your message here" className="block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none" />
+                <textarea id="bulk-whatsapp" ref={textRef} rows={5} maxLength={MAX_SMS_LENGTH} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("bulk.placeholder")} className="block w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none" />
                 <MessageToolbar targetRef={textRef} value={text} onChange={setText} accountId={accountId} customValues={customValues} allowMedia={false} disabled={busy} />
               </div>
-              <p className="text-[12px] text-ink-3">Twilio delivers free-form WhatsApp only to contacts who wrote to you in the last 24 hours.</p>
-              {text.trim() && known && <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-2"><span className="text-ink-3">Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}: </span>{previewText(text, sample, customValues)}</p>}
+              <p className="text-[12px] text-ink-3">{t("bulk.twilioHint")}</p>
+              {text.trim() && known && <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-2"><span className="text-ink-3">{t("bulk.previewFor", { name: `${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || t("bulk.firstContact") })} </span>{previewText(text, sample, customValues)}</p>}
             </div>
           )}
           <BulkScheduleFields value={schedule} onChange={setSchedule} timeZone={tz} recipientCount={summary ? summary.eligible : n} disabled={busy} idPrefix="bulk-wa" />
@@ -113,10 +116,10 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
         </div>
         <div className="flex items-center gap-2 border-t border-line px-6 py-3">
           <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{tried ? problems[0] || "" : ""}</p>
-          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t("common:actions.cancel")}</Button>
           <Button type="button" onClick={submit} disabled={busy || problems.length > 0}>
             {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {meta ? "Send Template" : "Send WhatsApp"}
+            {meta ? t("bulk.sendTemplate") : t("bulk.send")}
           </Button>
         </div>
       </DialogContent>

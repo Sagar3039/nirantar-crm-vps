@@ -6,6 +6,7 @@ import { whatsappCall } from "@/lib/whatsappApi";
 import { templateReady, whatsappWindow, windowLabel } from "@/lib/whatsappModel";
 import TemplatePicker from "./TemplatePicker";
 import { useWhatsAppTemplates } from "./useWhatsApp";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * WhatsApp row of the Conversations composer: the 24-hour customer service window and, on the WhatsApp Business
@@ -13,22 +14,23 @@ import { useWhatsAppTemplates } from "./useWhatsApp";
  * Meta (the server refuses it too); on Twilio the window is shown for information.
  */
 export function SendTemplateDialog({ open, onOpenChange, accountId, contact, onSent }) {
+  const { t } = useTranslation("whatsapp");
   const { loading, templates, error } = useWhatsAppTemplates(accountId, open);
   const [value, setValue] = useState({ template_id: "", values: {}, header_media_url: "" });
   const [sending, setSending] = useState(false);
   useEffect(() => { if (open) setValue({ template_id: "", values: {}, header_media_url: "" }); }, [open, contact?.id]);
-  const selected = templates.find((t) => t.id === value.template_id);
-  const name = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ") || contact?.phone || "this contact";
+  const selected = templates.find((tpl) => tpl.id === value.template_id);
+  const name = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ") || contact?.phone || t("composer.thisContact");
 
   const submit = async () => {
     setSending(true);
     try {
       await whatsappCall("send_template", { accountId, contactId: contact.id, templateId: value.template_id, values: value.values, headerMediaUrl: value.header_media_url });
-      toast.success("WhatsApp template sent");
+      toast.success(t("composer.sent"));
       onOpenChange(false);
       onSent?.();
     } catch (err) {
-      toast.error(err?.message || "Couldn't send the WhatsApp template.");
+      toast.error(err?.message || t("composer.failed"));
     } finally {
       setSending(false);
     }
@@ -38,10 +40,10 @@ export function SendTemplateDialog({ open, onOpenChange, accountId, contact, onS
     <FormDialog
       open={open}
       onOpenChange={(v) => !sending && onOpenChange(v)}
-      title="Send a WhatsApp template"
-      description={`Approved templates can be sent to ${name} at any time, even after the 24-hour reply window has closed.`}
+      title={t("composer.title")}
+      description={t("composer.body", { name })}
       onSubmit={submit}
-      submitText="Send Template"
+      submitText={t("composer.submit")}
       submitting={sending}
       submitDisabled={!templateReady(selected, value.values, value.header_media_url)}
       size="lg"
@@ -54,11 +56,12 @@ export function SendTemplateDialog({ open, onOpenChange, accountId, contact, onS
 }
 
 export default function WhatsAppComposerBar({ accountId, contact, messages, status, now = Date.now() }) {
+  const { t } = useTranslation("whatsapp");
   const [open, setOpen] = useState(false);
   const [tick, setTick] = useState(now);
   useEffect(() => {
-    const t = setInterval(() => setTick(Date.now()), 60000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setTick(Date.now()), 60000);
+    return () => clearInterval(timer);
   }, []);
   const w = whatsappWindow(messages, tick);
   const meta = status?.provider === "meta";
@@ -75,10 +78,10 @@ export default function WhatsAppComposerBar({ accountId, contact, messages, stat
           disabled={!contact?.phone}
           className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:text-ink disabled:opacity-50"
         >
-          <FileText aria-hidden="true" className="h-3.5 w-3.5" /> Send template
+          <FileText aria-hidden="true" className="h-3.5 w-3.5" /> {t("composer.open")}
         </button>
       ) : (
-        !w.open && <span className="text-ink-4">Twilio needs an approved template outside the window; free text will be refused.</span>
+        !w.open && <span className="text-ink-4">{t("composer.twilioHint")}</span>
       )}
       {meta && <SendTemplateDialog open={open} onOpenChange={setOpen} accountId={accountId} contact={contact} />}
     </div>

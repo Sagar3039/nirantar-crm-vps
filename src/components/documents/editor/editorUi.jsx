@@ -8,6 +8,7 @@ import {
   Signature, SquareCheck, Table2, TextCursorInput,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { hexAlpha } from "./editorModel";
 
 export const FIELD_ICONS = {
@@ -55,10 +56,11 @@ export const ToolButton = forwardRef(function ToolButton({ className, children, 
 
 /** Role chip on the white paper: tinted with the role colour, dark text for contrast. */
 export function PaperRoleChip({ role, className }) {
+  const { t } = useTranslation("documents");
   if (!role) {
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800", className)}>
-        No role
+        {t("editor.noRole")}
       </span>
     );
   }
@@ -68,7 +70,7 @@ export function PaperRoleChip({ role, className }) {
       style={{ borderColor: hexAlpha(role.color, 0.45), backgroundColor: hexAlpha(role.color, 0.1) }}
     >
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: role.color }} />
-      {role.label || "Unnamed role"}
+      {role.label || t("editor.unnamedRole")}
     </span>
   );
 }

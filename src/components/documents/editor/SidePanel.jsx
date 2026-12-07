@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FormDialog, NativeSelect } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { DOCUMENT_KINDS } from "../documentModel";
 import { fieldKindLabel, fieldsSummary, isHexColor, kindSummary, roleFieldCounts } from "./editorModel";
 import { FIELD_ICONS, RoleDot, ToolButton } from "./editorUi";
@@ -28,20 +29,20 @@ function PanelSection({ title, description, actions, children, className }) {
 }
 
 function RemoveRoleDialog({ role, roles, count, onCancel, onConfirm }) {
+  const { t } = useTranslation("documents");
   const others = roles.filter((r) => r.id !== role.id);
   const [target, setTarget] = useState(others[0]?.id || "");
-  const fieldsWord = count === 1 ? "1 field" : `${count} fields`;
   if (!others.length) {
     return (
       <FormDialog
         open
         onOpenChange={(o) => { if (!o) onCancel(); }}
         size="sm"
-        title={`Remove ${role.label || "this role"}?`}
-        description={`${role.label || "This role"} fills ${fieldsWord} and is the only role.`}
-        cancelText="Close"
+        title={role.label ? t("editor.side.removeTitle", { name: role.label }) : t("editor.side.removeThis")}
+        description={t("editor.side.onlyRole", { name: role.label || t("editor.side.thisRole"), count })}
+        cancelText={t("common:actions.close")}
       >
-        <p className="text-[13px] text-ink-2">Add another role to move the fields to, or delete those fields first. Then you can remove this role.</p>
+        <p className="text-[13px] text-ink-2">{t("editor.side.onlyRoleBody")}</p>
       </FormDialog>
     );
   }
@@ -50,16 +51,16 @@ function RemoveRoleDialog({ role, roles, count, onCancel, onConfirm }) {
       open
       onOpenChange={(o) => { if (!o) onCancel(); }}
       size="sm"
-      title={`Remove ${role.label || "this role"}?`}
-      description={`${role.label || "This role"} fills ${fieldsWord}. Choose who fills ${count === 1 ? "it" : "them"} instead.`}
+      title={role.label ? t("editor.side.removeTitle", { name: role.label }) : t("editor.side.removeThis")}
+      description={t("editor.side.chooseOther", { name: role.label || t("editor.side.thisRole"), count })}
       onSubmit={() => onConfirm(target)}
-      submitText="Move Fields and Remove"
+      submitText={t("editor.side.moveAndRemove")}
       submitDisabled={!target}
       danger
     >
-      <Field label="Move the fields to">
+      <Field label={t("editor.side.moveTo")}>
         <NativeSelect value={target} onChange={(e) => setTarget(e.target.value)}>
-          {others.map((r) => <option key={r.id} value={r.id}>{r.label || "Unnamed role"}</option>)}
+          {others.map((r) => <option key={r.id} value={r.id}>{r.label || t("editor.unnamedRole")}</option>)}
         </NativeSelect>
       </Field>
     </FormDialog>
@@ -67,6 +68,7 @@ function RemoveRoleDialog({ role, roles, count, onCancel, onConfirm }) {
 }
 
 function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemoveRole }) {
+  const { t } = useTranslation("documents");
   const counts = useMemo(() => roleFieldCounts(blocks), [blocks]);
   const [removing, setRemoving] = useState(null);
   const listRef = useRef(null);
@@ -75,7 +77,7 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
   const add = () => {
     onAddRole();
     window.setTimeout(() => {
-      const input = listRef.current?.querySelector("li:last-child input[aria-label^='Name of role']");
+      const input = listRef.current?.querySelector("li:last-child input[data-role-name]");
       input?.focus();
       input?.select();
     }, 0);
@@ -86,11 +88,11 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
   };
   return (
     <PanelSection
-      title="Roles"
-      description="People who fill in and sign. Recipients are matched to roles when you send."
+      title={t("editor.side.roles")}
+      description={t("editor.side.rolesBody")}
       actions={readOnly ? null : (
         <Button ref={addRef} type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={add}>
-          <Plus aria-hidden="true" /> Add role
+          <Plus aria-hidden="true" /> {t("editor.side.addRole")}
         </Button>
       )}
     >
@@ -98,7 +100,7 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
         <ul ref={listRef} className="space-y-2">
           {roles.map((role, i) => {
             const n = counts[role.id] || 0;
-            const name = role.label || `Role ${i + 1}`;
+            const name = role.label || t("editor.side.roleN", { n: i + 1 });
             return (
               <li key={role.id} className="flex items-center gap-2">
                 {readOnly ? (
@@ -112,7 +114,7 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
                       className="relative h-8 w-8 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line-2 focus-within:ring-2 focus-within:ring-primary/60"
                       style={{ backgroundColor: isHexColor(role.color) ? role.color : "#71717a" }}
                     >
-                      <span className="sr-only">Color for {name}</span>
+                      <span className="sr-only">{t("editor.side.color", { name })}</span>
                       <input
                         type="color"
                         value={isHexColor(role.color) ? role.color : "#71717a"}
@@ -121,20 +123,21 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
                       />
                     </label>
                     <Input
-                      aria-label={`Name of role ${i + 1}`}
+                      aria-label={t("editor.side.nameOf", { n: i + 1 })}
+                      data-role-name=""
                       value={role.label || ""}
-                      placeholder="Role name"
+                      placeholder={t("editor.side.roleName")}
                       autoComplete="off"
                       className="h-8 min-w-0 flex-1 text-[13px]"
                       onChange={(e) => onUpdateRole(role.id, { label: e.target.value }, `role-label:${role.id}`)}
                     />
                   </>
                 )}
-                <span className="shrink-0 text-[11.5px] tabular-nums text-ink-3" title={`${n} ${n === 1 ? "field" : "fields"}`}>
-                  {n} {n === 1 ? "field" : "fields"}
+                <span className="shrink-0 text-[11.5px] tabular-nums text-ink-3" title={t("editor.doc.fields", { count: n })}>
+                  {t("editor.doc.fields", { count: n })}
                 </span>
                 {readOnly ? null : (
-                  <ToolButton aria-label={`Remove role ${name}`} tone="danger" onClick={() => (n ? setRemoving(role) : removeNow(role.id, null))}>
+                  <ToolButton aria-label={t("editor.side.removeRole", { name })} tone="danger" onClick={() => (n ? setRemoving(role) : removeNow(role.id, null))}>
                     <Trash2 aria-hidden="true" />
                   </ToolButton>
                 )}
@@ -143,7 +146,7 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
           })}
         </ul>
       ) : (
-        <p className="text-[12.5px] text-ink-3">No roles yet. {readOnly ? "" : "Add one (for example Client) so fields have someone to fill them."}</p>
+        <p className="text-[12.5px] text-ink-3">{t("editor.side.noRoles")}{readOnly ? "" : ` ${t("editor.side.noRolesHint")}`}</p>
       )}
       {removing ? (
         <RemoveRoleDialog
@@ -159,20 +162,21 @@ function RolesSection({ roles, blocks, readOnly, onAddRole, onUpdateRole, onRemo
 }
 
 function FieldsSection({ blocks, roles, onJump }) {
+  const { t } = useTranslation("documents");
   const groups = useMemo(() => fieldsSummary(blocks, roles), [blocks, roles]);
   const total = groups.reduce((n, g) => n + g.fields.length, 0);
   return (
-    <PanelSection title="Fields" description={total ? `${total} ${total === 1 ? "field" : "fields"} to fill in.` : "No fields yet. Add a signature from the block menu."}>
+    <PanelSection title={t("editor.side.fields")} description={total ? t("editor.side.toFill", { count: total }) : t("editor.side.noFields")}>
       <div className="space-y-4">
         {groups.map((g) => {
-          const name = g.role ? g.role.label || "Unnamed role" : "No role";
+          const name = g.role ? g.role.label || t("editor.unnamedRole") : t("editor.noRole");
           return (
             <div key={g.role?.id || "__none"}>
               <div className="flex items-center gap-2">
                 <RoleDot color={g.role?.color || "#f59e0b"} />
                 <span className={cn("min-w-0 flex-1 truncate text-[13px] font-medium", g.role ? "text-ink" : "text-amber-300")}>{name}</span>
                 <span className="shrink-0 text-[11.5px] tabular-nums text-ink-3">
-                  {g.fields.length ? `${g.required} of ${g.fields.length} required` : "No fields"}
+                  {g.fields.length ? t("editor.side.required", { n: g.required, count: g.fields.length }) : t("editor.side.none")}
                 </span>
               </div>
               {g.fields.length ? (
@@ -191,8 +195,8 @@ function FieldsSection({ blocks, roles, onJump }) {
                           >
                             <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                             <span className="min-w-0 flex-1 truncate">{label}</span>
-                            <span className="sr-only">, {fieldKindLabel(field.kind)}{field.required ? ", required" : ""}. Go to field</span>
-                            {field.required ? <span aria-hidden="true" className="text-[11px] text-ink-4">Required</span> : null}
+                            <span className="sr-only">{field.required ? t("editor.side.goToRequired", { kind: fieldKindLabel(field.kind) }) : t("editor.side.goTo", { kind: fieldKindLabel(field.kind) })}</span>
+                            {field.required ? <span aria-hidden="true" className="text-[11px] text-ink-4">{t("editor.side.requiredTag")}</span> : null}
                           </button>
                         </li>
                       );
@@ -209,9 +213,10 @@ function FieldsSection({ blocks, roles, onJump }) {
 }
 
 function ChecksSection({ hints, onJump }) {
+  const { t } = useTranslation("documents");
   const warnings = hints.filter((h) => h.tone === "warn").length;
   return (
-    <PanelSection title="Checks" description={warnings ? `${warnings} ${warnings === 1 ? "thing" : "things"} to fix before sending.` : undefined}>
+    <PanelSection title={t("editor.side.checks")} description={warnings ? t("editor.side.toFix", { count: warnings }) : undefined}>
       {hints.length ? (
         <ul className="space-y-1.5">
           {hints.map((h) => {
@@ -231,7 +236,7 @@ function ChecksSection({ hints, onJump }) {
                     className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
                     {body}
-                    <span className="sr-only">Go to the block</span>
+                    <span className="sr-only">{t("editor.side.goToBlock")}</span>
                   </button>
                 ) : (
                   <div className="flex items-start gap-2 px-2 py-1.5 text-[12.5px] text-ink-2">{body}</div>
@@ -242,7 +247,7 @@ function ChecksSection({ hints, onJump }) {
         </ul>
       ) : (
         <p className="flex items-center gap-2 text-[12.5px] text-emerald-300">
-          <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Everything looks good.
+          <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> {t("editor.side.allGood")}
         </p>
       )}
     </PanelSection>
@@ -254,21 +259,22 @@ function ChecksSection({ hints, onJump }) {
  *          onJump(blockId) }
  */
 export default function SidePanel({ doc, readOnly, hints, onPatch, onAddRole, onUpdateRole, onRemoveRole, onJump }) {
-  const kindLabel = DOCUMENT_KINDS.find((k) => k.value === doc.kind)?.label || "Other";
+  const { t } = useTranslation("documents");
+  const kindLabel = DOCUMENT_KINDS.find((k) => k.value === doc.kind)?.label || t("editor.side.other");
   return (
     <div>
-      <PanelSection title="Document">
+      <PanelSection title={t("editor.doc.document")}>
         {readOnly ? (
           <dl className="space-y-2 text-[13px]">
-            <div><dt className="text-[12px] text-ink-3">Name</dt><dd className="text-ink">{doc.name || "Untitled"}</dd></div>
-            <div><dt className="text-[12px] text-ink-3">Type</dt><dd className="text-ink">{kindLabel}</dd></div>
+            <div><dt className="text-[12px] text-ink-3">{t("editor.side.name")}</dt><dd className="text-ink">{doc.name || t("editor.side.untitled")}</dd></div>
+            <div><dt className="text-[12px] text-ink-3">{t("editor.side.type")}</dt><dd className="text-ink">{kindLabel}</dd></div>
           </dl>
         ) : (
           <div className="space-y-3">
-            <Field label="Name" required>
-              <Input value={doc.name} placeholder="e.g. Website design proposal" autoComplete="off" onChange={(e) => onPatch({ name: e.target.value }, "name")} />
+            <Field label={t("editor.side.name")} required>
+              <Input value={doc.name} placeholder={t("editor.side.namePlaceholder")} autoComplete="off" onChange={(e) => onPatch({ name: e.target.value }, "name")} />
             </Field>
-            <Field label="Type">
+            <Field label={t("editor.side.type")}>
               <NativeSelect value={doc.kind} onChange={(e) => onPatch({ kind: e.target.value })}>
                 {DOCUMENT_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
               </NativeSelect>

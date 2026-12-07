@@ -55,11 +55,11 @@ export function isSignDocument(d) {
 /* ------------------------------------------------------------------ list buckets ------------------------------------------------------------------ */
 
 export const DOC_BUCKETS = [
-  { key: "all", label: "All" },
-  { key: "drafts", label: "Drafts" },
-  { key: "waiting", label: "Waiting for others" },
-  { key: "completed", label: "Completed" },
-  { key: "closed", label: "Declined, voided or expired" },
+  { key: "all", label: "All" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { key: "drafts", label: "Drafts" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { key: "waiting", label: "Waiting for others" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { key: "completed", label: "Completed" }, // i18n-ignore: English fallback; shown translated through documents:model.*
+  { key: "closed", label: "Declined, voided or expired" }, // i18n-ignore: English fallback; shown translated through documents:model.*
 ];
 
 export function bucketOf(doc) {
@@ -135,7 +135,7 @@ export function signersOf(doc) {
 export function recipientProgress(doc) {
   const signers = signersOf(doc);
   const signed = signers.filter((r) => r.status === "signed").length;
-  return { signed, total: signers.length, label: signers.length ? `${signed}/${signers.length} signed` : "No recipients" };
+  return { signed, total: signers.length, label: signers.length ? `${signed}/${signers.length} signed` : "No recipients" }; // i18n-ignore: English fallback; shown translated through documents:model.*
 }
 
 /** Recipients who still have to act (not signed / declined); with sequential signing only those whose turn it is. */
@@ -389,7 +389,7 @@ export function blankTemplateData({ accountId, agencyId = null, uid = null, name
     kind,
     blocks: [
       ...blankBlocks(name),
-      newBlock("field", { field: { kind: "signature", label: "Client signature", role_id: "client", required: true } }),
+      newBlock("field", { field: { kind: "signature", label: "Client signature", role_id: "client", required: true } }), // i18n-ignore: default label stored in the document (customer data once saved)
     ],
     roles: cloneJson(DEFAULT_ROLES),
     settings: {},

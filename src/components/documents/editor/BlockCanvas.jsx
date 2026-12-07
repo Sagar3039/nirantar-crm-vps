@@ -6,6 +6,7 @@
 import { DragDropContext, Draggable, Droppable } from "@hello-pangea/dnd";
 import { ArrowDown, ArrowUp, Copy, FileText, GripVertical, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { BLOCK_MENU, blockTypeLabel } from "./editorModel";
 import { MENU_ICONS, ToolButton, blockIcon } from "./editorUi";
 import BlockMenu from "./BlockMenu";
@@ -19,6 +20,7 @@ import FieldBlock from "./blocks/FieldBlock";
 const QUICK_START = ["heading", "text", "pricing", "field:signature"];
 
 function BlockBody({ block, ctx, selected }) {
+  const { t } = useTranslation("documents");
   const common = {
     block,
     selected,
@@ -34,11 +36,12 @@ function BlockBody({ block, ctx, selected }) {
     case "field": return <FieldBlock {...common} roles={ctx.roles} />;
     case "divider": return <DividerBlock />;
     case "page_break": return <PageBreakBlock />;
-    default: return <p data-block-content className="text-[13px] text-zinc-400">This block type ({String(block.type)}) can&apos;t be edited here.</p>;
+    default: return <p data-block-content className="text-[13px] text-zinc-400">{t("editor.canvas.unknown", { type: String(block.type) })}</p>;
   }
 }
 
 function BlockFrame({ block, index, count, selected, ctx, dragHandleProps, dragging, children }) {
+  const { t } = useTranslation("documents");
   const label = blockTypeLabel(block);
   const Icon = blockIcon(block);
   const { readOnly } = ctx;
@@ -49,7 +52,7 @@ function BlockFrame({ block, index, count, selected, ctx, dragHandleProps, dragg
       data-block-id={block.id}
       tabIndex={-1}
       role="group"
-      aria-label={`${label}, block ${index + 1} of ${count}`}
+      aria-label={t("editor.canvas.position", { label, n: index + 1, count })}
       onFocusCapture={select}
       onMouseDown={select}
       className={cn(
@@ -74,7 +77,7 @@ function BlockFrame({ block, index, count, selected, ctx, dragHandleProps, dragg
       {readOnly ? null : (
         <div
           role="group"
-          aria-label={`${label} block actions`}
+          aria-label={t("editor.canvas.actions", { label })}
           className={cn(
             "absolute -top-4 right-2 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5 text-ink shadow-lg transition-opacity",
             showBar
@@ -84,21 +87,21 @@ function BlockFrame({ block, index, count, selected, ctx, dragHandleProps, dragg
         >
           <div
             {...dragHandleProps}
-            aria-label={`Drag to move the ${label.toLowerCase()} block. Or use the move up and move down buttons.`}
+            aria-label={t("editor.canvas.drag", { label: label.toLowerCase() })}
             className="grid h-7 w-7 cursor-grab place-items-center rounded-md text-ink-3 hover:bg-surface-4 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing"
           >
             <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
           </div>
-          <ToolButton data-action="up" aria-label={`Move ${label.toLowerCase()} block up`} disabled={index === 0} onClick={() => ctx.onMove(block.id, -1)}>
+          <ToolButton data-action="up" aria-label={t("editor.canvas.up", { label: label.toLowerCase() })} disabled={index === 0} onClick={() => ctx.onMove(block.id, -1)}>
             <ArrowUp aria-hidden="true" />
           </ToolButton>
-          <ToolButton data-action="down" aria-label={`Move ${label.toLowerCase()} block down`} disabled={index === count - 1} onClick={() => ctx.onMove(block.id, 1)}>
+          <ToolButton data-action="down" aria-label={t("editor.canvas.down", { label: label.toLowerCase() })} disabled={index === count - 1} onClick={() => ctx.onMove(block.id, 1)}>
             <ArrowDown aria-hidden="true" />
           </ToolButton>
-          <ToolButton data-action="duplicate" aria-label={`Duplicate ${label.toLowerCase()} block`} onClick={() => ctx.onDuplicate(block.id)}>
+          <ToolButton data-action="duplicate" aria-label={t("editor.canvas.duplicate", { label: label.toLowerCase() })} onClick={() => ctx.onDuplicate(block.id)}>
             <Copy aria-hidden="true" />
           </ToolButton>
-          <ToolButton data-action="delete" tone="danger" aria-label={`Delete ${label.toLowerCase()} block`} onClick={() => ctx.onRemove(block.id)}>
+          <ToolButton data-action="delete" tone="danger" aria-label={t("editor.canvas.delete", { label: label.toLowerCase() })} onClick={() => ctx.onRemove(block.id)}>
             <Trash2 aria-hidden="true" />
           </ToolButton>
         </div>
@@ -109,6 +112,7 @@ function BlockFrame({ block, index, count, selected, ctx, dragHandleProps, dragg
 
 /** The "+" between blocks (inserts at `index`). */
 function InsertSlot({ index, onInsert }) {
+  const { t } = useTranslation("documents");
   return (
     <div className="group/slot relative flex h-6 items-center justify-center">
       <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-blue-400 opacity-0 transition-opacity group-hover/slot:opacity-60 group-focus-within/slot:opacity-60" />
@@ -117,7 +121,7 @@ function InsertSlot({ index, onInsert }) {
         trigger={
           <button
             type="button"
-            aria-label={`Add a block here (position ${index + 1})`}
+            aria-label={t("editor.canvas.insert", { n: index + 1 })}
             className="relative z-[1] grid h-5 w-5 place-items-center rounded-full border border-blue-500 bg-white text-blue-600 opacity-0 shadow-sm transition-opacity hover:bg-blue-50 focus-visible:opacity-100 group-hover/slot:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           >
             <Plus aria-hidden="true" className="h-3 w-3" />
@@ -129,13 +133,14 @@ function InsertSlot({ index, onInsert }) {
 }
 
 function EmptyDocument({ onInsert, readOnly }) {
+  const { t } = useTranslation("documents");
   return (
     <div data-empty-doc="" className="flex flex-col items-center py-16 text-center">
       <FileText aria-hidden="true" className="h-8 w-8 text-zinc-300" />
-      <p className="mt-3 text-[15px] font-semibold text-zinc-800">{readOnly ? "This document is empty" : "Start your document"}</p>
+      <p className="mt-3 text-[15px] font-semibold text-zinc-800">{readOnly ? t("editor.canvas.empty") : t("editor.canvas.start")}</p>
       {readOnly ? null : (
         <>
-          <p className="mt-1 max-w-[42ch] text-[13px] text-zinc-500">Add your first block. You can reorder, duplicate or remove blocks at any time.</p>
+          <p className="mt-1 max-w-[42ch] text-[13px] text-zinc-500">{t("editor.canvas.startBody")}</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {QUICK_START.map((key) => {
               const Icon = MENU_ICONS[key];
@@ -155,7 +160,7 @@ function EmptyDocument({ onInsert, readOnly }) {
               onPick={(key) => onInsert(0, key)}
               trigger={
                 <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-zinc-300 bg-white px-3 py-2 text-[13px] font-medium text-zinc-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700">
-                  <Plus aria-hidden="true" className="h-4 w-4" /> More blocks
+                  <Plus aria-hidden="true" className="h-4 w-4" /> {t("editor.canvas.more")}
                 </button>
               }
             />
@@ -172,6 +177,7 @@ function EmptyDocument({ onInsert, readOnly }) {
  *        onBlockChange(id, patch, opts), onPickImage(id) }
  */
 export default function BlockCanvas({ ctx }) {
+  const { t } = useTranslation("documents");
   const { blocks, selectedId, readOnly } = ctx;
   const count = blocks.length;
 
@@ -191,7 +197,15 @@ export default function BlockCanvas({ ctx }) {
 
   return (
     <>
-      <DragDropContext onDragEnd={({ source, destination }) => { if (destination && destination.index !== source.index) ctx.onMoveTo(source.index, destination.index); }}>
+      <DragDropContext
+        dragHandleUsageInstructions={t("editor.canvas.dnd.instructions")}
+        onDragStart={(start, p) => p.announce(t("editor.canvas.dnd.lifted", { n: start.source.index + 1 }))}
+        onDragUpdate={(update, p) => p.announce(update.destination ? t("editor.canvas.dnd.moved", { n: update.destination.index + 1 }) : t("editor.canvas.dnd.outside"))}
+        onDragEnd={({ source, destination, reason }, p) => {
+          p.announce(reason === "CANCEL" ? t("editor.canvas.dnd.cancelled", { n: source.index + 1 }) : destination ? t("editor.canvas.dnd.dropped", { from: source.index + 1, n: destination.index + 1 }) : t("editor.canvas.dnd.cancelled", { n: source.index + 1 }));
+          if (destination && destination.index !== source.index) ctx.onMoveTo(source.index, destination.index);
+        }}
+      >
         <Droppable droppableId="document-blocks">
           {(drop) => (
             <div ref={drop.innerRef} {...drop.droppableProps}>
@@ -227,7 +241,7 @@ export default function BlockCanvas({ ctx }) {
             type="button"
             className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-zinc-200 py-3 text-[13px] font-medium text-zinc-500 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 data-[state=open]:border-blue-300 data-[state=open]:text-blue-700"
           >
-            <Plus aria-hidden="true" className="h-4 w-4" /> Add block
+            <Plus aria-hidden="true" className="h-4 w-4" /> {t("editor.canvas.add")}
           </button>
         }
       />

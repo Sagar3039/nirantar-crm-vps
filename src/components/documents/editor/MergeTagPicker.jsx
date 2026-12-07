@@ -7,9 +7,12 @@ import { Braces } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SearchInput } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { documentMergeTags } from "./editorModel";
 
-export default function MergeTagPicker({ onPick, className, label = "Merge tag" }) {
+export default function MergeTagPicker({ onPick, className, label }) {
+  const { t } = useTranslation("documents");
+  label = label || t("editor.tags.button");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const picked = useRef(false);
@@ -27,7 +30,7 @@ export default function MergeTagPicker({ onPick, className, label = "Merge tag" 
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="Insert a merge tag"
+          aria-label={t("editor.tags.insert")}
           className={cn(
             "doc-mergetag-btn inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-4 hover:text-ink data-[state=open]:bg-surface-4 [&_svg]:h-3.5 [&_svg]:w-3.5",
             className
@@ -43,26 +46,26 @@ export default function MergeTagPicker({ onPick, className, label = "Merge tag" 
         onCloseAutoFocus={(e) => { if (picked.current) { e.preventDefault(); picked.current = false; } }}
       >
         <div className="border-b border-line p-2">
-          <SearchInput value={q} onChange={setQ} placeholder="Search merge tags…" aria-label="Search merge tags" autoFocus />
+          <SearchInput value={q} onChange={setQ} placeholder={t("editor.tags.searchHint")} aria-label={t("editor.tags.search")} autoFocus />
         </div>
         <div className="max-h-[300px] overflow-y-auto p-1">
           {groups.map((g) => (
             <div key={g.group} role="group" aria-label={g.group}>
               <p className="eyebrow px-2 pb-1 pt-2">{g.group}</p>
-              {g.tags.map((t) => (
+              {g.tags.map((mt) => (
                 <button
-                  key={t.tag}
+                  key={mt.tag}
                   type="button"
-                  onClick={() => pick(t.tag)}
+                  onClick={() => pick(mt.tag)}
                   className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-3 focus-visible:bg-surface-3"
                 >
-                  <span className="text-[13px] text-ink">{t.label}</span>
-                  <span className="font-mono text-[11.5px] text-ink-3">{`{{${t.tag}}}`}</span>
+                  <span className="text-[13px] text-ink">{mt.label}</span>
+                  <span className="font-mono text-[11.5px] text-ink-3">{`{{${mt.tag}}}`}</span>
                 </button>
               ))}
             </div>
           ))}
-          {!groups.length ? <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">No merge tags match “{q}”.</p> : null}
+          {!groups.length ? <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">{t("editor.tags.none", { q })}</p> : null}
         </div>
       </PopoverContent>
     </Popover>
