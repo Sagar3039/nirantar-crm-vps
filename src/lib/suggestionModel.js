@@ -21,7 +21,12 @@ export const CATEGORIES = [
   "settings", "mobile", "integrations", "other",
 ];
 export const PRIORITIES = ["urgent", "high", "medium", "low"];
-export const BOARDS = { live: "On the board", hidden: "Hidden", merged: "Merged", deleted: "Deleted" };
+export const BOARDS = {
+  get live() { return lt("suggestions.boards.live", {}, "On the board"); },
+  get hidden() { return lt("suggestions.boards.hidden", {}, "Hidden"); },
+  get merged() { return lt("suggestions.boards.merged", {}, "Merged"); },
+  get deleted() { return lt("suggestions.boards.deleted", {}, "Deleted"); },
+};
 
 export const LIMITS = {
   titleMin: 6, titleMax: 120, bodyMax: 4000, commentMin: 2, commentMax: 2000, tags: 5, tagMin: 2, tagMax: 30,
@@ -35,6 +40,11 @@ export function labelOf(key) {
   const s = String(key || "").replace(/[_-]+/g, " ").trim();
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
+
+/** A category's label in the person's language ("opportunities" -> "Opportunities"); the key itself is what is saved. */
+export const categoryLabel = (key) => (CATEGORIES.includes(key) ? lt(`suggestions.categories.${key}`, {}, labelOf(key)) : labelOf(key));
+/** A priority's label in the person's language ("urgent" -> "Urgent"). */
+export const priorityLabel = (key) => (PRIORITIES.includes(key) ? lt(`suggestions.priorities.${key}`, {}, labelOf(key)) : labelOf(key));
 
 // ------------------------------------------------------------------ keywords ----
 
@@ -182,10 +192,10 @@ export function withVote(item, up) {
 export function draftErrors(draft) {
   const out = {};
   const title = String(draft?.title || "").replace(/\s+/g, " ").trim();
-  if (title.length < LIMITS.titleMin) out.title = `Write at least ${LIMITS.titleMin} characters.`;
-  else if (title.length > LIMITS.titleMax) out.title = `Use at most ${LIMITS.titleMax} characters.`;
-  else if (!/\p{L}/u.test(title)) out.title = "The title needs words.";
-  if (String(draft?.body || "").length > LIMITS.bodyMax) out.body = `Use at most ${LIMITS.bodyMax} characters.`;
+  if (title.length < LIMITS.titleMin) out.title = lt("suggestions.draft_errors.title_short", { min: LIMITS.titleMin }, "Write at least {{min}} characters.");
+  else if (title.length > LIMITS.titleMax) out.title = lt("suggestions.draft_errors.too_long", { max: LIMITS.titleMax }, "Use at most {{max}} characters.");
+  else if (!/\p{L}/u.test(title)) out.title = lt("suggestions.draft_errors.title_words", {}, "The title needs words.");
+  if (String(draft?.body || "").length > LIMITS.bodyMax) out.body = lt("suggestions.draft_errors.too_long", { max: LIMITS.bodyMax }, "Use at most {{max}} characters.");
   return out;
 }
 
@@ -199,11 +209,11 @@ export function relativeTime(value, now = Date.now()) {
   const ms = Date.parse(value || "");
   if (!Number.isFinite(ms)) return "";
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 60) return lt("suggestions.relative.now", {}, "just now");
+  if (s < 3600) return lt("suggestions.relative.minutes", { count: Math.floor(s / 60) }, { one: "{{count}} min ago", other: "{{count}} min ago" });
+  if (s < 86400) return lt("suggestions.relative.hours", { count: Math.floor(s / 3600) }, { one: "{{count}} h ago", other: "{{count}} h ago" });
   const days = Math.floor(s / 86400);
-  if (days < 14) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 14) return lt("suggestions.relative.days", { count: days }, { one: "{{count}} day ago", other: "{{count}} days ago" });
   return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 

@@ -2,7 +2,9 @@ import { BRAND } from "@/lib/brand";
 import { BadgeCheck, ChevronUp, MessageSquare, Pin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
-import { labelOf, relativeTime, statusMeta } from "@/lib/suggestionModel";
+import { categoryLabel, relativeTime, statusMeta } from "@/lib/suggestionModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 export function SuggestionStatus({ status, className }) {
   const m = statusMeta(status);
@@ -11,6 +13,7 @@ export function SuggestionStatus({ status, className }) {
 
 /** One vote per person: the arrow with the count. Pressing it again takes the vote back. */
 export function VoteButton({ item, onToggle, disabled = false, size = "md" }) {
+  const { t } = useTranslation("suggestions");
   const n = Number(item.votes) || 0;
   return (
     <button
@@ -18,7 +21,7 @@ export function VoteButton({ item, onToggle, disabled = false, size = "md" }) {
       onClick={() => onToggle(item, !item.voted)}
       disabled={disabled}
       aria-pressed={Boolean(item.voted)}
-      aria-label={`${item.voted ? "Remove your vote for" : "Vote for"} ${item.title}, ${n} vote${n === 1 ? "" : "s"}`}
+      aria-label={item.voted ? t("shared.vote.remove", { title: item.title, count: n }) : t("shared.vote.add", { title: item.title, count: n })}
       className={cn(
         "flex flex-shrink-0 flex-col items-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         size === "lg" ? "w-14 py-2" : "w-12 py-1.5",
@@ -36,6 +39,7 @@ export function VoteButton({ item, onToggle, disabled = false, size = "md" }) {
  * carries a remove cross.
  */
 export function TagChip({ tag, count, active = false, onClick, onRemove, className }) {
+  const { t } = useTranslation("suggestions");
   const cls = cn(
     "inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 text-[11.5px] font-medium leading-4",
     active ? "border-primary/40 bg-primary/15 text-ink" : "border-line-2 bg-surface-2 text-ink-3",
@@ -50,7 +54,7 @@ export function TagChip({ tag, count, active = false, onClick, onRemove, classNa
   );
   if (onClick) {
     return (
-      <button type="button" aria-pressed={active} aria-label={active ? `Stop filtering by ${tag}` : `Show suggestions about ${tag}${count != null ? `, ${count}` : ""}`} onClick={onClick} className={cls}>
+      <button type="button" aria-pressed={active} aria-label={active ? t("shared.tag.stop_filter", { tag }) : count != null ? t("shared.tag.show_count", { tag, number: count }) : t("shared.tag.show", { tag })} onClick={onClick} className={cls}>
         {label}
         {active && <X aria-hidden="true" className="h-3 w-3" />}
       </button>
@@ -60,7 +64,7 @@ export function TagChip({ tag, count, active = false, onClick, onRemove, classNa
     <span className={cls}>
       {label}
       {onRemove && (
-        <button type="button" onClick={onRemove} aria-label={`Remove keyword ${tag}`} className="-mr-1 grid h-4 w-4 place-items-center rounded-full text-ink-4 hover:bg-surface-4 hover:text-ink">
+        <button type="button" onClick={onRemove} aria-label={t("shared.tag.remove", { tag })} className="-mr-1 grid h-4 w-4 place-items-center rounded-full text-ink-4 hover:bg-surface-4 hover:text-ink">
           <X aria-hidden="true" className="h-3 w-3" />
         </button>
       )}
@@ -69,25 +73,33 @@ export function TagChip({ tag, count, active = false, onClick, onRemove, classNa
 }
 
 export function TeamBadge({ className }) {
+  const { t } = useTranslation("suggestions");
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 text-[11px] font-medium leading-[18px] text-blue-300", className)}>
-      <BadgeCheck aria-hidden="true" className="h-3 w-3" /> {BRAND.name} team
+      <BadgeCheck aria-hidden="true" className="h-3 w-3" /> {t("shared.team_badge", { brand: BRAND.name })}
     </span>
   );
 }
 
+/** "2 days ago" with the full date and time on hover. */
+export function TimeAgo({ at }) {
+  return at ? <time dateTime={at} title={formatDateTime(at)}>{relativeTime(at)}</time> : null;
+}
+
 /** "Contacts · Priya · 2 days ago". */
 export function MetaLine({ item, className }) {
+  const { t } = useTranslation("suggestions");
   return (
     <p className={cn("text-[12px] text-ink-3", className)}>
-      {labelOf(item.category)} · {item.mine ? "You" : item.author}
-      {item.created_at ? <> · <time dateTime={item.created_at} title={new Date(item.created_at).toLocaleString()}>{relativeTime(item.created_at)}</time></> : null}
+      {categoryLabel(item.category)} · {item.mine ? t("shared.you") : item.author}
+      {item.created_at ? <> · <TimeAgo at={item.created_at} /></> : null}
     </p>
   );
 }
 
 /** One post in a list: vote, title (opens it), excerpt, keywords, status. */
 export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact = false }) {
+  const { t } = useTranslation("suggestions");
   return (
     <li className={cn("flex items-start gap-3 sm:gap-4", compact ? "py-2" : "px-4 py-3.5 sm:px-5")}>
       <VoteButton item={item} onToggle={onVote} disabled={item.hidden || item.merged} />
@@ -96,14 +108,14 @@ export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact 
           <h3 className="min-w-0 text-[13.5px] font-medium text-ink">
             <button type="button" onClick={() => onOpen(item)} className="break-words text-left hover:text-blue-300 focus-visible:text-blue-300">{item.title}</button>
           </h3>
-          {item.pinned && <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-3"><Pin aria-hidden="true" className="h-3 w-3" /> Pinned</span>}
-          {item.hidden && <StatusPill tone="amber">Hidden by the team</StatusPill>}
+          {item.pinned && <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-3"><Pin aria-hidden="true" className="h-3 w-3" /> {t("shared.row.pinned")}</span>}
+          {item.hidden && <StatusPill tone="amber">{t("shared.row.hidden")}</StatusPill>}
         </div>
         {!compact && item.body && <p className="mt-0.5 line-clamp-2 whitespace-pre-line break-words text-[12.5px] text-ink-2">{item.body}</p>}
         <MetaLine item={item} className="mt-1" />
         {!compact && item.tags?.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {item.tags.map((t) => <TagChip key={t} tag={t} active={t === activeTag} onClick={() => onTag(t)} />)}
+            {item.tags.map((tag) => <TagChip key={tag} tag={tag} active={tag === activeTag} onClick={() => onTag(tag)} />)}
           </div>
         )}
       </div>
@@ -111,9 +123,9 @@ export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact 
         <SuggestionStatus status={item.status} />
         {!compact && (
           <span className="inline-flex items-center gap-1.5 text-[12px] tabular-nums text-ink-3">
-            {item.answered && <span className="inline-flex items-center text-blue-300" title={`The ${BRAND.name} team replied`}><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">The {BRAND.name} team replied</span></span>}
+            {item.answered && <span className="inline-flex items-center text-blue-300" title={t("shared.row.team_replied", { brand: BRAND.name })}><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">{t("shared.row.team_replied", { brand: BRAND.name })}</span></span>}
             <MessageSquare aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> {item.comment_count}
-            <span className="sr-only">comments</span>
+            <span className="sr-only">{t("shared.row.comments")}</span>
           </span>
         )}
       </div>
@@ -122,8 +134,9 @@ export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact 
 }
 
 export function SkeletonRows({ count = 4 }) {
+  const { t } = useTranslation("suggestions");
   return (
-    <div className="divide-y divide-line" role="status" aria-label="Loading suggestions…">
+    <div className="divide-y divide-line" role="status" aria-label={t("shared.loading")}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="flex items-center gap-4 px-5 py-4">
           <div className="h-12 w-12 animate-pulse rounded-lg bg-surface-3" />

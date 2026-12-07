@@ -17,5 +17,46 @@
     "in_progress": "In progress",
     "released": "Released",
     "not_planned": "Not planned"
+  },
+  "boards": {
+    "live": "On the board",
+    "hidden": "Hidden",
+    "merged": "Merged",
+    "deleted": "Deleted"
+  },
+  "categories": {
+    "contacts": "Contacts",
+    "conversations": "Conversations",
+    "calendars": "Calendars",
+    "opportunities": "Opportunities",
+    "payments": "Payments",
+    "automation": "Automation",
+    "marketing": "Marketing",
+    "sites": "Sites",
+    "reporting": "Reporting",
+    "settings": "Settings",
+    "mobile": "Mobile",
+    "integrations": "Integrations",
+    "other": "Other"
+  },
+  "priorities": {
+    "urgent": "Urgent",
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low"
+  },
+  "draft_errors": {
+    "title_short": "Write at least {{min}} characters.",
+    "too_long": "Use at most {{max}} characters.",
+    "title_words": "The title needs words."
+  },
+  "relative": {
+    "now": "just now",
+    "minutes_one": "{{count}} min ago",
+    "minutes_other": "{{count}} min ago",
+    "hours_one": "{{count}} h ago",
+    "hours_other": "{{count}} h ago",
+    "days_one": "{{count}} day ago",
+    "days_other": "{{count}} days ago"
   }
 }

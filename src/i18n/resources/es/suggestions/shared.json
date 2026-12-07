@@ -1,0 +1,31 @@
+{
+  "vote": {
+    "add_one": "Votar por {{title}}, {{count}} voto",
+    "add_many": "Votar por {{title}}, {{count}} votos",
+    "add_other": "Votar por {{title}}, {{count}} votos",
+    "remove_one": "Quitar tu voto de {{title}}, {{count}} voto",
+    "remove_many": "Quitar tu voto de {{title}}, {{count}} votos",
+    "remove_other": "Quitar tu voto de {{title}}, {{count}} votos"
+  },
+  "tag": {
+    "stop_filter": "Dejar de filtrar por {{tag}}",
+    "show": "Ver sugerencias sobre {{tag}}",
+    "show_count": "Ver sugerencias sobre {{tag}}, {{number}}",
+    "remove": "Quitar la palabra clave {{tag}}"
+  },
+  "team_badge": "Equipo de {{brand}}",
+  "you": "Tú",
+  "row": {
+    "pinned": "Fijada",
+    "hidden": "Ocultada por el equipo",
+    "team_replied": "El equipo de {{brand}} respondió",
+    "comments": "comentarios"
+  },
+  "loading": "Cargando sugerencias…",
+  "tag_input": {
+    "at_most": "Como máximo {{max}} palabras clave",
+    "add_another": "Agregar otra…",
+    "example": "p. ej., facturas, edición masiva",
+    "popular": "Palabras clave populares"
+  }
+}

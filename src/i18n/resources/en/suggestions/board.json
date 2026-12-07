@@ -1,0 +1,41 @@
+{
+  "title": "Suggestions",
+  "suggest": "Suggest an Improvement",
+  "description": "Post product improvements, see what others asked for, and vote on what the {{brand}} team builds next.",
+  "empty": {
+    "mine_title": "You have not posted a suggestion yet",
+    "mine_body": "Tell the {{brand}} team what would make your work easier.",
+    "voted_title": "You have not voted yet",
+    "voted_body": "Vote for the suggestions you want to see built.",
+    "filtered_title": "No suggestions match",
+    "filtered_body": "Try another keyword, or post it as a new suggestion.",
+    "none_title": "No suggestions yet",
+    "none_body": "Be the first to say what should be better."
+  },
+  "all_heading": "All suggestions",
+  "search_placeholder": "Search suggestions…",
+  "filters": {
+    "status": "Status",
+    "any_status": "Any status",
+    "category": "Category",
+    "any_category": "Any category",
+    "sort": "Sort",
+    "best_match": "Best match"
+  },
+  "keyword": "Keyword:",
+  "error_title": "Could not load suggestions",
+  "try_again": "Try Again",
+  "clear_filters": "Clear Filters",
+  "list_label": "Suggestions",
+  "load_more": "Load More",
+  "popular": {
+    "title": "Popular keywords",
+    "empty": "Keywords of posted suggestions show up here."
+  },
+  "how": {
+    "title": "How it works",
+    "search": "Search first: voting for an existing suggestion counts for more than a second copy.",
+    "notified": "You are told when a suggestion you posted or voted for changes status or gets an answer.",
+    "everyone": "Everyone on {{brand}} sees the board. Your name is shown, never your e-mail or company."
+  }
+}

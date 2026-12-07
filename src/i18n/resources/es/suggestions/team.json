@@ -1,0 +1,138 @@
+{
+  "toasts": {
+    "saved": "Guardado.",
+    "saved_told_one": "Guardado. Se avisó a {{count}} persona.",
+    "saved_told_many": "Guardado. Se avisó a {{count}} personas.",
+    "saved_told_other": "Guardado. Se avisó a {{count}} personas.",
+    "reply_posted": "Respuesta publicada.",
+    "reply_posted_told_one": "Respuesta publicada. Se avisó a {{count}} persona.",
+    "reply_posted_told_many": "Respuesta publicada. Se avisó a {{count}} personas.",
+    "reply_posted_told_other": "Respuesta publicada. Se avisó a {{count}} personas.",
+    "reply_removed": "Respuesta quitada.",
+    "comment_posted": "Comentario publicado.",
+    "hidden": "Ocultada del tablero.",
+    "deleted": "Eliminada.",
+    "comment_deleted": "Comentario eliminado.",
+    "shots_removed": "Capturas de pantalla quitadas.",
+    "unpinned": "Desfijada.",
+    "pinned": "Fijada arriba del tablero.",
+    "shown": "De vuelta en el tablero.",
+    "restored": "Devuelta al tablero."
+  },
+  "hide": {
+    "title": "¿Ocultar esta sugerencia?",
+    "body": "Sale del tablero; solo su autor la sigue viendo. El motivo es solo para el equipo.",
+    "label": "Motivo",
+    "default_reason": "Spam",
+    "confirm": "Ocultar sugerencia"
+  },
+  "delete": {
+    "title": "¿Eliminar \"{{title}}\"?",
+    "body": "Sale del tablero y sus capturas de pantalla se eliminan para siempre. El texto queda en Eliminadas y se puede devolver.",
+    "confirm": "Eliminar sugerencia"
+  },
+  "delete_comment": {
+    "title": "¿Eliminar este comentario?",
+    "body": "Se elimina para todos y queda en el registro de auditoría.",
+    "confirm": "Eliminar comentario"
+  },
+  "remove_shots": {
+    "title": "¿Quitar las capturas de pantalla?",
+    "body": "Úsalo cuando muestren datos de clientes. Se eliminan para siempre.",
+    "confirm": "Quitar capturas de pantalla"
+  },
+  "sr": {
+    "suggestion": "Sugerencia",
+    "could_not": "No se pudo abrir",
+    "loading_title": "Cargando sugerencia",
+    "loading": "Cargando…"
+  },
+  "error_title": "No se pudo abrir esta sugerencia",
+  "try_again": "Reintentar",
+  "pinned": "Fijada",
+  "meta": {
+    "votes_one": "{{count}} voto",
+    "votes_many": "{{count}} votos",
+    "votes_other": "{{count}} votos",
+    "comments_one": "{{count}} comentario",
+    "comments_many": "{{count}} comentarios",
+    "comments_other": "{{count}} comentarios",
+    "posted_from": "publicada desde",
+    "app": "versión de la app"
+  },
+  "screenshot_alt": "Captura de pantalla {{n}}",
+  "actions": {
+    "open_board": "Abrir en el tablero",
+    "unpin": "Desfijar",
+    "pin": "Fijar",
+    "merge": "Combinar…",
+    "hide": "Ocultar",
+    "show_again": "Volver a mostrar",
+    "put_back": "Devolver",
+    "delete": "Eliminar"
+  },
+  "hidden_reason": "Ocultada: {{reason}}",
+  "merged_into": "Combinada en",
+  "includes": "Incluye",
+  "status": {
+    "title": "Estado",
+    "hint": "Se avisa al autor, a quienes votaron y a los seguidores. La nota se muestra en la sugerencia.",
+    "field": "Estado",
+    "note": "Nota para los usuarios (opcional)",
+    "update": "Actualizar estado"
+  },
+  "planning": {
+    "title": "Planificación",
+    "hint": "La prioridad y el responsable son solo para el equipo.",
+    "priority": "Prioridad",
+    "none": "Ninguna",
+    "assignee": "Responsable",
+    "assignee_placeholder": "Un nombre o un equipo",
+    "category": "Categoría",
+    "keywords": "Palabras clave",
+    "version": "Publicada en (versión)",
+    "version_placeholder": "p. ej., 2026.12",
+    "url": "Enlace a la nota de la versión",
+    "save": "Guardar planificación"
+  },
+  "reply": {
+    "title": "Respuesta oficial",
+    "hint": "Se muestra arriba de la sugerencia con la insignia del equipo de {{brand}}. Se avisa a los seguidores.",
+    "field": "Respuesta",
+    "update": "Actualizar respuesta",
+    "post": "Publicar respuesta",
+    "remove": "Quitar respuesta"
+  },
+  "notes": {
+    "title": "Notas internas",
+    "hint": "Nunca se muestran a los usuarios.",
+    "delete": "Eliminar nota",
+    "new": "Nueva nota",
+    "add": "Agregar nota"
+  },
+  "comments": {
+    "title": "Comentarios",
+    "none": "Aún no hay comentarios.",
+    "delete": "Eliminar comentario",
+    "first_shown_one": "Se muestra el primero. Ábrela en el tablero para leerlos todos.",
+    "first_shown_many": "Se muestran los primeros {{count}}. Ábrela en el tablero para leerlos todos.",
+    "first_shown_other": "Se muestran los primeros {{count}}. Ábrela en el tablero para leerlos todos.",
+    "as_team": "Comentar como el equipo de {{brand}}",
+    "post": "Publicar comentario"
+  },
+  "merge": {
+    "title": "Combinar duplicado",
+    "description": "\"{{title}}\" sale del tablero. Sus votos y seguidores pasan a la sugerencia que elijas; nadie cuenta dos veces. No se puede deshacer.",
+    "submit": "Combinar sugerencia",
+    "search": "Busca la sugerencia que se queda…",
+    "legend": "Combinar en",
+    "searching": "Buscando…",
+    "none": "Ninguna otra sugerencia coincide.",
+    "votes_one": "{{count}} voto",
+    "votes_many": "{{count}} votos",
+    "votes_other": "{{count}} votos",
+    "done_one": "Combinada. Se movió {{count}} voto; {{already}} votaron en ambas.",
+    "done_many": "Combinada. Se movieron {{count}} votos; {{already}} votaron en ambas.",
+    "done_other": "Combinada. Se movieron {{count}} votos; {{already}} votaron en ambas."
+  }
+}
