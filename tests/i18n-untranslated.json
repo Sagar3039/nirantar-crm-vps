@@ -64,7 +64,6 @@
     "src/pages/Team.jsx",
     "src/pages/TemplateLibrary.jsx",
     "src/pages/account/AccountAppMarketplace.jsx",
-    "src/pages/account/AccountCalendars.jsx",
     "src/pages/account/AccountDocuments.jsx",
     "src/pages/account/AccountMemberships.jsx",
     "src/pages/account/AccountMobileApp.jsx",
