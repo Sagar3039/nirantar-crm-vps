@@ -186,6 +186,11 @@ The settings are stored in `platform_settings` under the id `support_desk`.
 
 ## 7. Notifications and CSAT
 
+- **Daily manager digest** (`digest.js`). Once a day, every support manager gets one e-mail. Managers are the active `support_agents` with `is_manager`; if there are none, the platform admins get it.
+  - **When:** at the hour set in Support Desk > Settings ("Daily manager digest", default 09:00) on the business-hours calendar's clock. Set it to Off to stop it.
+  - **Contents:** the SLA breaches of the last 24 hours (counts and the cases), the backlog by priority (open, breached, unassigned) and CSAT for the last 24 hours and the last 7 days.
+  - **Once a day:** `support_digests` (migration 999zzv) holds one row per local day, so it is sent once even with several workers.
+
 `events.js` has `createTicketEvents({ deliver })`, which emits these events:
 
 - `ticket.created`

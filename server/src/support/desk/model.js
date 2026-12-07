@@ -276,7 +276,7 @@ function cleanBreachReasons(list) {
 export function defaultSettings() {
   return {
     version: 1, default_tier: "gold", grace_days: 14, reopen_days: REOPEN_DAYS, auto_close_days: AUTO_CLOSE_DAYS, pause_cap_days: PAUSE_CAP_DAYS,
-    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8, billing_plans: { ...DEFAULT_BILLING_PLANS }, breach_reasons: DEFAULT_BREACH_REASONS.map((r) => ({ ...r })),
+    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8, billing_plans: { ...DEFAULT_BILLING_PLANS }, breach_reasons: DEFAULT_BREACH_REASONS.map((r) => ({ ...r })), digest_enabled: true, digest_hour: 9,
     matrix: JSON.parse(JSON.stringify(DEFAULT_MATRIX)), calendars: JSON.parse(JSON.stringify(DEFAULT_CALENDARS)),
     sla: JSON.parse(JSON.stringify(DEFAULT_SLA)), escalation: { ...DEFAULT_ESCALATION }, queues: JSON.parse(JSON.stringify(DEFAULT_QUEUES)),
   };
@@ -324,6 +324,8 @@ export function cleanSettings(raw = {}) {
     waiting_close_days: intIn(r.waiting_close_days, 0, 60, d.waiting_close_days),
     warn_pct: intIn(r.warn_pct, 10, 99, d.warn_pct),
     capacity_default: intIn(r.capacity_default, 1, 200, d.capacity_default),
+    digest_enabled: typeof r.digest_enabled === "boolean" ? r.digest_enabled : d.digest_enabled,
+    digest_hour: intIn(r.digest_hour, 0, 23, d.digest_hour),
   };
   if (out.waiting_close_days > 0 && out.waiting_nudge_days >= out.waiting_close_days) {
     throw bad("The reminder must come before the automatic close: set fewer reminder days than closing days (or 0 for no reminder).");

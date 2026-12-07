@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import * as M from "./model.js";
 import * as SLA from "./sla.js";
 import { waitingPlan, closeDateLabel } from "./waiting.js";
+import { buildDigest, digestDue } from "./digest.js";
 import { pickAgent, pickQueue, escalationAfter } from "./routing.js";
 import { businessMinutesBetween, describeCalendar, describeMinutes } from "./clock.js";
 import { getAgencyDoc, getPlatformSetting, getSubAccountDoc, getUserDoc, upsertPlatformSetting } from "../../repo/tenancy.js";
@@ -38,7 +39,7 @@ const iso = (t) => new Date(t).toISOString();
 const clip = (v, n) => SM.plainText(v, { multiline: true }).slice(0, n);
 const SYSTEM = Object.freeze({ type: "system", uid: null, name: "Support desk" });
 
-export function createDesk({ pool, store, emit = async () => null, alerts = async () => null, now = () => Date.now(), log = () => {}, csatPath = () => null, replyTo = () => null }) {
+export function createDesk({ pool, store, emit = async () => null, alerts = async () => null, mailer = () => null, now = () => Date.now(), log = () => {}, csatPath = () => null, replyTo = () => null }) {
   let cached = null;
   const requests = () => store.collection("SupportRequest");
   const messages = () => store.collection("SupportMessage");
@@ -1076,6 +1077,57 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     }
   }
 
+  /** The numbers of the manager digest at `t`. */
+  async function digestData(t, day) {
+    const since = iso(t - DAY);
+    const EXCL = "COALESCE(c.close_reason, '') NOT IN ('merged','duplicate','spam')";
+    const [br, backlog, csat] = await Promise.all([
+      pool.query(
+        `SELECT c.number, c.subject, c.severity, m.kind FROM support_sla_milestones m JOIN support_cases c ON c.id = m.case_id
+          WHERE ${EXCL} AND m.breached_at >= $1 AND m.breached_at < $2 ORDER BY c.severity, m.breached_at LIMIT 200`, [since, iso(t)]),
+      pool.query(
+        `SELECT severity, count(*)::int AS open, count(*) FILTER (WHERE sla_state = 'breached')::int AS breached,
+                count(*) FILTER (WHERE assignee_uid IS NULL)::int AS unassigned
+           FROM support_cases WHERE status IN ${OPEN_SQL} GROUP BY severity`),
+      pool.query(
+        `SELECT count(*) FILTER (WHERE csat_at >= $1)::int AS day_n, round(avg(csat_score) FILTER (WHERE csat_at >= $1)::numeric, 2)::float AS day_avg,
+                count(*)::int AS week_n, round(avg(csat_score)::numeric, 2)::float AS week_avg
+           FROM support_cases WHERE csat_score IS NOT NULL AND csat_at >= $2 AND csat_at < $3`, [since, iso(t - 7 * DAY), iso(t)]),
+    ]);
+    const cases = br.rows.map((r) => ({ number: Number(r.number), subject: r.subject, severity: r.severity, kind: r.kind }));
+    const k = csat.rows[0];
+    return {
+      day,
+      breaches: { first_response: cases.filter((c) => c.kind === "first_response").length, resolution: cases.filter((c) => c.kind === "resolution").length, cases },
+      backlog: M.SEVERITIES.map((sev) => ({ severity: sev, open: 0, breached: 0, unassigned: 0, ...backlog.rows.find((x) => x.severity === sev) })),
+      csat: { day: { count: k.day_n, avg: k.day_avg }, week: { count: k.week_n, avg: k.week_avg } },
+    };
+  }
+
+  /** Once a day at Settings digest_hour: the digest to every support manager (support_digests keeps it to one). */
+  async function managerDigest(s, t, out) {
+    const day = digestDue(s, t);
+    if (!day) return;
+    const send = mailer();
+    if (!send) return; // no e-mail on this server: try again next minute, nothing recorded
+    if ((await pool.query("SELECT 1 FROM support_digests WHERE day = $1", [day])).rows[0]) return;
+    const data = await digestData(t, day);
+    const { rows } = await pool.query(
+      "INSERT INTO support_digests (day, summary) VALUES ($1, $2) ON CONFLICT (day) DO NOTHING RETURNING day",
+      [day, JSON.stringify({ breaches: data.breaches.first_response + data.breaches.resolution, backlog: data.backlog, csat: data.csat })],
+    );
+    if (!rows[0]) return; // another worker got there first
+    const uids = await managers();
+    const people = uids.length ? (await pool.query("SELECT id, email FROM users WHERE id = ANY($1::text[]) AND email IS NOT NULL AND email <> ''", [uids])).rows : [];
+    const mail = buildDigest(data);
+    let sent = 0;
+    for (const p of people) {
+      try { await send({ to: p.email, ...mail }); sent += 1; } catch (err) { log(`[support-desk] digest to ${p.id} not sent: ${err.message}`); }
+    }
+    await pool.query("UPDATE support_digests SET recipients = $2 WHERE day = $1", [day, sent]);
+    out.digest = sent;
+  }
+
   async function autoAssign(out) {
     const { rows } = await pool.query(`SELECT id FROM support_cases WHERE assignee_uid IS NULL AND status IN ('new','triage','reopened','escalated') AND NOT manager_escalated ORDER BY created_at LIMIT 200`);
     for (const r of rows) if ((await route(r.id))?.assignee_uid) out.assigned += 1;
@@ -1083,7 +1135,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
 
   /** The worker minute. One worker at a time (advisory lock). -> counts */
   async function tick() {
-    const out = { assigned: 0, warnings: 0, breaches: 0, escalated: 0, closed: 0, nudged: 0, waiting_closed: 0, skipped: false };
+    const out = { assigned: 0, warnings: 0, breaches: 0, escalated: 0, closed: 0, nudged: 0, waiting_closed: 0, digest: 0, skipped: false };
     const client = await pool.connect();
     try {
       if (!(await client.query("SELECT pg_try_advisory_lock($1) AS ok", [TICK_LOCK])).rows[0].ok) return { ...out, skipped: true };
@@ -1095,6 +1147,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
         await escalationScan(s, t, out);
         await waitingScan(s, t, out);
         await autoClose(s, t, out);
+        await managerDigest(s, t, out);
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [TICK_LOCK]).catch(() => {});
       }

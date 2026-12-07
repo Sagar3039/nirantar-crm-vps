@@ -96,6 +96,12 @@ function Policies({ settings, onChange }) {
           {num("waiting_close_days", "Waiting on customer: close after (business days)", "Closed as \"No response\"; the customer can still reopen it. 0 = never.")}
           {num("warn_pct", "SLA warning at (%)")}
           {num("capacity_default", "Default agent capacity (open cases)")}
+          <Field label="Daily manager digest" hint="E-mail to the support managers: SLA breaches, backlog by priority, CSAT. Time on the business-hours calendar.">
+            <NativeSelect value={s.digest_enabled === false ? "off" : String(s.digest_hour ?? 9)} onChange={(e) => onChange({ ...s, ...(e.target.value === "off" ? { digest_enabled: false } : { digest_enabled: true, digest_hour: Number(e.target.value) }) })}>
+              <option value="off">Off</option>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={String(h)}>{`${String(h).padStart(2, "0")}:00`}</option>)}
+            </NativeSelect>
+          </Field>
         </div>
       </Section>
       <Section title="SLA breach reasons" description="Agents pick one when a case misses its SLA; Reports counts them. One per line.">
