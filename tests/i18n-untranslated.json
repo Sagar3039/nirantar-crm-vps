@@ -1,12 +1,6 @@
 {
   "about": "Files not translated yet (tests/i18n-gates.test.js). Every file NOT listed here must have no hard-coded user-facing strings. Translate a file, then run `node scripts/i18n-audit.mjs --update-baseline` to drop it. The list only shrinks: a file that uses t() is never added back.",
   "files": [
-    "src/components/access/AccessRequestsPanel.jsx",
-    "src/components/access/AccessWall.jsx",
-    "src/components/access/LockedButton.jsx",
-    "src/components/access/RequestAccessButton.jsx",
-    "src/components/access/SubAccountLocks.js",
-    "src/components/access/accessRequestUtils.js",
     "src/components/agency/CrossAccountList.jsx",
     "src/components/ai/AiAssistMenu.jsx",
     "src/components/ai/AiAssistPanel.jsx",

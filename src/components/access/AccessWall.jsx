@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Page } from "@/components/app/kit";
 import RequestAccessButton from "./RequestAccessButton";
 import { roleLockHelp } from "@/lib/accessRequests";
+import { Trans, useTranslation } from "@/i18n/react";
 
 /**
  * Full-page wall for a screen the person's ROLE does not include (plan locks use billing/UpgradeWall, which offers
@@ -22,7 +23,7 @@ import { roleLockHelp } from "@/lib/accessRequests";
  *   kind        - "role" (default) or "plan" (billing locks: the request goes to whoever pays, not the account admins)
  */
 export default function AccessWall({
-  label = "This page",
+  label: labelProp,
   requestKey,
   accountId = null,
   reason,
@@ -33,18 +34,20 @@ export default function AccessWall({
   icon: Icon = ShieldAlert,
   kind = "role",
 }) {
+  const { t } = useTranslation("access");
+  const label = labelProp || t("wall.this_page");
   const back = backTo || (accountId ? `/account/${accountId}/dashboard` : "/dashboard");
   const body = (
-    <div className="mx-auto flex w-full max-w-[460px] flex-col items-center text-center" role="region" aria-label={`${label} is locked`}>
+    <div className="mx-auto flex w-full max-w-[460px] flex-col items-center text-center" role="region" aria-label={t("wall.region", { label })}>
       <div className="relative mb-4 grid h-12 w-12 place-items-center rounded-xl border border-line bg-surface-2">
         <Icon aria-hidden="true" className="h-5 w-5 text-ink-3" />
         <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border border-line bg-surface-3">
           <Lock aria-hidden="true" className="h-2.5 w-2.5 text-ink-3" />
         </span>
       </div>
-      <h1 className="text-[15px] font-semibold leading-6 text-ink">You don&rsquo;t have access to {label}</h1>
+      <h1 className="text-[15px] font-semibold leading-6 text-ink">{t("wall.title", { label })}</h1>
       <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-ink-3">
-        {reason || <>Your role doesn&rsquo;t include <span className="font-medium text-ink-2">{label}</span>, so it&rsquo;s locked for you.</>}
+        {reason || <Trans t={t} i18nKey="wall.reason" values={{ label }} components={{ b: <span className="font-medium text-ink-2" /> }} />}
       </p>
       <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-ink-3">{help || roleLockHelp(!accountId)}</p>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
@@ -52,7 +55,7 @@ export default function AccessWall({
           <RequestAccessButton accountId={accountId} kind={kind} requestKey={requestKey} label={label} />
         )}
         <Button asChild variant="ghost">
-          <Link to={back}>Go back</Link>
+          <Link to={back}>{t("wall.go_back")}</Link>
         </Button>
       </div>
     </div>

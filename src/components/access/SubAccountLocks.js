@@ -15,6 +15,7 @@
  */
 import { hasSubPermission, isModuleEnabled } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
+import { t } from "@/i18n";
 
 /** Waiting for the account doc; render nothing yet rather than flash a wall (or a lock) at an admin. */
 export const LOCK_PENDING = Object.freeze({ type: "pending" });
@@ -41,8 +42,9 @@ export const PATH_PERM_KEY = {
   reporting: "reporting",
 };
 
-const MY_STAFF_HELP = "An account admin can turn it on for you in Settings > My Staff.";
-const ADMIN_ONLY_HELP = "Ask an admin of this account to make the change for you, or to make you an admin.";
+// Texts are read when a lock is built (at render), in the person's language: access:locks.*
+const myStaffHelp = () => t("access:locks.my_staff_help");
+const adminOnlyHelp = () => t("access:locks.admin_only_help");
 
 /**
  * Lock for a sub-account page (sidebar item / route segment) by ROLE. Plan locks are checked by the caller first.
@@ -59,8 +61,8 @@ export function pageRoleLock(path, { isAdmin, scopedUser, pending, label, icon }
       requestKey: "recordings",
       label,
       icon,
-      reason: "Listening to call recordings isn’t part of your role.",
-      help: "An account admin can grant 'Access Call Recordings' in Settings > My Staff.",
+      reason: t("access:locks.recordings.reason"),
+      help: t("access:locks.recordings.help"),
     };
   }
   const permKey = PATH_PERM_KEY[path];
@@ -72,8 +74,8 @@ export function pageRoleLock(path, { isAdmin, scopedUser, pending, label, icon }
     requestKey: permKey,
     label,
     icon,
-    reason: path === "documents" ? "Documents & Contracts are part of the Payments permission, which your role doesn't include." : undefined,
-    help: path === "documents" ? "An account admin can turn on Payments for you in Settings > My Staff." : undefined,
+    reason: path === "documents" ? t("access:locks.documents.reason") : undefined,
+    help: path === "documents" ? t("access:locks.documents.help") : undefined,
   };
 }
 
@@ -82,93 +84,64 @@ export function pageRoleLock(path, { isAdmin, scopedUser, pending, label, icon }
  *   "billing" - agency owners (and platform admins) only; SaaS clients' own admins too
  *   "admin"   - admins of this account only
  *   permKey   - admins, or staff whose permission module is on (and, with `sub`, that checkbox ticked)
+ * Texts: access:locks.tabs.<tabId>.label / .reason, and .help where `help` is set (else the default help line).
  */
 export const SETTINGS_TAB_ACCESS = {
   billing: {
     who: "billing",
-    label: "Billing",
-    reason: "Billing for this account is managed by your agency.",
-    help: "Ask your agency owner to make changes to the plan or payment method.",
+    help: true,
   },
   "my-staff": {
     who: "admin",
-    label: "My Staff",
-    reason: "Only admins of this account can add and manage staff.",
-    help: "Ask an admin of this account to add or change a team member for you, or to make you an admin.",
+    help: true,
   },
   "import-data": {
     who: "admin",
-    label: "Import Data",
-    reason: "Only admins of this account can import contacts and other data in bulk.",
   },
   data: {
     who: "admin",
-    label: "Export & Delete Data",
-    reason: "Only admins of this account can export all of its data or ask for it to be deleted.",
   },
   compliance: {
     who: "admin",
-    label: "Compliance",
-    reason: "Only admins of this account can view and edit the DLT and A2P 10DLC registration details.",
   },
   "sms-provider": {
     who: "admin",
-    label: "SMS Provider",
-    reason: "Only admins of this account can choose who sends its SMS or change the provider's keys.",
   },
   "manage-scoring": {
     who: "admin",
-    label: "Manage Scoring",
-    reason: "Only admins of this account can change the lead scoring rules.",
   },
   integrations: {
     who: "admin",
-    label: "Integrations",
-    reason: "Only admins of this account can connect or change integrations.",
   },
   "external-tracking": {
     who: "admin",
-    label: "External Tracking",
-    reason: "Only admins of this account can add or change analytics and ad tracking codes.",
   },
   "conversation-providers": {
     who: "admin",
-    label: "Conversation Providers",
-    reason: "Only admins of this account can manage the services messages are sent through.",
   },
   "media-usage": {
     who: "admin",
-    label: "Media Storage Usage",
-    reason: "Only admins of this account can see how much storage it uses.",
   },
   // Admin-only whatever the staff "audit_logs" module says: the auditLogs callable (functions/src/wave/audit.js) and the
   // AuditLog rule in firestore.rules only let account admins read the log, so a staff toggle could never open it.
   "audit-logs": {
     who: "admin",
-    label: "Audit Logs",
-    reason: "Audit logs are only available to account admins.",
-    help: "Ask an admin of this account to look something up for you, or to make you an admin.",
+    help: true,
   },
   "custom-fields": {
     who: "account_tools",
     sub: "custom_fields",
-    label: "Custom Fields",
-    reason: "Custom fields are part of the Account Tools permission, which your role doesn't include.",
-    help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
+    help: true,
   },
   "custom-values": {
     who: "account_tools",
     sub: "custom_fields",
-    label: "Custom Values",
-    reason: "Custom values are part of the Account Tools permission, which your role doesn't include.",
-    help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
+    help: true,
   },
   domains: {
     who: "account_tools",
     sub: "domains",
-    label: "Domains & URL Redirects",
-    reason: "Domains and URL redirects are part of the Account Tools permission, which your role doesn't include.",
-    help: "An account admin can turn on Account Tools for you in Settings > My Staff.",
+    help: true,
   },
 };
 
@@ -202,8 +175,8 @@ export function settingsRoleLock(tabId, { isAdmin, canManageBilling, scopedUser,
     kind,
     permKey: rule.who === "billing" || rule.who === "admin" ? undefined : rule.who,
     requestKey,
-    label: rule.label,
-    reason: rule.reason,
-    help: rule.help || (rule.who === "admin" ? ADMIN_ONLY_HELP : MY_STAFF_HELP),
+    label: t(`access:locks.tabs.${tabId}.label`),
+    reason: t(`access:locks.tabs.${tabId}.reason`),
+    help: rule.help ? t(`access:locks.tabs.${tabId}.help`) : rule.who === "admin" ? adminOnlyHelp() : myStaffHelp(),
   };
 }

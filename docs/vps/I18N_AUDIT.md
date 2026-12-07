@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 687 | 323 | 6394 | 13850 | 68.4% |
+| 868 | 693 | 329 | 6337 | 13925 | 68.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14333 | 14333 | 100% | 200 | 0 | 0 |
+| es | 14441 | 14441 | 100% | 200 | 0 | 0 |
 
 ## Modules
 
@@ -45,7 +45,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountSettings | 1 | 0 | 63 | 0 | 0% |
 | account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
 | calendar | 7 | 4 | 60 | 0 | 0% |
-| access | 6 | 0 | 57 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
@@ -68,6 +67,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | theme | 2 | 1 | 2 | 0 | 0% |
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
+| access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
@@ -402,19 +402,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/calendar/CalendarIntegrations.jsx | 34 | 0 | baseline |
 | src/components/calendar/GoogleCalendarSync.jsx | 14 | 0 | baseline |
 | src/components/calendar/SlotPicker.jsx | 12 | 0 | baseline |
-
-</details>
-
-<details><summary>access: 57 in 6 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/access/AccessRequestsPanel.jsx | 22 | 0 | baseline |
-| src/components/access/SubAccountLocks.js | 15 | 0 | baseline |
-| src/components/access/RequestAccessButton.jsx | 9 | 0 | baseline |
-| src/components/access/AccessWall.jsx | 5 | 0 | baseline |
-| src/components/access/LockedButton.jsx | 4 | 0 | baseline |
-| src/components/access/accessRequestUtils.js | 2 | 0 | baseline |
 
 </details>
 

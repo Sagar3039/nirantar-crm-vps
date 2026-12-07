@@ -5,6 +5,17 @@
  *                 change by hand ("settings:<tab>", "recordings", "agency:<path>")
  *   kind "plan" - key is "module:<m>", "feature:<f>" or "billing:*"; unlocked by upgrading the plan
  */
+import i18next from "i18next";
+import { formatDate } from "../../i18n/format.js";
+
+/**
+ * access:<key> in the person's language, read at display time. Until the i18n runtime has started (unit tests import
+ * this file without Vite) it is the English text given here, with its {{values}} filled in.
+ */
+function tr(key, english, values = {}) {
+  if (i18next.isInitialized) return i18next.t(`access:${key}`, { ...values, defaultValue: english });
+  return String(english).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name) => (values[name] !== undefined ? String(values[name]) : m));
+}
 
 /** Firestore Timestamp, ISO string or millis -> millis (0 when unknown). */
 export function toMillis(value) {
@@ -21,13 +32,13 @@ export function whenLabel(value, now = Date.now()) {
   const ms = toMillis(value);
   if (!ms) return "";
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 60) return tr("when.now", "just now");
+  if (s < 3600) return tr("when.minutes", "{{n}} min ago", { n: Math.floor(s / 60) });
+  if (s < 86400) return tr("when.hours", "{{n}} h ago", { n: Math.floor(s / 3600) });
   const days = Math.floor(s / 86400);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (days === 1) return tr("when.yesterday", "yesterday");
+  if (days < 7) return tr("when.days", "{{n}} days ago", { n: days });
+  return formatDate(ms, { month: "short", day: "numeric" });
 }
 
 /** Newest first (the query can't order by created_at without another index). */
@@ -71,8 +82,8 @@ export function requestAction(req, modules) {
 /** Badge, tone and verb for a row: "Pat asked for access to Payments" / "Pat asked to upgrade for Snapshots". */
 export function requestWording(req) {
   return req?.kind === "plan"
-    ? { badge: "Upgrade", tone: "amber", verb: "asked to upgrade for" }
-    : { badge: "Access", tone: "blue", verb: "asked for access to" };
+    ? { badge: tr("wording.upgrade_badge", "Upgrade"), tone: "amber", verb: tr("wording.upgrade_verb", "asked to upgrade for") }
+    : { badge: tr("wording.access_badge", "Access"), tone: "blue", verb: tr("wording.access_verb", "asked for access to") };
 }
 
 const humanize = (s) => {
@@ -86,7 +97,7 @@ const humanize = (s) => {
  */
 export function requestLabel(req, modules = []) {
   const key = String(req?.key || "").trim();
-  if (key === "recordings") return "Call recordings";
+  if (key === "recordings") return tr("labels.recordings", "Call recordings");
   const target = grantTarget(key, modules);
   const mod = target && modules.find((m) => m.id === target.moduleId);
   if (mod) {
@@ -95,7 +106,7 @@ export function requestLabel(req, modules = []) {
   }
   if (req?.label && String(req.label).trim()) return String(req.label).trim();
   const i = key.indexOf(":");
-  return humanize(i >= 0 ? key.slice(i + 1) : key) || "a locked feature";
+  return humanize(i >= 0 ? key.slice(i + 1) : key) || tr("labels.unknown", "a locked feature");
 }
 
 /**

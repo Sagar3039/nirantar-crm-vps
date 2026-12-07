@@ -15,6 +15,8 @@ import { StatusPill } from "@/components/app/kit";
 import {
   initialsOf, requestAction, requestLabel, requestWording, sortRequests, toMillis, whenLabel,
 } from "./accessRequestUtils";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 /** Rows shown before "Show N more". */
 const COLLAPSED_ROWS = 4;
@@ -24,7 +26,7 @@ const serverMessage = (err, fallback) => {
   const msg = String(err?.message || "");
   return msg && !/^internal/i.test(msg) ? msg : fallback;
 };
-const firstNameOf = (req) => String(req?.requester_name || "").trim().split(/\s+/)[0] || "They";
+const firstNameOf = (req) => String(req?.requester_name || "").trim().split(/\s+/)[0];
 
 /**
  * Pending "Request access" / "Ask to upgrade" requests sent to the signed-in person (src/lib/accessRequests.js),
@@ -52,9 +54,10 @@ export default function AccessRequestsPanel({
   staffReady = true,
   onResolved,
   compact = false,
-  staffActionLabel = "Open staff settings",
+  staffActionLabel,
   className,
 }) {
+  const { t } = useTranslation("access");
   const { user } = useAuth();
   const uid = user?.uid || null;
   const navigate = useNavigate();
@@ -130,7 +133,7 @@ export default function AccessRequestsPanel({
     }
     if (!checkedFocusRef.current && !compact && !requesterUid) {
       checkedFocusRef.current = true;
-      if (focusIndex < 0 && !rows.some((r) => r.id === focusId)) toast.info("That access request has already been answered.");
+      if (focusIndex < 0 && !rows.some((r) => r.id === focusId)) toast.info(t("panel.toasts.already_answered_link"));
     }
   }, [state, focusId, focusIndex, rows, compact, requesterUid]);
 
@@ -181,20 +184,21 @@ export default function AccessRequestsPanel({
           next.delete(req.id);
           return next;
         });
-        const role = String(res.data.role || "").replace(/_/g, " ") || "their current role";
-        toast.info(`${firstNameOf(req)} is ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role} here. Change their role to Staff in My Staff first, then grant ${label}.`);
+        const role = String(res.data.role || "").replace(/_/g, " ") || t("panel.toasts.current_role");
+        const values = { name: firstNameOf(req) || t("panel.they"), role, label };
+        toast.info(/^[aeiou]/i.test(role) ? t("panel.toasts.role_blocked_an", values) : t("panel.toasts.role_blocked_a", values));
         return;
       }
-      if (grant && granted) toast.success(`${firstNameOf(req)} can now use ${label}. We let them know.`);
-      else if (grant) toast.info(`Request closed, but ${label} couldn't be switched on automatically. Turn it on in their staff settings.`);
-      else if (status === "granted") toast.success("Marked as done.");
-      else toast.success("Request declined.");
+      if (grant && granted) toast.success(t("panel.toasts.granted", { name: firstNameOf(req) || t("panel.they"), label }));
+      else if (grant) toast.info(t("panel.toasts.grant_failed", { label }));
+      else if (status === "granted") toast.success(t("panel.toasts.marked_done"));
+      else toast.success(t("panel.toasts.declined"));
       forgetFocus(req.id);
       onResolved?.(req, { status, granted });
     } catch (err) {
       const code = errorCode(err);
       if (code === "not-found") {
-        toast.info("That request was already answered.");
+        toast.info(t("panel.toasts.already_answered"));
         forgetFocus(req.id);
         return; // stays hidden
       }
@@ -204,7 +208,7 @@ export default function AccessRequestsPanel({
         return next;
       });
       console.warn("[access] resolve failed:", code || err?.message);
-      toast.error(code === "permission-denied" ? "You can't answer this request." : serverMessage(err, "Couldn't update the request. Try again."));
+      toast.error(code === "permission-denied" ? t("panel.toasts.not_allowed") : serverMessage(err, t("panel.toasts.update_failed")));
     } finally {
       setBusy((b) => {
         const next = { ...b };
@@ -221,24 +225,24 @@ export default function AccessRequestsPanel({
 
   if (state === "indexing") {
     if (compact) return null;
-    return <p className={cn("text-[12px] text-ink-4", className)}>Access requests are being set up. They&rsquo;ll show here shortly.</p>;
+    return <p className={cn("text-[12px] text-ink-4", className)}>{t("panel.indexing")}</p>;
   }
   if (state !== "ready" || visible.length === 0) return null;
 
   const subtitle = compact
-    ? "Waiting on you. Turn it on below and save, then mark it done."
+    ? t("panel.subtitle_compact")
     : agencyWide
-      ? "People asking for access or an upgrade."
-      : "Your team asked to use things that are locked for them.";
+      ? t("panel.subtitle_agency")
+      : t("panel.subtitle");
 
   return (
     <section id="access-requests" aria-labelledby={headingId} className={cn("panel overflow-hidden scroll-mt-24", className)}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-2.5">
         <KeyRound aria-hidden="true" className="h-4 w-4 text-ink-3" />
-        <h2 id={headingId} className="text-[13px] font-semibold text-ink">Access requests</h2>
+        <h2 id={headingId} className="text-[13px] font-semibold text-ink">{t("panel.title")}</h2>
         <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[11px] font-semibold tabular-nums text-blue-300">
           {visible.length}
-          <span className="sr-only"> pending</span>
+          <span className="sr-only">{t("panel.pending_sr")}</span>
         </span>
         <p className="ml-auto text-[12px] text-ink-3">{subtitle}</p>
       </div>
@@ -248,7 +252,7 @@ export default function AccessRequestsPanel({
           const action = requestAction(req, MODULE_PERMISSIONS_CONFIG);
           const wording = requestWording(req);
           const label = requestLabel(req, MODULE_PERMISSIONS_CONFIG);
-          const name = String(req.requester_name || "").trim() || req.requester_email || "Someone";
+          const name = String(req.requester_name || "").trim() || req.requester_email || t("panel.someone");
           const email = req.requester_email && req.requester_email !== name ? req.requester_email : "";
           const ms = toMillis(req.created_at);
           const isBusy = Boolean(busy[req.id]);
@@ -258,9 +262,9 @@ export default function AccessRequestsPanel({
           const showBilling = action === "billing" && canOpenBilling;
           const hint =
             action === "billing"
-              ? canOpenBilling ? "Upgrading the plan unlocks it." : "Your agency owner can upgrade the plan."
+              ? canOpenBilling ? t("panel.hints.billing") : t("panel.hints.billing_owner")
               : action === "staff" && !compact
-                ? "Change it in their staff settings, then mark this done."
+                ? t("panel.hints.staff")
                 : "";
 
           return (
@@ -279,8 +283,12 @@ export default function AccessRequestsPanel({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] leading-5 text-ink-2">
-                    <span className="font-semibold text-ink">{name}</span> {wording.verb}{" "}
-                    <span className="font-medium text-ink">{label}</span>
+                    <Trans
+                      t={t}
+                      i18nKey={req?.kind === "plan" ? "panel.asked_upgrade" : "panel.asked_access"}
+                      values={{ name, label }}
+                      components={{ b: <span className="font-semibold text-ink" />, l: <span className="font-medium text-ink" /> }}
+                    />
                     <StatusPill tone={wording.tone} dot={false} className="ml-2 align-[1px] text-[11px]">
                       {wording.badge}
                     </StatusPill>
@@ -289,20 +297,20 @@ export default function AccessRequestsPanel({
                     {email && <span className="max-w-[260px] truncate">{email}</span>}
                     {email && ms > 0 && <span aria-hidden="true">·</span>}
                     {ms > 0 && (
-                      <time dateTime={new Date(ms).toISOString()} title={new Date(ms).toLocaleString()}>
+                      <time dateTime={new Date(ms).toISOString()} title={formatDateTime(ms)}>
                         {whenLabel(ms)}
                       </time>
                     )}
                     {agencyWide && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="max-w-[220px] truncate">{req.sub_account_id ? req.sub_account_name || "A sub-account" : "Agency"}</span>
+                        <span className="max-w-[220px] truncate">{req.sub_account_id ? req.sub_account_name || t("panel.a_sub_account") : t("panel.agency")}</span>
                       </>
                     )}
                     {Number(req.count) > 1 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>asked {Number(req.count)} times</span>
+                        <span>{t("panel.asked_times", { count: Number(req.count) })}</span>
                       </>
                     )}
                   </p>
@@ -319,23 +327,23 @@ export default function AccessRequestsPanel({
                 {showGrant && (
                   <Button type="button" size="sm" disabled={isBusy} onClick={() => resolve(req, "granted", true)}>
                     {busy[req.id] === "grant" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Check aria-hidden="true" />}
-                    Grant access
+                    {t("panel.grant")}
                   </Button>
                 )}
                 {showOpenStaff && (
                   <Button type="button" size="sm" variant="outline" disabled={isBusy} onClick={() => openStaff(req)}>
-                    <Settings2 aria-hidden="true" /> {staffActionLabel}
+                    <Settings2 aria-hidden="true" /> {staffActionLabel || t("panel.open_staff")}
                   </Button>
                 )}
                 {showBilling && (
                   <Button type="button" size="sm" variant="outline" disabled={isBusy} onClick={() => navigate("/settings?tab=billing")}>
-                    <CreditCard aria-hidden="true" /> Open billing
+                    <CreditCard aria-hidden="true" /> {t("panel.open_billing")}
                   </Button>
                 )}
                 {!showGrant && (
                   <Button type="button" size="sm" variant="outline" disabled={isBusy} onClick={() => resolve(req, "granted", false)}>
                     {busy[req.id] === "granted" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Check aria-hidden="true" />}
-                    Mark done
+                    {t("panel.mark_done")}
                   </Button>
                 )}
                 <Button
@@ -344,10 +352,10 @@ export default function AccessRequestsPanel({
                   variant="ghost"
                   disabled={isBusy}
                   onClick={() => resolve(req, "dismissed", false)}
-                  aria-label={`Decline ${name}'s request for ${label}`}
+                  aria-label={t("panel.decline_label", { name, label })}
                 >
                   {busy[req.id] === "dismissed" && <Loader2 aria-hidden="true" className="animate-spin" />}
-                  Decline
+                  {t("panel.decline")}
                 </Button>
               </div>
             </li>
@@ -358,7 +366,7 @@ export default function AccessRequestsPanel({
       {shown.length < visible.length && (
         <div className="border-t border-line px-4 py-2">
           <button type="button" onClick={() => setExpanded(true)} className="text-[12.5px] font-medium text-ink-3 hover:text-ink">
-            Show {visible.length - shown.length} more
+            {t("panel.show_more", { count: visible.length - shown.length })}
           </button>
         </div>
       )}

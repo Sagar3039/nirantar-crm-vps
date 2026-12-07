@@ -1,0 +1,170 @@
+{
+  "when": {
+    "now": "justo ahora",
+    "minutes": "hace {{n}} min",
+    "hours": "hace {{n}} h",
+    "yesterday": "ayer",
+    "days": "hace {{n}} días"
+  },
+  "wording": {
+    "upgrade_badge": "Mejora",
+    "upgrade_verb": "pidió mejorar el plan para",
+    "access_badge": "Acceso",
+    "access_verb": "pidió acceso a"
+  },
+  "labels": {
+    "recordings": "Grabaciones de llamadas",
+    "unknown": "una función bloqueada"
+  },
+  "locks": {
+    "my_staff_help": "Un administrador de la cuenta puede activártelo en Configuración > Mi equipo.",
+    "admin_only_help": "Pide a un administrador de esta cuenta que haga el cambio por ti, o que te haga administrador.",
+    "recordings": {
+      "reason": "Escuchar grabaciones de llamadas no forma parte de tu rol.",
+      "help": "Un administrador de la cuenta puede concederte \"Acceso a grabaciones de llamadas\" en Configuración > Mi equipo."
+    },
+    "documents": {
+      "reason": "Documentos y contratos forman parte del permiso Pagos, que tu rol no incluye.",
+      "help": "Un administrador de la cuenta puede activarte Pagos en Configuración > Mi equipo."
+    },
+    "tabs": {
+      "billing": {
+        "label": "Facturación",
+        "reason": "La facturación de esta cuenta la gestiona tu agencia.",
+        "help": "Pide al propietario de tu agencia que haga cambios en el plan o en el método de pago."
+      },
+      "my-staff": {
+        "label": "Mi equipo",
+        "reason": "Solo los administradores de esta cuenta pueden agregar y gestionar miembros del equipo.",
+        "help": "Pide a un administrador de esta cuenta que agregue o cambie un miembro del equipo por ti, o que te haga administrador."
+      },
+      "import-data": {
+        "label": "Importar datos",
+        "reason": "Solo los administradores de esta cuenta pueden importar contactos y otros datos de forma masiva."
+      },
+      "data": {
+        "label": "Exportar y eliminar datos",
+        "reason": "Solo los administradores de esta cuenta pueden exportar todos sus datos o pedir que se eliminen."
+      },
+      "compliance": {
+        "label": "Cumplimiento",
+        "reason": "Solo los administradores de esta cuenta pueden ver y editar los datos de registro DLT y A2P 10DLC."
+      },
+      "sms-provider": {
+        "label": "Proveedor de SMS",
+        "reason": "Solo los administradores de esta cuenta pueden elegir quién envía sus SMS o cambiar las claves del proveedor."
+      },
+      "manage-scoring": {
+        "label": "Gestionar puntuación",
+        "reason": "Solo los administradores de esta cuenta pueden cambiar las reglas de puntuación de prospectos."
+      },
+      "integrations": {
+        "label": "Integraciones",
+        "reason": "Solo los administradores de esta cuenta pueden conectar o cambiar integraciones."
+      },
+      "external-tracking": {
+        "label": "Seguimiento externo",
+        "reason": "Solo los administradores de esta cuenta pueden agregar o cambiar códigos de analítica y de seguimiento de anuncios."
+      },
+      "conversation-providers": {
+        "label": "Proveedores de conversaciones",
+        "reason": "Solo los administradores de esta cuenta pueden gestionar los servicios por los que se envían los mensajes."
+      },
+      "media-usage": {
+        "label": "Uso del almacenamiento multimedia",
+        "reason": "Solo los administradores de esta cuenta pueden ver cuánto almacenamiento usa."
+      },
+      "audit-logs": {
+        "label": "Registros de auditoría",
+        "reason": "Los registros de auditoría solo están disponibles para los administradores de la cuenta.",
+        "help": "Pide a un administrador de esta cuenta que busque algo por ti, o que te haga administrador."
+      },
+      "custom-fields": {
+        "label": "Campos personalizados",
+        "reason": "Los campos personalizados forman parte del permiso Herramientas de la cuenta, que tu rol no incluye.",
+        "help": "Un administrador de la cuenta puede activarte Herramientas de la cuenta en Configuración > Mi equipo."
+      },
+      "custom-values": {
+        "label": "Valores personalizados",
+        "reason": "Los valores personalizados forman parte del permiso Herramientas de la cuenta, que tu rol no incluye.",
+        "help": "Un administrador de la cuenta puede activarte Herramientas de la cuenta en Configuración > Mi equipo."
+      },
+      "domains": {
+        "label": "Dominios y redirecciones de URL",
+        "reason": "Los dominios y las redirecciones de URL forman parte del permiso Herramientas de la cuenta, que tu rol no incluye.",
+        "help": "Un administrador de la cuenta puede activarte Herramientas de la cuenta en Configuración > Mi equipo."
+      }
+    }
+  },
+  "panel": {
+    "title": "Solicitudes de acceso",
+    "pending_sr": " pendientes",
+    "indexing": "Las solicitudes de acceso se están configurando. Aparecerán aquí en breve.",
+    "subtitle_compact": "Esperan tu respuesta. Actívalo abajo y guarda; luego márcalo como hecho.",
+    "subtitle_agency": "Personas que piden acceso o una mejora del plan.",
+    "subtitle": "Tu equipo pidió usar funciones que tiene bloqueadas.",
+    "they": "Esta persona",
+    "someone": "Alguien",
+    "a_sub_account": "Una subcuenta",
+    "agency": "Agencia",
+    "asked_access": "<b>{{name}}</b> pidió acceso a <l>{{label}}</l>",
+    "asked_upgrade": "<b>{{name}}</b> pidió mejorar el plan para <l>{{label}}</l>",
+    "asked_times_one": "lo pidió {{count}} vez",
+    "asked_times_many": "lo pidió {{count}} veces",
+    "asked_times_other": "lo pidió {{count}} veces",
+    "hints": {
+      "billing": "Mejorar el plan lo desbloquea.",
+      "billing_owner": "El propietario de tu agencia puede mejorar el plan.",
+      "staff": "Cámbialo en su configuración de miembro del equipo y luego marca esto como hecho."
+    },
+    "grant": "Conceder acceso",
+    "open_staff": "Abrir configuración del miembro",
+    "open_billing": "Abrir facturación",
+    "mark_done": "Marcar como hecho",
+    "decline": "Rechazar",
+    "decline_label": "Rechazar la solicitud de {{name}} para {{label}}",
+    "show_more_one": "Mostrar {{count}} más",
+    "show_more_many": "Mostrar {{count}} más",
+    "show_more_other": "Mostrar {{count}} más",
+    "toasts": {
+      "already_answered_link": "Esa solicitud de acceso ya fue respondida.",
+      "current_role": "su rol actual",
+      "role_blocked_a": "{{name}} tiene el rol {{role}} aquí. Primero cambia su rol a Staff en Mi equipo y luego concede {{label}}.",
+      "role_blocked_an": "{{name}} tiene el rol {{role}} aquí. Primero cambia su rol a Staff en Mi equipo y luego concede {{label}}.",
+      "granted": "{{name}} ya puede usar {{label}}. Se lo avisamos.",
+      "grant_failed": "Solicitud cerrada, pero {{label}} no se pudo activar automáticamente. Actívalo en su configuración de miembro del equipo.",
+      "marked_done": "Marcado como hecho.",
+      "declined": "Solicitud rechazada.",
+      "already_answered": "Esa solicitud ya fue respondida.",
+      "not_allowed": "No puedes responder a esta solicitud.",
+      "update_failed": "No se pudo actualizar la solicitud. Inténtalo de nuevo."
+    }
+  },
+  "wall": {
+    "this_page": "Esta página",
+    "region": "{{label}} está bloqueado",
+    "title": "No tienes acceso a {{label}}",
+    "reason": "Tu rol no incluye <b>{{label}}</b>, así que lo tienes bloqueado.",
+    "go_back": "Volver"
+  },
+  "locked": {
+    "not_in_plan": "{{label}} no está incluido en el plan actual.",
+    "not_in_role": "Tu rol no incluye {{label}}.",
+    "plan_help": "Quien gestiona la facturación puede mejorar el plan.",
+    "icon_label": "{{label}} (bloqueado)",
+    "title": "{{label}}: bloqueado",
+    "sr": "(bloqueado)",
+    "heading": "{{label}} está bloqueado"
+  },
+  "request": {
+    "nobody_plan": "No hay nadie más a quien pedírselo. Puedes cambiar el plan en Facturación.",
+    "nobody": "No hay nadie más a quien pedírselo.",
+    "duplicate": "Ya lo pediste en las últimas 24 horas. Tus administradores tienen la solicitud.",
+    "sent_plan": "Solicitud de mejora enviada.",
+    "sent": "Solicitud de acceso enviada. Podrás usarlo cuando un administrador lo active.",
+    "failed": "No se pudo enviar la solicitud. Inténtalo de nuevo.",
+    "sent_state": "Solicitud enviada",
+    "ask_upgrade": "Pedir mejora del plan",
+    "request_access": "Solicitar acceso"
+  }
+}

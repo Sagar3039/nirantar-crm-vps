@@ -1,0 +1,168 @@
+{
+  "when": {
+    "now": "just now",
+    "minutes": "{{n}} min ago",
+    "hours": "{{n}} h ago",
+    "yesterday": "yesterday",
+    "days": "{{n}} days ago"
+  },
+  "wording": {
+    "upgrade_badge": "Upgrade",
+    "upgrade_verb": "asked to upgrade for",
+    "access_badge": "Access",
+    "access_verb": "asked for access to"
+  },
+  "labels": {
+    "recordings": "Call recordings",
+    "unknown": "a locked feature"
+  },
+  "locks": {
+    "my_staff_help": "An account admin can turn it on for you in Settings > My Staff.",
+    "admin_only_help": "Ask an admin of this account to make the change for you, or to make you an admin.",
+    "recordings": {
+      "reason": "Listening to call recordings isn’t part of your role.",
+      "help": "An account admin can grant 'Access Call Recordings' in Settings > My Staff."
+    },
+    "documents": {
+      "reason": "Documents & Contracts are part of the Payments permission, which your role doesn't include.",
+      "help": "An account admin can turn on Payments for you in Settings > My Staff."
+    },
+    "tabs": {
+      "billing": {
+        "label": "Billing",
+        "reason": "Billing for this account is managed by your agency.",
+        "help": "Ask your agency owner to make changes to the plan or payment method."
+      },
+      "my-staff": {
+        "label": "My Staff",
+        "reason": "Only admins of this account can add and manage staff.",
+        "help": "Ask an admin of this account to add or change a team member for you, or to make you an admin."
+      },
+      "import-data": {
+        "label": "Import Data",
+        "reason": "Only admins of this account can import contacts and other data in bulk."
+      },
+      "data": {
+        "label": "Export & Delete Data",
+        "reason": "Only admins of this account can export all of its data or ask for it to be deleted."
+      },
+      "compliance": {
+        "label": "Compliance",
+        "reason": "Only admins of this account can view and edit the DLT and A2P 10DLC registration details."
+      },
+      "sms-provider": {
+        "label": "SMS Provider",
+        "reason": "Only admins of this account can choose who sends its SMS or change the provider's keys."
+      },
+      "manage-scoring": {
+        "label": "Manage Scoring",
+        "reason": "Only admins of this account can change the lead scoring rules."
+      },
+      "integrations": {
+        "label": "Integrations",
+        "reason": "Only admins of this account can connect or change integrations."
+      },
+      "external-tracking": {
+        "label": "External Tracking",
+        "reason": "Only admins of this account can add or change analytics and ad tracking codes."
+      },
+      "conversation-providers": {
+        "label": "Conversation Providers",
+        "reason": "Only admins of this account can manage the services messages are sent through."
+      },
+      "media-usage": {
+        "label": "Media Storage Usage",
+        "reason": "Only admins of this account can see how much storage it uses."
+      },
+      "audit-logs": {
+        "label": "Audit Logs",
+        "reason": "Audit logs are only available to account admins.",
+        "help": "Ask an admin of this account to look something up for you, or to make you an admin."
+      },
+      "custom-fields": {
+        "label": "Custom Fields",
+        "reason": "Custom fields are part of the Account Tools permission, which your role doesn't include.",
+        "help": "An account admin can turn on Account Tools for you in Settings > My Staff."
+      },
+      "custom-values": {
+        "label": "Custom Values",
+        "reason": "Custom values are part of the Account Tools permission, which your role doesn't include.",
+        "help": "An account admin can turn on Account Tools for you in Settings > My Staff."
+      },
+      "domains": {
+        "label": "Domains & URL Redirects",
+        "reason": "Domains and URL redirects are part of the Account Tools permission, which your role doesn't include.",
+        "help": "An account admin can turn on Account Tools for you in Settings > My Staff."
+      }
+    }
+  },
+  "panel": {
+    "title": "Access requests",
+    "pending_sr": " pending",
+    "indexing": "Access requests are being set up. They’ll show here shortly.",
+    "subtitle_compact": "Waiting on you. Turn it on below and save, then mark it done.",
+    "subtitle_agency": "People asking for access or an upgrade.",
+    "subtitle": "Your team asked to use things that are locked for them.",
+    "they": "They",
+    "someone": "Someone",
+    "a_sub_account": "A sub-account",
+    "agency": "Agency",
+    "asked_access": "<b>{{name}}</b> asked for access to <l>{{label}}</l>",
+    "asked_upgrade": "<b>{{name}}</b> asked to upgrade for <l>{{label}}</l>",
+    "asked_times_one": "asked {{count}} times",
+    "asked_times_other": "asked {{count}} times",
+    "hints": {
+      "billing": "Upgrading the plan unlocks it.",
+      "billing_owner": "Your agency owner can upgrade the plan.",
+      "staff": "Change it in their staff settings, then mark this done."
+    },
+    "grant": "Grant access",
+    "open_staff": "Open staff settings",
+    "open_billing": "Open billing",
+    "mark_done": "Mark done",
+    "decline": "Decline",
+    "decline_label": "Decline {{name}}'s request for {{label}}",
+    "show_more_one": "Show {{count}} more",
+    "show_more_other": "Show {{count}} more",
+    "toasts": {
+      "already_answered_link": "That access request has already been answered.",
+      "current_role": "their current role",
+      "role_blocked_a": "{{name}} is a {{role}} here. Change their role to Staff in My Staff first, then grant {{label}}.",
+      "role_blocked_an": "{{name}} is an {{role}} here. Change their role to Staff in My Staff first, then grant {{label}}.",
+      "granted": "{{name}} can now use {{label}}. We let them know.",
+      "grant_failed": "Request closed, but {{label}} couldn't be switched on automatically. Turn it on in their staff settings.",
+      "marked_done": "Marked as done.",
+      "declined": "Request declined.",
+      "already_answered": "That request was already answered.",
+      "not_allowed": "You can't answer this request.",
+      "update_failed": "Couldn't update the request. Try again."
+    }
+  },
+  "wall": {
+    "this_page": "This page",
+    "region": "{{label}} is locked",
+    "title": "You don’t have access to {{label}}",
+    "reason": "Your role doesn’t include <b>{{label}}</b>, so it’s locked for you.",
+    "go_back": "Go back"
+  },
+  "locked": {
+    "not_in_plan": "{{label}} isn't included in the current plan.",
+    "not_in_role": "Your role doesn't include {{label}}.",
+    "plan_help": "Whoever manages billing can upgrade the plan.",
+    "icon_label": "{{label}} (locked)",
+    "title": "{{label}} - locked",
+    "sr": "(locked)",
+    "heading": "{{label}} is locked"
+  },
+  "request": {
+    "nobody_plan": "There's nobody else to ask. You can change the plan in Billing.",
+    "nobody": "There's nobody else to ask about this.",
+    "duplicate": "You already asked for this in the last 24 hours. Your admins have it.",
+    "sent_plan": "Upgrade request sent.",
+    "sent": "Access request sent. You'll be able to use it once an admin turns it on.",
+    "failed": "Couldn't send the request. Try again.",
+    "sent_state": "Request sent",
+    "ask_upgrade": "Ask to upgrade",
+    "request_access": "Request access"
+  }
+}

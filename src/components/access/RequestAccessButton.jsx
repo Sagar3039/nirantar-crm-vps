@@ -3,6 +3,7 @@ import { Check, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { accessRequestKey, requestAccess, wasRequested } from "@/lib/accessRequests";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Sends an access / upgrade request to whoever can unlock the thing (see src/lib/accessRequests.js), then turns into
@@ -29,6 +30,7 @@ function RequestAccessButtonInner({
   className,
   onSent,
 }) {
+  const { t } = useTranslation("access");
   const req = { accountId, kind, key: requestKey, label, note };
   const [state, setState] = useState(() => (wasRequested(req) ? "sent" : "idle"));
   const alive = useRef(true);
@@ -42,35 +44,35 @@ function RequestAccessButtonInner({
       if (res?.recipients === 0 && !res?.duplicate) {
         // Nobody else can unlock it (e.g. you are the agency owner yourself) - nothing was sent.
         if (alive.current) setState("idle");
-        toast.info(kind === "plan" ? "There's nobody else to ask. You can change the plan in Billing." : "There's nobody else to ask about this.");
+        toast.info(kind === "plan" ? t("request.nobody_plan") : t("request.nobody"));
         onSent?.(res);
         return;
       }
       if (alive.current) setState("sent");
       if (res?.duplicate) {
-        toast.info("You already asked for this in the last 24 hours. Your admins have it.");
+        toast.info(t("request.duplicate"));
       } else {
-        toast.success(kind === "plan" ? "Upgrade request sent." : "Access request sent. You'll be able to use it once an admin turns it on.");
+        toast.success(kind === "plan" ? t("request.sent_plan") : t("request.sent"));
       }
       onSent?.(res);
     } catch (err) {
       console.warn("[access] request failed:", err?.code || err?.message);
       if (alive.current) setState("idle");
-      toast.error(err?.message && !String(err.message).startsWith("internal") ? err.message : "Couldn't send the request. Try again.");
+      toast.error(err?.message && !String(err.message).startsWith("internal") ? err.message : t("request.failed"));
     }
   };
 
   if (state === "sent") {
     return (
       <Button type="button" variant="outline" size={size} disabled className={className}>
-        <Check aria-hidden="true" /> Request sent
+        <Check aria-hidden="true" /> {t("request.sent_state")}
       </Button>
     );
   }
   return (
     <Button type="button" variant={variant} size={size} onClick={send} disabled={state === "sending"} className={className}>
       {state === "sending" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
-      {children || (kind === "plan" ? "Ask to upgrade" : "Request access")}
+      {children || (kind === "plan" ? t("request.ask_upgrade") : t("request.request_access"))}
     </Button>
   );
 }
