@@ -13,21 +13,21 @@ export const TIME_OPTIONS = [
   "09:00 PM", "09:30 PM", "10:00 PM", "10:30 PM", "11:00 PM", "11:30 PM"
 ];
 
-// Stored timezone values (the label is shown as-is).
+// Stored timezone values (the label is shown as-is, in every language: zone names are data).
 export const TIMEZONES = [
-  { value: "GMT-05:00 America/New_York (EST)", label: "GMT-05:00 America/New_York (EST)" },
-  { value: "GMT-06:00 America/Chicago (CST)", label: "GMT-06:00 America/Chicago (CST)" },
-  { value: "GMT-07:00 America/Denver (MST)", label: "GMT-07:00 America/Denver (MST)" },
-  { value: "GMT-08:00 America/Los_Angeles (PST)", label: "GMT-08:00 America/Los_Angeles (PST)" },
-  { value: "GMT+00:00 Europe/London (GMT)", label: "GMT+00:00 Europe/London (GMT)" },
-  { value: "GMT+01:00 Europe/Paris (CET)", label: "GMT+01:00 Europe/Paris (CET)" },
-  { value: "GMT+02:00 Europe/Athens (EET)", label: "GMT+02:00 Europe/Athens (EET)" },
-  { value: "GMT+04:00 Asia/Dubai (GST)", label: "GMT+04:00 Asia/Dubai (GST)" },
-  { value: "GMT+05:30 Asia/Kolkata (IST)", label: "GMT+05:30 Asia/Kolkata (IST)" },
-  { value: "GMT+08:00 Asia/Singapore (SGT)", label: "GMT+08:00 Asia/Singapore (SGT)" },
-  { value: "GMT+09:00 Asia/Tokyo (JST)", label: "GMT+09:00 Asia/Tokyo (JST)" },
-  { value: "GMT+10:00 Australia/Sydney (AEST)", label: "GMT+10:00 Australia/Sydney (AEST)" },
-  { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" }
+  { value: "GMT-05:00 America/New_York (EST)", label: "GMT-05:00 America/New_York (EST)" }, // i18n-ignore
+  { value: "GMT-06:00 America/Chicago (CST)", label: "GMT-06:00 America/Chicago (CST)" }, // i18n-ignore
+  { value: "GMT-07:00 America/Denver (MST)", label: "GMT-07:00 America/Denver (MST)" }, // i18n-ignore
+  { value: "GMT-08:00 America/Los_Angeles (PST)", label: "GMT-08:00 America/Los_Angeles (PST)" }, // i18n-ignore
+  { value: "GMT+00:00 Europe/London (GMT)", label: "GMT+00:00 Europe/London (GMT)" }, // i18n-ignore
+  { value: "GMT+01:00 Europe/Paris (CET)", label: "GMT+01:00 Europe/Paris (CET)" }, // i18n-ignore
+  { value: "GMT+02:00 Europe/Athens (EET)", label: "GMT+02:00 Europe/Athens (EET)" }, // i18n-ignore
+  { value: "GMT+04:00 Asia/Dubai (GST)", label: "GMT+04:00 Asia/Dubai (GST)" }, // i18n-ignore
+  { value: "GMT+05:30 Asia/Kolkata (IST)", label: "GMT+05:30 Asia/Kolkata (IST)" }, // i18n-ignore
+  { value: "GMT+08:00 Asia/Singapore (SGT)", label: "GMT+08:00 Asia/Singapore (SGT)" }, // i18n-ignore
+  { value: "GMT+09:00 Asia/Tokyo (JST)", label: "GMT+09:00 Asia/Tokyo (JST)" }, // i18n-ignore
+  { value: "GMT+10:00 Australia/Sydney (AEST)", label: "GMT+10:00 Australia/Sydney (AEST)" }, // i18n-ignore
+  { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" } // i18n-ignore
 ];
 
 export const IST_SCHEDULE_ZONE = "GMT+05:30 Asia/Kolkata (IST)";
@@ -84,12 +84,20 @@ export function defaultCalendarTimezone(...zones) {
   return IST_SCHEDULE_ZONE;
 }
 
+/** `key` is stored in weekly_hours; the screen shows t(labelKey) (namespace "settings"). */
 export const WEEK_DAYS = [
-  { key: "Sun", label: "Sunday" },
-  { key: "Mon", label: "Monday" },
-  { key: "Tue", label: "Tuesday" },
-  { key: "Wed", label: "Wednesday" },
-  { key: "Thu", label: "Thursday" },
-  { key: "Fri", label: "Friday" },
-  { key: "Sat", label: "Saturday" }
+  { key: "Sun", labelKey: "calendar.week_days.sun" },
+  { key: "Mon", labelKey: "calendar.week_days.mon" },
+  { key: "Tue", labelKey: "calendar.week_days.tue" },
+  { key: "Wed", labelKey: "calendar.week_days.wed" },
+  { key: "Thu", labelKey: "calendar.week_days.thu" },
+  { key: "Fri", labelKey: "calendar.week_days.fri" },
+  { key: "Sat", labelKey: "calendar.week_days.sat" }
 ];
+
+/** overrideError() (calendarModel) returns English sentences; screens show t(OVERRIDE_ERROR_KEYS[msg]) (namespace "settings"). */
+export const OVERRIDE_ERROR_KEYS = {
+  "Pick a date first.": "calendar.overrides.pick_date", // i18n-ignore
+  "Pick a start and an end time.": "calendar.overrides.pick_times", // i18n-ignore
+  "The end time must be after the start time.": "calendar.overrides.end_after_start", // i18n-ignore
+};

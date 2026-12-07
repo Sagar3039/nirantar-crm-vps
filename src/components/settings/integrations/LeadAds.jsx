@@ -7,6 +7,8 @@ import LockedButton from "@/components/access/LockedButton";
 import { callLeadAds } from "./leadAdsApi";
 import { cardStatus, pageStateView, timeAgo } from "./leadAdsModel";
 import LeadAdsManager from "./LeadAdsManager";
+import i18n from "@/i18n";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Facebook & Instagram Lead Ads on Settings > Integrations. Leads come in through the same Facebook Page connection as
@@ -25,7 +27,7 @@ export function useLeadAds(accountId) {
       const res = await callLeadAds("status", { accountId });
       setState({ ...EMPTY, ...res, loading: false, error: null });
     } catch (err) {
-      setState((s) => ({ ...s, loading: false, error: err?.message || "Couldn't load Lead Ads." }));
+      setState((s) => ({ ...s, loading: false, error: err?.message || i18n.t("settings:leadAds.card.load_failed") }));
     }
   }, [accountId]);
   useEffect(() => {
@@ -39,29 +41,30 @@ export function useLeadAds(accountId) {
  * useLeadAds.
  */
 export function LeadAdsCard({ item, meta, leads }) {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
   const [open, setOpen] = useState(false);
-  const status = cardStatus(leads);
+  const status = cardStatus(leads, t);
   const pages = leads.pages || [];
   const ready = !leads.loading && !leads.error && leads.appConfigured && leads.leadAdsEnabled;
 
   let body = null;
-  if (leads.loading) body = <p className="text-[12.5px] text-ink-3">Checking Lead Ads…</p>;
+  if (leads.loading) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.checking")}</p>;
   else if (leads.error) body = <p role="alert" className="text-[12.5px] text-red-300">{leads.error}</p>;
-  else if (!leads.appConfigured) body = <p className="text-[12.5px] text-ink-3">Facebook isn't set up on this platform yet. The platform admin needs to finish setting up the Meta app first.</p>;
-  else if (!leads.leadAdsEnabled) body = <p className="text-[12.5px] text-ink-3">Lead Ads aren't turned on for this platform yet. The platform admin turns them on in Platform Settings.</p>;
+  else if (!leads.appConfigured) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.no_app")}</p>;
+  else if (!leads.leadAdsEnabled) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.not_enabled")}</p>;
   else if (!pages.length) {
     body = (
       <p className="text-[12.5px] text-ink-3">
-        {leads.canManage ? "Connect the Facebook Page your lead ads run on. Leads from its Facebook and Instagram lead forms become contacts here." : "Not connected. Ask a sub-account admin to connect your Facebook Page."}
+        {leads.canManage ? t("leadAds.card.connect_hint") : t("leadAds.card.ask_admin")}
       </p>
     );
   } else {
     body = (
       <div className="space-y-2">
-        <ul className="-my-1 divide-y divide-line" aria-label="Facebook Pages sending leads">
+        <ul className="-my-1 divide-y divide-line" aria-label={t("leadAds.card.pages_label")}>
           {pages.map((p) => {
-            const v = pageStateView(p.lead_state);
+            const v = pageStateView(p.lead_state, t);
             return (
               <li key={p.page_id} className="flex items-center gap-2 py-1.5">
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" title={p.page_name}>{p.page_name}</span>
@@ -70,11 +73,11 @@ export function LeadAdsCard({ item, meta, leads }) {
             );
           })}
         </ul>
-        <p className="text-[12px] text-ink-3">{leads.last_lead_at ? `Last lead ${timeAgo(leads.last_lead_at)}.` : "No leads received yet."}</p>
+        <p className="text-[12px] text-ink-3">{leads.last_lead_at ? t("leadAds.card.last_lead", { when: timeAgo(leads.last_lead_at, undefined, t) }) : t("leadAds.card.no_leads")}</p>
         {leads.failed_count > 0 && (
           <p className="flex items-start gap-1 text-[12px] text-amber-300">
             <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{leads.failed_count} lead{leads.failed_count === 1 ? "" : "s"} couldn't be saved. Open Lead forms & leads to see why.</span>
+            <span>{t("leadAds.card.failed", { count: leads.failed_count })}</span>
           </p>
         )}
       </div>
@@ -97,17 +100,17 @@ export function LeadAdsCard({ item, meta, leads }) {
       {ready && pages.length > 0 && (
         <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => setOpen(true)}>
           <Megaphone aria-hidden="true" />
-          Lead forms & leads
+          {t("leadAds.card.open_manager")}
         </Button>
       )}
       {ready && !pages.length && (leads.canManage ? (
         <Button type="button" size="sm" className="w-full" disabled={meta.connecting} onClick={meta.connect}>
           <Facebook aria-hidden="true" />
-          Connect Facebook Page
+          {t("leadAds.card.connect")}
         </Button>
       ) : (
-        <LockedButton size="sm" variant="default" className="w-full" icon={Facebook} label="Connect Facebook Page" requestKey="settings:integrations" accountId={accountId || null} help="Only account admins can change this.">
-          Connect Facebook Page
+        <LockedButton size="sm" variant="default" className="w-full" icon={Facebook} label={t("leadAds.card.connect")} requestKey="settings:integrations" accountId={accountId || null} help={t("leadAds.card.admins_only")}>
+          {t("leadAds.card.connect")}
         </LockedButton>
       ))}
       {open && <LeadAdsManager open accountId={accountId} leads={leads} meta={meta} onClose={() => setOpen(false)} />}

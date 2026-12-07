@@ -1,0 +1,190 @@
+{
+  "title": "Campos personalizados",
+  "description": "Campos que agregas a contactos, oportunidades y empresas para guardar los datos que tu equipo necesita.",
+  "created_label": "Creado ({{tz}})",
+  "loading_fields": "Cargando campos…",
+  "loading_folders": "Cargando carpetas…",
+  "system_field": "Campo del sistema",
+  "copy_key": "Copiar clave",
+  "more_options": "Más opciones",
+  "save_changes": "Guardar cambios",
+  "selected_one": "{{count}} seleccionado",
+  "selected_many": "{{count}} seleccionados",
+  "selected_other": "{{count}} seleccionados",
+  "export_selected_one": "Exportar {{count}} campo seleccionado (CSV)",
+  "export_selected_many": "Exportar {{count}} campos seleccionados (CSV)",
+  "export_selected_other": "Exportar {{count}} campos seleccionados (CSV)",
+  "export_all_one": "Exportar {{count}} campo (CSV)",
+  "export_all_many": "Exportar {{count}} campos (CSV)",
+  "export_all_other": "Exportar {{count}} campos (CSV)",
+  "delete_selected_one": "Eliminar {{count}} campo seleccionado",
+  "delete_selected_many": "Eliminar {{count}} campos seleccionados",
+  "delete_selected_other": "Eliminar {{count}} campos seleccionados",
+  "delete_selected_none": "Eliminar campos seleccionados",
+  "actions": {
+    "create_folder": "Crear carpeta",
+    "create_field": "Crear campo"
+  },
+  "objects": {
+    "all": "Todos",
+    "contact": "Contacto",
+    "opportunity": "Oportunidad",
+    "business": "Empresa"
+  },
+  "types": {
+    "text": "Una línea",
+    "textarea": "Varias líneas",
+    "textbox_list": "Lista de cuadros de texto",
+    "number": "Número",
+    "phone": "Teléfono",
+    "monetary": "Monetario",
+    "dropdown": "Desplegable (único)",
+    "multiselect": "Desplegable (múltiple)",
+    "radio": "Selección de opción",
+    "checkbox": "Casilla de verificación",
+    "date": "Selector de fecha",
+    "datetime": "Fecha y hora",
+    "file": "Subida de archivo",
+    "signature": "Firma",
+    "user": "Usuario",
+    "richtext": "Texto enriquecido",
+    "url": "URL",
+    "email": "Correo electrónico"
+  },
+  "view": {
+    "fields": "Campos",
+    "folders": "Carpetas"
+  },
+  "filters": {
+    "field_type": "Tipo de campo",
+    "folder": "Carpeta",
+    "all": "Todos",
+    "today": "Hoy",
+    "last_7": "Últimos 7 días",
+    "last_30": "Últimos 30 días"
+  },
+  "columns": {
+    "toggle": "Mostrar u ocultar columnas",
+    "count": "{{visible}}/{{total}} columnas",
+    "field_name": "Nombre del campo",
+    "field_type": "Tipo de campo",
+    "folder_name": "Nombre de la carpeta",
+    "key": "Clave",
+    "created": "Creado",
+    "actions": "Acciones",
+    "field_count": "Número de campos"
+  },
+  "search": {
+    "fields": "Buscar campos",
+    "folders": "Buscar carpetas",
+    "clear": "Borrar búsqueda"
+  },
+  "empty": {
+    "fields_title": "Ningún campo coincide",
+    "fields_body": "Borra los filtros o crea un campo para empezar a guardar datos nuevos.",
+    "folders_title": "No se encontraron carpetas",
+    "folders_body": "Crea una carpeta para organizar tus campos."
+  },
+  "csv": {
+    "name": "Nombre del campo",
+    "object": "Objeto",
+    "type": "Tipo de campo",
+    "folder": "Carpeta",
+    "key": "Clave",
+    "options": "Opciones"
+  },
+  "move": {
+    "label": "Mover a carpeta",
+    "title": "Mover \"{{name}}\"",
+    "field": "campo",
+    "folder": "Carpeta",
+    "body": "Déjalo vacío para sacarlo de cualquier carpeta.",
+    "confirm": "Mover campo"
+  },
+  "delete": {
+    "title": "¿Eliminar el campo \"{{name}}\"?",
+    "body": "El campo se quita de los formularios y registros. Los datos guardados en él ya no se muestran.",
+    "confirm_single": "Eliminar campo",
+    "confirm_multiple": "Eliminar campos"
+  },
+  "bulk_delete": {
+    "title_one": "¿Eliminar {{count}} campo?",
+    "title_many": "¿Eliminar {{count}} campos?",
+    "title_other": "¿Eliminar {{count}} campos?",
+    "body": "Los campos se quitan de los formularios y registros. Los datos guardados en ellos ya no se muestran.",
+    "system_kept_one": "Se conserva {{count}} campo del sistema.",
+    "system_kept_many": "Se conservan {{count}} campos del sistema.",
+    "system_kept_other": "Se conservan {{count}} campos del sistema."
+  },
+  "delete_folder": {
+    "title": "¿Eliminar la carpeta \"{{name}}\"?",
+    "body": "Se quita la carpeta vacía.",
+    "confirm": "Eliminar carpeta"
+  },
+  "field_modal": {
+    "create_title": "Crear campo",
+    "edit_title": "Editar campo",
+    "name_placeholder": "p. ej., Sector",
+    "object": "Objeto",
+    "text_boxes": "Cuadros de texto (una etiqueta cada uno)",
+    "options": "Opciones",
+    "add_box": "Agregar una etiqueta de cuadro",
+    "add_option": "Agregar opción",
+    "remove_option": "Quitar la opción {{option}}",
+    "no_folder": "Sin carpeta",
+    "key": "Clave:",
+    "description": "Descripción",
+    "placeholder": "Texto de ejemplo",
+    "currency": "Moneda",
+    "accept": "Tipos de archivo permitidos",
+    "max_files": "Archivos permitidos",
+    "default_value": "Establecer valor predeterminado",
+    "default_value_name": "Valor predeterminado",
+    "required": "Obligatorio en formularios",
+    "preview": "Vista previa en vivo",
+    "merge_tag": "Etiqueta de combinación:"
+  },
+  "folder_modal": {
+    "create_title": "Crear carpeta",
+    "edit_title": "Editar carpeta",
+    "name_placeholder": "p. ej., Información adicional",
+    "object_type": "Tipo de objeto"
+  },
+  "errors": {
+    "name_required": "El nombre del campo es obligatorio.",
+    "folder_required": "El nombre de la carpeta es obligatorio."
+  },
+  "toasts": {
+    "seed_failed": "No se pudieron agregar los campos predeterminados. Actualiza la página para intentarlo de nuevo.",
+    "load_failed": "No se pudieron cargar los campos personalizados",
+    "updated": "Campo actualizado",
+    "created": "Campo creado",
+    "save_failed": "No se pudo guardar el campo",
+    "system_locked": "Los campos del sistema no se pueden eliminar",
+    "deleted": "Campo eliminado",
+    "delete_failed": "No se pudo eliminar el campo",
+    "moved": "Campo movido",
+    "move_failed": "No se pudo mover el campo",
+    "nothing_to_export": "No hay campos para exportar.",
+    "exported_one": "Se exportó {{count}} campo.",
+    "exported_many": "Se exportaron {{count}} campos.",
+    "exported_other": "Se exportaron {{count}} campos.",
+    "bulk_deleted_one": "Se eliminó {{count}} campo.",
+    "bulk_deleted_many": "Se eliminaron {{count}} campos.",
+    "bulk_deleted_other": "Se eliminaron {{count}} campos.",
+    "bulk_failed_one": "No se pudo eliminar {{count}} campo. Es posible que no tengas permiso.",
+    "bulk_failed_many": "No se pudieron eliminar {{count}} campos. Es posible que no tengas permiso.",
+    "bulk_failed_other": "No se pudieron eliminar {{count}} campos. Es posible que no tengas permiso.",
+    "bulk_failed_some_one": "No se pudo eliminar {{count}} campo ({{deleted}} eliminados). Es posible que no tengas permiso.",
+    "bulk_failed_some_many": "No se pudieron eliminar {{count}} campos ({{deleted}} eliminados). Es posible que no tengas permiso.",
+    "bulk_failed_some_other": "No se pudieron eliminar {{count}} campos ({{deleted}} eliminados). Es posible que no tengas permiso.",
+    "folder_updated": "Carpeta actualizada",
+    "folder_created": "Carpeta creada",
+    "folder_save_failed": "No se pudo guardar la carpeta",
+    "folder_not_empty_one": "No se puede eliminar una carpeta con {{count}} campo. Mueve o elimina los campos primero.",
+    "folder_not_empty_many": "No se puede eliminar una carpeta con {{count}} campos. Mueve o elimina los campos primero.",
+    "folder_not_empty_other": "No se puede eliminar una carpeta con {{count}} campos. Mueve o elimina los campos primero.",
+    "folder_deleted": "Carpeta eliminada",
+    "folder_delete_failed": "No se pudo eliminar la carpeta"
+  }
+}

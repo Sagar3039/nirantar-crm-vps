@@ -1,0 +1,14 @@
+{
+  "load_failed": "Could not load storage usage.",
+  "try_again": "Try Again",
+  "storage_used": "Storage used",
+  "of_limit": "of {{limit}} on your plan",
+  "no_limit": "No limit on your plan",
+  "files": "Files",
+  "by_type": "By file type",
+  "open_media": "Open Media Storage",
+  "empty_title": "No files stored yet",
+  "empty_body": "Images, videos and documents you upload to Media Storage count toward this total.",
+  "file_count_one": "{{n}} file",
+  "file_count_other": "{{n}} files"
+}

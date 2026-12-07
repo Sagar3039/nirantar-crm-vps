@@ -12,6 +12,7 @@ import { BOARDS, CATEGORIES, PRIORITIES, SORTS, STATUSES, appendPage, labelOf, r
 import { popularKeywords, team } from "@/lib/suggestionsApi";
 import { SkeletonRows } from "@/components/suggestions/parts";
 import TeamSuggestionDrawer from "@/components/suggestions/team/TeamSuggestionDrawer";
+import { useTranslation } from "@/i18n/react";
 
 const EMPTY = { search: "", status: "", category: "", priority: "", assignee: "", board: "live", sort: "" };
 
@@ -35,6 +36,7 @@ function CellSelect({ value, onChange, children, ...props }) {
  * status, table with filters, quick status / priority changes, CSV export. Opening a row shows everything else.
  */
 export default function PlatformSuggestions() {
+  const { t } = useTranslation("platform");
   const [params, setParams] = useSearchParams();
   const openId = params.get("s") || null;
   const [filters, setFilters] = useState(EMPTY);
@@ -101,7 +103,9 @@ export default function PlatformSuggestions() {
     try {
       const res = await team.update(item.id, changes);
       rowSaved(res.idea);
-      toast.success(changes.status ? `Moved to ${statusMeta(changes.status).label}.${res.notified ? ` ${res.notified} told.` : ""}` : "Saved.");
+      toast.success(changes.status
+        ? (res.notified ? t("suggestions.toasts.moved_notified", { status: statusMeta(changes.status).label, count: res.notified }) : t("suggestions.toasts.moved", { status: statusMeta(changes.status).label }))
+        : t("suggestions.toasts.saved"));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -115,7 +119,7 @@ export default function PlatformSuggestions() {
       const { search, status, category, priority, assignee, board, sort } = filters;
       const res = await team.exportRows(payloadOf({ search, status, category, priority, assignee, board, sort }));
       downloadCsvFile(`\uFEFF${toCsv(suggestionCsvRows(res.items))}`, `suggestions-${new Date().toISOString().slice(0, 10)}.csv`);
-      toast.success(`${res.items.length} suggestions exported.${res.truncated ? " Only the first ones: narrow the filters to get the rest." : ""}`);
+      toast.success(t(res.truncated ? "suggestions.toasts.exported_truncated" : "suggestions.toasts.exported", { count: res.items.length }));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -124,7 +128,7 @@ export default function PlatformSuggestions() {
   };
 
   const tabs = [
-    { key: "", label: "All", count: counts ? counts.boards[filters.board] : undefined },
+    { key: "", label: t("common:status.all"), count: counts ? counts.boards[filters.board] : undefined },
     ...STATUSES.map((s) => ({ key: s, label: statusMeta(s).label, count: counts && filters.board === "live" ? counts.statuses[s] : undefined })),
   ];
   const filtered = Boolean(filters.search || filters.status || filters.category || filters.priority || filters.assignee);
@@ -132,12 +136,12 @@ export default function PlatformSuggestions() {
   return (
     <Page>
       <PageHeader
-        title="Suggestions"
-        description={`Product improvements posted by everyone who uses ${BRAND.name}. Authors, voters and followers are told when the status changes or you reply.`}
+        title={t("suggestions.title")}
+        description={t("suggestions.description", { brand: BRAND.name })}
         actions={(
           <>
-            <Button asChild size="sm" variant="outline"><Link to="/ideas"><ExternalLink aria-hidden="true" /> Open Board</Link></Button>
-            <Button size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>{exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />} Export CSV</Button>
+            <Button asChild size="sm" variant="outline"><Link to="/ideas"><ExternalLink aria-hidden="true" /> {t("suggestions.open_board")}</Link></Button>
+            <Button size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>{exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />} {t("suggestions.export_csv")}</Button>
           </>
         )}
       >
@@ -146,25 +150,25 @@ export default function PlatformSuggestions() {
 
       <Section flush>
         <Toolbar className="border-b border-line px-4 py-3 sm:px-5">
-          <SearchInput value={typed} onChange={setTyped} placeholder="Search suggestions…" className="w-full sm:w-64" maxLength={120} />
-          <NativeSelect size="sm" aria-label="Place" className="w-[175px]" value={filters.board} onChange={(e) => set({ board: e.target.value })}>
+          <SearchInput value={typed} onChange={setTyped} placeholder={t("suggestions.search_placeholder")} className="w-full sm:w-64" maxLength={120} />
+          <NativeSelect size="sm" aria-label={t("suggestions.filters.place")} className="w-[175px]" value={filters.board} onChange={(e) => set({ board: e.target.value })}>
             {Object.entries(BOARDS).map(([k, label]) => <option key={k} value={k}>{label}{counts ? ` (${counts.boards[k]})` : ""}</option>)}
           </NativeSelect>
-          <NativeSelect size="sm" aria-label="Category" className="w-[150px]" value={filters.category} onChange={(e) => set({ category: e.target.value })}>
-            <option value="">Any category</option>
+          <NativeSelect size="sm" aria-label={t("suggestions.filters.category")} className="w-[150px]" value={filters.category} onChange={(e) => set({ category: e.target.value })}>
+            <option value="">{t("suggestions.filters.any_category")}</option>
             {CATEGORIES.map((c) => <option key={c} value={c}>{labelOf(c)}</option>)}
           </NativeSelect>
-          <NativeSelect size="sm" aria-label="Priority" className="w-[130px]" value={filters.priority} onChange={(e) => set({ priority: e.target.value })}>
-            <option value="">Any priority</option>
+          <NativeSelect size="sm" aria-label={t("suggestions.filters.priority")} className="w-[130px]" value={filters.priority} onChange={(e) => set({ priority: e.target.value })}>
+            <option value="">{t("suggestions.filters.any_priority")}</option>
             {PRIORITIES.map((p) => <option key={p} value={p}>{labelOf(p)}</option>)}
-            <option value="none">No priority</option>
+            <option value="none">{t("suggestions.filters.no_priority")}</option>
           </NativeSelect>
-          <NativeSelect size="sm" aria-label="Assignee" className="w-[150px]" value={filters.assignee} onChange={(e) => set({ assignee: e.target.value })}>
-            <option value="">Anyone</option>
+          <NativeSelect size="sm" aria-label={t("suggestions.filters.assignee")} className="w-[150px]" value={filters.assignee} onChange={(e) => set({ assignee: e.target.value })}>
+            <option value="">{t("suggestions.filters.anyone")}</option>
             {[...new Set([...people, ...state.items.map((i) => i.assignee).filter(Boolean), ...(filters.assignee ? [filters.assignee] : [])])].map((p) => <option key={p} value={p}>{p}</option>)}
           </NativeSelect>
-          <NativeSelect size="sm" aria-label="Sort" className="w-[170px] sm:ml-auto" value={filters.sort} onChange={(e) => set({ sort: e.target.value })}>
-            <option value="">{filters.search ? "Best match" : "Trending"}</option>
+          <NativeSelect size="sm" aria-label={t("suggestions.filters.sort")} className="w-[170px] sm:ml-auto" value={filters.sort} onChange={(e) => set({ sort: e.target.value })}>
+            <option value="">{filters.search ? t("suggestions.filters.best_match") : t("suggestions.filters.trending")}</option>
             {SORTS.filter((s) => filters.search || s.key !== "trending").map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </NativeSelect>
         </Toolbar>
@@ -173,27 +177,27 @@ export default function PlatformSuggestions() {
           {state.loading && state.items.length === 0 ? (
             <SkeletonRows />
           ) : state.error ? (
-            <EmptyState icon={Lightbulb} title="Could not load suggestions" body={state.error.message} action={<Button size="sm" variant="outline" onClick={load}><RotateCcw aria-hidden="true" /> Try Again</Button>} />
+            <EmptyState icon={Lightbulb} title={t("suggestions.load_failed")} body={state.error.message} action={<Button size="sm" variant="outline" onClick={load}><RotateCcw aria-hidden="true" /> {t("suggestions.try_again")}</Button>} />
           ) : state.items.length === 0 ? (
             <EmptyState
               icon={Lightbulb}
-              title={filtered ? "No suggestions match" : `Nothing here: ${BOARDS[filters.board].toLowerCase()}`}
-              body={filtered ? "Change or clear the filters." : "Suggestions people post show up on the board."}
-              action={filtered ? <Button size="sm" variant="outline" onClick={() => { setTyped(""); setFilters({ ...EMPTY, board: filters.board }); }}>Clear Filters</Button> : null}
+              title={filtered ? t("suggestions.empty.no_match") : t("suggestions.empty.nothing_here", { board: BOARDS[filters.board].toLowerCase() })}
+              body={filtered ? t("suggestions.empty.no_match_body") : t("suggestions.empty.nothing_body")}
+              action={filtered ? <Button size="sm" variant="outline" onClick={() => { setTyped(""); setFilters({ ...EMPTY, board: filters.board }); }}>{t("suggestions.empty.clear_filters")}</Button> : null}
             />
           ) : (
             <div className={cn("overflow-x-auto transition-opacity", state.loading && "opacity-60")}>
               <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
-                <caption className="sr-only">Suggestions</caption>
+                <caption className="sr-only">{t("suggestions.title")}</caption>
                 <thead>
                   <tr className="border-b border-line text-[12px] font-medium text-ink-3">
-                    <th scope="col" className="px-5 py-2.5 font-medium">Suggestion</th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">Status</th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">Priority</th>
-                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Votes</th>
-                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Comments</th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">Assignee</th>
-                    <th scope="col" className="px-5 py-2.5 font-medium">Updated</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">{t("suggestions.table.suggestion")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t("suggestions.table.status")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t("suggestions.table.priority")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">{t("suggestions.table.votes")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">{t("suggestions.table.comments")}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t("suggestions.table.assignee")}</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">{t("suggestions.table.updated")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -201,25 +205,25 @@ export default function PlatformSuggestions() {
                     <tr key={i.id} className="hover:bg-surface-2">
                       <td className="max-w-[380px] px-5 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          {i.pinned && <Pin aria-label="Pinned" className="h-3 w-3 flex-shrink-0 text-ink-4" />}
+                          {i.pinned && <Pin aria-label={t("suggestions.pinned")} className="h-3 w-3 flex-shrink-0 text-ink-4" />}
                           <button type="button" onClick={() => open(i.id)} className="truncate text-left font-medium text-ink hover:text-blue-300">{i.title}</button>
                         </div>
                         <p className="truncate text-[12px] text-ink-3">{labelOf(i.category)} · {i.author} · {relativeTime(i.created_at)}{i.tags.length ? ` · ${i.tags.join(", ")}` : ""}</p>
                       </td>
                       <td className="px-3">
-                        <CellSelect aria-label={`Status of ${i.title}`} value={i.status} disabled={saving === i.id} onChange={(status) => quick(i, { status })}>
+                        <CellSelect aria-label={t("suggestions.status_of", { title: i.title })} value={i.status} disabled={saving === i.id} onChange={(status) => quick(i, { status })}>
                           {STATUSES.map((s) => <option key={s} value={s}>{statusMeta(s).label}</option>)}
                         </CellSelect>
                       </td>
                       <td className="px-3">
-                        <CellSelect aria-label={`Priority of ${i.title}`} value={i.priority || ""} disabled={saving === i.id} onChange={(priority) => quick(i, { priority: priority || null })}>
-                          <option value="">None</option>
+                        <CellSelect aria-label={t("suggestions.priority_of", { title: i.title })} value={i.priority || ""} disabled={saving === i.id} onChange={(priority) => quick(i, { priority: priority || null })}>
+                          <option value="">{t("suggestions.none")}</option>
                           {PRIORITIES.map((p) => <option key={p} value={p}>{labelOf(p)}</option>)}
                         </CellSelect>
                       </td>
                       <td className="px-3 text-right tabular-nums text-ink-2">{i.votes}</td>
                       <td className="px-3 text-right tabular-nums text-ink-2">{i.comment_count}</td>
-                      <td className="max-w-[140px] truncate px-3 text-ink-2">{i.assignee || <span className="text-ink-4">None</span>}</td>
+                      <td className="max-w-[140px] truncate px-3 text-ink-2">{i.assignee || <span className="text-ink-4">{t("suggestions.none")}</span>}</td>
                       <td className="whitespace-nowrap px-5 text-ink-3">{relativeTime(i.updated_at)}</td>
                     </tr>
                   ))}
@@ -230,7 +234,7 @@ export default function PlatformSuggestions() {
         </div>
         {state.cursor && !state.error && (
           <div className="border-t border-line px-5 py-3 text-center">
-            <Button size="sm" variant="outline" onClick={loadMore} disabled={loadingMore || state.loading}>{loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} Load More</Button>
+            <Button size="sm" variant="outline" onClick={loadMore} disabled={loadingMore || state.loading}>{loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} {t("suggestions.load_more")}</Button>
           </div>
         )}
       </Section>

@@ -19,6 +19,8 @@ import {
   FolderPlus
 } from "lucide-react";
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
+import { formatDate as i18nDate, formatTime as i18nTime } from "@/i18n/format";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -31,11 +33,12 @@ function formatDate(str) {
   if (!str) return "";
   const d = new Date(str);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }) +
-    " " + d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  return i18nDate(d, { month: "short", day: "2-digit", year: "numeric" }) +
+    " " + i18nTime(d, { hour: "2-digit", minute: "2-digit" });
 }
 
 export default function CustomValuesManager() {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
 
   const [values, setValues] = useState([]);
@@ -77,7 +80,7 @@ export default function CustomValuesManager() {
         if (!cancelled) setValues(list);
       } catch (err) {
         console.error(err);
-        toast.error("Failed to load custom values");
+        toast.error(t("customValues.toasts.load_failed"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -174,7 +177,7 @@ export default function CustomValuesManager() {
   const saveValue = async () => {
     if (saving) return;
     if (!form.name.trim()) {
-      refused.refuse("Name is required.", form.name);
+      refused.refuse(t("customValues.errors.name_required"), form.name);
       nameRef.current?.focus();
       return;
     }
@@ -184,10 +187,10 @@ export default function CustomValuesManager() {
       const record = await saveCustomValue({ accountId, id: editingValue?.id || null, data: form });
       if (editingValue) {
         setValues(p => p.map(v => v.id === record.id ? { ...v, ...record } : v));
-        toast.success("Custom value updated");
+        toast.success(t("customValues.toasts.updated"));
       } else {
         setValues(p => [record, ...p.filter(v => v.id !== record.id)]);
-        toast.success("Custom value added");
+        toast.success(t("customValues.toasts.added"));
       }
       closeValueModal();
     } catch (err) {
@@ -197,7 +200,7 @@ export default function CustomValuesManager() {
         refresh();
       } else {
         console.error(err);
-        toast.error(userErrorMessage(err, "Failed to save custom value"));
+        toast.error(userErrorMessage(err, t("customValues.toasts.save_failed")));
         if (isGoneError(err)) refresh();
       }
     } finally {
@@ -205,13 +208,13 @@ export default function CustomValuesManager() {
     }
   };
   const deleteValue = async (v) => {
-    if (!(await confirmAction({ title: `Delete "${v.name}"?`, description: "The custom value is deleted. Anything that uses it will show it blank.", confirmText: "Delete Value" }))) return;
+    if (!(await confirmAction({ title: t("customValues.delete.title", { name: v.name }), description: t("customValues.delete.body"), confirmText: t("customValues.delete.confirm") }))) return;
     try {
       await deleteValueRecord(accountId, v.id);
       setValues(p => p.filter(x => x.id !== v.id));
-      toast.success("Custom value deleted");
+      toast.success(t("customValues.toasts.deleted"));
     } catch (err) {
-      toast.error("Failed to delete");
+      toast.error(t("customValues.toasts.delete_failed"));
     }
   };
 
@@ -226,22 +229,22 @@ export default function CustomValuesManager() {
   };
   const saveFolder = () => {
     if (!folderName.trim()) {
-      refusedFolder.refuse("Folder name is required.", folderName);
+      refusedFolder.refuse(t("customValues.errors.folder_required"), folderName);
       folderNameRef.current?.focus();
       return;
     }
     if (folderError) { folderNameRef.current?.focus(); return; }
     setEmptyFolders(p => [...p, cleanName(folderName)]);
-    toast.success("Folder created");
+    toast.success(t("customValues.toasts.folder_created"));
     setShowFolderModal(false);
     setFolderName("");
   };
   const deleteFolder = async (name) => {
     const count = values.filter(v => v.folder === name).length;
-    if (count > 0) { toast.error(`Cannot delete folder with ${count} value(s). Move or delete values first.`); return; }
-    if (!(await confirmAction({ title: `Delete folder "${name}"?`, description: "The empty folder is removed.", confirmText: "Delete Folder" }))) return;
+    if (count > 0) { toast.error(t("customValues.toasts.folder_not_empty", { count })); return; }
+    if (!(await confirmAction({ title: t("customValues.delete_folder.title", { name }), description: t("customValues.delete_folder.body"), confirmText: t("customValues.delete_folder.confirm") }))) return;
     setEmptyFolders(p => p.filter(f => f !== name));
-    toast.success("Folder deleted");
+    toast.success(t("customValues.toasts.folder_deleted"));
   };
 
   const allFolders = useMemo(() => {
@@ -272,15 +275,15 @@ export default function CustomValuesManager() {
     <div className="flex flex-col h-full min-h-0">
       <PageHeader
         className="pb-6"
-        title="Custom Values"
-        description="Reusable values such as your address or booking link. Insert them anywhere with their key."
+        title={t("customValues.title")}
+        description={t("customValues.description")}
         actions={
           <>
             <Button type="button" variant="outline" size="sm" onClick={openCreateFolder}>
-              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Add Folder
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> {t("customValues.actions.add_folder")}
             </Button>
             <Button type="button" size="sm" onClick={openCreateValue}>
-              <Plus aria-hidden="true" className="w-4 h-4" /> Add Custom Value
+              <Plus aria-hidden="true" className="w-4 h-4" /> {t("customValues.actions.add_value")}
             </Button>
           </>
         }
@@ -288,7 +291,7 @@ export default function CustomValuesManager() {
         <PageTabs
           value={viewMode}
           onChange={setViewMode}
-          items={[{ key: "values", label: "All Values" }, { key: "folders", label: "Folders" }]}
+          items={[{ key: "values", label: t("customValues.tabs.values") }, { key: "folders", label: t("customValues.tabs.folders") }]}
         />
       </PageHeader>
 
@@ -301,11 +304,11 @@ export default function CustomValuesManager() {
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search values"
-              type="search" aria-label="Search" className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
+              placeholder={t("customValues.search.placeholder")}
+              type="search" aria-label={t("common:actions.search")} className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
             />
             {search && (
-              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
+              <button aria-label={t("customValues.search.clear")} type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
                 <X aria-hidden="true" className="w-3 h-3" />
               </button>
             )}
@@ -322,16 +325,16 @@ export default function CustomValuesManager() {
                     <input type="checkbox" checked={paginated.length > 0 && selected.length === paginated.length} onChange={toggleAll} className="rounded accent-primary h-4 w-4" />
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Tag aria-hidden="true" className="w-3 h-3" /> Name</div>
+                    <div className="flex items-center gap-1.5"><Tag aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.name")}</div>
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> Folder</div>
+                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.folder")}</div>
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Key aria-hidden="true" className="w-3 h-3" /> Key</div>
+                    <div className="flex items-center gap-1.5"><Key aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.key")}</div>
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> Value</div>
+                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.value")}</div>
                   </th>
                   <th className="w-10 px-4 py-2.5" />
                 </tr>
@@ -341,15 +344,15 @@ export default function CustomValuesManager() {
                   <tr><td colSpan={6} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
                       <div aria-hidden="true" className="w-5 h-5 border-2 border-ink-4 border-t-transparent rounded-full animate-spin" />
-                      <p className="text-xs text-ink-3">Loading values…</p>
+                      <p className="text-xs text-ink-3">{t("customValues.loading_values")}</p>
                     </div>
                   </td></tr>
                 ) : paginated.length === 0 ? (
                   <tr><td colSpan={6} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2 text-ink-3">
                       <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><Type aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
-                      <p className="text-[14px] font-semibold text-ink">No custom values yet</p>
-                      <p className="text-[13px] text-ink-3">Add a custom value to reuse the same text across messages, pages and workflows.</p>
+                      <p className="text-[14px] font-semibold text-ink">{t("customValues.empty.title")}</p>
+                      <p className="text-[13px] text-ink-3">{t("customValues.empty.body")}</p>
                     </div>
                   </td></tr>
                 ) : paginated.map(v => {
@@ -370,7 +373,7 @@ export default function CustomValuesManager() {
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
                           <code className="text-xs text-ink-3 truncate max-w-[220px]">{key || "—"}</code>
-                          <button type="button" onClick={() => copyKey(key, v.id)} disabled={!key} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink disabled:opacity-30" title="Copy key">
+                          <button type="button" onClick={() => copyKey(key, v.id)} disabled={!key} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink disabled:opacity-30" title={t("customValues.copy_key")}>
                             {copied === v.id ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                           </button>
                         </div>
@@ -378,10 +381,10 @@ export default function CustomValuesManager() {
                       <td className="px-3 py-2.5 text-sm text-ink">{v.value || <span className="text-ink-4 text-xs">—</span>}</td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button aria-label="Edit" type="button" onClick={() => openEditValue(v)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                          <button aria-label={t("common:actions.edit")} type="button" onClick={() => openEditValue(v)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title={t("common:actions.edit")}>
                             <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button aria-label="Delete" type="button" onClick={() => deleteValue(v)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete">
+                          <button aria-label={t("common:actions.delete")} type="button" onClick={() => deleteValue(v)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title={t("common:actions.delete")}>
                             <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -399,20 +402,20 @@ export default function CustomValuesManager() {
                     <input type="checkbox" checked={false} readOnly className="rounded accent-primary h-4 w-4" />
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> Name</div>
+                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.name")}</div>
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> Custom values</div>
+                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.custom_values")}</div>
                   </th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Edit2 aria-hidden="true" className="w-3 h-3" /> Created on</div>
+                    <div className="flex items-center gap-1.5"><Edit2 aria-hidden="true" className="w-3 h-3" /> {t("customValues.table.created_on")}</div>
                   </th>
                   <th className="w-10 px-4 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={5} className="text-center py-16 text-xs text-ink-3">Loading folders…</td></tr>
+                  <tr><td colSpan={5} className="text-center py-16 text-xs text-ink-3">{t("customValues.loading_folders")}</td></tr>
                 ) : foldersForView.length === 0 ? (
                   <tr><td colSpan={5} className="text-center py-20">
                     <div className="flex flex-col items-center gap-3 text-ink-3">
@@ -420,11 +423,11 @@ export default function CustomValuesManager() {
                         <FolderIcon aria-hidden="true" className="w-7 h-7 text-ink-4" />
                       </div>
                       <div>
-                        <p className="text-[13px] font-medium text-ink">No custom value folders to show yet</p>
-                        <p className="text-xs mt-0.5">No custom value folders to show yet</p>
+                        <p className="text-[13px] font-medium text-ink">{t("customValues.empty.folders")}</p>
+                        <p className="text-xs mt-0.5">{t("customValues.empty.folders")}</p>
                       </div>
                       <button type="button" onClick={openCreateFolder} className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">
-                        <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" /> Add folder
+                        <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" /> {t("customValues.folder_modal.add")}
                       </button>
                     </div>
                   </td></tr>
@@ -444,7 +447,7 @@ export default function CustomValuesManager() {
                     <td className="px-3 py-2.5 text-sm text-ink font-medium">{f.count}</td>
                     <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">{formatDate(f.created)}</td>
                     <td className="px-4 py-2.5 text-right">
-                      <button aria-label="Delete folder" type="button" onClick={() => deleteFolder(f.name)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete folder">
+                      <button aria-label={t("customValues.delete_folder.label")} type="button" onClick={() => deleteFolder(f.name)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title={t("customValues.delete_folder.label")}>
                         <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </td>
@@ -472,47 +475,47 @@ export default function CustomValuesManager() {
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
-              <h2 className="text-[13.5px] font-semibold text-ink">{editingValue ? "Edit custom value" : "Add custom value"}</h2>
-              <button aria-label="Close" type="button" onClick={closeValueModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingValue ? t("customValues.value_modal.edit_title") : t("customValues.value_modal.add_title")}</h2>
+              <button aria-label={t("common:actions.close")} type="button" onClick={closeValueModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <UniqueNameField
                 ref={nameRef}
-                label="Name"
-                placeholder="e.g. Support email"
+                label={t("customValues.value_modal.name")}
+                placeholder={t("customValues.value_modal.name_placeholder")}
                 value={form.name}
                 onChange={v => setForm(p => ({ ...p, name: v }))}
                 error={nameError}
               />
               <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Value</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">{t("customValues.value_modal.value")}</label>
                 <input
-                  placeholder="e.g. support@company.com"
+                  placeholder={t("customValues.value_modal.value_placeholder")}
                   value={form.value}
                   onChange={e => setForm(p => ({ ...p, value: e.target.value }))}
                   className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Folder</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">{t("customValues.value_modal.folder")}</label>
                 <select
                   value={form.folder}
                   onChange={e => setForm(p => ({ ...p, folder: e.target.value }))}
                   className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
-                  <option value="">No folder</option>
+                  <option value="">{t("customValues.value_modal.no_folder")}</option>
                   {allFolders.map(f => <option key={f} value={f}>{f}</option>)}
                 </select>
               </div>
               <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
-                <span className="font-semibold">Key:</span> <code className="text-ink">{formKey}</code>
+                <span className="font-semibold">{t("customValues.value_modal.key")}</span> <code className="text-ink">{formKey}</code>
               </div>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={closeValueModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveValue} disabled={saving || Boolean(nameError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : editingValue ? "Save changes" : "Add value"}</button>
+              <button type="button" onClick={closeValueModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">{t("common:actions.cancel")}</button>
+              <button type="button" onClick={saveValue} disabled={saving || Boolean(nameError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{saving ? t("common:status.saving") : editingValue ? t("customValues.value_modal.save") : t("customValues.value_modal.add")}</button>
             </div>
           </div>
         </div>
@@ -523,24 +526,24 @@ export default function CustomValuesManager() {
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
-              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolder ? "Edit folder" : "Add folder"}</h2>
-              <button aria-label="Close" type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolder ? t("customValues.folder_modal.edit_title") : t("customValues.folder_modal.add")}</h2>
+              <button aria-label={t("common:actions.close")} type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <UniqueNameField
                 ref={folderNameRef}
-                label="Folder name"
-                placeholder="e.g. Company info"
+                label={t("customValues.folder_modal.name")}
+                placeholder={t("customValues.folder_modal.name_placeholder")}
                 value={folderName}
                 onChange={setFolderName}
                 error={folderError}
               />
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveFolder} disabled={Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{editingFolder ? "Save changes" : "Create folder"}</button>
+              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">{t("common:actions.cancel")}</button>
+              <button type="button" onClick={saveFolder} disabled={Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{editingFolder ? t("customValues.value_modal.save") : t("customValues.folder_modal.create")}</button>
             </div>
           </div>
         </div>

@@ -192,7 +192,7 @@ describe('wiring', () => {
     for (const f of ['SubAccountLayout', 'Layout']) {
       assert.doesNotMatch(read(`src/components/${f}.jsx`), /Suggest an Improvement|suggestionsRow|label: "Ideas"/, f);
     }
-    assert.match(read('src/components/PlatformLayout.jsx'), /label: "Suggestions", icon: Lightbulb, path: "\/platform\/suggestions"/);
+    assert.match(read('src/components/PlatformLayout.jsx'), /labelKey: "layout\.platform_nav\.suggestions", icon: Lightbulb, path: "\/platform\/suggestions"/);
   });
 
   it('no page of the board renders stored text as HTML', () => {

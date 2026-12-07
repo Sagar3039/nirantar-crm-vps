@@ -340,7 +340,7 @@ describe('VersionHistory page (source)', () => {
   it('only reports a captured snapshot when one was written', () => {
     assert.match(src, /if \(result\?\.snapshot\) \{\s*toast\.success/);
     assert.match(src, /result\?\.reason === SNAPSHOT_DENIED\) \{\s*toast\.error\(ADMIN_ONLY\)/);
-    assert.match(src, /"Only account admins can capture snapshots"/);
+    assert.match(src, /const ADMIN_ONLY = t\("versions\.toasts\.admin_only"\)/);
   });
 
   it('disables (does not hide) capture, restore and delete for people who cannot use them', () => {

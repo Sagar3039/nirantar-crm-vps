@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, Section } from "@/components/app/kit";
 import { MIN_APP_ICON_SIZE, checkAppIcon, checkStoreUrls } from "@/lib/pwa/mobileApp";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Company > White Label > Mobile app. Writes Agency.mobile_app_urls { ios, android } (store links of the agency's
@@ -29,6 +30,7 @@ function measureImage(url) {
 const EMPTY = { ios: "", android: "", icon: "" };
 
 export default function MobileAppSettings({ agencyId }) {
+  const { t } = useTranslation("settings");
   const [form, setForm] = useState(EMPTY);
   const [saved, setSaved] = useState(EMPTY);
   const [errors, setErrors] = useState({});
@@ -74,16 +76,16 @@ export default function MobileAppSettings({ agencyId }) {
         mobile_app_urls: urls.value,
         mobile_app_icon: icon.value,
         updated_at: new Date().toISOString(),
-      }, { merge: false, label: "Mobile app settings" });
+      }, { merge: false, label: t("agency.mobile.write_label") });
       const next = { ios: urls.value.ios, android: urls.value.android, icon: icon.value?.url || "" };
       setForm(next);
       setSaved(next);
-      toast.success("Mobile app settings saved");
+      toast.success(t("agency.mobile.saved"));
     } catch (err) {
       console.error("Mobile app settings not saved:", err);
       toast.error(err?.code === "permission-denied"
-        ? "You don't have permission to change this. Only the agency owner can."
-        : "Couldn't save the mobile app settings. Try again.");
+        ? t("agency.mobile.no_permission")
+        : t("agency.mobile.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -94,36 +96,36 @@ export default function MobileAppSettings({ agencyId }) {
   return (
     <Section
       flush
-      title="Mobile app"
-      description="Your team and clients can install this app on their phones from Mobile App in each sub-account. Add an app icon to show your brand on their home screens and notifications; if you also publish a native app, add its store links."
+      title={t("agency.mobile.title")}
+      description={t("agency.mobile.description")}
     >
       {status === "error" ? (
-        <p role="alert" className="border-t border-line px-5 py-4 text-[13px] text-red-300">Couldn't load the mobile app settings. Reload the page to try again.</p>
+        <p role="alert" className="border-t border-line px-5 py-4 text-[13px] text-red-300">{t("agency.mobile.load_failed")}</p>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
             <Field
-              label="App icon"
-              hint={`Square PNG, at least ${MIN_APP_ICON_SIZE} × ${MIN_APP_ICON_SIZE} px. Leave empty to use the default icon.`}
+              label={t("agency.mobile.icon_label")}
+              hint={t("agency.mobile.icon_hint", { size: MIN_APP_ICON_SIZE })}
               error={errors.icon}
               className="sm:col-span-2"
             >
               <Input id="mobile-app-icon" type="url" spellCheck={false} value={form.icon} onChange={set("icon")} placeholder="https://company.example/app-icon-512.png" disabled={status !== "ready"} />
             </Field>
-            <Field label="App Store link (iPhone and iPad)" hint="Only if you publish your own app there." error={errors.ios}>
+            <Field label={t("agency.mobile.ios_label")} hint={t("agency.mobile.store_hint")} error={errors.ios}>
               <Input id="mobile-app-ios" type="url" spellCheck={false} value={form.ios} onChange={set("ios")} placeholder="https://apps.apple.com/app/…" disabled={status !== "ready"} />
             </Field>
-            <Field label="Google Play link (Android)" hint="Only if you publish your own app there." error={errors.android}>
+            <Field label={t("agency.mobile.android_label")} hint={t("agency.mobile.store_hint")} error={errors.android}>
               <Input id="mobile-app-android" type="url" spellCheck={false} value={form.android} onChange={set("android")} placeholder="https://play.google.com/store/apps/details?id=…" disabled={status !== "ready"} />
             </Field>
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
             <Button type="button" variant="ghost" size="sm" disabled={!dirty || saving} onClick={() => { setForm(saved); setErrors({}); }}>
-              Discard
+              {t("agency.mobile.discard")}
             </Button>
             <Button type="button" size="sm" onClick={save} disabled={!dirty || saving || status !== "ready"}>
               {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {saving ? "Saving…" : "Save mobile app"}
+              {saving ? t("common:status.saving") : t("agency.mobile.save")}
             </Button>
           </div>
         </>

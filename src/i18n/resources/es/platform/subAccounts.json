@@ -1,0 +1,67 @@
+{
+  "title": "Subcuentas",
+  "description_one": "{{count}} subcuenta de cliente en todas las agencias.",
+  "description_many": "{{count}} subcuentas de clientes en todas las agencias.",
+  "description_other": "{{count}} subcuentas de clientes en todas las agencias.",
+  "create": "Crear subcuenta",
+  "search_placeholder": "Buscar por nombre, ciudad o agencia…",
+  "search_label": "Buscar subcuentas",
+  "loading": "Cargando subcuentas…",
+  "no_email": "Sin correo",
+  "unassigned": "Sin asignar",
+  "business": "Negocio",
+  "write_label": "Subcuenta",
+  "lifecycle": {
+    "active": "Activa",
+    "paused": "En pausa",
+    "pending_deletion": "Pendiente de eliminación",
+    "suspended": "Suspendida",
+    "trial": "Prueba"
+  },
+  "filters": {
+    "status": "Estado",
+    "by_status": "Filtrar por estado",
+    "agency": "Agencia",
+    "by_agency": "Filtrar por agencia",
+    "all_agencies_one": "Todas las agencias ({{count}})",
+    "all_agencies_many": "Todas las agencias ({{count}})",
+    "all_agencies_other": "Todas las agencias ({{count}})"
+  },
+  "empty": {
+    "title": "Ninguna subcuenta coincide",
+    "body": "Prueba con otra búsqueda o elige otra agencia."
+  },
+  "table": {
+    "subaccount": "Subcuenta",
+    "agency": "Agencia",
+    "location": "Ubicación",
+    "status": "Estado",
+    "actions": "Acciones"
+  },
+  "actions": {
+    "open": "Abrir cuenta",
+    "edit": "Editar subcuenta",
+    "edit_named": "Editar {{name}}",
+    "delete": "Eliminar subcuenta",
+    "delete_named": "Eliminar {{name}}"
+  },
+  "delete": {
+    "title": "¿Eliminar la subcuenta \"{{name}}\"?",
+    "description": "Se puede restaurar desde la página Subcuentas de la agencia durante 24 horas; después, la subcuenta y todos sus datos se eliminan de forma permanente.",
+    "confirm": "Eliminar subcuenta"
+  },
+  "form": {
+    "edit_title": "Editar subcuenta",
+    "description": "Elige la agencia a la que pertenece y completa los datos del cliente.",
+    "name_required": "Escribe el nombre del negocio"
+  },
+  "toasts": {
+    "load_failed": "No se pudieron cargar las subcuentas",
+    "updated": "Subcuenta \"{{name}}\" actualizada",
+    "created": "Subcuenta \"{{name}}\" creada",
+    "choose_agency": "Elige la agencia a la que pertenece esta subcuenta.",
+    "save_failed": "No se pudo guardar la subcuenta",
+    "deleted": "Subcuenta \"{{name}}\" programada para eliminarse (puedes deshacerlo durante 24 h)",
+    "delete_failed": "No se pudo eliminar la subcuenta"
+  }
+}

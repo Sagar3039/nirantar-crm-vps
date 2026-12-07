@@ -7,6 +7,7 @@ import { Page, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import useAgencyBranding from "./useAgencyBranding";
 import { isSafeUrl } from "./customLinks";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Embedded Custom Menu Link. Routes: `/custom/:linkId` (agency layout) and
@@ -14,6 +15,7 @@ import { isSafeUrl } from "./customLinks";
  * current agency (for a sub-account: the sub-account's agency).
  */
 export default function CustomLinkFrame() {
+  const { t } = useTranslation("settings");
   const { linkId, accountId } = useParams();
   const { user } = useAuth();
   const [subAgencyId, setSubAgencyId] = useState(null);
@@ -38,13 +40,13 @@ export default function CustomLinkFrame() {
     : link.show_in === "agency" || link.show_in === "both");
 
   if (!subLoaded || loading) {
-    return <div className="p-8 text-[13px] text-ink-3">Loading…</div>;
+    return <div className="p-8 text-[13px] text-ink-3">{t("common:status.loading")}</div>;
   }
 
   if (!link || !allowedHere || !isSafeUrl(link.url)) {
     return (
       <Page width="narrow">
-        <EmptyState icon={Link2} title="This link is not available" body="It may have been removed or changed. Ask your agency admin to check Settings → Custom Menu Links." />
+        <EmptyState icon={Link2} title={t("agency.link_frame.unavailable_title")} body={t("agency.link_frame.unavailable_body")} />
       </Page>
     );
   }
@@ -55,7 +57,7 @@ export default function CustomLinkFrame() {
         <p className="truncate text-[13px] font-medium text-ink">{link.label}</p>
         <Button asChild variant="ghost" size="sm">
           <a href={link.url} target="_blank" rel="noopener noreferrer">
-            <ExternalLink aria-hidden="true" /> Open in New Tab
+            <ExternalLink aria-hidden="true" /> {t("agency.link_frame.open_new_tab")}
           </a>
         </Button>
       </div>
@@ -67,7 +69,7 @@ export default function CustomLinkFrame() {
         referrerPolicy="no-referrer"
       />
       <p className="flex-shrink-0 border-t border-line px-4 py-1.5 text-[11.5px] text-ink-4">
-        Blank? Some sites refuse to be embedded. Use Open in New Tab instead.
+        {t("agency.link_frame.blank_hint")}
       </p>
     </div>
   );

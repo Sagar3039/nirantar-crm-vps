@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
+import { useTranslation } from '@/i18n/react';
 
 const UserNotRegisteredError = () => {
+  const { t } = useTranslation('shell');
   const { authError, claimFirstAdmin, logout, authConfig, requestAuthConfig } = useAuth();
   useEffect(() => { requestAuthConfig?.(); }, [requestAuthConfig]);
   // Only a brand-new install (no platform admin ever) offers "make me admin"; everyone else just waits.
@@ -21,8 +23,8 @@ const UserNotRegisteredError = () => {
     } catch (err) {
       setClaimError(
         (err?.code === 'functions/already-exists' || err?.code === 'already-exists')
-          ? "An admin is already set up for this app. Ask them to approve your account from the Team page."
-          : (err?.message || 'Could not claim admin access.')
+          ? t('errors.not_registered.admin_exists')
+          : (err?.message || t('errors.not_registered.claim_failed'))
       );
     } finally {
       setClaiming(false);
@@ -39,27 +41,26 @@ const UserNotRegisteredError = () => {
             </svg>
           </div>
           <h1 className="text-3xl font-bold text-ink mb-4">
-            {status === 'suspended' ? 'Access Suspended' : 'Access Pending'}
+            {status === 'suspended' ? t('errors.not_registered.suspended_title') : t('errors.not_registered.pending_title')}
           </h1>
           <p className="text-ink-2 mb-6">
             {status === 'suspended'
-              ? 'Your account access has been suspended. Contact an admin if you believe this is a mistake.'
-              : 'Your account is signed in but has not been approved yet. Ask an existing admin to approve you from the Team page.'}
+              ? t('errors.not_registered.suspended_body')
+              : t('errors.not_registered.pending_body')}
           </p>
 
           {status !== 'suspended' && !claimed && canClaimAdmin && (
             <div className="p-4 bg-blue-500/10 rounded-md text-sm text-left mb-4">
-              <p className="text-ink-2 font-medium mb-2">Setting this app up for the first time?</p>
+              <p className="text-ink-2 font-medium mb-2">{t('errors.not_registered.first_time_title')}</p>
               <p className="text-ink-2 mb-3">
-                If no one has approved an admin yet, you can claim admin access now. This only works once —
-                it does nothing if an admin already exists.
+                {t('errors.not_registered.first_time_body')}
               </p>
               <button
                 onClick={handleClaim}
                 disabled={claiming}
                 className="w-full py-2 px-4 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 disabled:opacity-60"
               >
-                {claiming ? 'Checking…' : "I'm setting this up — make me admin"}
+                {claiming ? t('errors.checking') : t('errors.not_registered.claim_admin')}
               </button>
               {claimError && <p className="text-red-400 text-xs mt-2">{claimError}</p>}
             </div>
@@ -67,7 +68,7 @@ const UserNotRegisteredError = () => {
 
           {claimed && (
             <div className="p-4 bg-green-500/10 rounded-md text-sm text-green-300 mb-4">
-              You're approved as admin — reloading…
+              {t('errors.not_registered.claimed')}
             </div>
           )}
 
@@ -75,7 +76,7 @@ const UserNotRegisteredError = () => {
             onClick={() => logout()}
             className="text-sm text-ink-3 hover:text-ink-2 underline"
           >
-            Sign out
+            {t('errors.not_registered.sign_out')}
           </button>
         </div>
       </div>

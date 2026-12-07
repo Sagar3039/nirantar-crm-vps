@@ -1,0 +1,196 @@
+{
+  "error_generic": "Something went wrong. Try again.",
+  "title": "Broadcasts",
+  "description": "Announce maintenance, offers, new features and newsletters to your users by email, in-app notification, pop-up or banner.",
+  "new": "New Broadcast",
+  "empty": {
+    "title": "No broadcasts yet",
+    "body": "Create one to tell your users about maintenance, an offer or a new feature."
+  },
+  "list_label": "Broadcasts",
+  "banner_only": "Banner only",
+  "banner_only_lower": "banner only",
+  "sends_at": " · Sends {{date}}",
+  "sent_at": " · Sent {{date}} · {{stats}}",
+  "window": " · Window {{start}} – {{end}}",
+  "actions": {
+    "edit": "Edit",
+    "statistics": "Statistics",
+    "end": "End",
+    "cancel": "Cancel",
+    "delete_label": "Delete {{title}}"
+  },
+  "cancel_confirm": {
+    "end_title": "End this maintenance notice?",
+    "cancel_title": "Cancel this broadcast?",
+    "end_description": "The banner disappears for everyone, and pop-ups / banners not seen yet are withdrawn.",
+    "cancel_description": "Nothing is sent. You can't undo this.",
+    "end_confirm": "End Notice",
+    "cancel_confirm": "Cancel Broadcast",
+    "ended": "Maintenance notice ended.",
+    "cancelled": "Broadcast cancelled."
+  },
+  "delete_confirm": {
+    "title": "Delete this draft?",
+    "description": "\"{{title}}\" is deleted.",
+    "confirm": "Delete Draft"
+  },
+  "status": {
+    "draft": "Draft",
+    "scheduled": "Scheduled",
+    "sending": "Sending",
+    "sent": "Sent",
+    "cancelled": "Cancelled"
+  },
+  "types": {
+    "maintenance": {
+      "label": "Maintenance notice",
+      "hint": "Shown to everyone as a banner during the window. Can't be unsubscribed."
+    },
+    "offer": {
+      "label": "Offer",
+      "hint": "A discount or promotion. People can turn offers off."
+    },
+    "feature": {
+      "label": "New feature",
+      "hint": "Announce something new. People can turn these off."
+    },
+    "newsletter": {
+      "label": "Newsletter",
+      "hint": "Regular news. Every email has an unsubscribe link."
+    }
+  },
+  "unsubscribe_note": {
+    "maintenance": "Every email has an unsubscribe link for maintenance notices.",
+    "offer": "Every email has an unsubscribe link for offers.",
+    "feature": "Every email has an unsubscribe link for new features.",
+    "newsletter": "Every email has an unsubscribe link for newsletters."
+  },
+  "channels": {
+    "email": "Email",
+    "in_app": "In-app notification",
+    "popup": "In-app pop-up",
+    "highlight": "In-app highlight"
+  },
+  "roles": {
+    "platform_admin": "Platform admins",
+    "agency_admin": "Agency owners & admins",
+    "sub_account_admin": "Sub-account admins",
+    "staff": "Staff & viewers"
+  },
+  "plan_status": {
+    "any": "Any plan status",
+    "trialing": "On a free trial",
+    "paying": "On a paid plan",
+    "no_plan": "No plan yet"
+  },
+  "audience_label": {
+    "everyone": "Everyone",
+    "agencies_one": "{{count}} agency",
+    "agencies_other": "{{count}} agencies",
+    "sub_accounts_one": "{{count}} sub-account",
+    "sub_accounts_other": "{{count}} sub-accounts"
+  },
+  "stats_line": {
+    "nothing": "Nothing sent yet",
+    "summary": "{{sent}} sent · {{read}} read",
+    "summary_pct": "{{sent}} sent · {{read}} read ({{pct}}%)",
+    "failed": " · {{failed}} failed"
+  },
+  "toasts": {
+    "draft_saved": "Draft saved.",
+    "test_failed": "Test: {{details}}",
+    "test_item": "{{channel}} {{status}}",
+    "test_item_error": "{{channel}} {{status}} ({{error}})",
+    "test_sent": "Test sent to you. Pop-ups and banners show on your next page load.",
+    "scheduled": "Broadcast scheduled.",
+    "sent_one": "Broadcast sent to {{count}} person.",
+    "sent_other": "Broadcast sent to {{count}} people.",
+    "test_status": {
+      "queued": "queued",
+      "sent": "sent",
+      "failed": "failed",
+      "skipped": "skipped",
+      "read": "read"
+    }
+  },
+  "send_confirm": {
+    "schedule_title": "Schedule this broadcast?",
+    "send_title": "Send this broadcast now?",
+    "now_one": "It goes to {{count}} person ({{audience}}) by {{channels}}.",
+    "now_other": "It goes to {{count}} people ({{audience}}) by {{channels}}.",
+    "later_one": "On {{date}}, it goes to {{count}} person ({{audience}}) by {{channels}}.",
+    "later_other": "On {{date}}, it goes to {{count}} people ({{audience}}) by {{channels}}.",
+    "schedule": "Schedule",
+    "send_now": "Send Now"
+  },
+  "composer": {
+    "edit_title": "Edit Broadcast",
+    "new_title": "New Broadcast",
+    "description": "Write it, choose who gets it and how, then send a test to yourself before you send it.",
+    "type": "Type",
+    "title": "Title",
+    "message": "Message",
+    "button_text": "Button text",
+    "button_text_placeholder": "Learn more",
+    "button_link": "Button link",
+    "button_link_hint": "An app path (/...) or an https:// address.",
+    "maintenance_starts": "Maintenance starts",
+    "maintenance_ends": "Maintenance ends",
+    "maintenance_note": "Everyone sees a banner from the moment it is sent until the maintenance ends, including on the sign-in page.",
+    "audience": "Audience",
+    "no_role": "No role ticked = everyone.",
+    "agencies": "Agencies",
+    "agencies_hint": "Agency IDs, comma separated. Empty = all.",
+    "sub_accounts": "Sub-accounts",
+    "sub_accounts_hint": "Sub-account IDs, comma separated. Empty = all.",
+    "plan_status": "Plan status",
+    "check_audience": "Check Audience",
+    "reach_one": "{{count}} person will get it.",
+    "reach_other": "{{count}} people will get it.",
+    "reach_sample_one": "{{count}} person will get it, e.g. {{sample}}.",
+    "reach_sample_other": "{{count}} people will get it, e.g. {{sample}}.",
+    "channels": "Channels",
+    "email_subject": "Email subject",
+    "email_subject_placeholder": "Same as the title",
+    "popup_mode": "Show the pop-up",
+    "popup_once": "Once",
+    "popup_until_dismissed": "On every page load until dismissed",
+    "highlight_as": "Highlight as",
+    "highlight_banner": "A banner at the top of the app",
+    "highlight_menu": "A highlighted menu item",
+    "menu_path": "Menu path",
+    "menu_path_hint": "e.g. /conversations",
+    "when": "When",
+    "send_now": "Send now",
+    "schedule_later": "Schedule for later",
+    "send_at": "Send at",
+    "close": "Close",
+    "save_draft": "Save Draft",
+    "send_test": "Send Test to Me",
+    "schedule": "Schedule",
+    "send_now_button": "Send Now"
+  },
+  "preview": {
+    "label": "Preview",
+    "maintenance": "Scheduled maintenance: {{title}}.",
+    "title": "Title",
+    "message": "Your message",
+    "subject": "Subject",
+    "unsubscribe": "Unsubscribe"
+  },
+  "stats": {
+    "title": "Statistics: {{title}}",
+    "channel": "Channel",
+    "cols": {
+      "total": "People",
+      "queued": "Queued",
+      "sent": "Sent",
+      "read": "Read",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "clicked": "Clicked"
+    },
+    "note": "Read: emails opened, bell items read, pop-ups and banners seen. Skipped: turned off in the person's preferences, unsubscribed, or cancelled."
+  }
+}

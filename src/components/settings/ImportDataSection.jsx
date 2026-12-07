@@ -17,6 +17,9 @@ import ImportWizard from "@/components/contacts/ImportWizard";
 import { cn } from "@/lib/utils";
 import { PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useTranslation, Trans } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDateTime } from "@/i18n/format";
 
 const SAMPLE_CSV_CONTENT = `first_name,last_name,email,phone,company,job_title,status,tags,address,city,state,postal_code,country
 John,Doe,john.doe@example.com,+15551234567,Acme Inc,CEO,lead,"vip, q4-lead",123 Main St,Austin,TX,78701,USA
@@ -33,7 +36,7 @@ function downloadSampleCsv() {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-  toast.success("Downloaded sample CSV template");
+  toast.success(tr("settings:dataImport.toasts.sample_downloaded"));
 }
 
 function initials(name = "") {
@@ -44,7 +47,7 @@ function fmtDate(ts) {
   if (!ts) return "—";
   const d = new Date(ts);
   if (isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-US", {
+  return formatDateTime(d, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -56,7 +59,11 @@ function fmtDate(ts) {
 /** Import history entries read at most. */
 
 export default function ImportDataSection({ accountId }) {
+  const { t } = useTranslation("settings");
   const fileInputRef = useRef(null);
+  // "CSV File" is the stored source value (the filter matches it); it is translated where it is shown.
+  const sourceLabel = (source) => (!source || source === "CSV File" ? t("dataImport.source.csv") : source);
+  const statusLabel = (status) => (["completed", "failed", "importing"].includes(status) ? t(`dataImport.status.${status}`) : status);
 
   // Import State
   const [showWizard, setShowWizard] = useState(false);
@@ -105,7 +112,7 @@ export default function ImportDataSection({ accountId }) {
   const handleFileProcess = async (file) => {
     if (!file) return;
     if (!file.name.endsWith(".csv") && file.type !== "text/csv") {
-      toast.error("Please upload a valid .csv file");
+      toast.error(t("dataImport.toasts.invalid_file"));
       return;
     }
 
@@ -131,7 +138,7 @@ export default function ImportDataSection({ accountId }) {
       });
       if (!parsed || stale()) return;
       if (parsed.contacts.length === 0) {
-        toast.error("No valid contact rows found. Check your CSV headers.");
+        toast.error(t("dataImport.toasts.no_rows"));
         return;
       }
 
@@ -145,7 +152,7 @@ export default function ImportDataSection({ accountId }) {
     } catch (err) {
       if (stale()) return;
       console.error("CSV Parse error:", err);
-      toast.error(err.message || "Failed to parse CSV file");
+      toast.error(err.message || t("dataImport.toasts.parse_failed"));
     } finally {
       if (!stale()) setReading(null);
     }
@@ -216,17 +223,17 @@ export default function ImportDataSection({ accountId }) {
       />
 
       <PageHeader
-        title="Import Data"
-        description="Bring contacts into this sub-account from a CSV file. Every import is logged below."
+        title={t("dataImport.title")}
+        description={t("dataImport.description")}
         actions={
           <>
             <Button type="button" variant="outline" size="sm" onClick={downloadSampleCsv}>
               <Download aria-hidden="true" className="w-4 h-4" />
-              Download Sample CSV
+              {t("dataImport.actions.sample")}
             </Button>
             <Button type="button" size="sm" onClick={() => setShowWizard(true)}>
               <Upload aria-hidden="true" className="w-4 h-4" />
-              Start Import
+              {t("dataImport.actions.start")}
             </Button>
           </>
         }
@@ -244,9 +251,9 @@ export default function ImportDataSection({ accountId }) {
             </div>
 
             <div>
-              <h2 className="text-[14px] font-semibold text-ink">Upload a CSV File</h2>
+              <h2 className="text-[14px] font-semibold text-ink">{t("dataImport.csv.title")}</h2>
               <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
-                Import contacts from a spreadsheet. Columns such as <span className="font-mono text-ink-2">First Name</span>, <span className="font-mono text-ink-2">Email</span>, and <span className="font-mono text-ink-2">Phone</span> are automatically mapped.
+                <Trans t={t} i18nKey="dataImport.csv.body" components={{ col: <span className="font-mono text-ink-2" /> }} />
               </p>
             </div>
 
@@ -269,10 +276,10 @@ export default function ImportDataSection({ accountId }) {
               </div>
               <div className="space-y-0.5">
                 <p className="text-[13px] font-medium text-ink" role="status">
-                  {reading ? `Reading ${reading.name}… ${reading.percent}%` : "Drop a CSV here or click to open the import wizard"}
+                  {reading ? t("dataImport.csv.reading", { name: reading.name, percent: reading.percent }) : t("dataImport.csv.drop")}
                 </p>
                 <p className="text-[12px] text-ink-3">
-                  4 steps: choose objects, upload, map columns, review
+                  {t("dataImport.csv.steps")}
                 </p>
               </div>
             </div>
@@ -281,7 +288,7 @@ export default function ImportDataSection({ accountId }) {
           <div className="-mx-5 -mb-5 px-5 py-3 flex items-center justify-between border-t border-line">
             <span className="text-[12px] text-ink-3 flex items-center gap-1">
               <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
-              Automatic deduplication
+              {t("dataImport.csv.dedupe")}
             </span>
             <Button
               type="button"
@@ -289,7 +296,7 @@ export default function ImportDataSection({ accountId }) {
               onClick={() => setShowWizard(true)}
               className="h-8"
             >
-              Start CSV Import
+              {t("dataImport.actions.start_csv")}
             </Button>
           </div>
         </div>
@@ -300,13 +307,12 @@ export default function ImportDataSection({ accountId }) {
             <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3 font-semibold text-[12px]">
               HS
             </div>
-            <StatusPill tone="neutral" dot={false}>Coming soon</StatusPill>
+            <StatusPill tone="neutral" dot={false}>{t("dataImport.hubspot.soon")}</StatusPill>
           </div>
           <div>
-            <h2 className="text-[14px] font-semibold text-ink">Import from HubSpot</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{t("dataImport.hubspot.title")}</h2>
             <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
-              A direct HubSpot migration is not available yet. Export your contacts from HubSpot as a CSV file
-              (Contacts → Export) and bring them in with the CSV import.
+              {t("dataImport.hubspot.body")}
             </p>
           </div>
         </div>
@@ -314,29 +320,29 @@ export default function ImportDataSection({ accountId }) {
 
       <Section
         flush
-        title="Import History"
-        description="Every import with the records added, duplicates skipped and errors."
+        title={t("dataImport.history.title")}
+        description={t("dataImport.history.description")}
         actions={
           <>
             <select
-              aria-label="Filter by source"
+              aria-label={t("dataImport.history.filter_source")}
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
               className="h-8 border border-line bg-surface-1 rounded-lg px-2.5 text-[12.5px] text-ink-2 font-medium transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <option value="all">All sources</option>
-              <option value="File">CSV File</option>
+              <option value="all">{t("dataImport.history.all_sources")}</option>
+              <option value="File">{t("dataImport.source.csv")}</option>
             </select>
 
             <select
-              aria-label="Filter by status"
+              aria-label={t("dataImport.history.filter_status")}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="h-8 border border-line bg-surface-1 rounded-lg px-2.5 text-[12.5px] text-ink-2 font-medium transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <option value="all">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
+              <option value="all">{t("dataImport.history.all_statuses")}</option>
+              <option value="completed">{t("dataImport.status.completed")}</option>
+              <option value="failed">{t("dataImport.status.failed")}</option>
             </select>
           </>
         }
@@ -347,14 +353,14 @@ export default function ImportDataSection({ accountId }) {
             <table className="w-full text-[13px]">
               <thead className="text-[12px] font-medium text-ink-3 border-b border-line">
                 <tr>
-                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Source</th>
-                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">File / Job</th>
-                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Imported By</th>
-                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Status</th>
-                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">Records Added</th>
-                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">Skipped / Errors</th>
-                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Date &amp; Time</th>
-                  <th className="text-center px-4 h-10 font-medium whitespace-nowrap">Actions</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.source")}</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.file")}</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.imported_by")}</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.status")}</th>
+                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.records_added")}</th>
+                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.skipped_errors")}</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.date_time")}</th>
+                  <th className="text-center px-4 h-10 font-medium whitespace-nowrap">{t("dataImport.table.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -363,7 +369,7 @@ export default function ImportDataSection({ accountId }) {
                     <td colSpan={8} className="py-12 text-center">
                       <div className="flex flex-col items-center justify-center gap-2 text-ink-3">
                         <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
-                        <p className="text-xs">Loading import history…</p>
+                        <p className="text-xs">{t("dataImport.history.loading")}</p>
                       </div>
                     </td>
                   </tr>
@@ -374,9 +380,9 @@ export default function ImportDataSection({ accountId }) {
                         <div className="w-10 h-10 rounded-lg border border-line bg-surface-2 flex items-center justify-center">
                           <Clock aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
                         </div>
-                        <p className="text-[14px] font-semibold text-ink">No imports yet</p>
+                        <p className="text-[14px] font-semibold text-ink">{t("dataImport.history.empty_title")}</p>
                         <p className="text-[13px] text-ink-3 max-w-sm">
-                          Import a CSV file. Each job will be listed here with its results.
+                          {t("dataImport.history.empty_body")}
                         </p>
                       </div>
                     </td>
@@ -391,7 +397,7 @@ export default function ImportDataSection({ accountId }) {
                           ) : (
                             <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-ink-3" />
                           )}
-                          {log.source || "CSV File"}
+                          {sourceLabel(log.source)}
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-ink-2">
@@ -403,19 +409,19 @@ export default function ImportDataSection({ accountId }) {
                             {initials(log.importedBy || "User")}
                           </div>
                           <span className="text-ink truncate max-w-[120px]" title={log.importedBy}>
-                            {log.importedBy || "Team Member"}
+                            {log.importedBy || t("dataImport.team_member")}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {log.status === "completed" ? (
-                          <StatusPill tone="green">Completed</StatusPill>
+                          <StatusPill tone="green">{t("dataImport.status.completed")}</StatusPill>
                         ) : log.status === "failed" ? (
-                          <StatusPill tone="red">Failed</StatusPill>
+                          <StatusPill tone="red">{t("dataImport.status.failed")}</StatusPill>
                         ) : (
                           <Badge variant="outline" className="text-[10px] font-semibold flex items-center gap-1 w-fit">
                             <Clock aria-hidden="true" className="w-3 h-3 text-amber-500" />
-                            In Progress
+                            {t("dataImport.status.in_progress")}
                           </Badge>
                         )}
                       </td>
@@ -429,11 +435,11 @@ export default function ImportDataSection({ accountId }) {
                         {fmtDate(log.created_date || log.completedAt || log.startedAt)}
                       </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap">
-                        <button aria-label="View job details"
+                        <button aria-label={t("dataImport.view_details")}
                           type="button"
                           onClick={() => setSelectedLog(log)}
                           className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
-                          title="View job details"
+                          title={t("dataImport.view_details")}
                         >
                           <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                         </button>
@@ -480,9 +486,9 @@ export default function ImportDataSection({ accountId }) {
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
                 <FileText aria-hidden="true" className="w-4 h-4 text-ink-3" />
-                <DialogTitle className="text-[14px] font-semibold leading-normal tracking-normal text-ink">Import Job Details</DialogTitle>
+                <DialogTitle className="text-[14px] font-semibold leading-normal tracking-normal text-ink">{t("dataImport.details.title")}</DialogTitle>
               </div>
-              <button aria-label="Close"
+              <button aria-label={t("common:actions.close")}
                 type="button"
                 onClick={() => setSelectedLog(null)}
                 className="p-1 text-ink-3 hover:text-ink rounded-lg"
@@ -494,43 +500,43 @@ export default function ImportDataSection({ accountId }) {
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3 bg-surface-2 rounded-xl">
                 <div>
-                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Source</p>
-                  <p className="font-semibold text-ink mt-0.5">{selectedLog.source || "CSV File"}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">{t("dataImport.table.source")}</p>
+                  <p className="font-semibold text-ink mt-0.5">{sourceLabel(selectedLog.source)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Status</p>
-                  <p className="font-semibold text-ink mt-0.5 capitalize">{selectedLog.status}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">{t("dataImport.table.status")}</p>
+                  <p className="font-semibold text-ink mt-0.5 capitalize">{statusLabel(selectedLog.status)}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Records Added</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">{t("dataImport.table.records_added")}</p>
                   <p className="font-semibold text-emerald-400 mt-0.5">{selectedLog.records || 0}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Skipped / Duplicates</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">{t("dataImport.details.skipped")}</p>
                   <p className="font-semibold text-amber-400 mt-0.5">{selectedLog.skipped || selectedLog.errors || 0}</p>
                 </div>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-ink-3">File Name / Reference</p>
+                <p className="text-[11px] font-semibold text-ink-3">{t("dataImport.details.file")}</p>
                 <p className="font-mono text-ink mt-0.5">{selectedLog.fileName || "contacts-import.csv"}</p>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-ink-3">Executed By</p>
+                <p className="text-[11px] font-semibold text-ink-3">{t("dataImport.details.executed_by")}</p>
                 <p className="text-ink mt-0.5">
-                  {selectedLog.importedBy || "User"} {selectedLog.importedByEmail ? `(${selectedLog.importedByEmail})` : ""}
+                  {selectedLog.importedBy || t("dataImport.user")} {selectedLog.importedByEmail ? `(${selectedLog.importedByEmail})` : ""}
                 </p>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-ink-3">Completed At</p>
+                <p className="text-[11px] font-semibold text-ink-3">{t("dataImport.details.completed_at")}</p>
                 <p className="text-ink mt-0.5">{fmtDate(selectedLog.completedAt || selectedLog.created_date)}</p>
               </div>
 
               {selectedLog.error_message && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-300">
-                  <p className="font-semibold text-[11px]">Error Log:</p>
+                  <p className="font-semibold text-[11px]">{t("dataImport.details.error_log")}</p>
                   <p className="mt-0.5 font-mono text-[11px]">{selectedLog.error_message}</p>
                 </div>
               )}
@@ -544,7 +550,7 @@ export default function ImportDataSection({ accountId }) {
                 onClick={() => setSelectedLog(null)}
                 className="text-xs"
               >
-                Close
+                {t("common:actions.close")}
               </Button>
             </div>
           </DialogContent>

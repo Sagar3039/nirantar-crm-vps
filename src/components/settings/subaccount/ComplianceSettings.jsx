@@ -12,13 +12,26 @@ import { toast } from "sonner";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
 import DltRegistry from "./DltRegistry";
 import SmsHygieneSettings from "./SmsHygieneSettings";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 const REQUEST_KEY = "settings:compliance";
-const ADMIN_ONLY_HELP = "Only account admins can change this.";
 
-const BUSINESS_TYPES = ["Sole Proprietor", "Partnership", "Limited Liability Company", "Corporation", "Non-profit", "Government", "Other"];
-const TAX_ID_TYPES = ["USA: Employer Identification Number (EIN)", "Canada: Business Number (BN)", "India: GSTIN", "UK: Company Number", "Other"];
-const USE_CASES = ["Customer Care", "Account Notifications", "Marketing", "Mixed", "2FA / One-time Passwords", "Delivery Notifications", "Low Volume Mixed"];
+// `value` is what is saved (in English, as filed with Twilio); the label is settings:compliance.<list>.<key>.
+const BUSINESS_TYPES = [
+  { key: "sole_proprietor", value: "Sole Proprietor" }, { key: "partnership", value: "Partnership" },
+  { key: "llc", value: "Limited Liability Company" }, { key: "corporation", value: "Corporation" },
+  { key: "non_profit", value: "Non-profit" }, { key: "government", value: "Government" }, { key: "other", value: "Other" },
+];
+const TAX_ID_TYPES = [
+  { key: "us_ein", value: "USA: Employer Identification Number (EIN)" }, { key: "ca_bn", value: "Canada: Business Number (BN)" },
+  { key: "in_gstin", value: "India: GSTIN" }, { key: "uk_company", value: "UK: Company Number" }, { key: "other", value: "Other" },
+];
+const USE_CASES = [
+  { key: "customer_care", value: "Customer Care" }, { key: "account_notifications", value: "Account Notifications" },
+  { key: "marketing", value: "Marketing" }, { key: "mixed", value: "Mixed" }, { key: "two_fa", value: "2FA / One-time Passwords" },
+  { key: "delivery_notifications", value: "Delivery Notifications" }, { key: "low_volume_mixed", value: "Low Volume Mixed" },
+];
 
 const EMPTY = {
   business: {
@@ -45,6 +58,7 @@ const REQUIRED = [
  * Admins only (`canEdit`): everyone else sees the fields disabled, "Save Details" locked and a "Request edit access" note.
  */
 function A2pComplianceForm({ accountId, canEdit }) {
+  const { t } = useTranslation("settings");
   const { user } = useAuth();
   const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -61,7 +75,7 @@ function A2pComplianceForm({ accountId, canEdit }) {
         setForm({ business: { ...EMPTY.business, ...(c.business || {}) }, a2p: { ...EMPTY.a2p, ...(c.a2p || {}) }, status: c.status || "draft" });
         setMeta({ submitted_at: c.submitted_at || null, submitted_by: c.submitted_by || null, updated_at: c.updated_at || null });
       })
-      .catch((err) => toast.error(errorText(err, "Could not load compliance details.")))
+      .catch((err) => toast.error(errorText(err, t("compliance.load_failed"))))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
   }, [accountId]);
@@ -80,7 +94,7 @@ function A2pComplianceForm({ accountId, canEdit }) {
       setMeta({ submitted_at: compliance.submitted_at || null, submitted_by: compliance.submitted_by || null, updated_at: now });
       return true;
     } catch (e) {
-      toast.error(errorText(e, "Could not save compliance details."));
+      toast.error(errorText(e, t("compliance.save_failed")));
       return false;
     } finally {
       setSaving(false);
@@ -89,34 +103,34 @@ function A2pComplianceForm({ accountId, canEdit }) {
 
   const saveDraft = async (e) => {
     e.preventDefault();
-    if (await persist()) toast.success("Compliance details saved");
+    if (await persist()) toast.success(t("compliance.saved"));
   };
 
   const markSubmitted = async () => {
     const errs = {};
-    for (const [g, k] of REQUIRED) if (!String(form[g][k] || "").trim()) errs[`${g}.${k}`] = "Required before you submit.";
-    if (form.business.rep_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.business.rep_email)) errs["business.rep_email"] = "Enter a valid email address.";
+    for (const [g, k] of REQUIRED) if (!String(form[g][k] || "").trim()) errs[`${g}.${k}`] = t("compliance.required");
+    if (form.business.rep_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.business.rep_email)) errs["business.rep_email"] = t("compliance.invalid_email");
     setErrors(errs);
     if (Object.keys(errs).length) {
-      toast.error("Fill in the required fields first.");
+      toast.error(t("compliance.fill_required"));
       return;
     }
     const ok = await confirmAction({
-      title: "Mark this registration as submitted?",
-      description: "Do this after you have filed the brand and campaign in the Twilio Console. It only records the date here; carriers review the registration in Twilio.",
-      confirmText: "Mark as Submitted",
+      title: t("compliance.submit_title"),
+      description: t("compliance.submit_body"),
+      confirmText: t("compliance.mark_submitted"),
     });
     if (!ok) return;
     if (await persist({ status: "submitted", submitted_at: new Date().toISOString(), submitted_by: user?.email || user?.uid || null })) {
-      toast.success("Marked as submitted");
+      toast.success(t("compliance.marked_submitted"));
     }
   };
 
   const reopen = async () => {
-    if (await persist({ status: "draft", submitted_at: null, submitted_by: null })) toast.success("Moved back to draft");
+    if (await persist({ status: "draft", submitted_at: null, submitted_by: null })) toast.success(t("compliance.moved_to_draft"));
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
+  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
 
   const submitted = form.status === "submitted";
   const dis = !canEdit;
@@ -126,23 +140,21 @@ function A2pComplianceForm({ accountId, canEdit }) {
       {!canEdit && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
           <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">View only. Only account admins can change the registration details.</span>
-          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit compliance details">
-            Request edit access
+          <span className="min-w-0 flex-1">{t("compliance.view_only")}</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label={t("compliance.edit_label")}>
+            {t("compliance.request_edit_access")}
           </RequestAccessButton>
         </div>
       )}
       <Section
-        title="Registration Status"
-        actions={<StatusPill tone={submitted ? "blue" : "neutral"}>{submitted ? "Submitted to Twilio" : "Draft"}</StatusPill>}
+        title={t("compliance.status_title")}
+        actions={<StatusPill tone={submitted ? "blue" : "neutral"}>{submitted ? t("compliance.submitted") : t("compliance.draft")}</StatusPill>}
       >
         <p className="text-[13px] text-ink-2">
-          US carriers block SMS from 10-digit numbers that are not registered for A2P 10DLC. Fill in the details below, then file the
-          brand and campaign in the Twilio Console under Messaging → Regulatory Compliance. Approval comes from the carriers through Twilio;
-          check its status there.
+          {t("compliance.status_body")}
         </p>
         {submitted && meta.submitted_at && (
-          <p className="mt-2 text-[12.5px] text-ink-3">Marked submitted {new Date(meta.submitted_at).toLocaleString()}{meta.submitted_by ? ` by ${meta.submitted_by}` : ""}.</p>
+          <p className="mt-2 text-[12.5px] text-ink-3">{meta.submitted_by ? t("compliance.submitted_on_by", { when: formatDateTime(meta.submitted_at), by: meta.submitted_by }) : t("compliance.submitted_on", { when: formatDateTime(meta.submitted_at) })}</p>
         )}
         <a
           href="https://console.twilio.com/us1/develop/sms/regulatory-compliance/a2p-10dlc-overview"
@@ -150,98 +162,98 @@ function A2pComplianceForm({ accountId, canEdit }) {
           rel="noopener noreferrer"
           className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-300 hover:text-blue-200"
         >
-          Open A2P 10DLC in Twilio <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+          {t("compliance.open_twilio")} <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
         </a>
       </Section>
 
-      <Section title="Business Information" description="Must match your tax registration exactly.">
+      <Section title={t("compliance.business_title")} description={t("compliance.business_description")}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Legal business name" required error={err("business", "legal_name")} className="sm:col-span-2">
+          <Field label={t("compliance.legal_name")} required error={err("business", "legal_name")} className="sm:col-span-2">
             <Input value={form.business.legal_name} onChange={setB("legal_name")} autoComplete="organization" disabled={dis} />
           </Field>
-          <Field label="Business type" required error={err("business", "business_type")}>
+          <Field label={t("compliance.business_type")} required error={err("business", "business_type")}>
             <NativeSelect value={form.business.business_type} onChange={setB("business_type")} disabled={dis}>
-              <option value="">Choose…</option>
-              {BUSINESS_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              <option value="">{t("compliance.choose")}</option>
+              {BUSINESS_TYPES.map((o) => <option key={o.key} value={o.value}>{t(`compliance.business_types.${o.key}`)}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Tax ID type">
+          <Field label={t("compliance.tax_id_type")}>
             <NativeSelect value={form.business.tax_id_type} onChange={setB("tax_id_type")} disabled={dis}>
-              <option value="">Choose…</option>
-              {TAX_ID_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              <option value="">{t("compliance.choose")}</option>
+              {TAX_ID_TYPES.map((o) => <option key={o.key} value={o.value}>{t(`compliance.tax_id_types.${o.key}`)}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Tax ID / registration number" required error={err("business", "tax_id")}>
+          <Field label={t("compliance.tax_id")} required error={err("business", "tax_id")}>
             <Input value={form.business.tax_id} onChange={setB("tax_id")} autoComplete="off" spellCheck={false} disabled={dis} />
           </Field>
-          <Field label="Website" required error={err("business", "website")}>
+          <Field label={t("compliance.website")} required error={err("business", "website")}>
             <Input type="url" value={form.business.website} onChange={setB("website")} placeholder="https://" autoComplete="url" disabled={dis} />
           </Field>
-          <Field label="Street address" required error={err("business", "street")} className="sm:col-span-2">
+          <Field label={t("compliance.street")} required error={err("business", "street")} className="sm:col-span-2">
             <Input value={form.business.street} onChange={setB("street")} autoComplete="street-address" disabled={dis} />
           </Field>
-          <Field label="City" required error={err("business", "city")}>
+          <Field label={t("compliance.city")} required error={err("business", "city")}>
             <Input value={form.business.city} onChange={setB("city")} autoComplete="address-level2" disabled={dis} />
           </Field>
-          <Field label="State / region">
+          <Field label={t("compliance.region")}>
             <Input value={form.business.region} onChange={setB("region")} autoComplete="address-level1" disabled={dis} />
           </Field>
-          <Field label="Postal code">
+          <Field label={t("compliance.postal_code")}>
             <Input value={form.business.postal_code} onChange={setB("postal_code")} autoComplete="postal-code" disabled={dis} />
           </Field>
-          <Field label="Country" required error={err("business", "country")}>
+          <Field label={t("compliance.country")} required error={err("business", "country")}>
             <Input value={form.business.country} onChange={setB("country")} autoComplete="country-name" disabled={dis} />
           </Field>
         </div>
       </Section>
 
-      <Section title="Authorized Representative" description="The person carriers may contact about this registration.">
+      <Section title={t("compliance.rep_title")} description={t("compliance.rep_description")}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="First name" required error={err("business", "rep_first_name")}>
+          <Field label={t("compliance.first_name")} required error={err("business", "rep_first_name")}>
             <Input value={form.business.rep_first_name} onChange={setB("rep_first_name")} autoComplete="given-name" disabled={dis} />
           </Field>
-          <Field label="Last name" required error={err("business", "rep_last_name")}>
+          <Field label={t("compliance.last_name")} required error={err("business", "rep_last_name")}>
             <Input value={form.business.rep_last_name} onChange={setB("rep_last_name")} autoComplete="family-name" disabled={dis} />
           </Field>
-          <Field label="Email" required error={err("business", "rep_email")}>
+          <Field label={t("compliance.email")} required error={err("business", "rep_email")}>
             <Input type="email" value={form.business.rep_email} onChange={setB("rep_email")} autoComplete="email" disabled={dis} />
           </Field>
-          <Field label="Phone">
+          <Field label={t("compliance.phone")}>
             <Input type="tel" value={form.business.rep_phone} onChange={setB("rep_phone")} autoComplete="tel" disabled={dis} />
           </Field>
-          <Field label="Job title">
+          <Field label={t("compliance.job_title")}>
             <Input value={form.business.rep_title} onChange={setB("rep_title")} autoComplete="organization-title" disabled={dis} />
           </Field>
         </div>
       </Section>
 
-      <Section title="A2P Campaign" description="What you send, and how contacts agree to receive it.">
+      <Section title={t("compliance.campaign_title")} description={t("compliance.campaign_description_section")}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Use case" required error={err("a2p", "use_case")}>
+          <Field label={t("compliance.use_case")} required error={err("a2p", "use_case")}>
             <NativeSelect value={form.a2p.use_case} onChange={setA("use_case")} disabled={dis}>
-              <option value="">Choose…</option>
-              {USE_CASES.map((t) => <option key={t} value={t}>{t}</option>)}
+              <option value="">{t("compliance.choose")}</option>
+              {USE_CASES.map((o) => <option key={o.key} value={o.value}>{t(`compliance.use_cases.${o.key}`)}</option>)}
             </NativeSelect>
           </Field>
-          <Field label="Expected messages per month">
+          <Field label={t("compliance.monthly_volume")}>
             <Input type="number" min="0" inputMode="numeric" value={form.a2p.monthly_volume} onChange={setA("monthly_volume")} disabled={dis} />
           </Field>
-          <Field label="Campaign description" required error={err("a2p", "campaign_description")} className="sm:col-span-2">
-            <Textarea rows={3} value={form.a2p.campaign_description} onChange={setA("campaign_description")} placeholder="Appointment reminders and follow-ups for patients of our clinic." disabled={dis} />
+          <Field label={t("compliance.campaign_description")} required error={err("a2p", "campaign_description")} className="sm:col-span-2">
+            <Textarea rows={3} value={form.a2p.campaign_description} onChange={setA("campaign_description")} placeholder={t("compliance.campaign_placeholder")} disabled={dis} />
           </Field>
-          <Field label="Sample message 1" required error={err("a2p", "sample_message_1")} className="sm:col-span-2">
-            <Textarea rows={2} value={form.a2p.sample_message_1} onChange={setA("sample_message_1")} placeholder="Hi Sam, this is Bright Dental reminding you of your visit tomorrow at 3 PM. Reply STOP to opt out." disabled={dis} />
+          <Field label={t("compliance.sample_1")} required error={err("a2p", "sample_message_1")} className="sm:col-span-2">
+            <Textarea rows={2} value={form.a2p.sample_message_1} onChange={setA("sample_message_1")} placeholder={t("compliance.sample_1_placeholder")} disabled={dis} />
           </Field>
-          <Field label="Sample message 2" className="sm:col-span-2">
+          <Field label={t("compliance.sample_2")} className="sm:col-span-2">
             <Textarea rows={2} value={form.a2p.sample_message_2} onChange={setA("sample_message_2")} disabled={dis} />
           </Field>
-          <Field label="How contacts opt in" required error={err("a2p", "opt_in_description")} className="sm:col-span-2" hint="E.g. a website form with an unchecked SMS consent box, and where it is.">
+          <Field label={t("compliance.opt_in")} required error={err("a2p", "opt_in_description")} className="sm:col-span-2" hint={t("compliance.opt_in_hint")}>
             <Textarea rows={3} value={form.a2p.opt_in_description} onChange={setA("opt_in_description")} disabled={dis} />
           </Field>
-          <Field label="Opt-out keywords" hint="Comma separated. A reply that is just one of these words turns on Do Not Disturb for SMS / WhatsApp. STOP, UNSUBSCRIBE, CANCEL, END and QUIT always work.">
+          <Field label={t("compliance.opt_out")} hint={t("compliance.opt_out_hint")}>
             <Input value={form.a2p.opt_out_keywords} onChange={setA("opt_out_keywords")} disabled={dis} />
           </Field>
-          <Field label="Help keywords" hint="For your A2P registration only. Replies are not answered automatically.">
+          <Field label={t("compliance.help")} hint={t("compliance.help_hint")}>
             <Input value={form.a2p.help_keywords} onChange={setA("help_keywords")} disabled={dis} />
           </Field>
         </div>
@@ -250,20 +262,20 @@ function A2pComplianceForm({ accountId, canEdit }) {
       {canEdit ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {submitted ? (
-            <Button type="button" variant="ghost" size="sm" onClick={reopen} disabled={saving}>Move Back to Draft</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={reopen} disabled={saving}>{t("compliance.move_to_draft")}</Button>
           ) : (
-            <Button type="button" variant="outline" size="sm" onClick={markSubmitted} disabled={saving}>Mark as Submitted</Button>
+            <Button type="button" variant="outline" size="sm" onClick={markSubmitted} disabled={saving}>{t("compliance.mark_submitted")}</Button>
           )}
           <Button type="submit" size="sm" disabled={saving}>
             {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {saving ? "Saving…" : "Save Details"}
+            {saving ? t("common:status.saving") : t("compliance.save")}
           </Button>
         </div>
       ) : (
         <div className="flex justify-end">
           {/* LockedButton is type="button": clicking it explains the lock, it never submits the form. */}
-          <LockedButton variant="default" size="sm" label="Edit compliance details" accountId={accountId} requestKey={REQUEST_KEY} help={ADMIN_ONLY_HELP}>
-            Save Details
+          <LockedButton variant="default" size="sm" label={t("compliance.edit_label")} accountId={accountId} requestKey={REQUEST_KEY} help={t("compliance.admin_only")}>
+            {t("compliance.save")}
           </LockedButton>
         </div>
       )}
@@ -271,17 +283,19 @@ function A2pComplianceForm({ accountId, canEdit }) {
   );
 }
 
-const REGIONS = [{ key: "india", label: "India (DLT)" }, { key: "us", label: "US (A2P 10DLC)" }];
+// Labels: settings:compliance.regions.<key>.
+const REGIONS = [{ key: "india" }, { key: "us" }];
 
 /**
  * Settings → Compliance: carrier registration for business SMS. India (DLT entity, sender headers and approved
  * templates, used to check every SMS sent through MSG91: DltRegistry.jsx) and US A2P 10DLC (A2pComplianceForm above).
  */
 export default function ComplianceSettings({ accountId, canEdit }) {
+  const { t } = useTranslation("settings");
   const [region, setRegion] = useState("india");
   return (
     <div className="space-y-6">
-      <Segmented aria-label="Where you send SMS" items={REGIONS} value={region} onChange={setRegion} />
+      <Segmented aria-label={t("compliance.regions_label")} items={REGIONS.map((r) => ({ key: r.key, label: t(`compliance.regions.${r.key}`) }))} value={region} onChange={setRegion} />
       {region === "india" ? <DltRegistry accountId={accountId} canEdit={canEdit} /> : (
         <>
           <A2pComplianceForm accountId={accountId} canEdit={canEdit} />

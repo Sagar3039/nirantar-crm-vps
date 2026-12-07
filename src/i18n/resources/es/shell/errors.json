@@ -1,0 +1,35 @@
+{
+  "checking": "Comprobando…",
+  "page": {
+    "title": "Esta página tuvo un problema",
+    "app_failed": "Algo salió mal al cargar la aplicación. Volver a cargar suele solucionarlo.",
+    "download_failed": "No se pudo descargar esta página, normalmente porque la aplicación se actualizó o se cortó la conexión. Volver a cargar lo solucionará.",
+    "page_failed": "El resto de la aplicación sigue funcionando: usa el menú de la izquierda para ir a otro sitio o vuelve a intentar esta página.",
+    "reload": "Volver a cargar"
+  },
+  "no_subaccount": {
+    "title": "No tienes subcuentas asignadas",
+    "body": "Tu cuenta está activa, pero un administrador aún no te ha asignado ninguna subcuenta.",
+    "signed_in_as": "Sesión iniciada como:",
+    "account_status": "Estado de la cuenta:",
+    "approved": "Aprobada ({{role}})",
+    "agency_access": "Acceso a la vista de agencia:",
+    "restricted": "Restringido",
+    "contact_admin": "Pide al administrador de tu agencia que te asigne a las cuentas de tus clientes. Cuando te asigne, tu acceso se actualizará automáticamente.",
+    "check_access": "Comprobar acceso",
+    "sign_out": "Cerrar sesión"
+  },
+  "not_registered": {
+    "admin_exists": "Esta aplicación ya tiene un administrador. Pídele que apruebe tu cuenta desde la página Equipo.",
+    "claim_failed": "No se pudo obtener el acceso de administrador.",
+    "suspended_title": "Acceso suspendido",
+    "pending_title": "Acceso pendiente",
+    "suspended_body": "El acceso de tu cuenta se suspendió. Contacta a un administrador si crees que es un error.",
+    "pending_body": "Iniciaste sesión, pero tu cuenta aún no se ha aprobado. Pide a un administrador que te apruebe desde la página Equipo.",
+    "first_time_title": "¿Estás configurando esta aplicación por primera vez?",
+    "first_time_body": "Si nadie ha aprobado aún a un administrador, puedes obtener el acceso de administrador ahora. Esto solo funciona una vez: no hace nada si ya existe un administrador.",
+    "claim_admin": "Estoy configurando esto: hazme administrador",
+    "claimed": "Ya eres administrador. Volviendo a cargar…",
+    "sign_out": "Cerrar sesión"
+  }
+}

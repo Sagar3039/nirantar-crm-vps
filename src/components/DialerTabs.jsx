@@ -35,16 +35,38 @@ import { totalLabel } from "@/lib/accountStatsModel";
 
 
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatDateTime, formatTime } from "@/i18n/format";
+
+/** Queue "reason" values are stored in English (localStorage); shown in the interface language. */
+const QUEUE_REASON_KEYS = {
+  "Manual addition": "dialer.queue.reasons.manual_addition",
+  "Missed Call Callback": "dialer.queue.reasons.missed_callback",
+  "Contact List": "dialer.queue.reasons.contact_list",
+  "Manual Entry": "dialer.queue.reasons.manual_entry",
+};
+
+/** Call status words shown in the recents list (the stored value stays English). */
+const CALL_STATUS_KEYS = {
+  completed: "dialer.call_status.completed",
+  missed: "dialer.call_status.missed",
+  busy: "dialer.call_status.busy",
+  failed: "dialer.call_status.failed",
+  "no-answer": "dialer.call_status.no_answer",
+  canceled: "dialer.call_status.canceled",
+  voicemail: "dialer.call_status.voicemail",
+};
 
 function EmptyTab({ icon, label, body, action }) {
   return <EmptyState compact icon={icon} title={label} body={body} action={action} className="h-full" />;
 }
 
-function TabLoading({ label = "Loading…" }) {
+function TabLoading({ label }) {
+  const { t } = useTranslation("shell");
   return (
     <div role="status" className="flex h-full items-center justify-center gap-2 text-[12.5px] text-ink-3">
       <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" />
-      {label}
+      {label || t("common:status.loading")}
     </div>
   );
 }
@@ -81,18 +103,20 @@ async function fetchRecentCalls(accountId, cursor) {
 }
 
 /** "Load more" row under a paged list. */
-function LoadMoreButton({ onClick, loading, label = "Load more" }) {
+function LoadMoreButton({ onClick, loading, label }) {
+  const { t } = useTranslation("shell");
   return (
     <li className="px-1 pt-1">
       <Button type="button" variant="ghost" size="sm" onClick={onClick} disabled={loading} className="w-full">
         {loading && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
-        {loading ? "Loading…" : label}
+        {loading ? t("common:status.loading") : label || t("common:actions.load_more")}
       </Button>
     </li>
   );
 }
 
 export function RecentsTab({ accountId, onDial, isExpanded }) {
+  const { t } = useTranslation("shell");
   const { user } = useAuth();
   const canPlay = canAccessRecordings(getScopedUser(user, accountId));
   const [calls, setCalls] = useState(null);
@@ -142,15 +166,15 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
       setVisible((v) => v + res.items.length);
     } catch (err) {
       console.warn("Could not load more calls:", err?.code || err);
-      toast.error("Couldn't load more calls. Try again.");
+      toast.error(t("dialer.recents.load_more_failed"));
     } finally {
       if (req === requestRef.current) setLoadingMore(false);
     }
   };
 
-  if (calls === null) return <TabLoading label="Loading calls…" />;
+  if (calls === null) return <TabLoading label={t("dialer.recents.loading")} />;
   if (calls.length === 0)
-    return <EmptyTab icon={Clock} label="No recent calls" body="Calls you make from this account show up here." />;
+    return <EmptyTab icon={Clock} label={t("dialer.recents.empty_title")} body={t("dialer.recents.empty_body")} />;
 
   const shown = calls.slice(0, visible);
   const canLoadMore = local ? calls.length > visible : hasMore;
@@ -163,7 +187,7 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
         const hasRec = Boolean(call.has_recording || recSid);
         const isOpen = openRecId === call.id;
         const missed = call.status === "missed";
-        const name = call.contact_name || call.title?.replace("Outbound Call to ", "") || "Unknown";
+        const name = call.contact_name || call.title?.replace("Outbound Call to ", "") || t("common:status.unknown");
 
         return (
           <li key={call.id}>
@@ -172,7 +196,7 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
                 type="button"
                 onClick={() => number && onDial(number)}
                 disabled={!number}
-                aria-label={number ? `Call ${name}` : undefined}
+                aria-label={number ? t("dialer.call_name", { name }) : undefined}
                 className={cn(rowButton, "disabled:cursor-default")}
               >
                 <span aria-hidden="true" className={avatar}>
@@ -183,13 +207,13 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
                     {name}
                   </span>
                   <span className="text-[12px] tabular-nums text-ink-4">
-                    {new Date(call.created_date).toLocaleDateString()}{" "}
-                    {new Date(call.created_date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    {formatDate(call.created_date, { dateStyle: "short" })}{" "}
+                    {formatTime(call.created_date, { hour: "2-digit", minute: "2-digit" })}
                   </span>
                 </span>
                 <span className="flex flex-shrink-0 flex-col items-end gap-0.5">
                   <span className={cn("text-[12px] font-medium capitalize", missed ? "text-red-400" : "text-ink-3")}>
-                    {call.status || "completed"}
+                    {CALL_STATUS_KEYS[call.status || "completed"] ? t(CALL_STATUS_KEYS[call.status || "completed"]) : call.status}
                   </span>
                   {(call.duration_seconds != null || call.duration != null) && (
                     <span className="text-[11.5px] tabular-nums text-ink-4">
@@ -202,9 +226,9 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
                 <button
                   type="button"
                   onClick={() => setOpenRecId(isOpen ? null : call.id)}
-                  aria-label={isOpen ? "Hide recording" : "Play recording"}
+                  aria-label={isOpen ? t("dialer.recents.hide_recording") : t("dialer.recents.play_recording")}
                   aria-expanded={isOpen}
-                  title={isOpen ? "Hide recording" : "Play recording"}
+                  title={isOpen ? t("dialer.recents.hide_recording") : t("dialer.recents.play_recording")}
                   className={cn(iconBtn, isOpen && "bg-surface-3 text-ink")}
                 >
                   <Mic aria-hidden="true" className="h-3.5 w-3.5" />
@@ -238,7 +262,7 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
           </li>
         );
       })}
-      {canLoadMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label="Load more calls" />}
+      {canLoadMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label={t("dialer.recents.load_more")} />}
     </ul>
   );
 }
@@ -248,30 +272,31 @@ const hasPhone = (c) => Boolean(c.phone);
 const matchesNameOrPhone = (c, text) => `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""}`.toLowerCase().includes(text.toLowerCase());
 
 export function ContactsTab({ accountId, onDial, isExpanded }) {
+  const { t } = useTranslation("shell");
   const [q, setQ] = useState("");
   // The whole list of a small sub-account; the newest contacts and a search in a large one.
   const picker = useContactPicker(accountId, { query: q, match: matchesNameOrPhone, filter: hasPhone, max: SMALL_ACCOUNT_MAX });
 
-  if (picker.loading) return <TabLoading label="Loading contacts…" />;
+  if (picker.loading) return <TabLoading label={t("dialer.contacts.loading")} />;
 
   const filtered = picker.options;
 
   return (
     <div className="flex h-full flex-col">
       <div className="pb-2">
-        <SearchInput value={q} onChange={setQ} placeholder="Search contacts…" className="min-w-0" />
+        <SearchInput value={q} onChange={setQ} placeholder={t("dialer.contacts.search_placeholder")} className="min-w-0" />
         {!picker.complete && !q.trim() && filtered.length > 0 && (
-          <p className="px-1 pt-1.5 text-[11.5px] text-ink-4">Newest of {totalLabel(picker)} contacts. Search to find anyone else.</p>
+          <p className="px-1 pt-1.5 text-[11.5px] text-ink-4">{t("dialer.contacts.newest_of", { total: totalLabel(picker) })}</p>
         )}
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         {filtered.length === 0 && picker.searching ? (
-          <TabLoading label="Searching…" />
+          <TabLoading label={t("dialer.searching")} />
         ) : filtered.length === 0 ? (
           <EmptyTab
             icon={q.trim() ? Search : Users}
-            label={q.trim() ? "No matching contacts" : "No contacts with phone numbers"}
-            body={q.trim() ? "Try a different name or number." : "Add a phone number to a contact to call it from here."}
+            label={q.trim() ? t("dialer.contacts.no_match_title") : t("dialer.contacts.empty_title")}
+            body={q.trim() ? t("dialer.contacts.no_match_body") : t("dialer.contacts.empty_body")}
           />
         ) : (
           <ul className="space-y-px">
@@ -306,6 +331,7 @@ const VOICEMAIL_PAGE = 50;
 const EMPTY_VOICEMAIL_MORE = { items: [], cursor: null, hasMore: false, degraded: false, loaded: false };
 
 export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
+  const { t } = useTranslation("shell");
   const { user } = useAuth();
   // Voicemails are CallRecording docs: only admins and staff with "Access Call Recordings" may read them.
   const allowed = canAccessRecordings(getScopedUser(user, accountId));
@@ -354,7 +380,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
       (err) => {
         if (req !== requestRef.current) return;
         console.error("Error loading voicemails:", err);
-        setLoadError("Couldn't load voicemails.");
+        setLoadError(t("dialer.voicemail.load_failed"));
         setRefreshing(false);
         setPage1((p) => p || { items: [], cursor: null, hasMore: false, degraded: false });
       }
@@ -391,7 +417,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
       }));
     } catch (err) {
       console.error("Error loading more voicemails:", err);
-      toast.error("Couldn't load more voicemails. Try again.");
+      toast.error(t("dialer.voicemail.load_more_failed"));
     } finally {
       if (req === requestRef.current) setLoadingMore(false);
     }
@@ -401,26 +427,26 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
     return (
       <EmptyTab
         icon={Lock}
-        label="Voicemails are locked"
-        body="Recording available - ask an admin for access to call recordings."
+        label={t("dialer.voicemail.locked_title")}
+        body={t("dialer.voicemail.locked_body")}
         action={
-          <RequestAccessButton accountId={accountId || null} kind="role" requestKey="recordings" label="Call recordings" size="sm" variant="outline" />
+          <RequestAccessButton accountId={accountId || null} kind="role" requestKey="recordings" label={t("dialer.voicemail.request_label")} size="sm" variant="outline" />
         }
       />
     );
   }
 
-  if (voicemails === null) return <TabLoading label="Loading voicemails…" />;
+  if (voicemails === null) return <TabLoading label={t("dialer.voicemail.loading")} />;
 
   return (
     <div className="flex h-full flex-col">
-      <TabHeader title="Voicemails" count={hasMore ? `${voicemails.length}+` : voicemails.length}>
+      <TabHeader title={t("dialer.voicemail.title")} count={hasMore ? `${voicemails.length}+` : voicemails.length}>
         <button
-          aria-label="Refresh voicemails"
+          aria-label={t("dialer.voicemail.refresh")}
           type="button"
           onClick={reload}
           disabled={refreshing}
-          title="Refresh voicemails"
+          title={t("dialer.voicemail.refresh")}
           className={iconBtn}
         >
           <RefreshCw aria-hidden="true" className={cn("h-3.5 w-3.5", refreshing && "animate-spin motion-reduce:animate-none")} />
@@ -431,13 +457,13 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
         <p role="alert" className="mb-2 px-1 text-[12px] text-red-400">
           {loadError}{" "}
           <button type="button" onClick={reload} className="font-medium text-ink-2 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-            Retry
+            {t("common:actions.retry")}
           </button>
         </p>
       )}
 
       {voicemails.length === 0 ? (
-        <EmptyTab icon={Voicemail} label="No voicemails yet" body="Voicemails left on your numbers appear here." />
+        <EmptyTab icon={Voicemail} label={t("dialer.voicemail.empty_title")} body={t("dialer.voicemail.empty_body")} />
       ) : (
         <ul className="-mx-1 min-h-0 flex-1 space-y-px overflow-y-auto px-1">
           {voicemails.map((vm) => {
@@ -457,11 +483,11 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-[13px] font-medium text-ink">
-                      {vm.contact_name || number || "Unknown caller"}
+                      {vm.contact_name || number || t("dialer.unknown_caller")}
                     </span>
                     <span className="text-[12px] tabular-nums text-ink-4">
                       {vm.created_date
-                        ? new Date(vm.created_date).toLocaleString([], {
+                        ? formatDateTime(vm.created_date, {
                             month: "short",
                             day: "numeric",
                             hour: "numeric",
@@ -471,17 +497,17 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
                       {vm.duration_seconds
                         ? ` · ${formatCallDuration(vm.duration_seconds)}`
                         : vm.status === "completed"
-                        ? " · Completed"
+                        ? ` · ${t("dialer.call_status.completed")}`
                         : ""}
                     </span>
                     </span>
                   </button>
                   {number && onDial && (
                     <button
-                      aria-label={`Call back ${number}`}
+                      aria-label={t("dialer.voicemail.call_back", { number })}
                       type="button"
                       onClick={() => onDial(number)}
-                      title={`Call back ${number}`}
+                      title={t("dialer.voicemail.call_back", { number })}
                       className={iconBtn}
                     >
                       <Phone aria-hidden="true" className="h-3.5 w-3.5" />
@@ -496,14 +522,14 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
               </li>
             );
           })}
-          {hasMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label="Load more voicemails" />}
+          {hasMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label={t("dialer.voicemail.load_more")} />}
         </ul>
       )}
 
       {onViewAll && (
         <div className="mt-auto border-t border-line pt-2">
           <Button type="button" variant="ghost" size="sm" onClick={onViewAll} className="w-full">
-            View All Recordings
+            {t("dialer.voicemail.view_all")}
           </Button>
         </div>
       )}
@@ -515,6 +541,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
 const MISSED_CALLS_MAX = 500;
 
 export function QueueTab({ accountId, onDial, isExpanded }) {
+  const { t } = useTranslation("shell");
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddDrawer, setShowAddDrawer] = useState(false);
@@ -558,12 +585,12 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
   const addToQueue = (item) => {
     const cleanNum = (item.phone || "").replace(/\D/g, "");
     if (!cleanNum) {
-      toast.error("Please provide a valid phone number");
+      toast.error(t("dialer.queue.invalid_phone"));
       return;
     }
     const exists = queue.some((q) => (q.phone || "").replace(/\D/g, "") === cleanNum);
     if (exists) {
-      toast("Contact is already in the queue");
+      toast(t("dialer.queue.already_queued"));
       return;
     }
     const updated = [
@@ -577,7 +604,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       },
     ];
     saveQueue(updated);
-    toast.success(`Added ${item.name || item.phone} to queue`);
+    toast.success(t("dialer.queue.added", { name: item.name || item.phone }));
   };
 
   const removeFromQueue = (id) => {
@@ -585,9 +612,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
   };
 
   const clearQueue = async () => {
-    if (!(await confirmAction({ title: "Clear the call queue?", description: "Every number waiting in the queue is removed. Your call history is kept.", confirmText: "Clear Queue" }))) return;
+    if (!(await confirmAction({ title: t("dialer.queue.clear_confirm.title"), description: t("dialer.queue.clear_confirm.body"), confirmText: t("dialer.queue.clear_confirm.confirm") }))) return;
     saveQueue([]);
-    toast.success("Queue cleared");
+    toast.success(t("dialer.queue.cleared"));
   };
 
   const handleDialQueueItem = (item) => {
@@ -632,22 +659,22 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       });
 
       if (newItems.length === 0) {
-        toast("No new missed calls found to import");
+        toast(t("dialer.queue.no_missed"));
       } else {
         const merged = [...queue, ...newItems];
         saveQueue(merged);
-        toast.success(`Imported ${newItems.length} missed call callback${newItems.length > 1 ? "s" : ""}`);
+        toast.success(t("dialer.queue.imported", { count: newItems.length }));
       }
     } catch (err) {
       console.error("Error importing missed calls:", err);
-      toast.error("Failed to import missed calls");
+      toast.error(t("dialer.queue.import_failed"));
     } finally {
       setImporting(false);
     }
   };
 
 
-  if (loading) return <TabLoading label="Loading queue…" />;
+  if (loading) return <TabLoading label={t("dialer.queue.loading")} />;
 
   const closeAddDrawer = () => {
     setShowAddDrawer(false);
@@ -658,18 +685,18 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
 
   return (
     <div className="flex h-full flex-col">
-      <TabHeader title="Call Queue" count={queue.length}>
+      <TabHeader title={t("dialer.queue.title")} count={queue.length}>
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={importMissedCalls}
           disabled={importing}
-          title="Import missed calls as callbacks"
+          title={t("dialer.queue.import_missed_hint")}
           className="h-7 gap-1.5 px-2 text-[12px]"
         >
           <RefreshCw aria-hidden="true" className={cn("!size-3.5", importing && "animate-spin")} />
-          Import Missed
+          {t("dialer.queue.import_missed")}
         </Button>
         <Button
           type="button"
@@ -677,18 +704,18 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
           size="sm"
           onClick={() => setShowAddDrawer((s) => !s)}
           aria-expanded={showAddDrawer}
-          title="Add a number to the queue"
+          title={t("dialer.queue.add_hint")}
           className="h-7 gap-1.5 px-2 text-[12px]"
         >
           <Plus aria-hidden="true" className="!size-3.5" />
-          Add
+          {t("common:actions.add")}
         </Button>
         {queue.length > 0 && (
           <button
-            aria-label="Clear queue"
+            aria-label={t("dialer.queue.clear")}
             type="button"
             onClick={clearQueue}
-            title="Clear queue"
+            title={t("dialer.queue.clear")}
             className={cn(iconBtn, "hover:bg-red-500/10 hover:text-red-400")}
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -701,9 +728,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
         <div className="mb-2 space-y-2 rounded-lg border border-line bg-surface-2 p-2.5">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2">
-              <UserPlus aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> Add to Queue
+              <UserPlus aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> {t("dialer.queue.add_title")}
             </span>
-            <button aria-label="Close add to queue" type="button" onClick={closeAddDrawer} className={iconBtn}>
+            <button aria-label={t("dialer.queue.close_add")} type="button" onClick={closeAddDrawer} className={iconBtn}>
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -711,12 +738,12 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
           <SearchInput
             value={searchQuery}
             onChange={setSearchQuery}
-            placeholder="Search contacts by name or phone…"
+            placeholder={t("dialer.queue.search_placeholder")}
             className="min-w-0"
           />
 
           {searchQuery.trim() && filteredContacts.length === 0 && (picker.loading || picker.searching) && (
-            <p role="status" className="px-1 text-[12px] text-ink-4">Searching…</p>
+            <p role="status" className="px-1 text-[12px] text-ink-4">{t("dialer.searching")}</p>
           )}
           {filteredContacts.length > 0 && (
             <ul className="max-h-28 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface-1">
@@ -733,7 +760,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                     variant="outline"
                     size="sm"
                     className="h-7 px-2 text-[12px]"
-                    aria-label={`Add ${`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone} to queue`}
+                    aria-label={t("dialer.queue.add_name", { name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone })}
                     onClick={() => {
                       addToQueue({
                         name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone,
@@ -743,7 +770,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                       setSearchQuery("");
                     }}
                   >
-                    Add
+                    {t("common:actions.add")}
                   </Button>
                 </li>
               ))}
@@ -755,8 +782,8 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
             <input
               value={manualName}
               onChange={(e) => setManualName(e.target.value)}
-              placeholder="Name (optional)"
-              aria-label="Name (optional)"
+              placeholder={t("dialer.queue.name_optional")}
+              aria-label={t("dialer.queue.name_optional")}
               autoComplete="off"
               className={cn(fieldClass, "h-8 min-w-0 flex-1 text-[12.5px]")}
             />
@@ -765,8 +792,8 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
               autoComplete="off"
               value={manualPhone}
               onChange={(e) => setManualPhone(e.target.value.replace(/[^0-9+*#]/g, ""))}
-              placeholder="Phone number"
-              aria-label="Phone number"
+              placeholder={t("dialer.phone_number")}
+              aria-label={t("dialer.phone_number")}
               className={cn(fieldClass, "h-8 min-w-0 flex-1 text-[12.5px] tabular-nums")}
             />
             <Button
@@ -780,7 +807,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                 setManualPhone("");
               }}
             >
-              Add
+              {t("common:actions.add")}
             </Button>
           </div>
         </div>
@@ -790,7 +817,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       {queue.length > 0 && (
         <Button type="button" onClick={handleDialNext} className="mb-2 w-full">
           <PhoneCall aria-hidden="true" />
-          <span className="truncate">Call Next: {queue[0].name || queue[0].phone}</span>
+          <span className="truncate">{t("dialer.queue.call_next", { name: queue[0].name || queue[0].phone })}</span>
         </Button>
       )}
 
@@ -798,17 +825,17 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       {queue.length === 0 ? (
         <EmptyTab
           icon={List}
-          label="Queue is empty"
-          body="Import missed calls or add contacts to call them one after another."
+          label={t("dialer.queue.empty_title")}
+          body={t("dialer.queue.empty_body")}
           action={
             <>
               <Button type="button" variant="outline" size="sm" onClick={importMissedCalls} disabled={importing}>
                 <RefreshCw aria-hidden="true" className={cn(importing && "animate-spin")} />
-                Import Missed
+                {t("dialer.queue.import_missed")}
               </Button>
               <Button type="button" variant="outline" size="sm" onClick={() => setShowAddDrawer(true)}>
                 <Plus aria-hidden="true" />
-                Add Contact
+                {t("dialer.queue.add_contact")}
               </Button>
             </>
           }
@@ -830,26 +857,26 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-[13px] font-medium text-ink">{item.name}</span>
                   {item.reason && (
-                    <span className="truncate rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">{item.reason}</span>
+                    <span className="truncate rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">{QUEUE_REASON_KEYS[item.reason] ? t(QUEUE_REASON_KEYS[item.reason]) : item.reason}</span>
                   )}
                 </div>
                 <span className="text-[12px] tabular-nums text-ink-4">{item.phone}</span>
               </div>
               <div className="flex flex-shrink-0 items-center gap-0.5">
                 <button
-                  aria-label={`Call ${item.name || item.phone}`}
+                  aria-label={t("dialer.call_name", { name: item.name || item.phone })}
                   type="button"
                   onClick={() => handleDialQueueItem(item)}
-                  title={`Call ${item.name || item.phone}`}
+                  title={t("dialer.call_name", { name: item.name || item.phone })}
                   className={iconBtn}
                 >
                   <Phone aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
                 <button
-                  aria-label={`Remove ${item.name || item.phone} from queue`}
+                  aria-label={t("dialer.queue.remove_name", { name: item.name || item.phone })}
                   type="button"
                   onClick={() => removeFromQueue(item.id)}
-                  title="Remove from queue"
+                  title={t("dialer.queue.remove")}
                   className={cn(iconBtn, "hover:bg-red-500/10 hover:text-red-400")}
                 >
                   <X aria-hidden="true" className="h-3.5 w-3.5" />

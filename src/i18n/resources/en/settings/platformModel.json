@@ -1,0 +1,266 @@
+{
+  "sections": {
+    "overview": {
+      "label": "Overview",
+      "summary": "Health of every service at a glance."
+    },
+    "access": {
+      "label": "Sign-ups & Maintenance",
+      "summary": "Who can sign up, and maintenance mode."
+    },
+    "defaults": {
+      "label": "New Agency Defaults",
+      "summary": "Free trial length, founding offer and plan limits."
+    },
+    "legal": {
+      "label": "Legal Links",
+      "summary": "Terms, privacy and refund policy links agencies see."
+    },
+    "support": {
+      "label": "Customer Support",
+      "summary": "How agencies reach your team."
+    },
+    "email": {
+      "label": "Email (AWS SES)",
+      "summary": "The AWS account every email goes out through."
+    },
+    "sms": {
+      "label": "SMS & Calls",
+      "summary": "The platform's Twilio account and sign-in codes."
+    },
+    "whatsapp": {
+      "label": "WhatsApp",
+      "summary": "WhatsApp Business Platform through the Meta app."
+    },
+    "system-workflows": {
+      "label": "System Workflows",
+      "summary": "Automatic emails, notifications, pop-ups and banners when platform events happen."
+    },
+    "broadcasts": {
+      "label": "Broadcasts",
+      "summary": "Announcements to your users: maintenance notices, offers, new features, newsletters."
+    },
+    "delivery-log": {
+      "label": "Delivery Log",
+      "summary": "Every platform message: queued, sent, failed, skipped or read."
+    },
+    "meta": {
+      "label": "Facebook & Instagram",
+      "summary": "The Meta app sub-accounts connect Pages through."
+    },
+    "lead-ads": {
+      "label": "Lead Ads",
+      "summary": "Leads from Facebook and Instagram ad forms."
+    },
+    "social": {
+      "label": "Social Planner Apps",
+      "summary": "LinkedIn, Google, Threads, Pinterest and TikTok apps."
+    },
+    "media": {
+      "label": "Media Storage Apps",
+      "summary": "Google Drive and Canva imports in Media Storage."
+    },
+    "payments": {
+      "label": "Payments (Razorpay)",
+      "summary": "How agencies pay the platform."
+    },
+    "gst": {
+      "label": "GST Invoices",
+      "summary": "The platform's GST registration and GSTR-1 files."
+    },
+    "history": {
+      "label": "Change History",
+      "summary": "Who changed which setting, and when."
+    }
+  },
+  "groups": {
+    "platform": "Platform",
+    "messaging": "Messaging",
+    "apps": "Apps",
+    "billing": "Billing",
+    "security": "Security"
+  },
+  "legal": {
+    "terms_label": "Terms of service",
+    "terms_hint": "Leave empty to use this site's own /terms page.",
+    "privacy_label": "Privacy policy",
+    "privacy_hint": "Leave empty to use this site's own /privacy page.",
+    "refund_label": "Refund & cancellation policy",
+    "refund_hint": "Razorpay asks for one before it approves live payments. Hidden while empty.",
+    "too_long": "Use at most {{max}} characters.",
+    "invalid": "Enter a link that starts with https://, or a page of this site like /terms.",
+    "terms_link": "Terms",
+    "privacy_link": "Privacy",
+    "refund_link": "Refunds & cancellations"
+  },
+  "trial": {
+    "days_invalid": "Enter a whole number of days from {{min}} to {{max}}.",
+    "seats_invalid": "Enter a whole number of places from 0 to {{max}}.",
+    "seats_taken_one": "{{count}} place is already taken, so there must be at least {{count}}.",
+    "seats_taken_other": "{{count}} places are already taken, so there must be at least {{count}}."
+  },
+  "history": {
+    "filter_settings": "Platform settings changes",
+    "filter_social": "Social Planner apps",
+    "filter_media": "Media Storage apps",
+    "filter_all": "Everything your team did",
+    "docs": {
+      "platform_config": "the platform settings",
+      "email": "the email settings (AWS SES)",
+      "meta": "the Meta app",
+      "whatsapp": "the WhatsApp settings",
+      "lead_ads": "the Lead Ads setting",
+      "social": "a Social Planner app",
+      "media": "the Media Storage apps",
+      "tax_profile": "the GST settings",
+      "trial_policy": "the new agency defaults",
+      "suggestions_board": "the suggestions board"
+    },
+    "and_more": "{{list}} and {{n}} more",
+    "changed": "changed {{name}}",
+    "made_change": "made a change"
+  },
+  "status": {
+    "unknown": "Couldn't check",
+    "unknown_detail": "Try again in a moment.",
+    "not_set_up": "Not set up",
+    "email": {
+      "none": "Sign-in codes, resets and notifications can't be sent.",
+      "old_provider": "Old provider",
+      "old_provider_detail": "Still on SendGrid. Set up AWS SES to replace it.",
+      "needs_from": "Needs a from address",
+      "needs_from_detail": "Save a from address on your own domain.",
+      "paused": "Sending paused",
+      "paused_detail": "AWS paused sending on this account. Open the AWS console.",
+      "sandbox_detail": "AWS sandbox: only verified addresses receive mail.",
+      "sending_from_tracked": "AWS SES from {{domain}}, delivery tracked.",
+      "sending_from": "AWS SES from {{domain}}.",
+      "sending_tracked": "AWS SES, delivery tracked.",
+      "sending_plain": "AWS SES.",
+      "sending": "Sending",
+      "set_up_detail": "AWS SES. Open it to check the account."
+    },
+    "test_mode": "Test mode",
+    "set_up": "Set up",
+    "sms": {
+      "keys_refused": "Keys refused",
+      "keys_refused_detail": "Twilio refused saved keys: texts and calls stopped for an account.",
+      "none": "Sign-in codes by text are off until the platform's Twilio account is saved.",
+      "unreachable": "Twilio unreachable",
+      "unreachable_detail": "The last check of incoming texts couldn't reach Twilio.",
+      "no_verify": "No Verify service",
+      "no_verify_detail": "Save the Twilio account again to create one for sign-in codes.",
+      "on_number_calls": "Sign-in codes on, default number set, calls on.",
+      "on_number": "Sign-in codes on, default number set.",
+      "on_calls": "Sign-in codes on, calls on.",
+      "on": "Sign-in codes on."
+    },
+    "connected": "Connected",
+    "payments": {
+      "demo": "Demo mode",
+      "demo_detail": "No payment provider: only test cards work.",
+      "live": "Live",
+      "keys_live": "{{name}} keys live.",
+      "keys_test": "{{name}} keys in test mode.",
+      "stripe_legacy": "Stripe (legacy)",
+      "demo_name": "Demo",
+      "not_working": "Not working",
+      "not_configured": "{{name}} isn't fully configured, so payments are refused.",
+      "test_keys": "{{name}} test keys: no real money moves.",
+      "live_detail": "{{name}}, {{currency}}."
+    },
+    "webhooks": {
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "last": "Last: {{what}}.",
+      "some_failed": "Some payment events could not be processed.",
+      "none": "None yet",
+      "none_detail": "No payment events have been received.",
+      "working": "Working",
+      "working_detail_one": "Last event {{when}}; the last {{count}} all processed.",
+      "working_detail_other": "Last event {{when}}; the last {{count}} all processed.",
+      "received": "received"
+    },
+    "social": {
+      "none": "Only Bluesky can be connected (it needs no app).",
+      "apps": "{{n}} of {{total}} apps"
+    },
+    "access": {
+      "maintenance": "Maintenance on",
+      "maintenance_detail": "Everyone but platform admins is locked out.",
+      "open": "Open",
+      "signups_open": "New agencies can sign up.",
+      "signups_closed": "Sign-ups closed: invited people only."
+    },
+    "meta": {
+      "with_lead_ads": "Messenger, Instagram and Lead Ads.",
+      "basic": "Messenger and Instagram.",
+      "none": "Sub-accounts can't connect Pages yet."
+    },
+    "whatsapp": {
+      "embedded": "Embedded Signup",
+      "embedded_detail": "Sub-accounts connect their own number in a few clicks.",
+      "manual": "Manual only",
+      "manual_detail": "Add an Embedded Signup configuration ID for the easy way.",
+      "needs_meta": "Needs the Meta app",
+      "needs_meta_detail": "Set up Facebook & Instagram first."
+    },
+    "gst": {
+      "on": "On",
+      "regular": "Tax invoices with GST.",
+      "composition": "Bills of supply, no GST.",
+      "off": "Off",
+      "off_detail": "Agency invoices carry no GST."
+    },
+    "defaults": {
+      "trial_days": "{{days}}-day trial",
+      "default_trial": "Default trial",
+      "founding_open_one": "Founding offer open: {{count}} place left.",
+      "founding_open_other": "Founding offer open: {{count}} places left.",
+      "founding_closed": "Founding-member offer closed or full."
+    },
+    "ai": {
+      "key_found": "Key found",
+      "key_found_detail": "AI agents, AI workflow steps and caption ideas work.",
+      "no_key": "No key",
+      "no_key_detail": "Set ANTHROPIC_API_KEY for the functions to turn AI on."
+    },
+    "storage": {
+      "unlimited": "Unlimited",
+      "limited": "Limited by plan",
+      "unlimited_detail": "No storage limit on any plan; files up to 500 MB each.",
+      "limited_detail": "Each plan sets its own storage limit."
+    },
+    "labels": {
+      "access": "Platform access",
+      "email": "Email",
+      "sms": "SMS & sign-in codes",
+      "payments": "Payments",
+      "webhooks": "Payment webhooks",
+      "meta": "Facebook & Instagram",
+      "whatsapp": "WhatsApp",
+      "social": "Social Planner",
+      "gst": "GST invoices",
+      "defaults": "New agencies",
+      "ai": "AI (Anthropic)",
+      "storage": "Media storage"
+    }
+  },
+  "time": {
+    "just_now": "just now",
+    "minutes_ago_one": "{{count}} min ago",
+    "minutes_ago_other": "{{count}} min ago",
+    "hours_ago_one": "{{count}} hour ago",
+    "hours_ago_other": "{{count}} hours ago",
+    "days_ago_one": "{{count}} day ago",
+    "days_ago_other": "{{count}} days ago"
+  },
+  "problems": {
+    "line": "{{label}}: {{status}}. {{detail}}",
+    "billing_serious_one": "Billing check of {{date}}: {{count}} difference between Razorpay and the CRM, {{high}} serious. The report was emailed to platform admins.",
+    "billing_serious_other": "Billing check of {{date}}: {{count}} differences between Razorpay and the CRM, {{high}} serious. The report was emailed to platform admins.",
+    "billing_one": "Billing check of {{date}}: {{count}} difference between Razorpay and the CRM. The report was emailed to platform admins.",
+    "billing_other": "Billing check of {{date}}: {{count}} differences between Razorpay and the CRM. The report was emailed to platform admins.",
+    "billing_incomplete": "The billing check of {{date}} did not finish."
+  }
+}

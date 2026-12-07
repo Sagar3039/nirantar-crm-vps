@@ -240,3 +240,25 @@ describe('wiring', () => {
     assert.match(read('functions/src/wave/agency.js'), /legal: cfg\.legal/);
   });
 });
+
+describe('Platform Settings in the person\'s language', () => {
+  const fake = (key, o = {}) => `ES:${key}`;
+  it('the menu groups and sections take the labels of the translator passed in', () => {
+    const sections = M.sectionsList(fake);
+    const groups = M.groupedSections(sections, M.groupsList(fake));
+    assert.ok(groups.every((g) => g.label.startsWith('ES:') && g.items.every((s) => s.label.startsWith('ES:'))));
+    assert.deepEqual(groups.flatMap((g) => g.items.map((s) => s.id)), M.groupedSections().flatMap((g) => g.items.map((s) => s.id)));
+  });
+  it('the screens pass their settings translator to the model (else the labels stay English)', () => {
+    const read = (p) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', p), 'utf8');
+    assert.match(read('src/pages/platform/PlatformSettings.jsx'), /sectionsList\(tm\)/);
+    assert.match(read('src/pages/platform/PlatformSettings.jsx'), /groupsList\(tm\)/);
+    const S = 'src/components/platform/settings/';
+    assert.match(read(S + 'LegalSection.jsx'), /legalFieldsList\(tm\)/);
+    assert.match(read(S + 'ChangeHistorySection.jsx'), /historyFiltersList\(tm\)/);
+    assert.match(read(S + 'ChangeHistorySection.jsx'), /historyLine\(e, tm\)/);
+    assert.match(read(S + 'OverviewSection.jsx'), /overviewCards\(\{ health, catalog, t: tm \}\)/);
+    assert.match(read(S + 'AgencyDefaultsSection.jsx'), /t: tm \}\)/);
+    assert.match(read(S + 'PaymentsSection.jsx'), /overviewCards\(\{ \.\.\.data, t: tm \}\)/);
+  });
+});

@@ -1,0 +1,103 @@
+{
+  "card": {
+    "load_failed": "Couldn't load the Facebook connection.",
+    "connect_failed": "Couldn't start the Facebook connection. Please try again.",
+    "checking": "Checking the connection…",
+    "no_app": "Facebook and Instagram aren't available yet. The platform admin needs to finish setting up the Meta app first.",
+    "ask_admin": "Not connected. Ask a sub-account admin to connect your Facebook Page.",
+    "no_instagram": "None of the connected Facebook Pages has an Instagram professional account linked. Link one to your Page in Meta Business Suite, then click Reconnect.",
+    "list_instagram": "Connected Instagram accounts",
+    "list_pages": "Connected Facebook Pages",
+    "reconnect": "Reconnect or add Pages",
+    "connect": "Connect Facebook & Instagram",
+    "admins_only": "Only sub-account admins can change this connection."
+  },
+  "disconnect": {
+    "title": "Disconnect {{name}}?",
+    "title_default": "Disconnect this Page?",
+    "body": "New Messenger messages will stop arriving in Conversations, and replies can't be sent. Existing conversations stay. You can connect it again later.",
+    "body_ig": "New Messenger messages and Instagram DMs to @{{username}} will stop arriving in Conversations, and replies can't be sent. Existing conversations stay. You can connect it again later.",
+    "confirm": "Disconnect",
+    "done": "Disconnected {{name}}.",
+    "done_default": "Disconnected the Page.",
+    "failed": "Couldn't disconnect the Page. Please try again."
+  },
+  "status": {
+    "checking": "Checking…",
+    "unavailable": "Not available",
+    "not_connected": "Not connected",
+    "attention": "Needs attention",
+    "connected": "Connected"
+  },
+  "row": {
+    "expired": "Facebook access expired. Click Reconnect.",
+    "error": "Something went wrong with this Page. Click Reconnect.",
+    "page_default": "Facebook Page",
+    "via": "via {{name}}",
+    "no_instagram": "No Instagram account linked",
+    "disconnect_label": "Disconnect {{name}}",
+    "page_short": "Page"
+  },
+  "picker": {
+    "load_failed": "Couldn't load your Facebook Pages.",
+    "connected_named": "Connected {{name}}. New messages will show up in Conversations.",
+    "connected_one": "Connected {{count}} Page. New messages will show up in Conversations.",
+    "connected_other": "Connected {{count}} Pages. New messages will show up in Conversations.",
+    "page_failed": "{{name}}: {{error}}",
+    "connect_failed": "Couldn't connect the Pages. Please try again.",
+    "title": "Choose Facebook Pages",
+    "description": "Messages to these Pages on Messenger, and to the Instagram accounts linked to them, will arrive in Conversations.",
+    "submit_count_one": "Connect {{count}} Page",
+    "submit_count_other": "Connect {{count}} Pages",
+    "submit": "Connect",
+    "loading": "Loading your Pages…",
+    "retry": "Connect again",
+    "no_ig_permission": "Instagram messaging permission wasn't granted, so Instagram DMs won't arrive. Click Connect again and allow every permission.",
+    "linked_account": "linked account",
+    "elsewhere": "Already connected to another sub-account",
+    "no_permission": "You don't have permission to manage messages for this Page",
+    "connected_here": "Connected here. Keep it ticked to refresh access.",
+    "none_selectable": "None of these Pages can be connected here."
+  },
+  "app": {
+    "steps": {
+      "create": "In <link>Meta for Developers</link>, create an app of type <b>Business</b>.",
+      "products": "Add the <b>Messenger</b> and <b>Instagram</b> products (Instagram: “API setup with Facebook login”), plus <b>Facebook Login for Business</b>.",
+      "credentials": "In <b>App settings → Basic</b>, copy the <b>App ID</b> and <b>App Secret</b> into the fields above and save.",
+      "redirect": "In <b>Facebook Login → Settings</b>, add the <b>OAuth redirect URI</b> above to “Valid OAuth Redirect URIs”.",
+      "webhooks": "In the <b>Messenger</b> and <b>Instagram</b> webhook settings, paste the <b>Callback URL</b> and <b>Verify token</b> above, then subscribe to <code>messages</code> and <code>messaging_postbacks</code> (<code>message_echoes</code> is optional).",
+      "permissions": "Request these permissions: <code>pages_show_list</code>, <code>pages_messaging</code>, <code>pages_manage_metadata</code>, <code>instagram_basic</code>, <code>instagram_manage_messages</code>, <code>business_management</code>. To let your team reply 1 to 7 days after a customer's last message, also request the <b>Human Agent</b> feature.",
+      "live": "While the app is in <b>Development</b> mode, only people with a role on the app (admins, developers, testers) can connect Pages and message it. Submit for <b>App Review</b> and switch the app to <b>Live</b> for everyone else."
+    },
+    "errors": {
+      "app_id": "Enter the App ID: the number at the top of your Meta app's dashboard.",
+      "secret_missing": "Enter the App Secret (App settings → Basic).",
+      "secret_invalid": "That App Secret doesn't look right. Copy it again from App settings → Basic.",
+      "verify_token": "Use 8 to 128 characters with no spaces, or leave it empty to generate one.",
+      "graph_version": "It looks like \"v21.0\"."
+    },
+    "load_failed": "Couldn't load the Meta app settings.",
+    "toasts": {
+      "token_saved": "New verify token saved. Paste it into the Meta webhook settings.",
+      "saved": "Meta app settings saved.",
+      "save_failed": "Couldn't save the Meta app settings."
+    },
+    "title": "Facebook & Instagram (Meta app)",
+    "description": "The Meta app sub-accounts use to connect their Facebook Pages and Instagram accounts to Conversations. Lead Ads, WhatsApp and Facebook publishing use it too.",
+    "set_up": "Set up",
+    "not_set_up": "Not set up",
+    "form_label": "Meta app settings",
+    "app_id": "App ID",
+    "app_secret": "App Secret",
+    "app_secret_help": "App settings → Basic → App Secret. Stored on the server and never shown again.",
+    "verify_token": "Verify token",
+    "verify_token_hint": "Any text you choose; Meta sends it back when you add the webhook. Leave empty to generate one.",
+    "graph_version": "Graph API version",
+    "graph_version_hint": "For example “v21.0”. The newest is in Meta’s changelog.",
+    "callback_url": "Callback URL (webhook)",
+    "callback_url_hint": "Use the same URL for the Messenger and the Instagram webhook.",
+    "redirect_uri": "OAuth redirect URI",
+    "new_token": "New Verify Token",
+    "save": "Save Meta App"
+  }
+}

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { MetaConnectCard, useMetaIntegration } from "@/components/settings/integrations/MetaConnect";
 import MetaConnectPagePicker from "@/components/settings/integrations/MetaConnectPagePicker";
 import { LeadAdsCard, useLeadAds } from "@/components/settings/integrations/LeadAds";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Settings > Integrations: a directory of the apps this sub-account can connect.
@@ -18,98 +19,70 @@ import { LeadAdsCard, useLeadAds } from "@/components/settings/integrations/Lead
  * (integrations/MetaConnect.jsx); one Facebook Page connection serves both cards, and Facebook & Instagram Lead Ads
  * (`leadAds`, integrations/LeadAds.jsx) once the platform admin has turned them on.
  */
+// Names, descriptions and "where" texts: settings:integrations.directory.items.<id>.{name,description,where}.
 const INTEGRATIONS = [
-  {
-    id: "calendars",
-    name: "Google Calendar & Outlook",
-    description: "Two-way sync appointments with your team's Google or Microsoft calendars, and block booked time.",
-    icon: Calendar,
-    category: "native",
-    to: (a) => `/account/${a}/settings?tab=calendars&section=connections`,
-    where: "Settings → Calendars → Connections",
-  },
-  {
-    id: "email-sync",
-    name: "Gmail & Outlook Email",
-    description: "Send and receive email from your own mailbox inside Conversations.",
-    icon: Mail,
-    category: "native",
-    to: (a) => `/account/${a}/settings?tab=email-sync`,
-    where: "Settings → Email Sync",
-  },
-  {
-    id: "whatsapp",
-    name: "WhatsApp",
-    description: "Send and receive WhatsApp messages in Conversations through your Twilio WhatsApp sender.",
-    icon: MessageCircle,
-    category: "messaging",
-    to: (a) => `/account/${a}/settings?tab=whatsapp`,
-    where: "Settings → WhatsApp",
-  },
-  {
-    id: "stripe",
-    name: "Stripe Payments",
-    description: "Take card payments for invoices, payment links, subscriptions and order forms.",
-    icon: CreditCard,
-    category: "payments",
-    to: (a) => `/account/${a}/payments?tab=settings`,
-    where: "Payments → Settings",
-  },
-  { id: "facebook", name: "Facebook Messenger", description: "Receive and reply to your Facebook Page's Messenger messages in Conversations.", icon: Facebook, category: "messaging", meta: "facebook" },
-  { id: "instagram", name: "Instagram Direct Messages", description: "Receive and reply to Instagram DMs in Conversations, through the Facebook Page linked to your Instagram account.", icon: Instagram, category: "messaging", meta: "instagram" },
-  { id: "facebook-lead-ads", name: "Facebook & Instagram Lead Ads", description: "Leads from your Facebook and Instagram lead ad forms become contacts instantly, with their answers, tags and the ad they came from.", icon: Megaphone, category: "lead-sources", leadAds: true },
-  { id: "linkedin", name: "LinkedIn Lead Ads", description: "Bring leads from LinkedIn lead generation forms into the CRM.", icon: Linkedin, category: "lead-sources" },
-  { id: "tiktok-messaging", name: "TikTok Messaging", description: "Sync TikTok business messages to Conversations.", icon: MessageSquare, category: "messaging" },
-  { id: "tiktok-lead-ads", name: "TikTok Lead Ads", description: "Bring leads from TikTok lead generation ads into the CRM.", icon: Megaphone, category: "lead-sources" },
-  { id: "google-lead-ads", name: "Google Lead Ads", description: "Sync leads from Google Ads lead forms into the CRM.", icon: Target, category: "lead-sources" },
-  { id: "xero", name: "Xero", description: "Sync contacts and invoices with Xero.", icon: Receipt, category: "payments" },
-  { id: "quickbooks", name: "QuickBooks", description: "Sync invoices and payments with QuickBooks.", icon: BookOpen, category: "payments" },
+  { id: "calendars", icon: Calendar, category: "native", to: (a) => `/account/${a}/settings?tab=calendars&section=connections`, where: true },
+  { id: "email-sync", icon: Mail, category: "native", to: (a) => `/account/${a}/settings?tab=email-sync`, where: true },
+  { id: "whatsapp", icon: MessageCircle, category: "messaging", to: (a) => `/account/${a}/settings?tab=whatsapp`, where: true },
+  { id: "stripe", icon: CreditCard, category: "payments", to: (a) => `/account/${a}/payments?tab=settings`, where: true },
+  { id: "facebook", icon: Facebook, category: "messaging", meta: "facebook" },
+  { id: "instagram", icon: Instagram, category: "messaging", meta: "instagram" },
+  { id: "facebook-lead-ads", icon: Megaphone, category: "lead-sources", leadAds: true },
+  { id: "linkedin", icon: Linkedin, category: "lead-sources" },
+  { id: "tiktok-messaging", icon: MessageSquare, category: "messaging" },
+  { id: "tiktok-lead-ads", icon: Megaphone, category: "lead-sources" },
+  { id: "google-lead-ads", icon: Target, category: "lead-sources" },
+  { id: "xero", icon: Receipt, category: "payments" },
+  { id: "quickbooks", icon: BookOpen, category: "payments" },
 ];
 
-const TABS = [
-  { id: "all", label: "All Integrations" },
-  { id: "native", label: "Native" },
-  { id: "lead-sources", label: "Lead Sources" },
-  { id: "messaging", label: "Messaging" },
-  { id: "payments", label: "Payments" },
-];
+// Labels: settings:integrations.directory.tabs.<id>
+const TABS = ["all", "native", "lead-sources", "messaging", "payments"];
 
 export default function IntegrationsView() {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
   const [activeTab, setActiveTab] = useState("all");
   const [search, setSearch] = useState("");
   const meta = useMetaIntegration(accountId);
   const leads = useLeadAds(accountId);
 
+  const items = useMemo(() => INTEGRATIONS.map((i) => ({
+    ...i,
+    name: t(`integrations.directory.items.${i.id}.name`),
+    description: t(`integrations.directory.items.${i.id}.description`),
+    where: i.where ? t(`integrations.directory.items.${i.id}.where`) : undefined,
+  })), [t]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return INTEGRATIONS.filter((i) => {
+    return items.filter((i) => {
       if (activeTab !== "all" && i.category !== activeTab) return false;
       if (q && !i.name.toLowerCase().includes(q) && !i.description.toLowerCase().includes(q)) return false;
       return true;
     }).sort((a, b) => Number(Boolean(b.to || b.meta || b.leadAds)) - Number(Boolean(a.to || a.meta || a.leadAds)));
-  }, [activeTab, search]);
+  }, [items, activeTab, search]);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Integrations"
-        description="Apps this sub-account can connect. Facebook, Instagram and their lead ads connect right here; the others open their own settings screen."
+        title={t("integrations.directory.title")}
+        description={t("integrations.directory.description")}
         actions={
           <div className="relative w-full sm:w-72">
             <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label="Search integrations"
+              aria-label={t("integrations.directory.search")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search integrations"
+              placeholder={t("integrations.directory.search")}
               className="w-full h-8 pl-9 pr-3 text-[13px] text-ink bg-surface-1 border border-line rounded-lg placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             />
           </div>
         }
       >
-        <PageTabs value={activeTab} onChange={setActiveTab} items={TABS.map((t) => ({ key: t.id, label: t.label }))} />
+        <PageTabs value={activeTab} onChange={setActiveTab} items={TABS.map((id) => ({ key: id, label: t(`integrations.directory.tabs.${id}`) }))} />
       </PageHeader>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -128,7 +101,7 @@ export default function IntegrationsView() {
                   <p className="font-semibold text-ink text-[14px] leading-tight">{item.name}</p>
                   {!available && (
                     <div className="mt-1">
-                      <StatusPill tone="neutral" dot={false}>Coming soon</StatusPill>
+                      <StatusPill tone="neutral" dot={false}>{t("integrations.directory.coming_soon")}</StatusPill>
                     </div>
                   )}
                 </div>
@@ -136,13 +109,13 @@ export default function IntegrationsView() {
               <p className="text-[13px] text-ink-3 leading-relaxed flex-1 mb-4 line-clamp-4">{item.description}</p>
               {available ? (
                 <Button asChild size="sm" variant="outline" className="w-full">
-                  <Link to={item.to(accountId)} title={`Set up in ${item.where}`}>
-                    Set Up
+                  <Link to={item.to(accountId)} title={t("integrations.directory.set_up_in", { where: item.where })}>
+                    {t("integrations.directory.set_up")}
                     <ArrowRight aria-hidden="true" />
                   </Link>
                 </Button>
               ) : (
-                <p className="text-[12px] text-ink-4">Not available yet.</p>
+                <p className="text-[12px] text-ink-4">{t("integrations.directory.not_available")}</p>
               )}
             </div>
           );
@@ -150,7 +123,7 @@ export default function IntegrationsView() {
 
         {filtered.length === 0 && (
           <Section className="col-span-full">
-            <EmptyState icon={Search} title="No integrations match" body="Try another name, or switch to All Integrations." />
+            <EmptyState icon={Search} title={t("integrations.directory.empty_title")} body={t("integrations.directory.empty_body")} />
           </Section>
         )}
       </div>

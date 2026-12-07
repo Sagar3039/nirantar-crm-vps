@@ -1,0 +1,51 @@
+{
+  "title": "Eliminar este espacio de trabajo",
+  "description": "Elimina de forma permanente este espacio de trabajo y todo lo que contiene.",
+  "load_failed": "No se pudo cargar la configuración de eliminación. Actualiza la página para intentarlo de nuevo.",
+  "undo": "Deshacer eliminación",
+  "delete_button": "Eliminar este espacio de trabajo",
+  "export_first": "Descarga primero una exportación (arriba): una vez eliminado el espacio de trabajo, no se puede recuperar nada.",
+  "legal_hold_one": "{{count}} grabación de llamada está bajo retención legal, así que este espacio de trabajo no se puede eliminar.",
+  "legal_hold_many": "{{count}} grabaciones de llamadas están bajo retención legal, así que este espacio de trabajo no se puede eliminar.",
+  "legal_hold_other": "{{count}} grabaciones de llamadas están bajo retención legal, así que este espacio de trabajo no se puede eliminar.",
+  "release_holds": "Primero libera cada retención en <link>Grabaciones de llamadas</link>.",
+  "facts": {
+    "what_label": "Qué se elimina:",
+    "what": "cada contacto, empresa, oportunidad, conversación, cita, tarea, flujo de trabajo, sitio, formulario, membresía, factura y registro de pago, archivo subido, y la configuración de teléfono y correo electrónico. El audio de las grabaciones de llamadas también se elimina del proveedor telefónico.",
+    "when_label": "Cuándo:",
+    "when": "{{grace}} después de que confirmes. Desde el momento en que confirmas, todos excepto el propietario de la agencia pierden el acceso y los flujos de trabajo publicados se detienen.",
+    "undo_label": "Cómo deshacerlo:",
+    "undo": "hasta esa fecha, un administrador de este espacio de trabajo o el propietario de la agencia puede elegir Deshacer eliminación aquí o en la pantalla que se ve al iniciar sesión. El propietario de la agencia recibe una notificación y un correo electrónico.",
+    "stays_label": "Qué se conserva:",
+    "stays": "los miembros del equipo conservan su acceso (solo pierden el acceso a este espacio de trabajo), y el registro de auditoría guarda constancia de la eliminación."
+  },
+  "confirm": {
+    "title": "¿Eliminar \"{{name}}\" de forma permanente?",
+    "locked_out": "Todos excepto el propietario de la agencia pierden el acceso de inmediato, y los flujos de trabajo publicados se detienen.",
+    "in_grace": "En {{grace}}, todo lo que hay en este espacio de trabajo se elimina de forma permanente: contactos, conversaciones, oportunidades, citas, flujos de trabajo, sitios, registros de pago, archivos subidos y grabaciones de llamadas.",
+    "until_then": "Hasta entonces, tú o el propietario de la agencia pueden deshacerlo. Se avisa ahora al propietario de la agencia.",
+    "type_name": "Escribe el nombre del espacio de trabajo para confirmar.",
+    "type_id": "Este espacio de trabajo no tiene nombre: escribe su ID para confirmar.",
+    "button": "Eliminar espacio de trabajo"
+  },
+  "pending": {
+    "will_be_deleted": "Este espacio de trabajo se eliminará de forma permanente el {{date}} ({{left}}).",
+    "asked_by": "{{name}} lo solicitó.",
+    "agency_asked": "Hasta entonces no se ha eliminado nada. La agencia solicitó esta eliminación, así que solo el propietario de la agencia puede deshacerla.",
+    "admin_can_undo": "Hasta entonces no se ha eliminado nada, y un administrador de este espacio de trabajo o el propietario de la agencia puede deshacerla.",
+    "started": "La eliminación ya empezó y no se puede deshacer."
+  },
+  "locked": {
+    "request": "Pedir conservarlo",
+    "reason": "La agencia solicitó esta eliminación, así que solo el propietario de la agencia puede deshacerla.",
+    "help": "Pídele que conserve este espacio de trabajo antes de la fecha de eliminación."
+  },
+  "toasts": {
+    "undone": "Eliminación cancelada. No se eliminó nada.",
+    "undone_description": "Los flujos de trabajo publicados pasaron a borrador cuando se solicitó la eliminación. Vuelve a publicar los que necesites.",
+    "undo_failed": "No se pudo deshacer la eliminación",
+    "scheduled": "Espacio de trabajo programado para eliminación",
+    "scheduled_description": "Se eliminará el {{date}} a menos que alguien lo deshaga.",
+    "schedule_failed": "No se pudo programar la eliminación"
+  }
+}

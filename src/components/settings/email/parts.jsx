@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { SANDBOX_TEXT, dnsRows, domainBadge, regionOptions, reviewNote, sesConsoleUrl } from "@/lib/emailModel";
+import { useTranslation } from "@/i18n/react";
 
 /** A part of a section: a hairline, a small heading, what it is for. */
 export function Block({ title, text, actions, children, className }) {
@@ -25,11 +26,12 @@ export function Block({ title, text, actions, children, className }) {
 }
 
 export function TextLink({ href, children }) {
+  const { t } = useTranslation("settings");
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-300 underline-offset-2 hover:underline">
       {children}
       <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
-      <span className="sr-only">(opens in a new tab)</span>
+      <span className="sr-only">{t("email.parts.new_tab")}</span>
     </a>
   );
 }
@@ -94,6 +96,7 @@ export function Live({ result, className }) {
 }
 
 export function CopyButton({ value, label }) {
+  const { t } = useTranslation("settings");
   const [copied, setCopied] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -104,13 +107,13 @@ export function CopyButton({ value, label }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast.error("Couldn't copy. Select the text and copy it instead.");
+      toast.error(t("email.parts.copy_failed"));
     }
   };
   return (
-    <Button type="button" size="sm" variant="outline" onClick={copy} aria-label={copied ? `${label} copied` : `Copy ${label}`} className="shrink-0 px-2.5">
+    <Button type="button" size="sm" variant="outline" onClick={copy} aria-label={copied ? t("email.parts.copied_aria", { label }) : t("email.parts.copy_aria", { label })} className="shrink-0 px-2.5">
       {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+      <span className="hidden sm:inline">{copied ? t("email.parts.copied") : t("common:actions.copy")}</span>
     </Button>
   );
 }
@@ -128,19 +131,20 @@ function DnsValue({ label, value, copyLabel }) {
 }
 
 /** DNS records to add, one under the other so long names fit a phone. */
-export function DnsRecords({ records, label = "DNS records" }) {
+export function DnsRecords({ records, label }) {
+  const { t } = useTranslation("settings");
   const rows = dnsRows(records);
   if (!rows.length) return null;
   return (
-    <ul aria-label={label} className="divide-y divide-line rounded-lg border border-line bg-surface-2">
+    <ul aria-label={label || t("email.parts.dns_records")} className="divide-y divide-line rounded-lg border border-line bg-surface-2">
       {rows.map((r, i) => (
         <li key={`${r.type}:${r.name}:${r.value}`} className="px-3 py-3">
           <dl className="space-y-2">
-            <DnsValue label="Type" value={r.type} copyLabel={`type of record ${i + 1}`} />
-            <DnsValue label="Name" value={r.name} copyLabel={`name of record ${i + 1}`} />
-            <DnsValue label="Value" value={r.value} copyLabel={`value of record ${i + 1}`} />
+            <DnsValue label={t("email.parts.dns_type")} value={r.type} copyLabel={t("email.parts.dns_type_of", { n: i + 1 })} />
+            <DnsValue label={t("email.parts.dns_name")} value={r.name} copyLabel={t("email.parts.dns_name_of", { n: i + 1 })} />
+            <DnsValue label={t("email.parts.dns_value")} value={r.value} copyLabel={t("email.parts.dns_value_of", { n: i + 1 })} />
           </dl>
-          {r.optional && <p className="mt-2 text-[12px] text-ink-3">Optional. It helps your emails reach the inbox. Skip it if you already have one.</p>}
+          {r.optional && <p className="mt-2 text-[12px] text-ink-3">{t("email.parts.dns_optional")}</p>}
         </li>
       ))}
     </ul>
@@ -154,6 +158,7 @@ export function DomainPill({ domain }) {
 
 /** The steps of a set-up, each with a tick or the plain error. */
 export function SetupSteps({ steps, label }) {
+  const { t } = useTranslation("settings");
   if (!steps?.length) return null;
   return (
     <ol aria-label={label} className="space-y-2">
@@ -163,9 +168,9 @@ export function SetupSteps({ steps, label }) {
             ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             : <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />}
           <span className="min-w-0 break-words text-ink-2">
-            <span className="sr-only">{s.ok ? "Done: " : "Failed: "}</span>
+            <span className="sr-only">{s.ok ? t("email.parts.step_done") : t("email.parts.step_failed")}</span>
             {s.label}
-            {!s.ok && <span className="block text-red-300">{s.error || "This step did not work. Try again."}</span>}
+            {!s.ok && <span className="block text-red-300">{s.error || t("email.parts.step_error")}</span>}
           </span>
         </li>
       ))}
@@ -191,23 +196,25 @@ export function SecretField({ id, label, hint, error, inputRef, saved, type = "p
 
 /** Access key ID and secret access key. `saved`: there are keys already, blank fields keep them. */
 export function AwsKeyFields({ idPrefix, keyRef, secretRef, saved, hint, errors = {}, disabled }) {
+  const { t } = useTranslation("settings");
   return (
     <>
       <SecretField
-        id={`${idPrefix}-access-key`} type="text" label="Access key ID" inputRef={keyRef} saved={saved} disabled={disabled} error={errors.access_key_id}
-        hint={saved ? `Saved${hint ? `, ends in ${hint}` : ""}. Leave empty to keep it.` : "From AWS. It starts with AKIA."}
+        id={`${idPrefix}-access-key`} type="text" label={t("email.parts.access_key")} inputRef={keyRef} saved={saved} disabled={disabled} error={errors.access_key_id}
+        hint={saved ? (hint ? t("email.parts.access_saved_hint", { hint }) : t("email.parts.access_saved")) : t("email.parts.access_new")}
       />
       <SecretField
-        id={`${idPrefix}-secret-key`} label="Secret access key" inputRef={secretRef} saved={saved} disabled={disabled} error={errors.secret_access_key}
-        hint={saved ? "Saved and never shown again. Leave empty to keep it." : "AWS shows it once, when you create the key."}
+        id={`${idPrefix}-secret-key`} label={t("email.parts.secret_key")} inputRef={secretRef} saved={saved} disabled={disabled} error={errors.secret_access_key}
+        hint={saved ? t("email.parts.secret_saved") : t("email.parts.secret_new")}
       />
     </>
   );
 }
 
 export function RegionField({ id, value, onChange, disabled, hint }) {
+  const { t } = useTranslation("settings");
   return (
-    <Field id={id} label="Region" hint={hint}>
+    <Field id={id} label={t("email.parts.region")} hint={hint}>
       <NativeSelect value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
         {regionOptions(value).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
       </NativeSelect>
@@ -217,13 +224,14 @@ export function RegionField({ id, value, onChange, disabled, hint }) {
 
 /** A JSON policy to paste in AWS. */
 export function PolicyBlock({ title, policy }) {
+  const { t } = useTranslation("settings");
   return (
     <div className="rounded-lg border border-line bg-surface-2">
       <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-        <p className="text-[12px] font-medium text-ink-2">{title} (JSON)</p>
+        <p className="text-[12px] font-medium text-ink-2">{t("email.parts.policy_json", { title })}</p>
         <CopyButton value={policy} label={title.toLowerCase()} />
       </div>
-      <pre tabIndex={0} aria-label={`${title} to paste in AWS`} className="max-h-56 overflow-y-auto whitespace-pre-wrap break-all px-3 py-2.5 font-mono text-[11.5px] leading-5 text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">{policy}</pre>
+      <pre tabIndex={0} aria-label={t("email.parts.policy_aria", { title })} className="max-h-56 overflow-y-auto whitespace-pre-wrap break-all px-3 py-2.5 font-mono text-[11.5px] leading-5 text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">{policy}</pre>
     </div>
   );
 }

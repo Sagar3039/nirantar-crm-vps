@@ -47,6 +47,8 @@ import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { SOURCE_MAX, dealSearchParts, mergeById } from "./searchUtils";
 import { defaultCurrency } from "@/lib/localeDefaults";
 import { useContactPicker } from "@/hooks/useContactPicker";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 /** Rows -> a Firestore-snapshot-like { docs } (VPS reads keep the code below unchanged). */
 const asDocsSnap = (rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) });
@@ -57,8 +59,6 @@ const asDocsSnap = (rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data:
 const SUB_ACCOUNT_PAGES = (accountId) => [
   {
     id: "nav-launchpad",
-    title: "Launchpad",
-    subtitle: "Onboarding checklist & setup guides",
     path: `/account/${accountId}/launchpad`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -68,8 +68,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-dashboard",
-    title: "Account Dashboard",
-    subtitle: "Overview metrics, funnel stats & tasks",
     path: `/account/${accountId}/dashboard`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -79,8 +77,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-conversations",
-    title: "Conversations Inbox",
-    subtitle: "2-way SMS, WhatsApp, and Email inbox",
     path: `/account/${accountId}/conversations`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -90,8 +86,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-calendars",
-    title: "Calendars & Appointments",
-    subtitle: "Booking schedule, calendar sync & events",
     path: `/account/${accountId}/calendars`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -101,8 +95,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-contacts",
-    title: "Contacts & Leads",
-    subtitle: "Customer database, smart lists & bulk actions",
     path: `/account/${accountId}/contacts`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -112,8 +104,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-opportunities",
-    title: "Opportunities & Pipelines",
-    subtitle: "Sales pipelines, deal stages & revenue tracking",
     path: `/account/${accountId}/opportunities`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -123,8 +113,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-payments",
-    title: "Payments & Invoices",
-    subtitle: "Invoicing, transactions, orders & Stripe",
     path: `/account/${accountId}/payments`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -134,8 +122,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-ai-agents",
-    title: "AI Agents",
-    subtitle: "Autonomous conversational bots & AI workflows",
     path: `/account/${accountId}/ai-agents`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -145,8 +131,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-marketing",
-    title: "Marketing & Campaigns",
-    subtitle: "Email campaigns, templates & social planner",
     path: `/account/${accountId}/marketing`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -156,8 +140,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-automation",
-    title: "Automations & Workflows",
-    subtitle: "Workflow builder, triggers and automated actions",
     path: `/account/${accountId}/automation`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -167,8 +149,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-sites",
-    title: "Sites & Funnels",
-    subtitle: "Websites, landing pages, forms & surveys",
     path: `/account/${accountId}/sites`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -178,8 +158,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-memberships",
-    title: "Memberships & Courses",
-    subtitle: "Course builder, products & student portals",
     path: `/account/${accountId}/memberships`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -189,8 +167,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-media-storage",
-    title: "Media Storage",
-    subtitle: "File manager, assets & document library",
     path: `/account/${accountId}/media-storage`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -200,8 +176,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-reputation",
-    title: "Reputation & Reviews",
-    subtitle: "Google reviews, feedback requests & ratings",
     path: `/account/${accountId}/reputation`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -211,8 +185,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-reporting",
-    title: "Reporting & Attribution",
-    subtitle: "Ad performance, conversion rates & analytics",
     path: `/account/${accountId}/reporting`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -222,8 +194,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-app-marketplace",
-    title: "App Marketplace",
-    subtitle: "Third-party integrations, extensions & plugins",
     path: `/account/${accountId}/app-marketplace`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -235,8 +205,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   /* ── Settings Sub-Tabs ── */
   {
     id: "setting-business-profile",
-    title: "Settings: Business Profile",
-    subtitle: "Account details, business address & general info",
     path: `/account/${accountId}/settings-account?tab=business-profile`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -246,8 +214,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-billing",
-    title: "Settings: Billing & Plan",
-    subtitle: "Manage subscription, invoices and payment method",
     path: `/account/${accountId}/settings-account?tab=billing`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -257,8 +223,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-my-staff",
-    title: "Settings: My Staff",
-    subtitle: "Manage team members, permissions and assignments",
     path: `/account/${accountId}/settings-account?tab=my-staff`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -268,8 +232,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-pipelines",
-    title: "Settings: Opportunities & Pipelines",
-    subtitle: "Customize pipeline stages, win probability & funnels",
     path: `/account/${accountId}/settings-account?tab=opportunities-pipelines`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -279,8 +241,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-calendars",
-    title: "Settings: Calendars",
-    subtitle: "Configure appointment types, working hours & availability",
     path: `/account/${accountId}/settings-account?tab=calendars`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -290,8 +250,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-email",
-    title: "Settings: Email Services",
-    subtitle: "From address, reply-to, your own domain or AWS account",
     path: `/account/${accountId}/settings-account?tab=email-services`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -301,8 +259,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-phone",
-    title: "Settings: Phone System",
-    subtitle: "Twilio numbers, call forwarding, VoIP and voicemail",
     path: `/account/${accountId}/settings-account?tab=phone`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -312,8 +268,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-whatsapp",
-    title: "Settings: WhatsApp Integration",
-    subtitle: "Meta WhatsApp Business Cloud API configuration",
     path: `/account/${accountId}/settings-account?tab=whatsapp`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -323,8 +277,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-custom-fields",
-    title: "Settings: Custom Fields",
-    subtitle: "Create and manage custom data fields for contacts & deals",
     path: `/account/${accountId}/settings-account?tab=custom-fields`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -334,8 +286,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-custom-values",
-    title: "Settings: Custom Values",
-    subtitle: "Manage dynamic merge tags and reusable values",
     path: `/account/${accountId}/settings-account?tab=custom-values`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -345,8 +295,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-import-data",
-    title: "Settings: Import Data",
-    subtitle: "Bulk CSV contact and company import tools",
     path: `/account/${accountId}/settings-account?tab=import-data`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -356,8 +304,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-data",
-    title: "Settings: Export & Delete Data",
-    subtitle: "Download everything as one file, or delete this workspace",
     path: `/account/${accountId}/settings-account?tab=data`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -367,8 +313,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "contacts-recycle-bin",
-    title: "Contacts: Recycle Bin",
-    subtitle: "Restore deleted contacts (kept for 30 days)",
     path: `/account/${accountId}/contacts?tab=recycle-bin`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -378,8 +322,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-scoring",
-    title: "Settings: Lead Scoring",
-    subtitle: "Define scoring rules for contact engagement",
     path: `/account/${accountId}/settings-account?tab=manage-scoring`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -389,8 +331,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-domains",
-    title: "Settings: Domains & Redirects",
-    subtitle: "Connect custom domains and manage URL redirects",
     path: `/account/${accountId}/settings-account?tab=domains`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -400,8 +340,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-integrations",
-    title: "Settings: Integrations",
-    subtitle: "Connect Google, Facebook, Stripe, QuickBooks & Zapier",
     path: `/account/${accountId}/settings-account?tab=integrations`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -411,8 +349,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-tags",
-    title: "Settings: Tags Management",
-    subtitle: "Manage customer tags, labels and segmentation",
     path: `/account/${accountId}/settings-account?tab=tags`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -422,8 +358,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-audit-logs",
-    title: "Settings: Audit Logs",
-    subtitle: "Security activity trail and user action history",
     path: `/account/${accountId}/settings-account?tab=audit-logs`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -436,8 +370,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
 const AGENCY_PAGES = [
   {
     id: "agency-dashboard",
-    title: "Agency Dashboard",
-    subtitle: "Agency revenue, active clients, and performance metrics",
     path: "/dashboard",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -447,8 +379,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-subaccounts",
-    title: "Sub-Accounts Management",
-    subtitle: "Manage client workspaces, switch accounts & provision locations",
     path: "/sub-accounts",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -458,8 +388,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-team",
-    title: "Team Management",
-    subtitle: "Manage agency staff, sub-account admins & RBAC permissions",
     path: "/settings?tab=team",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -469,8 +397,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-pipelines",
-    title: "Pipelines",
-    subtitle: "Agency-wide sales pipelines and client acquisition deals",
     path: "/pipelines",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -480,8 +406,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-contacts",
-    title: "Agency Contacts",
-    subtitle: "Agency-level contacts, client database & partners",
     path: "/contacts",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -491,8 +415,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-snapshots",
-    title: "Account Snapshots",
-    subtitle: "Pre-built sub-account blueprints, templates and bundles",
     path: "/snapshots",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -502,8 +424,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-reselling",
-    title: "Reselling & SaaS Mode",
-    subtitle: "Manage SaaS subscription plans, rebilling & markup",
     path: "/reselling",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -513,8 +433,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-addons",
-    title: "Add-Ons & Marketplace",
-    subtitle: "Phone credits, AI tokens, email sending credits",
     path: "/add-ons",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -524,8 +442,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-affiliate",
-    title: "Affiliate Portal",
-    subtitle: "Referral links, commission tracking and payouts",
     path: "/affiliate",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -535,8 +451,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-templates",
-    title: "Template Library",
-    subtitle: "Funnels, websites, email templates and automations",
     path: "/templates",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -546,8 +460,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-settings",
-    title: "Agency Settings",
-    subtitle: "Agency branding, company profile, white-label & custom domains",
     path: "/settings",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -567,6 +479,7 @@ export default function GlobalSearchModal({
   agencyName = "",
   user = null
 }) {
+  const { t } = useTranslation("search");
   const navigate = useNavigate();
   const inputRef = useRef(null);
   const resultsContainerRef = useRef(null);
@@ -584,12 +497,12 @@ export default function GlobalSearchModal({
   const contactItems = useMemo(() => {
     const docs = contactPicker.complete ? contactPicker.contacts : mergeById(contactPicker.options, contactPicker.contacts);
     return docs.map((data) => {
-      const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Unnamed Contact";
+      const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || t("items.unnamed_contact");
       return {
         id: `${isSubAccount ? "c" : "ac"}_${data.id}`,
         docId: data.id,
         title: fullName,
-        subtitle: [data.email, data.phone, data.company].filter(Boolean).join(" • ") || "No contact info",
+        subtitle: [data.email, data.phone, data.company].filter(Boolean).join(" • ") || t("modal.no_contact_info"),
         path: isSubAccount ? `/account/${accountId}/contacts/${data.id}` : data.sub_account_id ? `/account/${data.sub_account_id}/contacts/${data.id}` : "/contacts",
         category: "Contacts",
         categoryKey: "contacts",
@@ -598,7 +511,7 @@ export default function GlobalSearchModal({
         keywords: [fullName, data.email, data.phone, data.company, ...(Array.isArray(data.tags) ? data.tags : [])].filter(Boolean)
       };
     });
-  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId]);
+  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId, t]);
 
   // Dynamic Data Store
   const [subAccountOpportunities, setSubAccountOpportunities] = useState([]);
@@ -639,7 +552,7 @@ export default function GlobalSearchModal({
         const deals = [];
         (dealsSnap.docs || []).forEach((d) => {
           const data = d.data();
-          const name = data.name || data.title || "Unnamed Deal";
+          const name = data.name || data.title || t("items.unnamed_deal");
           const parts = dealSearchParts(data, pipelineNames);
           const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
           const stage = parts.stage;
@@ -647,7 +560,7 @@ export default function GlobalSearchModal({
             id: `deal_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Deal",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || t("items.deal"),
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
@@ -659,13 +572,13 @@ export default function GlobalSearchModal({
 
         const appts = (apptsSnap.docs || []).map((d) => {
           const data = d.data();
-          const title = data.title || data.contact_name ? `Meeting: ${data.contact_name || data.title}` : "Scheduled Appointment";
-          const time = data.start_time ? new Date(data.start_time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : "";
+          const title = data.title || data.contact_name ? t("items.meeting_with", { name: data.contact_name || data.title }) : t("items.scheduled_appointment");
+          const time = data.start_time ? formatDateTime(data.start_time, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : "";
           return {
             id: `appt_${d.id}`,
             docId: d.id,
             title: title,
-            subtitle: [time, data.contact_name, data.location].filter(Boolean).join(" • ") || "Calendar Event",
+            subtitle: [time, data.contact_name, data.location].filter(Boolean).join(" • ") || t("items.calendar_event"),
             path: `/account/${accountId}/calendars`,
             category: "Calendars",
             categoryKey: "calendars",
@@ -693,13 +606,13 @@ export default function GlobalSearchModal({
 
         const subAccounts = (subAccSnap.docs || []).map((d) => {
           const data = d.data();
-          const name = data.name || "Unnamed Sub-Account";
+          const name = data.name || t("items.unnamed_subaccount");
           const loc = [data.city, data.state].filter(Boolean).join(", ");
           return {
             id: `sub_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [loc, data.industry, data.email, data.phone].filter(Boolean).join(" • ") || "Sub-Account Workspace",
+            subtitle: [loc, data.industry, data.email, data.phone].filter(Boolean).join(" • ") || t("items.subaccount_workspace"),
             path: `/account/${d.id}/dashboard`,
             category: "Sub-Accounts",
             categoryKey: "subaccounts",
@@ -711,8 +624,8 @@ export default function GlobalSearchModal({
 
         const team = (teamSnap.docs || []).map((d) => {
           const data = d.data();
-          const name = data.displayName || data.display_name || data.full_name || data.name || data.email?.split('@')[0] || "Team Member";
-          const role = data.role ? data.role.replace(/_/g, " ").toUpperCase() : "STAFF";
+          const name = data.displayName || data.display_name || data.full_name || data.name || data.email?.split('@')[0] || t("items.team_member");
+          const role = data.role ? data.role.replace(/_/g, " ").toUpperCase() : t("items.staff_role");
           return {
             id: `usr_${d.id}`,
             docId: d.id,
@@ -729,13 +642,13 @@ export default function GlobalSearchModal({
 
         const pipelines = (pipelinesSnap.docs || []).map((d) => {
           const data = d.data();
-          const name = data.name || "Sales Pipeline";
-          const stageCount = Array.isArray(data.stages) ? `${data.stages.length} stages` : "";
+          const name = data.name || t("items.sales_pipeline");
+          const stageCount = Array.isArray(data.stages) ? t("items.stage_count", { count: data.stages.length }) : "";
           return {
             id: `pipe_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [stageCount, "Pipeline Board"].filter(Boolean).join(" • "),
+            subtitle: [stageCount, t("items.pipeline_board")].filter(Boolean).join(" • "),
             path: "/pipelines",
             category: "Pipelines",
             categoryKey: "pipelines",
@@ -755,7 +668,7 @@ export default function GlobalSearchModal({
     } finally {
       setLoading(false);
     }
-  }, [scope, accountId, agencyId, user]);
+  }, [scope, accountId, agencyId, user, t]);
 
   useEffect(() => {
     if (isOpen) {
@@ -772,9 +685,15 @@ export default function GlobalSearchModal({
 
   /* ── Build All Available Items for Current Scope ─────────────── */
 
+  // Page titles and subtitles in the person's language (the English keywords still match).
+  const localizePage = (p) => {
+    const k = p.id.replace(/-/g, "_");
+    return { ...p, title: t(`pages.${k}.title`), subtitle: t(`pages.${k}.subtitle`) };
+  };
+
   const allItems = useMemo(() => {
     if (scope === "subaccount") {
-      const pages = SUB_ACCOUNT_PAGES(accountId || "default");
+      const pages = SUB_ACCOUNT_PAGES(accountId || "default").map(localizePage);
       return [
         ...contactItems,
         ...subAccountOpportunities,
@@ -787,10 +706,11 @@ export default function GlobalSearchModal({
         ...agencyTeam,
         ...contactItems,
         ...agencyPipelines,
-        ...AGENCY_PAGES
+        ...AGENCY_PAGES.map(localizePage)
       ];
     }
   }, [
+    t,
     scope,
     accountId,
     contactItems,
@@ -806,23 +726,23 @@ export default function GlobalSearchModal({
   const filterCategories = useMemo(() => {
     if (scope === "subaccount") {
       return [
-        { key: "all", label: "All Results" },
-        { key: "contacts", label: "Contacts" },
-        { key: "opportunities", label: "Deals" },
-        { key: "calendars", label: "Calendars" },
-        { key: "navigation", label: "Pages & Settings" }
+        { key: "all", label: t("modal.filters.all") },
+        { key: "contacts", label: t("filters.contacts") },
+        { key: "opportunities", label: t("filters.deals") },
+        { key: "calendars", label: t("filters.calendars") },
+        { key: "navigation", label: t("filters.navigation") }
       ];
     } else {
       return [
-        { key: "all", label: "All Results" },
-        { key: "subaccounts", label: "Sub-Accounts" },
-        { key: "team", label: "Team" },
-        { key: "contacts", label: "Contacts" },
-        { key: "pipelines", label: "Pipelines" },
-        { key: "navigation", label: "Pages & Settings" }
+        { key: "all", label: t("modal.filters.all") },
+        { key: "subaccounts", label: t("filters.subaccounts") },
+        { key: "team", label: t("filters.team") },
+        { key: "contacts", label: t("filters.contacts") },
+        { key: "pipelines", label: t("filters.pipelines") },
+        { key: "navigation", label: t("filters.navigation") }
       ];
     }
-  }, [scope]);
+  }, [scope, t]);
 
   /* ── Filtered & Ranked Results ───────────────────────────────── */
 
@@ -887,7 +807,7 @@ export default function GlobalSearchModal({
   const groupedResults = useMemo(() => {
     const groups = {};
     filteredResults.forEach((item) => {
-      const cat = item.category || "General";
+      const cat = item.categoryKey || "general";
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(item);
     });
@@ -952,7 +872,7 @@ export default function GlobalSearchModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Search"
+        aria-label={t("common:actions.search")}
         className="relative flex max-h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_var(--shade-50)] animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
@@ -962,7 +882,7 @@ export default function GlobalSearchModal({
           <input
             ref={inputRef}
             type="text"
-            aria-label="Search"
+            aria-label={t("common:actions.search")}
             value={queryText}
             onChange={(e) => {
               setQueryText(e.target.value);
@@ -970,15 +890,15 @@ export default function GlobalSearchModal({
             }}
             placeholder={
               scope === "subaccount"
-                ? "Search contacts, opportunities, appointments, settings…"
-                : "Search sub-accounts, team members, pipelines, settings…"
+                ? t("modal.placeholder_subaccount")
+                : t("modal.placeholder_agency")
             }
             className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-4"
           />
-          {(loading || contactPicker.loading || contactPicker.searching) && <Loader2 aria-label="Loading…" className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-ink-3" />}
+          {(loading || contactPicker.loading || contactPicker.searching) && <Loader2 aria-label={t("common:status.loading")} className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-ink-3" />}
           {queryText && (
             <button
-              aria-label="Clear input"
+              aria-label={t("modal.clear_input")}
               type="button"
               onClick={() => {
                 setQueryText("");
@@ -986,17 +906,17 @@ export default function GlobalSearchModal({
                 inputRef.current?.focus();
               }}
               className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
-              title="Clear input"
+              title={t("modal.clear_input")}
             >
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           )}
           <button
-            aria-label="Close (Esc)"
+            aria-label={t("modal.close_esc")}
             type="button"
             onClick={onClose}
             className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
-            title="Close (Esc)"
+            title={t("modal.close_esc")}
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -1011,7 +931,7 @@ export default function GlobalSearchModal({
               <Shield aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
             )}
             <span className="max-w-[180px] truncate font-medium text-ink-2">
-              {scope === "subaccount" ? (accountName || "This sub-account") : (agencyName || "Agency workspace")}
+              {scope === "subaccount" ? (accountName || t("scope.this_subaccount")) : (agencyName || t("scope.agency_workspace"))}
             </span>
           </span>
           <span aria-hidden="true" className="h-4 w-px flex-shrink-0 bg-line" />
@@ -1044,12 +964,12 @@ export default function GlobalSearchModal({
           {filteredResults.length === 0 ? (
             <div className="px-4 py-12 text-center">
               <p className="text-[13.5px] font-medium text-ink-2">
-                {queryText ? `No results for "${queryText}"` : "Nothing to show yet"}
+                {queryText ? t("modal.no_results", { query: queryText }) : t("modal.nothing_yet")}
               </p>
               <p className="mx-auto mt-1 max-w-sm text-[12.5px] text-ink-3">
                 {scope === "subaccount"
-                  ? "Try a contact name, phone number, opportunity title or settings page."
-                  : "Try a sub-account name, team member, pipeline or agency setting."}
+                  ? t("modal.hint_subaccount")
+                  : t("modal.hint_agency")}
               </p>
             </div>
           ) : (
@@ -1058,7 +978,7 @@ export default function GlobalSearchModal({
               return Object.entries(groupedResults).map(([groupTitle, items]) => (
                 <div key={groupTitle} className="pt-2 first:pt-1">
                   <div className="flex items-center justify-between px-2.5 pb-1">
-                    <span className="eyebrow">{groupTitle}</span>
+                    <span className="eyebrow">{t(`categories.${groupTitle}`)}</span>
                     <span className="text-[11px] tabular-nums text-ink-4">{items.length}</span>
                   </div>
 
@@ -1087,7 +1007,7 @@ export default function GlobalSearchModal({
                             <div className="flex items-center gap-2">
                               <span className="truncate text-[13.5px] font-medium text-ink">{item.title}</span>
                               {item.type && (
-                                <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{item.type}</span>
+                                <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{t(`types.${item.type}`)}</span>
                               )}
                             </div>
                             {item.subtitle && (
@@ -1111,7 +1031,7 @@ export default function GlobalSearchModal({
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[11.5px] text-ink-3">
           <div className="flex items-center gap-3">
-            {[["↑↓", "Navigate"], ["↵", "Open"], ["Esc", "Close"]].map(([k, l]) => (
+            {[["↑↓", t("footer.navigate")], ["↵", t("footer.open")], ["Esc", t("footer.close")]].map(([k, l]) => (
               <span key={l} className="flex items-center gap-1.5">
                 <kbd className="rounded border border-line-2 px-1 font-mono text-[10.5px] leading-4 text-ink-2">{k}</kbd>
                 {l}
@@ -1119,7 +1039,7 @@ export default function GlobalSearchModal({
             ))}
           </div>
           <span className="tabular-nums">
-            {filteredResults.length} {filteredResults.length === 1 ? "result" : "results"}
+            {t("results_count", { count: filteredResults.length })}
           </span>
         </div>
       </div>

@@ -10,8 +10,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
 import { isActiveSubAccount } from "@/lib/subAccountScope";
+import { useTranslation } from "@/i18n/react";
 
 export default function PlatformDashboard() {
+  const { t } = useTranslation("platform");
   const navigate = useNavigate();
   const { setActiveAgencyId } = useAuth();
   const [agencies, setAgencies] = useState([]);
@@ -65,8 +67,8 @@ export default function PlatformDashboard() {
   return (
     <Page>
       <PageHeader
-        title="Platform Overview"
-        description="Every agency, client sub-account and user on the platform."
+        title={t("dashboard.title")}
+        description={t("dashboard.description")}
         actions={
           <>
             <Button
@@ -74,15 +76,15 @@ export default function PlatformDashboard() {
               size="icon"
               onClick={loadMetrics}
               disabled={loading}
-              aria-label="Refresh"
-              title="Refresh"
+              aria-label={t("common:actions.refresh")}
+              title={t("common:actions.refresh")}
               className="h-8 w-8 text-ink-3"
             >
               <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
             </Button>
             <Button size="sm" onClick={() => navigate("/platform/agencies")}>
               <Shield aria-hidden="true" />
-              Manage Agencies
+              {t("dashboard.manage_agencies")}
             </Button>
           </>
         }
@@ -90,32 +92,32 @@ export default function PlatformDashboard() {
 
       <StatGrid>
         <StatCard
-          label="Agencies"
+          label={t("dashboard.stats.agencies")}
           value={agencies.length}
-          hint={`${activeAgenciesCount} active · ${suspendedAgenciesCount} suspended`}
+          hint={t("dashboard.stats.agencies_hint", { active: activeAgenciesCount, suspended: suspendedAgenciesCount })}
           icon={Shield}
           to="/platform/agencies"
         />
         <StatCard
-          label="Sub-Accounts"
+          label={t("dashboard.stats.subaccounts")}
           value={subAccounts.length}
-          hint={`${activeSubAccountsCount} active`}
+          hint={t("dashboard.stats.subaccounts_hint", { active: activeSubAccountsCount })}
           icon={Building2}
           to="/platform/sub-accounts"
         />
         <StatCard
-          label="Users"
+          label={t("dashboard.stats.users")}
           value={usersList.length}
-          hint={`${activeUsersCount} active · ${pendingUsersCount} pending`}
+          hint={t("dashboard.stats.users_hint", { active: activeUsersCount, pending: pendingUsersCount })}
           icon={Users}
           to="/platform/users"
         />
         <StatCard
-          label="Platform Status"
+          label={t("dashboard.stats.status")}
           value={platformStatus === null ? "…" : platformStatus.maintenanceMode
-            ? <span className="flex items-center gap-2 text-amber-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-400" />Maintenance</span>
-            : <span className="flex items-center gap-2 text-emerald-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />Open</span>}
-          hint={platformStatus?.allowSelfRegistration === false ? "New agency sign-ups are closed" : "New agency sign-ups are open"}
+            ? <span className="flex items-center gap-2 text-amber-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-400" />{t("dashboard.stats.maintenance")}</span>
+            : <span className="flex items-center gap-2 text-emerald-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />{t("dashboard.stats.open")}</span>}
+          hint={platformStatus?.allowSelfRegistration === false ? t("dashboard.stats.signups_closed") : t("dashboard.stats.signups_open")}
           to="/platform/settings?section=access"
           icon={Zap}
         />
@@ -123,16 +125,16 @@ export default function PlatformDashboard() {
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Section
-          title="Agencies"
+          title={t("dashboard.stats.agencies")}
           flush
           actions={
             <Link to="/platform/agencies" className="flex items-center gap-1 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-ink">
-              View All ({agencies.length}) <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("dashboard.view_all", { count: agencies.length })} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           }
         >
           {agencies.length === 0 ? (
-            <EmptyState compact icon={Shield} title="No agencies yet" body="Agencies appear here once they sign up." />
+            <EmptyState compact icon={Shield} title={t("dashboard.agencies_empty.title")} body={t("dashboard.agencies_empty.body")} />
           ) : (
             <ul className="divide-y divide-line border-t border-line">
               {agencies.slice(0, 5).map((ag) => {
@@ -143,7 +145,7 @@ export default function PlatformDashboard() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-medium text-ink">{ag.name}</p>
                       <p className="truncate text-[12px] text-ink-3">
-                        {ag.owner_email || "System"} · {agencySubCount} sub-accounts
+                        {t("dashboard.agency_line", { owner: ag.owner_email || t("dashboard.system"), count: agencySubCount })}
                       </p>
                     </div>
                     <Button
@@ -155,7 +157,7 @@ export default function PlatformDashboard() {
                         navigate("/dashboard");
                       }}
                     >
-                      Open Agency
+                      {t("dashboard.open_agency")}
                     </Button>
                   </li>
                 );
@@ -165,16 +167,16 @@ export default function PlatformDashboard() {
         </Section>
 
         <Section
-          title="Sub-Accounts"
+          title={t("dashboard.stats.subaccounts")}
           flush
           actions={
             <Link to="/platform/sub-accounts" className="flex items-center gap-1 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-ink">
-              View All ({subAccounts.length}) <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("dashboard.view_all", { count: subAccounts.length })} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           }
         >
           {subAccounts.length === 0 ? (
-            <EmptyState compact icon={Building2} title="No sub-accounts yet" body="Sub-accounts appear here once agencies create them." />
+            <EmptyState compact icon={Building2} title={t("dashboard.subaccounts_empty.title")} body={t("dashboard.subaccounts_empty.body")} />
           ) : (
             <ul className="divide-y divide-line border-t border-line">
               {subAccounts.slice(0, 5).map((acc) => {
@@ -184,10 +186,10 @@ export default function PlatformDashboard() {
                     {avatar(acc.name, "S")}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-medium text-ink">{acc.name}</p>
-                      <p className="truncate text-[12px] text-ink-3">{parentAgency?.name || acc.agency_id || "No agency"}</p>
+                      <p className="truncate text-[12px] text-ink-3">{parentAgency?.name || acc.agency_id || t("dashboard.no_agency")}</p>
                     </div>
                     <Button size="sm" variant="ghost" className="h-7" onClick={() => navigate(`/account/${acc.id}/dashboard`)}>
-                      Open Account
+                      {t("dashboard.open_account")}
                     </Button>
                   </li>
                 );

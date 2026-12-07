@@ -1,0 +1,127 @@
+{
+  "title": "Email (AWS SES)",
+  "description": "Every email goes out through this AWS account: sign-in codes, password resets, notifications, and the mail of every agency and sub-account that has not set up its own.",
+  "try_again": "Try Again",
+  "open_console": "Open the AWS console",
+  "form_label": "AWS SES settings",
+  "trust_policy": "Trust policy",
+  "trust_policy_later": "The trust policy for the role is shown here after you save for the first time.",
+  "test_connection": "Test Connection",
+  "on": "On",
+  "not_set_up": "Not set up",
+  "setting_up": "Setting up…",
+  "errors": {
+    "aws_unreachable": "AWS could not be reached. Try again.",
+    "load": "Couldn't load the email settings.",
+    "save_first": "Save your changes first, then test the connection.",
+    "sign_in_refused": "AWS did not accept the sign-in.",
+    "domain_unknown": "AWS does not have this domain yet.",
+    "steps_failed": "Some steps did not work. Fix what they say, then try again.",
+    "inbound_domain": "Enter a domain, like reply.yourdomain.com.",
+    "test_address": "Enter a full email address, or leave it empty."
+  },
+  "results": {
+    "saved": "Saved.",
+    "saved_create_role": "Saved. Create the role in AWS with the trust policy, then paste its ARN here.",
+    "connected": "Connected. AWS accepted the sign-in.",
+    "connected_sandbox": "Connected. AWS accepted the sign-in, but the account is still in the sandbox.",
+    "disconnected": "Disconnected.",
+    "domain_verified": "{{domain}} is verified.",
+    "add_records": "Add these records where your domain's DNS is managed, then check again.",
+    "replies_set_up": "Replies are set up. Add the records below where your domain is managed, if you have not yet.",
+    "sent": "Sent to {{to}}.",
+    "sent_from": "Sent to {{to}} from {{from}}."
+  },
+  "disconnect": {
+    "title": "Disconnect AWS SES?",
+    "description": "The saved sign-in is deleted and emails stop going out through AWS: sign-in codes, notifications and the mail of every workspace that uses the platform's email. Nothing is deleted in AWS.",
+    "confirm": "Disconnect"
+  },
+  "notice": {
+    "old_service": "Emails still go out through the old email service. Set up AWS below to replace it.",
+    "no_service": "The platform has no email service yet, so its emails can't be sent. Set up AWS below."
+  },
+  "summary": {
+    "sends_from": "Sends from",
+    "not_set": "Not set",
+    "signs_in_with": "Signs in with",
+    "iam_role": "IAM role",
+    "access_key": "Access key",
+    "access_key_ending": "Access key ending in {{hint}}",
+    "aws_account": "AWS account",
+    "not_known": "Not known",
+    "production": "Production",
+    "sandbox": "Sandbox",
+    "sent_24h": "Sent in the last 24 hours",
+    "last_event": "Last delivery event",
+    "last_reply": "Last reply received",
+    "none_yet": "None received yet",
+    "tracking_off": "Tracking is not set up",
+    "replies_off": "Replies are not set up"
+  },
+  "auth": {
+    "legend": "Sign in to AWS with",
+    "role_title": "IAM role (no keys, recommended)",
+    "role_text": "AWS trusts this platform's own identity. There is no secret to store or to lose.",
+    "keys_title": "Access key",
+    "keys_text": "A key ID and a secret of an IAM user. Kept on the server, never shown again."
+  },
+  "fields": {
+    "role_arn": "Role ARN",
+    "role_arn_hint": "From the role's page in AWS. It is not a secret.",
+    "region_hint": "The region your Amazon SES is in.",
+    "from": "From address",
+    "from_hint": "On a domain you own.",
+    "sender_name": "Sender name",
+    "reply_to": "Reply-to",
+    "reply_to_hint": "Optional. Where answers to platform emails go."
+  },
+  "test": {
+    "title": "Send a test email",
+    "sandbox_text": "In the sandbox the address must be verified in AWS first.",
+    "text": "Checks the whole way, from here to an inbox.",
+    "to": "Send it to",
+    "to_you": "{{email}} (you)",
+    "own_address": "Your own address",
+    "send": "Send Test Email"
+  },
+  "domain": {
+    "title": "Sending domain",
+    "text": "AWS only sends from a domain you have shown is yours. Add the DNS records once, where your domain is managed.",
+    "status_unknown": "Status unknown",
+    "save_from_first": "Save a from address first.",
+    "check_again": "Check Again",
+    "get_records": "Get DNS Records",
+    "single_address": "Only the address {{address}} is verified. Verify the whole domain so emails reach the inbox and every address on it can be used.",
+    "show_records": "Show the DNS records"
+  },
+  "events": {
+    "title": "Delivery events",
+    "text": "Delivered, opened, clicked, bounced and complaint reports for every email. Bounced addresses are not emailed again.",
+    "done": "Delivery tracking is on.",
+    "set_up": "Set Up Delivery Tracking",
+    "steps_label": "Delivery tracking steps"
+  },
+  "replies": {
+    "title": "Replies",
+    "text": "Lets answers to emails come back into Conversations. Optional.",
+    "domain": "Domain for replies",
+    "set_up": "Set Up Replies",
+    "same_domain": "All mail to {{domain}} would come here instead of to your mailbox. Use a subdomain that gets no other mail, like reply.{{domain}}.",
+    "steps_label": "Replies steps",
+    "records_label": "DNS records for replies"
+  },
+  "guide": {
+    "title": "What to do in AWS",
+    "permissions": "Permissions",
+    "role_1": "In AWS, open <iam>IAM</iam>, then <b>Roles</b> and <b>Create role</b>. Choose <b>Custom trust policy</b> and paste the trust policy shown above.",
+    "role_2": "On the permissions step choose <b>Create policy</b>, open the <b>JSON</b> tab and paste the permissions below. Name the role nirantar-email.",
+    "role_3": "Open the new role, copy its <b>ARN</b>, paste it above, choose the region and save.",
+    "keys_1": "In AWS, open <iam>IAM</iam>, then <b>Users</b> and <b>Create user</b>. Name it nirantar-email. It needs no console access.",
+    "keys_2": "Choose <b>Attach policies directly</b> and <b>Create policy</b>, open the <b>JSON</b> tab and paste the permissions below.",
+    "keys_3": "Open the user, then <b>Security credentials</b> and <b>Create access key</b> (an application running outside AWS). Paste both values above, choose the region and save.",
+    "dns": "Press <b>Get DNS Records</b> under Sending domain and add the records where your domain is managed (GoDaddy, Hostinger, Cloudflare and so on).",
+    "production": "Ask AWS for production access: open the <ses>SES account page</ses> and press <b>Request production access</b>.",
+    "tracking": "Come back here, press <b>Set Up Delivery Tracking</b>, and <b>Set Up Replies</b> if you want replies in Conversations."
+  }
+}

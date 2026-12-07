@@ -13,84 +13,29 @@ import { callPlanner } from "@/components/marketing/social/socialApi";
 import { NetworkGlyph } from "@/components/marketing/social/NetworkIcon";
 import { Notice } from "@/components/settings/email/parts";
 import { CopyRow, LoadError, LoadingRows, SaveBar, SecretInput, useReportDirty } from "@/components/platform/settings/parts";
+import { useTranslation } from "@/i18n/react";
 
+/**
+ * The developer apps. Labels live in settings:integrations.social.apps.<key>.* (title, id_label, secret_label,
+ * toggles.<toggle>, steps.<step>); `brand` names the Save button.
+ */
 const APPS = [
-  {
-    key: "linkedin",
-    title: "LinkedIn",
-    networks: ["linkedin"],
-    idLabel: "Client ID",
-    idKey: "client_id",
-    secretLabel: "Client secret",
-    toggles: [{ key: "organizations", label: "Company pages (Community Management API approved)" }],
-    steps: [
-      "Create an app at linkedin.com/developers (it must be linked to a LinkedIn company page).",
-      "Products: add “Sign In with LinkedIn using OpenID Connect” and “Share on LinkedIn” (personal profiles, approved instantly).",
-      "For company pages, request “Community Management API”; switch the toggle on once LinkedIn approves it.",
-      "Auth tab: add the redirect URL below, then copy the Client ID and Client secret here.",
-    ],
-  },
-  {
-    key: "google",
-    title: "Google (YouTube & Business Profile)",
-    networks: ["youtube", "gbp"],
-    idLabel: "OAuth client ID",
-    idKey: "client_id",
-    secretLabel: "Client secret",
-    toggles: [
-      { key: "youtube", label: "YouTube (YouTube Data API v3 enabled)" },
-      { key: "gbp", label: "Google Business Profile (API access approved by Google)" },
-    ],
-    steps: [
-      "Google Cloud console: enable “YouTube Data API v3” and, once Google grants access, the Business Profile APIs.",
-      "OAuth consent screen: add the scopes youtube.upload, youtube.readonly and business.manage; publish the app and complete Google’s verification.",
-      "Credentials: create an OAuth client of type “Web application”, add the redirect URI below, copy the ID and secret here.",
-      "Until YouTube’s API audit is passed, uploads from the API are kept private by YouTube (the planner says so).",
-    ],
-  },
-  {
-    key: "threads",
-    title: "Threads",
-    networks: ["threads"],
-    idLabel: "Threads app ID",
-    idKey: "app_id",
-    secretLabel: "Threads app secret",
-    steps: [
-      "In your Meta app add the “Access the Threads API” use case; its Settings show the Threads app ID and secret.",
-      "Add the redirect URI below to “Redirect callback URLs”; request threads_basic and threads_content_publish (App Review for other users).",
-    ],
-  },
-  {
-    key: "pinterest",
-    title: "Pinterest",
-    networks: ["pinterest"],
-    idLabel: "App ID",
-    idKey: "client_id",
-    secretLabel: "App secret key",
-    steps: [
-      "developers.pinterest.com > My apps > Connect app; request Standard access for pins:write.",
-      "Add the redirect URI below, then copy the App ID and secret key here.",
-    ],
-  },
-  {
-    key: "tiktok",
-    title: "TikTok",
-    networks: ["tiktok"],
-    idLabel: "Client key",
-    idKey: "client_key",
-    secretLabel: "Client secret",
-    steps: [
-      "developers.tiktok.com: create an app, add Login Kit and the Content Posting API (Direct Post).",
-      "Scopes: user.info.basic, user.info.profile, video.publish. Add the redirect URI below.",
-      "Until TikTok audits the app, posts can only be private (“Only me”); the planner explains this to users.",
-    ],
-  },
+  { key: "linkedin", brand: "LinkedIn", networks: ["linkedin"], idKey: "client_id", toggles: ["organizations"], steps: ["create", "products", "company_pages", "auth"] },
+  { key: "google", brand: "Google", networks: ["youtube", "gbp"], idKey: "client_id", toggles: ["youtube", "gbp"], steps: ["enable", "consent", "credentials", "audit"] },
+  { key: "threads", brand: "Threads", networks: ["threads"], idKey: "app_id", steps: ["use_case", "redirect"] },
+  { key: "pinterest", brand: "Pinterest", networks: ["pinterest"], idKey: "client_id", steps: ["create", "redirect"] },
+  { key: "tiktok", brand: "TikTok", networks: ["tiktok"], idKey: "client_key", steps: ["create", "scopes", "audit"] },
 ];
 
 /** One developer app: its ID, its write-only secret, its switches; saved on its own. */
 function AppForm({ app, view, onSaved, onDirty }) {
+  const { t } = useTranslation("settings");
+  const text = (k, o) => t(`integrations.social.apps.${app.key}.${k}`, o);
+  const title = text("title");
+  const idLabel = text("id_label");
+  const secretLabel = text("secret_label");
   const current = view?.[app.key] || {};
-  const togglesOf = () => Object.fromEntries((app.toggles || []).map((t) => [t.key, current[t.key] === true]));
+  const togglesOf = () => Object.fromEntries((app.toggles || []).map((k) => [k, current[k] === true]));
   const [id, setId] = useState(current[app.idKey] || "");
   const [toggles, setToggles] = useState(togglesOf);
   const [secretTyped, setSecretTyped] = useState(false);
@@ -112,8 +57,8 @@ function AppForm({ app, view, onSaved, onDirty }) {
   const save = async (e) => {
     e.preventDefault();
     const secret = secretRef.current?.value?.trim() || "";
-    if (!id.trim()) { setError(`Enter the ${app.idLabel}.`); document.getElementById(`social-${app.key}-id`)?.focus(); return; }
-    if (!secret && !current.has_secret) { setError(`Enter the ${app.secretLabel.toLowerCase()}.`); document.getElementById(`social-${app.key}-secret`)?.focus(); return; }
+    if (!id.trim()) { setError(t("integrations.social.enter_value", { label: idLabel })); document.getElementById(`social-${app.key}-id`)?.focus(); return; }
+    if (!secret && !current.has_secret) { setError(t("integrations.social.enter_value", { label: secretLabel.toLowerCase() })); document.getElementById(`social-${app.key}-secret`)?.focus(); return; }
     setError("");
     setSaving(true);
     try {
@@ -122,9 +67,9 @@ function AppForm({ app, view, onSaved, onDirty }) {
       setSecretTyped(false);
       setSavedVersion((n) => n + 1);
       onSaved(v);
-      toast.success(`${app.title} saved.`);
+      toast.success(t("integrations.social.app_saved", { name: title }));
     } catch (err) {
-      toast.error(err?.message || "Couldn't save.");
+      toast.error(err?.message || t("integrations.media.save_failed"));
     } finally {
       setSaving(false);
     }
@@ -139,20 +84,20 @@ function AppForm({ app, view, onSaved, onDirty }) {
   };
 
   return (
-    <form onSubmit={save} noValidate autoComplete="off" aria-label={`${app.title} app`} className="border-t border-line">
+    <form onSubmit={save} noValidate autoComplete="off" aria-label={t("integrations.social.app_label", { name: title })} className="border-t border-line">
       <div className="space-y-3 p-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1">{app.networks.map((n) => <NetworkGlyph key={n} network={n} />)}</span>
-          <h3 className="text-[13.5px] font-semibold text-ink">{app.title}</h3>
-          <StatusPill tone={on ? "green" : "neutral"}>{on ? "Set up" : "Not set up"}</StatusPill>
+          <h3 className="text-[13.5px] font-semibold text-ink">{title}</h3>
+          <StatusPill tone={on ? "green" : "neutral"}>{on ? t("integrations.media.set_up") : t("integrations.media.not_set_up")}</StatusPill>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id={`social-${app.key}-id`} label={app.idLabel} error={error && !id.trim() ? error : undefined}>
+          <Field id={`social-${app.key}-id`} label={idLabel} error={error && !id.trim() ? error : undefined}>
             <Input value={id} onChange={(e) => { setId(e.target.value); setError(""); }} autoComplete="off" spellCheck={false} disabled={saving} className="font-mono" />
           </Field>
           <SecretInput
             id={`social-${app.key}-secret`}
-            label={app.secretLabel}
+            label={secretLabel}
             saved={Boolean(current.has_secret)}
             inputRef={secretRef}
             disabled={saving}
@@ -161,23 +106,24 @@ function AppForm({ app, view, onSaved, onDirty }) {
             error={error && id.trim() ? error : undefined}
           />
         </div>
-        {(app.toggles || []).map((t) => (
-          <label key={t.key} className="flex cursor-pointer items-center justify-between gap-3 text-[13px] text-ink-2">
-            {t.label}
-            <Switch checked={toggles[t.key]} disabled={saving} onCheckedChange={(v) => setToggles((s) => ({ ...s, [t.key]: v }))} />
+        {(app.toggles || []).map((k) => (
+          <label key={k} className="flex cursor-pointer items-center justify-between gap-3 text-[13px] text-ink-2">
+            {text(`toggles.${k}`)}
+            <Switch checked={toggles[k]} disabled={saving} onCheckedChange={(v) => setToggles((s) => ({ ...s, [k]: v }))} />
           </label>
         ))}
         <details className="text-[12.5px] text-ink-3">
-          <summary className="cursor-pointer text-ink-2">Setup steps</summary>
-          <ol className="ml-5 mt-2 list-decimal space-y-1">{app.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+          <summary className="cursor-pointer text-ink-2">{t("integrations.media.setup_steps")}</summary>
+          <ol className="ml-5 mt-2 list-decimal space-y-1">{app.steps.map((k) => <li key={k}>{text(`steps.${k}`)}</li>)}</ol>
         </details>
       </div>
-      <SaveBar dirty={dirty} saving={saving} saveText={`Save ${app.title.split(" ")[0]}`} savedText={saved ? "Saved" : "Not saved yet"} onDiscard={discard} />
+      <SaveBar dirty={dirty} saving={saving} saveText={t("integrations.social.save_app", { name: app.brand })} savedText={saved ? t("integrations.media.saved") : t("integrations.media.not_saved")} onDiscard={discard} />
     </form>
   );
 }
 
 export default function SocialAppsSettings() {
+  const { t } = useTranslation("settings");
   const [view, setView] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -189,7 +135,7 @@ export default function SocialAppsSettings() {
   useEffect(() => {
     let alive = true;
     setError("");
-    callPlanner("app_status").then((v) => alive && setView(v)).catch((err) => alive && setError(err?.message || "Couldn't load the Social Planner apps."));
+    callPlanner("app_status").then((v) => alive && setView(v)).catch((err) => alive && setError(err?.message || t("integrations.social.load_failed")));
     return () => { alive = false; };
   }, [attempt]);
 
@@ -197,9 +143,9 @@ export default function SocialAppsSettings() {
     setSavingMeta(true);
     try {
       setView(await callPlanner("save_app", { app: "meta", enabled }));
-      toast.success(enabled ? "Facebook and Instagram publishing is on." : "Facebook and Instagram publishing is off.");
+      toast.success(enabled ? t("integrations.social.meta_on") : t("integrations.social.meta_off"));
     } catch (err) {
-      toast.error(err?.message || "Couldn't save.");
+      toast.error(err?.message || t("integrations.media.save_failed"));
     } finally {
       setSavingMeta(false);
     }
@@ -208,37 +154,37 @@ export default function SocialAppsSettings() {
   const count = view ? APPS.filter((a) => view[a.key]?.[a.idKey] && view[a.key]?.has_secret).length + (view.meta?.app_configured && view.meta?.enabled ? 1 : 0) : 0;
   return (
     <Section
-      title="Social Planner Apps"
-      description="The developer apps sub-accounts connect their social accounts through (Marketing > Social Planner). Bluesky needs no app: accounts connect with an app password."
-      actions={view ? <StatusPill tone={count ? "green" : "neutral"}>{count} of {APPS.length + 1} set up</StatusPill> : null}
+      title={t("integrations.social.title")}
+      description={t("integrations.social.description")}
+      actions={view ? <StatusPill tone={count ? "green" : "neutral"}>{t("integrations.media.count", { count, total: APPS.length + 1 })}</StatusPill> : null}
       flush
     >
       {error ? <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} /> : !view ? <LoadingRows rows={3} /> : (
         <>
           <div className="space-y-4 border-t border-line p-5">
             {!view.token_key && (
-              <Notice tone="amber"><p>The token encryption key (MAILBOX_TOKEN_ENCRYPTION_KEY) isn&apos;t set, so no network can be connected. Set the secret and redeploy the functions (DEPLOY.md).</p></Notice>
+              <Notice tone="amber"><p>{t("integrations.social.no_token_key")}</p></Notice>
             )}
-            <CopyRow label="OAuth redirect URI (register it in every app below and in the Meta app)" value={view.redirect_uri} />
+            <CopyRow label={t("integrations.social.redirect_uri")} value={view.redirect_uri} />
           </div>
 
           <div className="space-y-3 border-t border-line p-5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1"><NetworkGlyph network="facebook" /><NetworkGlyph network="instagram" /></span>
-              <h3 className="text-[13.5px] font-semibold text-ink">Facebook &amp; Instagram (the Meta app)</h3>
-              <StatusPill tone={view.meta.app_configured && view.meta.enabled ? "green" : "neutral"}>{view.meta.app_configured && view.meta.enabled ? "Set up" : "Not set up"}</StatusPill>
+              <h3 className="text-[13.5px] font-semibold text-ink">{t("integrations.social.meta_title")}</h3>
+              <StatusPill tone={view.meta.app_configured && view.meta.enabled ? "green" : "neutral"}>{view.meta.app_configured && view.meta.enabled ? t("integrations.media.set_up") : t("integrations.media.not_set_up")}</StatusPill>
             </div>
             <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px] text-ink-2">
-              <span>Use the Meta app for publishing (it has pages_manage_posts, pages_read_engagement, instagram_basic and instagram_content_publish). Saves right away.</span>
+              <span>{t("integrations.social.meta_switch")}</span>
               <Switch checked={view.meta.enabled} disabled={savingMeta || !view.meta.app_configured} onCheckedChange={setMeta} />
             </label>
-            {!view.meta.app_configured && <p className="text-[12.5px] text-ink-3">Save the Meta app (App ID, App Secret) in the Facebook &amp; Instagram section first.</p>}
+            {!view.meta.app_configured && <p className="text-[12.5px] text-ink-3">{t("integrations.social.meta_needs_app")}</p>}
             <details className="text-[12.5px] text-ink-3">
-              <summary className="cursor-pointer text-ink-2">Setup steps</summary>
+              <summary className="cursor-pointer text-ink-2">{t("integrations.media.setup_steps")}</summary>
               <ol className="ml-5 mt-2 list-decimal space-y-1">
-                <li>In the Meta app, Facebook Login for Business → Settings: add the redirect URI above to &ldquo;Valid OAuth Redirect URIs&rdquo;.</li>
-                <li>Request the permissions pages_manage_posts, pages_read_engagement, instagram_basic and instagram_content_publish (App Review: Advanced Access).</li>
-                <li>While the app is in Development mode only people with a role on the app can connect; switch it to Live after review.</li>
+                <li>{t("integrations.social.meta_steps.redirect")}</li>
+                <li>{t("integrations.social.meta_steps.permissions")}</li>
+                <li>{t("integrations.social.meta_steps.live")}</li>
               </ol>
             </details>
           </div>

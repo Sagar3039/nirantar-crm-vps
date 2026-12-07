@@ -50,6 +50,8 @@ import { useContactPicker } from "@/hooks/useContactPicker";
 import { SOURCE_MAX, dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { defaultCurrency } from "@/lib/localeDefaults";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 /** Rows -> a Firestore-snapshot-like { docs } (VPS reads keep the code below unchanged). */
 const asDocsSnap = (rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) });
@@ -60,13 +62,13 @@ const DEBOUNCE_MS = 150;
 const CACHE_TTL_MS = 60 * 1000;
 
 /** One contact as a search result. Opens the contact in its sub-account (agency scope: the agency Contacts page). */
-function contactItem(id, data, subAccountId, idPrefix = "c_") {
-  const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || data.company_name || data.email || data.phone || "Unnamed Contact";
+function contactItem(t, id, data, subAccountId, idPrefix = "c_") {
+  const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || data.company_name || data.email || data.phone || t("items.unnamed_contact");
   return {
     id: `${idPrefix}${id}`,
     docId: id,
     title: fullName,
-    subtitle: [data.email, data.phone, data.company || data.company_name].filter(Boolean).join(" • ") || "Contact",
+    subtitle: [data.email, data.phone, data.company || data.company_name].filter(Boolean).join(" • ") || t("items.contact"),
     path: subAccountId ? `/account/${subAccountId}/contacts/${id}` : "/contacts",
     category: "Contacts",
     categoryKey: "contacts",
@@ -78,10 +80,10 @@ function contactItem(id, data, subAccountId, idPrefix = "c_") {
 }
 
 /** One team member as a search result. */
-function teamItem(id, data, path) {
-  const name = data.full_name || data.name || `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.displayName || data.display_name || data.email?.split("@")[0] || "Team Member";
+function teamItem(t, id, data, path) {
+  const name = data.full_name || data.name || `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.displayName || data.display_name || data.email?.split("@")[0] || t("items.team_member");
   const rawRole = data.role || data.sub_account_role || "";
-  const role = rawRole ? String(rawRole).replace(/_/g, " ").toUpperCase() : "STAFF";
+  const role = rawRole ? String(rawRole).replace(/_/g, " ").toUpperCase() : t("items.staff_role");
   const phone = data.phone_number || data.phone || "";
   return {
     id: `usr_${id}`,
@@ -103,8 +105,6 @@ function teamItem(id, data, path) {
 const SUB_ACCOUNT_PAGES = (accountId) => [
   {
     id: "nav-launchpad",
-    title: "Launchpad",
-    subtitle: "Onboarding checklist & setup guides",
     path: `/account/${accountId}/launchpad`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -114,8 +114,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-dashboard",
-    title: "Account Dashboard",
-    subtitle: "Overview metrics, funnel stats & tasks",
     path: `/account/${accountId}/dashboard`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -125,8 +123,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-conversations",
-    title: "Conversations Inbox",
-    subtitle: "2-way SMS, WhatsApp, and Email inbox",
     path: `/account/${accountId}/conversations`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -136,8 +132,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-calendars",
-    title: "Calendars & Appointments",
-    subtitle: "Booking schedule, calendar sync & events",
     path: `/account/${accountId}/calendars`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -147,8 +141,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-contacts",
-    title: "Contacts & Leads",
-    subtitle: "Customer database, smart lists & bulk actions",
     path: `/account/${accountId}/contacts`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -158,8 +150,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-opportunities",
-    title: "Opportunities & Pipelines",
-    subtitle: "Sales pipelines, deal stages & revenue tracking",
     path: `/account/${accountId}/opportunities`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -169,8 +159,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-payments",
-    title: "Payments & Invoices",
-    subtitle: "Invoicing, transactions, orders & Stripe",
     path: `/account/${accountId}/payments`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -180,8 +168,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-ai-agents",
-    title: "AI Agents",
-    subtitle: "Autonomous conversational bots & AI workflows",
     path: `/account/${accountId}/ai-agents`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -191,8 +177,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-marketing",
-    title: "Marketing & Campaigns",
-    subtitle: "Email campaigns, templates & social planner",
     path: `/account/${accountId}/marketing`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -202,8 +186,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-automation",
-    title: "Automations & Workflows",
-    subtitle: "Workflow builder, triggers and automated actions",
     path: `/account/${accountId}/automation`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -213,8 +195,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-sites",
-    title: "Sites & Funnels",
-    subtitle: "Websites, landing pages, forms & surveys",
     path: `/account/${accountId}/sites`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -224,8 +204,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-memberships",
-    title: "Memberships & Courses",
-    subtitle: "Course builder, products & student portals",
     path: `/account/${accountId}/memberships`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -235,8 +213,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-media-storage",
-    title: "Media Storage",
-    subtitle: "File manager, assets & document library",
     path: `/account/${accountId}/media-storage`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -246,8 +222,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-reputation",
-    title: "Reputation & Reviews",
-    subtitle: "Google reviews, feedback requests & ratings",
     path: `/account/${accountId}/reputation`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -257,8 +231,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-reporting",
-    title: "Reporting & Attribution",
-    subtitle: "Ad performance, conversion rates & analytics",
     path: `/account/${accountId}/reporting`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -268,8 +240,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "nav-app-marketplace",
-    title: "App Marketplace",
-    subtitle: "Third-party integrations, extensions & plugins",
     path: `/account/${accountId}/app-marketplace`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -281,8 +251,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   /* ── Settings Sub-Tabs ── */
   {
     id: "setting-business-profile",
-    title: "Settings: Business Profile",
-    subtitle: "Account details, business address & general info",
     path: `/account/${accountId}/settings-account?tab=business-profile`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -292,8 +260,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-billing",
-    title: "Settings: Billing & Plan",
-    subtitle: "Manage subscription, invoices and payment method",
     path: `/account/${accountId}/settings-account?tab=billing`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -303,8 +269,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-my-staff",
-    title: "Settings: My Staff",
-    subtitle: "Manage team members, permissions and assignments",
     path: `/account/${accountId}/settings-account?tab=my-staff`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -314,8 +278,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-pipelines",
-    title: "Settings: Opportunities & Pipelines",
-    subtitle: "Customize pipeline stages, win probability & funnels",
     path: `/account/${accountId}/settings-account?tab=opportunities-pipelines`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -325,8 +287,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-calendars",
-    title: "Settings: Calendars",
-    subtitle: "Configure appointment types, working hours & availability",
     path: `/account/${accountId}/settings-account?tab=calendars`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -336,8 +296,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-email",
-    title: "Settings: Email Services",
-    subtitle: "From address, reply-to, your own domain or AWS account",
     path: `/account/${accountId}/settings-account?tab=email-services`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -347,8 +305,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-phone",
-    title: "Settings: Phone System",
-    subtitle: "Twilio numbers, call forwarding, VoIP and voicemail",
     path: `/account/${accountId}/settings-account?tab=phone`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -358,8 +314,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-whatsapp",
-    title: "Settings: WhatsApp Integration",
-    subtitle: "Meta WhatsApp Business Cloud API configuration",
     path: `/account/${accountId}/settings-account?tab=whatsapp`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -369,8 +323,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-custom-fields",
-    title: "Settings: Custom Fields",
-    subtitle: "Create and manage custom data fields for contacts & deals",
     path: `/account/${accountId}/settings-account?tab=custom-fields`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -380,8 +332,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-custom-values",
-    title: "Settings: Custom Values",
-    subtitle: "Manage dynamic merge tags and reusable values",
     path: `/account/${accountId}/settings-account?tab=custom-values`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -391,8 +341,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-import-data",
-    title: "Settings: Import Data",
-    subtitle: "Bulk CSV contact and company import tools",
     path: `/account/${accountId}/settings-account?tab=import-data`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -402,8 +350,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-data",
-    title: "Settings: Export & Delete Data",
-    subtitle: "Download everything as one file, or delete this workspace",
     path: `/account/${accountId}/settings-account?tab=data`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -413,8 +359,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "contacts-recycle-bin",
-    title: "Contacts: Recycle Bin",
-    subtitle: "Restore deleted contacts (kept for 30 days)",
     path: `/account/${accountId}/contacts?tab=recycle-bin`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -424,8 +368,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-scoring",
-    title: "Settings: Lead Scoring",
-    subtitle: "Define scoring rules for contact engagement",
     path: `/account/${accountId}/settings-account?tab=manage-scoring`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -435,8 +377,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-domains",
-    title: "Settings: Domains & Redirects",
-    subtitle: "Connect custom domains and manage URL redirects",
     path: `/account/${accountId}/settings-account?tab=domains`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -446,8 +386,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-integrations",
-    title: "Settings: Integrations",
-    subtitle: "Connect Google, Facebook, Stripe, QuickBooks & Zapier",
     path: `/account/${accountId}/settings-account?tab=integrations`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -457,8 +395,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-tags",
-    title: "Settings: Tags Management",
-    subtitle: "Manage customer tags, labels and segmentation",
     path: `/account/${accountId}/settings-account?tab=tags`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -468,8 +404,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
   },
   {
     id: "setting-audit-logs",
-    title: "Settings: Audit Logs",
-    subtitle: "Security activity trail and user action history",
     path: `/account/${accountId}/settings-account?tab=audit-logs`,
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -482,8 +416,6 @@ const SUB_ACCOUNT_PAGES = (accountId) => [
 const AGENCY_PAGES = [
   {
     id: "agency-dashboard",
-    title: "Agency Dashboard",
-    subtitle: "Agency revenue, active clients, and performance metrics",
     path: "/dashboard",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -493,8 +425,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-subaccounts",
-    title: "Sub-Accounts Management",
-    subtitle: "Manage client workspaces, switch accounts & provision locations",
     path: "/sub-accounts",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -504,8 +434,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-team",
-    title: "Team Management",
-    subtitle: "Manage agency staff, sub-account admins & RBAC permissions",
     path: "/settings?tab=team",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -515,8 +443,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-pipelines",
-    title: "Pipelines",
-    subtitle: "Agency-wide sales pipelines and client acquisition deals",
     path: "/pipelines",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -526,8 +452,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-contacts",
-    title: "Agency Contacts",
-    subtitle: "Agency-level contacts, client database & partners",
     path: "/contacts",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -537,8 +461,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-snapshots",
-    title: "Account Snapshots",
-    subtitle: "Pre-built sub-account blueprints, templates and bundles",
     path: "/snapshots",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -548,8 +470,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-reselling",
-    title: "Reselling & SaaS Mode",
-    subtitle: "Manage SaaS subscription plans, rebilling & markup",
     path: "/reselling",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -559,8 +479,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-addons",
-    title: "Add-Ons & Marketplace",
-    subtitle: "Phone credits, AI tokens, email sending credits",
     path: "/add-ons",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -570,8 +488,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-affiliate",
-    title: "Affiliate Portal",
-    subtitle: "Referral links, commission tracking and payouts",
     path: "/affiliate",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -581,8 +497,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-templates",
-    title: "Template Library",
-    subtitle: "Funnels, websites, email templates and automations",
     path: "/templates",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -592,8 +506,6 @@ const AGENCY_PAGES = [
   },
   {
     id: "agency-settings",
-    title: "Agency Settings",
-    subtitle: "Agency branding, company profile, white-label & custom domains",
     path: "/settings",
     category: "Pages & Settings",
     categoryKey: "navigation",
@@ -611,6 +523,7 @@ export default function NavSearchBar({
   agencyName = "",
   user = null
 }) {
+  const { t } = useTranslation("search");
   const navigate = useNavigate();
   const containerRef = useRef(null);
   const inputRef = useRef(null);
@@ -631,8 +544,8 @@ export default function NavSearchBar({
   });
   const contactItems = useMemo(() => {
     const docs = contactPicker.complete ? contactPicker.contacts : mergeById(contactPicker.options, contactPicker.contacts);
-    return docs.map((c) => (isSubAccount ? contactItem(c.id, c, accountId) : contactItem(c.id, c, c.sub_account_id || null, "ac_")));
-  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId]);
+    return docs.map((c) => (isSubAccount ? contactItem(t, c.id, c, accountId) : contactItem(t, c.id, c, c.sub_account_id || null, "ac_")));
+  }, [contactPicker.complete, contactPicker.contacts, contactPicker.options, isSubAccount, accountId, t]);
 
   // Dynamic Data
   const [subAccountOpportunities, setSubAccountOpportunities] = useState([]);
@@ -719,7 +632,7 @@ export default function NavSearchBar({
         const deals = [];
         (dealsSnap.docs || []).forEach((d) => {
           const data = d.data();
-          const name = data.name || data.title || "Unnamed Deal";
+          const name = data.name || data.title || t("items.unnamed_deal");
           const parts = dealSearchParts(data, pipelineNames);
           const val = parts.value ? formatMoney(parts.value, data.currency || defaultCurrency()) : "";
           const stage = parts.stage;
@@ -727,7 +640,7 @@ export default function NavSearchBar({
             id: `deal_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || "Deal",
+            subtitle: [val, stage, parts.pipeline, data.contact_name].filter(Boolean).join(" • ") || t("items.deal"),
             path: `/account/${accountId}/opportunities`,
             category: "Opportunities",
             categoryKey: "opportunities",
@@ -739,13 +652,13 @@ export default function NavSearchBar({
 
         const appts = (apptsSnap.docs || []).map((d) => {
           const data = d.data();
-          const title = data.title || (data.contact_name ? `Meeting: ${data.contact_name}` : "Scheduled Appointment");
-          const time = data.start_time ? new Date(data.start_time).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+          const title = data.title || (data.contact_name ? t("items.meeting_with", { name: data.contact_name }) : t("items.scheduled_appointment"));
+          const time = data.start_time ? formatDateTime(data.start_time, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
           return {
             id: `appt_${d.id}`,
             docId: d.id,
             title,
-            subtitle: [time, data.contact_name, data.location].filter(Boolean).join(" • ") || "Calendar Event",
+            subtitle: [time, data.contact_name, data.location].filter(Boolean).join(" • ") || t("items.calendar_event"),
             path: `/account/${accountId}/calendars`,
             category: "Calendars",
             categoryKey: "calendars",
@@ -755,7 +668,7 @@ export default function NavSearchBar({
           };
         });
 
-        const team = (staffList || []).map((m) => teamItem(m.uid || m.id || m.email, m, `/account/${accountId}/settings-account?tab=my-staff`));
+        const team = (staffList || []).map((m) => teamItem(t, m.uid || m.id || m.email, m, `/account/${accountId}/settings-account?tab=my-staff`));
 
         setSubAccountOpportunities(deals);
         setSubAccountAppointments(appts);
@@ -775,13 +688,13 @@ export default function NavSearchBar({
 
         const subAccounts = (subAccSnap.docs || []).map((d) => {
           const data = d.data();
-          const name = data.name || "Unnamed Sub-Account";
+          const name = data.name || t("items.unnamed_subaccount");
           const loc = [data.city, data.state].filter(Boolean).join(", ");
           return {
             id: `sub_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [loc, data.industry, data.email, data.phone].filter(Boolean).join(" • ") || "Sub-Account Workspace",
+            subtitle: [loc, data.industry, data.email, data.phone].filter(Boolean).join(" • ") || t("items.subaccount_workspace"),
             path: `/account/${d.id}/dashboard`,
             category: "Sub-Accounts",
             categoryKey: "subaccounts",
@@ -791,17 +704,17 @@ export default function NavSearchBar({
           };
         });
 
-        const team = (teamSnap.docs || []).map((d) => teamItem(d.id, d.data(), "/settings?tab=team"));
+        const team = (teamSnap.docs || []).map((d) => teamItem(t, d.id, d.data(), "/settings?tab=team"));
 
         const pipelines = (pipelinesSnap.docs || []).map((d) => {
           const data = d.data();
-          const name = data.name || "Sales Pipeline";
-          const stageCount = Array.isArray(data.stages) ? `${data.stages.length} stages` : "";
+          const name = data.name || t("items.sales_pipeline");
+          const stageCount = Array.isArray(data.stages) ? t("items.stage_count", { count: data.stages.length }) : "";
           return {
             id: `pipe_${d.id}`,
             docId: d.id,
             title: name,
-            subtitle: [stageCount, "Pipeline Board"].filter(Boolean).join(" • "),
+            subtitle: [stageCount, t("items.pipeline_board")].filter(Boolean).join(" • "),
             path: "/pipelines",
             category: "Pipelines",
             categoryKey: "pipelines",
@@ -815,17 +728,17 @@ export default function NavSearchBar({
         setAgencyTeam(team);
         setAgencyPipelines(pipelines);
       }
-      if (failed) setLoadError("Some results couldn't be loaded.");
+      if (failed) setLoadError(t("nav_bar.partial_error"));
       cacheKeyRef.current = key;
       loadedAtRef.current = Date.now();
     } catch (err) {
       console.warn("NavSearchBar loadData error:", err);
-      if (stillCurrent()) setLoadError("Search couldn't load. Try again.");
+      if (stillCurrent()) setLoadError(t("nav_bar.load_error"));
     } finally {
       if (inflightKeyRef.current === key) inflightKeyRef.current = "";
       if (stillCurrent()) setLoading(false);
     }
-  }, [currentKey, scope, accountId, agencyId, user]);
+  }, [currentKey, scope, accountId, agencyId, user, t]);
 
   // Load on open, and again when the scope changes while open (e.g. switching sub-account) or the cache is stale.
   useEffect(() => {
@@ -854,12 +767,12 @@ export default function NavSearchBar({
         .catch(() => [])
     )).then((parts) => {
       if (cancelled) return;
-      setLiveContacts(parts.flat().map((d) => contactItem(d.id, d.data(), accountId)));
+      setLiveContacts(parts.flat().map((d) => contactItem(t, d.id, d.data(), accountId)));
     }).finally(() => {
       if (!cancelled) setLiveSearching(false);
     });
     return () => { cancelled = true; };
-  }, [debouncedQuery, scope, accountId, isOpen, contactPicker.complete]);
+  }, [debouncedQuery, scope, accountId, isOpen, contactPicker.complete, t]);
 
   /* ── Keyboard Shortcut listener (Ctrl+K / Cmd+K) ─────────────── */
   useEffect(() => {
@@ -886,9 +799,14 @@ export default function NavSearchBar({
   }, []);
 
   /* ── Build All Items for Current Scope ───────────────────────── */
+  // Page titles and subtitles in the person's language (the English keywords still match).
+  const localizePage = (p) => {
+    const k = p.id.replace(/-/g, "_");
+    return { ...p, title: t(`pages.${k}.title`), subtitle: t(`pages.${k}.subtitle`) };
+  };
   const allItems = useMemo(() => {
     if (scope === "subaccount") {
-      const pages = SUB_ACCOUNT_PAGES(accountId || "default");
+      const pages = SUB_ACCOUNT_PAGES(accountId || "default").map(localizePage);
       return [
         ...mergeById(contactItems, liveContacts),
         ...subAccountOpportunities,
@@ -902,10 +820,11 @@ export default function NavSearchBar({
         ...agencyTeam,
         ...contactItems,
         ...agencyPipelines,
-        ...AGENCY_PAGES
+        ...AGENCY_PAGES.map(localizePage)
       ];
     }
   }, [
+    t,
     scope,
     accountId,
     contactItems,
@@ -922,24 +841,24 @@ export default function NavSearchBar({
   const filterCategories = useMemo(() => {
     if (scope === "subaccount") {
       return [
-        { key: "all", label: "All" },
-        { key: "contacts", label: "Contacts" },
-        { key: "opportunities", label: "Deals" },
-        { key: "team", label: "Team" },
-        { key: "calendars", label: "Calendars" },
-        { key: "navigation", label: "Pages & Settings" }
+        { key: "all", label: t("nav_bar.filters.all") },
+        { key: "contacts", label: t("filters.contacts") },
+        { key: "opportunities", label: t("filters.deals") },
+        { key: "team", label: t("filters.team") },
+        { key: "calendars", label: t("filters.calendars") },
+        { key: "navigation", label: t("filters.navigation") }
       ];
     } else {
       return [
-        { key: "all", label: "All" },
-        { key: "subaccounts", label: "Sub-Accounts" },
-        { key: "team", label: "Team" },
-        { key: "contacts", label: "Contacts" },
-        { key: "pipelines", label: "Pipelines" },
-        { key: "navigation", label: "Pages & Settings" }
+        { key: "all", label: t("nav_bar.filters.all") },
+        { key: "subaccounts", label: t("filters.subaccounts") },
+        { key: "team", label: t("filters.team") },
+        { key: "contacts", label: t("filters.contacts") },
+        { key: "pipelines", label: t("filters.pipelines") },
+        { key: "navigation", label: t("filters.navigation") }
       ];
     }
-  }, [scope]);
+  }, [scope, t]);
 
   /* ── Filtered and Ranked Results ─────────────────────────────── */
   const filteredResults = useMemo(() => {
@@ -970,7 +889,7 @@ export default function NavSearchBar({
   const { groupedResults, orderedResults } = useMemo(() => {
     const groups = {};
     filteredResults.forEach((item) => {
-      const cat = item.category || "General";
+      const cat = item.categoryKey || "general";
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(item);
     });
@@ -1094,10 +1013,10 @@ export default function NavSearchBar({
           onKeyDown={handleInputKeyDown}
           placeholder={
             scope === "subaccount"
-              ? "Search contacts, deals, team…"
-              : "Search sub-accounts, team, pipelines…"
+              ? t("nav_bar.placeholder_subaccount")
+              : t("nav_bar.placeholder_agency")
           }
-          aria-label="Search"
+          aria-label={t("common:actions.search")}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={isOpen}
@@ -1109,7 +1028,7 @@ export default function NavSearchBar({
         {(loading || liveSearching) && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 animate-spin flex-shrink-0" />}
 
         {queryText ? (
-          <button aria-label="Clear search"
+          <button aria-label={t("common:search.clear")}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1118,12 +1037,13 @@ export default function NavSearchBar({
               inputRef.current?.focus();
             }}
             className="p-0.5 text-ink-3 hover:text-ink-2 rounded cursor-pointer transition-colors"
-            title="Clear search"
+            title={t("common:search.clear")}
           >
             <X aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
         ) : (
           <span className="pointer-events-none hidden rounded border border-line-2 px-1.5 font-mono text-[10.5px] leading-4 text-ink-3 sm:inline-block">
+            {/* i18n-ignore */}
             {isMac ? "⌘K" : "Ctrl+K"}
           </span>
         )}
@@ -1144,11 +1064,11 @@ export default function NavSearchBar({
                 <Shield aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
               )}
               <span className="max-w-[200px] truncate font-medium text-ink-2">
-                {scope === "subaccount" ? (accountName || "This sub-account") : (agencyName || "Agency workspace")}
+                {scope === "subaccount" ? (accountName || t("scope.this_subaccount")) : (agencyName || t("scope.agency_workspace"))}
               </span>
             </span>
             <span className="ml-auto text-[12px] tabular-nums text-ink-3" aria-live="polite">
-              {busy && orderedResults.length === 0 ? "Searching…" : `${orderedResults.length} ${orderedResults.length === 1 ? "result" : "results"}`}
+              {busy && orderedResults.length === 0 ? t("nav_bar.searching") : t("results_count", { count: orderedResults.length })}
             </span>
           </div>
 
@@ -1177,7 +1097,7 @@ export default function NavSearchBar({
 
           {(loadError || contactPicker.failed) && (
             <div role="alert" className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-[12px] text-amber-300">
-              <span className="min-w-0 flex-1 truncate">{loadError || "Some results couldn't be loaded."}</span>
+              <span className="min-w-0 flex-1 truncate">{loadError || t("nav_bar.partial_error")}</span>
               <button
                 type="button"
                 onMouseDown={(e) => {
@@ -1188,28 +1108,28 @@ export default function NavSearchBar({
                 }}
                 className="flex-shrink-0 rounded px-1.5 font-medium text-ink-2 hover:bg-surface-3 hover:text-ink"
               >
-                Retry
+                {t("common:actions.retry")}
               </button>
             </div>
           )}
 
           {/* Results List */}
-          <div id={listboxId} role="listbox" aria-label="Search results" className="max-h-[50vh] flex-1 overflow-y-auto p-1">
+          <div id={listboxId} role="listbox" aria-label={t("nav_bar.results_label")} className="max-h-[50vh] flex-1 overflow-y-auto p-1">
             {orderedResults.length === 0 ? (
               busy ? (
                 <div className="flex items-center justify-center gap-2 px-4 py-8 text-[13px] text-ink-3">
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  {loading ? "Loading results…" : "Searching…"}
+                  {loading ? t("nav_bar.loading_results") : t("nav_bar.searching")}
                 </div>
               ) : (
                 <div className="px-4 py-8 text-center">
                   <p className="text-[13px] font-medium text-ink-2">
-                    {queryText.trim() ? `No matches for "${queryText.trim()}"` : "Type to search…"}
+                    {queryText.trim() ? t("nav_bar.no_matches", { query: queryText.trim() }) : t("nav_bar.type_to_search")}
                   </p>
                   <p className="mt-0.5 text-[12px] text-ink-3">
                     {scope === "subaccount"
-                      ? "Search contacts by name, email or phone, deals, team, calendars or settings."
-                      : "Search sub-accounts, team, contacts, pipelines or settings."}
+                      ? t("nav_bar.hint_subaccount")
+                      : t("nav_bar.hint_agency")}
                   </p>
                 </div>
               )
@@ -1219,7 +1139,7 @@ export default function NavSearchBar({
                 return Object.entries(groupedResults).map(([groupTitle, items]) => (
                   <div key={groupTitle} className="pt-2 first:pt-1">
                     <div className="flex items-center justify-between px-2 pb-1">
-                      <span className="eyebrow">{groupTitle}</span>
+                      <span className="eyebrow">{t(`categories.${groupTitle}`)}</span>
                       <span className="text-[11px] tabular-nums text-ink-4">{items.length}</span>
                     </div>
 
@@ -1252,7 +1172,7 @@ export default function NavSearchBar({
                               <div className="flex items-center gap-2">
                                 <span className="truncate text-[13px] font-medium text-ink">{item.title}</span>
                                 {item.type && (
-                                  <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{item.type}</span>
+                                  <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{t(`types.${item.type}`)}</span>
                                 )}
                               </div>
                               {item.subtitle && (
@@ -1275,7 +1195,7 @@ export default function NavSearchBar({
 
           {/* Footer Shortcuts */}
           <div className="flex items-center gap-3 border-t border-line px-3 py-1.5 text-[11.5px] text-ink-3">
-            {[["↑↓", "Navigate"], ["↵", "Open"], ["Esc", "Close"]].map(([k, l]) => (
+            {[["↑↓", t("footer.navigate")], ["↵", t("footer.open")], ["Esc", t("footer.close")]].map(([k, l]) => (
               <span key={l} className="flex items-center gap-1.5">
                 <kbd className="rounded border border-line-2 px-1 font-mono text-[10.5px] leading-4 text-ink-2">{k}</kbd>
                 {l}

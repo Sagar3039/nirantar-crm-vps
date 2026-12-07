@@ -1,0 +1,227 @@
+{
+  "whatsapp": {
+    "steps": {
+      "product": "In the same Meta app, add the <b>WhatsApp</b> product. Meta bills each customer's own WhatsApp Business account; the platform is never charged.",
+      "webhook": "In <b>WhatsApp → Configuration</b>, set the <b>Callback URL</b> and <b>Verify token</b> above, then subscribe to the webhook fields <code>messages</code> and <code>message_template_status_update</code> (optional: <code>message_template_quality_update</code>, <code>template_category_update</code>).",
+      "access": "Request advanced access to <code>whatsapp_business_management</code>, <code>whatsapp_business_messaging</code> and <code>business_management</code> (App Review), and become a Tech Provider so customers can connect their own WhatsApp Business accounts.",
+      "configuration": "In <b>Facebook Login for Business → Configurations</b>, create a configuration from the template “WhatsApp Embedded Signup Configuration With 60 Expiration Token” (or the WhatsApp Embedded Signup login variation) and paste its <b>configuration ID</b> above.",
+      "login_settings": "In <b>Facebook Login for Business → Settings</b>, turn on Client OAuth login, Web OAuth login, Enforce HTTPS, Embedded Browser OAuth login and Login with the JavaScript SDK, and add your app domains (https only) to <b>Allowed domains</b>.",
+      "manual": "Without a configuration ID, sub-account admins can still connect a number manually with a phone number ID and a permanent system user token."
+    },
+    "load_failed": "Couldn't load the WhatsApp settings.",
+    "saved": "WhatsApp settings saved.",
+    "save_failed": "Couldn't save the WhatsApp settings.",
+    "title": "WhatsApp Business Platform",
+    "description": "Lets sub-accounts connect their own WhatsApp Business number (Meta Cloud API) through the platform's Meta app.",
+    "status_ready": "Embedded Signup on",
+    "status_manual": "Manual connection only",
+    "status_no_app": "Set up the Meta app first",
+    "form_label": "WhatsApp settings",
+    "config_id": "Embedded Signup configuration ID",
+    "config_id_hint": "Facebook Login for Business → Configurations. Leave empty to offer only the manual connection.",
+    "callback_url": "WhatsApp callback URL (webhook)",
+    "verify_token": "Verify token (same as the Meta app's)",
+    "verify_token_empty": "Save the Meta app first.",
+    "graph_version": "Graph API version in use: <v>{{version}}</v> (change it in the Facebook & Instagram section).",
+    "save": "Save WhatsApp Settings"
+  },
+  "media": {
+    "drive_steps": {
+      "enable_apis": "Google Cloud console, the project of the Gmail / calendar sign-in app: APIs & Services > Library: enable “Google Drive API” and “Google Picker API”.",
+      "oauth_client": "Credentials > the OAuth client (Web application): add the redirect URI below under “Authorized redirect URIs”, and this app's address under “Authorized JavaScript origins”.",
+      "api_key": "Credentials > Create credentials > API key: restrict it to the Google Picker API and to this app's addresses (HTTP referrers), then paste it here.",
+      "scope": "People only grant access to the files they pick (drive.file scope): no Google verification is needed for it."
+    },
+    "canva_steps": {
+      "create": "canva.com/developers > Your integrations > Create an integration (Private is enough for your own Canva team; Public needs Canva's review).",
+      "scopes": "Scopes: design:meta:read, design:content:read (read) and profile:read.",
+      "auth": "Authentication: add the redirect URL below.",
+      "configuration": "Configuration: copy the Client ID, click “Generate secret”, and paste both here."
+    },
+    "canva_id_invalid": "The Canva Client ID starts with OC-.",
+    "canva_secret_missing": "Enter the Canva Client secret.",
+    "canva_saved": "Canva saved. Connect Canva now works in Media Storage.",
+    "save_failed": "Couldn't save.",
+    "canva_label": "Canva app",
+    "set_up": "Set up",
+    "not_set_up": "Not set up",
+    "canva_env": "Set on the server (CANVA_CLIENT_ID / CANVA_CLIENT_SECRET), which wins over this form. Client ID: <v>{{id}}</v>.",
+    "missing": "missing",
+    "client_id": "Client ID",
+    "client_secret": "Client secret",
+    "setup_steps": "Setup steps",
+    "save_canva": "Save Canva",
+    "saved": "Saved",
+    "not_saved": "Not saved yet",
+    "picker_key_invalid": "A Google API key starts with AIza.",
+    "drive_saved": "Google Picker key saved. Connect Drive now works in Media Storage.",
+    "drive_intro": "Signs people in with the same Google app as Gmail and calendar sync. The Google Picker (the file chooser) also needs a browser API key.",
+    "drive_env": "The Picker key is set on the server (GOOGLE_PICKER_API_KEY), which wins over this form.",
+    "picker_key": "Google Picker API key",
+    "picker_key_hint": "Restricted to the Google Picker API and this app's addresses. Google requires it in the browser.",
+    "save_key": "Save key",
+    "load_failed": "Couldn't load the Media Storage apps.",
+    "title": "Media Storage Apps",
+    "description": "What “Connect Drive” and “Connect Canva” in every sub-account's Media Storage sign in through. Each person connects their own Drive or Canva.",
+    "count_one": "{{count}} of {{total}} set up",
+    "count_other": "{{count}} of {{total}} set up",
+    "no_token_key": "The token encryption key (CREDENTIALS_KEY) isn't set on the server, so Drive and Canva sign-ins can't be stored. Set it in /etc/nirantar/api.env and restart the API (docs/vps/FIREBASE_ZERO.md).",
+    "redirect_uri": "Redirect URI (register it in the Google OAuth client and in the Canva integration)"
+  },
+  "social": {
+    "apps": {
+      "linkedin": {
+        "title": "LinkedIn",
+        "id_label": "Client ID",
+        "secret_label": "Client secret",
+        "toggles": {
+          "organizations": "Company pages (Community Management API approved)"
+        },
+        "steps": {
+          "create": "Create an app at linkedin.com/developers (it must be linked to a LinkedIn company page).",
+          "products": "Products: add “Sign In with LinkedIn using OpenID Connect” and “Share on LinkedIn” (personal profiles, approved instantly).",
+          "company_pages": "For company pages, request “Community Management API”; switch the toggle on once LinkedIn approves it.",
+          "auth": "Auth tab: add the redirect URL below, then copy the Client ID and Client secret here."
+        }
+      },
+      "google": {
+        "title": "Google (YouTube & Business Profile)",
+        "id_label": "OAuth client ID",
+        "secret_label": "Client secret",
+        "toggles": {
+          "youtube": "YouTube (YouTube Data API v3 enabled)",
+          "gbp": "Google Business Profile (API access approved by Google)"
+        },
+        "steps": {
+          "enable": "Google Cloud console: enable “YouTube Data API v3” and, once Google grants access, the Business Profile APIs.",
+          "consent": "OAuth consent screen: add the scopes youtube.upload, youtube.readonly and business.manage; publish the app and complete Google’s verification.",
+          "credentials": "Credentials: create an OAuth client of type “Web application”, add the redirect URI below, copy the ID and secret here.",
+          "audit": "Until YouTube’s API audit is passed, uploads from the API are kept private by YouTube (the planner says so)."
+        }
+      },
+      "threads": {
+        "title": "Threads",
+        "id_label": "Threads app ID",
+        "secret_label": "Threads app secret",
+        "steps": {
+          "use_case": "In your Meta app add the “Access the Threads API” use case; its Settings show the Threads app ID and secret.",
+          "redirect": "Add the redirect URI below to “Redirect callback URLs”; request threads_basic and threads_content_publish (App Review for other users)."
+        }
+      },
+      "pinterest": {
+        "title": "Pinterest",
+        "id_label": "App ID",
+        "secret_label": "App secret key",
+        "steps": {
+          "create": "developers.pinterest.com > My apps > Connect app; request Standard access for pins:write.",
+          "redirect": "Add the redirect URI below, then copy the App ID and secret key here."
+        }
+      },
+      "tiktok": {
+        "title": "TikTok",
+        "id_label": "Client key",
+        "secret_label": "Client secret",
+        "steps": {
+          "create": "developers.tiktok.com: create an app, add Login Kit and the Content Posting API (Direct Post).",
+          "scopes": "Scopes: user.info.basic, user.info.profile, video.publish. Add the redirect URI below.",
+          "audit": "Until TikTok audits the app, posts can only be private (“Only me”); the planner explains this to users."
+        }
+      }
+    },
+    "enter_value": "Enter the {{label}}.",
+    "app_saved": "{{name}} saved.",
+    "app_label": "{{name}} app",
+    "save_app": "Save {{name}}",
+    "load_failed": "Couldn't load the Social Planner apps.",
+    "meta_on": "Facebook and Instagram publishing is on.",
+    "meta_off": "Facebook and Instagram publishing is off.",
+    "title": "Social Planner Apps",
+    "description": "The developer apps sub-accounts connect their social accounts through (Marketing > Social Planner). Bluesky needs no app: accounts connect with an app password.",
+    "no_token_key": "The token encryption key (MAILBOX_TOKEN_ENCRYPTION_KEY) isn't set, so no network can be connected. Set the secret and redeploy the functions (DEPLOY.md).",
+    "redirect_uri": "OAuth redirect URI (register it in every app below and in the Meta app)",
+    "meta_title": "Facebook & Instagram (the Meta app)",
+    "meta_switch": "Use the Meta app for publishing (it has pages_manage_posts, pages_read_engagement, instagram_basic and instagram_content_publish). Saves right away.",
+    "meta_needs_app": "Save the Meta app (App ID, App Secret) in the Facebook & Instagram section first.",
+    "meta_steps": {
+      "redirect": "In the Meta app, Facebook Login for Business → Settings: add the redirect URI above to “Valid OAuth Redirect URIs”.",
+      "permissions": "Request the permissions pages_manage_posts, pages_read_engagement, instagram_basic and instagram_content_publish (App Review: Advanced Access).",
+      "live": "While the app is in Development mode only people with a role on the app can connect; switch it to Live after review."
+    }
+  },
+  "directory": {
+    "items": {
+      "calendars": {
+        "name": "Google Calendar & Outlook",
+        "description": "Two-way sync appointments with your team's Google or Microsoft calendars, and block booked time.",
+        "where": "Settings → Calendars → Connections"
+      },
+      "email-sync": {
+        "name": "Gmail & Outlook Email",
+        "description": "Send and receive email from your own mailbox inside Conversations.",
+        "where": "Settings → Email Sync"
+      },
+      "whatsapp": {
+        "name": "WhatsApp",
+        "description": "Send and receive WhatsApp messages in Conversations through your Twilio WhatsApp sender.",
+        "where": "Settings → WhatsApp"
+      },
+      "stripe": {
+        "name": "Stripe Payments",
+        "description": "Take card payments for invoices, payment links, subscriptions and order forms.",
+        "where": "Payments → Settings"
+      },
+      "facebook": {
+        "name": "Facebook Messenger",
+        "description": "Receive and reply to your Facebook Page's Messenger messages in Conversations."
+      },
+      "instagram": {
+        "name": "Instagram Direct Messages",
+        "description": "Receive and reply to Instagram DMs in Conversations, through the Facebook Page linked to your Instagram account."
+      },
+      "facebook-lead-ads": {
+        "name": "Facebook & Instagram Lead Ads",
+        "description": "Leads from your Facebook and Instagram lead ad forms become contacts instantly, with their answers, tags and the ad they came from."
+      },
+      "linkedin": {
+        "name": "LinkedIn Lead Ads",
+        "description": "Bring leads from LinkedIn lead generation forms into the CRM."
+      },
+      "tiktok-messaging": {
+        "name": "TikTok Messaging",
+        "description": "Sync TikTok business messages to Conversations."
+      },
+      "tiktok-lead-ads": {
+        "name": "TikTok Lead Ads",
+        "description": "Bring leads from TikTok lead generation ads into the CRM."
+      },
+      "google-lead-ads": {
+        "name": "Google Lead Ads",
+        "description": "Sync leads from Google Ads lead forms into the CRM."
+      },
+      "xero": {
+        "name": "Xero",
+        "description": "Sync contacts and invoices with Xero."
+      },
+      "quickbooks": {
+        "name": "QuickBooks",
+        "description": "Sync invoices and payments with QuickBooks."
+      }
+    },
+    "tabs": {
+      "all": "All Integrations",
+      "native": "Native",
+      "lead-sources": "Lead Sources",
+      "messaging": "Messaging",
+      "payments": "Payments"
+    },
+    "title": "Integrations",
+    "description": "Apps this sub-account can connect. Facebook, Instagram and their lead ads connect right here; the others open their own settings screen.",
+    "search": "Search integrations",
+    "coming_soon": "Coming soon",
+    "set_up_in": "Set up in {{where}}",
+    "set_up": "Set Up",
+    "not_available": "Not available yet.",
+    "empty_title": "No integrations match",
+    "empty_body": "Try another name, or switch to All Integrations."
+  }
+}

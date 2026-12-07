@@ -30,16 +30,17 @@ import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBan
 import VerifyContactBanner from "@/components/auth/VerifyContactBanner";
 import PlatformMessagesHost from "@/components/platformMessages/PlatformMessagesHost";
 import { useNoIndex } from "@/hooks/usePageHead";
+import { useTranslation } from "@/i18n/react";
 
 const platformNavItems = [
-  { label: "Overview", icon: LayoutDashboard, path: "/platform/dashboard" },
-  { label: "Agencies", icon: Shield, path: "/platform/agencies" },
-  { label: "Sub-Accounts", icon: Building2, path: "/platform/sub-accounts" },
-  { label: "Users & Roles", icon: Users, path: "/platform/users" },
-  { label: "Support Desk", icon: Inbox, path: "/platform/support-desk" },
-  { label: "Customer Support", icon: Headset, path: "/platform/support" },
-  { label: "Suggestions", icon: Lightbulb, path: "/platform/suggestions" },
-  { label: "Platform Settings", icon: Settings, path: "/platform/settings" },
+  { labelKey: "layout.platform_nav.overview", icon: LayoutDashboard, path: "/platform/dashboard" },
+  { labelKey: "layout.platform_nav.agencies", icon: Shield, path: "/platform/agencies" },
+  { labelKey: "layout.platform_nav.sub_accounts", icon: Building2, path: "/platform/sub-accounts" },
+  { labelKey: "layout.platform_nav.users", icon: Users, path: "/platform/users" },
+  { labelKey: "layout.platform_nav.support_desk", icon: Inbox, path: "/platform/support-desk" },
+  { labelKey: "layout.platform_nav.support", icon: Headset, path: "/platform/support" },
+  { labelKey: "layout.platform_nav.suggestions", icon: Lightbulb, path: "/platform/suggestions" },
+  { labelKey: "layout.platform_nav.settings", icon: Settings, path: "/platform/settings" },
 ];
 
 function platformUserName(user) {
@@ -50,6 +51,7 @@ function platformUserName(user) {
 
 export default function PlatformLayout() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
+  const { t } = useTranslation("shell");
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout, setActiveAgencyId } = useAuth();
@@ -91,12 +93,13 @@ export default function PlatformLayout() {
   const renderNavItem = (item, isMobile = false) => {
     const active = location.pathname === item.path || (item.path === "/platform/dashboard" && location.pathname === "/platform");
     const iconOnly = !isMobile && collapsed;
+    const label = t(item.labelKey);
     const linkContent = (
       <Link
         key={item.path}
         to={item.path}
         aria-current={active ? "page" : undefined}
-        aria-label={iconOnly ? item.label : undefined}
+        aria-label={iconOnly ? label : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
         className={cn(
           "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors group",
@@ -111,7 +114,7 @@ export default function PlatformLayout() {
           aria-hidden="true"
           className={cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3")}
         />
-        {!iconOnly && <span className="flex-1 truncate">{item.label}</span>}
+        {!iconOnly && <span className="flex-1 truncate">{label}</span>}
       </Link>
     );
 
@@ -121,7 +124,7 @@ export default function PlatformLayout() {
           <Tooltip>
             <TooltipTrigger asChild>{linkContent}</TooltipTrigger>
             <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">
-              {item.label}
+              {label}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -140,7 +143,7 @@ export default function PlatformLayout() {
     <Link to="/platform/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-md">
       <BrandMark size={24} />
       <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{BRAND.name}</span>
-      <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">Platform</span>
+      <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">{t("layout.platform")}</span>
     </Link>
   );
 
@@ -148,7 +151,7 @@ export default function PlatformLayout() {
     const el = (
       <button
         type="button"
-        aria-label={!isMobile && collapsed ? "Open Agency View" : undefined}
+        aria-label={!isMobile && collapsed ? t("layout.open_agency_view") : undefined}
         onClick={() => {
           if (isMobile) setMobileMenuOpen(false);
           openAgencyView();
@@ -159,7 +162,7 @@ export default function PlatformLayout() {
         )}
       >
         <CornerUpLeft aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4 group-hover:text-ink-3" />
-        {(isMobile || !collapsed) && <span className="flex-1 truncate">Open Agency View</span>}
+        {(isMobile || !collapsed) && <span className="flex-1 truncate">{t("layout.open_agency_view")}</span>}
       </button>
     );
     if (!isMobile && collapsed) {
@@ -167,7 +170,7 @@ export default function PlatformLayout() {
         <TooltipProvider delayDuration={100}>
           <Tooltip>
             <TooltipTrigger asChild>{el}</TooltipTrigger>
-            <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">Open Agency View</TooltipContent>
+            <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">{t("layout.open_agency_view")}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       );
@@ -187,10 +190,10 @@ export default function PlatformLayout() {
           {!collapsed && brand}
           <button
             type="button"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? t("layout.expand_sidebar") : t("layout.collapse_sidebar")}
             onClick={() => setCollapsed(!collapsed)}
             className="grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? t("layout.expand_sidebar") : t("layout.collapse_sidebar")}
           >
             {collapsed ? <Menu aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
           </button>
@@ -203,15 +206,15 @@ export default function PlatformLayout() {
                 <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-medium leading-4 text-ink">Platform Console</span>
-                <span className="block truncate text-[11.5px] leading-4 text-ink-3">All agencies and users</span>
+                <span className="block truncate text-[13px] font-medium leading-4 text-ink">{t("layout.platform_console")}</span>
+                <span className="block truncate text-[11.5px] leading-4 text-ink-3">{t("layout.all_agencies_users")}</span>
               </span>
             </div>
           </div>
         )}
 
-        <nav aria-label="Platform" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
-          {!collapsed && <p className="eyebrow px-2.5 pb-1.5">Platform</p>}
+        <nav aria-label={t("layout.platform")} className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
+          {!collapsed && <p className="eyebrow px-2.5 pb-1.5">{t("layout.platform")}</p>}
           {platformNavItems.map((item) => renderNavItem(item, false))}
         </nav>
 
@@ -222,10 +225,10 @@ export default function PlatformLayout() {
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
-          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetTitle className="sr-only">{t("layout.nav_menu")}</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
-          <nav aria-label="Platform" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
-            <p className="eyebrow px-2.5 pb-1.5">Platform</p>
+          <nav aria-label={t("layout.platform")} className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
+            <p className="eyebrow px-2.5 pb-1.5">{t("layout.platform")}</p>
             {platformNavItems.map((item) => renderNavItem(item, true))}
           </nav>
           <div className="flex-shrink-0 border-t border-line p-3">{agencyRow(true)}</div>
@@ -236,7 +239,7 @@ export default function PlatformLayout() {
         <header data-theme={navTheme} className="sticky top-0 z-20 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
-              aria-label="Open navigation menu"
+              aria-label={t("layout.open_nav_menu")}
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
@@ -247,8 +250,8 @@ export default function PlatformLayout() {
             <div className="hidden h-8 w-72 items-center gap-2 rounded-lg border border-line bg-surface-1 px-2.5 transition-colors hover:border-line-2 hover:bg-surface-2 focus-within:border-primary/60 sm:flex lg:w-[360px]">
               <Search aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
               <input
-                aria-label="Search platform"
-                placeholder="Search agencies, users, accounts…"
+                aria-label={t("layout.search_platform")}
+                placeholder={t("layout.search_platform_placeholder")}
                 className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
               />
               <span className="pointer-events-none rounded border border-line-2 px-1.5 font-mono text-[10.5px] leading-4 text-ink-3">⌘F</span>
@@ -263,12 +266,12 @@ export default function PlatformLayout() {
                   className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-2"
                 >
                   <Building2 aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
-                  <span className="hidden sm:inline">Switch to Agency</span>
+                  <span className="hidden sm:inline">{t("layout.switch_to_agency")}</span>
                   <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64 p-1">
-                <DropdownMenuLabel className="eyebrow px-2 py-1.5">Agency Workspaces</DropdownMenuLabel>
+                <DropdownMenuLabel className="eyebrow px-2 py-1.5">{t("layout.agency_workspaces")}</DropdownMenuLabel>
                 <div className="max-h-56 space-y-0.5 overflow-y-auto">
                   {agencies.map((ag) => (
                     <DropdownMenuItem
@@ -284,7 +287,7 @@ export default function PlatformLayout() {
                     </DropdownMenuItem>
                   ))}
                   {agencies.length === 0 && (
-                    <p className="px-3 py-4 text-center text-[13px] text-ink-3">No agencies yet.</p>
+                    <p className="px-3 py-4 text-center text-[13px] text-ink-3">{t("layout.no_agencies")}</p>
                   )}
                 </div>
               </DropdownMenuContent>
@@ -302,7 +305,7 @@ export default function PlatformLayout() {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    aria-label="Account menu"
+                    aria-label={t("layout.account_menu")}
                     className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
@@ -316,26 +319,26 @@ export default function PlatformLayout() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60 p-1">
                   <DropdownMenuLabel className="px-2 py-2 font-normal">
-                    <p className="truncate text-[13px] font-medium text-ink">{platformUserName(user) || "Platform Owner"}</p>
+                    <p className="truncate text-[13px] font-medium text-ink">{platformUserName(user) || t("layout.platform_owner")}</p>
                     <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-3">
                       <Shield aria-hidden="true" className="h-3 w-3 text-ink-4" />
-                      Platform Owner
+                      {t("layout.platform_owner")}
                     </p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate("/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <CornerUpLeft aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Switch to Agency View</span>
+                    <span>{t("switcher.to_agency")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate("/platform/settings")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Platform Settings</span>
+                    <span>{t("layout.platform_nav.settings")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">
                     <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Log Out</span>
+                    <span>{t("layout.log_out")}</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

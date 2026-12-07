@@ -1,0 +1,65 @@
+{
+  "title": "Historial de versiones",
+  "description": "Se toman instantáneas antes de los cambios de configuración y de las acciones masivas de contactos. Restaura una para volver atrás.",
+  "capture": "Capturar instantánea",
+  "capturing": "Capturando…",
+  "admin_only_delete": "Solo los administradores de la cuenta pueden eliminar instantáneas",
+  "locked": {
+    "viewer": "Los lectores pueden ver las instantáneas, pero no capturarlas, restaurarlas ni eliminarlas.",
+    "member": "Solo los administradores de la cuenta pueden capturar o eliminar instantáneas. Aun así, puedes restaurar una."
+  },
+  "tabs": {
+    "settings": "Configuración de la cuenta",
+    "contacts": "Datos de contactos"
+  },
+  "empty": {
+    "title": "Aún no hay instantáneas",
+    "body_admin": "Se guarda una instantánea cada vez que cambias la configuración. Captura una ahora para conservar el estado actual.",
+    "body_member": "Las instantáneas se guardan cuando un administrador de la cuenta cambia la configuración o ejecuta una acción masiva de contactos."
+  },
+  "row": {
+    "settings": "Instantánea de configuración",
+    "contacts": "Instantánea de contactos",
+    "meta": "{{date}} · por {{name}}",
+    "system": "Sistema",
+    "restore_title": "Restaurar esta instantánea",
+    "restore_denied": "Los lectores no pueden restaurar instantáneas",
+    "delete": "Eliminar instantánea"
+  },
+  "restore": {
+    "title_settings": "¿Restaurar esta instantánea de configuración?",
+    "title_contacts": "¿Restaurar esta instantánea de contactos?",
+    "body_settings": "La configuración actual se sobrescribe con la instantánea.",
+    "body_contacts": "Los contactos actuales se sobrescriben con la instantánea.",
+    "body_settings_dated": "La configuración actual se sobrescribe con la instantánea del {{date}}.",
+    "body_contacts_dated": "Los contactos actuales se sobrescriben con la instantánea del {{date}}.",
+    "confirm": "Restaurar instantánea"
+  },
+  "delete": {
+    "title": "¿Eliminar esta instantánea?",
+    "body": "La instantánea se elimina de forma permanente. Esto no se puede deshacer.",
+    "confirm": "Eliminar instantánea"
+  },
+  "toasts": {
+    "admin_only": "Solo los administradores de la cuenta pueden capturar instantáneas",
+    "capture_failed": "No se pudo capturar la instantánea. Inténtalo de nuevo.",
+    "settings_restored": "Configuración restaurada desde la instantánea",
+    "settings_none": "Esta instantánea no tiene configuración que se pueda restaurar",
+    "contacts_restored_one": "Se restauró {{count}} contacto desde la instantánea",
+    "contacts_restored_many": "Se restauraron {{count}} contactos desde la instantánea",
+    "contacts_restored_other": "Se restauraron {{count}} contactos desde la instantánea",
+    "contacts_partial": "Se restauraron {{count}} de {{total}} contactos. El resto no se pudo guardar.",
+    "contacts_none": "No se pudo restaurar ningún contacto",
+    "denied_settings": "Tu rol no puede cambiar la configuración de esta cuenta",
+    "denied_contacts": "Tu rol no puede editar contactos en esta cuenta",
+    "restore_failed": "No se pudo restaurar",
+    "over_limit_count_one": "{{total}} contacto son demasiados para una instantánea. Expórtalos desde Contactos para guardar una copia.",
+    "over_limit_count_many": "{{total}} contactos son demasiados para una instantánea. Expórtalos desde Contactos para guardar una copia.",
+    "over_limit_count_other": "{{total}} contactos son demasiados para una instantánea. Expórtalos desde Contactos para guardar una copia.",
+    "over_limit": "Hay demasiados contactos para una instantánea. Expórtalos desde Contactos para guardar una copia.",
+    "settings_captured": "Instantánea de configuración capturada",
+    "contacts_captured": "Instantánea de contactos capturada",
+    "deleted": "Instantánea eliminada",
+    "delete_failed": "No se pudo eliminar la instantánea"
+  }
+}

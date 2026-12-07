@@ -1,0 +1,30 @@
+{
+  "created_by": "Created by:",
+  "team_member": "Team Member",
+  "newest": "Newest {{shown}}",
+  "newest_of": "Newest {{shown}} of {{total}}",
+  "tasks": {
+    "title": "Tasks",
+    "add": "Add Task",
+    "empty": "No tasks yet.",
+    "search": "Search tasks",
+    "create_title": "Create Task"
+  },
+  "notes": {
+    "title": "Notes",
+    "add": "Add Note",
+    "empty": "No notes yet.",
+    "search": "Search notes",
+    "create_title": "Create Note"
+  },
+  "form": {
+    "title": "Title",
+    "description": "Description"
+  },
+  "toasts": {
+    "task_created": "Task created",
+    "task_failed": "Failed to create task",
+    "note_created": "Note created",
+    "note_failed": "Failed to create note"
+  }
+}

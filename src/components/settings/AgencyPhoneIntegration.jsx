@@ -24,6 +24,7 @@ import {
 } from "@/lib/twilioCredentialsService";
 import { confirmAction } from "@/components/app/confirm";
 import { industryOf } from "@/utils/businessTypes";
+import { useTranslation } from "@/i18n/react";
 
 // Sub-accounts scoped to the current agency for Agency Owners (or all for Platform Admins)
 /** The sub-accounts this person may set phone numbers for (GET /v1/tenancy/sub-accounts, the read rule applied on the VPS). */
@@ -44,6 +45,7 @@ const TABS = ["Agency Settings", "Sub Account Settings", "Account Creation"];
 const AGENCY_ACCOUNT_ID = "agency_default";
 
 export default function AgencyPhoneIntegration() {
+  const { t } = useTranslation("settings");
   const { user, activeAgencyId } = useAuth();
   const [tab, setTab] = useState("Agency Settings");
   const [accounts, setAccounts] = useState([]);
@@ -75,7 +77,7 @@ export default function AgencyPhoneIntegration() {
           setStatusByAccount(statusesResult.value || {});
         } else {
           console.error("Failed to list Twilio statuses:", statusesResult.reason);
-          const msg = statusesResult.reason?.message || "Failed to load phone integration data.";
+          const msg = statusesResult.reason?.message || t("phone.agency.load_failed");
           setLoadError(msg);
         }
       })
@@ -84,13 +86,15 @@ export default function AgencyPhoneIntegration() {
 
   useEffect(reload, [user?.agency_id, user?.assigned_subaccounts?.length, activeAgencyId]);
 
-  const tabItems = TABS.map((t) => ({ key: t, label: t === "Sub Account Settings" ? "Sub-Accounts" : t === "Agency Settings" ? "Agency" : t }));
+  // TABS are the tab ids; labels: phone.agency.tabs.*.
+  const tabLabel = { "Agency Settings": t("phone.agency.tabs.agency"), "Sub Account Settings": t("phone.agency.tabs.sub_accounts"), "Account Creation": t("phone.agency.tabs.account_creation") };
+  const tabItems = TABS.map((id) => ({ key: id, label: tabLabel[id] }));
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Phone Integration"
-        description="Connect Twilio, choose your numbers and control calling for your agency and sub-accounts."
+        title={t("phone.agency.title")}
+        description={t("phone.agency.description")}
       >
         <PageTabs items={tabItems} value={tab} onChange={setTab} />
       </PageHeader>
@@ -100,7 +104,7 @@ export default function AgencyPhoneIntegration() {
           <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-red-400" />
           <p className="flex-1 text-[13px] text-ink-2">{loadError}</p>
           <Button variant="outline" size="sm" onClick={reload} className="shrink-0">
-            <RefreshCw aria-hidden="true" /> Retry
+            <RefreshCw aria-hidden="true" /> {t("common:actions.retry")}
           </Button>
         </div>
       )}
@@ -135,13 +139,14 @@ export default function AgencyPhoneIntegration() {
 }
 
 function AgencySettingsTab({ statusByAccount, loading, reload }) {
+  const { t } = useTranslation("settings");
   const agencyStatus = statusByAccount[AGENCY_ACCOUNT_ID] || null;
 
   if (loading) {
     return (
       <Section>
         <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading phone settings…
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("phone.agency.loading")}
         </p>
       </Section>
     );
@@ -155,14 +160,14 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <p className="text-[13.5px] font-medium text-ink">Twilio</p>
-                <StatusPill tone="green">Connected</StatusPill>
-                {agencyStatus.voice_configured && <StatusPill tone="blue" dot={false}>Browser calling on</StatusPill>}
+                <StatusPill tone="green">{t("phone.agency.connected")}</StatusPill>
+                {agencyStatus.voice_configured && <StatusPill tone="blue" dot={false}>{t("phone.agency.browser_calling_on")}</StatusPill>}
               </div>
               <p className="mt-0.5 font-mono text-[12px] text-ink-3">{agencyStatus.account_sid_masked}</p>
             </div>
             {agencyStatus.default_number && (
               <div>
-                <p className="text-[12px] text-ink-3">Default number</p>
+                <p className="text-[12px] text-ink-3">{t("phone.agency.default_number")}</p>
                 <p className="font-mono text-[13px] tabular-nums text-ink">{agencyStatus.default_number}</p>
               </div>
             )}
@@ -174,8 +179,8 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
         key={AGENCY_ACCOUNT_ID}
         accountId={AGENCY_ACCOUNT_ID}
         accountName="Agency Default"
-        heading="Agency Twilio account"
-        description="Sub-accounts use these credentials and numbers for calls and SMS unless they have their own."
+        heading={t("phone.agency.agency_heading")}
+        description={t("phone.agency.agency_description")}
         initialStatus={agencyStatus}
         reload={reload}
       />
@@ -184,29 +189,30 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
 }
 
 function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onSetUpTwilio }) {
+  const { t } = useTranslation("settings");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
   const filtered = filterSubAccountsByPhone(accounts, statusByAccount, { search, status: statusFilter });
-  const filterLabel = PHONE_STATUS_FILTERS.find((f) => f.key === statusFilter)?.label || "All";
+  const filterLabel = t(`phone.agency.filters.${PHONE_STATUS_FILTERS.some((f) => f.key === statusFilter) ? statusFilter : "all"}`);
 
   const exportCsv = () => {
     if (filtered.length === 0) {
-      toast.error("No sub-accounts to export.");
+      toast.error(t("phone.agency.export_none"));
       return;
     }
     downloadCsvFile(subAccountPhoneCsv(filtered, statusByAccount), "sub-account-phone-settings.csv");
-    toast.success(`Exported ${filtered.length} sub-account${filtered.length === 1 ? "" : "s"}.`);
+    toast.success(t("phone.agency.exported", { count: filtered.length }));
   };
 
   return (
     <Section
       flush
-      title="Sub-account phone settings"
-      description={`${accounts.length} ${accounts.length === 1 ? "sub-account" : "sub-accounts"} · sub-accounts without their own Twilio account use the agency's`}
+      title={t("phone.agency.sub_title")}
+      description={t("phone.agency.sub_description", { count: accounts.length })}
       actions={
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={loading || filtered.length === 0}>
-          <Download aria-hidden="true" /> Export CSV
+          <Download aria-hidden="true" /> {t("phone.agency.export_csv")}
         </Button>
       }
     >
@@ -215,10 +221,10 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-ink-4" />
           <Input
             type="search"
-            aria-label="Search sub-accounts"
+            aria-label={t("phone.agency.search_label")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search sub-accounts…"
+            placeholder={t("phone.agency.search_placeholder")}
             className="h-8 pl-8 text-[13px]"
           />
         </div>
@@ -227,19 +233,19 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className={cn(statusFilter !== "all" && "border-primary/40 text-blue-300")}>
                 <Filter aria-hidden="true" />
-                {statusFilter === "all" ? "Filter" : filterLabel}
+                {statusFilter === "all" ? t("common:actions.filter") : filterLabel}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuLabel>Phone provider</DropdownMenuLabel>
+              <DropdownMenuLabel>{t("phone.agency.provider_label")}</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={statusFilter} onValueChange={setStatusFilter}>
                 {PHONE_STATUS_FILTERS.map((f) => (
-                  <DropdownMenuRadioItem key={f.key} value={f.key} className="cursor-pointer">{f.label}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem key={f.key} value={f.key} className="cursor-pointer">{t(`phone.agency.filters.${f.key}`)}</DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button aria-label="Refresh" variant="ghost" size="icon" className="h-8 w-8" onClick={reload}><RefreshCw aria-hidden="true" /></Button>
+          <Button aria-label={t("common:actions.refresh")} variant="ghost" size="icon" className="h-8 w-8" onClick={reload}><RefreshCw aria-hidden="true" /></Button>
         </div>
       </Toolbar>
 
@@ -247,11 +253,11 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
         <table className="w-full text-left">
           <thead>
             <tr className="border-b border-line">
-              <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Sub-account</th>
-              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Provider</th>
-              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Default number</th>
-              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Browser calling</th>
-              <th scope="col" className="w-12 px-5 py-2.5"><span className="sr-only">Actions</span></th>
+              <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">{t("phone.agency.cols.sub_account")}</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("phone.agency.cols.provider")}</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("phone.agency.default_number")}</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("phone.agency.browser_calling")}</th>
+              <th scope="col" className="w-12 px-5 py-2.5"><span className="sr-only">{t("phone.agency.cols.actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -267,8 +273,8 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
                   <EmptyState
                     compact
                     icon={Phone}
-                    title={search || statusFilter !== "all" ? "No sub-accounts match" : "No sub-accounts yet"}
-                    body={search || statusFilter !== "all" ? "Try a different name or filter." : "Sub-accounts you create will be listed here."}
+                    title={search || statusFilter !== "all" ? t("phone.agency.no_match_title") : t("phone.agency.empty_title")}
+                    body={search || statusFilter !== "all" ? t("phone.agency.no_match_body") : t("phone.agency.empty_body")}
                   />
                 </td>
               </tr>
@@ -290,6 +296,7 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
  * credentials form here.
  */
 function SubAccountRow({ account, status, onSetUpTwilio }) {
+  const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const connected = Boolean(status?.connected);
   return (
@@ -301,7 +308,7 @@ function SubAccountRow({ account, status, onSetUpTwilio }) {
         )}
       </td>
       <td className="px-3 py-2">
-        {connected ? <StatusPill tone="green">Twilio</StatusPill> : <span className="text-[12.5px] text-ink-4">Not set</span>}
+        {connected ? <StatusPill tone="green">Twilio</StatusPill> : <span className="text-[12.5px] text-ink-4">{t("phone.agency.not_set")}</span>}
       </td>
       <td className="px-3 py-2">
         {connected && status.default_number
@@ -309,19 +316,19 @@ function SubAccountRow({ account, status, onSetUpTwilio }) {
           : <span className="text-[12.5px] text-ink-4">—</span>}
       </td>
       <td className="px-3 py-2">
-        {connected ? <span className="text-[12.5px] text-ink-3">{status.voice_configured ? "On" : "Off"}</span> : <span className="text-[12.5px] text-ink-4">—</span>}
+        {connected ? <span className="text-[12.5px] text-ink-3">{status.voice_configured ? t("phone.agency.on") : t("phone.agency.off")}</span> : <span className="text-[12.5px] text-ink-4">—</span>}
       </td>
       <td className="px-5 py-2 text-right">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button aria-label={`More actions for ${account.name}`} variant="ghost" size="icon" className="h-7 w-7"><MoreVertical aria-hidden="true" /></Button>
+            <Button aria-label={t("phone.agency.more_actions", { name: account.name })} variant="ghost" size="icon" className="h-7 w-7"><MoreVertical aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuItem onSelect={() => navigate(`/account/${account.id}/settings-account?tab=phone`)} className="cursor-pointer gap-2">
-              <ExternalLink aria-hidden="true" className="h-4 w-4 text-ink-3" /> Open phone settings
+              <ExternalLink aria-hidden="true" className="h-4 w-4 text-ink-3" /> {t("phone.agency.open_phone_settings")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onSetUpTwilio?.(account)} className="cursor-pointer gap-2">
-              <KeyRound aria-hidden="true" className="h-4 w-4 text-ink-3" /> {connected ? "Edit Twilio credentials" : "Set up its own Twilio account"}
+              <KeyRound aria-hidden="true" className="h-4 w-4 text-ink-3" /> {connected ? t("phone.agency.edit_credentials") : t("phone.agency.set_up_own")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -331,14 +338,15 @@ function SubAccountRow({ account, status, onSetUpTwilio }) {
 }
 
 function NumberSelectorCard({ numbers, selectedNumber, onSelect, manualNumber, onManualChange }) {
+  const { t } = useTranslation("settings");
   const [useCustom, setUseCustom] = useState(false);
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <p id="caller-id-label" className="text-[12.5px] font-medium text-ink-2">Default caller ID</p>
+        <p id="caller-id-label" className="text-[12.5px] font-medium text-ink-2">{t("phone.agency.caller_id.label")}</p>
         <button type="button" onClick={() => setUseCustom(!useCustom)} className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline">
-          {useCustom ? "Choose From List" : "Enter a Number"}
+          {useCustom ? t("phone.agency.caller_id.from_list") : t("phone.agency.caller_id.enter")}
         </button>
       </div>
 
@@ -353,12 +361,12 @@ function NumberSelectorCard({ numbers, selectedNumber, onSelect, manualNumber, o
             className="font-mono text-[12.5px]"
           />
           <p className="mt-1.5 text-[12px] text-ink-3">
-            Any active or verified Twilio number, with country code (+1, +44, +91…).
+            {t("phone.agency.caller_id.hint")}
           </p>
         </div>
       ) : numbers.length === 0 ? (
         <p className="rounded-lg border border-dashed border-line-2 px-4 py-4 text-center text-[12.5px] text-ink-3">
-          No numbers yet. Use Fetch Numbers to load them from Twilio, or enter one yourself.
+          {t("phone.agency.caller_id.empty")}
         </p>
       ) : (
         <div role="radiogroup" aria-labelledby="caller-id-label" className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
@@ -401,6 +409,7 @@ function NumberSelectorCard({ numbers, selectedNumber, onSelect, manualNumber, o
  * the raw secrets; this is the one implementation both tabs render now.
  */
 function CredentialsForm({ accountId, accountName, heading, description, initialStatus, reload }) {
+  const { t } = useTranslation("settings");
   const [form, setForm] = useState({ account_sid: "", auth_token: "", twiml_app_sid: "", api_key_sid: "", api_secret: "", default_number: "", whatsapp_number: "" });
   const [status, setStatus] = useState(initialStatus || null);
   const [saving, setSaving] = useState(false);
@@ -427,11 +436,11 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
     try {
       const res = await reprovisionTwilioVoice(accountId);
       setStatus(res);
-      setSuccess("WebRTC Voice credentials successfully re-provisioned! Fresh API Key and TwiML App active.");
-      toast.success("WebRTC credentials re-provisioned successfully!");
+      setSuccess(t("phone.agency.form.reprovisioned"));
+      toast.success(t("phone.agency.form.reprovisioned_toast"));
       reload?.();
     } catch (err) {
-      const msg = err?.message || "Failed to re-provision Twilio Voice.";
+      const msg = err?.message || t("phone.agency.form.reprovision_failed");
       setError(msg);
       toast.error(msg, { duration: 6000 });
     } finally {
@@ -441,8 +450,8 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
 
   const fetchNumbers = async () => {
     if (!form.account_sid.trim() || !form.auth_token.trim()) {
-      setError("Please enter your Account SID and Auth Token first.");
-      toast.error("Please enter your Account SID and Auth Token first.");
+      setError(t("phone.agency.form.need_sid_first"));
+      toast.error(t("phone.agency.form.need_sid_first"));
       return;
     }
     setFetchingNumbers(true);
@@ -462,11 +471,11 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
         if (!form.default_number || !nums.some((n) => n.phone_number === form.default_number)) {
           setForm((f) => ({ ...f, default_number: nums[0].phone_number }));
         }
-        setSuccess(`Found ${nums.length} Twilio phone numbers! Click to select your default caller ID.`);
-        toast.success(`Found ${nums.length} phone number${nums.length > 1 ? "s" : ""} from Twilio!`, { duration: 4000 });
+        setSuccess(t("phone.agency.form.found", { n: nums.length }));
+        toast.success(t("phone.agency.form.found_toast", { count: nums.length }), { duration: 4000 });
       } else {
-        setError("No phone numbers found on this Twilio account. You can add one manually.");
-        toast.warning("No phone numbers found on this Twilio account.", { duration: 4000 });
+        setError(t("phone.agency.form.none_found"));
+        toast.warning(t("phone.agency.form.none_found_toast"), { duration: 4000 });
       }
     } catch (err) {
       setFetchingNumbers(false);
@@ -474,7 +483,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
       const msg = err?.message || "";
       const errorMsg = msg && msg.length > 10
         ? msg
-        : "Could not validate Twilio credentials. Please verify your Account SID and Auth Token are correct and try again.";
+        : t("phone.agency.form.validate_failed");
       setError(errorMsg);
       toast.error(errorMsg, { duration: 5000 });
     }
@@ -483,8 +492,8 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
   const save = async (e) => {
     if (e) e.preventDefault();
     if (!status?.connected && (!form.account_sid.trim() || !form.auth_token.trim())) {
-      setError("Please fill in Twilio Account SID and Auth Token");
-      toast.error("Please fill in Twilio Account SID and Auth Token");
+      setError(t("phone.agency.form.fill_in"));
+      toast.error(t("phone.agency.form.fill_in"));
       return;
     }
 
@@ -496,8 +505,8 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
       if (!form.twiml_app_sid.trim()) missing.push("TwiML App SID (AP...)");
       if (!form.api_key_sid.trim()) missing.push("API Key SID (SK...)");
       if (!form.api_secret.trim()) missing.push("API Secret");
-      setError(`Browser calling requires all 3 fields. Missing: ${missing.join(", ")}`);
-      toast.error(`Missing for browser calling: ${missing.join(", ")}`, { duration: 5000 });
+      setError(t("phone.agency.form.voice_missing", { fields: missing.join(", ") }));
+      toast.error(t("phone.agency.form.voice_missing_toast", { fields: missing.join(", ") }), { duration: 5000 });
       return;
     }
 
@@ -535,20 +544,20 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
         setError(saved.warning);
         toast.warning(saved.warning, { duration: 8000 });
       } else {
-        setSuccess("Twilio credentials saved successfully!");
-        toast.success(saved.voice_configured ? "Twilio connected — browser calling is ready to go!" : "Twilio credentials saved successfully!", { duration: 4000 });
+        setSuccess(t("phone.agency.form.saved"));
+        toast.success(saved.voice_configured ? t("phone.agency.form.saved_with_voice") : t("phone.agency.form.saved"), { duration: 4000 });
       }
       reload?.();
     } catch (err) {
       setSaving(false);
-      const msg = err.message || "Failed to save Twilio credentials";
+      const msg = err.message || t("phone.agency.form.save_failed");
       setError(msg);
       toast.error(msg, { duration: 5000 });
     }
   };
 
   const remove = async () => {
-    if (!(await confirmAction({ title: "Remove the Twilio integration?", description: "All phone features for this account are disconnected.", confirmText: "Remove Integration" }))) {
+    if (!(await confirmAction({ title: t("phone.agency.form.remove_title"), description: t("phone.agency.form.remove_description"), confirmText: t("phone.agency.form.remove_confirm") }))) {
       return;
     }
     setRemoving(true);
@@ -558,10 +567,10 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
       setStatus(null);
       setForm({ account_sid: "", auth_token: "", twiml_app_sid: "", api_key_sid: "", api_secret: "", default_number: "", whatsapp_number: "" });
       setPhoneNumbers([]);
-      toast.success("Twilio integration removed successfully.", { duration: 4000 });
+      toast.success(t("phone.agency.form.removed"), { duration: 4000 });
       reload?.();
     } catch (err) {
-      const msg = err.message || "Failed to remove Twilio integration";
+      const msg = err.message || t("phone.agency.form.remove_failed");
       setError(msg);
       toast.error(msg, { duration: 5000 });
     } finally {
@@ -579,7 +588,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor={fid("sid")} className={fieldLabel}>
-                Account SID {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
+                {t("phone.connect.account_sid")} {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
               </label>
               <Input
                 id={fid("sid")}
@@ -587,13 +596,13 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
                 spellCheck={false}
                 value={form.account_sid}
                 onChange={(e) => setForm((f) => ({ ...f, account_sid: e.target.value }))}
-                placeholder={status?.connected ? `Saved (${status.account_sid_masked})` : "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+                placeholder={status?.connected ? t("phone.agency.form.saved_masked", { value: status.account_sid_masked }) : "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /* i18n-ignore */}
                 className="font-mono text-[12.5px]"
               />
             </div>
             <div>
               <label htmlFor={fid("token")} className={fieldLabel}>
-                Auth token {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
+                {t("phone.agency.form.auth_token")} {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
               </label>
               <Input
                 id={fid("token")}
@@ -601,33 +610,33 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
                 autoComplete="new-password"
                 value={form.auth_token}
                 onChange={(e) => setForm((f) => ({ ...f, auth_token: e.target.value }))}
-                placeholder={status?.connected ? "Saved" : "••••••••••••••••••••••••••••••••"}
+                placeholder={status?.connected ? t("phone.agency.form.saved_placeholder") : "••••••••••••••••••••••••••••••••"}
                 className="font-mono text-[12.5px]"
               />
             </div>
           </div>
           {status?.connected && (
-            <p className="-mt-2 text-[12px] text-ink-3">Leave both blank to keep the saved credentials.</p>
+            <p className="-mt-2 text-[12px] text-ink-3">{t("phone.agency.form.keep_saved")}</p>
           )}
 
           {status?.voice_configured ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3.5 py-3">
               <div className="min-w-[200px] flex-1">
                 <p className="flex items-center gap-2 text-[13px] font-medium text-ink">
-                  Browser calling <StatusPill tone="green">On</StatusPill>
+                  {t("phone.agency.browser_calling")} <StatusPill tone="green">{t("phone.agency.on")}</StatusPill>
                 </p>
                 <p className="mt-0.5 text-[12px] text-ink-3">
-                  If calls fail with Twilio error 20101, regenerate the keys.
+                  {t("phone.agency.form.error_20101")}
                 </p>
               </div>
               <Button type="button" variant="outline" size="sm" onClick={handleReprovisionVoice} disabled={reprovisioning || saving} className="shrink-0">
                 {reprovisioning ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}
-                {reprovisioning ? "Regenerating…" : "Regenerate Keys"}
+                {reprovisioning ? t("phone.agency.form.regenerating") : t("phone.agency.form.regenerate")}
               </Button>
             </div>
           ) : (
             <p className="text-[12px] text-ink-3">
-              Browser calling is set up automatically from your Account SID and Auth Token.
+              {t("phone.agency.form.voice_auto")}
             </p>
           )}
 
@@ -638,7 +647,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
               onClick={() => setShowAdvancedVoice((v) => !v)}
               className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline"
             >
-              {showAdvancedVoice ? "Hide Advanced Options" : "Use My Own API Key and TwiML App"}
+              {showAdvancedVoice ? t("phone.agency.form.hide_advanced") : t("phone.agency.form.show_advanced")}
             </button>
             {status?.connected && (
               <label className="flex cursor-pointer select-none items-center gap-1.5 text-[12px] text-ink-3">
@@ -648,50 +657,50 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
                   onChange={(e) => setForceReprovisionVoice(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-line-2 accent-[#2563eb]"
                 />
-                Regenerate voice keys when saving
+                {t("phone.agency.form.regenerate_on_save")}
               </label>
             )}
           </div>
           {showAdvancedVoice && (
             <div className="grid grid-cols-1 gap-3 rounded-lg border border-line p-3.5 sm:grid-cols-3">
               <div>
-                <label htmlFor={fid("twiml")} className={fieldLabel}>TwiML App SID</label>
+                <label htmlFor={fid("twiml")} className={fieldLabel}>{t("phone.agency.form.twiml_sid")}</label>
                 <Input
                   id={fid("twiml")}
                   autoComplete="off"
                   spellCheck={false}
                   value={form.twiml_app_sid}
                   onChange={(e) => setForm((f) => ({ ...f, twiml_app_sid: e.target.value }))}
-                  placeholder={status?.voice_configured ? "Saved" : "APxxxxxxxx…"}
+                  placeholder={status?.voice_configured ? t("phone.agency.form.saved_placeholder") : "APxxxxxxxx…" /* i18n-ignore */}
                   className="font-mono text-[12.5px]"
                 />
-                <p className="mt-1 text-[11.5px] text-ink-4">Console → Voice → TwiML Apps</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">{t("phone.agency.form.twiml_where")}</p>
               </div>
               <div>
-                <label htmlFor={fid("keysid")} className={fieldLabel}>API Key SID</label>
+                <label htmlFor={fid("keysid")} className={fieldLabel}>{t("phone.agency.form.key_sid")}</label>
                 <Input
                   id={fid("keysid")}
                   autoComplete="off"
                   spellCheck={false}
                   value={form.api_key_sid}
                   onChange={(e) => setForm((f) => ({ ...f, api_key_sid: e.target.value }))}
-                  placeholder={status?.voice_configured ? "Saved" : "SKxxxxxxxx…"}
+                  placeholder={status?.voice_configured ? t("phone.agency.form.saved_placeholder") : "SKxxxxxxxx…" /* i18n-ignore */}
                   className="font-mono text-[12.5px]"
                 />
-                <p className="mt-1 text-[11.5px] text-ink-4">Console → Account → API Keys</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">{t("phone.agency.form.key_where")}</p>
               </div>
               <div>
-                <label htmlFor={fid("secret")} className={fieldLabel}>API secret</label>
+                <label htmlFor={fid("secret")} className={fieldLabel}>{t("phone.agency.form.secret")}</label>
                 <Input
                   id={fid("secret")}
                   type="password"
                   autoComplete="new-password"
                   value={form.api_secret}
                   onChange={(e) => setForm((f) => ({ ...f, api_secret: e.target.value }))}
-                  placeholder={status?.voice_configured ? "Saved" : "••••••••••••"}
+                  placeholder={status?.voice_configured ? t("phone.agency.form.saved_placeholder") : "••••••••••••"}
                   className="font-mono text-[12.5px]"
                 />
-                <p className="mt-1 text-[11.5px] text-ink-4">Shown once when you create the key</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">{t("phone.agency.form.secret_hint")}</p>
               </div>
             </div>
           )}
@@ -701,8 +710,8 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-ink-3">
               {status?.connected && !form.account_sid.trim()
-                ? "To load numbers for the saved account, enter its Account SID and Auth Token again."
-                : "Load the numbers on this Twilio account to pick a caller ID."}
+                ? t("phone.agency.form.reenter_to_load")
+                : t("phone.agency.form.load_hint")}
             </p>
             <Button
               type="button"
@@ -712,7 +721,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
               disabled={fetchingNumbers || !form.account_sid.trim() || !form.auth_token.trim()}
             >
               {fetchingNumbers ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Search aria-hidden="true" />}
-              {fetchingNumbers ? "Fetching…" : "Fetch Numbers"}
+              {fetchingNumbers ? t("phone.sub.account.fetching") : t("phone.agency.form.fetch")}
             </Button>
           </div>
 
@@ -726,19 +735,19 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
 
           <div>
             <label htmlFor={fid("wa")} className={fieldLabel}>
-              WhatsApp sender <span className="font-normal text-ink-4">(optional)</span>
+              {t("phone.agency.form.whatsapp")} <span className="font-normal text-ink-4">{t("phone.agency.form.optional")}</span>
             </label>
             <Input
               id={fid("wa")}
               type="tel"
               value={form.whatsapp_number}
               onChange={(e) => setForm((f) => ({ ...f, whatsapp_number: e.target.value }))}
-              placeholder={status?.whatsapp_configured ? "Saved" : "+14155238886"}
+              placeholder={status?.whatsapp_configured ? t("phone.agency.form.saved_placeholder") : "+14155238886"}
               className="font-mono text-[12.5px]"
               aria-describedby={fid("wa-hint")}
             />
             <p id={fid("wa-hint")} className="mt-1.5 text-[12px] text-ink-3">
-              A WhatsApp-enabled Twilio number: the Sandbox number for testing, or your approved WhatsApp Business sender.
+              {t("phone.agency.form.whatsapp_hint")}
             </p>
           </div>
 
@@ -761,13 +770,13 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
             {status?.connected && (
               <Button type="button" variant="ghost" size="sm" onClick={remove} disabled={removing} className="text-red-300 hover:bg-red-500/10 hover:text-red-200">
                 {removing && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {removing ? "Removing…" : "Remove Twilio"}
+                {removing ? t("phone.agency.form.removing") : t("phone.agency.form.remove")}
               </Button>
             )}
           </div>
           <Button type="submit" size="sm" disabled={saving}>
             {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {saving ? "Saving…" : status?.connected ? "Update Credentials" : "Save Credentials"}
+            {saving ? t("common:status.saving") : status?.connected ? t("phone.agency.form.update") : t("phone.agency.form.save")}
           </Button>
         </div>
       </form>
@@ -776,6 +785,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
 }
 
 function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onSelect }) {
+  const { t } = useTranslation("settings");
   // The chosen sub-account (kept by the parent, so a row's "Set up its own Twilio account" lands on it); the first
   // one when nothing is chosen or the chosen one is gone.
   const selected = accounts.find((a) => a.id === selectedId) || accounts[0] || null;
@@ -783,10 +793,10 @@ function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onS
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-      <Section flush title="Sub-accounts" description="Choose one to set its own Twilio account.">
+      <Section flush title={t("phone.agency.creation.title")} description={t("phone.agency.creation.description")}>
         {accounts.length === 0 ? (
           <div className="border-t border-line">
-            <EmptyState compact icon={Phone} title="No sub-accounts yet" body="Create a sub-account first, then give it its own Twilio credentials." />
+            <EmptyState compact icon={Phone} title={t("phone.agency.empty_title")} body={t("phone.agency.creation.empty_body")} />
           </div>
         ) : (
           <ul className="divide-y divide-line border-t border-line">
@@ -809,9 +819,9 @@ function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onS
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
-                      <span className="block truncate text-[11.5px] text-ink-3">{industryOf(acc) || acc.plan || "Sub-account"}</span>
+                      <span className="block truncate text-[11.5px] text-ink-3">{industryOf(acc) || acc.plan || t("phone.agency.cols.sub_account")}</span>
                     </span>
-                    {connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not set</StatusPill>}
+                    {connected ? <StatusPill tone="green">{t("phone.agency.connected")}</StatusPill> : <StatusPill>{t("phone.agency.not_set")}</StatusPill>}
                   </button>
                 </li>
               );
@@ -822,15 +832,15 @@ function AccountCreationTab({ accounts, statusByAccount, reload, selectedId, onS
 
       {!selected ? (
         <Section>
-          <EmptyState compact icon={Phone} title="No sub-account selected" body="Choose a sub-account on the left to set its Twilio credentials." />
+          <EmptyState compact icon={Phone} title={t("phone.agency.creation.none_selected")} body={t("phone.agency.creation.none_selected_body")} />
         </Section>
       ) : (
         <CredentialsForm
           key={selected.id}
           accountId={selected.id}
           accountName={selected.name}
-          heading={`Twilio for ${selected.name}`}
-          description="Leave blank to use the agency's Twilio account."
+          heading={t("phone.agency.creation.heading", { name: selected.name })}
+          description={t("phone.agency.creation.form_description")}
           initialStatus={statusByAccount[selected.id] || null}
           reload={reload}
         />

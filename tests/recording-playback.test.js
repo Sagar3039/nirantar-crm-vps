@@ -197,7 +197,7 @@ describe('call recording wiring (source)', () => {
     assert.ok(dial.lastIndexOf('currentCallSidRef.current = null') < dial.indexOf('device.connect('), 'and again right before connecting');
     const done = between(src, 'const doneAfterCall = async', 'useEffect(() => () => {');
     assert.match(done, /const callSid = currentCallSidRef\.current;[\s\S]*?currentCallSidRef\.current = null;/);
-    assert.match(done, /Couldn't save call notes - copy them before closing/);
+    assert.match(done, /t\("dialer\.toasts\.notes_not_saved"\)/);
     assert.match(done, /\} catch \(err\) \{\s*reportNotSaved\(err\);/, 'a failed fallback save is shown, not only logged');
     assert.match(src, /onRecordingStateChange=\{markCallRecorded\}/);
     assert.match(src, /const markCallRecorded = useCallback\(/);

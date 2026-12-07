@@ -1,0 +1,74 @@
+{
+  "title": "Usuarios y roles",
+  "description_one": "{{count}} usuario en la plataforma. Cambia roles, aprueba registros y suspende accesos.",
+  "description_many": "{{count}} usuarios en la plataforma. Cambia roles, aprueba registros y suspende accesos.",
+  "description_other": "{{count}} usuarios en la plataforma. Cambia roles, aprueba registros y suspende accesos.",
+  "search_placeholder": "Buscar por nombre, correo, teléfono o agencia…",
+  "search_label": "Buscar usuarios",
+  "filter_agency": "Filtrar por agencia",
+  "all_agencies_one": "Todas las agencias ({{count}})",
+  "all_agencies_many": "Todas las agencias ({{count}})",
+  "all_agencies_other": "Todas las agencias ({{count}})",
+  "filter_role": "Filtrar por rol",
+  "all_roles": "Todos los roles",
+  "loading": "Cargando usuarios…",
+  "you": "Tú",
+  "platform": "Plataforma",
+  "role_for": "Rol de {{name}}",
+  "roles": {
+    "platform_admin": "Administrador de la plataforma",
+    "agency_owner": "Propietario de la agencia",
+    "sub_account_admin": "Administrador de subcuenta",
+    "staff": "Miembro del equipo",
+    "viewer": "Lector"
+  },
+  "status": {
+    "active": "Activo",
+    "pending": "Pendiente de aprobación",
+    "suspended": "Suspendido"
+  },
+  "empty": {
+    "title": "Ningún usuario coincide",
+    "body": "Prueba con otra búsqueda, agencia o rol."
+  },
+  "table": {
+    "user": "Usuario",
+    "agency": "Agencia",
+    "role": "Rol",
+    "status": "Estado",
+    "actions": "Acciones"
+  },
+  "actions": {
+    "send_reset_title": "Enviarle por correo un enlace para restablecer la contraseña",
+    "send_reset": "Enviar restablecimiento",
+    "approve": "Aprobar usuario",
+    "suspend": "Suspender",
+    "reactivate": "Reactivar"
+  },
+  "toasts": {
+    "load_failed": "No se pudieron cargar los usuarios de la plataforma",
+    "updated": "Usuario actualizado correctamente",
+    "update_failed": "No se pudo actualizar el usuario"
+  },
+  "change_role": {
+    "title": "Asignar a {{name}} el rol {{role}}",
+    "platform_admin_note": "Un administrador de la plataforma puede ver y cambiar todo, en todas las agencias. Dáselo solo a quienes gestionan la plataforma.",
+    "agency_owner_note": "Un propietario de agencia gestiona una agencia y todas sus subcuentas. Elige qué agencia.",
+    "scoped_note": "Elige la agencia y luego las subcuentas en las que tendrá el rol {{role}}. Los roles que tenga en subcuentas de otras agencias se mantienen.",
+    "agency": "Agencia",
+    "choose_agency": "Elige una agencia",
+    "moving": "Ahora pertenece a {{agency}}: esto lo mueve a la agencia elegida como su propietario.",
+    "another_agency": "otra agencia",
+    "subaccounts": "Subcuentas",
+    "no_subaccounts": "Esta agencia aún no tiene subcuentas.",
+    "pick_min": "Elige al menos una subcuenta.",
+    "make": "Asignar {{role}}",
+    "done": "{{name}} ahora tiene el rol {{role}}.",
+    "done_owner": "{{name}} ahora es {{role}} de {{agency}}.",
+    "the_agency": "la agencia",
+    "done_scoped_one": "{{name}} ahora tiene el rol {{role}} en {{count}} subcuenta.",
+    "done_scoped_many": "{{name}} ahora tiene el rol {{role}} en {{count}} subcuentas.",
+    "done_scoped_other": "{{name}} ahora tiene el rol {{role}} en {{count}} subcuentas.",
+    "failed": "No se pudo cambiar el rol"
+  }
+}

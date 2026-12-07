@@ -1,0 +1,39 @@
+{
+  "title": "Quick Notes",
+  "trigger": "Quick notes",
+  "trigger_saved_one": "Quick notes, {{count}} saved",
+  "trigger_saved_other": "Quick notes, {{count}} saved",
+  "count_one": "<n>{{count}}</n> note · Private to you",
+  "count_other": "<n>{{count}}</n> notes · Private to you",
+  "close": "Close quick notes",
+  "new_note": "New note",
+  "placeholder": "Jot down a thought, number or deal note…",
+  "shortcut": "<k>Ctrl</k> <k>Enter</k> to save",
+  "save": "Save Note",
+  "search_placeholder": "Search notes…",
+  "loading": "Loading notes…",
+  "empty": {
+    "title": "No notes yet",
+    "body": "Write a note above. Notes are private and follow you on every page.",
+    "no_match_title": "No matching notes",
+    "no_match_body": "Try a different word, or clear the search."
+  },
+  "edit": "Edit note",
+  "copy": "Copy note",
+  "copied": "Note copied",
+  "delete": "Delete note",
+  "delete_confirm": {
+    "title": "Delete this note?",
+    "body": "The note is removed for good.",
+    "confirm": "Delete Note"
+  },
+  "toasts": {
+    "saved": "Note saved",
+    "save_failed": "Couldn't save the note. Check your connection and try again.",
+    "deleted": "Note deleted",
+    "delete_failed": "Couldn't delete the note. Try again.",
+    "updated": "Note updated",
+    "update_failed": "Couldn't update the note. Try again."
+  },
+  "footer": "Private to your account, synced across devices"
+}

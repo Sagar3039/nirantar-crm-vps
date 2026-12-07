@@ -1,0 +1,50 @@
+{
+  "title": "Delete this workspace",
+  "description": "Permanently remove this workspace and everything in it.",
+  "load_failed": "Could not load the deletion settings. Refresh the page to try again.",
+  "undo": "Undo Deletion",
+  "delete_button": "Delete This Workspace",
+  "export_first": "Download an export first (above): once the workspace is deleted, nothing can be recovered.",
+  "legal_hold_one": "{{count}} call recording is on legal hold, so this workspace cannot be deleted.",
+  "legal_hold_other": "{{count}} call recordings are on legal hold, so this workspace cannot be deleted.",
+  "release_holds": "Release each hold first in <link>Call Recordings</link>.",
+  "facts": {
+    "what_label": "What is deleted:",
+    "what": "every contact, company, opportunity, conversation, appointment, task, workflow, site, form, membership, invoice and payment record, uploaded file, and the phone and email settings. Call recording audio is deleted from the phone provider too.",
+    "when_label": "When:",
+    "when": "{{grace}} after you confirm. From the moment you confirm, everyone except the agency owner is locked out and published workflows stop.",
+    "undo_label": "How to undo:",
+    "undo": "until that date, an admin of this workspace or the agency owner can choose Undo Deletion here or on the screen people see when they sign in. The agency owner gets a notification and an email.",
+    "stays_label": "What stays:",
+    "stays": "team members keep their logins (they just lose access to this workspace), and the audit log keeps a record of the deletion."
+  },
+  "confirm": {
+    "title": "Delete \"{{name}}\" permanently?",
+    "locked_out": "Everyone except the agency owner is locked out right away, and published workflows stop.",
+    "in_grace": "In {{grace}}, everything in this workspace is permanently deleted: contacts, conversations, opportunities, appointments, workflows, sites, payment records, uploaded files and call recordings.",
+    "until_then": "Until then, you or the agency owner can undo it. The agency owner is told now.",
+    "type_name": "Type the name of the workspace to confirm.",
+    "type_id": "This workspace has no name: type its ID to confirm.",
+    "button": "Delete Workspace"
+  },
+  "pending": {
+    "will_be_deleted": "This workspace will be permanently deleted on {{date}} ({{left}}).",
+    "asked_by": "{{name}} asked for it.",
+    "agency_asked": "Until then nothing has been removed. The agency asked for this deletion, so only the agency owner can undo it.",
+    "admin_can_undo": "Until then nothing has been removed, and an admin of this workspace or the agency owner can undo it.",
+    "started": "The deletion has started and can no longer be undone."
+  },
+  "locked": {
+    "request": "Ask to keep it",
+    "reason": "The agency asked for this deletion, so only the agency owner can undo it.",
+    "help": "Ask them to keep this workspace before the deletion date."
+  },
+  "toasts": {
+    "undone": "Deletion cancelled. Nothing was removed.",
+    "undone_description": "Published workflows were moved to draft when the deletion was requested. Publish the ones you need again.",
+    "undo_failed": "Could not undo the deletion",
+    "scheduled": "Workspace scheduled for deletion",
+    "scheduled_description": "It will be deleted on {{date}} unless someone undoes it.",
+    "schedule_failed": "Could not schedule the deletion"
+  }
+}

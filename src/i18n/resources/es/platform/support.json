@@ -1,0 +1,51 @@
+{
+  "title": "Soporte",
+  "description": "Solicitudes que la gente envía desde Atención al cliente. Cada una es privada para quien la envía y los administradores de la plataforma.",
+  "open_desk": "Abrir mesa de soporte",
+  "contact_details": "Datos de contacto",
+  "export_csv": "Exportar CSV",
+  "search_placeholder": "Buscar por asunto o solicitante…",
+  "loading": "Cargando solicitudes…",
+  "load_failed": "No se pudieron cargar las solicitudes",
+  "try_again": "Intentar de nuevo",
+  "load_more": "Cargar más",
+  "new_message": "Mensaje nuevo",
+  "message_count_one": "{{count}} mensaje",
+  "message_count_many": "{{count}} mensajes",
+  "message_count_other": "{{count}} mensajes",
+  "no_name": "Sin nombre",
+  "none": "Ninguna",
+  "nobody": "Nadie",
+  "filters": {
+    "topic": "Tema",
+    "any_topic": "Cualquier tema",
+    "assignee": "Asignado a",
+    "anyone": "Cualquiera",
+    "nobody_yet": "Nadie todavía"
+  },
+  "empty": {
+    "no_match": "Ninguna solicitud coincide",
+    "no_match_body": "Cambia o borra los filtros.",
+    "no_open": "No hay solicitudes abiertas",
+    "none_here": "No hay solicitudes aquí",
+    "none_body": "Las solicitudes que envía la gente aparecen aquí.",
+    "clear_filters": "Borrar filtros"
+  },
+  "table": {
+    "caption": "Solicitudes de soporte",
+    "request": "Solicitud",
+    "from": "De",
+    "status": "Estado",
+    "priority": "Prioridad",
+    "assignee": "Asignado a",
+    "updated": "Actualizada"
+  },
+  "toasts": {
+    "exported_one": "{{count}} solicitud exportada.",
+    "exported_many": "{{count}} solicitudes exportadas.",
+    "exported_other": "{{count}} solicitudes exportadas.",
+    "exported_truncated_one": "{{count}} solicitud exportada. Solo las más recientes: acota los filtros para obtener el resto.",
+    "exported_truncated_many": "{{count}} solicitudes exportadas. Solo las más recientes: acota los filtros para obtener el resto.",
+    "exported_truncated_other": "{{count}} solicitudes exportadas. Solo las más recientes: acota los filtros para obtener el resto."
+  }
+}

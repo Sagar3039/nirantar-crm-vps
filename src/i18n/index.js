@@ -19,7 +19,7 @@ import { setLibTranslator } from "../lib/libText.js";
 /** Loaded with the app: the shell (menus, the language menu) and the words every screen shares. */
 export const CORE_NAMESPACES = ["common", "nav"];
 /** Loaded when a module's screen first asks for them (useTranslation("contacts")), per language. */
-export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites"];
+export const MODULE_NAMESPACES = ["contacts", "conversations", "automation", "billing", "lib", "payments", "reputation", "sites", "settings", "shell", "search", "platform"];
 export const NAMESPACES = [...CORE_NAMESPACES, ...MODULE_NAMESPACES];
 
 /*

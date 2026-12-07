@@ -1,0 +1,290 @@
+{
+  "title": "Phone",
+  "title_full": "Phone dialer",
+  "open_dialer": "Open phone dialer",
+  "close_dialer": "Close phone dialer",
+  "drag_hint": "Drag to move. Double-click to reset position.",
+  "pin": "Pin dialer",
+  "unpin": "Unpin dialer",
+  "pin_hint": "Pin dialer so it stays open",
+  "unpin_hint": "Unpin dialer (closes on outside click)",
+  "expand": "Expand dialer",
+  "collapse": "Collapse dialer",
+  "close": "Close dialer",
+  "close_drawer": "Close {{title}}",
+  "close_protection": "A call is in progress. Leaving will hang it up.",
+  "view": "Dialer view",
+  "number_to_call": "Phone number to call",
+  "enter_number": "Enter a number",
+  "delete_digit": "Delete last digit",
+  "start_call": "Start Call",
+  "end_call": "End Call",
+  "mute": "Mute",
+  "unmute": "Unmute",
+  "open_contact": "Open contact",
+  "phone_number": "Phone number",
+  "searching": "Searching…",
+  "unknown_caller": "Unknown caller",
+  "call_name": "Call {{name}}",
+  "call_time": "Call time {{time}}",
+  "from": "From <n>{{number}}</n>",
+  "from_at": "From <n>{{number}}</n> · <tm>{{time}}</tm>",
+  "tabs": {
+    "keypad": "Keypad",
+    "recents": "Recents",
+    "contacts": "Contacts",
+    "voicemail": "Voicemail",
+    "queue": "Queue"
+  },
+  "keys": {
+    "star": "Star",
+    "pound": "Pound"
+  },
+  "status": {
+    "ready": "Ready",
+    "no_number": "No Number",
+    "pinned": "Pinned"
+  },
+  "state": {
+    "on_hold": "On Hold",
+    "connected": "Connected",
+    "ringing": "Ringing…",
+    "dialing": "Dialing…"
+  },
+  "controls": {
+    "hold": "Hold",
+    "resume": "Resume",
+    "scripts": "Scripts",
+    "notes": "Notes",
+    "message": "Message",
+    "transfer": "Transfer"
+  },
+  "hold": {
+    "title": "Call on hold",
+    "body": "The caller hears the hold announcement.",
+    "resume": "Resume Call"
+  },
+  "notes": {
+    "title": "Call Notes",
+    "label": "Notes for this call",
+    "placeholder": "Type notes for this call. They carry over to the summary…",
+    "tags": {
+      "interested": "Interested",
+      "follow_up": "Follow up",
+      "callback": "Callback",
+      "voicemail": "Voicemail"
+    }
+  },
+  "sms": {
+    "title": "Send SMS",
+    "to": "To {{number}}",
+    "placeholder": "Type a message…",
+    "templates": {
+      "calling_now": "Calling you right now, please pick up.",
+      "call_back": "Could you please call me back when free?",
+      "thanks": "Thanks for speaking with me today!",
+      "sent_email": "Sent the information over to your email."
+    }
+  },
+  "scripts": {
+    "title": "Call Scripts",
+    "section": "Script section",
+    "tabs": {
+      "intro": "Intro",
+      "discovery": "Discovery",
+      "objections": "Objections",
+      "closing": "Closing"
+    },
+    "intro": {
+      "greeting": "👋 Greeting: 'Hi [Name], this is [My Name] calling from [Company]. How are you doing today?'",
+      "purpose": "🎯 Purpose: 'I am following up on your inquiry about our CRM automation platform.'",
+      "hook": "⏱️ Hook: 'Do you have 2 minutes to talk about streamlining your client pipeline?'"
+    },
+    "discovery": {
+      "bottleneck": "❓ 'What is your primary bottleneck right now when converting leads to appointments?'",
+      "time": "❓ 'How much time does your team currently spend on manual follow-ups each week?'",
+      "integrate": "❓ 'Are you looking to integrate automated SMS and WebRTC calling directly into your workflow?'"
+    },
+    "objections": {
+      "price": "💰 Price Concern: 'I completely understand budget is top of mind. Most of our clients see an ROI in week 1 from recovered missed calls.'",
+      "no_time": "⏰ No Time: 'Understood. That's exactly why we automated follow-ups so you save 10+ hours a week.'",
+      "competitor": "🔄 Using Competitor: 'Many clients switched over because our unified inbox and sub-account workflows are built for agencies.'"
+    },
+    "closing": {
+      "next_step": "📅 Next Step: 'Would tomorrow at 2:00 PM or Thursday at 11:00 AM work better for a 15-minute walkthrough?'",
+      "confirmation": "📧 Confirmation: 'I'll shoot you an invite with our calendar link right now over SMS and email.'"
+    }
+  },
+  "transfer": {
+    "title": "Transfer Call",
+    "description": "Sends the caller straight to the number below and ends your side of the call.",
+    "destination": "Destination number",
+    "transferring": "Transferring…",
+    "quick_pick": "Quick pick"
+  },
+  "after": {
+    "ended": "Call Ended",
+    "summary": "Call Summary",
+    "duration": "Duration",
+    "recorded": "This call was recorded",
+    "view_recording": "View Recording",
+    "notes_label": "Call notes",
+    "notes_placeholder": "Add notes for this call…",
+    "outcome": "Outcome",
+    "save": "Save and Log Call"
+  },
+  "outcomes": {
+    "connected": "Connected",
+    "voicemail": "Voicemail",
+    "follow_up": "Follow Up Needed",
+    "appointment": "Appointment Booked",
+    "not_interested": "Not Interested",
+    "wrong_number": "Wrong / Invalid Number"
+  },
+  "call_status": {
+    "completed": "Completed",
+    "missed": "Missed",
+    "busy": "Busy",
+    "failed": "Failed",
+    "no_answer": "No answer",
+    "canceled": "Canceled",
+    "voicemail": "Voicemail"
+  },
+  "caller_id": {
+    "title": "Caller ID",
+    "close": "Close caller ID menu",
+    "account": "Account",
+    "none": "No number assigned",
+    "set_up": "Set Up Number",
+    "calling_from": "Calling from {{number}}. Change caller ID",
+    "change": "Change caller ID",
+    "from": "From",
+    "last_used": "Last used with this contact",
+    "last_used_hint": "This contact last texted or called this number. Pick another number to change it.",
+    "default": "Default",
+    "default_full": "Default caller ID",
+    "numbers_one": "{{count}} number",
+    "numbers_other": "{{count}} numbers",
+    "assigned": "Assigned <n>({{total}})</n>",
+    "assigned_label": "Assigned numbers",
+    "none_yet": "No numbers assigned to this account yet.",
+    "only_assigned": "Only numbers assigned to this account in Phone System can be used. Assign more there.",
+    "manage": "Manage Numbers"
+  },
+  "toasts": {
+    "transfer_failed": "Transfer failed: {{error}}",
+    "unknown_error": "unknown error",
+    "note_saved": "Note saved to Quick Notes",
+    "note_failed": "Could not save note",
+    "sms_sent": "SMS sent to {{number}}",
+    "sms_failed": "Failed to send SMS",
+    "sms_error": "Could not send SMS",
+    "no_number_redirect": "No Twilio phone number assigned. Redirecting to Phone System Settings…",
+    "mic_requested": "Microphone access requested. Please allow microphone permissions in your browser.",
+    "token_failed": "Could not generate Twilio Voice token. Please verify your Twilio credentials.",
+    "call_failed": "Call failed: {{error}}",
+    "call_failed_connect": "Call failed: Could not connect to Twilio. Check your Twilio settings.",
+    "pinned": "Dialer pinned — stays open while navigating",
+    "unpinned": "Dialer unpinned (closes on outside click)",
+    "no_active_call": "No active call found to transfer",
+    "no_active_call_short": "No active call to transfer",
+    "invalid_destination": "Please provide a valid destination number",
+    "no_destination": "No destination number provided",
+    "transferred": "Call successfully transferred to {{number}}",
+    "notes_not_saved": "Couldn't save call notes - copy them before closing",
+    "call_not_logged": "Couldn't save this call to the activity log",
+    "notes_copied": "Notes copied",
+    "copy_failed": "Could not copy - select the text and copy it manually."
+  },
+  "twilio": {
+    "e20101": "Twilio Voice Error (20101): Invalid Access Token. Your Twilio account may be suspended or unfunded on console.twilio.com, or the Voice API Key needs regeneration. Go to Settings → Phone Integration to check status or click 'Regenerate WebRTC Keys'.",
+    "e31002": "Twilio declined the call (31002): your TwiML App's Voice Request URL rejected or errored on this request. Check the Cloud Functions logs for voiceOutbound.",
+    "token_expired": "Twilio Access Token expired ({{code}}): the API Key/Secret used to sign this token no longer matches what's on your Twilio account. Re-save your Twilio credentials in Phone Settings.",
+    "token_invalid": "Twilio Access Token invalid ({{code}}): the API Key/Secret used to sign this token no longer matches what's on your Twilio account. Re-save your Twilio credentials in Phone Settings.",
+    "e31005": "Twilio Connection Error (31005): To make browser calls, ensure a TwiML App SID (AP...) and API Key (SK...) are configured in Phone Settings.",
+    "e31603": "Call Declined (31603): Twilio rejected this call before it could connect. If you're on a Twilio Trial account, you can only call verified numbers. Otherwise, check the Cloud Functions logs for errors in the voiceOutbound webhook.",
+    "device_error": "Twilio Device Error: {{error}}",
+    "call_error": "Call Failed: {{error}}"
+  },
+  "incoming": {
+    "title": "Incoming call",
+    "in_progress": "Call in progress",
+    "on_call": "On call · {{time}}",
+    "unknown_number": "Unknown number",
+    "mic_needed": "Allow microphone access to answer calls in the browser.",
+    "decline": "Decline",
+    "answer": "Answer",
+    "end": "End"
+  },
+  "recents": {
+    "loading": "Loading calls…",
+    "load_more_failed": "Couldn't load more calls. Try again.",
+    "empty_title": "No recent calls",
+    "empty_body": "Calls you make from this account show up here.",
+    "hide_recording": "Hide recording",
+    "play_recording": "Play recording",
+    "load_more": "Load more calls"
+  },
+  "contacts": {
+    "loading": "Loading contacts…",
+    "search_placeholder": "Search contacts…",
+    "newest_of": "Newest of {{total}} contacts. Search to find anyone else.",
+    "no_match_title": "No matching contacts",
+    "no_match_body": "Try a different name or number.",
+    "empty_title": "No contacts with phone numbers",
+    "empty_body": "Add a phone number to a contact to call it from here."
+  },
+  "voicemail": {
+    "title": "Voicemails",
+    "loading": "Loading voicemails…",
+    "load_failed": "Couldn't load voicemails.",
+    "load_more_failed": "Couldn't load more voicemails. Try again.",
+    "locked_title": "Voicemails are locked",
+    "locked_body": "Recording available - ask an admin for access to call recordings.",
+    "request_label": "Call recordings",
+    "refresh": "Refresh voicemails",
+    "empty_title": "No voicemails yet",
+    "empty_body": "Voicemails left on your numbers appear here.",
+    "call_back": "Call back {{number}}",
+    "load_more": "Load more voicemails",
+    "view_all": "View All Recordings"
+  },
+  "queue": {
+    "title": "Call Queue",
+    "loading": "Loading queue…",
+    "invalid_phone": "Please provide a valid phone number",
+    "already_queued": "Contact is already in the queue",
+    "added": "Added {{name}} to queue",
+    "clear_confirm": {
+      "title": "Clear the call queue?",
+      "body": "Every number waiting in the queue is removed. Your call history is kept.",
+      "confirm": "Clear Queue"
+    },
+    "cleared": "Queue cleared",
+    "no_missed": "No new missed calls found to import",
+    "imported_one": "Imported {{count}} missed call callback",
+    "imported_other": "Imported {{count}} missed call callbacks",
+    "import_failed": "Failed to import missed calls",
+    "import_missed": "Import Missed",
+    "import_missed_hint": "Import missed calls as callbacks",
+    "add_hint": "Add a number to the queue",
+    "clear": "Clear queue",
+    "add_title": "Add to Queue",
+    "close_add": "Close add to queue",
+    "search_placeholder": "Search contacts by name or phone…",
+    "add_name": "Add {{name}} to queue",
+    "name_optional": "Name (optional)",
+    "call_next": "Call Next: {{name}}",
+    "empty_title": "Queue is empty",
+    "empty_body": "Import missed calls or add contacts to call them one after another.",
+    "add_contact": "Add Contact",
+    "remove": "Remove from queue",
+    "remove_name": "Remove {{name}} from queue",
+    "reasons": {
+      "manual_addition": "Manual addition",
+      "missed_callback": "Missed Call Callback",
+      "contact_list": "Contact List",
+      "manual_entry": "Manual Entry"
+    }
+  }
+}

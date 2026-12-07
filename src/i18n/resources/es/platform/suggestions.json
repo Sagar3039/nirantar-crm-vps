@@ -1,0 +1,56 @@
+{
+  "title": "Sugerencias",
+  "description": "Mejoras del producto publicadas por todas las personas que usan {{brand}}. Los autores, votantes y seguidores reciben un aviso cuando cambia el estado o respondes.",
+  "open_board": "Abrir tablero",
+  "export_csv": "Exportar CSV",
+  "search_placeholder": "Buscar sugerencias…",
+  "load_failed": "No se pudieron cargar las sugerencias",
+  "try_again": "Intentar de nuevo",
+  "load_more": "Cargar más",
+  "pinned": "Fijada",
+  "status_of": "Estado de {{title}}",
+  "priority_of": "Prioridad de {{title}}",
+  "none": "Ninguna",
+  "filters": {
+    "place": "Ubicación",
+    "category": "Categoría",
+    "any_category": "Cualquier categoría",
+    "priority": "Prioridad",
+    "any_priority": "Cualquier prioridad",
+    "no_priority": "Sin prioridad",
+    "assignee": "Asignado a",
+    "anyone": "Cualquiera",
+    "sort": "Ordenar",
+    "best_match": "Mejor coincidencia",
+    "trending": "Tendencias"
+  },
+  "empty": {
+    "no_match": "Ninguna sugerencia coincide",
+    "no_match_body": "Cambia o borra los filtros.",
+    "nothing_here": "No hay nada aquí: {{board}}",
+    "nothing_body": "Las sugerencias que publica la gente aparecen en el tablero.",
+    "clear_filters": "Borrar filtros"
+  },
+  "table": {
+    "suggestion": "Sugerencia",
+    "status": "Estado",
+    "priority": "Prioridad",
+    "votes": "Votos",
+    "comments": "Comentarios",
+    "assignee": "Asignado a",
+    "updated": "Actualizada"
+  },
+  "toasts": {
+    "saved": "Guardado.",
+    "moved": "Movida a {{status}}.",
+    "moved_notified_one": "Movida a {{status}}. Se avisó a {{count}} persona.",
+    "moved_notified_many": "Movida a {{status}}. Se avisó a {{count}} personas.",
+    "moved_notified_other": "Movida a {{status}}. Se avisó a {{count}} personas.",
+    "exported_one": "{{count}} sugerencia exportada.",
+    "exported_many": "{{count}} sugerencias exportadas.",
+    "exported_other": "{{count}} sugerencias exportadas.",
+    "exported_truncated_one": "{{count}} sugerencia exportada. Solo las primeras: acota los filtros para obtener el resto.",
+    "exported_truncated_many": "{{count}} sugerencias exportadas. Solo las primeras: acota los filtros para obtener el resto.",
+    "exported_truncated_other": "{{count}} sugerencias exportadas. Solo las primeras: acota los filtros para obtener el resto."
+  }
+}

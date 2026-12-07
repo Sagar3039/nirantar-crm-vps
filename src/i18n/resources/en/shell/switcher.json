@@ -1,0 +1,20 @@
+{
+  "sub_account": "Sub Account",
+  "switch_account": "Switch account",
+  "search_placeholder": "Search accounts…",
+  "search_label": "Search accounts",
+  "to_platform": "Switch to Platform View",
+  "to_agency": "Switch to Agency View",
+  "all_accounts": "All Accounts",
+  "assigned_accounts": "Assigned Accounts",
+  "open_dashboard": "Open dashboard",
+  "open_account_dashboard": "Open {{name}} dashboard",
+  "no_match": "No accounts match your search.",
+  "create": "Create Sub-Account",
+  "current_account": "Current account: {{name}}",
+  "platform_view": "Platform View",
+  "agency_view": "Agency View",
+  "select": "Select Sub-Account",
+  "all_client_accounts": "All client accounts",
+  "your_assigned": "Your assigned accounts"
+}

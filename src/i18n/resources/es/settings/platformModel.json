@@ -1,0 +1,275 @@
+{
+  "sections": {
+    "overview": {
+      "label": "Resumen",
+      "summary": "El estado de cada servicio de un vistazo."
+    },
+    "access": {
+      "label": "Registros y mantenimiento",
+      "summary": "Quién puede registrarse y el modo de mantenimiento."
+    },
+    "defaults": {
+      "label": "Valores predeterminados de nuevas agencias",
+      "summary": "Duración de la prueba gratuita, oferta para fundadores y límites de los planes."
+    },
+    "legal": {
+      "label": "Enlaces legales",
+      "summary": "Enlaces a los términos, la privacidad y la política de reembolsos que ven las agencias."
+    },
+    "support": {
+      "label": "Atención al cliente",
+      "summary": "Cómo contactan las agencias con tu equipo."
+    },
+    "email": {
+      "label": "Correo electrónico (AWS SES)",
+      "summary": "La cuenta de AWS por la que sale cada correo."
+    },
+    "sms": {
+      "label": "SMS y llamadas",
+      "summary": "La cuenta de Twilio de la plataforma y los códigos de inicio de sesión."
+    },
+    "whatsapp": {
+      "label": "WhatsApp",
+      "summary": "WhatsApp Business Platform a través de la aplicación de Meta."
+    },
+    "system-workflows": {
+      "label": "Flujos de trabajo del sistema",
+      "summary": "Correos, notificaciones, ventanas emergentes y banners automáticos cuando ocurren eventos de la plataforma."
+    },
+    "broadcasts": {
+      "label": "Difusiones",
+      "summary": "Anuncios para tus usuarios: avisos de mantenimiento, ofertas, nuevas funciones, boletines."
+    },
+    "delivery-log": {
+      "label": "Registro de entregas",
+      "summary": "Cada mensaje de la plataforma: en cola, enviado, fallido, omitido o leído."
+    },
+    "meta": {
+      "label": "Facebook e Instagram",
+      "summary": "La aplicación de Meta con la que las subcuentas conectan sus páginas."
+    },
+    "lead-ads": {
+      "label": "Lead Ads",
+      "summary": "Prospectos de los formularios de anuncios de Facebook e Instagram."
+    },
+    "social": {
+      "label": "Aplicaciones del Planificador social",
+      "summary": "Aplicaciones de LinkedIn, Google, Threads, Pinterest y TikTok."
+    },
+    "media": {
+      "label": "Aplicaciones de Almacenamiento multimedia",
+      "summary": "Importaciones de Google Drive y Canva en Almacenamiento multimedia."
+    },
+    "payments": {
+      "label": "Pagos (Razorpay)",
+      "summary": "Cómo pagan las agencias a la plataforma."
+    },
+    "gst": {
+      "label": "Facturas con GST",
+      "summary": "El registro de GST de la plataforma y los archivos GSTR-1."
+    },
+    "history": {
+      "label": "Historial de cambios",
+      "summary": "Quién cambió cada ajuste y cuándo."
+    }
+  },
+  "groups": {
+    "platform": "Plataforma",
+    "messaging": "Mensajería",
+    "apps": "Aplicaciones",
+    "billing": "Facturación",
+    "security": "Seguridad"
+  },
+  "legal": {
+    "terms_label": "Términos del servicio",
+    "terms_hint": "Déjalo vacío para usar la página /terms de este sitio.",
+    "privacy_label": "Política de privacidad",
+    "privacy_hint": "Déjalo vacío para usar la página /privacy de este sitio.",
+    "refund_label": "Política de reembolsos y cancelaciones",
+    "refund_hint": "Razorpay la pide antes de aprobar los pagos reales. Se oculta mientras esté vacía.",
+    "too_long": "Usa como máximo {{max}} caracteres.",
+    "invalid": "Ingresa un enlace que empiece con https:// o una página de este sitio como /terms.",
+    "terms_link": "Términos",
+    "privacy_link": "Privacidad",
+    "refund_link": "Reembolsos y cancelaciones"
+  },
+  "trial": {
+    "days_invalid": "Ingresa un número entero de días entre {{min}} y {{max}}.",
+    "seats_invalid": "Ingresa un número entero de plazas entre 0 y {{max}}.",
+    "seats_taken_one": "Ya se ocupó {{count}} plaza, así que debe haber al menos {{count}}.",
+    "seats_taken_many": "Ya se ocuparon {{count}} plazas, así que debe haber al menos {{count}}.",
+    "seats_taken_other": "Ya se ocuparon {{count}} plazas, así que debe haber al menos {{count}}."
+  },
+  "history": {
+    "filter_settings": "Cambios en la configuración de la plataforma",
+    "filter_social": "Aplicaciones del Planificador social",
+    "filter_media": "Aplicaciones de Almacenamiento multimedia",
+    "filter_all": "Todo lo que hizo tu equipo",
+    "docs": {
+      "platform_config": "la configuración de la plataforma",
+      "email": "la configuración de correo electrónico (AWS SES)",
+      "meta": "la aplicación de Meta",
+      "whatsapp": "la configuración de WhatsApp",
+      "lead_ads": "el ajuste de Lead Ads",
+      "social": "una aplicación del Planificador social",
+      "media": "las aplicaciones de Almacenamiento multimedia",
+      "tax_profile": "la configuración de GST",
+      "trial_policy": "los valores predeterminados de nuevas agencias",
+      "suggestions_board": "el tablero de sugerencias"
+    },
+    "and_more": "{{list}} y {{n}} más",
+    "changed": "cambió {{name}}",
+    "made_change": "hizo un cambio"
+  },
+  "status": {
+    "unknown": "No se pudo comprobar",
+    "unknown_detail": "Inténtalo de nuevo en un momento.",
+    "not_set_up": "Sin configurar",
+    "email": {
+      "none": "No se pueden enviar códigos de inicio de sesión, restablecimientos ni notificaciones.",
+      "old_provider": "Proveedor anterior",
+      "old_provider_detail": "Todavía usa SendGrid. Configura AWS SES para reemplazarlo.",
+      "needs_from": "Falta una dirección de remitente",
+      "needs_from_detail": "Guarda una dirección de remitente en tu propio dominio.",
+      "paused": "Envío en pausa",
+      "paused_detail": "AWS pausó los envíos de esta cuenta. Abre la consola de AWS.",
+      "sandbox_detail": "Sandbox de AWS: solo las direcciones verificadas reciben correo.",
+      "sending_from_tracked": "AWS SES desde {{domain}}, con seguimiento de entregas.",
+      "sending_from": "AWS SES desde {{domain}}.",
+      "sending_tracked": "AWS SES, con seguimiento de entregas.",
+      "sending_plain": "AWS SES.",
+      "sending": "Enviando",
+      "set_up_detail": "AWS SES. Ábrelo para revisar la cuenta."
+    },
+    "test_mode": "Modo de prueba",
+    "set_up": "Configurado",
+    "sms": {
+      "keys_refused": "Claves rechazadas",
+      "keys_refused_detail": "Twilio rechazó las claves guardadas: los mensajes y las llamadas se detuvieron para una cuenta.",
+      "none": "Los códigos de inicio de sesión por mensaje de texto están desactivados hasta que se guarde la cuenta de Twilio de la plataforma.",
+      "unreachable": "Twilio no responde",
+      "unreachable_detail": "La última comprobación de mensajes entrantes no pudo conectar con Twilio.",
+      "no_verify": "Sin servicio Verify",
+      "no_verify_detail": "Vuelve a guardar la cuenta de Twilio para crear uno para los códigos de inicio de sesión.",
+      "on_number_calls": "Códigos de inicio de sesión activados, número predeterminado configurado, llamadas activadas.",
+      "on_number": "Códigos de inicio de sesión activados, número predeterminado configurado.",
+      "on_calls": "Códigos de inicio de sesión activados, llamadas activadas.",
+      "on": "Códigos de inicio de sesión activados."
+    },
+    "connected": "Conectado",
+    "payments": {
+      "demo": "Modo demo",
+      "demo_detail": "No hay proveedor de pagos: solo funcionan las tarjetas de prueba.",
+      "live": "En vivo",
+      "keys_live": "Claves de {{name}} en vivo.",
+      "keys_test": "Claves de {{name}} en modo de prueba.",
+      "stripe_legacy": "Stripe (heredado)",
+      "demo_name": "Demo",
+      "not_working": "No funciona",
+      "not_configured": "{{name}} no está configurado por completo, así que se rechazan los pagos.",
+      "test_keys": "Claves de prueba de {{name}}: no se mueve dinero real.",
+      "live_detail": "{{name}}, {{currency}}."
+    },
+    "webhooks": {
+      "failed_one": "{{count}} fallido",
+      "failed_many": "{{count}} fallidos",
+      "failed_other": "{{count}} fallidos",
+      "last": "Último: {{what}}.",
+      "some_failed": "No se pudieron procesar algunos eventos de pago.",
+      "none": "Ninguno aún",
+      "none_detail": "No se ha recibido ningún evento de pago.",
+      "working": "Funcionando",
+      "working_detail_one": "Último evento {{when}}; el último se procesó correctamente.",
+      "working_detail_many": "Último evento {{when}}; los últimos {{count}} se procesaron todos.",
+      "working_detail_other": "Último evento {{when}}; los últimos {{count}} se procesaron todos.",
+      "received": "recibido"
+    },
+    "social": {
+      "none": "Solo se puede conectar Bluesky (no necesita aplicación).",
+      "apps": "{{n}} de {{total}} aplicaciones"
+    },
+    "access": {
+      "maintenance": "Mantenimiento activado",
+      "maintenance_detail": "Todos excepto los administradores de la plataforma tienen el acceso bloqueado.",
+      "open": "Abierto",
+      "signups_open": "Las nuevas agencias pueden registrarse.",
+      "signups_closed": "Registros cerrados: solo personas invitadas."
+    },
+    "meta": {
+      "with_lead_ads": "Messenger, Instagram y Lead Ads.",
+      "basic": "Messenger e Instagram.",
+      "none": "Las subcuentas aún no pueden conectar páginas."
+    },
+    "whatsapp": {
+      "embedded": "Embedded Signup",
+      "embedded_detail": "Las subcuentas conectan su propio número en pocos clics.",
+      "manual": "Solo manual",
+      "manual_detail": "Agrega un ID de configuración de Embedded Signup para la forma fácil.",
+      "needs_meta": "Necesita la aplicación de Meta",
+      "needs_meta_detail": "Primero configura Facebook e Instagram."
+    },
+    "gst": {
+      "on": "Activado",
+      "regular": "Facturas fiscales con GST.",
+      "composition": "Comprobantes de suministro, sin GST.",
+      "off": "Desactivado",
+      "off_detail": "Las facturas de las agencias no llevan GST."
+    },
+    "defaults": {
+      "trial_days": "Prueba de {{days}} días",
+      "default_trial": "Prueba predeterminada",
+      "founding_open_one": "Oferta para fundadores abierta: queda {{count}} plaza.",
+      "founding_open_many": "Oferta para fundadores abierta: quedan {{count}} plazas.",
+      "founding_open_other": "Oferta para fundadores abierta: quedan {{count}} plazas.",
+      "founding_closed": "Oferta para miembros fundadores cerrada o completa."
+    },
+    "ai": {
+      "key_found": "Clave encontrada",
+      "key_found_detail": "Los agentes de IA, los pasos de IA en flujos de trabajo y las ideas de texto funcionan.",
+      "no_key": "Sin clave",
+      "no_key_detail": "Configura ANTHROPIC_API_KEY en las funciones para activar la IA."
+    },
+    "storage": {
+      "unlimited": "Ilimitado",
+      "limited": "Limitado por plan",
+      "unlimited_detail": "Ningún plan tiene límite de almacenamiento; archivos de hasta 500 MB cada uno.",
+      "limited_detail": "Cada plan define su propio límite de almacenamiento."
+    },
+    "labels": {
+      "access": "Acceso a la plataforma",
+      "email": "Correo electrónico",
+      "sms": "SMS y códigos de inicio de sesión",
+      "payments": "Pagos",
+      "webhooks": "Webhooks de pago",
+      "meta": "Facebook e Instagram",
+      "whatsapp": "WhatsApp",
+      "social": "Planificador social",
+      "gst": "Facturas con GST",
+      "defaults": "Nuevas agencias",
+      "ai": "IA (Anthropic)",
+      "storage": "Almacenamiento multimedia"
+    }
+  },
+  "time": {
+    "just_now": "justo ahora",
+    "minutes_ago_one": "hace {{count}} min",
+    "minutes_ago_many": "hace {{count}} min",
+    "minutes_ago_other": "hace {{count}} min",
+    "hours_ago_one": "hace {{count}} hora",
+    "hours_ago_many": "hace {{count}} horas",
+    "hours_ago_other": "hace {{count}} horas",
+    "days_ago_one": "hace {{count}} día",
+    "days_ago_many": "hace {{count}} días",
+    "days_ago_other": "hace {{count}} días"
+  },
+  "problems": {
+    "line": "{{label}}: {{status}}. {{detail}}",
+    "billing_serious_one": "Revisión de facturación del {{date}}: {{count}} diferencia entre Razorpay y el CRM, {{high}} grave. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_serious_many": "Revisión de facturación del {{date}}: {{count}} diferencias entre Razorpay y el CRM, {{high}} graves. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_serious_other": "Revisión de facturación del {{date}}: {{count}} diferencias entre Razorpay y el CRM, {{high}} graves. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_one": "Revisión de facturación del {{date}}: {{count}} diferencia entre Razorpay y el CRM. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_many": "Revisión de facturación del {{date}}: {{count}} diferencias entre Razorpay y el CRM. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_other": "Revisión de facturación del {{date}}: {{count}} diferencias entre Razorpay y el CRM. El informe se envió por correo a los administradores de la plataforma.",
+    "billing_incomplete": "La revisión de facturación del {{date}} no terminó."
+  }
+}

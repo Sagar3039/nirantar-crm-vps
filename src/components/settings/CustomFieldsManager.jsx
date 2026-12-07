@@ -30,10 +30,10 @@ import { downloadCsvFile } from "@/utils/csvHelper";
 import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
 import { CUSTOM_FIELD_TYPE_LABELS, cleanFieldConfig, optionsKindOf, settingsOf } from "@/lib/customFieldTypes";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
+import { useTranslation } from "@/i18n/react";
+import { formatDate as i18nDate, formatTime as i18nTime } from "@/i18n/format";
 
-// Dates below are formatted in the viewer's own time zone; name it in the column headers.
-const CREATED_LABEL = `Created (${timeZoneAbbr(browserTimeZone())})`;
-
+// Object types are stored values ("Contact"...); their labels are settings:customFields.objects.<lower-case>.
 const OBJECT_TYPES = ["All", "Contact", "Opportunity", "Business"];
 // GoHighLevel's field types, in its order (src/lib/customFieldTypes.js).
 const FIELD_TYPE_LABELS = CUSTOM_FIELD_TYPE_LABELS;
@@ -64,11 +64,16 @@ function formatDate(str) {
   if (!str) return "";
   const d = new Date(str);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }) +
-    " " + d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  return i18nDate(d, { month: "short", day: "2-digit", year: "numeric" }) +
+    " " + i18nTime(d, { hour: "2-digit", minute: "2-digit" });
 }
 
 export default function CustomFieldsManager({ accountId: propAccountId, initialObjectType = "All" } = {}) {
+  const { t } = useTranslation("settings");
+  // Dates below are formatted in the viewer's own time zone; name it in the column headers.
+  const CREATED_LABEL = t("customFields.created_label", { tz: timeZoneAbbr(browserTimeZone()) });
+  const objectLabel = (o) => t(`customFields.objects.${String(o).toLowerCase()}`, { defaultValue: o });
+  const typeLabel = (v) => t(`customFields.types.${v}`, { defaultValue: FIELD_TYPE_LABELS[v] || v });
   const params = useParams();
   const accountId = propAccountId || params.accountId;
 
@@ -138,7 +143,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
           } catch (err) {
             if (!isDeniedError(err)) {
               console.error("Default custom fields could not be added:", err);
-              if (records.fields.length === 0) toast.error("The default fields could not be added. Refresh the page to try again.");
+              if (records.fields.length === 0) toast.error(t("customFields.toasts.seed_failed"));
             }
           }
         }
@@ -148,7 +153,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         }
       } catch (err) {
         console.error("Failed to load custom fields:", err);
-        toast.error("Failed to load custom fields");
+        toast.error(t("customFields.toasts.load_failed"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -298,7 +303,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const saveField = async () => {
     if (savingField) return;
     if (!form.field_name.trim()) {
-      refusedField.refuse("Field name is required.", form.field_name, form.object_type);
+      refusedField.refuse(t("customFields.errors.name_required"), form.field_name, form.object_type);
       fieldNameRef.current?.focus();
       return;
     }
@@ -315,10 +320,10 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       }
       if (editingField) {
         setFields(p => p.map(f => f.id === record.id ? { ...f, ...record } : f));
-        toast.success("Field updated");
+        toast.success(t("customFields.toasts.updated"));
       } else {
         setFields(p => [record, ...p.filter(f => f.id !== record.id)]);
-        toast.success("Field created");
+        toast.success(t("customFields.toasts.created"));
       }
       closeFieldModal();
     } catch (err) {
@@ -328,7 +333,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         refresh();
       } else {
         console.error(err);
-        toast.error(userErrorMessage(err, "Failed to save field"));
+        toast.error(userErrorMessage(err, t("customFields.toasts.save_failed")));
         if (isGoneError(err)) refresh();
       }
     } finally {
@@ -336,27 +341,27 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     }
   };
   const deleteField = async (f) => {
-    if (SYSTEM_FIELDS.has(f.field_name)) { toast.error("System fields cannot be deleted"); return; }
-    if (!(await confirmAction({ title: `Delete field "${fieldName(f)}"?`, description: "The field is removed from forms and records. Data stored in it is no longer shown.", confirmText: "Delete Field" }))) return;
+    if (SYSTEM_FIELDS.has(f.field_name)) { toast.error(t("customFields.toasts.system_locked")); return; }
+    if (!(await confirmAction({ title: t("customFields.delete.title", { name: fieldName(f) }), description: t("customFields.delete.body"), confirmText: t("customFields.delete.confirm_single") }))) return;
     try {
       await deleteFieldRecord(accountId, f.id);
       setFields(p => p.filter(x => x.id !== f.id));
-      toast.success("Field deleted");
+      toast.success(t("customFields.toasts.deleted"));
     } catch (err) {
-      toast.error("Failed to delete field");
+      toast.error(t("customFields.toasts.delete_failed"));
     }
   };
   const moveField = async (f) => {
-    const typed = await promptText({ title: `Move "${fieldName(f) || "field"}"`, label: "Folder", description: "Leave empty to move it out of any folder.", defaultValue: f.folder || "", required: false, confirmText: "Move Field" });
+    const typed = await promptText({ title: t("customFields.move.title", { name: fieldName(f) || t("customFields.move.field") }), label: t("customFields.move.folder"), description: t("customFields.move.body"), defaultValue: f.folder || "", required: false, confirmText: t("customFields.move.confirm") });
     if (typed === null) return;
     // A folder spelled a little differently is the one that exists, not a second one.
     const existing = folders.find(x => objectOf(x) === objectOf(f) && sameName(x.name, typed));
     try {
       const updated = await updateFieldRecord(accountId, f.id, { folder: existing ? existing.name : typed.trim() });
       setFields(p => p.map(x => x.id === f.id ? { ...x, ...updated } : x));
-      toast.success("Field moved");
+      toast.success(t("customFields.toasts.moved"));
     } catch (err) {
-      toast.error("Failed to move field");
+      toast.error(t("customFields.toasts.move_failed"));
     }
   };
 
@@ -366,13 +371,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const deletableSelected = selectedFields.filter(f => !SYSTEM_FIELDS.has(f.field_name));
   const exportFields = () => {
     const list = selectedFields.length > 0 ? selectedFields : sortedFields;
-    if (list.length === 0) { toast.error("No fields to export."); return; }
+    if (list.length === 0) { toast.error(t("customFields.toasts.nothing_to_export")); return; }
     const rows = [
-      ["Field name", "Object", "Field type", "Folder", "Key", "Options", CREATED_LABEL],
+      [t("customFields.csv.name"), t("customFields.csv.object"), t("customFields.csv.type"), t("customFields.csv.folder"), t("customFields.csv.key"), t("customFields.csv.options"), CREATED_LABEL],
       ...list.map(f => [
         fieldName(f),
-        objectOf(f),
-        FIELD_TYPE_LABELS[f.field_type || "text"] || f.field_type || "",
+        objectLabel(objectOf(f)),
+        (FIELD_TYPE_LABELS[f.field_type || "text"] ? typeLabel(f.field_type || "text") : f.field_type) || "",
         f.folder || "",
         f.unique_key || "",
         (Array.isArray(f.options) ? f.options : []).join("; "),
@@ -380,16 +385,18 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       ]),
     ];
     downloadCsvFile(toCsv(rows), "custom-fields.csv");
-    toast.success(`Exported ${list.length} field${list.length === 1 ? "" : "s"}.`);
+    toast.success(t("customFields.toasts.exported", { count: list.length }));
   };
   const deleteSelectedFields = async () => {
     const targets = deletableSelected;
     if (targets.length === 0) return;
     const skipped = selectedFields.length - targets.length;
     const ok = await confirmAction({
-      title: `Delete ${targets.length} field${targets.length === 1 ? "" : "s"}?`,
-      description: `The fields are removed from forms and records. Data stored in them is no longer shown.${skipped ? ` ${skipped} system field${skipped === 1 ? " is" : "s are"} kept.` : ""}`,
-      confirmText: targets.length === 1 ? "Delete Field" : "Delete Fields",
+      title: t("customFields.bulk_delete.title", { count: targets.length }),
+      description: skipped
+        ? `${t("customFields.bulk_delete.body")} ${t("customFields.bulk_delete.system_kept", { count: skipped })}`
+        : t("customFields.bulk_delete.body"),
+      confirmText: targets.length === 1 ? t("customFields.delete.confirm_single") : t("customFields.delete.confirm_multiple"),
     });
     if (!ok) return;
     setBulkDeleting(true);
@@ -399,8 +406,10 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     setSelected(p => p.filter(id => !deletedIds.includes(id)));
     setBulkDeleting(false);
     const failed = targets.length - deletedIds.length;
-    if (failed === 0) toast.success(`Deleted ${deletedIds.length} field${deletedIds.length === 1 ? "" : "s"}.`);
-    else toast.error(`${failed} field${failed === 1 ? "" : "s"} could not be deleted${deletedIds.length ? ` (${deletedIds.length} deleted)` : ""}. You may not have permission.`);
+    if (failed === 0) toast.success(t("customFields.toasts.bulk_deleted", { count: deletedIds.length }));
+    else toast.error(deletedIds.length
+      ? t("customFields.toasts.bulk_failed_some", { count: failed, deleted: deletedIds.length })
+      : t("customFields.toasts.bulk_failed", { count: failed }));
   };
 
   const addOption = () => {
@@ -435,7 +444,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const saveFolder = async () => {
     if (savingFolder) return;
     if (!folderForm.name.trim()) {
-      refusedFolder.refuse("Folder name is required.", folderForm.name, folderForm.object_type);
+      refusedFolder.refuse(t("customFields.errors.folder_required"), folderForm.name, folderForm.object_type);
       folderNameRef.current?.focus();
       return;
     }
@@ -445,10 +454,10 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       const record = await saveFieldFolder({ accountId, id: editingFolderId, data: folderForm });
       if (editingFolderId) {
         setFolders(p => p.map(f => f.id === record.id ? { ...f, ...record } : f));
-        toast.success("Folder updated");
+        toast.success(t("customFields.toasts.folder_updated"));
       } else {
         setFolders(p => [record, ...p.filter(f => f.id !== record.id)]);
-        toast.success("Folder created");
+        toast.success(t("customFields.toasts.folder_created"));
       }
       closeFolderModal();
     } catch (err) {
@@ -458,7 +467,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         refresh();
       } else {
         console.error(err);
-        toast.error(userErrorMessage(err, "Failed to save folder"));
+        toast.error(userErrorMessage(err, t("customFields.toasts.folder_save_failed")));
         if (isGoneError(err)) refresh();
       }
     } finally {
@@ -468,16 +477,16 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const deleteFolder = async (f) => {
     const count = fields.filter(x => (x.folder || "") === f.name && objectOf(x) === objectOf(f)).length;
     if (count > 0) {
-      toast.error(`Cannot delete folder with ${count} field(s). Move or delete fields first.`);
+      toast.error(t("customFields.toasts.folder_not_empty", { count }));
       return;
     }
-    if (!(await confirmAction({ title: `Delete folder "${f.name}"?`, description: "The empty folder is removed.", confirmText: "Delete Folder" }))) return;
+    if (!(await confirmAction({ title: t("customFields.delete_folder.title", { name: f.name }), description: t("customFields.delete_folder.body"), confirmText: t("customFields.delete_folder.confirm") }))) return;
     try {
       await deleteFolderRecord(accountId, f.id);
       setFolders(p => p.filter(x => x.id !== f.id));
-      toast.success("Folder deleted");
+      toast.success(t("customFields.toasts.folder_deleted"));
     } catch (err) {
-      toast.error("Failed to delete folder");
+      toast.error(t("customFields.toasts.folder_delete_failed"));
     }
   };
 
@@ -498,15 +507,15 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     <div className="flex flex-col h-full min-h-0">
       <PageHeader
         className="pb-6"
-        title="Custom Fields"
-        description="Fields you add to contacts, opportunities and businesses to capture the data your team needs."
+        title={t("customFields.title")}
+        description={t("customFields.description")}
         actions={
           <>
             <Button type="button" variant="outline" size="sm" onClick={openCreateFolder}>
-              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Create Folder
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> {t("customFields.actions.create_folder")}
             </Button>
             <Button type="button" size="sm" onClick={openCreateField}>
-              <Plus aria-hidden="true" className="w-4 h-4" /> Create Field
+              <Plus aria-hidden="true" className="w-4 h-4" /> {t("customFields.actions.create_field")}
             </Button>
           </>
         }
@@ -514,7 +523,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         <PageTabs
           value={objectTab}
           onChange={setObjectTab}
-          items={OBJECT_TYPES.map(t => ({ key: t, label: t, count: t === "All" ? counts.All : counts[t] }))}
+          items={OBJECT_TYPES.map(o => ({ key: o, label: objectLabel(o), count: o === "All" ? counts.All : counts[o] }))}
         />
       </PageHeader>
 
@@ -527,24 +536,24 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             value={viewMode}
             onChange={setViewMode}
             items={[
-              { key: "fields", label: <span className="inline-flex items-center gap-1.5">Fields <span className="tabular-nums text-ink-3">{counts.All}</span></span> },
-              { key: "folders", label: <span className="inline-flex items-center gap-1.5">Folders <span className="tabular-nums text-ink-3">{folderCounts.All}</span></span> },
+              { key: "fields", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.fields")} <span className="tabular-nums text-ink-3">{counts.All}</span></span> },
+              { key: "folders", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.folders")} <span className="tabular-nums text-ink-3">{folderCounts.All}</span></span> },
             ]}
           />
           <div className="flex items-center flex-wrap gap-2">
             {selectedFields.length > 0 && viewMode === "fields" && (
-              <span className="text-[12.5px] tabular-nums text-ink-3">{selectedFields.length} selected</span>
+              <span className="text-[12.5px] tabular-nums text-ink-3">{t("customFields.selected", { count: selectedFields.length })}</span>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button aria-label="More options" type="button" className="grid h-8 w-8 place-items-center border border-line rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink" title="More options">
+                <button aria-label={t("customFields.more_options")} type="button" className="grid h-8 w-8 place-items-center border border-line rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink" title={t("customFields.more_options")}>
                   <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuItem onSelect={exportFields} disabled={sortedFields.length === 0 && selectedFields.length === 0} className="cursor-pointer gap-2">
                   <Download aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                  {selectedFields.length > 0 ? `Export ${selectedFields.length} selected fields (CSV)` : `Export ${sortedFields.length} fields (CSV)`}
+                  {selectedFields.length > 0 ? t("customFields.export_selected", { count: selectedFields.length }) : t("customFields.export_all", { count: sortedFields.length })}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -553,7 +562,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                   className="cursor-pointer gap-2 text-red-300 focus:text-red-300"
                 >
                   <Trash2 aria-hidden="true" className="h-4 w-4" />
-                  {deletableSelected.length > 0 ? `Delete ${deletableSelected.length} selected field${deletableSelected.length === 1 ? "" : "s"}` : "Delete selected fields"}
+                  {deletableSelected.length > 0 ? t("customFields.delete_selected", { count: deletableSelected.length }) : t("customFields.delete_selected_none")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -566,22 +575,22 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             {viewMode === "fields" ? (
               <>
                 <FilterSelect
-                  label="Field type" value={filterFieldType} onChange={setFilterFieldType}
-                  options={[{ value: "all", label: "All" }, ...FIELD_TYPES.map(t => ({ value: t, label: FIELD_TYPE_LABELS[t] }))]}
+                  label={t("customFields.filters.field_type")} value={filterFieldType} onChange={setFilterFieldType}
+                  options={[{ value: "all", label: t("customFields.filters.all") }, ...FIELD_TYPES.map(v => ({ value: v, label: typeLabel(v) }))]}
                 />
                 <FilterSelect
                   label={CREATED_LABEL} value={filterCreated} onChange={setFilterCreated}
-                  options={[{ value: "all", label: "All" }, { value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }]}
+                  options={[{ value: "all", label: t("customFields.filters.all") }, { value: "today", label: t("customFields.filters.today") }, { value: "7d", label: t("customFields.filters.last_7") }, { value: "30d", label: t("customFields.filters.last_30") }]}
                 />
                 <FilterSelect
-                  label="Folder" value={filterFolder} onChange={setFilterFolder}
-                  options={[{ value: "all", label: "All" }, ...folderOptions.map(f => ({ value: f, label: f }))]}
+                  label={t("customFields.filters.folder")} value={filterFolder} onChange={setFilterFolder}
+                  options={[{ value: "all", label: t("customFields.filters.all") }, ...folderOptions.map(f => ({ value: f, label: f }))]}
                 />
               </>
             ) : (
               <FilterSelect
                 label={CREATED_LABEL} value={filterCreated} onChange={setFilterCreated}
-                options={[{ value: "all", label: "All" }, { value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }]}
+                options={[{ value: "all", label: t("customFields.filters.all") }, { value: "today", label: t("customFields.filters.today") }, { value: "7d", label: t("customFields.filters.last_7") }, { value: "30d", label: t("customFields.filters.last_30") }]}
               />
             )}
 
@@ -591,21 +600,21 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 type="button"
                 onClick={() => setShowColumnsMenu(o => !o)}
                 className="flex items-center gap-1.5 h-8 px-2.5 border border-line rounded-lg text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
-                title="Toggle columns"
+                title={t("customFields.columns.toggle")}
               >
                 <Columns aria-hidden="true" className="w-3.5 h-3.5" />
-                {visibleColCount}/{totalColCount} columns
+                {t("customFields.columns.count", { visible: visibleColCount, total: totalColCount })}
               </button>
               {showColumnsMenu && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowColumnsMenu(false)} />
                   <div className="absolute top-9 left-0 z-50 w-44 bg-surface-1 border border-line rounded-xl shadow-xl py-1.5">
-                    <p className="px-3 py-1 text-[10px] font-semibold text-ink-3 uppercase">Toggle columns</p>
+                    <p className="px-3 py-1 text-[10px] font-semibold text-ink-3 uppercase">{t("customFields.columns.toggle")}</p>
                     {[
-                      { key: "fieldType", label: "Field type" },
-                      { key: "folder", label: "Folder name" },
-                      { key: "key", label: "Key" },
-                      { key: "created", label: "Created" },
+                      { key: "fieldType", label: t("customFields.columns.field_type") },
+                      { key: "folder", label: t("customFields.columns.folder_name") },
+                      { key: "key", label: t("customFields.columns.key") },
+                      { key: "created", label: t("customFields.columns.created") },
                     ].map(col => (
                       <label key={col.key} className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-surface-3 cursor-pointer">
                         <input
@@ -628,11 +637,11 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder={viewMode === "fields" ? "Search fields" : "Search folders"}
-              type="search" aria-label="Search" className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
+              placeholder={viewMode === "fields" ? t("customFields.search.fields") : t("customFields.search.folders")}
+              type="search" aria-label={t("common:actions.search")} className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
             />
             {search && (
-              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
+              <button aria-label={t("customFields.search.clear")} type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
                 <X aria-hidden="true" className="w-3 h-3" />
               </button>
             )}
@@ -653,12 +662,12 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                       className="rounded accent-primary h-4 w-4"
                     />
                   </th>
-                  <SortHeader label="Field name" col="field_name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
-                  {columns.fieldType && <SortHeader label="Field type" col="field_type" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
-                  {columns.folder && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>}
-                  {columns.key && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Key</th>}
+                  <SortHeader label={t("customFields.columns.field_name")} col="field_name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                  {columns.fieldType && <SortHeader label={t("customFields.columns.field_type")} col="field_type" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
+                  {columns.folder && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.folder_name")}</th>}
+                  {columns.key && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.key")}</th>}
                   {columns.created && <SortHeader label={CREATED_LABEL} col="created_date" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
-                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
+                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -666,15 +675,15 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                   <tr><td colSpan={totalColCount} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
                       <div aria-hidden="true" className="w-5 h-5 border-2 border-ink-4 border-t-transparent rounded-full animate-spin" />
-                      <p className="text-xs text-ink-3">Loading fields…</p>
+                      <p className="text-xs text-ink-3">{t("customFields.loading_fields")}</p>
                     </div>
                   </td></tr>
                 ) : paginatedFields.length === 0 ? (
                   <tr><td colSpan={totalColCount} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2 text-ink-3">
                       <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><FolderIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
-                      <p className="text-[14px] font-semibold text-ink">No fields match</p>
-                      <p className="text-[13px] text-ink-3">Clear the filters, or create a field to start capturing new data.</p>
+                      <p className="text-[14px] font-semibold text-ink">{t("customFields.empty.fields_title")}</p>
+                      <p className="text-[13px] text-ink-3">{t("customFields.empty.fields_body")}</p>
                     </div>
                   </td></tr>
                 ) : paginatedFields.map(f => {
@@ -687,12 +696,12 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
                           <span className="text-[13px] font-medium text-ink">{fieldName(f)}</span>
-                          {isSystem && <Lock className="w-3 h-3 text-ink-3" title="System field" />}
+                          {isSystem && <Lock className="w-3 h-3 text-ink-3" title={t("customFields.system_field")} />}
                         </div>
                       </td>
                       {columns.fieldType && (
                         <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">
-                          {FIELD_TYPE_LABELS[f.field_type || "text"] || f.field_type}
+                          {FIELD_TYPE_LABELS[f.field_type || "text"] ? typeLabel(f.field_type || "text") : f.field_type}
                         </td>
                       )}
                       {columns.folder && (
@@ -708,7 +717,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
                             <code className="text-[12px] font-mono text-ink-3 truncate max-w-[200px]">{f.unique_key}</code>
-                            <button type="button" onClick={() => copyKey(f.unique_key, f.id)} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink" title="Copy key">
+                            <button type="button" onClick={() => copyKey(f.unique_key, f.id)} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink" title={t("customFields.copy_key")}>
                               {copied === f.id ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                             </button>
                           </div>
@@ -719,13 +728,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                       )}
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button aria-label="Edit" type="button" onClick={() => openEditField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                          <button aria-label={t("common:actions.edit")} type="button" onClick={() => openEditField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title={t("common:actions.edit")}>
                             <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button aria-label="Move to folder" type="button" onClick={() => moveField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Move to folder">
+                          <button aria-label={t("customFields.move.label")} type="button" onClick={() => moveField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title={t("customFields.move.label")}>
                             <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button aria-label={isSystem ? "System field" : "Delete"} type="button" onClick={() => deleteField(f)} disabled={isSystem} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:cursor-not-allowed" title={isSystem ? "System field" : "Delete"}>
+                          <button aria-label={isSystem ? t("customFields.system_field") : t("common:actions.delete")} type="button" onClick={() => deleteField(f)} disabled={isSystem} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:cursor-not-allowed" title={isSystem ? t("customFields.system_field") : t("common:actions.delete")}>
                             <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -739,21 +748,21 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             <table className="w-full text-[13px] border-collapse">
               <thead className="bg-surface-1 border-b border-line sticky top-0 z-10">
                 <tr>
-                  <th className="text-left px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>
-                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Number of fields</th>
+                  <th className="text-left px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.folder_name")}</th>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.field_count")}</th>
                   <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{CREATED_LABEL}</th>
-                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
+                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">{t("customFields.columns.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={4} className="text-center py-16 text-xs text-ink-3">Loading folders…</td></tr>
+                  <tr><td colSpan={4} className="text-center py-16 text-xs text-ink-3">{t("customFields.loading_folders")}</td></tr>
                 ) : paginatedFolders.length === 0 ? (
                   <tr><td colSpan={4} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2 text-ink-3">
                       <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><FolderIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
-                      <p className="text-sm font-medium text-ink">No folders found</p>
-                      <p className="text-xs">Create a folder to organize your fields.</p>
+                      <p className="text-sm font-medium text-ink">{t("customFields.empty.folders_title")}</p>
+                      <p className="text-xs">{t("customFields.empty.folders_body")}</p>
                     </div>
                   </td></tr>
                 ) : paginatedFolders.map(f => {
@@ -766,17 +775,17 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                             <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                           </span>
                           <span className="text-[13px] font-medium text-ink">{f.name}</span>
-                          <span className="text-[10px] text-ink-3 bg-surface-3 px-1.5 py-0.5 rounded-full">{objectOf(f)}</span>
+                          <span className="text-[10px] text-ink-3 bg-surface-3 px-1.5 py-0.5 rounded-full">{objectLabel(objectOf(f))}</span>
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-sm text-ink font-medium">{count}</td>
                       <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button aria-label="Edit" type="button" onClick={() => openEditFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                          <button aria-label={t("common:actions.edit")} type="button" onClick={() => openEditFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title={t("common:actions.edit")}>
                             <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button aria-label="Delete" type="button" onClick={() => deleteFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete">
+                          <button aria-label={t("common:actions.delete")} type="button" onClick={() => deleteFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title={t("common:actions.delete")}>
                             <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -806,8 +815,8 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-surface-1 rounded-xl w-full max-w-md md:max-w-3xl shadow-lg border border-line max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
-              <h2 className="text-[13.5px] font-semibold text-ink">{editingField ? "Edit field" : "Create field"}</h2>
-              <button aria-label="Close" type="button" onClick={closeFieldModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingField ? t("customFields.field_modal.edit_title") : t("customFields.field_modal.create_title")}</h2>
+              <button aria-label={t("common:actions.close")} type="button" onClick={closeFieldModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
@@ -815,54 +824,54 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             <div className="px-5 py-4 space-y-3.5">
               <UniqueNameField
                 ref={fieldNameRef}
-                label="Field name"
-                placeholder="e.g. Industry"
+                label={t("customFields.columns.field_name")}
+                placeholder={t("customFields.field_modal.name_placeholder")}
                 value={form.field_name}
                 onChange={v => setForm(p => ({ ...p, field_name: v }))}
                 error={fieldError}
               />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold mb-1 block text-ink">Object</label>
+                  <label className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.object")}</label>
                   <select
                     value={form.object_type}
                     onChange={e => setForm(p => ({ ...p, object_type: e.target.value, folder: "" }))}
                     className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                   >
-                    {["Contact", "Opportunity", "Business"].map(t => <option key={t} value={t}>{t}</option>)}
+                    {["Contact", "Opportunity", "Business"].map(o => <option key={o} value={o}>{objectLabel(o)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold mb-1 block text-ink">Field type</label>
+                  <label className="text-xs font-semibold mb-1 block text-ink">{t("customFields.columns.field_type")}</label>
                   <select
                     value={form.field_type}
                     onChange={e => setForm(p => ({ ...p, field_type: e.target.value }))}
                     className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                   >
-                    {FIELD_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPE_LABELS[t]}</option>)}
+                    {FIELD_TYPES.map(v => <option key={v} value={v}>{typeLabel(v)}</option>)}
                   </select>
                 </div>
               </div>
 
               {optionsKindOf(form.field_type) && (
                 <div className="space-y-2">
-                  <label htmlFor="cf-new-option" className="text-xs font-semibold block text-ink">{optionsKindOf(form.field_type) === "labels" ? "Text boxes (one label each)" : "Options"}</label>
+                  <label htmlFor="cf-new-option" className="text-xs font-semibold block text-ink">{optionsKindOf(form.field_type) === "labels" ? t("customFields.field_modal.text_boxes") : t("customFields.field_modal.options")}</label>
                   <div className="flex gap-2">
                     <input
                       id="cf-new-option"
-                      placeholder={optionsKindOf(form.field_type) === "labels" ? "Add a box label" : "Add option"}
+                      placeholder={optionsKindOf(form.field_type) === "labels" ? t("customFields.field_modal.add_box") : t("customFields.field_modal.add_option")}
                       value={newOption}
                       onChange={e => setNewOption(e.target.value)}
                       onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addOption())}
                       className="flex-1 border border-input rounded-lg px-3 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                     />
-                    <button type="button" onClick={addOption} className="px-3 py-1.5 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg border border-line hover:bg-surface-3">Add</button>
+                    <button type="button" onClick={addOption} className="px-3 py-1.5 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg border border-line hover:bg-surface-3">{t("common:actions.add")}</button>
                   </div>
                   <div className="space-y-1">
                     {(form.options || []).map((opt, idx) => (
                       <div key={idx} className="flex items-center justify-between bg-surface-2 px-3 py-1.5 rounded-lg border border-line text-sm">
                         <span>{opt}</span>
-                        <button aria-label={`Remove option ${opt}`} type="button" onClick={() => removeOption(idx)} className="text-ink-3 hover:text-red-500"><X aria-hidden="true" className="w-3.5 h-3.5" /></button>
+                        <button aria-label={t("customFields.field_modal.remove_option", { option: opt })} type="button" onClick={() => removeOption(idx)} className="text-ink-3 hover:text-red-500"><X aria-hidden="true" className="w-3.5 h-3.5" /></button>
                       </div>
                     ))}
                   </div>
@@ -870,13 +879,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               )}
 
               <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Folder</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">{t("customFields.filters.folder")}</label>
                 <select
                   value={form.folder}
                   onChange={e => setForm(p => ({ ...p, folder: e.target.value }))}
                   className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
-                  <option value="">No folder</option>
+                  <option value="">{t("customFields.field_modal.no_folder")}</option>
                   {folders
                     .filter(f => objectOf(f) === form.object_type)
                     .map(f => <option key={f.id} value={f.name}>{f.name}</option>)}
@@ -884,12 +893,12 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </div>
 
               <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
-                <span className="font-semibold">Key:</span>{" "}
+                <span className="font-semibold">{t("customFields.field_modal.key")}</span>{" "}
                 <code className="text-ink">{formKey}</code>
               </div>
 
               <div>
-                <label htmlFor="cf-description" className="text-xs font-semibold mb-1 block text-ink">Description</label>
+                <label htmlFor="cf-description" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.description")}</label>
                 <textarea
                   id="cf-description"
                   rows={2}
@@ -903,7 +912,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
               {settingsOf(form.field_type).placeholder && (
                 <div>
-                  <label htmlFor="cf-placeholder" className="text-xs font-semibold mb-1 block text-ink">Placeholder text</label>
+                  <label htmlFor="cf-placeholder" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.placeholder")}</label>
                   <input
                     id="cf-placeholder"
                     maxLength={MAX_HELP}
@@ -916,7 +925,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
               {settingsOf(form.field_type).currency && (
                 <div>
-                  <label htmlFor="cf-currency" className="text-xs font-semibold mb-1 block text-ink">Currency</label>
+                  <label htmlFor="cf-currency" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.currency")}</label>
                   <input
                     id="cf-currency"
                     maxLength={3}
@@ -931,11 +940,12 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               {settingsOf(form.field_type).files && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="cf-accept" className="text-xs font-semibold mb-1 block text-ink">Allowed file types</label>
+                    <label htmlFor="cf-accept" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.accept")}</label>
+                    {/* i18n-ignore: sample file extensions */}
                     <input id="cf-accept" placeholder=".pdf,.jpg" value={form.accept} onChange={e => setForm(p => ({ ...p, accept: e.target.value }))} className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1" />
                   </div>
                   <div>
-                    <label htmlFor="cf-max-files" className="text-xs font-semibold mb-1 block text-ink">Files allowed</label>
+                    <label htmlFor="cf-max-files" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.max_files")}</label>
                     <input id="cf-max-files" type="number" min={1} max={10} value={form.max_files} onChange={e => setForm(p => ({ ...p, max_files: e.target.value }))} className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1" />
                   </div>
                 </div>
@@ -943,11 +953,11 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
               {settingsOf(form.field_type).defaultValue && (
                 <div>
-                  <span id="cf-default-label" className="text-xs font-semibold mb-1 block text-ink">Set default value</span>
+                  <span id="cf-default-label" className="text-xs font-semibold mb-1 block text-ink">{t("customFields.field_modal.default_value")}</span>
                   <div aria-labelledby="cf-default-label">
                     <CustomFieldControl
                       id="cf-default"
-                      cf={{ ...form, field_name: "Default value", placeholder: "" }}
+                      cf={{ ...form, field_name: t("customFields.field_modal.default_value_name"), placeholder: "" }}
                       value={form.default_value ?? ""}
                       inputClassName="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                       onDraft={v => setForm(p => ({ ...p, default_value: v }))}
@@ -959,15 +969,15 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
               <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                 <input type="checkbox" checked={form.required} onChange={e => setForm(p => ({ ...p, required: e.target.checked }))} className="h-4 w-4 accent-[#2563eb]" />
-                Required on forms
+                {t("customFields.field_modal.required")}
               </label>
             </div>
 
-            <aside aria-label="Live preview" className="border-t md:border-t-0 md:border-l border-line bg-surface-2/50 px-5 py-4">
-              <p className="eyebrow mb-3">Live preview</p>
+            <aside aria-label={t("customFields.field_modal.preview")} className="border-t md:border-t-0 md:border-l border-line bg-surface-2/50 px-5 py-4">
+              <p className="eyebrow mb-3">{t("customFields.field_modal.preview")}</p>
               <div className="rounded-lg border border-line bg-surface-1 p-3 space-y-1.5">
                 <span className="block text-[13px] font-medium text-ink">
-                  {form.field_name || "Field name"}{form.required && <span className="text-red-500"> *</span>}
+                  {form.field_name || t("customFields.columns.field_name")}{form.required && <span className="text-red-500"> *</span>}
                 </span>
                 <CustomFieldControl
                   id="cf-preview"
@@ -979,12 +989,12 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 />
                 {form.description && <p className="text-[12px] text-ink-4">{form.description}</p>}
               </div>
-              <p className="mt-3 text-[12px] text-ink-4">Merge tag: <code className="text-ink">{formKey}</code></p>
+              <p className="mt-3 text-[12px] text-ink-4">{t("customFields.field_modal.merge_tag")} <code className="text-ink">{formKey}</code></p>
             </aside>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={closeFieldModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveField} disabled={savingField || Boolean(fieldError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingField ? "Saving…" : editingField ? "Save changes" : "Create field"}</button>
+              <button type="button" onClick={closeFieldModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">{t("common:actions.cancel")}</button>
+              <button type="button" onClick={saveField} disabled={savingField || Boolean(fieldError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingField ? t("common:status.saving") : editingField ? t("customFields.save_changes") : t("customFields.field_modal.create_title")}</button>
             </div>
           </div>
         </div>
@@ -995,34 +1005,34 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
-              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolderId ? "Edit folder" : "Create folder"}</h2>
-              <button aria-label="Close" type="button" onClick={closeFolderModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolderId ? t("customFields.folder_modal.edit_title") : t("customFields.folder_modal.create_title")}</h2>
+              <button aria-label={t("common:actions.close")} type="button" onClick={closeFolderModal} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
                 <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <UniqueNameField
                 ref={folderNameRef}
-                label="Folder name"
-                placeholder="e.g. Additional Info"
+                label={t("customFields.columns.folder_name")}
+                placeholder={t("customFields.folder_modal.name_placeholder")}
                 value={folderForm.name}
                 onChange={v => setFolderForm(p => ({ ...p, name: v }))}
                 error={folderError}
               />
               <div>
-                <label className="text-xs font-semibold mb-1 block text-ink">Object type</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">{t("customFields.folder_modal.object_type")}</label>
                 <select
                   value={folderForm.object_type}
                   onChange={e => setFolderForm(p => ({ ...p, object_type: e.target.value }))}
                   className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
-                  {["Contact", "Opportunity", "Business"].map(t => <option key={t} value={t}>{t}</option>)}
+                  {["Contact", "Opportunity", "Business"].map(o => <option key={o} value={o}>{objectLabel(o)}</option>)}
                 </select>
               </div>
             </div>
             <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
-              <button type="button" onClick={closeFolderModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
-              <button type="button" onClick={saveFolder} disabled={savingFolder || Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingFolder ? "Saving…" : editingFolderId ? "Save changes" : "Create folder"}</button>
+              <button type="button" onClick={closeFolderModal} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">{t("common:actions.cancel")}</button>
+              <button type="button" onClick={saveFolder} disabled={savingFolder || Boolean(folderError)} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{savingFolder ? t("common:status.saving") : editingFolderId ? t("customFields.save_changes") : t("customFields.folder_modal.create_title")}</button>
             </div>
           </div>
         </div>

@@ -13,9 +13,9 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
+import { useTranslation } from "@/i18n/react";
 
 const REQUEST_KEY = "settings:domains";
-const VIEWER_REASON = "Viewers can look but not change anything.";
 
 const EMPTY = { domain: "", path: "/", target_url: "", code: 301, active: true };
 
@@ -31,16 +31,16 @@ function normalizeDomain(d) {
   return String(d || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 }
 
-function validate(form) {
+function validate(form, t) {
   const errors = {};
   // Custom domains serve "/" and "/<page>" (see main.jsx CustomDomainSite), so only one-level paths can redirect.
-  if (!/^\/[^/]*$/.test(form.path)) errors.path = "Use a one-level path like /old-page (no further slashes).";
-  if (form.domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(normalizeDomain(form.domain))) errors.domain = "Enter a domain like example.com, without https://.";
+  if (!/^\/[^/]*$/.test(form.path)) errors.path = t("redirects.errors.one_level");
+  if (form.domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(normalizeDomain(form.domain))) errors.domain = t("redirects.errors.domain");
   try {
     const u = new URL(form.target_url);
     if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
   } catch {
-    errors.target_url = "Enter the full address to send visitors to, starting with https://.";
+    errors.target_url = t("redirects.errors.target");
   }
   return errors;
 }
@@ -53,6 +53,7 @@ function validate(form) {
  * "Request edit access"; the per-row edit / delete buttons are left out.
  */
 export default function UrlRedirects({ accountId, canEdit }) {
+  const { t } = useTranslation("settings");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState(null); // { id?, ...form }
@@ -69,7 +70,7 @@ export default function UrlRedirects({ accountId, canEdit }) {
       list.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
       setRows(list);
     } catch (err) {
-      toast.error(errorText(err, "Could not load redirects."));
+      toast.error(errorText(err, t("redirects.load_failed")));
     } finally {
       setLoading(false);
     }
@@ -86,20 +87,20 @@ export default function UrlRedirects({ accountId, canEdit }) {
 
   const submit = async () => {
     const form = { ...dialog, domain: normalizeDomain(dialog.domain), path: normalizePath(dialog.path), target_url: dialog.target_url.trim() };
-    const errs = validate(form);
+    const errs = validate(form, t);
     const clash = rows.find((r) => r.id !== form.id && (r.domain || "") === form.domain && r.path === form.path);
-    if (clash) errs.path = "Another redirect already uses this domain and path.";
+    if (clash) errs.path = t("redirects.errors.clash");
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
     const body = { domain: form.domain || "", path: form.path, target_url: form.target_url, code: Number(form.code) === 302 ? 302 : 301, active: form.active !== false };
     try {
       await vpsRequest(form.id ? "PATCH" : "POST", redirectsPath(accountId, form.id), { body });
-      toast.success(form.id ? "Redirect updated" : "Redirect added");
+      toast.success(form.id ? t("redirects.updated") : t("redirects.added"));
       setDialog(null);
       await load();
     } catch (err) {
-      toast.error(errorText(err, "Could not save the redirect."));
+      toast.error(errorText(err, t("redirects.save_failed")));
     } finally {
       setSaving(false);
     }
@@ -110,64 +111,64 @@ export default function UrlRedirects({ accountId, canEdit }) {
       await vpsRequest("PATCH", redirectsPath(accountId, r.id), { body: { active: !r.active } });
       setRows((prev) => prev.map((x) => (x.id === r.id ? { ...x, active: !r.active } : x)));
     } catch (err) {
-      toast.error(errorText(err, "Could not change the redirect."));
+      toast.error(errorText(err, t("redirects.toggle_failed")));
     }
   };
 
   const remove = async (r) => {
     const ok = await confirmAction({
-      title: `Delete the redirect for ${r.path}?`,
-      description: "Visitors to this path will get a 404 page instead. This cannot be undone.",
-      confirmText: "Delete Redirect",
+      title: t("redirects.delete_title", { path: r.path }),
+      description: t("redirects.delete_body"),
+      confirmText: t("redirects.delete"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await vpsRequest("DELETE", redirectsPath(accountId, r.id));
-      toast.success("Redirect deleted");
+      toast.success(t("redirects.deleted"));
       setRows((prev) => prev.filter((x) => x.id !== r.id));
     } catch (err) {
-      toast.error(errorText(err, "Could not delete the redirect."));
+      toast.error(errorText(err, t("redirects.delete_failed")));
     }
   };
 
   const open = (r) => { setErrors({}); setDialog(r ? { ...EMPTY, ...r, domain: r.domain || "" } : { ...EMPTY }); };
-  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: VIEWER_REASON };
+  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: t("redirects.viewer_reason") };
 
   return (
     <>
       {!canEdit && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
           <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">View only. You can see the redirects, but not add, change or delete them.</span>
-          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit URL redirects">
-            Request edit access
+          <span className="min-w-0 flex-1">{t("redirects.view_only")}</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label={t("redirects.edit_label")}>
+            {t("redirects.request_edit_access")}
           </RequestAccessButton>
         </div>
       )}
       <Section
         flush
-        title="URL Redirects"
-        description="Send visitors from an old or short path on your connected custom domains to another address."
+        title={t("redirects.title")}
+        description={t("redirects.description")}
         actions={canEdit
-          ? <Button size="sm" onClick={() => open(null)}><Plus aria-hidden="true" />Add Redirect</Button>
-          : <LockedButton variant="default" size="sm" icon={Plus} label="Edit URL redirects" {...lockProps}>Add Redirect</LockedButton>}
+          ? <Button size="sm" onClick={() => open(null)}><Plus aria-hidden="true" />{t("redirects.add")}</Button>
+          : <LockedButton variant="default" size="sm" icon={Plus} label={t("redirects.edit_label")} {...lockProps}>{t("redirects.add")}</LockedButton>}
       >
         {rows.length > 0 && (
           <Toolbar className="border-b border-line px-5 py-3">
-            <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search redirects…" className="w-full sm:w-64" />
+            <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("redirects.search")} className="w-full sm:w-64" />
           </Toolbar>
         )}
         {loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3">Loading…</p>
+          <p className="px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={CornerDownRight}
-            title={rows.length ? "No redirects match your search" : "No redirects yet"}
-            body={rows.length ? "Try a different domain, path or address." : "Add a redirect to keep old links working after you move or rename a page."}
+            title={rows.length ? t("redirects.empty_search_title") : t("redirects.empty_title")}
+            body={rows.length ? t("redirects.empty_search_body") : t("redirects.empty_body")}
             action={!rows.length && (canEdit
-              ? <Button size="sm" onClick={() => open(null)}>Add Redirect</Button>
-              : <LockedButton variant="default" size="sm" label="Edit URL redirects" {...lockProps}>Add Redirect</LockedButton>)}
+              ? <Button size="sm" onClick={() => open(null)}>{t("redirects.add")}</Button>
+              : <LockedButton variant="default" size="sm" label={t("redirects.edit_label")} {...lockProps}>{t("redirects.add")}</LockedButton>)}
           />
         ) : (
           <>
@@ -175,11 +176,11 @@ export default function UrlRedirects({ accountId, canEdit }) {
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-line">
-                    <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">From</th>
-                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">To</th>
-                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Type</th>
-                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Active</th>
-                    <th scope="col" className="px-5 py-2.5"><span className="sr-only">Actions</span></th>
+                    <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">{t("redirects.col_from")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("redirects.col_to")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("redirects.col_type")}</th>
+                    <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">{t("redirects.col_active")}</th>
+                    <th scope="col" className="px-5 py-2.5"><span className="sr-only">{t("redirects.col_actions")}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -187,16 +188,16 @@ export default function UrlRedirects({ accountId, canEdit }) {
                     <tr key={r.id} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
                       <td className="px-5 font-mono text-[12.5px] text-ink">
                         {r.domain ? `${r.domain}${r.path}` : r.path}
-                        {!/^\/[^/]*$/.test(r.path || "") && <span className="ml-2 font-sans text-[11.5px] text-amber-300">Not supported: use a one-level path</span>}
+                        {!/^\/[^/]*$/.test(r.path || "") && <span className="ml-2 font-sans text-[11.5px] text-amber-300">{t("redirects.not_supported")}</span>}
                       </td>
                       <td className="max-w-[280px] truncate px-3 font-mono text-[12.5px] text-ink-2" title={r.target_url}>{r.target_url}</td>
-                      <td className="px-3"><StatusPill tone="neutral" dot={false}>{r.code === 302 ? "302 Temporary" : "301 Permanent"}</StatusPill></td>
-                      <td className="px-3"><Switch checked={r.active !== false} onCheckedChange={() => toggle(r)} disabled={!canEdit} aria-label={`Redirect ${r.path} active`} /></td>
+                      <td className="px-3"><StatusPill tone="neutral" dot={false}>{r.code === 302 ? t("redirects.code_302") : t("redirects.code_301")}</StatusPill></td>
+                      <td className="px-3"><Switch checked={r.active !== false} onCheckedChange={() => toggle(r)} disabled={!canEdit} aria-label={t("redirects.active_label", { path: r.path })} /></td>
                       <td className="px-5 text-right">
                         {canEdit && (
                           <div className="flex justify-end gap-1">
-                            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit redirect ${r.path}`} onClick={() => open(r)}><Pencil aria-hidden="true" /></Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label={`Delete redirect ${r.path}`} onClick={() => remove(r)}><Trash2 aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("redirects.edit_row", { path: r.path })} onClick={() => open(r)}><Pencil aria-hidden="true" /></Button>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label={t("redirects.delete_row", { path: r.path })} onClick={() => remove(r)}><Trash2 aria-hidden="true" /></Button>
                           </div>
                         )}
                       </td>
@@ -212,36 +213,36 @@ export default function UrlRedirects({ accountId, canEdit }) {
         )}
       </Section>
 
-      <Section title="Custom Domains">
+      <Section title={t("redirects.domains_title")}>
         <p className="text-[13px] text-ink-2">
-          Connect domains to your sites and funnels from the Sites area of this sub-account. Redirects work on those connected domains (not on the app&apos;s own /s/ links); a redirect without a domain applies to every one of them.
+          {t("redirects.domains_body")}
         </p>
       </Section>
 
       <FormDialog
         open={Boolean(dialog)}
         onOpenChange={(o) => { if (!o) setDialog(null); }}
-        title={dialog?.id ? "Edit Redirect" : "Add Redirect"}
-        description="Visitors who open the domain and path below are sent to the destination."
+        title={dialog?.id ? t("redirects.dialog_edit") : t("redirects.add")}
+        description={t("redirects.dialog_description")}
         onSubmit={submit}
-        submitText={dialog?.id ? "Save Redirect" : "Add Redirect"}
+        submitText={dialog?.id ? t("redirects.save") : t("redirects.add")}
         submitting={saving}
       >
         {dialog && (
           <div className="space-y-4">
-            <Field label="Domain" hint="Leave empty to apply to every domain of this sub-account." error={errors.domain}>
+            <Field label={t("redirects.domain")} hint={t("redirects.domain_hint")} error={errors.domain}>
               <Input value={dialog.domain} onChange={(e) => setDialog((d) => ({ ...d, domain: e.target.value }))} placeholder="example.com" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="Path" required hint="One level, e.g. /old-page or / for the home page." error={errors.path}>
+            <Field label={t("redirects.path")} required hint={t("redirects.path_hint")} error={errors.path}>
               <Input value={dialog.path} onChange={(e) => setDialog((d) => ({ ...d, path: e.target.value }))} placeholder="/old-page" autoComplete="off" spellCheck={false} required />
             </Field>
-            <Field label="Destination" required error={errors.target_url}>
+            <Field label={t("redirects.destination")} required error={errors.target_url}>
               <Input type="url" value={dialog.target_url} onChange={(e) => setDialog((d) => ({ ...d, target_url: e.target.value }))} placeholder="https://example.com/new-page" autoComplete="off" required />
             </Field>
-            <Field label="Redirect type" hint="Use 301 when the move is permanent so search engines update their links.">
+            <Field label={t("redirects.type")} hint={t("redirects.type_hint")}>
               <NativeSelect value={String(dialog.code)} onChange={(e) => setDialog((d) => ({ ...d, code: Number(e.target.value) }))}>
-                <option value="301">301 Permanent</option>
-                <option value="302">302 Temporary</option>
+                <option value="301">{t("redirects.code_301")}</option>
+                <option value="302">{t("redirects.code_302")}</option>
               </NativeSelect>
             </Field>
           </div>

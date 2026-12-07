@@ -1,0 +1,16 @@
+{
+  "load_failed": "Could not load tracking code.",
+  "saved": "Tracking code saved",
+  "save_failed": "Could not save tracking code.",
+  "title": "Tracking Code",
+  "description": "Added to every page of the sites and funnels published on this sub-account's connected custom domains (not on the app's own preview links, forms or booking pages). Only paste code from providers you trust: it runs in your visitors' browsers.",
+  "head_label": "Head code",
+  "head_hint": "Placed inside <head>. {{used}} / {{max}} characters.",
+  "too_long": "Shorten this code.",
+  "body_label": "Body code",
+  "body_hint": "Placed right after <body>, e.g. a <noscript> pixel. {{used}} / {{max}} characters.",
+  "last_saved": "Last saved {{when}}",
+  "not_saved": "Not saved yet",
+  "discard": "Discard",
+  "save": "Save Code"
+}

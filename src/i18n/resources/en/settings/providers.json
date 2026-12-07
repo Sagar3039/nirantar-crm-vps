@@ -1,0 +1,23 @@
+{
+  "connected_title": "Connected Providers",
+  "connected_description": "What this sub-account can send through right now.",
+  "twilio_name": "Twilio (SMS, WhatsApp, Calls)",
+  "twilio_account": "Account {{sid}}",
+  "twilio_not_connected": "Not connected in Phone System.",
+  "connected": "Connected",
+  "not_connected": "Not connected",
+  "msg91_name": "MSG91 (SMS in India)",
+  "msg91_templates_one": "{{count}} approved DLT template.",
+  "msg91_templates_other": "{{count}} approved DLT templates.",
+  "msg91_missing": "Auth key missing in SMS Provider.",
+  "email": "Email",
+  "email_unknown": "Its status could not be read.",
+  "mailbox_name": "Your Mailbox (Gmail / Outlook)",
+  "mailbox_connect": "Connect under Email Synchronization.",
+  "routing_title": "How Messages Are Sent",
+  "routing_description": "The routing Conversations uses today. The SMS service is chosen in Settings → SMS Provider; the rest is automatic.",
+  "routing_msg91": "SMS goes through MSG91, and only when it matches an approved DLT template (Settings → SMS Provider, Compliance). WhatsApp and calls go through Twilio.",
+  "routing_twilio": "SMS, MMS, WhatsApp and calls go through Twilio.",
+  "routing_email": "Email goes from the sender's own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account's email service (Settings → Email Services).",
+  "routing_email_from": "Email goes from the sender's own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account's email service as {{from}} (Settings → Email Services)."
+}

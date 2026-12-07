@@ -1,0 +1,334 @@
+{
+  "title": "Mi equipo",
+  "description": "Las personas que pueden iniciar sesión en esta subcuenta y los enlaces que permiten a personas nuevas unirse con un rol predefinido.",
+  "loading": "Cargando miembros del equipo…",
+  "actions": {
+    "create_invite": "Crear enlace de invitación",
+    "add_user": "Agregar usuario",
+    "resend_invite": "Reenviar invitación"
+  },
+  "tabs": {
+    "staff": "Equipo",
+    "invites": "Enlaces de invitación"
+  },
+  "search": {
+    "label": "Buscar en el equipo",
+    "placeholder": "Busca por nombre, correo, teléfono o ID"
+  },
+  "filter": {
+    "label": "Filtrar por rol de usuario",
+    "all": "Todos los roles"
+  },
+  "user_types": {
+    "account_admin": "Administrador de la cuenta",
+    "account_user": "Usuario de la cuenta",
+    "agency_admin": "Administrador de la agencia"
+  },
+  "table": {
+    "name": "Nombre",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "user_type": "Tipo de usuario",
+    "action": "Acción"
+  },
+  "empty": {
+    "title": "Nadie del equipo coincide",
+    "body": "Borra la búsqueda o el filtro de rol, o agrega un usuario para dar acceso a alguien a esta subcuenta."
+  },
+  "row": {
+    "you": "(Tú)",
+    "copy_id": "Copiar ID de usuario",
+    "disabled": "Desactivado",
+    "agency_locked": "Los propietarios de la agencia se gestionan desde la página Equipo de la agencia",
+    "edit": "Editar usuario",
+    "cannot_remove": "No puedes quitarte a ti mismo",
+    "delete": "Quitar a {{name}} de esta subcuenta",
+    "cannot_disable": "No puedes desactivarte a ti mismo",
+    "reactivate": "Reactivar usuario",
+    "disable": "Desactivar usuario"
+  },
+  "pagination": {
+    "page": "Página {{page}} de {{pages}}"
+  },
+  "invites": {
+    "loading": "Cargando enlaces de invitación…",
+    "table": {
+      "link": "Enlace de invitación / token",
+      "role": "Rol asignado",
+      "uses": "Usos",
+      "expires": "Vence",
+      "created_by": "Creado por",
+      "status": "Estado"
+    },
+    "empty": {
+      "title": "Aún no hay enlaces de invitación",
+      "body": "Crea un enlace con un rol predefinido y compártelo. Cualquiera que lo abra puede unirse a esta subcuenta."
+    },
+    "status": {
+      "revoked": "Revocado",
+      "max_uses": "Límite de usos alcanzado",
+      "expired": "Vencido",
+      "active": "Activo"
+    },
+    "roles": {
+      "admin": "Administrador de la subcuenta",
+      "viewer": "Lector",
+      "staff": "Equipo"
+    },
+    "copy_full": "Copiar enlace completo",
+    "restricted": "Restringido: {{email}}",
+    "never": "Nunca",
+    "admin": "Administrador",
+    "copy": "Copiar enlace de invitación",
+    "revoke": "Revocar enlace",
+    "toasts": {
+      "generated": "¡Enlace de invitación generado!",
+      "create_invite_failed": "No se pudo crear la invitación",
+      "create_failed": "No se pudo crear el enlace de invitación",
+      "revoked": "Enlace de invitación revocado",
+      "revoke_failed": "No se pudo revocar el enlace de invitación",
+      "copied": "¡Enlace de invitación copiado al portapapeles!"
+    }
+  },
+  "steps": {
+    "user_info": {
+      "label": "Datos del usuario",
+      "hint": "Nombre, correo y teléfono. Al guardar se crea la cuenta y se envía la invitación por correo."
+    },
+    "roles_permissions": {
+      "label": "Roles y permisos",
+      "hint": "Elige lo que esta persona puede ver y hacer."
+    },
+    "call_settings": {
+      "label": "Llamadas y buzón de voz",
+      "hint": "Cómo le llegan las llamadas."
+    },
+    "availability": {
+      "label": "Disponibilidad",
+      "hint": "Las horas en que se le puede reservar."
+    },
+    "calendar": {
+      "label": "Calendario",
+      "hint": "Los calendarios en los que recibe reservas."
+    },
+    "notifications": {
+      "label": "Notificaciones",
+      "hint": "Qué avisos recibe."
+    }
+  },
+  "editor": {
+    "back": "Volver a la lista del equipo",
+    "edit_title": "Editar a {{name}}",
+    "team_member": "miembro del equipo",
+    "add_title": "Agregar un miembro del equipo",
+    "step": "Paso {{n}} de {{total}}: {{label}}.",
+    "copy_from": "Copiar de otro usuario",
+    "save_exit": "Guardar y salir",
+    "save_next": "Guardar y seguir: {{step}}",
+    "save_finish": "Guardar y terminar",
+    "show_setting": "Mostrar ajuste",
+    "current_step": "(paso actual)",
+    "saved": "(guardado)",
+    "first_step_note": "Al guardar este paso se crea la cuenta y se envía la invitación por correo. Puedes ajustar el resto después."
+  },
+  "info": {
+    "photo_upload": "Haz clic para subir la foto de perfil",
+    "photo_alt": "Perfil",
+    "photo_title": "Imagen de perfil",
+    "uploading": "Subiendo la foto...",
+    "photo_hint": "JPG, PNG o WebP, hasta 10 MB. Se recorta en un cuadrado.",
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "extension": "Extensión",
+    "reset_hint": "¿No puede entrar o nunca recibió el correo de bienvenida? Envíale un enlace nuevo. También puede restablecerla con un código por correo o mensaje de texto desde \"¿Olvidaste tu contraseña?\" en la página de inicio de sesión.",
+    "send_reset": "Enviar restablecimiento de contraseña",
+    "welcome": "Al guardar, enviamos a {{email}} un enlace de un solo uso para crear su contraseña. Si ya tiene una cuenta, se le da acceso aquí y se le avisa.",
+    "this_person": "esta persona",
+    "advanced": "Configuración avanzada",
+    "signature": "Firma de correo electrónico",
+    "signature_placeholder": "Saludos cordiales,\nTu nombre\nEmpresa"
+  },
+  "roles": {
+    "title": "Roles y permisos",
+    "user_role": "Rol del usuario",
+    "user": "Usuario",
+    "viewer": "Lector (solo lectura)",
+    "admin": "Administrador",
+    "admin_hint": "Los administradores pueden usar todo en esta subcuenta y gestionar su equipo y su configuración. Los permisos de abajo no los limitan.",
+    "viewer_hint": "Los lectores pueden ver, pero no cambiar nada.",
+    "user_hint": "Los usuarios solo pueden usar lo que está activado abajo.",
+    "restrict_label": "Mostrar a esta persona solo las oportunidades asignadas a ella",
+    "restrict_admin_hint": "Los administradores siempre ven todo, así que esto solo se aplica si dejan de ser administradores.",
+    "restrict_hint": "Si está activado, solo ve las oportunidades de las que es propietaria o seguidora. Los contactos y las conversaciones no se limitan.",
+    "recordings_label": "Acceso a grabaciones de llamadas",
+    "recordings_admin": "Los administradores siempre pueden escuchar y descargar las grabaciones de llamadas.",
+    "recordings_viewer": "Los lectores no pueden abrir las grabaciones de llamadas. Conviértelo en Usuario para activarlo.",
+    "recordings_user": "Le permite abrir Grabaciones de llamadas para escuchar y descargar grabaciones y mensajes de voz. Solo los administradores pueden eliminarlos.",
+    "call_recordings": "Grabaciones de llamadas",
+    "search": "Buscar permisos…",
+    "jump": "Ir a:",
+    "enabled": "Activado",
+    "disabled": "Desactivado"
+  },
+  "presets": {
+    "title": "Ajustes rápidos",
+    "standard": "Equipo estándar",
+    "support": "Solo soporte",
+    "readonly": "Solo lectura",
+    "everything": "Todo",
+    "full_operations": "Operaciones completas",
+    "applied": "Permisos de {{preset}} aplicados"
+  },
+  "call": {
+    "title": "Configuración de llamadas y buzón de voz",
+    "inbound": "Número entrante",
+    "select_number": "Selecciona un número de teléfono",
+    "inbound_hint": "Opcional. Las llamadas a este número solo suenan para esta persona (y para quien más lo tenga asignado). Déjalo vacío para que suene con el resto del equipo.",
+    "forward": "Desviar llamadas a",
+    "web_app": "Aplicación web",
+    "web_app_hint": "Suena en el navegador mientras tiene la sesión iniciada",
+    "my_phone": "Mi número de teléfono",
+    "my_phone_hint": "También suena en el número de teléfono de Datos del usuario",
+    "both": "Ambos pueden sonar a la vez; quien conteste primero toma la llamada.",
+    "no_phone": "Agrega un número de teléfono en Datos del usuario, o las llamadas solo sonarán en el navegador.",
+    "voicemail": "Las llamadas sin contestar pasan al buzón de voz después de 20 segundos."
+  },
+  "availability": {
+    "title": "Disponibilidad del usuario",
+    "intro": "Las horas en que se puede reservar a esta persona en los calendarios que usan los horarios de los miembros del equipo. Las mismas horas están en <link>Configuración > Calendarios</link> (Disponibilidad), donde también puedes configurar horarios partidos y días libres.",
+    "split": "Esta persona tiene horarios distintos según el día, u horarios partidos. Edítalos en Configuración > Calendarios > Disponibilidad para que no se unifiquen aquí.",
+    "days": "Días laborables disponibles",
+    "short_days": {
+      "monday": "Lun",
+      "tuesday": "Mar",
+      "wednesday": "Mié",
+      "thursday": "Jue",
+      "friday": "Vie",
+      "saturday": "Sáb",
+      "sunday": "Dom"
+    },
+    "from": "Desde",
+    "to": "Hasta",
+    "time_zone": "Zona horaria"
+  },
+  "calendar": {
+    "title": "Configuración del calendario",
+    "body": "Los calendarios de reservas en los que esta persona recibe citas.",
+    "how": "Los calendarios se asignan uno por uno: abre <link>Configuración > Calendarios</link>, edita un calendario y elige a esta persona en Miembros del equipo."
+  },
+  "notifications": {
+    "title": "Configuración de notificaciones",
+    "body": "Las notificaciones van al miembro del equipo al que se asigna el contacto, la oportunidad o la cita.",
+    "items": {
+      "in_app": "Notificaciones en la aplicación (la campana de la barra superior)",
+      "email": "Notificaciones por correo (interruptor general de los correos de abajo)",
+      "new_lead": "Correo cuando se le asigna un contacto",
+      "new_deal": "Correo cuando se le asigna una oportunidad",
+      "appointment_booked": "Correo cuando se reserva o cancela una cita con esta persona",
+      "email_tasks": "Correo cuando se le asigna una tarea",
+      "email_payments": "Correo sobre pagos y presupuestos (administradores)",
+      "email_messages": "Correo sobre mensajes nuevos y llamadas perdidas",
+      "email_forms": "Correo sobre envíos de formularios",
+      "email_everything": "Correo sobre todo lo demás",
+      "sms": "Mensaje de texto a su teléfono cuando responde uno de sus contactos"
+    }
+  },
+  "copy": {
+    "title": "Copiar permisos",
+    "description": "Copia los permisos de acceso de un miembro del equipo existente a este usuario.",
+    "select": "Selecciona un miembro del equipo",
+    "choose": "-- Elige un miembro del equipo --",
+    "confirm": "Copiar permisos"
+  },
+  "remove": {
+    "title": "Quitar miembro del equipo",
+    "body": "¿Seguro que quieres quitar a <b>{{name}}</b> de esta subcuenta? Ya no tendrá acceso a esta ubicación. Los contactos, oportunidades, tareas y mensajes que creó se quedan aquí.",
+    "delete_login": "Eliminar también su inicio de sesión. Solo trabaja en esta subcuenta, así que nunca podría volver a iniciar sesión: su perfil, su buzón conectado y su calendario se eliminan para siempre. Sus registros aquí se conservan. Esto no se puede deshacer.",
+    "type_to_confirm": "Escribe <code>{{word}}</code> para confirmar",
+    "confirm_login": "Quitar y eliminar inicio de sesión",
+    "confirm": "Quitar usuario"
+  },
+  "create": {
+    "title": "Crear enlace de invitación a la subcuenta",
+    "description": "Genera un enlace de invitación seguro que cualquiera puede usar para unirse a esta subcuenta con roles y permisos predefinidos.",
+    "ready": "¡Enlace de invitación listo!",
+    "copied": "¡Copiado!",
+    "copy": "Copiar enlace",
+    "share": "Comparte este enlace con quien quieras que se una a esta ubicación. El enlace otorga el rol preconfigurado ({{role}}).",
+    "role": "Rol predefinido",
+    "roles": {
+      "staff": "Equipo",
+      "staff_desc": "Acceso personalizado a módulos",
+      "admin": "Administrador",
+      "admin_desc": "Control total de la ubicación",
+      "viewer": "Lector",
+      "viewer_desc": "Acceso de solo lectura"
+    },
+    "preset": "Ajuste de permisos",
+    "quick": "Configuración rápida",
+    "modules": "Módulos",
+    "expiration": "Vencimiento del enlace",
+    "expire_24h": "24 horas",
+    "expire_7d": "7 días (recomendado)",
+    "expire_30d": "30 días",
+    "expire_never": "No vence",
+    "limit": "Límite de usos",
+    "uses_single": "Un solo uso (1 persona)",
+    "uses_five": "5 usos",
+    "uses_ten": "10 usos",
+    "uses_unlimited": "Usos ilimitados",
+    "restrict": "Restringir a un correo",
+    "optional": "(Opcional)",
+    "restrict_placeholder": "Solo este correo puede aceptar",
+    "label": "Etiqueta interna",
+    "label_placeholder": "p. ej., Invitación del equipo de ventas",
+    "generate": "Generar enlace seguro"
+  },
+  "leave": {
+    "title": "¿Salir sin guardar?",
+    "body": "Los cambios de este paso aún no se han guardado. ¿Salir de todos modos y perderlos?",
+    "confirm": "Salir sin guardar",
+    "cancel": "Seguir editando"
+  },
+  "errors": {
+    "first_name": "Agrega un nombre para continuar.",
+    "last_name": "Agrega un apellido para continuar.",
+    "email": "Agrega una dirección de correo electrónico para continuar.",
+    "email_invalid": "Esa dirección de correo electrónico no parece correcta.",
+    "phone": "Escribe un número de teléfono válido o déjalo vacío",
+    "hours": "Disponibilidad: la hora de fin debe ser posterior a la de inicio",
+    "add_failed": "No se pudo agregar a este miembro del equipo."
+  },
+  "toasts": {
+    "load_failed": "No se pudo cargar la lista del equipo",
+    "image_type": "Elige una imagen JPG, PNG o WebP.",
+    "image_size": "Esa imagen supera los 10 MB. Elige una más pequeña.",
+    "upload_failed": "No se pudo subir esa imagen.",
+    "invite_sent": "Invitación enviada a {{who}}.",
+    "the_team_member": "el miembro del equipo",
+    "resend_failed": "No se pudo reenviar la invitación.",
+    "pick_member": "Selecciona un miembro del equipo del que copiar",
+    "no_perms": "El miembro seleccionado no tiene permisos configurados para copiar",
+    "perms_copied": "Permisos copiados de {{name}}",
+    "saved": "Cambios guardados",
+    "invited": "Se invitó a {{name}}. Se unirá cuando acepte la invitación.",
+    "added_no_email": "Se agregó a {{name}}, pero no se pudo enviar el correo de bienvenida. Reenvíalo en unos minutos.",
+    "access_no_email": "{{name}} ya tiene acceso, pero no se pudo enviar el correo de aviso.",
+    "added": "Se agregó a {{name}}. Enviamos a {{email}} un enlace para crear su contraseña.",
+    "existing": "{{name}} ya tenía una cuenta. Ahora tiene acceso aquí y se lo avisamos por correo.",
+    "save_failed": "No se pudo guardar el usuario",
+    "login_deleted": "Inicio de sesión eliminado. Sus registros se conservaron.",
+    "removed": "Usuario quitado de la subcuenta",
+    "remove_failed": "No se pudo quitar al usuario",
+    "marked_active": "Usuario marcado como activo",
+    "marked_disabled": "Usuario marcado como desactivado",
+    "status_failed": "No se pudo actualizar el estado del usuario",
+    "id_copied": "ID de usuario copiado al portapapeles",
+    "this_person": "Esta persona",
+    "list_loading": "La lista del equipo aún se está cargando. Inténtalo de nuevo en un momento.",
+    "not_on_list": "{{who}} ya no está en la lista del equipo de esta subcuenta.",
+    "agency_owner": "Los propietarios de la agencia se gestionan desde la página Equipo de la agencia."
+  }
+}

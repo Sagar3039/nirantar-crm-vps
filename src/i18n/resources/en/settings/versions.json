@@ -1,0 +1,63 @@
+{
+  "title": "Version History",
+  "description": "Snapshots are taken before settings changes and bulk contact actions. Restore one to roll back.",
+  "capture": "Capture Snapshot",
+  "capturing": "Capturing…",
+  "admin_only_delete": "Only account admins can delete snapshots",
+  "locked": {
+    "viewer": "Viewers can look at snapshots but can't capture, restore or delete them.",
+    "member": "Only account admins can capture or delete snapshots. You can still restore one."
+  },
+  "tabs": {
+    "settings": "Account Settings",
+    "contacts": "Contacts Data"
+  },
+  "empty": {
+    "title": "No snapshots yet",
+    "body_admin": "A snapshot is saved each time you change settings. Capture one now to keep the current state.",
+    "body_member": "Snapshots are saved when an account admin changes settings or runs a bulk contact action."
+  },
+  "row": {
+    "settings": "Settings snapshot",
+    "contacts": "Contacts snapshot",
+    "meta": "{{date}} · by {{name}}",
+    "system": "System",
+    "restore_title": "Restore this snapshot",
+    "restore_denied": "Viewers can't restore snapshots",
+    "delete": "Delete snapshot"
+  },
+  "restore": {
+    "title_settings": "Restore this settings snapshot?",
+    "title_contacts": "Restore this contacts snapshot?",
+    "body_settings": "The current settings are overwritten with the snapshot.",
+    "body_contacts": "The current contacts are overwritten with the snapshot.",
+    "body_settings_dated": "The current settings are overwritten with the snapshot from {{date}}.",
+    "body_contacts_dated": "The current contacts are overwritten with the snapshot from {{date}}.",
+    "confirm": "Restore Snapshot"
+  },
+  "delete": {
+    "title": "Delete this snapshot?",
+    "body": "The snapshot is permanently deleted. This cannot be undone.",
+    "confirm": "Delete Snapshot"
+  },
+  "toasts": {
+    "admin_only": "Only account admins can capture snapshots",
+    "capture_failed": "Couldn't capture the snapshot. Try again.",
+    "settings_restored": "Settings restored from snapshot",
+    "settings_none": "This snapshot has no settings that can be restored",
+    "contacts_restored_one": "Restored {{count}} contact from snapshot",
+    "contacts_restored_other": "Restored {{count}} contacts from snapshot",
+    "contacts_partial": "Restored {{count}} of {{total}} contacts. The rest couldn't be saved.",
+    "contacts_none": "No contacts could be restored",
+    "denied_settings": "Your role can't change this account's settings",
+    "denied_contacts": "Your role can't edit contacts in this account",
+    "restore_failed": "Restore failed",
+    "over_limit_count_one": "{{total}} contact is too many contacts for one snapshot. Export them from Contacts to keep a copy.",
+    "over_limit_count_other": "{{total}} contacts are too many contacts for one snapshot. Export them from Contacts to keep a copy.",
+    "over_limit": "There are too many contacts for one snapshot. Export them from Contacts to keep a copy.",
+    "settings_captured": "Settings snapshot captured",
+    "contacts_captured": "Contacts snapshot captured",
+    "deleted": "Snapshot deleted",
+    "delete_failed": "Failed to delete snapshot"
+  }
+}

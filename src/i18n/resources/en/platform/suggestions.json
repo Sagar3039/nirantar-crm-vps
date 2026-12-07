@@ -1,0 +1,53 @@
+{
+  "title": "Suggestions",
+  "description": "Product improvements posted by everyone who uses {{brand}}. Authors, voters and followers are told when the status changes or you reply.",
+  "open_board": "Open Board",
+  "export_csv": "Export CSV",
+  "search_placeholder": "Search suggestions…",
+  "load_failed": "Could not load suggestions",
+  "try_again": "Try Again",
+  "load_more": "Load More",
+  "pinned": "Pinned",
+  "status_of": "Status of {{title}}",
+  "priority_of": "Priority of {{title}}",
+  "none": "None",
+  "filters": {
+    "place": "Place",
+    "category": "Category",
+    "any_category": "Any category",
+    "priority": "Priority",
+    "any_priority": "Any priority",
+    "no_priority": "No priority",
+    "assignee": "Assignee",
+    "anyone": "Anyone",
+    "sort": "Sort",
+    "best_match": "Best match",
+    "trending": "Trending"
+  },
+  "empty": {
+    "no_match": "No suggestions match",
+    "no_match_body": "Change or clear the filters.",
+    "nothing_here": "Nothing here: {{board}}",
+    "nothing_body": "Suggestions people post show up on the board.",
+    "clear_filters": "Clear Filters"
+  },
+  "table": {
+    "suggestion": "Suggestion",
+    "status": "Status",
+    "priority": "Priority",
+    "votes": "Votes",
+    "comments": "Comments",
+    "assignee": "Assignee",
+    "updated": "Updated"
+  },
+  "toasts": {
+    "saved": "Saved.",
+    "moved": "Moved to {{status}}.",
+    "moved_notified_one": "Moved to {{status}}. {{count}} told.",
+    "moved_notified_other": "Moved to {{status}}. {{count}} told.",
+    "exported_one": "{{count}} suggestions exported.",
+    "exported_other": "{{count}} suggestions exported.",
+    "exported_truncated_one": "{{count}} suggestions exported. Only the first ones: narrow the filters to get the rest.",
+    "exported_truncated_other": "{{count}} suggestions exported. Only the first ones: narrow the filters to get the rest."
+  }
+}

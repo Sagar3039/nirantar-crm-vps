@@ -4,12 +4,15 @@ import { Link } from "react-router-dom";
 import { Page, PageHeader, Section, StatGrid, StatCard, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { getStorageUsage, formatBytes } from "@/lib/agencyApi";
+import { useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 
 /**
  * Real media usage from the `getStorageUsage` callable (MediaFile docs / Storage metadata).
  * Agency level: pass agencyId; sub-account level: pass accountId.
  */
 export default function MediaStorageUsage({ agencyId, accountId, embedded = false }) {
+  const { t } = useTranslation("settings");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -20,7 +23,7 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
     try {
       setData(await getStorageUsage(accountId ? { accountId } : { agencyId }));
     } catch (err) {
-      setError(err.message || "Could not load storage usage.");
+      setError(err.message || t("agency.media.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -36,24 +39,24 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
   const body = (
     <>
       {error ? (
-        <Section><EmptyState compact icon={HardDrive} title="Could not load storage usage" body={error} action={<Button size="sm" variant="outline" onClick={load}>Try Again</Button>} /></Section>
+        <Section><EmptyState compact icon={HardDrive} title={t("agency.media.load_failed_title")} body={error} action={<Button size="sm" variant="outline" onClick={load}>{t("agency.media.try_again")}</Button>} /></Section>
       ) : (
         <>
           <StatGrid>
-            <StatCard label="Storage used" value={loading ? "…" : formatBytes(data?.totalBytes)} />
-            <StatCard label="Files" value={loading ? "…" : (data?.fileCount ?? 0).toLocaleString()} />
-            {!accountId && <StatCard label="Sub-accounts with files" value={loading ? "…" : subs.filter((s) => (s.files || 0) > 0).length} />}
+            <StatCard label={t("agency.media.storage_used")} value={loading ? "…" : formatBytes(data?.totalBytes)} />
+            <StatCard label={t("agency.media.files")} value={loading ? "…" : formatNumber(data?.fileCount ?? 0)} />
+            {!accountId && <StatCard label={t("agency.media.subs_with_files")} value={loading ? "…" : subs.filter((s) => (s.files || 0) > 0).length} />}
           </StatGrid>
 
-          <Section flush title="By file type">
-            {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">Loading…</p> : byType.length === 0 ? (
-              <EmptyState compact icon={HardDrive} title="No media uploaded yet" body="Files uploaded to Media Storage, email templates and sites are counted here." />
+          <Section flush title={t("agency.media.by_type")}>
+            {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">{t("common:status.loading")}</p> : byType.length === 0 ? (
+              <EmptyState compact icon={HardDrive} title={t("agency.media.empty_title")} body={t("agency.media.empty_body")} />
             ) : (
               <ul className="divide-y divide-line border-t border-line">
                 {byType.map(([type, v]) => (
                   <li key={type} className="flex h-11 items-center justify-between px-5 text-[13px]">
                     <span className="capitalize text-ink-2">{type}</span>
-                    <span className="tabular-nums text-ink-3">{formatBytes(typeBytes(v))}{typeFiles(v) != null ? ` · ${typeFiles(v)} files` : ""}</span>
+                    <span className="tabular-nums text-ink-3">{formatBytes(typeBytes(v))}{typeFiles(v) != null ? ` · ${t("agency.media.file_count", { count: typeFiles(v), n: formatNumber(typeFiles(v)) })}` : ""}</span>
                   </li>
                 ))}
               </ul>
@@ -61,23 +64,23 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
           </Section>
 
           {!accountId && (
-            <Section flush title="By sub-account">
-              {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">Loading…</p> : subs.length === 0 ? (
-                <EmptyState compact icon={HardDrive} title="No sub-accounts yet" body="Usage for each client account appears here." />
+            <Section flush title={t("agency.media.by_sub")}>
+              {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">{t("common:status.loading")}</p> : subs.length === 0 ? (
+                <EmptyState compact icon={HardDrive} title={t("agency.media.no_subs_title")} body={t("agency.media.no_subs_body")} />
               ) : (
                 <table className="w-full border-t border-line text-left">
                   <thead>
                     <tr className="border-b border-line">
-                      <th scope="col" className="px-5 py-2 text-[12px] font-medium text-ink-3">Sub-account</th>
-                      <th scope="col" className="px-3 py-2 text-right text-[12px] font-medium text-ink-3">Files</th>
-                      <th scope="col" className="px-5 py-2 text-right text-[12px] font-medium text-ink-3">Used</th>
+                      <th scope="col" className="px-5 py-2 text-[12px] font-medium text-ink-3">{t("agency.media.col_sub")}</th>
+                      <th scope="col" className="px-3 py-2 text-right text-[12px] font-medium text-ink-3">{t("agency.media.files")}</th>
+                      <th scope="col" className="px-5 py-2 text-right text-[12px] font-medium text-ink-3">{t("agency.media.col_used")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {subs.map((s) => (
                       <tr key={s.id} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
                         <td className="px-5 text-[13px] text-ink"><Link to={`/account/${s.id}/media-storage`} className="hover:underline">{s.name || s.id}</Link></td>
-                        <td className="px-3 text-right text-[12.5px] tabular-nums text-ink-3">{(s.files || 0).toLocaleString()}</td>
+                        <td className="px-3 text-right text-[12.5px] tabular-nums text-ink-3">{formatNumber(s.files || 0)}</td>
                         <td className="px-5 text-right text-[12.5px] tabular-nums text-ink-2">{formatBytes(s.bytes)}</td>
                       </tr>
                     ))}
@@ -95,9 +98,9 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
   return (
     <Page width="narrow">
       <PageHeader
-        title="Media Storage Usage"
-        description="How much space uploaded files take, across your agency and per sub-account."
-        actions={<Button size="sm" variant="outline" onClick={load} disabled={loading}><RefreshCw aria-hidden="true" className={loading ? "animate-spin" : undefined} /> Refresh</Button>}
+        title={t("agency.media.title")}
+        description={t("agency.media.description")}
+        actions={<Button size="sm" variant="outline" onClick={load} disabled={loading}><RefreshCw aria-hidden="true" className={loading ? "animate-spin" : undefined} /> {t("common:actions.refresh")}</Button>}
       />
       {body}
     </Page>

@@ -1,0 +1,20 @@
+{
+  "sub_account": "Subcuenta",
+  "switch_account": "Cambiar de cuenta",
+  "search_placeholder": "Buscar cuentas…",
+  "search_label": "Buscar cuentas",
+  "to_platform": "Cambiar a la vista de plataforma",
+  "to_agency": "Cambiar a la vista de agencia",
+  "all_accounts": "Todas las cuentas",
+  "assigned_accounts": "Cuentas asignadas",
+  "open_dashboard": "Abrir panel",
+  "open_account_dashboard": "Abrir el panel de {{name}}",
+  "no_match": "Ninguna cuenta coincide con tu búsqueda.",
+  "create": "Crear subcuenta",
+  "current_account": "Cuenta actual: {{name}}",
+  "platform_view": "Vista de plataforma",
+  "agency_view": "Vista de agencia",
+  "select": "Seleccionar subcuenta",
+  "all_client_accounts": "Todas las cuentas de clientes",
+  "your_assigned": "Tus cuentas asignadas"
+}

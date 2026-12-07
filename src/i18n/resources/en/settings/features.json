@@ -1,0 +1,84 @@
+{
+  "saved": "Features and usage limits saved",
+  "save_failed": "Failed to save features and limits",
+  "limits_title": "Usage Limits",
+  "limits_description": "Set the maximum users and contacts allowed in this sub-account. Leave blank for unlimited.",
+  "user_limit": "User Limit",
+  "user_limit_hint": "Maximum team members and staff allowed.",
+  "contact_limit": "Contact Limit",
+  "contact_limit_hint": "Maximum contacts stored in this sub-account.",
+  "unlimited": "Unlimited",
+  "modules_title": "Features & Modules ({{enabled}}/{{total}} enabled)",
+  "modules_description": "Control which modules and tools this sub-account has access to.",
+  "search": "Search features…",
+  "enable_all": "Enable All",
+  "disable_all": "Disable All",
+  "save": "Save Features & Limits",
+  "modules": {
+    "automation": {
+      "name": "Automation & Workflows",
+      "category": "Automation",
+      "desc": "Triggers, workflows, and multi-step automations."
+    },
+    "calendars": {
+      "name": "Calendars & Appointments",
+      "category": "Calendar",
+      "desc": "Online booking, calendars, and availability."
+    },
+    "contacts": {
+      "name": "Contacts & CRM",
+      "category": "CRM",
+      "desc": "Smart lists, tags, bulk actions, and company records."
+    },
+    "conversations": {
+      "name": "Conversations & Inbox",
+      "category": "Conversations",
+      "desc": "SMS, Email, WhatsApp, and internal team chat."
+    },
+    "marketing": {
+      "name": "Marketing & Campaigns",
+      "category": "Marketing",
+      "desc": "Social planner, email marketing, and affiliate manager."
+    },
+    "opportunities": {
+      "name": "Opportunities & Pipelines",
+      "category": "CRM",
+      "desc": "Deals board, sales stages, and forecasting."
+    },
+    "payments": {
+      "name": "Payments & Invoicing",
+      "category": "Payments",
+      "desc": "Invoices, transactions, subscriptions, and Razorpay/Stripe."
+    },
+    "reporting": {
+      "name": "Reporting & Dashboards",
+      "category": "Reporting",
+      "desc": "Attribution, calls, appointments, and sales analytics."
+    },
+    "sites": {
+      "name": "Sites, Funnels & Forms",
+      "category": "Sites",
+      "desc": "Landing pages, websites, surveys, and forms."
+    },
+    "media": {
+      "name": "Media Storage",
+      "category": "Media",
+      "desc": "Asset library, images, documents, and videos."
+    },
+    "memberships": {
+      "name": "Memberships & Courses",
+      "category": "Memberships",
+      "desc": "Client portal, courses, and digital products."
+    },
+    "reputation": {
+      "name": "Reputation Management",
+      "category": "Reputation",
+      "desc": "Review requests, feedback monitoring, and widgets."
+    },
+    "ai_agents": {
+      "name": "AI Agents & Assistants",
+      "category": "AI Agents",
+      "desc": "Conversation AI, content generation, and assistants."
+    }
+  }
+}

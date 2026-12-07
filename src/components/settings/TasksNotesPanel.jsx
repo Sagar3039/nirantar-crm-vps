@@ -9,12 +9,16 @@ import { Search, Plus, CheckSquare, StickyNote, Loader2 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { _addDoc } from "@/lib/firestoreCrud";
 import { loadOfType } from "@/lib/accountStats";
+import { useTranslation } from "@/i18n/react";
+import { t as tr } from "@/i18n";
+import { formatDate, formatNumber } from "@/i18n/format";
 
 /** The widgets list at most this many tasks / notes (the newest). */
 const LIST_MAX = 1000;
 const NONE = { items: [], complete: true, total: 0 };
 
-function Widget({ title, icon: Icon, items, note, loading, search, setSearch, onCreate, placeholder, renderTitle }) {
+function Widget({ title, addLabel, emptyLabel, icon: Icon, items, note, loading, search, setSearch, onCreate, placeholder, renderTitle }) {
+  const { t } = useTranslation("settings");
   return (
     <section className="panel p-5 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
@@ -35,7 +39,7 @@ function Widget({ title, icon: Icon, items, note, loading, search, setSearch, on
           />
         </div>
         <Button size="sm" variant="outline" onClick={onCreate}>
-          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add {title.replace(/s$/, "")}
+          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {addLabel}
         </Button>
       </div>
       <div className="flex-1 min-h-[160px]">
@@ -44,7 +48,7 @@ function Widget({ title, icon: Icon, items, note, loading, search, setSearch, on
             <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-ink-4" />
           </div>
         ) : items.length === 0 ? (
-          <p className="py-10 text-center text-[13px] text-ink-3">No {title.toLowerCase()} yet.</p>
+          <p className="py-10 text-center text-[13px] text-ink-3">{emptyLabel}</p>
         ) : (
           <div className="space-y-2">
             {items.map((it) => (
@@ -53,8 +57,8 @@ function Widget({ title, icon: Icon, items, note, loading, search, setSearch, on
                 {it.description && <p className="text-[12.5px] text-ink-3 line-clamp-2">{it.description}</p>}
                 {(it.owner_name || it.owner_email || it.created_date) && (
                   <p className="text-[11.5px] text-ink-4 pt-1.5 mt-1 border-t border-line flex items-center justify-between">
-                    <span>Created by: <strong className="text-ink-2 font-medium">{it.owner_name || it.owner_email || "Team Member"}</strong></span>
-                    {it.created_date && <span>{new Date(it.created_date).toLocaleDateString()}</span>}
+                    <span>{t("tasksNotes.created_by")} <strong className="text-ink-2 font-medium">{it.owner_name || it.owner_email || t("tasksNotes.team_member")}</strong></span>
+                    {it.created_date && <span>{formatDate(it.created_date, { year: "numeric", month: "numeric", day: "numeric" })}</span>}
                   </p>
                 )}
               </div>
@@ -66,9 +70,12 @@ function Widget({ title, icon: Icon, items, note, loading, search, setSearch, on
   );
 }
 
-const cutNote = (r) => (r.complete ? "" : `Newest ${r.items.length.toLocaleString()}${r.total ? ` of ${r.total.toLocaleString()}` : ""}`);
+const cutNote = (r) => (r.complete ? "" : r.total
+  ? tr("settings:tasksNotes.newest_of", { shown: formatNumber(r.items.length), total: formatNumber(r.total) })
+  : tr("settings:tasksNotes.newest", { shown: formatNumber(r.items.length) }));
 
 export default function TasksNotesPanel({ accountId }) {
+  const { t } = useTranslation("settings");
   const [tasks, setTasks] = useState([]);
   const [notes, setNotes] = useState([]);
   const [cut, setCut] = useState({ tasks: "", notes: "" });
@@ -119,10 +126,10 @@ export default function TasksNotesPanel({ accountId }) {
       });
       setTaskForm({ title: "", description: "" });
       setShowTask(false);
-      toast.success("Task created");
+      toast.success(t("tasksNotes.toasts.task_created"));
       load();
     } catch (e) {
-      toast.error(e.message || "Failed to create task");
+      toast.error(e.message || t("tasksNotes.toasts.task_failed"));
     } finally {
       setCreating(false);
     }
@@ -145,10 +152,10 @@ export default function TasksNotesPanel({ accountId }) {
       });
       setNoteForm({ title: "", description: "" });
       setShowNote(false);
-      toast.success("Note created");
+      toast.success(t("tasksNotes.toasts.note_created"));
       load();
     } catch (e) {
-      toast.error(e.message || "Failed to create note");
+      toast.error(e.message || t("tasksNotes.toasts.note_failed"));
     } finally {
       setCreating(false);
     }
@@ -157,7 +164,9 @@ export default function TasksNotesPanel({ accountId }) {
   return (
     <div className="flex flex-col gap-3">
       <Widget
-        title="Tasks"
+        title={t("tasksNotes.tasks.title")}
+        addLabel={t("tasksNotes.tasks.add")}
+        emptyLabel={t("tasksNotes.tasks.empty")}
         icon={CheckSquare}
         items={filteredTasks}
         note={cut.tasks}
@@ -165,11 +174,13 @@ export default function TasksNotesPanel({ accountId }) {
         search={taskSearch}
         setSearch={setTaskSearch}
         onCreate={() => setShowTask(true)}
-        placeholder="Search tasks"
+        placeholder={t("tasksNotes.tasks.search")}
         renderTitle={(it) => it.title}
       />
       <Widget
-        title="Notes"
+        title={t("tasksNotes.notes.title")}
+        addLabel={t("tasksNotes.notes.add")}
+        emptyLabel={t("tasksNotes.notes.empty")}
         icon={StickyNote}
         items={filteredNotes}
         note={cut.notes}
@@ -177,28 +188,28 @@ export default function TasksNotesPanel({ accountId }) {
         search={noteSearch}
         setSearch={setNoteSearch}
         onCreate={() => setShowNote(true)}
-        placeholder="Search notes"
+        placeholder={t("tasksNotes.notes.search")}
         renderTitle={(it) => it.title}
       />
 
       <Dialog open={showTask} onOpenChange={setShowTask}>
         <DialogContent className="max-w-md rounded-xl">
-          <DialogHeader><DialogTitle>Create Task</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("tasksNotes.tasks.create_title")}</DialogTitle></DialogHeader>
           <div className="space-y-3 py-1">
             <div>
-              <Label htmlFor="task-title" className="text-[12.5px] font-medium">Title</Label>
+              <Label htmlFor="task-title" className="text-[12.5px] font-medium">{t("tasksNotes.form.title")}</Label>
               <Input id="task-title" value={taskForm.title} onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
             </div>
             <div>
-              <Label htmlFor="task-description" className="text-[12.5px] font-medium">Description</Label>
+              <Label htmlFor="task-description" className="text-[12.5px] font-medium">{t("tasksNotes.form.description")}</Label>
               <Textarea id="task-description" value={taskForm.description} onChange={(e) => setTaskForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowTask(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setShowTask(false)}>{t("common:actions.cancel")}</Button>
             <Button onClick={createTask} disabled={creating || !taskForm.title.trim()}>
               {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : null}
-              Create
+              {t("common:actions.create")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -206,22 +217,22 @@ export default function TasksNotesPanel({ accountId }) {
 
       <Dialog open={showNote} onOpenChange={setShowNote}>
         <DialogContent className="max-w-md rounded-xl">
-          <DialogHeader><DialogTitle>Create Note</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t("tasksNotes.notes.create_title")}</DialogTitle></DialogHeader>
           <div className="space-y-3 py-1">
             <div>
-              <Label htmlFor="note-title" className="text-[12.5px] font-medium">Title</Label>
+              <Label htmlFor="note-title" className="text-[12.5px] font-medium">{t("tasksNotes.form.title")}</Label>
               <Input id="note-title" value={noteForm.title} onChange={(e) => setNoteForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
             </div>
             <div>
-              <Label htmlFor="note-description" className="text-[12.5px] font-medium">Description</Label>
+              <Label htmlFor="note-description" className="text-[12.5px] font-medium">{t("tasksNotes.form.description")}</Label>
               <Textarea id="note-description" value={noteForm.description} onChange={(e) => setNoteForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowNote(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setShowNote(false)}>{t("common:actions.cancel")}</Button>
             <Button onClick={createNote} disabled={creating || !noteForm.title.trim()}>
               {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : null}
-              Create
+              {t("common:actions.create")}
             </Button>
           </DialogFooter>
         </DialogContent>

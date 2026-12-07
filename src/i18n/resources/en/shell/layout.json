@@ -1,0 +1,77 @@
+{
+  "agency_nav": {
+    "dashboard": "Agency Dashboard",
+    "sub_accounts": "Sub-Accounts",
+    "snapshots": "Account Snapshots",
+    "reselling": "Reselling",
+    "add_ons": "Add-Ons",
+    "affiliate": "Affiliate Portal",
+    "templates": "Template Library"
+  },
+  "platform_nav": {
+    "overview": "Overview",
+    "agencies": "Agencies",
+    "sub_accounts": "Sub-Accounts",
+    "users": "Users & Roles",
+    "support_desk": "Support Desk",
+    "support": "Customer Support",
+    "suggestions": "Suggestions",
+    "settings": "Platform Settings"
+  },
+  "groups": {
+    "agency": "Agency",
+    "grow": "Grow",
+    "links": "Links",
+    "workspace": "Workspace"
+  },
+  "locked_label": "{{label}} (locked: not in your plan)",
+  "locked_hint": "{{label}} is locked: your plan doesn't include it. Open it to see how to unlock it.",
+  "locked_sr": " (locked)",
+  "new_tab": "(opens in a new tab)",
+  "new_tab_label": "{{label}} (opens in a new tab)",
+  "agency_settings": "Agency Settings",
+  "expand_sidebar": "Expand sidebar",
+  "collapse_sidebar": "Collapse sidebar",
+  "nav_menu": "Navigation menu",
+  "open_nav_menu": "Open navigation menu",
+  "close_nav_menu": "Close navigation menu",
+  "scope": {
+    "switch": "Switch agency scope",
+    "selected": "Selected Agency",
+    "all": "All Agencies",
+    "title": "Agency Scope"
+  },
+  "account_menu": "Account menu",
+  "agency_admin": "Agency Admin",
+  "platform_console": "Platform Console",
+  "log_out": "Log Out",
+  "platform": "Platform",
+  "open_agency_view": "Open Agency View",
+  "all_agencies_users": "All agencies and users",
+  "search_platform": "Search platform",
+  "search_platform_placeholder": "Search agencies, users, accounts…",
+  "switch_to_agency": "Switch to Agency",
+  "agency_workspaces": "Agency Workspaces",
+  "no_agencies": "No agencies yet.",
+  "platform_owner": "Platform Owner",
+  "module_disabled": {
+    "title": "Module Disabled",
+    "body": "This module has been disabled for this sub-account by an agency administrator in Features and Limits."
+  },
+  "checking_access": "Checking access…",
+  "roles": {
+    "platform_admin": "Platform Admin",
+    "account_admin": "Account Admin",
+    "staff": "Staff",
+    "viewer": "Viewer"
+  },
+  "settings": "Settings",
+  "settings_menu": "Settings menu",
+  "back_to_dashboard": "Back to Dashboard",
+  "sub_account_nav": "Sub-account",
+  "announcements": "Announcements",
+  "announcements_new_one": "Announcements, {{count}} new",
+  "announcements_new_other": "Announcements, {{count}} new",
+  "account_user": "Account User",
+  "change_password": "Change Password"
+}

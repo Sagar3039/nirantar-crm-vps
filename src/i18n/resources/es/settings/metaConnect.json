@@ -1,0 +1,105 @@
+{
+  "card": {
+    "load_failed": "No se pudo cargar la conexión con Facebook.",
+    "connect_failed": "No se pudo iniciar la conexión con Facebook. Inténtalo de nuevo.",
+    "checking": "Comprobando la conexión…",
+    "no_app": "Facebook e Instagram aún no están disponibles. El administrador de la plataforma debe terminar de configurar la app de Meta.",
+    "ask_admin": "No conectado. Pide a un administrador de la subcuenta que conecte tu página de Facebook.",
+    "no_instagram": "Ninguna de las páginas de Facebook conectadas tiene vinculada una cuenta profesional de Instagram. Vincula una a tu página en Meta Business Suite y haz clic en Reconectar.",
+    "list_instagram": "Cuentas de Instagram conectadas",
+    "list_pages": "Páginas de Facebook conectadas",
+    "reconnect": "Reconectar o agregar páginas",
+    "connect": "Conectar Facebook e Instagram",
+    "admins_only": "Solo los administradores de la subcuenta pueden cambiar esta conexión."
+  },
+  "disconnect": {
+    "title": "¿Desconectar {{name}}?",
+    "title_default": "¿Desconectar esta página?",
+    "body": "Los nuevos mensajes de Messenger dejarán de llegar a Conversaciones y no se podrán enviar respuestas. Las conversaciones existentes se conservan. Puedes volver a conectarla más tarde.",
+    "body_ig": "Los nuevos mensajes de Messenger y los mensajes directos de Instagram a @{{username}} dejarán de llegar a Conversaciones y no se podrán enviar respuestas. Las conversaciones existentes se conservan. Puedes volver a conectarla más tarde.",
+    "confirm": "Desconectar",
+    "done": "{{name}} desconectada.",
+    "done_default": "Página desconectada.",
+    "failed": "No se pudo desconectar la página. Inténtalo de nuevo."
+  },
+  "status": {
+    "checking": "Comprobando…",
+    "unavailable": "No disponible",
+    "not_connected": "No conectado",
+    "attention": "Requiere atención",
+    "connected": "Conectado"
+  },
+  "row": {
+    "expired": "El acceso a Facebook caducó. Haz clic en Reconectar.",
+    "error": "Algo salió mal con esta página. Haz clic en Reconectar.",
+    "page_default": "Página de Facebook",
+    "via": "a través de {{name}}",
+    "no_instagram": "Sin cuenta de Instagram vinculada",
+    "disconnect_label": "Desconectar {{name}}",
+    "page_short": "página"
+  },
+  "picker": {
+    "load_failed": "No se pudieron cargar tus páginas de Facebook.",
+    "connected_named": "{{name}} conectada. Los mensajes nuevos aparecerán en Conversaciones.",
+    "connected_one": "{{count}} página conectada. Los mensajes nuevos aparecerán en Conversaciones.",
+    "connected_many": "{{count}} páginas conectadas. Los mensajes nuevos aparecerán en Conversaciones.",
+    "connected_other": "{{count}} páginas conectadas. Los mensajes nuevos aparecerán en Conversaciones.",
+    "page_failed": "{{name}}: {{error}}",
+    "connect_failed": "No se pudieron conectar las páginas. Inténtalo de nuevo.",
+    "title": "Elegir páginas de Facebook",
+    "description": "Los mensajes a estas páginas en Messenger, y a las cuentas de Instagram vinculadas a ellas, llegarán a Conversaciones.",
+    "submit_count_one": "Conectar {{count}} página",
+    "submit_count_many": "Conectar {{count}} páginas",
+    "submit_count_other": "Conectar {{count}} páginas",
+    "submit": "Conectar",
+    "loading": "Cargando tus páginas…",
+    "retry": "Volver a conectar",
+    "no_ig_permission": "No se concedió el permiso de mensajería de Instagram, así que no llegarán los mensajes directos de Instagram. Haz clic en Volver a conectar y acepta todos los permisos.",
+    "linked_account": "cuenta vinculada",
+    "elsewhere": "Ya está conectada a otra subcuenta",
+    "no_permission": "No tienes permiso para gestionar los mensajes de esta página",
+    "connected_here": "Conectada aquí. Déjala marcada para renovar el acceso.",
+    "none_selectable": "Ninguna de estas páginas se puede conectar aquí."
+  },
+  "app": {
+    "steps": {
+      "create": "En <link>Meta for Developers</link>, crea una app del tipo <b>Business</b>.",
+      "products": "Agrega los productos <b>Messenger</b> e <b>Instagram</b> (Instagram: “API setup with Facebook login”), además de <b>Facebook Login for Business</b>.",
+      "credentials": "En <b>App settings → Basic</b>, copia el <b>App ID</b> y el <b>App Secret</b> en los campos de arriba y guarda.",
+      "redirect": "En <b>Facebook Login → Settings</b>, agrega la <b>URI de redirección de OAuth</b> de arriba a “Valid OAuth Redirect URIs”.",
+      "webhooks": "En la configuración de webhooks de <b>Messenger</b> e <b>Instagram</b>, pega la <b>URL de devolución de llamada</b> y el <b>token de verificación</b> de arriba, y suscríbete a <code>messages</code> y <code>messaging_postbacks</code> (<code>message_echoes</code> es opcional).",
+      "permissions": "Solicita estos permisos: <code>pages_show_list</code>, <code>pages_messaging</code>, <code>pages_manage_metadata</code>, <code>instagram_basic</code>, <code>instagram_manage_messages</code>, <code>business_management</code>. Para que tu equipo pueda responder entre 1 y 7 días después del último mensaje de un cliente, solicita también la función <b>Human Agent</b>.",
+      "live": "Mientras la app esté en modo <b>Development</b>, solo las personas con un rol en la app (administradores, desarrolladores, testers) pueden conectar páginas y enviarle mensajes. Envíala a <b>App Review</b> y cambia la app a <b>Live</b> para todos los demás."
+    },
+    "errors": {
+      "app_id": "Introduce el App ID: el número en la parte superior del panel de tu app de Meta.",
+      "secret_missing": "Introduce el App Secret (App settings → Basic).",
+      "secret_invalid": "Ese App Secret no parece correcto. Cópialo de nuevo desde App settings → Basic.",
+      "verify_token": "Usa de 8 a 128 caracteres sin espacios, o déjalo vacío para generar uno.",
+      "graph_version": "Tiene este formato: \"v21.0\"."
+    },
+    "load_failed": "No se pudo cargar la configuración de la app de Meta.",
+    "toasts": {
+      "token_saved": "Nuevo token de verificación guardado. Pégalo en la configuración del webhook de Meta.",
+      "saved": "Configuración de la app de Meta guardada.",
+      "save_failed": "No se pudo guardar la configuración de la app de Meta."
+    },
+    "title": "Facebook e Instagram (app de Meta)",
+    "description": "La app de Meta que usan las subcuentas para conectar sus páginas de Facebook y cuentas de Instagram a Conversaciones. Lead Ads, WhatsApp y las publicaciones en Facebook también la usan.",
+    "set_up": "Configurada",
+    "not_set_up": "Sin configurar",
+    "form_label": "Configuración de la app de Meta",
+    "app_id": "App ID",
+    "app_secret": "App Secret",
+    "app_secret_help": "App settings → Basic → App Secret. Se guarda en el servidor y no se vuelve a mostrar.",
+    "verify_token": "Token de verificación",
+    "verify_token_hint": "Cualquier texto que elijas; Meta lo devuelve cuando agregas el webhook. Déjalo vacío para generar uno.",
+    "graph_version": "Versión de Graph API",
+    "graph_version_hint": "Por ejemplo “v21.0”. La más reciente está en el registro de cambios de Meta.",
+    "callback_url": "URL de devolución de llamada (webhook)",
+    "callback_url_hint": "Usa la misma URL para el webhook de Messenger y el de Instagram.",
+    "redirect_uri": "URI de redirección de OAuth",
+    "new_token": "Nuevo token de verificación",
+    "save": "Guardar app de Meta"
+  }
+}

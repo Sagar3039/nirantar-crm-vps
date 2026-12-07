@@ -1,0 +1,179 @@
+{
+  "title": "Custom Fields",
+  "description": "Fields you add to contacts, opportunities and businesses to capture the data your team needs.",
+  "created_label": "Created ({{tz}})",
+  "loading_fields": "Loading fields…",
+  "loading_folders": "Loading folders…",
+  "system_field": "System field",
+  "copy_key": "Copy key",
+  "more_options": "More options",
+  "save_changes": "Save changes",
+  "selected_one": "{{count}} selected",
+  "selected_other": "{{count}} selected",
+  "export_selected_one": "Export {{count}} selected fields (CSV)",
+  "export_selected_other": "Export {{count}} selected fields (CSV)",
+  "export_all_one": "Export {{count}} fields (CSV)",
+  "export_all_other": "Export {{count}} fields (CSV)",
+  "delete_selected_one": "Delete {{count}} selected field",
+  "delete_selected_other": "Delete {{count}} selected fields",
+  "delete_selected_none": "Delete selected fields",
+  "actions": {
+    "create_folder": "Create Folder",
+    "create_field": "Create Field"
+  },
+  "objects": {
+    "all": "All",
+    "contact": "Contact",
+    "opportunity": "Opportunity",
+    "business": "Business"
+  },
+  "types": {
+    "text": "Single line",
+    "textarea": "Multi line",
+    "textbox_list": "Text box list",
+    "number": "Number",
+    "phone": "Phone",
+    "monetary": "Monetary",
+    "dropdown": "Dropdown (single)",
+    "multiselect": "Dropdown (multiple)",
+    "radio": "Radio select",
+    "checkbox": "Checkbox",
+    "date": "Date picker",
+    "datetime": "Date & time",
+    "file": "File upload",
+    "signature": "Signature",
+    "user": "User",
+    "richtext": "Rich text",
+    "url": "URL",
+    "email": "Email"
+  },
+  "view": {
+    "fields": "Fields",
+    "folders": "Folders"
+  },
+  "filters": {
+    "field_type": "Field type",
+    "folder": "Folder",
+    "all": "All",
+    "today": "Today",
+    "last_7": "Last 7 days",
+    "last_30": "Last 30 days"
+  },
+  "columns": {
+    "toggle": "Toggle columns",
+    "count": "{{visible}}/{{total}} columns",
+    "field_name": "Field name",
+    "field_type": "Field type",
+    "folder_name": "Folder name",
+    "key": "Key",
+    "created": "Created",
+    "actions": "Actions",
+    "field_count": "Number of fields"
+  },
+  "search": {
+    "fields": "Search fields",
+    "folders": "Search folders",
+    "clear": "Clear search"
+  },
+  "empty": {
+    "fields_title": "No fields match",
+    "fields_body": "Clear the filters, or create a field to start capturing new data.",
+    "folders_title": "No folders found",
+    "folders_body": "Create a folder to organize your fields."
+  },
+  "csv": {
+    "name": "Field name",
+    "object": "Object",
+    "type": "Field type",
+    "folder": "Folder",
+    "key": "Key",
+    "options": "Options"
+  },
+  "move": {
+    "label": "Move to folder",
+    "title": "Move \"{{name}}\"",
+    "field": "field",
+    "folder": "Folder",
+    "body": "Leave empty to move it out of any folder.",
+    "confirm": "Move Field"
+  },
+  "delete": {
+    "title": "Delete field \"{{name}}\"?",
+    "body": "The field is removed from forms and records. Data stored in it is no longer shown.",
+    "confirm_single": "Delete Field",
+    "confirm_multiple": "Delete Fields"
+  },
+  "bulk_delete": {
+    "title_one": "Delete {{count}} field?",
+    "title_other": "Delete {{count}} fields?",
+    "body": "The fields are removed from forms and records. Data stored in them is no longer shown.",
+    "system_kept_one": "{{count}} system field is kept.",
+    "system_kept_other": "{{count}} system fields are kept."
+  },
+  "delete_folder": {
+    "title": "Delete folder \"{{name}}\"?",
+    "body": "The empty folder is removed.",
+    "confirm": "Delete Folder"
+  },
+  "field_modal": {
+    "create_title": "Create field",
+    "edit_title": "Edit field",
+    "name_placeholder": "e.g. Industry",
+    "object": "Object",
+    "text_boxes": "Text boxes (one label each)",
+    "options": "Options",
+    "add_box": "Add a box label",
+    "add_option": "Add option",
+    "remove_option": "Remove option {{option}}",
+    "no_folder": "No folder",
+    "key": "Key:",
+    "description": "Description",
+    "placeholder": "Placeholder text",
+    "currency": "Currency",
+    "accept": "Allowed file types",
+    "max_files": "Files allowed",
+    "default_value": "Set default value",
+    "default_value_name": "Default value",
+    "required": "Required on forms",
+    "preview": "Live preview",
+    "merge_tag": "Merge tag:"
+  },
+  "folder_modal": {
+    "create_title": "Create folder",
+    "edit_title": "Edit folder",
+    "name_placeholder": "e.g. Additional Info",
+    "object_type": "Object type"
+  },
+  "errors": {
+    "name_required": "Field name is required.",
+    "folder_required": "Folder name is required."
+  },
+  "toasts": {
+    "seed_failed": "The default fields could not be added. Refresh the page to try again.",
+    "load_failed": "Failed to load custom fields",
+    "updated": "Field updated",
+    "created": "Field created",
+    "save_failed": "Failed to save field",
+    "system_locked": "System fields cannot be deleted",
+    "deleted": "Field deleted",
+    "delete_failed": "Failed to delete field",
+    "moved": "Field moved",
+    "move_failed": "Failed to move field",
+    "nothing_to_export": "No fields to export.",
+    "exported_one": "Exported {{count}} field.",
+    "exported_other": "Exported {{count}} fields.",
+    "bulk_deleted_one": "Deleted {{count}} field.",
+    "bulk_deleted_other": "Deleted {{count}} fields.",
+    "bulk_failed_one": "{{count}} field could not be deleted. You may not have permission.",
+    "bulk_failed_other": "{{count}} fields could not be deleted. You may not have permission.",
+    "bulk_failed_some_one": "{{count}} field could not be deleted ({{deleted}} deleted). You may not have permission.",
+    "bulk_failed_some_other": "{{count}} fields could not be deleted ({{deleted}} deleted). You may not have permission.",
+    "folder_updated": "Folder updated",
+    "folder_created": "Folder created",
+    "folder_save_failed": "Failed to save folder",
+    "folder_not_empty_one": "Cannot delete folder with {{count}} field(s). Move or delete fields first.",
+    "folder_not_empty_other": "Cannot delete folder with {{count}} field(s). Move or delete fields first.",
+    "folder_deleted": "Folder deleted",
+    "folder_delete_failed": "Failed to delete folder"
+  }
+}

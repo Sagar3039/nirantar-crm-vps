@@ -2,6 +2,7 @@ import React from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { isChunkLoadError } from "@/lib/lazyWithRetry";
 import { reportBoundaryError } from "@/lib/errorReporting";
+import { Translation } from "@/i18n/react";
 
 /**
  * Keeps one page's crash from taking the whole app (and the sidebar) down with it. The layouts wrap their page area in
@@ -40,6 +41,7 @@ export default class PageErrorBoundary extends React.Component {
     const { fullScreen } = this.props;
     const downloadFailed = isChunkLoadError(this.state.error);
     return (
+      <Translation ns="shell">{(t) => (
       <div
         className={fullScreen ? "fixed inset-0 flex items-center justify-center bg-surface-3 p-6" : "flex h-full min-h-[50vh] items-center justify-center p-6"}
         role="alert"
@@ -48,13 +50,13 @@ export default class PageErrorBoundary extends React.Component {
           <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/10">
             <AlertTriangle aria-hidden="true" className="h-5 w-5 text-amber-400" />
           </div>
-          <h2 className="text-sm font-bold text-ink">This page ran into a problem</h2>
+          <h2 className="text-sm font-bold text-ink">{t("errors.page.title")}</h2>
           <p className="mt-1 text-xs text-ink-3">
             {fullScreen
-              ? "Something went wrong while loading the app. Reloading usually fixes it."
+              ? t("errors.page.app_failed")
               : downloadFailed
-                ? "This page could not be downloaded - usually because the app was updated or the connection dropped. Reloading will fix it."
-                : "The rest of the app still works - use the menu on the left to go somewhere else, or try this page again."}
+                ? t("errors.page.download_failed")
+                : t("errors.page.page_failed")}
           </p>
           <div className="mt-4 flex items-center justify-center gap-2">
             {fullScreen ? (
@@ -63,7 +65,7 @@ export default class PageErrorBoundary extends React.Component {
                 onClick={() => window.location.reload()}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
               >
-                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Reload
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> {t("errors.page.reload")}
               </button>
             ) : (
               <>
@@ -72,20 +74,21 @@ export default class PageErrorBoundary extends React.Component {
                   onClick={this.handleRetry}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Try again
+                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> {t("common:actions.try_again")}
                 </button>
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
                   className="cursor-pointer rounded-lg border border-line px-3.5 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-2"
                 >
-                  Reload
+                  {t("errors.page.reload")}
                 </button>
               </>
             )}
           </div>
         </div>
       </div>
+      )}</Translation>
     );
   }
 }

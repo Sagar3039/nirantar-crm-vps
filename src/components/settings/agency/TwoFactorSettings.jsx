@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { confirmAction } from "@/components/app/confirm";
 import { mfaErrorMessage, providerIdsOf, twoFactorEligibility } from "@/lib/twoFactorModel";
+import { useTranslation, Trans } from "@/i18n/react";
 
 /**
  * Firebase Auth TOTP (authenticator app) enrollment for the signed-in user.
@@ -18,6 +19,7 @@ import { mfaErrorMessage, providerIdsOf, twoFactorEligibility } from "@/lib/twoF
  * one-time code get an explanation instead of a button that can only fail (see twoFactorModel.js).
  */
 export default function TwoFactorSettings({ rowClassName }) {
+  const { t } = useTranslation("settings");
   const user = auth.currentUser;
   const [factors, setFactors] = useState(() => (user ? multiFactor(user).enrolledFactors : []));
   const [setup, setSetup] = useState(null); // { secret, url }
@@ -57,7 +59,7 @@ export default function TwoFactorSettings({ rowClassName }) {
 
   const finish = async () => {
     if (!/^\d{6}$/.test(code.trim())) {
-      setError("Enter the 6-digit code from your authenticator app.");
+      setError(t("agency.two_factor.code_invalid"));
       return;
     }
     setBusy(true);
@@ -68,7 +70,7 @@ export default function TwoFactorSettings({ rowClassName }) {
       setSetup(null);
       refresh();
       noticeSecurityChange("two_factor_on");
-      toast.success("Two-factor authentication is on");
+      toast.success(t("agency.two_factor.turned_on"));
     } catch (err) {
       setError(mfaErrorMessage(err));
     } finally {
@@ -78,9 +80,9 @@ export default function TwoFactorSettings({ rowClassName }) {
 
   const remove = async (factor) => {
     const ok = await confirmAction({
-      title: "Turn off two-factor authentication?",
-      description: "You will sign in with just your password again. You can set it up again at any time.",
-      confirmText: "Turn Off 2FA",
+      title: t("agency.two_factor.off_title"),
+      description: t("agency.two_factor.off_body"),
+      confirmText: t("agency.two_factor.off_confirm"),
       tone: "danger",
     });
     if (!ok) return;
@@ -88,36 +90,36 @@ export default function TwoFactorSettings({ rowClassName }) {
       await multiFactor(user).unenroll(factor);
       refresh();
       noticeSecurityChange("two_factor_off");
-      toast.success("Two-factor authentication is off");
+      toast.success(t("agency.two_factor.turned_off"));
     } catch (err) {
       toast.error(mfaErrorMessage(err));
     }
   };
 
-  const copy = (text) => navigator.clipboard.writeText(text).then(() => toast.success("Copied")).catch(() => toast.error("Could not copy. Select the text and copy it."));
+  const copy = (text) => navigator.clipboard.writeText(text).then(() => toast.success(t("agency.two_factor.copied"))).catch(() => toast.error(t("agency.two_factor.copy_failed")));
 
   return (
     <div className={rowClassName}>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-ink">Two-factor authentication</p>
-        <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">Ask for a code from an authenticator app (Google Authenticator, 1Password, Authy) when you sign in with a password.</p>
+        <p className="text-[13px] font-medium text-ink">{t("agency.two_factor.title")}</p>
+        <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">{t("agency.two_factor.description")}</p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
         {totpFactors.length > 0 ? (
           <>
-            <StatusPill tone="green">On</StatusPill>
+            <StatusPill tone="green">{t("agency.two_factor.on")}</StatusPill>
             {totpFactors.map((f) => (
-              <Button key={f.uid} type="button" variant="outline" size="sm" onClick={() => remove(f)}>Turn Off</Button>
+              <Button key={f.uid} type="button" variant="outline" size="sm" onClick={() => remove(f)}>{t("agency.two_factor.turn_off")}</Button>
             ))}
           </>
         ) : eligibility.eligible ? (
           <>
-            <StatusPill>Off</StatusPill>
-            <Button type="button" variant="outline" size="sm" onClick={start} disabled={busy || !user}>{busy ? "Starting…" : "Set Up 2FA"}</Button>
+            <StatusPill>{t("agency.two_factor.off")}</StatusPill>
+            <Button type="button" variant="outline" size="sm" onClick={start} disabled={busy || !user}>{busy ? t("agency.two_factor.starting") : t("agency.two_factor.set_up")}</Button>
           </>
         ) : (
           <div className="flex min-w-0 items-start gap-3">
-            <StatusPill>Off</StatusPill>
+            <StatusPill>{t("agency.two_factor.off")}</StatusPill>
             <p className="min-w-0 text-[12.5px] leading-5 text-ink-3">{eligibility.message}</p>
           </div>
         )}
@@ -126,27 +128,26 @@ export default function TwoFactorSettings({ rowClassName }) {
       <FormDialog
         open={Boolean(setup)}
         onOpenChange={(o) => !o && setSetup(null)}
-        title="Set up an authenticator app"
-        description="Add this account to your authenticator app, then enter the code it shows."
+        title={t("agency.two_factor.dialog_title")}
+        description={t("agency.two_factor.dialog_body")}
         onSubmit={finish}
         submitting={busy}
-        submitText="Turn On 2FA"
+        submitText={t("agency.two_factor.turn_on")}
       >
         {setup && (
           <div className="space-y-4 text-[13px] text-ink-2">
             <div>
-              <p className="text-[12.5px] font-medium text-ink-2">1. Add the key to your app</p>
-              <p className="mt-0.5 text-[12.5px] text-ink-3">Choose "Enter a setup key" in your app and paste this key (time based).</p>
+              <p className="text-[12.5px] font-medium text-ink-2">{t("agency.two_factor.step1")}</p>
+              <p className="mt-0.5 text-[12.5px] text-ink-3">{t("agency.two_factor.step1_body")}</p>
               <div className="mt-1.5 flex items-center gap-2">
                 <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-[12.5px] text-ink">{setup.secret.secretKey}</code>
-                <Button type="button" variant="outline" size="sm" onClick={() => copy(setup.secret.secretKey)}><Copy aria-hidden="true" /> Copy</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => copy(setup.secret.secretKey)}><Copy aria-hidden="true" /> {t("common:actions.copy")}</Button>
               </div>
               <p className="mt-2 text-[12.5px] text-ink-3">
-                On a phone with an authenticator app installed you can instead{" "}
-                <a href={setup.url} className="text-blue-300 underline-offset-2 hover:underline">open the setup link</a>.
+                <Trans t={t} i18nKey="agency.two_factor.setup_link" components={{ a: <a href={setup.url} className="text-blue-300 underline-offset-2 hover:underline" /> }} />
               </p>
             </div>
-            <Field label="2. Enter the 6-digit code" error={error}>
+            <Field label={t("agency.two_factor.step2")} error={error}>
               <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setError(""); }} placeholder="123456" className="max-w-[160px] font-mono tracking-widest" autoFocus />
             </Field>
           </div>

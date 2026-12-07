@@ -39,35 +39,39 @@ import AgencyDataDeletion from "@/components/settings/agency/AgencyDataDeletion"
 import ApiDocsPanel from "@/components/settings/agency/ApiDocsPanel";
 import TwoFactorSettings from "@/components/settings/agency/TwoFactorSettings";
 import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
+/** Settings tabs: `id` is the ?tab= value; the label is settings:page.nav.<id>. */
 const navItems = [
-  { id: "my-profile", label: "My Profile" },
-  { id: "company", label: "Company" },
-  { id: "team", label: "Team" },
-  { id: "billing", label: "Billing" },
-  { id: "phone", label: "Phone Integration" },
-  { id: "email-services", label: "Email Services" },
-  { id: "system-emails", label: "System Emails" },
-  { id: "announcements", label: "Announcements" },
-  { id: "custom-menu", label: "Custom Menu Links" },
-  { id: "stripe", label: "Stripe" },
-  { id: "api-keys", label: "API Keys" },
-  { id: "labs", label: "Labs" },
-  { id: "audit-logs", label: "Audit Logs" },
-  { id: "media-storage", label: "Media Storage Usage" },
-  { id: "data-deletion", label: "Data & Deletion" },
+  { id: "my-profile", labelKey: "page.nav.my-profile" },
+  { id: "company", labelKey: "page.nav.company" },
+  { id: "team", labelKey: "page.nav.team" },
+  { id: "billing", labelKey: "page.nav.billing" },
+  { id: "phone", labelKey: "page.nav.phone" },
+  { id: "email-services", labelKey: "page.nav.email-services" },
+  { id: "system-emails", labelKey: "page.nav.system-emails" },
+  { id: "announcements", labelKey: "page.nav.announcements" },
+  { id: "custom-menu", labelKey: "page.nav.custom-menu" },
+  { id: "stripe", labelKey: "page.nav.stripe" },
+  { id: "api-keys", labelKey: "page.nav.api-keys" },
+  { id: "labs", labelKey: "page.nav.labs" },
+  { id: "audit-logs", labelKey: "page.nav.audit-logs" },
+  { id: "media-storage", labelKey: "page.nav.media-storage" },
+  { id: "data-deletion", labelKey: "page.nav.data-deletion" },
 ];
 
 /** Quiet grouped navigation, like Linear's settings. Every id in navItems appears in exactly one group. */
 const NAV_GROUPS = [
-  { label: "Account", ids: ["my-profile"] },
-  { label: "Agency", ids: ["company", "team", "billing", "stripe"] },
-  { label: "Communication", ids: ["phone", "email-services", "system-emails", "announcements"] },
-  { label: "Developers", ids: ["api-keys", "custom-menu"] },
-  { label: "Security & Data", ids: ["audit-logs", "media-storage", "data-deletion", "labs"] },
+  { labelKey: "page.groups.account", ids: ["my-profile"] },
+  { labelKey: "page.groups.agency", ids: ["company", "team", "billing", "stripe"] },
+  { labelKey: "page.groups.communication", ids: ["phone", "email-services", "system-emails", "announcements"] },
+  { labelKey: "page.groups.developers", ids: ["api-keys", "custom-menu"] },
+  { labelKey: "page.groups.security", ids: ["audit-logs", "media-storage", "data-deletion", "labs"] },
 ];
 
 export default function Settings() {
+  const { t } = useTranslation("settings");
   const ent = useEntitlements();
   const { user, logout, refreshUserProfile, activeAgencyId } = useAuth();
   const agencyId = user?.agency_id || activeAgencyId || null;
@@ -99,21 +103,21 @@ export default function Settings() {
   };
 
   const groups = NAV_GROUPS
-    .map((g) => ({ ...g, items: g.ids.map((id) => navItems.find((n) => n.id === id)).filter(Boolean) }))
+    .map((g) => ({ ...g, label: t(g.labelKey), items: g.ids.map((id) => navItems.find((n) => n.id === id)).filter(Boolean).map((n) => ({ ...n, label: t(n.labelKey) })) }))
     .filter((g) => g.items.length > 0);
 
   return (
     // Rendered inside the agency layout, which hides its main sidebar on this page: this menu (with Back) is the navigation.
     <div className="flex h-full min-h-0 bg-canvas overflow-hidden">
       {/* Settings menu (secondary navigation) */}
-      <aside className="hidden md:flex w-[232px] flex-shrink-0 flex-col border-r border-line bg-canvas" aria-label="Settings menu">
+      <aside className="hidden md:flex w-[232px] flex-shrink-0 flex-col border-r border-line bg-canvas" aria-label={t("page.menu_aria")}>
         <div className="px-3 pt-4 pb-2">
           <button
             type="button"
             onClick={() => navigate("/dashboard")}
             className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t("page.back")}
           </button>
         </div>
 
@@ -131,8 +135,8 @@ export default function Settings() {
                         type="button"
                         onClick={() => handleTabSelect(item.id)}
                         aria-current={isActive ? "page" : undefined}
-                        aria-label={locked ? `${item.label} (locked: not in your plan)` : undefined}
-                        title={locked ? `${item.label} is locked: your plan doesn't include it. Open it to see how to unlock it.` : undefined}
+                        aria-label={locked ? t("page.locked_aria", { name: item.label }) : undefined}
+                        title={locked ? t("page.locked_title", { name: item.label }) : undefined}
                         className={cn(
                           "flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2 text-[13px] transition-colors",
                           isActive
@@ -160,10 +164,10 @@ export default function Settings() {
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Phones / small screens: back link plus a labelled section picker */}
         <div className="md:hidden flex items-center gap-2 border-b border-line bg-canvas px-4 py-2.5 flex-shrink-0">
-          <Button type="button" variant="ghost" size="icon" aria-label="Back to Dashboard" onClick={() => navigate("/dashboard")}>
+          <Button type="button" variant="ghost" size="icon" aria-label={t("page.back")} onClick={() => navigate("/dashboard")}>
             <ArrowLeft aria-hidden="true" />
           </Button>
-          <label htmlFor="settings-section" className="sr-only">Settings section</label>
+          <label htmlFor="settings-section" className="sr-only">{t("page.section_label")}</label>
           <select
             id="settings-section"
             value={active}
@@ -172,7 +176,7 @@ export default function Settings() {
           >
             {groups.map((g) => (
               <optgroup key={g.label} label={g.label}>
-                {g.items.map((item) => <option key={item.id} value={item.id}>{item.label}{tabLocked(item.id) ? " (locked)" : ""}</option>)}
+                {g.items.map((item) => <option key={item.id} value={item.id}>{tabLocked(item.id) ? t("page.locked_option", { name: item.label }) : item.label}</option>)}
               </optgroup>
             ))}
           </select>
@@ -180,7 +184,7 @@ export default function Settings() {
 
         {/* Page content: each section renders its own <Page> so widths match the rest of the app */}
         <div className="flex-1 overflow-y-auto bg-canvas">
-          {tabGated && <UpgradeWall featureKey={gatedRule.feature} title={gatedRule.label} />}
+          {tabGated && <UpgradeWall featureKey={gatedRule.feature} title={t(`page.nav.${active}`)} />}
           {tabKey === "my-profile" && <MyProfile user={user} refreshUserProfile={refreshUserProfile} logout={logout} />}
           {tabKey === "company" && <Page width="narrow"><AgencyCompanySettings user={user} activeAgencyId={activeAgencyId} /></Page>}
           {tabKey === "team" && <TeamSettings />}
@@ -233,6 +237,7 @@ function SectionFooter({ hint, children }) {
 
 /* ---- My Profile ---- */
 function MyProfile({ user, refreshUserProfile, logout }) {
+  const { t } = useTranslation("settings");
   const { clearMustChangePassword } = useAuth();
   const [formData, setFormData] = useState({
     first_name: "",
@@ -296,11 +301,11 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     e.target.value = "";
     if (!file) return;
     if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-      toast.error("Pick a JPG, PNG or WebP image.");
+      toast.error(t("page.profile.photo_type"));
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      toast.error("Choose an image smaller than 10 MB.");
+      toast.error(t("page.profile.photo_size"));
       return;
     }
     const uid = auth.currentUser?.uid;
@@ -310,10 +315,10 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       const blob = await resizeImageToBlob(file, { size: 512 });
       const { url } = await uploadFile(`users/${uid}/avatar_${Date.now()}.jpg`, blob, { contentType: "image/jpeg" });
       setFormData(prev => ({ ...prev, photoURL: url }));
-      toast.success("Photo uploaded. Click Save Profile to keep it.");
+      toast.success(t("page.profile.photo_uploaded"));
     } catch (err) {
       console.error("Photo upload failed:", err);
-      toast.error("Could not upload that photo. Try again.");
+      toast.error(t("page.profile.photo_failed"));
     } finally {
       setPhotoUploading(false);
     }
@@ -339,15 +344,15 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           language: formData.language,
           photoURL: formData.photoURL,
           updated_at: new Date().toISOString()
-        }, { label: "Profile" });
+        }, { label: t("page.profile.title") });
       }
       if (refreshUserProfile) {
         await refreshUserProfile();
       }
-      toast.success("Profile saved");
+      toast.success(t("page.profile.saved"));
     } catch (err) {
       console.error("Profile update error:", err);
-      toast.error(err.message || "Could not save your profile. Try again.");
+      toast.error(err.message || t("page.profile.save_failed"));
     } finally {
       setSavingProfile(false);
     }
@@ -357,19 +362,19 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     e?.preventDefault();
     // Validation errors show inline under the field they belong to.
     if (!passwords.current) {
-      setPasswordError({ field: "current", message: "Enter your current password." });
+      setPasswordError({ field: "current", message: t("page.password.current_required") });
       return;
     }
     if (!passwords.password) {
-      setPasswordError({ field: "password", message: "Enter a new password." });
+      setPasswordError({ field: "password", message: t("page.password.new_required") });
       return;
     }
     if (passwords.password.length < 6) {
-      setPasswordError({ field: "password", message: "Use at least 6 characters." });
+      setPasswordError({ field: "password", message: t("page.password.too_short") });
       return;
     }
     if (passwords.password !== passwords.confirm) {
-      setPasswordError({ field: "confirm", message: "Passwords do not match. Type the new password again." });
+      setPasswordError({ field: "confirm", message: t("page.password.mismatch") });
       return;
     }
     setPasswordError({ field: null, message: "" });
@@ -385,16 +390,16 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           await clearMustChangePassword();
         }
         setPasswords({ current: "", password: "", confirm: "" });
-        toast.success("Password changed");
+        toast.success(t("page.password.changed"));
       } else {
-        throw new Error("No active user session found");
+        throw new Error(t("page.password.no_session"));
       }
     } catch (err) {
       console.error("Password update error:", err);
       if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
-        setPasswordError({ field: "current", message: "That is not your current password. Check it and try again." });
+        setPasswordError({ field: "current", message: t("page.password.wrong") });
       } else {
-        toast.error(err.message || "Could not change your password. Try again.");
+        toast.error(err.message || t("page.password.change_failed"));
       }
     } finally {
       setSavingPassword(false);
@@ -404,19 +409,19 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   const [signingOutAll, setSigningOutAll] = useState(false);
   const handleSignOutEverywhere = async () => {
     const ok = await confirmAction({
-      title: "Sign out of every device?",
-      description: "Every session on every device ends, including this one. You will need to sign in again.",
-      confirmText: "Sign Out Everywhere",
+      title: t("page.security.sign_out_title"),
+      description: t("page.security.sign_out_body"),
+      confirmText: t("page.security.sign_out_all"),
     });
     if (!ok) return;
     setSigningOutAll(true);
     try {
       // Revokes refresh tokens server-side (admin.auth().revokeRefreshTokens), so other devices lose access.
       await revokeMySessions();
-      toast.success("Signed out of every device");
+      toast.success(t("page.security.signed_out"));
       if (logout) await logout();
     } catch (err) {
-      toast.error(err.message || "Could not sign out everywhere. Try again.");
+      toast.error(err.message || t("page.security.sign_out_failed"));
     } finally {
       setSigningOutAll(false);
     }
@@ -430,13 +435,13 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
   return (
     <Page width="narrow">
-      <PageHeader title="My Profile" description="Your name, photo, sign-in details and connected mailbox." />
+      <PageHeader title={t("page.nav.my-profile")} description={t("page.profile.page_description")} />
 
       {/* Profile */}
-      <Section flush title="Profile" description="How you appear to your team and in emails you send.">
+      <Section flush title={t("page.profile.title")} description={t("page.profile.description")}>
         <form onSubmit={handleUpdateProfile}>
           <div className="divide-y divide-line border-t border-line">
-            <FieldRow label="Photo" description="JPG, PNG or WebP, up to 10 MB. It is cropped to a square.">
+            <FieldRow label={t("page.profile.photo")} description={t("page.profile.photo_hint")}>
               <div className="flex items-center gap-4">
                 <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full border border-line-2 bg-surface-2">
                   {formData.photoURL ? (
@@ -450,16 +455,16 @@ function MyProfile({ user, refreshUserProfile, logout }) {
                   className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3 focus-within:ring-2 focus-within:ring-primary/40"
                 >
                   <Camera aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                  {photoUploading ? "Uploading..." : "Upload Photo"}
+                  {photoUploading ? t("page.profile.uploading") : t("page.profile.upload_photo")}
                   <input id="avatar-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImageChange} disabled={photoUploading} className="sr-only" />
                 </label>
               </div>
             </FieldRow>
 
-            <FieldRow label="Name" description="Shown on records, notes and assignments.">
+            <FieldRow label={t("page.profile.name")} description={t("page.profile.name_hint")}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label htmlFor="profile-first-name" className="text-[12px] font-medium text-ink-3">First name</label>
+                  <label htmlFor="profile-first-name" className="text-[12px] font-medium text-ink-3">{t("page.profile.first_name")}</label>
                   <Input
                     id="profile-first-name"
                     name="given-name"
@@ -470,7 +475,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="profile-last-name" className="text-[12px] font-medium text-ink-3">Last name</label>
+                  <label htmlFor="profile-last-name" className="text-[12px] font-medium text-ink-3">{t("page.profile.last_name")}</label>
                   <Input
                     id="profile-last-name"
                     name="family-name"
@@ -483,7 +488,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               </div>
             </FieldRow>
 
-            <FieldRow label="Email" htmlFor="profile-email" description="The address you sign in with. Verify it to reset your password with an emailed code.">
+            <FieldRow label={t("page.profile.email")} htmlFor="profile-email" description={t("page.profile.email_hint")}>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   id="profile-email"
@@ -499,45 +504,45 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               </div>
               {contact?.email && (
                 <div className="mt-2 flex items-center gap-2" data-testid="email-verification">
-                  <VerifiedPill verified={contact.emailVerified} what="Email" />
+                  <VerifiedPill verified={contact.emailVerified} what={t("page.profile.email")} />
                   <EmailVerifyControl status={contact} refresh={refreshContact} />
                 </div>
               )}
             </FieldRow>
 
-            <FieldRow label="Phone" htmlFor="profile-phone" description="Verified by a texted code. Lets you sign in or reset your password with a code.">
+            <FieldRow label={t("page.profile.phone")} htmlFor="profile-phone" description={t("page.profile.phone_hint")}>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   id="profile-phone"
                   type="tel"
                   value={contact?.phone || formData.phone || ""}
                   readOnly
-                  placeholder="No phone number yet"
+                  placeholder={t("page.profile.no_phone")}
                   className="min-w-0 flex-1 bg-surface-2 text-ink-3"
                 />
                 <PhoneVerifyControl status={contact} refresh={refreshContact} />
               </div>
               {contact?.phone && (
-                <div className="mt-2" data-testid="phone-verification"><VerifiedPill verified={contact.phoneVerified} what="Phone" /></div>
+                <div className="mt-2" data-testid="phone-verification"><VerifiedPill verified={contact.phoneVerified} what={t("page.profile.phone")} /></div>
               )}
             </FieldRow>
 
-            <FieldRow label="Extension" htmlFor="profile-extension" description="Your internal phone extension, if you have one.">
+            <FieldRow label={t("page.profile.extension")} htmlFor="profile-extension" description={t("page.profile.extension_hint")}>
               <Input
                 id="profile-extension"
                 inputMode="numeric"
                 autoComplete="off"
                 value={formData.extension}
                 onChange={e => setFormData(p => ({ ...p, extension: e.target.value }))}
-                placeholder="e.g. 204"
+                placeholder={t("page.profile.extension_placeholder")}
                 className="sm:max-w-[160px]"
               />
             </FieldRow>
 
           </div>
-          <SectionFooter hint="Email and phone change only through a verified sign-in.">
+          <SectionFooter hint={t("page.profile.footer_hint")}>
             <Button type="submit" size="sm" disabled={savingProfile || photoUploading}>
-              {savingProfile ? "Saving…" : "Save Profile"}
+              {savingProfile ? t("common:status.saving") : t("page.profile.save")}
             </Button>
           </SectionFooter>
         </form>
@@ -547,22 +552,22 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       <EmailSynchronizationSection currentUserEmail={formData.email || user?.email} />
 
       {/* Password */}
-      <Section flush title="Password" description="Use at least 6 characters. You stay signed in on this device.">
+      <Section flush title={t("page.password.title")} description={t("page.password.description")}>
         <form onSubmit={handleUpdatePassword} noValidate>
           <div className="divide-y divide-line border-t border-line">
-            <PasswordRow id="pw-current" label="Current password" name="current-password" autoComplete="current-password" value={passwords.current} onChange={setPw("current")} error={pwField("current")} />
-            <PasswordRow id="pw-new" label="New password" name="new-password" autoComplete="new-password" value={passwords.password} onChange={setPw("password")} error={pwField("password")} />
-            <PasswordRow id="pw-confirm" label="Confirm new password" name="confirm-password" autoComplete="new-password" value={passwords.confirm} onChange={setPw("confirm")} error={pwField("confirm")} />
+            <PasswordRow id="pw-current" label={t("page.password.current")} name="current-password" autoComplete="current-password" value={passwords.current} onChange={setPw("current")} error={pwField("current")} />
+            <PasswordRow id="pw-new" label={t("page.password.new")} name="new-password" autoComplete="new-password" value={passwords.password} onChange={setPw("password")} error={pwField("password")} />
+            <PasswordRow id="pw-confirm" label={t("page.password.confirm")} name="confirm-password" autoComplete="new-password" value={passwords.confirm} onChange={setPw("confirm")} error={pwField("confirm")} />
           </div>
           <SectionFooter
             hint={(
               <button type="button" onClick={() => setCodeChangeOpen(true)} className="text-left text-[12px] font-medium text-blue-500 hover:underline">
-                Forgot your current password? Change it with a code instead
+                {t("page.password.forgot")}
               </button>
             )}
           >
             <Button type="submit" size="sm" disabled={savingPassword}>
-              {savingPassword ? "Changing…" : "Change Password"}
+              {savingPassword ? t("page.password.changing") : t("page.password.change")}
             </Button>
           </SectionFooter>
         </form>
@@ -575,13 +580,13 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       </Section>
 
       {/* Security */}
-      <Section flush title="Security">
+      <Section flush title={t("page.security.title")}>
         <div className="divide-y divide-line border-t border-line">
           <TwoFactorSettings rowClassName="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-6" />
-          <FieldRow label="Sign out everywhere" description="Ends every session on every device, including this one.">
+          <FieldRow label={t("page.security.sign_out_label")} description={t("page.security.sign_out_hint")}>
             <div className="flex sm:justify-end">
               <Button type="button" variant="outline" size="sm" onClick={handleSignOutEverywhere} disabled={signingOutAll}>
-                {signingOutAll ? "Signing Out…" : "Sign Out Everywhere"}
+                {signingOutAll ? t("page.security.signing_out") : t("page.security.sign_out_all")}
               </Button>
             </div>
           </FieldRow>
@@ -615,6 +620,7 @@ function TeamSettings() {
 
 /* ---- API Keys ---- */
 function APIKeys() {
+  const { t } = useTranslation("settings");
   const { user } = useAuth();
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -634,7 +640,7 @@ function APIKeys() {
       if (apiKeysOnVps()) setKeys(await listApiKeysVps(vpsAgency));
       else setKeys((await bill(target, "api_keys_list")).keys || []);
     } catch (err) {
-      toast.error(err.message || "Failed to load API keys.");
+      toast.error(err.message || t("page.api_keys.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -646,47 +652,47 @@ function APIKeys() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return toast.error("Give the key a name.");
+    if (!name.trim()) return toast.error(t("page.api_keys.name_required"));
     try {
       setCreating(true);
       if (apiKeysOnVps()) setNewKey(await createApiKeyVps(vpsAgency, name.trim()));
       else setNewKey((await bill(target, "api_keys_create", { name: name.trim() })).key);
       setName("");
-      toast.success("API key created. Copy it now: it will not be shown again.");
+      toast.success(t("page.api_keys.created"));
       loadKeys();
     } catch (err) {
-      toast.error(err.message || "Failed to create API key.");
+      toast.error(err.message || t("page.api_keys.create_failed"));
     } finally {
       setCreating(false);
     }
   };
 
   const handleRevoke = async (keyId) => {
-    if (!(await confirmAction({ title: "Revoke this API key?", description: "Apps using it will stop working. This cannot be undone.", confirmText: "Revoke Key" }))) return;
+    if (!(await confirmAction({ title: t("page.api_keys.revoke_title"), description: t("page.api_keys.revoke_body"), confirmText: t("page.api_keys.revoke_confirm") }))) return;
     try {
       if (apiKeysOnVps()) await revokeApiKeyVps(vpsAgency, keyId);
       else await bill(target, "api_keys_revoke", { keyId });
-      toast.success("API key revoked");
+      toast.success(t("page.api_keys.revoked"));
       loadKeys();
     } catch (err) {
-      toast.error(err.message || "Failed to revoke API key.");
+      toast.error(err.message || t("page.api_keys.revoke_failed"));
     }
   };
 
   return (
     <Page width="narrow">
       <PageHeader
-        title="API Keys"
-        description="Keys let your own scripts and other apps read and write contacts, opportunities and appointments in your sub-accounts. Keep them secret and revoke any you no longer use."
+        title={t("page.nav.api-keys")}
+        description={t("page.api_keys.description")}
         actions={
           <Button size="sm" onClick={() => setShowModal(true)}>
-            <Plus aria-hidden="true" /> Create Key
+            <Plus aria-hidden="true" /> {t("page.api_keys.create")}
           </Button>
         }
       />
 
       {newKey && (
-        <Section title="New key" description="Copy this key now. You will not be able to see it again.">
+        <Section title={t("page.api_keys.new_title")} description={t("page.api_keys.new_body")}>
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-[12.5px] text-ink">
               {newKey}
@@ -697,25 +703,25 @@ function APIKeys() {
               onClick={() => {
                 navigator.clipboard.writeText(newKey);
                 setCopiedKey(true);
-                toast.success("Copied to clipboard");
+                toast.success(t("page.api_keys.copied_toast"));
                 setTimeout(() => setCopiedKey(false), 2000);
               }}
             >
               {copiedKey ? <Check aria-hidden="true" className="text-emerald-400" /> : <Copy aria-hidden="true" />}
-              {copiedKey ? "Copied" : "Copy Key"}
+              {copiedKey ? t("page.api_keys.copied") : t("page.api_keys.copy")}
             </Button>
           </div>
         </Section>
       )}
 
-      <Section flush title="Active keys" description={loading ? undefined : `${keys.length} ${keys.length === 1 ? "key" : "keys"}`}>
+      <Section flush title={t("page.api_keys.active")} description={loading ? undefined : t("page.api_keys.count", { count: keys.length })}>
         {showModal && (
           <form onSubmit={handleCreate} className="border-t border-line px-5 py-4">
-            <label htmlFor="api-key-name" className="text-[12.5px] font-medium text-ink-2">Key name</label>
+            <label htmlFor="api-key-name" className="text-[12.5px] font-medium text-ink-2">{t("page.api_keys.name")}</label>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Input
                 id="api-key-name"
-                placeholder="e.g. Zapier, Mobile App"
+                placeholder={t("page.api_keys.name_placeholder")}
                 autoComplete="off"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -723,10 +729,10 @@ function APIKeys() {
                 autoFocus
               />
               <Button type="submit" size="sm" disabled={creating}>
-                {creating ? "Creating…" : "Create Key"}
+                {creating ? t("page.api_keys.creating") : t("page.api_keys.create")}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setShowModal(false)}>
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
             </div>
           </form>
@@ -740,26 +746,26 @@ function APIKeys() {
                 <div className="ml-auto h-3 w-16 animate-pulse rounded bg-surface-3" />
               </div>
             ))}
-            <span className="sr-only">Loading API keys…</span>
+            <span className="sr-only">{t("page.api_keys.loading")}</span>
           </div>
         ) : keys.length === 0 ? (
           <div className="border-t border-line">
             <EmptyState
               compact
               icon={Key}
-              title="No API keys yet"
-              body="Create a key to connect Zapier, your own scripts or another app."
-              action={!showModal && <Button size="sm" variant="outline" onClick={() => setShowModal(true)}><Plus aria-hidden="true" /> Create Key</Button>}
+              title={t("page.api_keys.empty_title")}
+              body={t("page.api_keys.empty_body")}
+              action={!showModal && <Button size="sm" variant="outline" onClick={() => setShowModal(true)}><Plus aria-hidden="true" /> {t("page.api_keys.create")}</Button>}
             />
           </div>
         ) : (
           <table className="w-full border-t border-line text-left">
             <thead>
               <tr className="border-b border-line">
-                <th scope="col" className="px-5 py-2 text-[12px] font-medium text-ink-3">Name</th>
-                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">Key</th>
-                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">Created</th>
-                <th scope="col" className="px-5 py-2"><span className="sr-only">Actions</span></th>
+                <th scope="col" className="px-5 py-2 text-[12px] font-medium text-ink-3">{t("page.api_keys.col_name")}</th>
+                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">{t("page.api_keys.col_key")}</th>
+                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">{t("page.api_keys.col_created")}</th>
+                <th scope="col" className="px-5 py-2"><span className="sr-only">{t("page.api_keys.col_actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -769,10 +775,11 @@ function APIKeys() {
                     <span className="block max-w-[220px] truncate">{k.name}</span>
                   </td>
                   <td className="hidden px-3 font-mono text-[12px] text-ink-3 sm:table-cell">
+                    {/* i18n-ignore: masked key, not text */}
                     {k.prefix || "nnt_live_••••"}••••{k.last4 || ""}
                   </td>
                   <td className="hidden px-3 text-[12.5px] tabular-nums text-ink-3 sm:table-cell">
-                    {k.created_at ? new Date(k.created_at).toLocaleDateString() : "—"}
+                    {k.created_at ? formatDate(k.created_at) : "—"}
                   </td>
                   <td className="px-5 text-right">
                     <Button
@@ -780,10 +787,10 @@ function APIKeys() {
                       size="sm"
                       className="text-red-300 hover:bg-red-500/10 hover:text-red-200"
                       onClick={() => handleRevoke(k.id)}
-                      aria-label={`Revoke ${k.name}`}
+                      aria-label={t("page.api_keys.revoke_aria", { name: k.name })}
                     >
                       <Trash2 aria-hidden="true" />
-                      Revoke
+                      {t("page.api_keys.revoke")}
                     </Button>
                   </td>
                 </tr>
@@ -801,14 +808,15 @@ function APIKeys() {
 /* ---- Audit Logs ---- */
 /** Every sub-account's audit log plus the agency's own events, with a sub-account filter (owner / platform admins). */
 function AuditLogs({ agencyId, timeZone }) {
+  const { t } = useTranslation("settings");
   return (
     <Page width="wide">
       {agencyId ? (
-        <AuditLogsView scope="agency" agencyId={agencyId} timeZone={timeZone} description="Who did what across your agency and all of its sub-accounts: records, settings, team, billing and sign-ins." />
+        <AuditLogsView scope="agency" agencyId={agencyId} timeZone={timeZone} description={t("page.audit.description")} />
       ) : (
         <>
-          <PageHeader title="Audit Logs" description="Who did what across your agency and all of its sub-accounts." />
-          <Section><EmptyState icon={ScrollText} title="No agency selected" body="Pick an agency from the agency switcher to see its audit log." /></Section>
+          <PageHeader title={t("page.nav.audit-logs")} description={t("page.audit.description_short")} />
+          <Section><EmptyState icon={ScrollText} title={t("page.audit.no_agency_title")} body={t("page.audit.no_agency_body")} /></Section>
         </>
       )}
     </Page>

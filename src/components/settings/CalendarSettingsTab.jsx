@@ -61,7 +61,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { latestActivities } from "@/lib/contactsData";
 import { loadAccountActivities } from "@/lib/accountStats";
-import { TIME_OPTIONS, TIMEZONES, defaultCalendarTimezone, ianaOfScheduleZone } from "./calendar/constants";
+import { TIME_OPTIONS, TIMEZONES, OVERRIDE_ERROR_KEYS, defaultCalendarTimezone, ianaOfScheduleZone } from "./calendar/constants";
 import { overrideError, zoneMismatch } from "@/components/calendar/calendarModel";
 import {
   IconAction,
@@ -75,6 +75,8 @@ import {
 import WeeklyHoursEditor from "./calendar/WeeklyHoursEditor";
 import CalendarEditorDialog, { CALENDAR_TYPES, typeLabel } from "./calendar/CalendarEditorDialog";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
+import { useTranslation } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 /** Activity types written for appointments (booked, rescheduled, cancelled, reminders) and calendar sync. */
 const CALENDAR_ACTIVITY_TYPES = ["meeting", "appointment", "calendar", "calendar_sync", "calendar_event", "sync"];
@@ -120,6 +122,7 @@ const navItemClass = (active) =>
  * sees teammates' hours read-only.
  */
 export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp }) {
+  const { t } = useTranslation("settings");
   const { user } = useAuth();
   const access = useOutletContext()?.subAccountAccess;
   const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
@@ -273,12 +276,12 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       const snap = await storeQuery(accountId, "BookingCalendar", q);
       const docs = snap.docs.map((d) => {
         const data = d.data();
-        const t = String(data.calendar_type || data.type || "personal").toLowerCase();
-        const calendarType = CALENDAR_TYPES.some((x) => x.value === t) ? t : t.includes("round") ? "round_robin" : t.includes("collective") ? "collective" : "personal";
+        const rawType = String(data.calendar_type || data.type || "personal").toLowerCase();
+        const calendarType = CALENDAR_TYPES.some((x) => x.value === rawType) ? rawType : rawType.includes("round") ? "round_robin" : rawType.includes("collective") ? "collective" : "personal";
         return {
           ...data,
           id: d.id,
-          title: data.name || data.title || "Untitled Calendar",
+          title: data.name || data.title || t("calendar.settings.untitled"),
           slug: data.slug || d.id,
           group: data.group || "",
           duration: data.duration_minutes || 30,
@@ -287,7 +290,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           member_uids: Array.isArray(data.members) ? data.members.map((m) => m.uid || m.id) : [],
           status: data.active === false ? "Inactive" : "Active",
           date_updated: data.updated_at
-            ? new Date(data.updated_at).toLocaleString([], { dateStyle: "long", timeStyle: "short" })
+            ? formatDateTime(data.updated_at, { dateStyle: "long", timeStyle: "short" })
             : "—"
         };
       });
@@ -297,7 +300,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     } finally {
       setLoadingCalendars(false);
     }
-  }, [accountId]);
+  }, [accountId, t]);
 
   // ================= FETCH GROUPS =================
   const fetchGroups = useCallback(async () => {
@@ -413,10 +416,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         },
         { merge: true }
       );
-      toast.success("Preferences saved");
+      toast.success(t("calendar.settings.toasts.prefs_saved"));
     } catch (err) {
       console.error("Failed to save preferences:", err);
-      toast.error("Could not save preferences. Try again.");
+      toast.error(t("calendar.settings.toasts.prefs_failed"));
     } finally {
       setSavingPrefs(false);
     }
@@ -448,10 +451,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       );
       if (zoneChoice.timezone_repair) setScheduleZoneMeta((m) => ({ ...m, ...zoneChoice }));
       setIsScheduleDirty(false);
-      toast.success("Schedule saved");
+      toast.success(t("calendar.settings.toasts.schedule_saved"));
     } catch (err) {
       console.error("Failed to save schedule:", err);
-      toast.error("Could not save schedule. Try again.");
+      toast.error(t("calendar.settings.toasts.schedule_failed"));
     } finally {
       setSavingSchedule(false);
     }
@@ -502,27 +505,27 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         active: newStatus === "Active",
         updated_at: new Date().toISOString()
       });
-      toast.success(`Calendar marked as ${newStatus}`);
+      toast.success(newStatus === "Active" ? t("calendar.settings.toasts.marked_active") : t("calendar.settings.toasts.marked_inactive"));
       fetchCalendars();
     } catch (err) {
-      toast.error("Could not update calendar status");
+      toast.error(t("calendar.settings.toasts.status_failed"));
     }
   };
 
   const handleDeleteCalendar = async (cal) => {
     const ok = await confirmAction({
-      title: `Delete the “${cal.title}” calendar?`,
-      description: "Its booking link stops working and it is removed from any group. Existing appointments stay on your calendar. This can't be undone.",
-      confirmText: "Delete Calendar",
+      title: t("calendar.settings.delete_calendar.title", { name: cal.title }),
+      description: t("calendar.settings.delete_calendar.description"),
+      confirmText: t("calendar.settings.delete_calendar.confirm"),
       tone: "danger"
     });
     if (!ok) return;
     try {
       await storeDelete(accountId, "BookingCalendar", cal.id);
-      toast.success("Calendar deleted");
+      toast.success(t("calendar.settings.toasts.calendar_deleted"));
       fetchCalendars();
     } catch (err) {
-      toast.error("Could not delete calendar");
+      toast.error(t("calendar.settings.toasts.calendar_delete_failed"));
     }
   };
 
@@ -536,9 +539,9 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const handleDeleteGroup = async (grp) => {
     const inGroup = calendars.filter((c) => c.group === grp.id);
     const ok = await confirmAction({
-      title: `Delete the “${grp.name}” group?`,
-      description: `Its group booking link stops working.${inGroup.length ? ` ${inGroup.length} calendar${inGroup.length === 1 ? "" : "s"} in it become “Not Grouped”` : ""} No calendar or appointment is deleted.`,
-      confirmText: "Delete Group",
+      title: t("calendar.settings.delete_group.title", { name: grp.name }),
+      description: inGroup.length ? t("calendar.settings.delete_group.description_with", { count: inGroup.length }) : t("calendar.settings.delete_group.description"),
+      confirmText: t("calendar.settings.delete_group.confirm"),
       tone: "danger"
     });
     if (!ok) return;
@@ -546,12 +549,12 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       await Promise.all(inGroup.map((c) => storeUpdate(accountId, "BookingCalendar", c.id, { group: "", updated_at: new Date().toISOString() })));
       await storeDelete(accountId, "CalendarGroup", grp.id);
       setSelectedGroupFilter("all");
-      toast.success("Group deleted");
+      toast.success(t("calendar.settings.toasts.group_deleted"));
       fetchGroups();
       fetchCalendars();
     } catch (err) {
       console.error("Failed to delete group:", err);
-      toast.error("Could not delete the group. Try again.");
+      toast.error(t("calendar.settings.toasts.group_delete_failed"));
     }
   };
   const filtersActive = selectedGroupFilter !== "all" || statusFilter !== "all" || typeFilter !== "all" || ownedByFilter !== "anyone" || searchQuery.trim() !== "";
@@ -587,13 +590,13 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     if (!isAdmin) return;
     const others = copyTargets;
     if (!others.length) {
-      toast.error("There are no other team members to copy to.");
+      toast.error(t("calendar.settings.copy_hours.no_targets"));
       return;
     }
     const ok = await confirmAction({
-      title: `Copy ${currentStaff.name}'s hours to ${others.length} team member${others.length === 1 ? "" : "s"}?`,
-      description: "Their weekly hours, time zone and date-specific hours are replaced with this schedule. Calendars that use member schedules change right away.",
-      confirmText: "Copy Hours"
+      title: t("calendar.settings.copy_hours.title", { name: currentStaff.name, count: others.length }),
+      description: t("calendar.settings.copy_hours.description"),
+      confirmText: t("calendar.settings.copy_hours.confirm")
     });
     if (!ok) return;
     try {
@@ -603,10 +606,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           storeSet(accountId, "CalendarSchedule", `${accountId}_${s.id}`, { ...scheduleData, is_default: true, staff_id: s.id, sub_account_id: accountId, updated_at: now }, { merge: true })
         )
       );
-      toast.success(`Hours copied to ${others.length} team member${others.length === 1 ? "" : "s"}`);
+      toast.success(t("calendar.settings.copy_hours.done", { count: others.length }));
     } catch (err) {
       console.error("Failed to copy schedule:", err);
-      toast.error("Could not copy the schedule. Check that you have permission to edit calendars.");
+      toast.error(t("calendar.settings.copy_hours.failed"));
     }
   };
 
@@ -625,9 +628,9 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const handleResetSchedule = async () => {
     if (scheduleReadOnly) return;
     const ok = await confirmAction({
-      title: `Reset “${scheduleData.schedule_name}” to the default hours?`,
-      description: `Weekly hours go back to Monday–Friday, 8:00 AM–5:00 PM, the time zone to ${ianaOfScheduleZone(defaultCalendarTimezone(accountTimezone)).replace(/_/g, " ") || "your account's"}, and all date-specific hours are cleared. Nothing is saved until you click Save Changes.`,
-      confirmText: "Reset Schedule",
+      title: t("calendar.settings.reset.title", { name: scheduleData.schedule_name }),
+      description: t("calendar.settings.reset.description", { zone: ianaOfScheduleZone(defaultCalendarTimezone(accountTimezone)).replace(/_/g, " ") || t("calendar.settings.reset.your_account_zone") }),
+      confirmText: t("calendar.settings.reset.confirm"),
       tone: "danger"
     });
     if (!ok) return;
@@ -639,13 +642,19 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
   const scheduleMismatch = zoneMismatch(scheduleData.timezone, accountTimezone);
   const scheduleRepair = scheduleZoneMeta.timezone_repair && !scheduleZoneMeta.timezone_repair.acknowledged_at ? scheduleZoneMeta.timezone_repair : null;
 
+  // Stored values stay English ("Sunday"); the options show the day in the person's language.
+  const weekStartOptions = [
+    { value: "Sunday", label: t("calendar.week_days.sun") },
+    { value: "Monday", label: t("calendar.week_days.mon") },
+    { value: "Saturday", label: t("calendar.week_days.sat") }
+  ];
   const setInApp = (patch) => setPreferences({ ...preferences, in_app: { ...preferences.in_app, ...patch } });
   const setWidget = (patch) => setPreferences({ ...preferences, widget: { ...preferences.widget, ...patch } });
 
   const savePrefsButton = (
     <Button size="sm" onClick={handleSavePreferences} disabled={savingPrefs}>
       {savingPrefs && <Loader2 aria-hidden="true" className="animate-spin" />}
-      {savingPrefs ? "Saving…" : "Save Preferences"}
+      {savingPrefs ? t("common:status.saving") : t("calendar.settings.prefs.save")}
     </Button>
   );
 
@@ -655,15 +664,15 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Calendars" description="Bookable calendars, team availability and the calendar accounts they sync with.">
+      <PageHeader title={t("calendar.settings.title")} description={t("calendar.settings.description")}>
         <PageTabs
           value={primaryTab}
           onChange={setPrimaryTab}
           items={[
-            { key: "calendars", label: "Calendars", count: calendars.length || undefined },
-            { key: "preferences", label: "Preferences" },
-            { key: "availability", label: "Availability" },
-            { key: "connections", label: "Connections" }
+            { key: "calendars", label: t("calendar.settings.tabs.calendars"), count: calendars.length || undefined },
+            { key: "preferences", label: t("calendar.settings.tabs.preferences") },
+            { key: "availability", label: t("calendar.settings.tabs.availability") },
+            { key: "connections", label: t("calendar.settings.tabs.connections") }
           ]}
         />
       </PageHeader>
@@ -673,14 +682,14 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         <div className="flex flex-col gap-4">
             <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
               {/* Group filter */}
-              <nav aria-label="Calendar groups" className="flex flex-col gap-0.5">
+              <nav aria-label={t("calendar.settings.groups.nav_label")} className="flex flex-col gap-0.5">
                 <button type="button" aria-pressed={selectedGroupFilter === "all"} onClick={() => setSelectedGroupFilter("all")} className={navItemClass(selectedGroupFilter === "all")}>
-                  <span>All Calendars</span>
+                  <span>{t("calendar.settings.groups.all")}</span>
                   <span className="text-[12px] tabular-nums text-ink-3">{calendars.length}</span>
                 </button>
-                <p className="eyebrow px-2.5 pb-1 pt-4">Groups</p>
+                <p className="eyebrow px-2.5 pb-1 pt-4">{t("calendar.settings.groups.title")}</p>
                 <button type="button" aria-pressed={selectedGroupFilter === "not_grouped"} onClick={() => setSelectedGroupFilter("not_grouped")} className={navItemClass(selectedGroupFilter === "not_grouped")}>
-                  <span>Not Grouped</span>
+                  <span>{t("calendar.settings.groups.not_grouped")}</span>
                   <span className="text-[12px] tabular-nums text-ink-3">{calendars.filter((c) => !c.group).length}</span>
                 </button>
                 {groups.map((grp) => (
@@ -695,7 +704,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                   className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  New Group
+                  {t("calendar.settings.groups.new")}
                 </button>
               </nav>
 
@@ -703,7 +712,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 {selectedGroup && (
                   <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 text-[13px]">
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-ink">Group booking page</p>
+                      <p className="font-medium text-ink">{t("calendar.settings.groups.booking_page")}</p>
                       <p className="truncate font-mono text-[12px] text-ink-3">{groupShareUrl}</p>
                     </div>
                     <Button
@@ -711,49 +720,49 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                       variant="outline"
                       onClick={() => {
                         navigator.clipboard.writeText(groupShareUrl);
-                        toast.success("Group link copied");
+                        toast.success(t("calendar.settings.groups.link_copied"));
                       }}
                     >
                       <Copy aria-hidden="true" />
-                      Copy Link
+                      {t("calendar.settings.groups.copy_link")}
                     </Button>
-                    <IconAction label={`Open the ${selectedGroup.name} group page`} icon={ExternalLink} onClick={() => window.open(groupShareUrl, "_blank")} />
-                    <IconAction label={`Delete the ${selectedGroup.name} group`} icon={Trash2} onClick={() => handleDeleteGroup(selectedGroup)} />
+                    <IconAction label={t("calendar.settings.groups.open_page", { name: selectedGroup.name })} icon={ExternalLink} onClick={() => window.open(groupShareUrl, "_blank")} />
+                    <IconAction label={t("calendar.settings.groups.delete", { name: selectedGroup.name })} icon={Trash2} onClick={() => handleDeleteGroup(selectedGroup)} />
                   </div>
                 )}
                 <Toolbar className="border-b border-line px-5 py-3">
                   <SearchInput
                     value={searchQuery}
                     onChange={setSearchQuery}
-                    placeholder="Search calendars…"
+                    placeholder={t("calendar.settings.list.search")}
                     className="w-full sm:w-60"
                   />
-                  <NativeSelect size="sm" className="w-[132px]" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                    <option value="all">All statuses</option>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
+                  <NativeSelect size="sm" className="w-[132px]" aria-label={t("calendar.settings.list.filter_status")} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                    <option value="all">{t("calendar.settings.list.all_statuses")}</option>
+                    <option value="active">{t("common:status.active")}</option>
+                    <option value="inactive">{t("common:status.inactive")}</option>
                   </NativeSelect>
-                  <NativeSelect size="sm" className="w-[132px]" aria-label="Filter by type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-                    <option value="all">All types</option>
-                    <option value="personal">Personal</option>
-                    {CALENDAR_TYPES.filter((t) => t.value !== "personal").map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
+                  <NativeSelect size="sm" className="w-[132px]" aria-label={t("calendar.settings.list.filter_type")} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                    <option value="all">{t("calendar.settings.list.all_types")}</option>
+                    <option value="personal">{t("calendar.types.personal")}</option>
+                    {CALENDAR_TYPES.filter((ct) => ct.value !== "personal").map((ct) => (
+                      <option key={ct.value} value={ct.value}>{t(`calendar.types.${ct.value}`)}</option>
                     ))}
                   </NativeSelect>
-                  <NativeSelect size="sm" className="w-[172px]" aria-label="Filter by owner" value={ownedByFilter} onChange={(e) => setOwnedByFilter(e.target.value)}>
-                    <option value="anyone">Owned by anyone</option>
+                  <NativeSelect size="sm" className="w-[172px]" aria-label={t("calendar.settings.list.filter_owner")} value={ownedByFilter} onChange={(e) => setOwnedByFilter(e.target.value)}>
+                    <option value="anyone">{t("calendar.settings.list.owned_by_anyone")}</option>
                     {staffList.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </NativeSelect>
                   <Button size="sm" className="ml-auto" onClick={openNewCalendar}>
                     <Plus aria-hidden="true" />
-                    New Calendar
+                    {t("calendar.editor.title_new")}
                   </Button>
                 </Toolbar>
 
                 {loadingCalendars ? (
-                  <div aria-busy="true" aria-label="Loading calendars…" className="divide-y divide-line">
+                  <div aria-busy="true" aria-label={t("calendar.settings.list.loading")} className="divide-y divide-line">
                     {[0, 1, 2].map((i) => (
                       <div key={i} className="flex h-11 items-center gap-4 px-5">
                         <div className="h-3 w-40 animate-pulse rounded bg-surface-3" />
@@ -765,12 +774,12 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 ) : calendars.length === 0 ? (
                   <EmptyState
                     icon={CalendarDays}
-                    title="No calendars yet"
-                    body="Create a calendar so contacts can book time with you or your team."
+                    title={t("calendar.settings.list.empty_title")}
+                    body={t("calendar.settings.list.empty_body")}
                     action={
                       <Button size="sm" onClick={openNewCalendar}>
                         <Plus aria-hidden="true" />
-                        New Calendar
+                        {t("calendar.editor.title_new")}
                       </Button>
                     }
                   />
@@ -778,12 +787,12 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                   <EmptyState
                     compact
                     icon={CalendarDays}
-                    title="No calendars match these filters"
-                    body="Try another group, status or type, or clear the filters."
+                    title={t("calendar.settings.list.no_match_title")}
+                    body={t("calendar.settings.list.no_match_body")}
                     action={
                       filtersActive ? (
                         <Button size="sm" variant="outline" onClick={clearCalendarFilters}>
-                          Clear Filters
+                          {t("calendar.settings.list.clear_filters")}
                         </Button>
                       ) : null
                     }
@@ -793,13 +802,13 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                     <DataTable minWidth={760}>
                       <thead className={theadClass}>
                         <tr>
-                          <Th>Name</Th>
-                          <Th>Group</Th>
-                          <Th align="right">Duration</Th>
-                          <Th>Type</Th>
-                          <Th>Status</Th>
-                          <Th>Updated</Th>
-                          <Th align="right"><span className="sr-only">Actions</span></Th>
+                          <Th>{t("calendar.settings.list.cols.name")}</Th>
+                          <Th>{t("calendar.settings.list.cols.group")}</Th>
+                          <Th align="right">{t("calendar.settings.list.cols.duration")}</Th>
+                          <Th>{t("calendar.settings.list.cols.type")}</Th>
+                          <Th>{t("calendar.settings.list.cols.status")}</Th>
+                          <Th>{t("calendar.settings.list.cols.updated")}</Th>
+                          <Th align="right"><span className="sr-only">{t("calendar.settings.list.cols.actions")}</span></Th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
@@ -814,11 +823,11 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                                   <span className="truncate">{cal.id}</span>
                                   <button
                                     type="button"
-                                    aria-label={`Copy ID of ${cal.title}`}
-                                    title="Copy calendar ID"
+                                    aria-label={t("calendar.settings.list.copy_id_of", { name: cal.title })}
+                                    title={t("calendar.settings.list.copy_id")}
                                     onClick={() => {
                                       navigator.clipboard.writeText(cal.id);
-                                      toast.success("Calendar ID copied");
+                                      toast.success(t("calendar.settings.list.id_copied"));
                                     }}
                                     className="grid h-5 w-5 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink"
                                   >
@@ -827,18 +836,18 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                                 </div>
                               </td>
                               <td className={cn(tdClass, "text-ink-3")}>{cal.group ? groupName(cal.group) : "—"}</td>
-                              <td className={cn(tdClass, "text-right tabular-nums text-ink-2")}>{cal.duration} min</td>
-                              <td className={cn(tdClass, "text-ink-3")}>{cal.type_label}</td>
+                              <td className={cn(tdClass, "text-right tabular-nums text-ink-2")}>{t("calendar.settings.list.duration_min", { n: cal.duration })}</td>
+                              <td className={cn(tdClass, "text-ink-3")}>{t(`calendar.types.${cal.calendar_type}`)}</td>
                               <td className={tdClass}>
-                                <StatusPill tone={isActive ? "green" : "neutral"}>{cal.status}</StatusPill>
+                                <StatusPill tone={isActive ? "green" : "neutral"}>{isActive ? t("common:status.active") : t("common:status.inactive")}</StatusPill>
                               </td>
                               <td className={cn(tdClass, "whitespace-nowrap text-[12.5px] text-ink-3")}>{cal.date_updated}</td>
                               <td className={tdClass}>
                                 <div className="flex items-center justify-end gap-0.5">
-                                  <IconAction label={`Edit ${cal.title}`} icon={Pencil} onClick={() => openEditCalendar(cal)} />
-                                  <IconAction label={`Open booking page for ${cal.title}`} icon={ExternalLink} onClick={() => window.open(shareUrl, "_blank")} />
+                                  <IconAction label={t("calendar.editor.title_edit", { name: cal.title })} icon={Pencil} onClick={() => openEditCalendar(cal)} />
+                                  <IconAction label={t("calendar.settings.list.open_booking", { name: cal.title })} icon={ExternalLink} onClick={() => window.open(shareUrl, "_blank")} />
                                   <IconAction
-                                    label={`Get embed code for ${cal.title}`}
+                                    label={t("calendar.settings.list.embed_for", { name: cal.title })}
                                     icon={Code}
                                     onClick={() => {
                                       setSelectedEmbedCal({ ...cal, shareUrl });
@@ -847,26 +856,26 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                                   />
                                   <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
-                                      <IconAction label={`More actions for ${cal.title}`} icon={MoreHorizontal} />
+                                      <IconAction label={t("calendar.settings.list.more_actions", { name: cal.title })} icon={MoreHorizontal} />
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-48">
                                       <DropdownMenuItem
                                         onClick={() => {
                                           navigator.clipboard.writeText(shareUrl);
-                                          toast.success("Booking link copied");
+                                          toast.success(t("calendar.settings.list.link_copied"));
                                         }}
                                       >
                                         <Copy aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
-                                        Copy Booking Link
+                                        {t("calendar.settings.list.copy_link")}
                                       </DropdownMenuItem>
                                       <DropdownMenuItem onClick={() => handleToggleStatus(cal)}>
                                         <Power aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
-                                        {isActive ? "Deactivate Calendar" : "Activate Calendar"}
+                                        {isActive ? t("calendar.settings.list.deactivate") : t("calendar.settings.list.activate")}
                                       </DropdownMenuItem>
                                       <DropdownMenuSeparator />
                                       <DropdownMenuItem onClick={() => handleDeleteCalendar(cal)} className="text-red-400 focus:text-red-300">
                                         <Trash2 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
-                                        Delete Calendar
+                                        {t("calendar.settings.delete_calendar.confirm")}
                                       </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
@@ -897,33 +906,33 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       {/* ================= PREFERENCES ================= */}
       {primaryTab === "preferences" && (
         <div className="flex max-w-[880px] flex-col gap-6">
-          <Section flush title="App Preferences" description="How calendars look in the app.">
+          <Section flush title={t("calendar.settings.prefs.app_title")} description={t("calendar.settings.prefs.app_description")}>
             <div className="border-t border-line px-5">
-              <Field layout="row" label="Week starts on" hint="First day shown in calendar views.">
+              <Field layout="row" label={t("calendar.settings.prefs.week_starts")} hint={t("calendar.settings.prefs.week_starts_hint")}>
                 <NativeSelect value={preferences.in_app.week_starts_on} onChange={(e) => setInApp({ week_starts_on: e.target.value })}>
-                  {optionsWithCurrent(["Sunday", "Monday", "Saturday"], preferences.in_app.week_starts_on)}
+                  {optionsWithCurrent(weekStartOptions, preferences.in_app.week_starts_on)}
                 </NativeSelect>
               </Field>
             </div>
             <SaveFooter>{savePrefsButton}</SaveFooter>
           </Section>
 
-          <Section flush title="Booking Widget" description="Formats contacts see on your booking pages.">
+          <Section flush title={t("calendar.settings.prefs.widget_title")} description={t("calendar.settings.prefs.widget_description")}>
             <div className="divide-y divide-line border-t border-line px-5">
-              <Field layout="row" label="Time format">
+              <Field layout="row" label={t("calendar.settings.prefs.time_format")}>
                 <NativeSelect value={preferences.widget.time_format} onChange={(e) => setWidget({ time_format: e.target.value })}>
                   {optionsWithCurrent(
                     [
-                      { value: "1:30 PM", label: "12-hour (1:30 PM)" },
-                      { value: "13:30", label: "24-hour (13:30)" }
+                      { value: "1:30 PM", label: t("calendar.settings.prefs.time_12h") },
+                      { value: "13:30", label: t("calendar.settings.prefs.time_24h") }
                     ],
                     preferences.widget.time_format
                   )}
                 </NativeSelect>
               </Field>
-              <Field layout="row" label="Week starts on">
+              <Field layout="row" label={t("calendar.settings.prefs.week_starts")}>
                 <NativeSelect value={preferences.widget.week_starts_on} onChange={(e) => setWidget({ week_starts_on: e.target.value })}>
-                  {optionsWithCurrent(["Sunday", "Monday", "Saturday"], preferences.widget.week_starts_on)}
+                  {optionsWithCurrent(weekStartOptions, preferences.widget.week_starts_on)}
                 </NativeSelect>
               </Field>
             </div>
@@ -940,55 +949,55 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
               <div className="min-w-0 flex-1">
                 <p>
-                  Each team member's schedule sets when they can be booked on every calendar that uses member schedules.{" "}
+                  {t("calendar.settings.tip.intro")}{" "}
                   <button
                     type="button"
                     aria-expanded={learnMoreOpen}
                     onClick={() => setLearnMoreOpen(!learnMoreOpen)}
                     className="font-medium text-blue-400 underline-offset-4 transition-colors hover:text-blue-300 hover:underline"
                   >
-                    {learnMoreOpen ? "Show Less" : "Learn More"}
+                    {learnMoreOpen ? t("calendar.settings.tip.show_less") : t("calendar.settings.tip.learn_more")}
                   </button>
                 </p>
                 {learnMoreOpen && (
                   <ul className="mt-2 list-disc space-y-1 pl-4 text-[12.5px] text-ink-3">
-                    <li>Open times = this schedule (weekly hours and date-specific hours, in its time zone) minus the member's appointments and busy events from their connected Google or Outlook calendar.</li>
-                    <li>A calendar uses member schedules unless it is set to custom hours in its Availability settings.</li>
-                    <li>Round robin calendars combine members' open times; collective calendars only offer times when everyone is free.</li>
-                    <li>Buffers, minimum notice, booking window and daily limits are set per calendar.</li>
+                    <li>{t("calendar.settings.tip.open_times")}</li>
+                    <li>{t("calendar.settings.tip.member_schedules")}</li>
+                    <li>{t("calendar.settings.tip.round_robin")}</li>
+                    <li>{t("calendar.settings.tip.per_calendar")}</li>
                   </ul>
                 )}
               </div>
-              <IconAction label="Dismiss tip" icon={X} onClick={() => setBannerDismissed(true)} />
+              <IconAction label={t("calendar.settings.tip.dismiss")} icon={X} onClick={() => setBannerDismissed(true)} />
             </div>
           )}
 
           <Section
             flush
-            title="Schedule"
-            description="Pick a team member, then set when they can be booked."
+            title={t("calendar.settings.schedule.title")}
+            description={t("calendar.settings.schedule.description")}
             actions={
               !adminKnown ? null : isAdmin ? (
                 <Button size="sm" variant="outline" onClick={handleCopyScheduleToTeam} disabled={copyTargets.length === 0}>
                   <Copy aria-hidden="true" />
-                  Copy Hours to Team
+                  {t("calendar.settings.copy_hours.button")}
                 </Button>
               ) : (
                 <LockedButton
                   size="sm"
                   icon={Copy}
-                  label="Copy hours to the whole team"
+                  label={t("calendar.settings.copy_hours.locked_label")}
                   requestKey="settings:calendars"
                   accountId={accountId}
-                  help="Only account admins can change other people's hours."
+                  help={t("calendar.settings.copy_hours.locked_help")}
                 >
-                  Copy Hours to Team
+                  {t("calendar.settings.copy_hours.button")}
                 </LockedButton>
               )
             }
           >
             <div className="divide-y divide-line border-t border-line px-5">
-              <Field layout="row" label="Team member" hint="Each team member has their own schedule." id="avail-staff">
+              <Field layout="row" label={t("calendar.settings.schedule.team_member")} hint={t("calendar.settings.schedule.team_member_hint")} id="avail-staff">
                 <StaffPicker
                   value={selectedStaffId}
                   onChange={(id) => setSelectedStaffId(id)}
@@ -999,38 +1008,38 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               {scheduleReadOnly && (
                 <p role="status" className="flex items-center gap-2 py-3 text-[12.5px] text-ink-3">
                   <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                  You’re viewing {currentStaff.name}’s hours. Only account admins can change other people’s hours.
+                  {t("calendar.settings.schedule.read_only", { name: currentStaff.name })}
                 </p>
               )}
               <fieldset disabled={scheduleReadOnly} className="m-0 min-w-0 divide-y divide-line border-0 p-0">
               <div className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-6">
                 <div className="space-y-0.5">
-                  <p className="text-[12.5px] font-medium text-ink-2">Schedule name</p>
-                  <p className="text-[12px] text-ink-3">Shown when you assign this schedule to a calendar.</p>
+                  <p className="text-[12.5px] font-medium text-ink-2">{t("calendar.settings.schedule.name")}</p>
+                  <p className="text-[12px] text-ink-3">{t("calendar.settings.schedule.name_hint")}</p>
                 </div>
                 <div className="flex min-h-9 flex-wrap items-center gap-2">
                   <span className="text-[13.5px] font-medium text-ink">{scheduleData.schedule_name}</span>
-                  {scheduleData.is_default && <StatusPill tone="neutral" dot={false}>Default</StatusPill>}
+                  {scheduleData.is_default && <StatusPill tone="neutral" dot={false}>{t("calendar.settings.schedule.default")}</StatusPill>}
                   <div className="ml-auto flex items-center gap-0.5">
                     <IconAction
-                      label="Rename schedule"
+                      label={t("calendar.settings.schedule.rename_label")}
                       icon={Pencil}
                       onClick={async () => {
-                        const newName = await promptText({ title: "Rename Schedule", label: "Schedule name", defaultValue: scheduleData.schedule_name, confirmText: "Rename" });
+                        const newName = await promptText({ title: t("calendar.settings.schedule.rename_title"), label: t("calendar.settings.schedule.name"), defaultValue: scheduleData.schedule_name, confirmText: t("calendar.settings.schedule.rename") });
                         if (newName) {
                           setScheduleData({ ...scheduleData, schedule_name: newName });
                           setIsScheduleDirty(true);
                         }
                       }}
                     />
-                    <IconAction label="Reset schedule to default hours" icon={RotateCcw} tone="danger" onClick={handleResetSchedule} />
+                    <IconAction label={t("calendar.settings.schedule.reset_label")} icon={RotateCcw} tone="danger" onClick={handleResetSchedule} />
                   </div>
                 </div>
               </div>
-              <Field layout="row" label="Used by" hint="Calendars that take this member's hours from this schedule.">
+              <Field layout="row" label={t("calendar.settings.schedule.used_by")} hint={t("calendar.settings.schedule.used_by_hint")}>
                 <div className="flex min-h-9 flex-wrap items-center gap-1.5">
                   {calendarsUsingSchedule.length === 0 ? (
-                    <span className="text-[13px] text-ink-3">No calendars yet. Add this member to a calendar to use these hours.</span>
+                    <span className="text-[13px] text-ink-3">{t("calendar.settings.schedule.used_by_none")}</span>
                   ) : (
                     calendarsUsingSchedule.map((c) => (
                       <StatusPill key={c.id} tone={c.status === "Active" ? "blue" : "neutral"} dot={false}>{c.title}</StatusPill>
@@ -1038,7 +1047,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                   )}
                 </div>
               </Field>
-              <Field layout="row" label="Time zone" hint="Hours below are in this time zone.">
+              <Field layout="row" label={t("calendar.editor.fields.time_zone")} hint={t("calendar.settings.schedule.time_zone_hint")}>
                 <NativeSelect
                   value={scheduleData.timezone}
                   onChange={(e) => {
@@ -1053,7 +1062,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 <div role="status" className="flex flex-wrap items-center gap-2 py-3 text-[12.5px] text-ink-2">
                   <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                   <p className="min-w-0 flex-1">
-                    We changed this time zone from {ianaOfScheduleZone(scheduleRepair.from).replace(/_/g, " ")} to {ianaOfScheduleZone(scheduleRepair.to).replace(/_/g, " ")} because New York was an old default, not a choice. Click Save Changes to keep the zone above{scheduleReadOnly ? "" : ", or switch back"}.
+                    {t(scheduleReadOnly ? "calendar.settings.schedule.repaired_read_only" : "calendar.settings.schedule.repaired", { from: ianaOfScheduleZone(scheduleRepair.from).replace(/_/g, " "), to: ianaOfScheduleZone(scheduleRepair.to).replace(/_/g, " ") })}
                   </p>
                   {scheduleData.timezone !== scheduleRepair.from && (
                     <Button
@@ -1064,7 +1073,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                         setIsScheduleDirty(true);
                       }}
                     >
-                      Switch Back to New York
+                      {t("calendar.settings.schedule.switch_back")}
                     </Button>
                   )}
                 </div>
@@ -1072,7 +1081,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 <div role="status" className="flex flex-wrap items-center gap-2 py-3 text-[12.5px] text-amber-300">
                   <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   <p className="min-w-0 flex-1">
-                    These hours are in {scheduleMismatch.scheduleZone.replace(/_/g, " ")} time, but this account is set to {scheduleMismatch.accountZone.replace(/_/g, " ")}: 8:00 AM here is {scheduleMismatch.example} there.
+                    {t("calendar.editor.zone_mismatch", { scheduleZone: scheduleMismatch.scheduleZone.replace(/_/g, " "), accountZone: scheduleMismatch.accountZone.replace(/_/g, " "), example: scheduleMismatch.example })}
                   </p>
                   <Button
                     size="sm"
@@ -1082,7 +1091,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                       setIsScheduleDirty(true);
                     }}
                   >
-                    Use {scheduleMismatch.accountZone.replace(/_/g, " ")}
+                    {t("calendar.settings.schedule.use_zone", { zone: scheduleMismatch.accountZone.replace(/_/g, " ") })}
                   </Button>
                 </div>
               ) : null}
@@ -1091,7 +1100,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           </Section>
 
           <fieldset disabled={scheduleReadOnly} className="m-0 grid min-w-0 items-start gap-6 border-0 p-0 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-            <Section flush title="Weekly Hours" description="Turn days on and set the hours when bookings can happen.">
+            <Section flush title={t("calendar.settings.weekly.title")} description={t("calendar.settings.weekly.description")}>
               <WeeklyHoursEditor
                 scheduleData={scheduleData}
                 setScheduleData={setScheduleData}
@@ -1101,12 +1110,12 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
 
             <Section
               flush
-              title="Date-Specific Hours"
-              description="Override weekly hours for holidays or one-off dates."
+              title={t("calendar.settings.dates.title")}
+              description={t("calendar.settings.dates.description")}
               actions={
                 <Button size="sm" variant="outline" onClick={() => setDateSpecificModalOpen(true)}>
                   <Plus aria-hidden="true" />
-                  Add Date
+                  {t("calendar.settings.dates.add")}
                 </Button>
               }
             >
@@ -1114,8 +1123,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 <EmptyState
                   compact
                   icon={CalendarX2}
-                  title="No date overrides"
-                  body="Add a date to block it off or give it different hours."
+                  title={t("calendar.settings.dates.empty_title")}
+                  body={t("calendar.settings.dates.empty_body")}
                   className="border-t border-line"
                 />
               ) : (
@@ -1125,18 +1134,18 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                       <div className="min-w-0 flex-1">
                         <p className="font-mono text-[12.5px] text-ink">{dItem.date}</p>
                         <p className="text-[12px] text-ink-3">
-                          {dItem.unavailable ? "Unavailable all day" : `${dItem.startTime} – ${dItem.endTime}`}
+                          {dItem.unavailable ? t("calendar.settings.dates.unavailable_all_day") : `${dItem.startTime} – ${dItem.endTime}`}
                         </p>
                       </div>
                       <IconAction
-                        label={`Remove override for ${dItem.date}`}
+                        label={t("calendar.overrides.remove_for", { date: dItem.date })}
                         icon={Trash2}
                         tone="danger"
                         onClick={() => {
                           const updated = scheduleData.date_specific_hours.filter((_, i) => i !== idx);
                           setScheduleData({ ...scheduleData, date_specific_hours: updated });
                           setIsScheduleDirty(true);
-                          toast.success("Date override removed");
+                          toast.success(t("calendar.settings.dates.removed"));
                         }}
                       />
                     </li>
@@ -1149,11 +1158,11 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           {!scheduleReadOnly && (
             <div className="panel sticky bottom-4 z-10 flex items-center gap-3 px-5 py-3">
               <p className="mr-auto text-[12.5px] text-ink-3" aria-live="polite">
-                {isScheduleDirty ? "You have unsaved schedule changes." : "No unsaved changes."}
+                {isScheduleDirty ? t("calendar.settings.unsaved") : t("calendar.settings.no_unsaved")}
               </p>
               <Button size="sm" variant={isScheduleDirty ? "default" : "outline"} onClick={handleSaveSchedule} disabled={savingSchedule}>
                 {savingSchedule && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {savingSchedule ? "Saving…" : "Save Changes"}
+                {savingSchedule ? t("common:status.saving") : t("common:actions.save_changes")}
               </Button>
             </div>
           )}
@@ -1165,17 +1174,17 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         <div className="flex flex-col gap-4">
           <Toolbar className="justify-between">
             <Segmented
-              aria-label="Connection type"
+              aria-label={t("calendar.settings.conn.type_label")}
               value={connSubTab}
               onChange={setConnSubTab}
               items={[
-                { key: "calendars", label: "Calendars" },
-                { key: "video", label: "Video Conferencing" },
-                { key: "google_organic", label: "Google Booking" }
+                { key: "calendars", label: t("calendar.settings.tabs.calendars") },
+                { key: "video", label: t("calendar.settings.conn.video") },
+                { key: "google_organic", label: t("calendar.settings.conn.google_booking") }
               ]}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="conn-staff" className="text-[12.5px] font-medium text-ink-3">Team member</label>
+              <label htmlFor="conn-staff" className="text-[12.5px] font-medium text-ink-3">{t("calendar.settings.schedule.team_member")}</label>
               <StaffPicker
                 id="conn-staff"
                 value={connStaffId}
@@ -1186,7 +1195,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               />
               <Button size="sm" variant="outline" onClick={loadActivityLogs}>
                 <BookOpen aria-hidden="true" />
-                View Activity Log
+                {t("calendar.settings.conn.view_log")}
               </Button>
             </div>
           </Toolbar>
@@ -1196,40 +1205,40 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           {connSubTab === "video" && (
             <Section
               flush
-              title="Video Conferencing"
-              description="Calendars with a video link create it on the assigned user's connected calendar when a booking is made. Pick the provider per calendar in its Details."
+              title={t("calendar.settings.conn.video")}
+              description={t("calendar.settings.conn.video_description")}
             >
               {(() => {
                 const conns = videoConns?.connections || [];
                 const google = conns.find((c) => c.provider === "google");
                 const outlook = conns.find((c) => c.provider === "outlook");
                 const stateOf = (conn) =>
-                  !videoConns ? { tone: "neutral", label: "Checking…" } : conn?.status === "connected" ? { tone: "green", label: `Connected${conn.email ? ` · ${conn.email}` : ""}` } : conn ? { tone: "amber", label: "Reconnect needed" } : { tone: "neutral", label: "Not connected" };
+                  !videoConns ? { tone: "neutral", label: t("calendar.settings.conn.checking") } : conn?.status === "connected" ? { tone: "green", label: conn.email ? t("calendar.settings.conn.connected_as", { email: conn.email }) : t("calendar.settings.conn.connected") } : conn ? { tone: "amber", label: t("calendar.settings.conn.reconnect") } : { tone: "neutral", label: t("calendar.settings.conn.not_connected") };
                 const g = stateOf(google);
                 const o = stateOf(outlook);
                 return (
                   <ul className="divide-y divide-line border-t border-line">
                     <li className="flex flex-wrap items-center gap-4 px-5 py-3.5">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-medium text-ink">Google Meet</p>
-                        <p className="mt-0.5 text-[12.5px] text-ink-3">A Meet link is generated with the Google Calendar event and sent in the confirmation.</p>
+                        <p className="text-[13px] font-medium text-ink">Google Meet{/* i18n-ignore (brand) */}</p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">{t("calendar.settings.conn.meet_hint")}</p>
                       </div>
                       <StatusPill tone={g.tone}>{g.label}</StatusPill>
                       {videoConns && google?.status !== "connected" && (
                         <Button size="sm" variant="outline" onClick={() => setConnSubTab("calendars")}>
-                          Connect Google Calendar
+                          {t("calendar.settings.conn.connect_google")}
                         </Button>
                       )}
                     </li>
                     <li className="flex flex-wrap items-center gap-4 px-5 py-3.5">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-medium text-ink">Microsoft Teams</p>
-                        <p className="mt-0.5 text-[12.5px] text-ink-3">A Teams meeting is created with the Outlook event. Needs a work or school Microsoft 365 account; personal Outlook.com accounts get no Teams link.</p>
+                        <p className="text-[13px] font-medium text-ink">Microsoft Teams{/* i18n-ignore (brand) */}</p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">{t("calendar.settings.conn.teams_hint")}</p>
                       </div>
                       <StatusPill tone={o.tone}>{o.label}</StatusPill>
                       {videoConns && outlook?.status !== "connected" && (
                         <Button size="sm" variant="outline" onClick={() => setConnSubTab("calendars")}>
-                          Connect Outlook
+                          {t("calendar.settings.conn.connect_outlook")}
                         </Button>
                       )}
                     </li>
@@ -1237,11 +1246,11 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-medium text-ink">Zoom</p>
                         <p className="mt-0.5 text-[12.5px] text-ink-3">
-                          Not set up on this workspace. Zoom needs a Zoom OAuth app: your administrator adds ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET to the server, then Zoom can be connected here. Until then use Google Meet, Teams, or paste a fixed Zoom link as the calendar's location.
+                          {t("calendar.settings.conn.zoom_hint")}
                         </p>
                       </div>
-                      <Button size="sm" variant="outline" disabled title="Needs a Zoom OAuth app on the server">
-                        Connect Zoom
+                      <Button size="sm" variant="outline" disabled title={t("calendar.settings.conn.zoom_disabled")}>
+                        {t("calendar.settings.conn.connect_zoom")}
                       </Button>
                     </li>
                   </ul>
@@ -1252,15 +1261,15 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
 
           {connSubTab === "google_organic" && (
             <Section
-              title="Google Organic Booking"
-              description="Let people who find your business on Google Search and Maps book an appointment from there."
+              title={t("calendar.settings.conn.organic_title")}
+              description={t("calendar.settings.conn.organic_description")}
             >
               <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3">
                 <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
                 <div className="text-[13px]">
-                  <p className="font-medium text-ink">Reserve with Google</p>
+                  <p className="font-medium text-ink">{t("calendar.settings.conn.reserve_title")}</p>
                   <p className="mt-0.5 text-ink-3">
-                    Connect your Google Business Profile to show your booking calendars on Google Maps and local search results.
+                    {t("calendar.settings.conn.reserve_body")}
                   </p>
                 </div>
               </div>
@@ -1290,20 +1299,20 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         open={createGroupModalOpen}
         onOpenChange={setCreateGroupModalOpen}
         size="sm"
-        title="New Calendar Group"
-        description="Group calendars together under one shared booking link. Visitors pick a calendar from the group, then a time."
-        submitText="Create Group"
+        title={t("calendar.settings.new_group.title")}
+        description={t("calendar.settings.new_group.description")}
+        submitText={t("calendar.settings.new_group.submit")}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!groupForm.name.trim()) return;
           const groupSlug = (groupForm.slug.trim() || groupForm.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
           if (!groupSlug) {
-            toast.error("Enter a URL slug with letters or numbers.");
+            toast.error(t("calendar.settings.new_group.slug_invalid"));
             return;
           }
           // The group page shares /book/:accountId/:slug with calendars, so the slug must be unique across both.
           if (calendars.some((c) => c.slug === groupSlug) || groups.some((g) => g.slug === groupSlug)) {
-            toast.error(`The slug “${groupSlug}” is already used by a calendar or group. Pick another one.`);
+            toast.error(t("calendar.settings.new_group.slug_taken", { slug: groupSlug }));
             return;
           }
           try {
@@ -1314,21 +1323,21 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               sub_account_id: accountId,
               created_at: new Date().toISOString()
             });
-            toast.success(`Group "${groupForm.name.trim()}" created`);
+            toast.success(t("calendar.settings.new_group.created", { name: groupForm.name.trim() }));
             setCreateGroupModalOpen(false);
             setGroupForm({ name: "", slug: "", description: "" });
             fetchGroups();
           } catch (err) {
-            toast.error("Could not create group");
+            toast.error(t("calendar.settings.new_group.failed"));
           }
         }}
       >
         <div className="flex flex-col gap-4">
-          <Field label="Group name" required>
+          <Field label={t("calendar.settings.new_group.name")} required>
             <Input
               required
               autoComplete="off"
-              placeholder="e.g. Sales Team"
+              placeholder={t("calendar.settings.new_group.name_placeholder")}
               value={groupForm.name}
               onChange={(e) => {
                 const name = e.target.value;
@@ -1337,7 +1346,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               }}
             />
           </Field>
-          <Field label="URL slug" hint="Filled in from the name. Lowercase letters, numbers and dashes.">
+          <Field label={t("calendar.editor.fields.slug")} hint={t("calendar.settings.new_group.slug_hint")}>
             <Input
               autoComplete="off"
               spellCheck={false}
@@ -1347,10 +1356,10 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
               className="font-mono"
             />
           </Field>
-          <Field label="Description">
+          <Field label={t("calendar.editor.fields.description")}>
             <Textarea
               rows={2}
-              placeholder="Optional"
+              placeholder={t("common:status.optional")}
               value={groupForm.description}
               onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
               className="resize-none"
@@ -1364,15 +1373,15 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         open={dateSpecificModalOpen}
         onOpenChange={setDateSpecificModalOpen}
         size="sm"
-        title="Add Date Override"
-        description="Block off a date or give it different hours than the weekly schedule."
-        submitText="Add Override"
+        title={t("calendar.settings.override_dialog.title")}
+        description={t("calendar.settings.override_dialog.description")}
+        submitText={t("calendar.overrides.add")}
         onSubmit={(e) => {
           e.preventDefault();
           // An end at or before the start used to save "hours" the server reads as none: the whole day was blocked.
           const problem = overrideError(dateSpecificForm);
           if (problem) {
-            toast.error(problem);
+            toast.error(OVERRIDE_ERROR_KEYS[problem] ? t(OVERRIDE_ERROR_KEYS[problem]) : problem);
             return;
           }
           const updated = [...scheduleData.date_specific_hours, { ...dateSpecificForm }];
@@ -1380,11 +1389,11 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           setIsScheduleDirty(true);
           setDateSpecificModalOpen(false);
           setDateSpecificForm({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
-          toast.success("Date override added");
+          toast.success(t("calendar.settings.dates.added"));
         }}
       >
         <div className="flex flex-col gap-4">
-          <Field label="Date" required>
+          <Field label={t("calendar.settings.override_dialog.date")} required>
             <Input
               type="date"
               required
@@ -1395,8 +1404,8 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           </Field>
           <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
             <div>
-              <label htmlFor="override-unavailable" className="text-[13px] font-medium text-ink">Unavailable all day</label>
-              <p className="text-[12px] text-ink-3">Turn off to set custom hours instead.</p>
+              <label htmlFor="override-unavailable" className="text-[13px] font-medium text-ink">{t("calendar.settings.dates.unavailable_all_day")}</label>
+              <p className="text-[12px] text-ink-3">{t("calendar.settings.override_dialog.turn_off_hint")}</p>
             </div>
             <Switch
               id="override-unavailable"
@@ -1407,14 +1416,14 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
           {!dateSpecificForm.unavailable && (
             <div className="grid grid-cols-2 gap-3">
               {dateSpecificForm.date && overrideError(dateSpecificForm) && (
-                <p role="alert" className="col-span-2 text-[12px] text-red-400">{overrideError(dateSpecificForm)}</p>
+                <p role="alert" className="col-span-2 text-[12px] text-red-400">{OVERRIDE_ERROR_KEYS[overrideError(dateSpecificForm)] ? t(OVERRIDE_ERROR_KEYS[overrideError(dateSpecificForm)]) : overrideError(dateSpecificForm)}</p>
               )}
-              <Field label="Start time">
+              <Field label={t("calendar.settings.override_dialog.start")}>
                 <NativeSelect value={dateSpecificForm.startTime} onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, startTime: e.target.value })}>
                   {optionsWithCurrent(TIME_OPTIONS, dateSpecificForm.startTime)}
                 </NativeSelect>
               </Field>
-              <Field label="End time">
+              <Field label={t("calendar.settings.override_dialog.end")}>
                 <NativeSelect value={dateSpecificForm.endTime} onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, endTime: e.target.value })}>
                   {optionsWithCurrent(TIME_OPTIONS, dateSpecificForm.endTime)}
                 </NativeSelect>
@@ -1428,30 +1437,30 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       <FormDialog
         open={activityModalOpen}
         onOpenChange={setActivityModalOpen}
-        title="Calendar Activity Log"
-        description="Recent calendar sync and booking events for this account."
-        cancelText="Close"
+        title={t("calendar.settings.log.title")}
+        description={t("calendar.settings.log.description")}
+        cancelText={t("common:actions.close")}
       >
         {loadingLogs ? (
           <div aria-busy="true" className="flex flex-col items-center py-12 text-[13px] text-ink-3">
             <Loader2 aria-hidden="true" className="mb-2 h-5 w-5 animate-spin text-ink-4" />
-            Loading activity log…
+            {t("calendar.settings.log.loading")}
           </div>
         ) : activityLogs.length === 0 ? (
           <EmptyState
             compact
             icon={CheckCircle2}
-            title="No calendar activity yet"
-            body="Sync errors, conflicts and booking events will show up here."
+            title={t("calendar.settings.log.empty_title")}
+            body={t("calendar.settings.log.empty_body")}
           />
         ) : (
           <ul className="-mx-5 divide-y divide-line">
             {activityLogs.map((log) => (
               <li key={log.id} className="px-5 py-3">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="text-[13px] font-medium text-ink">{log.title || "Calendar event"}</p>
+                  <p className="text-[13px] font-medium text-ink">{log.title || t("calendar.settings.log.event_fallback")}</p>
                   <time className="shrink-0 text-[12px] tabular-nums text-ink-3">
-                    {log.created_date ? new Date(log.created_date).toLocaleString() : "Recently"}
+                    {log.created_date ? formatDateTime(log.created_date) : t("calendar.settings.log.recently")}
                   </time>
                 </div>
                 {log.description && <p className="mt-0.5 text-[12.5px] text-ink-3">{log.description}</p>}
@@ -1465,13 +1474,13 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
       <FormDialog
         open={embedModalOpen}
         onOpenChange={setEmbedModalOpen}
-        title={selectedEmbedCal ? `Embed ${selectedEmbedCal.title}` : "Embed Calendar"}
-        description="Add this booking calendar to your website, landing page or funnel."
-        cancelText="Close"
+        title={selectedEmbedCal ? t("calendar.settings.embed.title_named", { name: selectedEmbedCal.title }) : t("calendar.settings.embed.title")}
+        description={t("calendar.settings.embed.description")}
+        cancelText={t("common:actions.close")}
       >
         {selectedEmbedCal && (
           <div className="flex flex-col gap-5">
-            <Field label="Embed code" hint="Paste this where the calendar should appear on your page.">
+            <Field label={t("calendar.settings.embed.code")} hint={t("calendar.settings.embed.code_hint")}>
               <Textarea readOnly rows={3} value={embedCode} className="resize-none bg-surface-2 font-mono text-[12px] text-ink-2" />
             </Field>
             <div className="-mt-2 flex justify-end">
@@ -1480,25 +1489,25 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 variant="outline"
                 onClick={() => {
                   navigator.clipboard.writeText(embedCode);
-                  toast.success("Embed code copied");
+                  toast.success(t("calendar.settings.embed.copied"));
                 }}
               >
                 <Copy aria-hidden="true" />
-                Copy Embed Code
+                {t("calendar.settings.embed.copy")}
               </Button>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="embed-share-url" className="block text-[12.5px] font-medium text-ink-2">Booking link</label>
+              <label htmlFor="embed-share-url" className="block text-[12.5px] font-medium text-ink-2">{t("calendar.settings.embed.link")}</label>
               <div className="flex items-center gap-2">
                 <Input id="embed-share-url" readOnly value={selectedEmbedCal.shareUrl} className="bg-surface-2 font-mono text-[12px] text-ink-2" />
                 <Button
                   size="icon"
                   variant="outline"
-                  aria-label="Copy booking link"
+                  aria-label={t("calendar.settings.embed.copy_link")}
                   className="h-9 w-9 shrink-0"
                   onClick={() => {
                     navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
-                    toast.success("Booking link copied");
+                    toast.success(t("calendar.settings.list.link_copied"));
                   }}
                 >
                   <Copy aria-hidden="true" />

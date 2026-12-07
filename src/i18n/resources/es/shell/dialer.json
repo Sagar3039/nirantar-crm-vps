@@ -1,0 +1,292 @@
+{
+  "title": "Teléfono",
+  "title_full": "Marcador telefónico",
+  "open_dialer": "Abrir marcador telefónico",
+  "close_dialer": "Cerrar marcador telefónico",
+  "drag_hint": "Arrastra para mover. Haz doble clic para restablecer la posición.",
+  "pin": "Fijar marcador",
+  "unpin": "Soltar marcador",
+  "pin_hint": "Fija el marcador para que siga abierto",
+  "unpin_hint": "Soltar marcador (se cierra al hacer clic fuera)",
+  "expand": "Expandir marcador",
+  "collapse": "Contraer marcador",
+  "close": "Cerrar marcador",
+  "close_drawer": "Cerrar {{title}}",
+  "close_protection": "Hay una llamada en curso. Si sales, se colgará.",
+  "view": "Vista del marcador",
+  "number_to_call": "Número de teléfono al que llamar",
+  "enter_number": "Escribe un número",
+  "delete_digit": "Borrar el último dígito",
+  "start_call": "Iniciar llamada",
+  "end_call": "Finalizar llamada",
+  "mute": "Silenciar",
+  "unmute": "Activar sonido",
+  "open_contact": "Abrir contacto",
+  "phone_number": "Número de teléfono",
+  "searching": "Buscando…",
+  "unknown_caller": "Llamante desconocido",
+  "call_name": "Llamar a {{name}}",
+  "call_time": "Duración de la llamada {{time}}",
+  "from": "Desde <n>{{number}}</n>",
+  "from_at": "Desde <n>{{number}}</n> · <tm>{{time}}</tm>",
+  "tabs": {
+    "keypad": "Teclado",
+    "recents": "Recientes",
+    "contacts": "Contactos",
+    "voicemail": "Buzón de voz",
+    "queue": "Cola"
+  },
+  "keys": {
+    "star": "Asterisco",
+    "pound": "Numeral"
+  },
+  "status": {
+    "ready": "Listo",
+    "no_number": "Sin número",
+    "pinned": "Fijado"
+  },
+  "state": {
+    "on_hold": "En espera",
+    "connected": "Conectada",
+    "ringing": "Sonando…",
+    "dialing": "Marcando…"
+  },
+  "controls": {
+    "hold": "Retener",
+    "resume": "Reanudar",
+    "scripts": "Guiones",
+    "notes": "Notas",
+    "message": "Mensaje",
+    "transfer": "Transferir"
+  },
+  "hold": {
+    "title": "Llamada en espera",
+    "body": "La persona que llama escucha el mensaje de espera.",
+    "resume": "Reanudar llamada"
+  },
+  "notes": {
+    "title": "Notas de la llamada",
+    "label": "Notas para esta llamada",
+    "placeholder": "Escribe notas para esta llamada. Pasan al resumen…",
+    "tags": {
+      "interested": "Interesado",
+      "follow_up": "Dar seguimiento",
+      "callback": "Devolver llamada",
+      "voicemail": "Buzón de voz"
+    }
+  },
+  "sms": {
+    "title": "Enviar SMS",
+    "to": "Para {{number}}",
+    "placeholder": "Escribe un mensaje…",
+    "templates": {
+      "calling_now": "Te estoy llamando ahora mismo, por favor contesta.",
+      "call_back": "¿Podrías devolverme la llamada cuando tengas un momento?",
+      "thanks": "¡Gracias por hablar conmigo hoy!",
+      "sent_email": "Te envié la información a tu correo electrónico."
+    }
+  },
+  "scripts": {
+    "title": "Guiones de llamada",
+    "section": "Sección del guion",
+    "tabs": {
+      "intro": "Introducción",
+      "discovery": "Descubrimiento",
+      "objections": "Objeciones",
+      "closing": "Cierre"
+    },
+    "intro": {
+      "greeting": "👋 Saludo: 'Hola [Nombre], soy [Mi nombre] y te llamo de [Empresa]. ¿Cómo estás hoy?'",
+      "purpose": "🎯 Motivo: 'Te llamo para dar seguimiento a tu consulta sobre nuestra plataforma de automatización de CRM.'",
+      "hook": "⏱️ Gancho: '¿Tienes 2 minutos para hablar de cómo agilizar tu embudo de clientes?'"
+    },
+    "discovery": {
+      "bottleneck": "❓ '¿Cuál es tu principal obstáculo ahora mismo para convertir prospectos en citas?'",
+      "time": "❓ '¿Cuánto tiempo dedica tu equipo cada semana a hacer seguimientos manuales?'",
+      "integrate": "❓ '¿Buscas integrar SMS automáticos y llamadas WebRTC directamente en tu flujo de trabajo?'"
+    },
+    "objections": {
+      "price": "💰 Precio: 'Entiendo perfectamente que el presupuesto es una prioridad. La mayoría de nuestros clientes ven retorno de la inversión en la primera semana gracias a las llamadas perdidas recuperadas.'",
+      "no_time": "⏰ Sin tiempo: 'Entendido. Justamente por eso automatizamos los seguimientos, para que ahorres más de 10 horas a la semana.'",
+      "competitor": "🔄 Usa a la competencia: 'Muchos clientes se cambiaron porque nuestra bandeja de entrada unificada y los flujos de trabajo por subcuenta están hechos para agencias.'"
+    },
+    "closing": {
+      "next_step": "📅 Siguiente paso: '¿Te queda mejor mañana a las 2:00 p. m. o el jueves a las 11:00 a. m. para una demostración de 15 minutos?'",
+      "confirmation": "📧 Confirmación: 'Ahora mismo te envío una invitación con el enlace de nuestro calendario por SMS y correo electrónico.'"
+    }
+  },
+  "transfer": {
+    "title": "Transferir llamada",
+    "description": "Envía a la persona que llama directamente al número de abajo y termina tu parte de la llamada.",
+    "destination": "Número de destino",
+    "transferring": "Transfiriendo…",
+    "quick_pick": "Selección rápida"
+  },
+  "after": {
+    "ended": "Llamada finalizada",
+    "summary": "Resumen de la llamada",
+    "duration": "Duración",
+    "recorded": "Esta llamada se grabó",
+    "view_recording": "Ver grabación",
+    "notes_label": "Notas de la llamada",
+    "notes_placeholder": "Agrega notas para esta llamada…",
+    "outcome": "Resultado",
+    "save": "Guardar y registrar llamada"
+  },
+  "outcomes": {
+    "connected": "Conectada",
+    "voicemail": "Buzón de voz",
+    "follow_up": "Requiere seguimiento",
+    "appointment": "Cita reservada",
+    "not_interested": "No interesado",
+    "wrong_number": "Número equivocado o no válido"
+  },
+  "call_status": {
+    "completed": "Completada",
+    "missed": "Perdida",
+    "busy": "Ocupado",
+    "failed": "Fallida",
+    "no_answer": "Sin respuesta",
+    "canceled": "Cancelada",
+    "voicemail": "Buzón de voz"
+  },
+  "caller_id": {
+    "title": "Identificador de llamada",
+    "close": "Cerrar el menú del identificador de llamada",
+    "account": "Cuenta",
+    "none": "No hay número asignado",
+    "set_up": "Configurar número",
+    "calling_from": "Llamando desde {{number}}. Cambiar identificador de llamada",
+    "change": "Cambiar identificador de llamada",
+    "from": "Desde",
+    "last_used": "Último usado con este contacto",
+    "last_used_hint": "Este contacto escribió o llamó por última vez a este número. Elige otro número para cambiarlo.",
+    "default": "Predeterminado",
+    "default_full": "Identificador de llamada predeterminado",
+    "numbers_one": "{{count}} número",
+    "numbers_many": "{{count}} números",
+    "numbers_other": "{{count}} números",
+    "assigned": "Asignados <n>({{total}})</n>",
+    "assigned_label": "Números asignados",
+    "none_yet": "Aún no hay números asignados a esta cuenta.",
+    "only_assigned": "Solo se pueden usar los números asignados a esta cuenta en Sistema telefónico. Asigna más allí.",
+    "manage": "Administrar números"
+  },
+  "toasts": {
+    "transfer_failed": "No se pudo transferir: {{error}}",
+    "unknown_error": "error desconocido",
+    "note_saved": "Nota guardada en Notas rápidas",
+    "note_failed": "No se pudo guardar la nota",
+    "sms_sent": "SMS enviado a {{number}}",
+    "sms_failed": "No se pudo enviar el SMS",
+    "sms_error": "No se pudo enviar el SMS",
+    "no_number_redirect": "No hay ningún número de Twilio asignado. Te llevamos a los ajustes del sistema telefónico…",
+    "mic_requested": "Se solicitó acceso al micrófono. Permite el uso del micrófono en tu navegador.",
+    "token_failed": "No se pudo generar el token de Twilio Voice. Verifica tus credenciales de Twilio.",
+    "call_failed": "La llamada falló: {{error}}",
+    "call_failed_connect": "La llamada falló: no se pudo conectar con Twilio. Revisa tus ajustes de Twilio.",
+    "pinned": "Marcador fijado: sigue abierto mientras navegas",
+    "unpinned": "Marcador suelto (se cierra al hacer clic fuera)",
+    "no_active_call": "No hay ninguna llamada activa para transferir",
+    "no_active_call_short": "No hay ninguna llamada activa para transferir",
+    "invalid_destination": "Escribe un número de destino válido",
+    "no_destination": "No se indicó ningún número de destino",
+    "transferred": "Llamada transferida a {{number}}",
+    "notes_not_saved": "No se pudieron guardar las notas de la llamada: cópialas antes de cerrar",
+    "call_not_logged": "No se pudo guardar esta llamada en el registro de actividad",
+    "notes_copied": "Notas copiadas",
+    "copy_failed": "No se pudo copiar: selecciona el texto y cópialo a mano."
+  },
+  "twilio": {
+    "e20101": "Error de Twilio Voice (20101): token de acceso no válido. Es posible que tu cuenta de Twilio esté suspendida o sin saldo en console.twilio.com, o que haya que regenerar la clave de la API de Voice. Ve a Ajustes → Integración telefónica para revisar el estado o haz clic en 'Regenerar claves WebRTC'.",
+    "e31002": "Twilio rechazó la llamada (31002): la URL de Voice Request de tu TwiML App rechazó esta solicitud o dio un error. Revisa los registros de Cloud Functions de voiceOutbound.",
+    "token_expired": "El token de acceso de Twilio caducó ({{code}}): la clave o el secreto de la API con que se firmó ya no coincide con tu cuenta de Twilio. Vuelve a guardar tus credenciales de Twilio en los ajustes de teléfono.",
+    "token_invalid": "El token de acceso de Twilio no es válido ({{code}}): la clave o el secreto de la API con que se firmó ya no coincide con tu cuenta de Twilio. Vuelve a guardar tus credenciales de Twilio en los ajustes de teléfono.",
+    "e31005": "Error de conexión de Twilio (31005): para llamar desde el navegador, asegúrate de configurar un SID de TwiML App (AP...) y una clave de API (SK...) en los ajustes de teléfono.",
+    "e31603": "Llamada rechazada (31603): Twilio rechazó esta llamada antes de conectarla. Si tienes una cuenta de prueba de Twilio, solo puedes llamar a números verificados. Si no, revisa los registros de Cloud Functions por errores en el webhook voiceOutbound.",
+    "device_error": "Error del dispositivo de Twilio: {{error}}",
+    "call_error": "La llamada falló: {{error}}"
+  },
+  "incoming": {
+    "title": "Llamada entrante",
+    "in_progress": "Llamada en curso",
+    "on_call": "En llamada · {{time}}",
+    "unknown_number": "Número desconocido",
+    "mic_needed": "Permite el acceso al micrófono para contestar llamadas en el navegador.",
+    "decline": "Rechazar",
+    "answer": "Contestar",
+    "end": "Colgar"
+  },
+  "recents": {
+    "loading": "Cargando llamadas…",
+    "load_more_failed": "No se pudieron cargar más llamadas. Inténtalo de nuevo.",
+    "empty_title": "No hay llamadas recientes",
+    "empty_body": "Aquí aparecen las llamadas que haces desde esta cuenta.",
+    "hide_recording": "Ocultar grabación",
+    "play_recording": "Reproducir grabación",
+    "load_more": "Cargar más llamadas"
+  },
+  "contacts": {
+    "loading": "Cargando contactos…",
+    "search_placeholder": "Buscar contactos…",
+    "newest_of": "Los más recientes de {{total}} contactos. Busca para encontrar a cualquier otro.",
+    "no_match_title": "Ningún contacto coincide",
+    "no_match_body": "Prueba con otro nombre o número.",
+    "empty_title": "No hay contactos con número de teléfono",
+    "empty_body": "Agrega un número de teléfono a un contacto para llamarlo desde aquí."
+  },
+  "voicemail": {
+    "title": "Mensajes de voz",
+    "loading": "Cargando mensajes de voz…",
+    "load_failed": "No se pudieron cargar los mensajes de voz.",
+    "load_more_failed": "No se pudieron cargar más mensajes de voz. Inténtalo de nuevo.",
+    "locked_title": "Los mensajes de voz están bloqueados",
+    "locked_body": "Grabación disponible: pide a un administrador acceso a las grabaciones de llamadas.",
+    "request_label": "Grabaciones de llamadas",
+    "refresh": "Actualizar mensajes de voz",
+    "empty_title": "Aún no hay mensajes de voz",
+    "empty_body": "Aquí aparecen los mensajes de voz que dejan en tus números.",
+    "call_back": "Devolver la llamada a {{number}}",
+    "load_more": "Cargar más mensajes de voz",
+    "view_all": "Ver todas las grabaciones"
+  },
+  "queue": {
+    "title": "Cola de llamadas",
+    "loading": "Cargando cola…",
+    "invalid_phone": "Escribe un número de teléfono válido",
+    "already_queued": "El contacto ya está en la cola",
+    "added": "{{name}} se agregó a la cola",
+    "clear_confirm": {
+      "title": "¿Vaciar la cola de llamadas?",
+      "body": "Se quitan todos los números en espera de la cola. Tu historial de llamadas se conserva.",
+      "confirm": "Vaciar cola"
+    },
+    "cleared": "Cola vaciada",
+    "no_missed": "No hay llamadas perdidas nuevas para importar",
+    "imported_one": "Se importó {{count}} llamada perdida para devolver",
+    "imported_many": "Se importaron {{count}} llamadas perdidas para devolver",
+    "imported_other": "Se importaron {{count}} llamadas perdidas para devolver",
+    "import_failed": "No se pudieron importar las llamadas perdidas",
+    "import_missed": "Importar perdidas",
+    "import_missed_hint": "Importar las llamadas perdidas para devolverlas",
+    "add_hint": "Agregar un número a la cola",
+    "clear": "Vaciar cola",
+    "add_title": "Agregar a la cola",
+    "close_add": "Cerrar agregar a la cola",
+    "search_placeholder": "Buscar contactos por nombre o teléfono…",
+    "add_name": "Agregar a {{name}} a la cola",
+    "name_optional": "Nombre (opcional)",
+    "call_next": "Siguiente llamada: {{name}}",
+    "empty_title": "La cola está vacía",
+    "empty_body": "Importa llamadas perdidas o agrega contactos para llamarlos uno tras otro.",
+    "add_contact": "Agregar contacto",
+    "remove": "Quitar de la cola",
+    "remove_name": "Quitar a {{name}} de la cola",
+    "reasons": {
+      "manual_addition": "Agregado manualmente",
+      "missed_callback": "Devolver llamada perdida",
+      "contact_list": "Lista de contactos",
+      "manual_entry": "Entrada manual"
+    }
+  }
+}

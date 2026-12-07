@@ -1,0 +1,78 @@
+{
+  "agency_nav": {
+    "dashboard": "Panel de la agencia",
+    "sub_accounts": "Subcuentas",
+    "snapshots": "Instantáneas de cuentas",
+    "reselling": "Reventa",
+    "add_ons": "Complementos",
+    "affiliate": "Portal de afiliados",
+    "templates": "Biblioteca de plantillas"
+  },
+  "platform_nav": {
+    "overview": "Resumen",
+    "agencies": "Agencias",
+    "sub_accounts": "Subcuentas",
+    "users": "Usuarios y roles",
+    "support_desk": "Mesa de soporte",
+    "support": "Atención al cliente",
+    "suggestions": "Sugerencias",
+    "settings": "Ajustes de la plataforma"
+  },
+  "groups": {
+    "agency": "Agencia",
+    "grow": "Crecer",
+    "links": "Enlaces",
+    "workspace": "Espacio de trabajo"
+  },
+  "locked_label": "{{label}} (bloqueado: no está en tu plan)",
+  "locked_hint": "{{label}} está bloqueado: tu plan no lo incluye. Ábrelo para ver cómo desbloquearlo.",
+  "locked_sr": " (bloqueado)",
+  "new_tab": "(se abre en una pestaña nueva)",
+  "new_tab_label": "{{label}} (se abre en una pestaña nueva)",
+  "agency_settings": "Ajustes de la agencia",
+  "expand_sidebar": "Expandir barra lateral",
+  "collapse_sidebar": "Contraer barra lateral",
+  "nav_menu": "Menú de navegación",
+  "open_nav_menu": "Abrir menú de navegación",
+  "close_nav_menu": "Cerrar menú de navegación",
+  "scope": {
+    "switch": "Cambiar el alcance de la agencia",
+    "selected": "Agencia seleccionada",
+    "all": "Todas las agencias",
+    "title": "Alcance de la agencia"
+  },
+  "account_menu": "Menú de la cuenta",
+  "agency_admin": "Administrador de la agencia",
+  "platform_console": "Consola de la plataforma",
+  "log_out": "Cerrar sesión",
+  "platform": "Plataforma",
+  "open_agency_view": "Abrir la vista de agencia",
+  "all_agencies_users": "Todas las agencias y usuarios",
+  "search_platform": "Buscar en la plataforma",
+  "search_platform_placeholder": "Buscar agencias, usuarios, cuentas…",
+  "switch_to_agency": "Cambiar a una agencia",
+  "agency_workspaces": "Espacios de trabajo de agencias",
+  "no_agencies": "Aún no hay agencias.",
+  "platform_owner": "Propietario de la plataforma",
+  "module_disabled": {
+    "title": "Módulo desactivado",
+    "body": "Un administrador de la agencia desactivó este módulo para esta subcuenta en Funciones y límites."
+  },
+  "checking_access": "Comprobando acceso…",
+  "roles": {
+    "platform_admin": "Administrador de la plataforma",
+    "account_admin": "Administrador de la cuenta",
+    "staff": "Miembro del equipo",
+    "viewer": "Lector"
+  },
+  "settings": "Ajustes",
+  "settings_menu": "Menú de ajustes",
+  "back_to_dashboard": "Volver al panel",
+  "sub_account_nav": "Subcuenta",
+  "announcements": "Anuncios",
+  "announcements_new_one": "Anuncios, {{count}} nuevo",
+  "announcements_new_many": "Anuncios, {{count}} nuevos",
+  "announcements_new_other": "Anuncios, {{count}} nuevos",
+  "account_user": "Usuario de la cuenta",
+  "change_password": "Cambiar contraseña"
+}
