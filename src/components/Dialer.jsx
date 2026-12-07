@@ -12,6 +12,8 @@ import { digitsOf, matchNumber, sameNumber, storedConversationNumber } from "@/l
 import { loadAccountContacts } from "@/lib/contactsData";
 // A person's own notes: /v1/me/quick-notes (src/lib/firestoreCrud.js, server/src/records/quickNotes.js).
 import { _addDoc } from "@/lib/firestoreCrud";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatTime } from "@/i18n/format";
 
 // --- Web Audio tone helpers ---
 
@@ -136,26 +138,12 @@ function unlockAudio() {
   } catch (e) { console.debug("AudioContext unlock error:", e); }
 }
 
+/** Call script lines, as dictionary keys (shell/dialer.json "scripts"). */
 const SCRIPTS = {
-  intro: [
-    "👋 Greeting: 'Hi [Name], this is [My Name] calling from [Company]. How are you doing today?'",
-    "🎯 Purpose: 'I am following up on your inquiry about our CRM automation platform.'",
-    "⏱️ Hook: 'Do you have 2 minutes to talk about streamlining your client pipeline?'"
-  ],
-  discovery: [
-    "❓ 'What is your primary bottleneck right now when converting leads to appointments?'",
-    "❓ 'How much time does your team currently spend on manual follow-ups each week?'",
-    "❓ 'Are you looking to integrate automated SMS and WebRTC calling directly into your workflow?'"
-  ],
-  objections: [
-    "💰 Price Concern: 'I completely understand budget is top of mind. Most of our clients see an ROI in week 1 from recovered missed calls.'",
-    "⏰ No Time: 'Understood. That's exactly why we automated follow-ups so you save 10+ hours a week.'",
-    "🔄 Using Competitor: 'Many clients switched over because our unified inbox and sub-account workflows are built for agencies.'"
-  ],
-  closing: [
-    "📅 Next Step: 'Would tomorrow at 2:00 PM or Thursday at 11:00 AM work better for a 15-minute walkthrough?'",
-    "📧 Confirmation: 'I'll shoot you an invite with our calendar link right now over SMS and email.'"
-  ]
+  intro: ["dialer.scripts.intro.greeting", "dialer.scripts.intro.purpose", "dialer.scripts.intro.hook"],
+  discovery: ["dialer.scripts.discovery.bottleneck", "dialer.scripts.discovery.time", "dialer.scripts.discovery.integrate"],
+  objections: ["dialer.scripts.objections.price", "dialer.scripts.objections.no_time", "dialer.scripts.objections.competitor"],
+  closing: ["dialer.scripts.closing.next_step", "dialer.scripts.closing.confirmation"],
 };
 
 import { getTwilioVoiceToken } from "@/lib/twilioTokenGenerator";
@@ -189,11 +177,11 @@ const KEYS = [
 ];
 
 const TABS = [
-  { id: "keypad", label: "Keypad" },
-  { id: "recents", label: "Recents" },
-  { id: "contacts", label: "Contacts" },
-  { id: "voicemail", label: "Voicemail" },
-  { id: "queue", label: "Queue" },
+  { id: "keypad", labelKey: "dialer.tabs.keypad" },
+  { id: "recents", labelKey: "dialer.tabs.recents" },
+  { id: "contacts", labelKey: "dialer.tabs.contacts" },
+  { id: "voicemail", labelKey: "dialer.tabs.voicemail" },
+  { id: "queue", labelKey: "dialer.tabs.queue" },
 ];
 
 /* 28px ghost icon button used in the dialer header and menus. */
@@ -206,12 +194,13 @@ const chipCls =
 
 /** One quiet keypad key: surface-2, hover surface-3, press scale. */
 function KeypadKey({ digit, letters, onPress, size = "md" }) {
+  const { t } = useTranslation("shell");
   const h = size === "lg" ? "h-14" : size === "sm" ? "h-10" : "h-12";
   return (
     <button
       type="button"
       onClick={onPress}
-      aria-label={letters ? `${digit} ${letters}` : digit === "*" ? "Star" : digit === "#" ? "Pound" : digit}
+      aria-label={letters ? `${digit} ${letters}` : digit === "*" ? t("dialer.keys.star") : digit === "#" ? t("dialer.keys.pound") : digit}
       className={cn(
         "flex w-full flex-col items-center justify-center rounded-lg border border-line bg-surface-2 text-ink transition-[background-color,border-color,transform] duration-100 hover:border-line-2 hover:bg-surface-3 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
         h
@@ -231,6 +220,7 @@ function KeypadKey({ digit, letters, onPress, size = "md" }) {
 
 /** In-call drawer shell: title row with close button, then content. */
 function InCallDrawer({ title, description, onClose, children, className }) {
+  const { t } = useTranslation("shell");
   return (
     <div className={cn("space-y-2.5 border-y border-line bg-surface-2 px-4 py-3", className)}>
       <div className="flex items-start justify-between gap-2">
@@ -238,7 +228,7 @@ function InCallDrawer({ title, description, onClose, children, className }) {
           <h4 className="text-[13px] font-semibold text-ink">{title}</h4>
           {description && <p className="mt-0.5 text-[12px] text-ink-3">{description}</p>}
         </div>
-        <button aria-label={`Close ${title.toLowerCase()}`} type="button" onClick={onClose} className={cn(headerIconBtn, "-mr-1 -mt-0.5")}>
+        <button aria-label={t("dialer.close_drawer", { title: title.toLowerCase() })} type="button" onClick={onClose} className={cn(headerIconBtn, "-mr-1 -mt-0.5")}>
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -299,6 +289,7 @@ function InCallView({
   const [scriptTab, setScriptTab] = useState("intro");
   const [quickContacts, setQuickContacts] = useState([]);
   const { user } = useAuth();
+  const { t } = useTranslation("shell");
 
   useEffect(() => {
     if (!accountId) return;
@@ -310,8 +301,8 @@ function InCallView({
 
   const initials = getInitials(callee);
   const now = new Date();
-  const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const stateLabel = held ? "On Hold" : callState === "connected" ? "Connected" : callState === "ringing" ? "Ringing…" : "Dialing…";
+  const timeStr = formatTime(now, { hour: "2-digit", minute: "2-digit" });
+  const stateLabel = held ? t("dialer.state.on_hold") : callState === "connected" ? t("dialer.state.connected") : callState === "ringing" ? t("dialer.state.ringing") : t("dialer.state.dialing");
 
   const sendDigit = (k) => {
     playDTMF(k);
@@ -325,7 +316,7 @@ function InCallView({
       await onTransfer(transferNum, mode);
       setActiveDrawer(null);
     } catch (e) {
-      toast.error("Transfer failed: " + (e?.message || "unknown error"));
+      toast.error(t("dialer.toasts.transfer_failed", { error: e?.message || t("dialer.toasts.unknown_error") }));
     } finally {
       setTransferring(false);
     }
@@ -341,10 +332,10 @@ function InCallView({
         created_date: new Date().toISOString(),
         updated_date: new Date().toISOString(),
       });
-      toast.success("Note saved to Quick Notes");
+      toast.success(t("dialer.toasts.note_saved"));
     } catch (e) {
       console.error("Failed to save note:", e);
-      toast.error("Could not save note");
+      toast.error(t("dialer.toasts.note_failed"));
     } finally {
       setSavingNote(false);
     }
@@ -365,15 +356,15 @@ function InCallView({
         from: callingFrom,
       });
       if (res?.data?.success) {
-        toast.success(`SMS sent to ${callee}`);
+        toast.success(t("dialer.toasts.sms_sent", { number: callee }));
         setSmsText("");
         setActiveDrawer(null);
       } else {
-        toast.error(res?.data?.error || "Failed to send SMS");
+        toast.error(res?.data?.error || t("dialer.toasts.sms_failed"));
       }
     } catch (e) {
       console.error("SMS error:", e);
-      toast.error(e?.message || "Could not send SMS");
+      toast.error(e?.message || t("dialer.toasts.sms_error"));
     } finally {
       setSendingSms(false);
     }
@@ -387,20 +378,20 @@ function InCallView({
   const stateTone = held ? "amber" : callState === "connected" ? "green" : "amber";
 
   const controls = [
-    { key: "mute", label: muted ? "Unmute" : "Mute", icon: muted ? MicOff : Mic, active: muted, onClick: () => onToggleMute(!muted) },
-    { key: "hold", label: held ? "Resume" : "Hold", icon: held ? Play : Pause, active: held, onClick: () => onHold(!held) },
-    { key: "keypad", label: "Keypad", icon: Hash, active: showDtmf, onClick: () => { setShowDtmf(s => !s); setActiveDrawer(null); } },
-    { key: "scripts", label: "Scripts", icon: BookOpen, active: activeDrawer === "scripts", onClick: () => toggleDrawer("scripts") },
-    { key: "notes", label: "Notes", icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
-    { key: "message", label: "Message", icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
-    { key: "blind", label: "Transfer", icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
+    { key: "mute", label: muted ? t("dialer.unmute") : t("dialer.mute"), icon: muted ? MicOff : Mic, active: muted, onClick: () => onToggleMute(!muted) },
+    { key: "hold", label: held ? t("dialer.controls.resume") : t("dialer.controls.hold"), icon: held ? Play : Pause, active: held, onClick: () => onHold(!held) },
+    { key: "keypad", label: t("dialer.tabs.keypad"), icon: Hash, active: showDtmf, onClick: () => { setShowDtmf(s => !s); setActiveDrawer(null); } },
+    { key: "scripts", label: t("dialer.controls.scripts"), icon: BookOpen, active: activeDrawer === "scripts", onClick: () => toggleDrawer("scripts") },
+    { key: "notes", label: t("dialer.controls.notes"), icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
+    { key: "message", label: t("dialer.controls.message"), icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
+    { key: "blind", label: t("dialer.controls.transfer"), icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
     // No "Warm Transfer": the backend can only redirect the caller (same as Transfer). A real warm transfer
     // needs a Twilio conference (hold caller, consult recipient, then bridge) - not built yet.
   ];
 
   const quickContactChips = quickContacts.length > 0 && !transferNum && (
     <div className="flex items-center gap-1 overflow-x-auto pt-0.5">
-      <span className="whitespace-nowrap text-[11.5px] text-ink-4">Quick pick</span>
+      <span className="whitespace-nowrap text-[11.5px] text-ink-4">{t("dialer.transfer.quick_pick")}</span>
       {quickContacts.slice(0, 3).map((c) => (
         <button key={c.id} type="button" onClick={() => setTransferNum(c.phone)} className={chipCls}>
           {c.first_name || c.phone}
@@ -417,7 +408,7 @@ function InCallView({
           <span role="status">{stateLabel}</span>
         </StatusPill>
         <span className="truncate text-[12px] text-ink-4">
-          From <span className="tabular-nums text-ink-3">{callingFrom}</span> · <span className="tabular-nums">{timeStr}</span>
+          <Trans t={t} i18nKey="dialer.from_at" values={{ number: callingFrom, time: timeStr }} components={{ n: <span className="tabular-nums text-ink-3" />, tm: <span className="tabular-nums" /> }} />
         </span>
       </div>
 
@@ -427,12 +418,12 @@ function InCallView({
           <div className="flex min-w-0 items-center gap-2">
             <Pause aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" />
             <div className="min-w-0">
-              <p className="text-[12.5px] font-medium text-amber-300">Call on hold</p>
-              <p className="truncate text-[12px] text-ink-3">The caller hears the hold announcement.</p>
+              <p className="text-[12.5px] font-medium text-amber-300">{t("dialer.hold.title")}</p>
+              <p className="truncate text-[12px] text-ink-3">{t("dialer.hold.body")}</p>
             </div>
           </div>
           <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={() => onHold(false)}>
-            Resume Call
+            {t("dialer.hold.resume")}
           </Button>
         </div>
       )}
@@ -444,7 +435,7 @@ function InCallView({
         </div>
         <p className="text-[20px] font-semibold leading-7 tracking-[-0.01em] tabular-nums text-ink">{callee}</p>
         <p className={cn("mt-0.5 text-[13px] tabular-nums", callState === "connected" ? "text-ink-2" : "text-ink-3")}>
-          {callState === "connected" ? <span aria-label={`Call time ${timer}`}>{timer}</span> : stateLabel}
+          {callState === "connected" ? <span aria-label={t("dialer.call_time", { time: timer })}>{timer}</span> : stateLabel}
         </p>
       </div>
 
@@ -484,19 +475,19 @@ function InCallView({
 
       {/* Drawer: In-call notes */}
       {activeDrawer === "notes" && (
-        <InCallDrawer title="Call Notes" onClose={() => setActiveDrawer(null)}>
-          <Field label="Notes for this call" className="[&>label]:sr-only">
+        <InCallDrawer title={t("dialer.notes.title")} onClose={() => setActiveDrawer(null)}>
+          <Field label={t("dialer.notes.label")} className="[&>label]:sr-only">
             <Textarea
               value={callNotes}
               onChange={(e) => setCallNotes(e.target.value)}
-              placeholder="Type notes for this call. They carry over to the summary…"
+              placeholder={t("dialer.notes.placeholder")}
               rows={isExpanded ? 5 : 3}
               className="min-h-0 resize-none text-[13px] md:text-[13px]"
             />
           </Field>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap gap-1">
-              {["Interested", "Follow up", "Callback", "Voicemail"].map((tag) => (
+              {[t("dialer.notes.tags.interested"), t("dialer.notes.tags.follow_up"), t("dialer.notes.tags.callback"), t("dialer.notes.tags.voicemail")].map((tag) => (
                 <button
                   key={tag}
                   type="button"
@@ -508,7 +499,7 @@ function InCallView({
               ))}
             </div>
             <Button type="button" size="sm" className="h-7 px-2.5 text-[12px]" onClick={handleSaveQuickNote} disabled={!callNotes.trim() || savingNote}>
-              {savingNote ? "Saving…" : "Save Note"}
+              {savingNote ? t("common:status.saving") : t("notes.save")}
             </Button>
           </div>
         </InCallDrawer>
@@ -516,13 +507,13 @@ function InCallView({
 
       {/* Drawer: Quick SMS */}
       {activeDrawer === "message" && (
-        <InCallDrawer title="Send SMS" description={`To ${callee}`} onClose={() => setActiveDrawer(null)}>
+        <InCallDrawer title={t("dialer.sms.title")} description={t("dialer.sms.to", { number: callee })} onClose={() => setActiveDrawer(null)}>
           <div className="flex max-h-24 flex-col gap-1 overflow-y-auto">
             {[
-              "Calling you right now, please pick up.",
-              "Could you please call me back when free?",
-              "Thanks for speaking with me today!",
-              "Sent the information over to your email.",
+              t("dialer.sms.templates.calling_now"),
+              t("dialer.sms.templates.call_back"),
+              t("dialer.sms.templates.thanks"),
+              t("dialer.sms.templates.sent_email"),
             ].map((tmpl) => (
               <button
                 key={tmpl}
@@ -534,11 +525,11 @@ function InCallView({
               </button>
             ))}
           </div>
-          <Field label="Message" className="[&>label]:sr-only">
+          <Field label={t("dialer.controls.message")} className="[&>label]:sr-only">
             <Textarea
               value={smsText}
               onChange={(e) => setSmsText(e.target.value)}
-              placeholder="Type a message…"
+              placeholder={t("dialer.sms.placeholder")}
               rows={2}
               className="min-h-0 resize-none text-[13px] md:text-[13px]"
             />
@@ -546,7 +537,7 @@ function InCallView({
           <div className="flex justify-end">
             <Button type="button" size="sm" className="h-7 px-2.5 text-[12px]" onClick={handleSendQuickSms} disabled={!smsText.trim() || sendingSms}>
               <Send aria-hidden="true" className="!size-3.5" />
-              {sendingSms ? "Sending…" : "Send SMS"}
+              {sendingSms ? t("common:status.sending") : t("dialer.sms.title")}
             </Button>
           </div>
         </InCallDrawer>
@@ -554,22 +545,22 @@ function InCallView({
 
       {/* Drawer: Scripts */}
       {activeDrawer === "scripts" && (
-        <InCallDrawer title="Call Scripts" onClose={() => setActiveDrawer(null)} className={cn("overflow-y-auto", isExpanded ? "max-h-72" : "max-h-56")}>
+        <InCallDrawer title={t("dialer.scripts.title")} onClose={() => setActiveDrawer(null)} className={cn("overflow-y-auto", isExpanded ? "max-h-72" : "max-h-56")}>
           <Segmented
-            aria-label="Script section"
+            aria-label={t("dialer.scripts.section")}
             value={scriptTab}
             onChange={setScriptTab}
             className="flex w-full [&>button]:flex-1 [&>button]:px-1.5"
             items={[
-              { key: "intro", label: "Intro" },
-              { key: "discovery", label: "Discovery" },
-              { key: "objections", label: "Objections" },
-              { key: "closing", label: "Closing" },
+              { key: "intro", label: t("dialer.scripts.tabs.intro") },
+              { key: "discovery", label: t("dialer.scripts.tabs.discovery") },
+              { key: "objections", label: t("dialer.scripts.tabs.objections") },
+              { key: "closing", label: t("dialer.scripts.tabs.closing") },
             ]}
           />
           <div className="space-y-1.5 rounded-lg border border-line bg-surface-1 p-2.5 text-[12.5px] leading-5 text-ink-2">
             {SCRIPTS[scriptTab]?.map((line, idx) => (
-              <p key={idx}>{line}</p>
+              <p key={idx}>{t(line)}</p>
             ))}
           </div>
         </InCallDrawer>
@@ -578,12 +569,12 @@ function InCallView({
       {/* Drawer: Blind transfer */}
       {activeDrawer === "blind_transfer" && (
         <InCallDrawer
-          title="Transfer Call"
-          description="Sends the caller straight to the number below and ends your side of the call."
+          title={t("dialer.transfer.title")}
+          description={t("dialer.transfer.description")}
           onClose={() => setActiveDrawer(null)}
         >
           <div className="space-y-1">
-            <Field label="Destination number">
+            <Field label={t("dialer.transfer.destination")}>
               <input
                 type="tel"
                 autoComplete="off"
@@ -598,11 +589,11 @@ function InCallView({
           </div>
           <div className="flex gap-2 pt-1">
             <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setActiveDrawer(null)}>
-              Cancel
+              {t("common:actions.cancel")}
             </Button>
             <Button type="button" size="sm" className="flex-1" onClick={() => handleExecuteTransfer("blind")} disabled={!transferNum || transferring}>
               <ArrowRightLeft aria-hidden="true" className="!size-3.5" />
-              {transferring ? "Transferring…" : "Transfer Call"}
+              {transferring ? t("dialer.transfer.transferring") : t("dialer.transfer.title")}
             </Button>
           </div>
         </InCallDrawer>
@@ -623,12 +614,22 @@ function InCallView({
       <div className="mt-auto px-4 pb-4 pt-1">
         <Button type="button" onClick={onHangup} className="h-10 w-full bg-red-600 text-white hover:bg-red-500 focus-visible:ring-red-400/60">
           <PhoneOff aria-hidden="true" />
-          End Call
+          {t("dialer.end_call")}
         </Button>
       </div>
     </div>
   );
 }
+
+/** Outcome values are saved in English (call log); shown through these keys. */
+const DISPOSITION_KEYS = {
+  "Connected": "dialer.outcomes.connected",
+  "Voicemail": "dialer.outcomes.voicemail",
+  "Follow Up Needed": "dialer.outcomes.follow_up",
+  "Appointment Booked": "dialer.outcomes.appointment",
+  "Not Interested": "dialer.outcomes.not_interested",
+  "Wrong / Invalid Number": "dialer.outcomes.wrong_number",
+};
 
 const DISPOSITIONS = [
   ["Connected", "Voicemail"],
@@ -637,6 +638,7 @@ const DISPOSITIONS = [
 ];
 
 function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, hadRecording, onViewRecordings, isExpanded = false }) {
+  const { t } = useTranslation("shell");
   const [selected, setSelected] = useState(null);
   const [notes, setNotes] = useState(initialNotes || "");
 
@@ -644,20 +646,20 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
     <div className={cn("flex flex-col", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
       {/* Status row */}
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
-        <StatusPill tone="neutral">Call Ended</StatusPill>
+        <StatusPill tone="neutral">{t("dialer.after.ended")}</StatusPill>
         <span className="truncate text-[12px] text-ink-4">
-          From <span className="tabular-nums text-ink-3">{callingFrom}</span>
+          <Trans t={t} i18nKey="dialer.from" values={{ number: callingFrom }} components={{ n: <span className="tabular-nums text-ink-3" /> }} />
         </span>
       </div>
 
       {/* Summary */}
       <div className="flex items-end justify-between gap-3 px-4 pb-3 pt-4">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-ink">Call Summary</h3>
+          <h3 className="text-[14px] font-semibold text-ink">{t("dialer.after.summary")}</h3>
           <p className="truncate text-[13px] tabular-nums text-ink-2">{callee}</p>
         </div>
         <div className="text-right">
-          <p className="text-[12px] text-ink-3">Duration</p>
+          <p className="text-[12px] text-ink-3">{t("dialer.after.duration")}</p>
           <p className="text-[15px] font-semibold tabular-nums text-ink">{formatCallDuration(duration)}</p>
         </div>
       </div>
@@ -665,7 +667,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
       {hadRecording && (
         <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
           <span className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
-            <Mic aria-hidden="true" className="h-3.5 w-3.5 text-red-400" /> This call was recorded
+            <Mic aria-hidden="true" className="h-3.5 w-3.5 text-red-400" /> {t("dialer.after.recorded")}
           </span>
           {onViewRecordings && (
             <button
@@ -673,7 +675,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
               onClick={onViewRecordings}
               className="rounded text-[12.5px] font-medium text-blue-300 hover:text-blue-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              View Recording
+              {t("dialer.after.view_recording")}
             </button>
           )}
         </div>
@@ -681,11 +683,11 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
 
       {/* Notes */}
       <div className="px-4 pb-3">
-        <Field label="Call notes">
+        <Field label={t("dialer.after.notes_label")}>
           <Textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Add notes for this call…"
+            placeholder={t("dialer.after.notes_placeholder")}
             rows={isExpanded ? 4 : 2}
             className="min-h-0 resize-none text-[13px] md:text-[13px]"
           />
@@ -694,7 +696,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
 
       {/* Disposition */}
       <fieldset className="px-4 pb-3">
-        <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">Outcome</legend>
+        <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">{t("dialer.after.outcome")}</legend>
         <div className="grid grid-cols-2 gap-1.5">
           {DISPOSITIONS.flat().map((label) => {
             const active = selected === label;
@@ -711,7 +713,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
                     : "border-line bg-surface-1 text-ink-2 hover:bg-surface-3 hover:text-ink"
                 )}
               >
-                <span className="truncate">{label}</span>
+                <span className="truncate">{DISPOSITION_KEYS[label] ? t(DISPOSITION_KEYS[label]) : label}</span>
                 {active && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-300" />}
               </button>
             );
@@ -722,7 +724,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
       {/* Done */}
       <div className="mt-auto border-t border-line px-4 py-3">
         <Button type="button" className="w-full" onClick={() => onDone(selected, notes)}>
-          Save and Log Call
+          {t("dialer.after.save")}
         </Button>
       </div>
     </div>
@@ -732,6 +734,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
 export default function Dialer({ accountId: propAccountId }) {
   const { accountId: urlAccountId } = useParams();
   const { user, activeAgencyId } = useAuth();
+  const { t } = useTranslation("shell");
   const navigate = useNavigate();
 
   const [agencySubAccounts, setAgencySubAccounts] = useState([]);
@@ -882,7 +885,7 @@ export default function Dialer({ accountId: propAccountId }) {
   const redirectToAssignNumber = () => {
     setCallState(null);
     setOpen(false);
-    toast.error("No Twilio phone number assigned. Redirecting to Phone System Settings…", {
+    toast.error(t("dialer.toasts.no_number_redirect"), {
       duration: 4500
     });
     if (accountId) {
@@ -933,13 +936,13 @@ export default function Dialer({ accountId: propAccountId }) {
         stream.getTracks().forEach(t => t.stop());
       } catch (micErr) {
         console.warn("Microphone check:", micErr);
-        toast.warning("Microphone access requested. Please allow microphone permissions in your browser.");
+        toast.warning(t("dialer.toasts.mic_requested"));
       }
 
       // Fetch Real Twilio Voice Access Token (with fallback)
       const token = await getTwilioVoiceToken(accountId);
       if (!token) {
-        throw new Error("Could not generate Twilio Voice token. Please verify your Twilio credentials.");
+        throw new Error(t("dialer.toasts.token_failed"));
       }
       // The Twilio Voice SDK is ~170 kB, so it is downloaded the first time a call is placed, not with the app.
       const { Device } = await import('@twilio/voice-sdk');
@@ -977,7 +980,7 @@ export default function Dialer({ accountId: propAccountId }) {
         console.error("Twilio Voice device error:", err);
         const code = err?.code || err?.originalError?.code;
         if (code === 20101) {
-          toast.error("Twilio Voice Error (20101): Invalid Access Token. Your Twilio account may be suspended or unfunded on console.twilio.com, or the Voice API Key needs regeneration. Go to Settings → Phone Integration to check status or click 'Regenerate WebRTC Keys'.", {
+          toast.error(t("dialer.twilio.e20101"), {
             duration: 9000
           });
         } else if (code === 31002) {
@@ -985,26 +988,21 @@ export default function Dialer({ accountId: propAccountId }) {
           // declined - almost always because your Voice Request URL
           // (webhooks/voice-outbound) returned an error or invalid TwiML,
           // not a credentials problem.
-          toast.error("Twilio declined the call (31002): your TwiML App's Voice Request URL rejected or errored on this request. Check the Cloud Functions logs for voiceOutbound.", {
+          toast.error(t("dialer.twilio.e31002"), {
             duration: 7000
           });
         } else if (code === 31204 || code === 31205) {
-          toast.error(`Twilio Access Token ${code === 31205 ? "expired" : "invalid"} (${code}): the API Key/Secret used to sign this token no longer matches what's on your Twilio account. Re-save your Twilio credentials in Phone Settings.`, {
+          toast.error(code === 31205 ? t("dialer.twilio.token_expired", { code }) : t("dialer.twilio.token_invalid", { code }), {
             duration: 7000
           });
         } else if (code === 31005 || code === 31000 || code === 53000) {
-          toast.error("Twilio Connection Error (31005): To make browser calls, ensure a TwiML App SID (AP...) and API Key (SK...) are configured in Phone Settings.", {
+          toast.error(t("dialer.twilio.e31005"), {
             duration: 6000
           });
         } else if (code === 31603) {
-          toast.error(
-            "Call Declined (31603): Twilio rejected this call before it could connect. " +
-            "If you're on a Twilio Trial account, you can only call verified numbers. " +
-            "Otherwise, check the Cloud Functions logs for errors in the voiceOutbound webhook.",
-            { duration: 8000 }
-          );
+          toast.error(t("dialer.twilio.e31603"), { duration: 8000 });
         } else {
-          toast.error(`Twilio Device Error: ${describeTwilioError(err)}`);
+          toast.error(t("dialer.twilio.device_error", { error: describeTwilioError(err) }));
         }
         hangup();
       });
@@ -1090,7 +1088,7 @@ export default function Dialer({ accountId: propAccountId }) {
 
       call.on('error', (err) => {
         console.error("Twilio call error:", err);
-        toast.error(`Call Failed: ${describeTwilioError(err)}`);
+        toast.error(t("dialer.twilio.call_error", { error: describeTwilioError(err) }));
         hangup();
       });
 
@@ -1099,9 +1097,9 @@ export default function Dialer({ accountId: propAccountId }) {
       hangup();
       const msg = err?.message || (typeof err === "string" ? err : null);
       if (msg) {
-        toast.error(`Call failed: ${msg}`);
+        toast.error(t("dialer.toasts.call_failed", { error: msg }));
       } else {
-        toast.error(`Call failed: Could not connect to Twilio. Check your Twilio settings.`);
+        toast.error(t("dialer.toasts.call_failed_connect"));
       }
     }
   };
@@ -1144,9 +1142,9 @@ export default function Dialer({ accountId: propAccountId }) {
         console.warn("Dialer: failed to save pinned state to localStorage:", err);
       }
       if (next) {
-        toast.success("Dialer pinned — stays open while navigating");
+        toast.success(t("dialer.toasts.pinned"));
       } else {
-        toast.info("Dialer unpinned (closes on outside click)");
+        toast.info(t("dialer.toasts.unpinned"));
       }
       return next;
     });
@@ -1318,13 +1316,13 @@ export default function Dialer({ accountId: propAccountId }) {
   const handleTransferCall = async (target, type = "blind") => {
     const callSid = twilioCallRef.current?.parameters?.CallSid || currentCallSidRef.current || twilioCallRef.current?.sid;
     if (!callSid) {
-      toast.error("No active call found to transfer");
-      throw new Error("No active call to transfer");
+      toast.error(t("dialer.toasts.no_active_call"));
+      throw new Error(t("dialer.toasts.no_active_call_short"));
     }
     const cleanTarget = (target || "").replace(/[^0-9+*#]/g, "");
     if (!cleanTarget) {
-      toast.error("Please provide a valid destination number");
-      throw new Error("No destination number provided");
+      toast.error(t("dialer.toasts.invalid_destination"));
+      throw new Error(t("dialer.toasts.no_destination"));
     }
     const fromNum = callFrom || selectedNumber || defaultNumber || phoneNumbers[0];
     const action = type === "warm" ? "warmTransfer" : "blindTransfer";
@@ -1337,10 +1335,10 @@ export default function Dialer({ accountId: propAccountId }) {
     }).then((r) => r.data);
 
     if (res?.data?.error) {
-      toast.error(`Transfer failed: ${res.data.error}`);
+      toast.error(t("dialer.toasts.transfer_failed", { error: res.data.error }));
       throw new Error(res.data.error);
     }
-    toast.success(`Call successfully transferred to ${cleanTarget}`);
+    toast.success(t("dialer.toasts.transferred", { number: cleanTarget }));
     hangup();
   };
 
@@ -1408,20 +1406,20 @@ export default function Dialer({ accountId: propAccountId }) {
     const reportNotSaved = (err) => {
       console.error("Failed to log call:", err);
       const hasNotes = Boolean(String(finalNotes || "").trim());
-      toast.error(hasNotes ? "Couldn't save call notes - copy them before closing" : "Couldn't save this call to the activity log", {
+      toast.error(hasNotes ? t("dialer.toasts.notes_not_saved") : t("dialer.toasts.call_not_logged"), {
         duration: hasNotes ? Infinity : 8000,
         closeButton: true,
         description: hasNotes ? finalNotes : undefined,
         action: hasNotes
           ? {
-              label: "Copy",
+              label: t("common:actions.copy"),
               onClick: (e) => {
                 e?.preventDefault?.(); // keep the toast open
                 Promise.resolve()
                   .then(() => navigator.clipboard.writeText(finalNotes))
                   .then(
-                    () => toast.success("Notes copied"),
-                    () => toast.error("Could not copy - select the text and copy it manually.")
+                    () => toast.success(t("dialer.toasts.notes_copied")),
+                    () => toast.error(t("dialer.toasts.copy_failed"))
                   );
               },
             }
@@ -1494,10 +1492,10 @@ export default function Dialer({ accountId: propAccountId }) {
   const headerStatus = callState
     ? null
     : loadingNumbers
-      ? { tone: "neutral", label: "Loading…" }
+      ? { tone: "neutral", label: t("common:status.loading") }
       : phoneNumbers.length > 0
-        ? { tone: "green", label: "Ready" }
-        : { tone: "amber", label: "No Number" };
+        ? { tone: "green", label: t("dialer.status.ready") }
+        : { tone: "amber", label: t("dialer.status.no_number") };
 
   return (
     <>
@@ -1506,10 +1504,10 @@ export default function Dialer({ accountId: propAccountId }) {
         ref={triggerBtnRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label={open ? "Close phone dialer" : "Open phone dialer"}
+        aria-label={open ? t("dialer.close_dialer") : t("dialer.open_dialer")}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={open ? "Close phone dialer" : "Open phone dialer"}
+        title={open ? t("dialer.close_dialer") : t("dialer.open_dialer")}
         className={cn(
           "relative grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink",
           open ? "bg-surface-3 text-ink" : "text-ink-3"
@@ -1530,7 +1528,7 @@ export default function Dialer({ accountId: propAccountId }) {
           ref={dialerRef}
           style={dialerStyle}
           role="dialog"
-          aria-label="Phone dialer"
+          aria-label={t("dialer.title_full")}
           className={cn(
             "select-none overflow-visible rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)] transition-[width] duration-200 ease-out",
             isExpanded ? "w-[440px]" : "w-[340px]"
@@ -1541,36 +1539,36 @@ export default function Dialer({ accountId: propAccountId }) {
             className="flex cursor-grab select-none items-center justify-between gap-2 rounded-t-xl border-b border-line py-2 pl-3 pr-2 active:cursor-grabbing"
             onMouseDown={onMouseDown}
             onDoubleClick={() => setPosition({ x: null, y: null })}
-            title="Drag to move. Double-click to reset position."
+            title={t("dialer.drag_hint")}
           >
             <div className="flex min-w-0 items-center gap-2">
               <GripHorizontal aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
-              <h2 className="text-[13px] font-semibold text-ink">Phone</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t("dialer.title")}</h2>
               {headerStatus && <StatusPill tone={headerStatus.tone}>{headerStatus.label}</StatusPill>}
-              {isPinned && <StatusPill tone="blue" dot={false}>Pinned</StatusPill>}
+              {isPinned && <StatusPill tone="blue" dot={false}>{t("dialer.status.pinned")}</StatusPill>}
             </div>
             <div className="flex items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()}>
               <button
-                aria-label={isPinned ? "Unpin dialer" : "Pin dialer"}
+                aria-label={isPinned ? t("dialer.unpin") : t("dialer.pin")}
                 aria-pressed={isPinned}
                 type="button"
                 onClick={togglePin}
                 className={cn(headerIconBtn, isPinned && "bg-surface-3 text-ink")}
-                title={isPinned ? "Unpin dialer (closes on outside click)" : "Pin dialer so it stays open"}
+                title={isPinned ? t("dialer.unpin_hint") : t("dialer.pin_hint")}
               >
                 <Pin aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
               </button>
               <button
-                aria-label={isExpanded ? "Collapse dialer" : "Expand dialer"}
+                aria-label={isExpanded ? t("dialer.collapse") : t("dialer.expand")}
                 aria-pressed={isExpanded}
                 type="button"
                 onClick={toggleExpand}
                 className={cn(headerIconBtn, isExpanded && "bg-surface-3 text-ink")}
-                title={isExpanded ? "Collapse dialer" : "Expand dialer"}
+                title={isExpanded ? t("dialer.collapse") : t("dialer.expand")}
               >
                 {isExpanded ? <Minimize2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />}
               </button>
-              <button aria-label="Close dialer" type="button" onClick={() => setOpen(false)} className={headerIconBtn} title="Close dialer">
+              <button aria-label={t("dialer.close")} type="button" onClick={() => setOpen(false)} className={headerIconBtn} title={t("dialer.close")}>
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -1620,10 +1618,10 @@ export default function Dialer({ accountId: propAccountId }) {
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2">
                     <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-amber-300">
                       <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0" />
-                      <span className="truncate">No number assigned</span>
+                      <span className="truncate">{t("dialer.caller_id.none")}</span>
                     </span>
                     <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={redirectToAssignNumber}>
-                      Set Up Number
+                      {t("dialer.caller_id.set_up")}
                     </Button>
                   </div>
                 ) : (
@@ -1632,22 +1630,22 @@ export default function Dialer({ accountId: propAccountId }) {
                     onClick={() => setShowNumberPicker(p => !p)}
                     aria-haspopup="listbox"
                     aria-expanded={showNumberPicker}
-                    aria-label={`Calling from ${activeNumber}. Change caller ID`}
+                    aria-label={t("dialer.caller_id.calling_from", { number: activeNumber })}
                     className={cn(fieldClass, "flex h-9 items-center justify-between gap-2 text-left")}
-                    title="Change caller ID"
+                    title={t("dialer.caller_id.change")}
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="flex-shrink-0 text-[12px] text-ink-4">From</span>
+                      <span className="flex-shrink-0 text-[12px] text-ink-4">{t("dialer.caller_id.from")}</span>
                       <span className="truncate text-[13px] font-medium tabular-nums text-ink">{activeNumber}</span>
                       {contactCaller && sameNumber(contactCaller, activeNumber) ? (
-                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3" title="This contact last texted or called this number. Pick another number to change it.">Last used with this contact</span>
+                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3" title={t("dialer.caller_id.last_used_hint")}>{t("dialer.caller_id.last_used")}</span>
                       ) : defaultNumber === activeNumber && (
-                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">Default</span>
+                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">{t("dialer.caller_id.default")}</span>
                       )}
                     </span>
                     <span className="flex flex-shrink-0 items-center gap-1.5">
                       {phoneNumbers.length > 1 && (
-                        <span className="text-[11.5px] tabular-nums text-ink-4">{phoneNumbers.length} numbers</span>
+                        <span className="text-[11.5px] tabular-nums text-ink-4">{t("dialer.caller_id.numbers", { count: phoneNumbers.length })}</span>
                       )}
                       <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 text-ink-4 transition-transform", showNumberPicker && "rotate-180")} />
                     </span>
@@ -1658,15 +1656,15 @@ export default function Dialer({ accountId: propAccountId }) {
                 {showNumberPicker && (
                   <div className="absolute left-2 right-2 top-full z-50 mt-1 flex max-h-80 flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)]">
                     <div className="flex items-center justify-between border-b border-line px-3 py-2">
-                      <span className="text-[12.5px] font-semibold text-ink">Caller ID</span>
-                      <button aria-label="Close caller ID menu" type="button" onClick={() => setShowNumberPicker(false)} className={headerIconBtn}>
+                      <span className="text-[12.5px] font-semibold text-ink">{t("dialer.caller_id.title")}</span>
+                      <button aria-label={t("dialer.caller_id.close")} type="button" onClick={() => setShowNumberPicker(false)} className={headerIconBtn}>
                         <X aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
                     {agencySubAccounts.length > 1 && (
                       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-                        <label htmlFor="dialer-account" className="text-[12px] font-medium text-ink-3">Account</label>
+                        <label htmlFor="dialer-account" className="text-[12px] font-medium text-ink-3">{t("dialer.caller_id.account")}</label>
                         <NativeSelect
                           id="dialer-account"
                           size="sm"
@@ -1690,12 +1688,12 @@ export default function Dialer({ accountId: propAccountId }) {
                       {/* Assigned numbers */}
                       <div className="py-1">
                         <p className="eyebrow px-3 py-1.5">
-                          Assigned <span className="tabular-nums">({phoneNumbers.length})</span>
+                          <Trans t={t} i18nKey="dialer.caller_id.assigned" values={{ total: phoneNumbers.length }} components={{ n: <span className="tabular-nums" /> }} />
                         </p>
                         {phoneNumbers.length === 0 ? (
-                          <p className="px-3 py-2 text-[12.5px] text-ink-3">No numbers assigned to this account yet.</p>
+                          <p className="px-3 py-2 text-[12.5px] text-ink-3">{t("dialer.caller_id.none_yet")}</p>
                         ) : (
-                          <ul role="listbox" aria-label="Assigned numbers" className="px-1">
+                          <ul role="listbox" aria-label={t("dialer.caller_id.assigned_label")} className="px-1">
                             {phoneNumbers.map((n) => {
                               const isActive = activeNumber === n;
                               return (
@@ -1717,8 +1715,8 @@ export default function Dialer({ accountId: propAccountId }) {
                                     <span className="min-w-0 flex-1">
                                       <span className={cn("block truncate text-[13px] tabular-nums", isActive ? "font-medium text-ink" : "text-ink-2")}>{n}</span>
                                       {contactCaller && sameNumber(contactCaller, n)
-                                        ? <span className="block text-[11.5px] text-ink-4">Last used with this contact</span>
-                                        : defaultNumber === n && <span className="block text-[11.5px] text-ink-4">Default caller ID</span>}
+                                        ? <span className="block text-[11.5px] text-ink-4">{t("dialer.caller_id.last_used")}</span>
+                                        : defaultNumber === n && <span className="block text-[11.5px] text-ink-4">{t("dialer.caller_id.default_full")}</span>}
                                     </span>
                                     {isActive && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-300" />}
                                   </button>
@@ -1730,7 +1728,7 @@ export default function Dialer({ accountId: propAccountId }) {
                       </div>
 
                       <p className="border-t border-line px-3 py-2.5 text-[12px] text-ink-3">
-                        Only numbers assigned to this account in Phone System can be used. Assign more there.
+                        {t("dialer.caller_id.only_assigned")}
                       </p>
                     </div>
 
@@ -1738,7 +1736,7 @@ export default function Dialer({ accountId: propAccountId }) {
                       <Button type="button" variant="ghost" size="sm" className="w-full justify-between text-[12.5px]" onClick={goToPhoneSettings}>
                         <span className="flex items-center gap-1.5">
                           <Settings aria-hidden="true" className="!size-3.5 text-ink-4" />
-                          Manage Numbers
+                          {t("dialer.caller_id.manage")}
                         </span>
                         <ExternalLink aria-hidden="true" className="!size-3 text-ink-4" />
                       </Button>
@@ -1750,10 +1748,10 @@ export default function Dialer({ accountId: propAccountId }) {
               {/* View switch */}
               <div className="px-3 pt-3">
                 <Segmented
-                  aria-label="Dialer view"
+                  aria-label={t("dialer.view")}
                   value={tab}
                   onChange={setTab}
-                  items={TABS.map(({ id, label }) => ({ key: id, label }))}
+                  items={TABS.map(({ id, labelKey }) => ({ key: id, label: t(labelKey) }))}
                   className="flex w-full [&>button]:flex-1 [&>button]:px-1"
                 />
               </div>
@@ -1769,7 +1767,7 @@ export default function Dialer({ accountId: propAccountId }) {
                         type="tel"
                         inputMode="tel"
                         autoComplete="off"
-                        aria-label="Phone number to call"
+                        aria-label={t("dialer.number_to_call")}
                         value={input}
                         onChange={(e) => setInput(e.target.value.replace(/[^0-9+*#]/g, ""))}
                         onPaste={(e) => {
@@ -1778,14 +1776,14 @@ export default function Dialer({ accountId: propAccountId }) {
                           const digits = text.replace(/[^0-9+*#]/g, "");
                           if (digits) setInput(digits);
                         }}
-                        placeholder="Enter a number"
+                        placeholder={t("dialer.enter_number")}
                         className={cn(
                           "min-w-0 flex-1 rounded-lg bg-transparent text-center font-medium tracking-[0.01em] tabular-nums text-ink placeholder:text-[15px] placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                           isExpanded ? "text-[30px] leading-10" : "text-[26px] leading-9"
                         )}
                       />
                       <button
-                        aria-label="Delete last digit"
+                        aria-label={t("dialer.delete_digit")}
                         type="button"
                         onClick={backspace}
                         disabled={!input}
@@ -1806,7 +1804,7 @@ export default function Dialer({ accountId: propAccountId }) {
                     <div className={cn("mx-auto mt-auto w-full pt-3", isExpanded ? "max-w-[300px]" : "max-w-[264px]")}>
                       <Button type="button" onClick={dial} disabled={!input} className="h-10 w-full">
                         <Phone aria-hidden="true" />
-                        Start Call
+                        {t("dialer.start_call")}
                       </Button>
                     </div>
                   </div>

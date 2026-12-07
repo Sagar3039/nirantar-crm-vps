@@ -1,0 +1,41 @@
+{
+  "title": "Notas rápidas",
+  "trigger": "Notas rápidas",
+  "trigger_saved_one": "Notas rápidas, {{count}} guardada",
+  "trigger_saved_many": "Notas rápidas, {{count}} guardadas",
+  "trigger_saved_other": "Notas rápidas, {{count}} guardadas",
+  "count_one": "<n>{{count}}</n> nota · Solo para ti",
+  "count_many": "<n>{{count}}</n> notas · Solo para ti",
+  "count_other": "<n>{{count}}</n> notas · Solo para ti",
+  "close": "Cerrar notas rápidas",
+  "new_note": "Nueva nota",
+  "placeholder": "Anota una idea, un número o una nota de un trato…",
+  "shortcut": "<k>Ctrl</k> <k>Enter</k> para guardar",
+  "save": "Guardar nota",
+  "search_placeholder": "Buscar notas…",
+  "loading": "Cargando notas…",
+  "empty": {
+    "title": "Aún no hay notas",
+    "body": "Escribe una nota arriba. Las notas son privadas y te acompañan en cada página.",
+    "no_match_title": "Ninguna nota coincide",
+    "no_match_body": "Prueba con otra palabra o borra la búsqueda."
+  },
+  "edit": "Editar nota",
+  "copy": "Copiar nota",
+  "copied": "Nota copiada",
+  "delete": "Eliminar nota",
+  "delete_confirm": {
+    "title": "¿Eliminar esta nota?",
+    "body": "La nota se elimina para siempre.",
+    "confirm": "Eliminar nota"
+  },
+  "toasts": {
+    "saved": "Nota guardada",
+    "save_failed": "No se pudo guardar la nota. Revisa tu conexión e inténtalo de nuevo.",
+    "deleted": "Nota eliminada",
+    "delete_failed": "No se pudo eliminar la nota. Inténtalo de nuevo.",
+    "updated": "Nota actualizada",
+    "update_failed": "No se pudo actualizar la nota. Inténtalo de nuevo."
+  },
+  "footer": "Privadas para tu cuenta, sincronizadas en todos tus dispositivos"
+}

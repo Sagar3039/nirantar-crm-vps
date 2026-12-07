@@ -7,8 +7,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { industryOf } from "@/utils/businessTypes";
 import { switchSubAccountPath } from "@/lib/subAccountSwitchPath";
 import { sectionAccessIn } from "@/lib/subAccountSwitchAccess";
+import { useTranslation } from "@/i18n/react";
 
 export default function SubAccountSwitcher({ collapsed }) {
+  const { t } = useTranslation("shell");
   const { user } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [search, setSearch] = useState("");
@@ -112,7 +114,7 @@ export default function SubAccountSwitcher({ collapsed }) {
     const parts = [a.city, a.country].filter(Boolean);
     if (parts.length) return parts.join(", ");
     // Industry in words (an old onboarding id such as "marketing_agency" is translated), never a raw stored value.
-    return a.address || industryOf(a) || "Sub Account";
+    return a.address || industryOf(a) || t("switcher.sub_account");
   };
 
   const initial = (name, fallback = "A") => (name?.[0] || fallback).toUpperCase();
@@ -121,7 +123,7 @@ export default function SubAccountSwitcher({ collapsed }) {
   const panel = open && (
     <div
       role="dialog"
-      aria-label="Switch account"
+      aria-label={t("switcher.switch_account")}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}
       className={cn(
         "absolute left-full top-0 z-50 ml-2 overflow-hidden rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_16px_48px_var(--shade-50)] animate-in fade-in-0 zoom-in-95 duration-100",
@@ -135,13 +137,13 @@ export default function SubAccountSwitcher({ collapsed }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search accounts…"
-            aria-label="Search accounts"
+            placeholder={t("switcher.search_placeholder")}
+            aria-label={t("switcher.search_label")}
             className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
             autoFocus
           />
           {search && (
-            <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:text-ink-2">
+            <button aria-label={t("common:search.clear")} type="button" onClick={() => setSearch("")} className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:text-ink-2">
               <X aria-hidden="true" className="h-3 w-3" />
             </button>
           )}
@@ -158,7 +160,7 @@ export default function SubAccountSwitcher({ collapsed }) {
               className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
             >
               <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-              Switch to Platform View
+              {t("switcher.to_platform")}
             </button>
           )}
           {hasAgencyAccess && (
@@ -168,14 +170,14 @@ export default function SubAccountSwitcher({ collapsed }) {
               className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
             >
               <CornerUpLeft aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-              Switch to Agency View
+              {t("switcher.to_agency")}
             </button>
           )}
         </div>
       )}
 
       {/* Account list */}
-      <p className="eyebrow px-3.5 pb-1 pt-2.5">{hasAgencyAccess ? "All Accounts" : "Assigned Accounts"}</p>
+      <p className="eyebrow px-3.5 pb-1 pt-2.5">{hasAgencyAccess ? t("switcher.all_accounts") : t("switcher.assigned_accounts")}</p>
       <div className={cn("space-y-0.5 overflow-y-auto px-1 pb-1", collapsed ? "max-h-64" : "max-h-80")}>
         {filtered.map((acc) => {
           const isActive = current?.id === acc.id;
@@ -208,8 +210,8 @@ export default function SubAccountSwitcher({ collapsed }) {
                 type="button"
                 onClick={(e) => { e.stopPropagation(); navigate(`/account/${acc.id}/dashboard`); }}
                 className="mr-1 grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink-2"
-                title="Open dashboard"
-                aria-label={`Open ${acc.name} dashboard`}
+                title={t("switcher.open_dashboard")}
+                aria-label={t("switcher.open_account_dashboard", { name: acc.name })}
               >
                 <Home aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
@@ -217,7 +219,7 @@ export default function SubAccountSwitcher({ collapsed }) {
           );
         })}
         {filtered.length === 0 && (
-          <p className="px-3 py-6 text-center text-[13px] text-ink-3">No accounts match your search.</p>
+          <p className="px-3 py-6 text-center text-[13px] text-ink-3">{t("switcher.no_match")}</p>
         )}
       </div>
 
@@ -233,7 +235,7 @@ export default function SubAccountSwitcher({ collapsed }) {
             className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-            Create Sub-Account
+            {t("switcher.create")}
           </button>
         </div>
       )}
@@ -248,9 +250,9 @@ export default function SubAccountSwitcher({ collapsed }) {
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          aria-label={current ? `Current account: ${current.name}` : "Switch account"}
+          aria-label={current ? t("switcher.current_account", { name: current.name }) : t("switcher.switch_account")}
           className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-3"
-          title={current ? current.name : isPlatformAdmin ? "Platform View" : hasAgencyAccess ? "Agency View" : "Select Sub-Account"}
+          title={current ? current.name : isPlatformAdmin ? t("switcher.platform_view") : hasAgencyAccess ? t("switcher.agency_view") : t("switcher.select")}
         >
           {current ? (
             <span className="text-[12px] font-semibold">{initial(current.name, "S")}</span>
@@ -279,10 +281,10 @@ export default function SubAccountSwitcher({ collapsed }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium leading-4 text-ink">
-            {current ? current.name : hasAgencyAccess ? "Agency View" : "Select Sub-Account"}
+            {current ? current.name : hasAgencyAccess ? t("switcher.agency_view") : t("switcher.select")}
           </span>
           <span className="block truncate text-[11.5px] leading-4 text-ink-3">
-            {current ? locationLabel(current) : hasAgencyAccess ? "All client accounts" : "Your assigned accounts"}
+            {current ? locationLabel(current) : hasAgencyAccess ? t("switcher.all_client_accounts") : t("switcher.your_assigned")}
           </span>
         </span>
         {open ? (

@@ -1,18 +1,6 @@
 {
   "about": "Files not translated yet (tests/i18n-gates.test.js). Every file NOT listed here must have no hard-coded user-facing strings. Translate a file, then run `node scripts/i18n-audit.mjs --update-baseline` to drop it. The list only shrinks: a file that uses t() is never added back.",
   "files": [
-    "src/components/Dialer.jsx",
-    "src/components/DialerTabs.jsx",
-    "src/components/IncomingCallListener.jsx",
-    "src/components/Layout.jsx",
-    "src/components/NoSubAccountAssigned.jsx",
-    "src/components/PageErrorBoundary.jsx",
-    "src/components/PageLoader.jsx",
-    "src/components/PlatformLayout.jsx",
-    "src/components/QuickNotesWidget.jsx",
-    "src/components/SubAccountLayout.jsx",
-    "src/components/SubAccountSwitcher.jsx",
-    "src/components/UserNotRegisteredError.jsx",
     "src/components/access/AccessRequestsPanel.jsx",
     "src/components/access/AccessWall.jsx",
     "src/components/access/LockedButton.jsx",

@@ -10,6 +10,8 @@ import { useAuth } from "@/lib/AuthContext";
 import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation, Trans } from "@/i18n/react";
+import { formatDateTime } from "@/i18n/format";
 
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
@@ -20,6 +22,7 @@ const iconBtn =
  * Notes are private to the signed-in user and persist across pages and devices.
  */
 export default function QuickNotesWidget({ user: propUser }) {
+  const { t } = useTranslation("shell");
   const { user: contextUser } = useAuth();
   const user = propUser || contextUser;
   const uid = user?.uid;
@@ -98,22 +101,22 @@ export default function QuickNotesWidget({ user: propUser }) {
       });
       setNotes(prev => [created, ...prev]);
       setNewText("");
-      toast.success("Note saved");
+      toast.success(t("notes.toasts.saved"));
     } catch (err) {
-      toast.error("Couldn't save the note. Check your connection and try again.");
+      toast.error(t("notes.toasts.save_failed"));
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!(await confirmAction({ title: "Delete this note?", description: "The note is removed for good.", confirmText: "Delete Note" }))) return;
+    if (!(await confirmAction({ title: t("notes.delete_confirm.title"), description: t("notes.delete_confirm.body"), confirmText: t("notes.delete_confirm.confirm") }))) return;
     try {
       await _deleteDoc("QuickNote", id);
       setNotes(prev => prev.filter(n => n.id !== id));
-      toast.success("Note deleted");
+      toast.success(t("notes.toasts.deleted"));
     } catch (err) {
-      toast.error("Couldn't delete the note. Try again.");
+      toast.error(t("notes.toasts.delete_failed"));
     }
   };
 
@@ -129,16 +132,16 @@ export default function QuickNotesWidget({ user: propUser }) {
       setNotes(prev => prev.map(n => (n.id === id ? { ...n, text: editingText.trim() } : n)));
       setEditingId(null);
       setEditingText("");
-      toast.success("Note updated");
+      toast.success(t("notes.toasts.updated"));
     } catch (err) {
-      toast.error("Couldn't update the note. Try again.");
+      toast.error(t("notes.toasts.update_failed"));
     }
   };
 
   const copyNote = (note) => {
     navigator.clipboard.writeText(note.text);
     setCopiedId(note.id);
-    toast.success("Note copied");
+    toast.success(t("notes.copied"));
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -154,10 +157,10 @@ export default function QuickNotesWidget({ user: propUser }) {
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        aria-label={notes.length > 0 ? `Quick notes, ${notes.length} saved` : "Quick notes"}
+        aria-label={notes.length > 0 ? t("notes.trigger_saved", { count: notes.length }) : t("notes.trigger")}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title="Quick Notes"
+        title={t("notes.title")}
         className={cn(
           "relative grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink",
           open ? "bg-surface-3 text-ink" : "text-ink-3"
@@ -178,25 +181,25 @@ export default function QuickNotesWidget({ user: propUser }) {
       {open && (
         <div
           role="dialog"
-          aria-label="Quick notes"
+          aria-label={t("notes.trigger")}
           className="absolute right-0 top-full z-50 mt-2 flex max-h-[34rem] w-[22rem] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_var(--shade-70),inset_0_1px_0_var(--edge-2)] animate-in fade-in slide-in-from-top-1 duration-150 sm:w-96"
         >
           {/* Header */}
           <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
             <div className="min-w-0">
-              <h3 className="text-[14px] font-semibold text-ink">Quick Notes</h3>
+              <h3 className="text-[14px] font-semibold text-ink">{t("notes.title")}</h3>
               <p className="mt-0.5 text-[12px] text-ink-3">
-                <span className="tabular-nums">{notes.length}</span> note{notes.length !== 1 ? "s" : ""} · Private to you
+                <Trans t={t} i18nKey="notes.count" count={notes.length} components={{ n: <span className="tabular-nums" /> }} />
               </p>
             </div>
-            <button aria-label="Close quick notes" type="button" onClick={() => setOpen(false)} className={iconBtn}>
+            <button aria-label={t("notes.close")} type="button" onClick={() => setOpen(false)} className={iconBtn}>
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {/* Composer */}
           <div className="flex-shrink-0 space-y-2 border-b border-line p-3">
-            <Field label="New note" className="[&>label]:sr-only">
+            <Field label={t("notes.new_note")} className="[&>label]:sr-only">
               <Textarea
                 ref={textareaRef}
                 value={newText}
@@ -207,20 +210,18 @@ export default function QuickNotesWidget({ user: propUser }) {
                     handleAdd();
                   }
                 }}
-                placeholder="Jot down a thought, number or deal note…"
+                placeholder={t("notes.placeholder")}
                 rows={3}
                 className="min-h-[72px] resize-none bg-surface-2 text-[13px] md:text-[13px]"
               />
             </Field>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-ink-4">
-                <kbd className="rounded border border-line bg-surface-3 px-1 py-0.5 font-mono text-[10.5px] text-ink-3">Ctrl</kbd>{" "}
-                <kbd className="rounded border border-line bg-surface-3 px-1 py-0.5 font-mono text-[10.5px] text-ink-3">Enter</kbd>{" "}
-                to save
+                <Trans t={t} i18nKey="notes.shortcut" components={{ k: <kbd className="rounded border border-line bg-surface-3 px-1 py-0.5 font-mono text-[10.5px] text-ink-3"></kbd> }} />
               </span>
               <Button type="button" size="sm" onClick={handleAdd} disabled={!newText.trim() || saving}>
                 {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Plus aria-hidden="true" />}
-                {saving ? "Saving…" : "Save Note"}
+                {saving ? t("common:status.saving") : t("notes.save")}
               </Button>
             </div>
           </div>
@@ -228,20 +229,20 @@ export default function QuickNotesWidget({ user: propUser }) {
           {/* Search (once there is something to search) */}
           {notes.length > 2 && (
             <div className="flex-shrink-0 border-b border-line px-3 py-2">
-              <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search notes…" className="min-w-0" />
+              <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={t("notes.search_placeholder")} className="min-w-0" />
             </div>
           )}
 
           {/* Notes list */}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {loading ? (
-              <p role="status" className="py-10 text-center text-[13px] text-ink-3">Loading notes…</p>
+              <p role="status" className="py-10 text-center text-[13px] text-ink-3">{t("notes.loading")}</p>
             ) : filteredNotes.length === 0 ? (
               <EmptyState
                 compact
                 icon={searchQuery ? Search : StickyNote}
-                title={searchQuery ? "No matching notes" : "No notes yet"}
-                body={searchQuery ? "Try a different word, or clear the search." : "Write a note above. Notes are private and follow you on every page."}
+                title={searchQuery ? t("notes.empty.no_match_title") : t("notes.empty.title")}
+                body={searchQuery ? t("notes.empty.no_match_body") : t("notes.empty.body")}
               />
             ) : (
               <ul className="divide-y divide-line">
@@ -249,7 +250,7 @@ export default function QuickNotesWidget({ user: propUser }) {
                   <li key={n.id} className="group px-4 py-3 transition-colors hover:bg-surface-2">
                     {editingId === n.id ? (
                       <div className="space-y-2">
-                        <Field label="Edit note" className="[&>label]:sr-only">
+                        <Field label={t("notes.edit")} className="[&>label]:sr-only">
                           <Textarea
                             value={editingText}
                             onChange={e => setEditingText(e.target.value)}
@@ -260,11 +261,11 @@ export default function QuickNotesWidget({ user: propUser }) {
                         </Field>
                         <div className="flex justify-end gap-1.5">
                           <Button type="button" variant="ghost" size="sm" onClick={() => setEditingId(null)}>
-                            Cancel
+                            {t("common:actions.cancel")}
                           </Button>
                           <Button type="button" size="sm" onClick={() => saveEdit(n.id)}>
                             <Check aria-hidden="true" />
-                            Save Changes
+                            {t("common:actions.save_changes")}
                           </Button>
                         </div>
                       </div>
@@ -274,7 +275,7 @@ export default function QuickNotesWidget({ user: propUser }) {
                           <p className="whitespace-pre-wrap break-words text-[13px] leading-5 text-ink-2">{n.text}</p>
                           {n.created_date && (
                             <time dateTime={n.created_date} className="mt-1 block text-[12px] tabular-nums text-ink-4">
-                              {new Date(n.created_date).toLocaleDateString([], {
+                              {formatDateTime(n.created_date, {
                                 month: "short",
                                 day: "numeric",
                                 hour: "2-digit",
@@ -287,8 +288,8 @@ export default function QuickNotesWidget({ user: propUser }) {
                           <button
                             type="button"
                             onClick={() => copyNote(n)}
-                            aria-label={copiedId === n.id ? "Note copied" : "Copy note"}
-                            title="Copy note"
+                            aria-label={copiedId === n.id ? t("notes.copied") : t("notes.copy")}
+                            title={t("notes.copy")}
                             className={iconBtn}
                           >
                             {copiedId === n.id ? (
@@ -297,14 +298,14 @@ export default function QuickNotesWidget({ user: propUser }) {
                               <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                             )}
                           </button>
-                          <button type="button" onClick={() => startEdit(n)} aria-label="Edit note" title="Edit note" className={iconBtn}>
+                          <button type="button" onClick={() => startEdit(n)} aria-label={t("notes.edit")} title={t("notes.edit")} className={iconBtn}>
                             <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(n.id)}
-                            aria-label="Delete note"
-                            title="Delete note"
+                            aria-label={t("notes.delete")}
+                            title={t("notes.delete")}
                             className={cn(iconBtn, "hover:bg-red-500/10 hover:text-red-400")}
                           >
                             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -321,7 +322,7 @@ export default function QuickNotesWidget({ user: propUser }) {
           {/* Footer */}
           <div className="flex flex-shrink-0 items-center gap-1.5 border-t border-line px-4 py-2 text-[12px] text-ink-4">
             <Lock aria-hidden="true" className="h-3 w-3" />
-            <span>Private to your account, synced across devices</span>
+            <span>{t("notes.footer")}</span>
           </div>
         </div>
       )}

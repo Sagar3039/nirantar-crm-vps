@@ -45,7 +45,7 @@ describe('onboarding industry', () => {
   });
 
   it('the account switcher and the phone settings list show the industry in words, never business_type', () => {
-    assert.match(read('src/components/SubAccountSwitcher.jsx'), /a\.address \|\| industryOf\(a\) \|\| "Sub Account"/);
+    assert.match(read('src/components/SubAccountSwitcher.jsx'), /a\.address \|\| industryOf\(a\) \|\| t\("switcher\.sub_account"\)/);
     assert.match(read('src/components/settings/AgencyPhoneIntegration.jsx'), /industryOf\(acc\) \|\| acc\.plan/);
     assert.doesNotMatch(read('src/components/settings/AgencyPhoneIntegration.jsx'), /acc\.business_type \|\|/);
   });

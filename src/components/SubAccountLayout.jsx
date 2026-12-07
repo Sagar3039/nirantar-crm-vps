@@ -14,7 +14,8 @@ import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE, MODULE_LABEL } from "@/lib/planAc
 import AccessWall from "@/components/access/AccessWall";
 import { pageRoleLock, settingsRoleLock, isShownLock } from "@/components/access/SubAccountLocks";
 import { useState, useEffect, useMemo } from "react";
-import { useTranslation } from "react-i18next";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
   LayoutDashboard, MessageSquare, Calendar, Users, GitBranch,
@@ -81,6 +82,7 @@ const PATH_PLAN_MODULE = SUB_PATH_MODULE; // Documents & Contracts is gated with
  *   outletContext        - handed to the page (Settings reads its per-tab locks from it)
  */
 function GatedSubOutlet({ roleLockFor, outletContext }) {
+  const { t } = useTranslation("shell");
   const { pathname } = useLocation();
   const ent = useEntitlements();
   const segment = pathname.split("/")[3] || "";
@@ -104,9 +106,9 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
           <div className="h-12 w-12 rounded-xl bg-surface-2 border border-line flex items-center justify-center text-ink-3 mb-4">
             <Lock className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-semibold text-ink">Module Disabled</h3>
+          <h3 className="text-base font-semibold text-ink">{t("layout.module_disabled.title")}</h3>
           <p className="mt-1 max-w-sm text-[13px] text-ink-3 leading-relaxed">
-            This module has been disabled for this sub-account by an agency administrator in Features and Limits.
+            {t("layout.module_disabled.body")}
           </p>
         </div>
       );
@@ -132,72 +134,74 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
   return <Outlet context={outletContext} />;
 }
 
+// The English labels below are fallbacks only: the menu shows t("nav:main.<path>") / t("nav:settings.<id>").
 const mainNavItems = [
-  { label: "Launchpad", icon: Rocket, path: "launchpad" },
-  { label: "Dashboard", icon: LayoutDashboard, path: "dashboard" },
-  { label: "Conversations", icon: MessageSquare, path: "conversations" },
-  { label: "Call Recordings", icon: Mic, path: "recordings" },
-  { label: "Calendars", icon: Calendar, path: "calendars" },
-  { label: "Contacts", icon: Users, path: "contacts" },
-  { label: "Opportunities", icon: GitBranch, path: "opportunities" },
-  { label: "Payments", icon: ShoppingCart, path: "payments" },
-  { label: "Documents & Contracts", icon: FileSignature, path: "documents" },
+  { label: "Launchpad", icon: Rocket, path: "launchpad" }, // i18n-ignore
+  { label: "Dashboard", icon: LayoutDashboard, path: "dashboard" }, // i18n-ignore
+  { label: "Conversations", icon: MessageSquare, path: "conversations" }, // i18n-ignore
+  { label: "Call Recordings", icon: Mic, path: "recordings" }, // i18n-ignore
+  { label: "Calendars", icon: Calendar, path: "calendars" }, // i18n-ignore
+  { label: "Contacts", icon: Users, path: "contacts" }, // i18n-ignore
+  { label: "Opportunities", icon: GitBranch, path: "opportunities" }, // i18n-ignore
+  { label: "Payments", icon: ShoppingCart, path: "payments" }, // i18n-ignore
+  { label: "Documents & Contracts", icon: FileSignature, path: "documents" }, // i18n-ignore
   { divider: true },
-  { label: "AI Agents", icon: Bot, path: "ai-agents" },
-  { label: "Marketing", icon: Megaphone, path: "marketing" },
-  { label: "Automation", icon: Zap, path: "automation" },
-  { label: "Sites", icon: Globe, path: "sites" },
-  { label: "Memberships", icon: CreditCard, path: "memberships" },
-  { label: "Media Storage", icon: HardDrive, path: "media-storage" },
-  { label: "Reputation", icon: Star, path: "reputation" },
-  { label: "Reporting", icon: BarChart3, path: "reporting" },
-  { label: "App Marketplace", icon: Store, path: "app-marketplace" },
+  { label: "AI Agents", icon: Bot, path: "ai-agents" }, // i18n-ignore
+  { label: "Marketing", icon: Megaphone, path: "marketing" }, // i18n-ignore
+  { label: "Automation", icon: Zap, path: "automation" }, // i18n-ignore
+  { label: "Sites", icon: Globe, path: "sites" }, // i18n-ignore
+  { label: "Memberships", icon: CreditCard, path: "memberships" }, // i18n-ignore
+  { label: "Media Storage", icon: HardDrive, path: "media-storage" }, // i18n-ignore
+  { label: "Reputation", icon: Star, path: "reputation" }, // i18n-ignore
+  { label: "Reporting", icon: BarChart3, path: "reporting" }, // i18n-ignore
+  { label: "App Marketplace", icon: Store, path: "app-marketplace" }, // i18n-ignore
 ];
 
+// The English labels below are fallbacks only: the menu shows t("nav:main.<path>") / t("nav:settings.<id>").
 const settingsNavSections = [
   {
     key: "my_business",
-    label: "MY BUSINESS",
+    label: "MY BUSINESS", // i18n-ignore
     items: [
-      { id: "business-profile", label: "Business Profile", icon: GitBranch },
-      { id: "my-profile", label: "Profile & Password", icon: Lock },
-      { id: "billing", label: "Billing", icon: CreditCard },
-      { id: "my-staff", label: "My Staff", icon: Users },
-      { id: "opportunities-pipelines", label: "Opportunities & Pipelines", icon: GitBranch },
+      { id: "business-profile", label: "Business Profile", icon: GitBranch }, // i18n-ignore
+      { id: "my-profile", label: "Profile & Password", icon: Lock }, // i18n-ignore
+      { id: "billing", label: "Billing", icon: CreditCard }, // i18n-ignore
+      { id: "my-staff", label: "My Staff", icon: Users }, // i18n-ignore
+      { id: "opportunities-pipelines", label: "Opportunities & Pipelines", icon: GitBranch }, // i18n-ignore
     ]
   },
   {
     key: "business_services",
-    label: "BUSINESS SERVICES",
+    label: "BUSINESS SERVICES", // i18n-ignore
     items: [
-      { id: "calendars", label: "Calendars", icon: Calendar },
-      { id: "email-sync", label: "Email Synchronization", icon: Mail },
-      { id: "email-services", label: "Email Services", icon: Mail },
-      { id: "phone", label: "Phone System", icon: Phone },
-      { id: "sms-provider", label: "SMS Provider", icon: MessageSquare },
-      { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
-      { id: "chat-widget", label: "Chat Widget", icon: MessageCircle },
-      { id: "compliance", label: "Compliance", icon: Scale },
+      { id: "calendars", label: "Calendars", icon: Calendar }, // i18n-ignore
+      { id: "email-sync", label: "Email Synchronization", icon: Mail }, // i18n-ignore
+      { id: "email-services", label: "Email Services", icon: Mail }, // i18n-ignore
+      { id: "phone", label: "Phone System", icon: Phone }, // i18n-ignore
+      { id: "sms-provider", label: "SMS Provider", icon: MessageSquare }, // i18n-ignore
+      { id: "whatsapp", label: "WhatsApp", icon: MessageCircle }, // i18n-ignore
+      { id: "chat-widget", label: "Chat Widget", icon: MessageCircle }, // i18n-ignore
+      { id: "compliance", label: "Compliance", icon: Scale }, // i18n-ignore
     ]
   },
   {
     key: "other_settings",
-    label: "OTHER SETTINGS",
+    label: "OTHER SETTINGS", // i18n-ignore
     items: [
-      { id: "custom-fields", label: "Custom Fields", icon: Hash },
-      { id: "custom-values", label: "Custom Values", icon: Hash },
-      { id: "import-data", label: "Import Data", icon: Users },
-      { id: "data", label: "Export & Delete Data", icon: Database },
-      { id: "manage-scoring", label: "Manage Scoring", icon: Target },
-      { id: "domains", label: "Domains & URL Redirects", icon: Globe },
-      { id: "external-tracking", label: "External Tracking", icon: Activity },
-      { id: "integrations", label: "Integrations", icon: Link2 },
-      { id: "conversation-providers", label: "Conversation Providers", icon: Headphones },
-      { id: "tags", label: "Tags", icon: Tag },
-      { id: "media-usage", label: "Media Storage Usage", icon: HardDrive },
-      { id: "audit-logs", label: "Audit Logs", icon: ClipboardList },
-      { id: "version-history", label: "Version History", icon: History },
-      { id: "brand-boards", label: "Brand Boards", icon: Palette },
+      { id: "custom-fields", label: "Custom Fields", icon: Hash }, // i18n-ignore
+      { id: "custom-values", label: "Custom Values", icon: Hash }, // i18n-ignore
+      { id: "import-data", label: "Import Data", icon: Users }, // i18n-ignore
+      { id: "data", label: "Export & Delete Data", icon: Database }, // i18n-ignore
+      { id: "manage-scoring", label: "Manage Scoring", icon: Target }, // i18n-ignore
+      { id: "domains", label: "Domains & URL Redirects", icon: Globe }, // i18n-ignore
+      { id: "external-tracking", label: "External Tracking", icon: Activity }, // i18n-ignore
+      { id: "integrations", label: "Integrations", icon: Link2 }, // i18n-ignore
+      { id: "conversation-providers", label: "Conversation Providers", icon: Headphones }, // i18n-ignore
+      { id: "tags", label: "Tags", icon: Tag }, // i18n-ignore
+      { id: "media-usage", label: "Media Storage Usage", icon: HardDrive }, // i18n-ignore
+      { id: "audit-logs", label: "Audit Logs", icon: ClipboardList }, // i18n-ignore
+      { id: "version-history", label: "Version History", icon: History }, // i18n-ignore
+      { id: "brand-boards", label: "Brand Boards", icon: Palette }, // i18n-ignore
     ]
   }
 ];
@@ -205,7 +209,7 @@ const settingsNavSections = [
 export default function SubAccountLayout() {
   const navTheme = useNavTheme(); // the look of the sidebars and top bar
   const theme = navTheme; // the logo sits on them
-  const { t } = useTranslation("nav"); // menu labels in the person's interface language (src/i18n)
+  const { t } = useTranslation(["nav", "shell"]); // menu labels in the person's interface language (src/i18n)
   /** The menu label in the interface language; the English label in the list is the fallback. */
   const navLabel = (item) => (item?.path ? t(`main.${item.path}`, { defaultValue: item.label }) : item?.label);
   useNoIndex(); // signed-in or private screen: keep it out of search results
@@ -288,7 +292,7 @@ export default function SubAccountLayout() {
 
   if (checkingAccess) {
     return (
-      <div role="status" aria-label="Checking access…" className="fixed inset-0 flex items-center justify-center bg-canvas">
+      <div role="status" aria-label={t("shell:layout.checking_access")} className="fixed inset-0 flex items-center justify-center bg-canvas">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
       </div>
     );
@@ -321,16 +325,16 @@ export default function SubAccountLayout() {
 
   // If agency owner is sub-account admin, show as Account Admin; if not, show as normal Staff
   const effectiveRole = isPlatformAdmin
-    ? "Platform Admin"
+    ? t("shell:layout.roles.platform_admin")
     : isAgencyOwner
     ? isSubAccountOwnerOrAdmin
-      ? "Account Admin"
-      : "Staff"
+      ? t("shell:layout.roles.account_admin")
+      : t("shell:layout.roles.staff")
     : isSubAccountAdmin
-    ? "Account Admin"
+    ? t("shell:layout.roles.account_admin")
     : isViewer
-    ? "Viewer"
-    : "Staff";
+    ? t("shell:layout.roles.viewer")
+    : t("shell:layout.roles.staff");
 
   const effectiveIsSubAccountAdmin = isPlatformAdmin || isSubAccountOwnerOrAdmin;
   // Agency owners pay for their sub-accounts; a SaaS client's own admins pay their agency (the server allows both).
@@ -416,7 +420,7 @@ export default function SubAccountLayout() {
       return iconOnly ? (
         <div key={`divider-${idx}`} aria-hidden="true" className="mx-2 my-3 border-t border-line" />
       ) : (
-        <p key={`divider-${idx}`} className="eyebrow px-2.5 pb-1.5 pt-5">Grow</p>
+        <p key={`divider-${idx}`} className="eyebrow px-2.5 pb-1.5 pt-5">{t("shell:layout.groups.grow")}</p>
       );
     }
     const fullPath = `/account/${accountId}/${item.path}`;
@@ -444,7 +448,7 @@ export default function SubAccountLayout() {
         {locked && !iconOnly && (
           <>
             {lockMark}
-            <span className="sr-only"> (locked)</span>
+            <span className="sr-only">{t("shell:layout.locked_sr")}</span>
           </>
         )}
       </Link>
@@ -483,7 +487,7 @@ export default function SubAccountLayout() {
             {locked && (
               <>
                 {lockMark}
-                <span className="sr-only"> (locked)</span>
+                <span className="sr-only">{t("shell:layout.locked_sr")}</span>
               </>
             )}
           </>
@@ -501,7 +505,7 @@ export default function SubAccountLayout() {
     const el = (
       <button
         type="button"
-        aria-label={iconOnly ? "Settings" : undefined}
+        aria-label={iconOnly ? t("shell:layout.settings") : undefined}
         onClick={() => {
           if (isMobile) setMobileMenuOpen(false);
           openSettings();
@@ -511,10 +515,10 @@ export default function SubAccountLayout() {
       >
         {isSettingsRoute && activeBar}
         <Settings aria-hidden="true" className={navIconCls(isSettingsRoute)} />
-        {!iconOnly && <span className="flex-1 truncate">Settings</span>}
+        {!iconOnly && <span className="flex-1 truncate">{t("shell:layout.settings")}</span>}
       </button>
     );
-    return iconOnly ? withTooltip("settings", "Settings", el) : el;
+    return iconOnly ? withTooltip("settings", t("shell:layout.settings"), el) : el;
   };
 
   // White-label: the agency's logo for this background and its portal title (Agency.company_settings.white_label).
@@ -564,7 +568,7 @@ export default function SubAccountLayout() {
         href={link.url}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={iconOnly ? `${link.label} (opens in a new tab)` : undefined}
+        aria-label={iconOnly ? t("shell:layout.new_tab_label", { label: link.label }) : undefined}
         className={navRowCls(false, iconOnly)}
       >
         {inner}
@@ -578,7 +582,7 @@ export default function SubAccountLayout() {
         {!isMobile && collapsed ? (
           <div aria-hidden="true" className="mx-2 my-3 border-t border-line" />
         ) : (
-          <p className="eyebrow px-2.5 pb-1.5 pt-5">Links</p>
+          <p className="eyebrow px-2.5 pb-1.5 pt-5">{t("shell:layout.groups.links")}</p>
         )}
         {customLinks.map((l) => renderCustomLink(l, isMobile))}
       </>
@@ -600,11 +604,11 @@ export default function SubAccountLayout() {
         <div className={cn("flex h-14 flex-shrink-0 items-center px-3", collapsed ? "justify-center" : "justify-between pl-4")}>
           {!collapsed && brand}
           <button
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? t("shell:layout.expand_sidebar") : t("shell:layout.collapse_sidebar")}
             type="button"
             onClick={toggleCollapse}
             className="grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? t("shell:layout.expand_sidebar") : t("shell:layout.collapse_sidebar")}
           >
             {collapsed ? <Menu aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
           </button>
@@ -616,8 +620,8 @@ export default function SubAccountLayout() {
         </div>
 
         {/* Navigation - always the main menu */}
-        <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
-          {!collapsed && <p className="eyebrow px-2.5 pb-1.5">Workspace</p>}
+        <nav aria-label={t("shell:layout.sub_account_nav")} className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
+          {!collapsed && <p className="eyebrow px-2.5 pb-1.5">{t("shell:layout.groups.workspace")}</p>}
           {mainNavWithLocks.map((item, i) => renderMainNavItem(item, false, i))}
           {customLinksBlock(false)}
         </nav>
@@ -631,18 +635,18 @@ export default function SubAccountLayout() {
 
       {/* Settings menu: a second column beside the main sidebar, only on the Settings page */}
       {isSettingsRoute && (
-        <aside data-theme={navTheme} className="hidden md:flex w-[248px] flex-col flex-shrink-0 border-r border-line bg-surface-1 z-20" aria-label="Settings menu">
+        <aside data-theme={navTheme} className="hidden md:flex w-[248px] flex-col flex-shrink-0 border-r border-line bg-surface-1 z-20" aria-label={t("shell:layout.settings_menu")}>
           <div className="flex h-14 flex-shrink-0 items-center px-3">
             <button
               type="button"
               onClick={() => navigate(`/account/${accountId}/dashboard`)}
               className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
             >
-              <ChevronLeft aria-hidden="true" className="h-4 w-4" /> Back to Dashboard
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" /> {t("shell:layout.back_to_dashboard")}
             </button>
           </div>
           <div className="px-5 pb-2">
-            <h2 className="text-[14px] font-semibold text-ink">Settings</h2>
+            <h2 className="text-[14px] font-semibold text-ink">{t("shell:layout.settings")}</h2>
             {account?.name && <p className="truncate text-[12px] text-ink-3">{account.name}</p>}
           </div>
           <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3 custom-scrollbar">
@@ -659,11 +663,11 @@ export default function SubAccountLayout() {
       {/* Mobile Drawer */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 text-ink">
-          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetTitle className="sr-only">{t("shell:layout.nav_menu")}</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center justify-between px-4">
             {brand}
             <button
-              aria-label="Close navigation menu"
+              aria-label={t("shell:layout.close_nav_menu")}
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -676,8 +680,8 @@ export default function SubAccountLayout() {
             <SubAccountSwitcher collapsed={false} />
           </div>
 
-          <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
-            <p className="eyebrow px-2.5 pb-1.5">Workspace</p>
+          <nav aria-label={t("shell:layout.sub_account_nav")} className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
+            <p className="eyebrow px-2.5 pb-1.5">{t("shell:layout.groups.workspace")}</p>
             {mainNavWithLocks.map((item, i) => renderMainNavItem(item, true, i))}
             {customLinksBlock(true)}
           </nav>
@@ -697,7 +701,7 @@ export default function SubAccountLayout() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
-              aria-label="Open navigation menu"
+              aria-label={t("shell:layout.open_nav_menu")}
             >
               <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
             </button>
@@ -723,7 +727,7 @@ export default function SubAccountLayout() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    aria-label={unreadAnnouncements ? `Announcements, ${unreadAnnouncements} new` : "Announcements"}
+                    aria-label={unreadAnnouncements ? t("shell:layout.announcements_new", { count: unreadAnnouncements }) : t("shell:layout.announcements")}
                     type="button"
                     className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
@@ -732,12 +736,12 @@ export default function SubAccountLayout() {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-80 p-1">
-                  <DropdownMenuLabel className="eyebrow px-2 py-1.5">Announcements</DropdownMenuLabel>
+                  <DropdownMenuLabel className="eyebrow px-2 py-1.5">{t("shell:layout.announcements")}</DropdownMenuLabel>
                   {announcements.slice(0, 10).map((a) => (
                     <div key={a.id} className="rounded-md px-2 py-2">
                       <p className="text-[13px] font-medium text-ink">{a.title}</p>
                       {a.body && <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[12.5px] text-ink-3">{a.body}</p>}
-                      {a.created_at && <p className="mt-1 text-[11.5px] tabular-nums text-ink-4">{new Date(a.created_at).toLocaleDateString()}</p>}
+                      {a.created_at && <p className="mt-1 text-[11.5px] tabular-nums text-ink-4">{formatDate(a.created_at, { dateStyle: "short" })}</p>}
                     </div>
                   ))}
                 </DropdownMenuContent>
@@ -749,21 +753,21 @@ export default function SubAccountLayout() {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    aria-label="Account menu"
+                    aria-label={t("shell:layout.account_menu")}
                     className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
                       {userInitial}
                     </span>
                     <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-ink-2 lg:block">
-                      {user.full_name || user.email?.split("@")[0] || "Account User"}
+                      {user.full_name || user.email?.split("@")[0] || t("shell:layout.account_user")}
                     </span>
                     <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60 p-1">
                   <DropdownMenuLabel className="px-2 py-2 font-normal">
-                    <p className="truncate text-[13px] font-medium text-ink">{user.full_name || "Account User"}</p>
+                    <p className="truncate text-[13px] font-medium text-ink">{user.full_name || t("shell:layout.account_user")}</p>
                     <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-3">
                       <Shield aria-hidden="true" className="h-3 w-3 text-ink-4" />
@@ -774,13 +778,13 @@ export default function SubAccountLayout() {
                   {user?.isPlatformAdmin && (
                     <DropdownMenuItem onClick={() => navigate("/platform/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                      <span>Switch to Platform View</span>
+                      <span>{t("shell:switcher.to_platform")}</span>
                     </DropdownMenuItem>
                   )}
                   {hasAgencyAccess && (
                     <DropdownMenuItem onClick={() => navigate("/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <CornerUpLeft aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                      <span>Switch to Agency View</span>
+                      <span>{t("shell:switcher.to_agency")}</span>
                     </DropdownMenuItem>
                   )}
                   {(user?.isPlatformAdmin || hasAgencyAccess) && <DropdownMenuSeparator />}
@@ -789,18 +793,18 @@ export default function SubAccountLayout() {
                     className="flex cursor-pointer items-center gap-2 text-[13px]"
                   >
                     <Lock aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Change Password</span>
+                    <span>{t("shell:layout.change_password")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => navigate(hasAgencyAccess ? "/settings" : `/account/${accountId}/settings-account?tab=email-sync`)}
                     className="flex cursor-pointer items-center gap-2 text-[13px]"
                   >
                     <Mail aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Email Synchronization</span>
+                    <span>{t("settings.email-sync")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={openSettings} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Settings</span>
+                    <span>{t("shell:layout.settings")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -809,7 +813,7 @@ export default function SubAccountLayout() {
                     className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300"
                   >
                     <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Log Out</span>
+                    <span>{t("shell:layout.log_out")}</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -818,7 +822,7 @@ export default function SubAccountLayout() {
         </header>
 
         {isSettingsRoute && (
-          <nav data-theme={navTheme} className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label="Settings menu">
+          <nav data-theme={navTheme} className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label={t("shell:layout.settings_menu")}>
             {settingsNavWithLocks.flatMap((section) => section.items).map((item) => {
               const locked = isShownLock(item.lock);
               return (
@@ -841,7 +845,7 @@ export default function SubAccountLayout() {
                   {locked && (
                     <>
                       <Lock aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
-                      <span className="sr-only"> (locked)</span>
+                      <span className="sr-only">{t("shell:layout.locked_sr")}</span>
                     </>
                   )}
                 </button>

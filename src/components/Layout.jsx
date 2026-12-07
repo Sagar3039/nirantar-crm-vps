@@ -57,19 +57,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useNoIndex } from "@/hooks/usePageHead";
+import { useTranslation } from "@/i18n/react";
 
 const menuNavItems = [
-  { label: "Launchpad", icon: Rocket, path: "/launchpad" },
-  { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
-  { label: "Sub-Accounts", icon: Building2, path: "/sub-accounts" },
+  { labelKey: "nav:main.launchpad", icon: Rocket, path: "/launchpad" },
+  { labelKey: "layout.agency_nav.dashboard", icon: LayoutDashboard, path: "/dashboard" },
+  { labelKey: "layout.agency_nav.sub_accounts", icon: Building2, path: "/sub-accounts" },
 ];
 
 const expansionNavItems = [
-  { label: "Account Snapshots", icon: Camera, path: "/snapshots" },
-  { label: "Reselling", icon: GitBranch, path: "/reselling" },
-  { label: "Add-Ons", icon: PuzzleIcon, path: "/add-ons" },
-  { label: "Affiliate Portal", icon: Handshake, path: "/affiliate" },
-  { label: "Template Library", icon: BookOpen, path: "/templates" },
+  { labelKey: "layout.agency_nav.snapshots", icon: Camera, path: "/snapshots" },
+  { labelKey: "layout.agency_nav.reselling", icon: GitBranch, path: "/reselling" },
+  { labelKey: "layout.agency_nav.add_ons", icon: PuzzleIcon, path: "/add-ons" },
+  { labelKey: "layout.agency_nav.affiliate", icon: Handshake, path: "/affiliate" },
+  { labelKey: "layout.agency_nav.templates", icon: BookOpen, path: "/templates" },
 ];
 
 /**
@@ -105,6 +106,7 @@ function userDisplayName(user) {
 
 export default function Layout() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
+  const { t } = useTranslation("shell");
   const location = useLocation();
   const ent = useEntitlements();
   // Pages the plan does not include stay in the menu, muted with a lock, so people know they exist; opening one
@@ -158,13 +160,14 @@ export default function Layout() {
     const active = isActive(item.path);
     const iconOnly = !isMobile && collapsed;
     const locked = navLocked(item);
+    const label = t(item.labelKey);
     const linkContent = (
       <Link
         key={item.path}
         to={item.path}
         aria-current={active ? "page" : undefined}
-        aria-label={locked ? `${item.label} (locked: not in your plan)` : iconOnly ? item.label : undefined}
-        title={locked && !iconOnly ? `${item.label} is locked: your plan doesn't include it. Open it to see how to unlock it.` : undefined}
+        aria-label={locked ? t("layout.locked_label", { label }) : iconOnly ? label : undefined}
+        title={locked && !iconOnly ? t("layout.locked_hint", { label }) : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
         className={cn(
           "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors group",
@@ -185,7 +188,7 @@ export default function Layout() {
         {!locked && <MenuHighlightDot path={item.path} iconOnly={iconOnly} />}
         {!iconOnly && (
           <>
-            <span className="flex-1 truncate">{item.label}</span>
+            <span className="flex-1 truncate">{label}</span>
             {locked ? (
               <Lock aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
             ) : item.badge && (
@@ -204,7 +207,7 @@ export default function Layout() {
           <Tooltip>
             <TooltipTrigger asChild>{linkContent}</TooltipTrigger>
             <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">
-              {locked ? `${item.label} (locked: not in your plan)` : item.label}
+              {locked ? t("layout.locked_label", { label }) : label}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -214,7 +217,7 @@ export default function Layout() {
     return linkContent;
   };
 
-  const settingsItem = { label: "Agency Settings", icon: Settings, path: "/settings" };
+  const settingsItem = { labelKey: "layout.agency_settings", icon: Settings, path: "/settings" };
 
   const renderCustomLink = (link, isMobile = false) => {
     const iconOnly = !isMobile && collapsed;
@@ -237,9 +240,9 @@ export default function Layout() {
       );
     }
     return (
-      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer" aria-label={iconOnly ? `${link.label} (opens in a new tab)` : undefined} className={cls}>
+      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer" aria-label={iconOnly ? t("layout.new_tab_label", { label: link.label }) : undefined} className={cls}>
         {inner}
-        {!iconOnly && <span className="sr-only">(opens in a new tab)</span>}
+        {!iconOnly && <span className="sr-only">{t("layout.new_tab")}</span>}
       </a>
     );
   };
@@ -247,17 +250,17 @@ export default function Layout() {
   const renderNavGroups = (isMobile) => (
     <>
       <div className="space-y-0.5">
-        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Agency</p>}
+        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">{t("layout.groups.agency")}</p>}
         {menuNavItems.map((item) => renderNavItem(item, isMobile))}
       </div>
       <div className="space-y-0.5">
-        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Grow</p>}
+        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">{t("layout.groups.grow")}</p>}
         {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
         {expansionNavItems.map((item) => renderNavItem(item, isMobile))}
       </div>
       {customLinks.length > 0 && (
         <div className="space-y-0.5">
-          {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Links</p>}
+          {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">{t("layout.groups.links")}</p>}
           {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
           {customLinks.map((l) => renderCustomLink(l, isMobile))}
         </div>
@@ -292,11 +295,11 @@ export default function Layout() {
         <div className={cn("flex h-14 flex-shrink-0 items-center px-3", collapsed ? "justify-center" : "justify-between pl-4")}>
           {!collapsed && brand}
           <button
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? t("layout.expand_sidebar") : t("layout.collapse_sidebar")}
             type="button"
             onClick={toggleCollapse}
             className="grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? t("layout.expand_sidebar") : t("layout.collapse_sidebar")}
           >
             {collapsed ? <Menu aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
           </button>
@@ -308,7 +311,7 @@ export default function Layout() {
         </div>
 
         {/* Navigation Items */}
-        <nav aria-label="Agency" className="flex-1 space-y-5 overflow-y-auto px-3 py-2 custom-scrollbar">
+        <nav aria-label={t("layout.groups.agency")} className="flex-1 space-y-5 overflow-y-auto px-3 py-2 custom-scrollbar">
           {renderNavGroups(false)}
         </nav>
 
@@ -322,12 +325,12 @@ export default function Layout() {
       {/* Mobile Navigation Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
-          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetTitle className="sr-only">{t("layout.nav_menu")}</SheetTitle>
           <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
           <div className="flex-shrink-0 px-3 pb-3">
             <SubAccountSwitcher collapsed={false} />
           </div>
-          <nav aria-label="Agency" className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+          <nav aria-label={t("layout.groups.agency")} className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
             {renderNavGroups(true)}
           </nav>
           <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
@@ -345,7 +348,7 @@ export default function Layout() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
-              aria-label="Open navigation menu"
+              aria-label={t("layout.open_nav_menu")}
             >
               <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
             </button>
@@ -365,23 +368,23 @@ export default function Layout() {
                     <button
                       type="button"
                       className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-2 sm:flex"
-                      title="Switch agency scope"
+                      title={t("layout.scope.switch")}
                     >
                       <Shield aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
                       <span className="max-w-[150px] truncate">
-                        {activeAgencyId ? (platformAgencies.find((a) => a.id === activeAgencyId)?.name || "Selected Agency") : "All Agencies"}
+                        {activeAgencyId ? (platformAgencies.find((a) => a.id === activeAgencyId)?.name || t("layout.scope.selected")) : t("layout.scope.all")}
                       </span>
                       <ChevronDown aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-64 p-1">
-                    <DropdownMenuLabel className="eyebrow px-2 py-1.5">Agency Scope</DropdownMenuLabel>
+                    <DropdownMenuLabel className="eyebrow px-2 py-1.5">{t("layout.scope.title")}</DropdownMenuLabel>
                     <DropdownMenuItem
                       onClick={() => setActiveAgencyId(null)}
                       className="flex cursor-pointer items-center justify-between text-[13px]"
                     >
                       <span className="flex items-center gap-2">
-                        <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> All Agencies
+                        <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> {t("layout.scope.all")}
                       </span>
                       {!activeAgencyId && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
                     </DropdownMenuItem>
@@ -412,7 +415,7 @@ export default function Layout() {
                   className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-2"
                 >
                   <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                  <span className="hidden sm:inline">Platform View</span>
+                  <span className="hidden sm:inline">{t("switcher.platform_view")}</span>
                 </button>
                 <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
               </>
@@ -431,7 +434,7 @@ export default function Layout() {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    aria-label="Account menu"
+                    aria-label={t("layout.account_menu")}
                     className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
@@ -445,24 +448,24 @@ export default function Layout() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60 p-1">
                   <DropdownMenuLabel className="px-2 py-2 font-normal">
-                    <p className="truncate text-[13px] font-medium text-ink">{userDisplayName(user) || user.email?.split("@")[0] || "Agency Admin"}</p>
+                    <p className="truncate text-[13px] font-medium text-ink">{userDisplayName(user) || user.email?.split("@")[0] || t("layout.agency_admin")}</p>
                     <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {user?.isPlatformAdmin && (
                     <DropdownMenuItem onClick={() => navigate("/platform/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                       <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                      <span>Platform Console</span>
+                      <span>{t("layout.platform_console")}</span>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onClick={() => navigate("/settings")} className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span>Agency Settings</span>
+                    <span>{t("layout.agency_settings")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">
                     <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Log Out</span>
+                    <span>{t("layout.log_out")}</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

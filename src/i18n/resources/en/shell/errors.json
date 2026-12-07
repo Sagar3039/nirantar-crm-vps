@@ -1,0 +1,35 @@
+{
+  "checking": "Checking…",
+  "page": {
+    "title": "This page ran into a problem",
+    "app_failed": "Something went wrong while loading the app. Reloading usually fixes it.",
+    "download_failed": "This page could not be downloaded - usually because the app was updated or the connection dropped. Reloading will fix it.",
+    "page_failed": "The rest of the app still works - use the menu on the left to go somewhere else, or try this page again.",
+    "reload": "Reload"
+  },
+  "no_subaccount": {
+    "title": "No Sub-Accounts Assigned",
+    "body": "Your account is active, but an administrator has not assigned you to any sub-accounts yet.",
+    "signed_in_as": "Signed in as:",
+    "account_status": "Account status:",
+    "approved": "Approved ({{role}})",
+    "agency_access": "Agency View Access:",
+    "restricted": "Restricted",
+    "contact_admin": "Please contact your agency administrator to assign you to your client account(s). Once assigned, your access will update automatically.",
+    "check_access": "Check For Access",
+    "sign_out": "Sign Out"
+  },
+  "not_registered": {
+    "admin_exists": "An admin is already set up for this app. Ask them to approve your account from the Team page.",
+    "claim_failed": "Could not claim admin access.",
+    "suspended_title": "Access Suspended",
+    "pending_title": "Access Pending",
+    "suspended_body": "Your account access has been suspended. Contact an admin if you believe this is a mistake.",
+    "pending_body": "Your account is signed in but has not been approved yet. Ask an existing admin to approve you from the Team page.",
+    "first_time_title": "Setting this app up for the first time?",
+    "first_time_body": "If no one has approved an admin yet, you can claim admin access now. This only works once — it does nothing if an admin already exists.",
+    "claim_admin": "I'm setting this up — make me admin",
+    "claimed": "You're approved as admin — reloading…",
+    "sign_out": "Sign out"
+  }
+}
