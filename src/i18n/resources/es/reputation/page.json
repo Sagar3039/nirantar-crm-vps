@@ -1,0 +1,27 @@
+{
+  "title": "Reputación",
+  "desc": "Pide reseñas a tus clientes, registra las que recibes y muestra las mejores en tu sitio web.",
+  "loading": "Cargando…",
+  "load_failed": "No se pudieron cargar los datos de reputación. Revisa tu conexión y vuelve a cargar.",
+  "tabs": {
+    "reviews": "Reseñas",
+    "requests": "Solicitudes",
+    "settings": "Configuración y widget"
+  },
+  "stats": {
+    "average": "Calificación promedio",
+    "out_of_5": "de 5",
+    "reviews": "Reseñas",
+    "replied": "{{n}} con respuesta",
+    "sent": "Solicitudes enviadas",
+    "not_sent": "{{n}} sin enviar",
+    "all_delivered": "Todas entregadas al proveedor",
+    "response_rate": "Tasa de respuesta",
+    "response_rate_hint": "Reseñas que respondiste"
+  },
+  "link_banner": {
+    "title": "Agrega tu enlace de reseñas",
+    "desc": "Las solicitudes de reseña necesitan un enlace donde los clientes puedan dejar su reseña, como tu URL de reseñas de Google.",
+    "open": "Abrir configuración"
+  }
+}

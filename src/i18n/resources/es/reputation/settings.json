@@ -1,0 +1,58 @@
+{
+  "save": "Guardar configuración",
+  "saving": "Guardando…",
+  "errors": {
+    "https": "Los enlaces de reseña deben empezar por https://.",
+    "save_failed": "No se pudo guardar la configuración."
+  },
+  "toasts": {
+    "rotated": "Enlace del widget renovado. Actualiza el código en tu sitio web.",
+    "saved": "Configuración guardada",
+    "copied": "Copiado",
+    "copy_failed": "No se pudo copiar. Selecciona el texto y cópialo manualmente."
+  },
+  "rotate": {
+    "title": "¿Renovar el enlace del widget?",
+    "desc": "El código de inserción actual deja de funcionar. Tendrás que pegar el código nuevo en tu sitio web.",
+    "confirm": "Renovar enlace"
+  },
+  "link": {
+    "title": "Enlace de reseñas",
+    "desc": "Adonde van los clientes para dejar una reseña. {{tag}} en tus plantillas se convierte en este enlace.",
+    "google": "URL de reseñas de Google",
+    "google_hint": "En Perfil de Empresa de Google: Pedir reseñas → copia el enlace.",
+    "custom": "Enlace de reseñas personalizado",
+    "custom_hint": "Opcional. Se usa en lugar del enlace de Google, p. ej. una página de Facebook o Yelp."
+  },
+  "templates": {
+    "title": "Plantillas de mensaje",
+    "desc": "Etiquetas de combinación: {{tags}}.",
+    "sms": "Mensaje SMS",
+    "subject": "Asunto del correo",
+    "email": "Mensaje de correo"
+  },
+  "widget": {
+    "title": "Widget de reseñas",
+    "desc": "Muestra tus reseñas aprobadas en cualquier sitio web con un pequeño código de inserción.",
+    "label": "Widget",
+    "hint": "Si está desactivado, el código insertado no muestra nada.",
+    "enable": "Activar widget de reseñas",
+    "on": "Activado",
+    "off": "Desactivado",
+    "min_rating": "Calificación mínima",
+    "stars_and_up_one": "{{count}} estrella o más",
+    "stars_and_up_many": "{{count}} estrellas o más",
+    "stars_and_up_other": "{{count}} estrellas o más",
+    "snippet": "Código de inserción",
+    "snippet_hint": "Pégalo donde deban aparecer las reseñas. Guarda después de cada cambio; el widget se actualiza en 5 minutos.",
+    "snippet_hint_none": "Guarda la configuración una vez para crear el enlace de tu widget.",
+    "copy": "Copiar código",
+    "none": "Aún no hay enlace del widget."
+  },
+  "gbp": {
+    "desc": "Importa reseñas de Google y respóndelas desde aquí.",
+    "body": "No conectado. Para importar y responder reseñas de Google se necesita una app OAuth de Google Cloud aprobada para la API de Business Profile, que este espacio de trabajo aún no tiene. Mientras tanto, agrega las reseñas de Google con Agregar reseña y responde directamente en Google.",
+    "needs_access": "Requiere acceso a la API de Google Business Profile",
+    "connect": "Conectar Google Business Profile"
+  }
+}

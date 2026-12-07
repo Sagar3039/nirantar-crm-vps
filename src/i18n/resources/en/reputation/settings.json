@@ -1,0 +1,57 @@
+{
+  "save": "Save Settings",
+  "saving": "Saving…",
+  "errors": {
+    "https": "Review links must start with https://.",
+    "save_failed": "Could not save settings."
+  },
+  "toasts": {
+    "rotated": "Widget link rotated. Update the snippet on your website.",
+    "saved": "Settings saved",
+    "copied": "Copied",
+    "copy_failed": "Copy failed. Select the text and copy it manually."
+  },
+  "rotate": {
+    "title": "Rotate the widget link?",
+    "desc": "The current embed snippet stops working. You will need to paste the new snippet on your website.",
+    "confirm": "Rotate Link"
+  },
+  "link": {
+    "title": "Review Link",
+    "desc": "Where customers go to leave a review. {{tag}} in your templates becomes this link.",
+    "google": "Google Review URL",
+    "google_hint": "In Google Business Profile: Ask for reviews → copy the link.",
+    "custom": "Custom Review Link",
+    "custom_hint": "Optional. Used instead of the Google link, e.g. a Facebook or Yelp page."
+  },
+  "templates": {
+    "title": "Message Templates",
+    "desc": "Merge tags: {{tags}}.",
+    "sms": "SMS Message",
+    "subject": "Email Subject",
+    "email": "Email Message"
+  },
+  "widget": {
+    "title": "Review Widget",
+    "desc": "Show your approved reviews on any website with a small embed snippet.",
+    "label": "Widget",
+    "hint": "When off, the embed shows nothing.",
+    "enable": "Enable review widget",
+    "on": "On",
+    "off": "Off",
+    "min_rating": "Minimum Rating",
+    "stars_and_up_one": "{{count}} star and up",
+    "stars_and_up_other": "{{count}} stars and up",
+    "snippet": "Embed Snippet",
+    "snippet_hint": "Paste this where the reviews should appear. Save after changes; the widget refreshes within 5 minutes.",
+    "snippet_hint_none": "Save settings once to create your widget link.",
+    "copy": "Copy Snippet",
+    "none": "No widget link yet."
+  },
+  "gbp": {
+    "desc": "Import Google reviews and reply to them from here.",
+    "body": "Not connected. Importing and replying to Google reviews needs a Google Cloud OAuth app approved for the Business Profile API, which this workspace does not have yet. Until then, add Google reviews with Add Review and reply on Google directly.",
+    "needs_access": "Needs Google Business Profile API access",
+    "connect": "Connect Google Business Profile"
+  }
+}

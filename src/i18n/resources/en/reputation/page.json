@@ -1,0 +1,27 @@
+{
+  "title": "Reputation",
+  "desc": "Ask customers for reviews, record the reviews you get and show the best ones on your website.",
+  "loading": "Loading…",
+  "load_failed": "Could not load reputation data. Check your connection and reload.",
+  "tabs": {
+    "reviews": "Reviews",
+    "requests": "Requests",
+    "settings": "Settings & Widget"
+  },
+  "stats": {
+    "average": "Average Rating",
+    "out_of_5": "out of 5",
+    "reviews": "Reviews",
+    "replied": "{{n}} replied",
+    "sent": "Requests Sent",
+    "not_sent": "{{n}} not sent",
+    "all_delivered": "All delivered to provider",
+    "response_rate": "Response Rate",
+    "response_rate_hint": "Reviews you replied to"
+  },
+  "link_banner": {
+    "title": "Add your review link",
+    "desc": "Review requests need a link where customers can leave their review, such as your Google review URL.",
+    "open": "Open Settings"
+  }
+}
