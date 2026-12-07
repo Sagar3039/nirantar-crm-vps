@@ -1,0 +1,4 @@
+{
+  "maintenance_default": "Scheduled maintenance is in progress. Some changes may be unavailable until it ends.",
+  "dismiss_announcement": "Dismiss announcement: {{title}}"
+}

@@ -5,25 +5,26 @@
  * functions/src/conversations/liveChatHelpers.js; the test checks both agree.
  */
 
+// Labels are i18n keys (labelKey): the screen shows t(labelKey). This module stays free of the i18n runtime (unit-tested in node).
 export const COLLECT_FIELDS = [
-  { key: "name", label: "Name" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone" },
+  { key: "name", labelKey: "settings:chatWidget.collect_fields.name" },
+  { key: "email", labelKey: "settings:chatWidget.collect_fields.email" },
+  { key: "phone", labelKey: "settings:chatWidget.collect_fields.phone" },
 ];
 export const COLLECT_MODES = [
-  { value: "off", label: "Don't ask" },
-  { value: "optional", label: "Optional" },
-  { value: "required", label: "Required" },
+  { value: "off", labelKey: "settings:chatWidget.collect_modes.off" },
+  { value: "optional", labelKey: "settings:chatWidget.collect_modes.optional" },
+  { value: "required", labelKey: "settings:chatWidget.collect_modes.required" },
 ];
 /** Display order (Monday first); keys match the server's days map. */
 export const WEEK = [
-  { key: "mon", label: "Monday" },
-  { key: "tue", label: "Tuesday" },
-  { key: "wed", label: "Wednesday" },
-  { key: "thu", label: "Thursday" },
-  { key: "fri", label: "Friday" },
-  { key: "sat", label: "Saturday" },
-  { key: "sun", label: "Sunday" },
+  { key: "mon", labelKey: "settings:chatWidget.days.mon" },
+  { key: "tue", labelKey: "settings:chatWidget.days.tue" },
+  { key: "wed", labelKey: "settings:chatWidget.days.wed" },
+  { key: "thu", labelKey: "settings:chatWidget.days.thu" },
+  { key: "fri", labelKey: "settings:chatWidget.days.fri" },
+  { key: "sat", labelKey: "settings:chatWidget.days.sat" },
+  { key: "sun", labelKey: "settings:chatWidget.days.sun" },
 ];
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MODES = COLLECT_MODES.map((m) => m.value);
@@ -38,12 +39,13 @@ export function defaultBusinessHours(timezone = "UTC") {
   return { enabled: false, timezone, days };
 }
 
+// Saved defaults, mirrored by the server (liveChatHelpers.js): data, not interface text.
 export const DEFAULT_WIDGET = Object.freeze({
   name: "Website chat",
   enabled: true,
   color: "#2563eb",
   position: "right",
-  title: "Chat with us",
+  title: "Chat with us", // i18n-ignore (saved default, same as the server)
   welcome_message: "Hi there! Have a question? Send us a message and we'll reply right here.",
   agent_name: "",
   agent_avatar_url: "",
@@ -176,23 +178,24 @@ export function newWidget(accountId, agencyId, { timezone } = {}) {
 
 /**
  * Checks the settings form (form.domains_text is the raw "allowed websites" box). Returns { field: message }.
+ * `t` is the screen's translate function (messages live in settings:chatWidget.errors); without it the message is the key.
  */
-export function validateWidget(form) {
+export function validateWidget(form, t = (key) => key) {
   const errors = {};
-  if (!cleanLine(form.name, 80)) errors.name = "Give the widget a name so your team can tell it apart.";
-  if (!HEX_RE.test(String(form.color || ""))) errors.color = "Pick a colour, or enter one like #2563eb.";
-  if (!cleanLine(form.title, 60)) errors.title = "Add a title for the chat window.";
-  if (form.agent_avatar_url && !isHttpsUrl(form.agent_avatar_url)) errors.agent_avatar_url = "Use an image address that starts with https://.";
+  if (!cleanLine(form.name, 80)) errors.name = t("settings:chatWidget.errors.name");
+  if (!HEX_RE.test(String(form.color || ""))) errors.color = t("settings:chatWidget.errors.color");
+  if (!cleanLine(form.title, 60)) errors.title = t("settings:chatWidget.errors.title");
+  if (form.agent_avatar_url && !isHttpsUrl(form.agent_avatar_url)) errors.agent_avatar_url = t("settings:chatWidget.errors.avatar");
   const { invalid } = parseDomains(form.domains_text);
-  if (invalid.length) errors.domains = `These aren't website addresses: ${invalid.slice(0, 3).join(", ")}`;
+  if (invalid.length) errors.domains = t("settings:chatWidget.errors.domains", { list: invalid.slice(0, 3).join(", ") });
   const bh = form.business_hours || {};
   if (bh.enabled) {
-    if (!validTimezone(bh.timezone)) errors.timezone = "Choose a time zone.";
+    if (!validTimezone(bh.timezone)) errors.timezone = t("settings:chatWidget.errors.timezone");
     const days = bh.days || {};
-    if (!WEEK.some(({ key }) => days[key]?.open)) errors.hours = "Open at least one day, or turn business hours off.";
-    for (const { key, label } of WEEK) {
+    if (!WEEK.some(({ key }) => days[key]?.open)) errors.hours = t("settings:chatWidget.errors.no_open_day");
+    for (const { key, labelKey } of WEEK) {
       const d = days[key];
-      if (d?.open && (!TIME_RE.test(d.start || "") || !TIME_RE.test(d.end || ""))) errors.hours = `Enter opening and closing times for ${label}.`;
+      if (d?.open && (!TIME_RE.test(d.start || "") || !TIME_RE.test(d.end || ""))) errors.hours = t("settings:chatWidget.errors.times", { day: t(labelKey) });
     }
   }
   return errors;

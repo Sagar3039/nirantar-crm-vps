@@ -1,0 +1,16 @@
+{
+  "load_failed": "No se pudo cargar el código de seguimiento.",
+  "saved": "Código de seguimiento guardado",
+  "save_failed": "No se pudo guardar el código de seguimiento.",
+  "title": "Código de seguimiento",
+  "description": "Se agrega a todas las páginas de los sitios y funnels publicados en los dominios personalizados conectados de esta subcuenta (no en los enlaces de vista previa de la app, los formularios ni las páginas de reserva). Pega solo código de proveedores de confianza: se ejecuta en los navegadores de tus visitantes.",
+  "head_label": "Código del head",
+  "head_hint": "Se coloca dentro de <head>. {{used}} / {{max}} caracteres.",
+  "too_long": "Acorta este código.",
+  "body_label": "Código del body",
+  "body_hint": "Se coloca justo después de <body>, p. ej., un píxel <noscript>. {{used}} / {{max}} caracteres.",
+  "last_saved": "Guardado por última vez: {{when}}",
+  "not_saved": "Aún no se ha guardado",
+  "discard": "Descartar",
+  "save": "Guardar código"
+}

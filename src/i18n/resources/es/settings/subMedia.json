@@ -1,0 +1,15 @@
+{
+  "load_failed": "No se pudo cargar el uso del almacenamiento.",
+  "try_again": "Intentar de nuevo",
+  "storage_used": "Almacenamiento usado",
+  "of_limit": "de {{limit}} en tu plan",
+  "no_limit": "Sin límite en tu plan",
+  "files": "Archivos",
+  "by_type": "Por tipo de archivo",
+  "open_media": "Abrir almacenamiento de medios",
+  "empty_title": "Aún no hay archivos guardados",
+  "empty_body": "Las imágenes, videos y documentos que subas al almacenamiento de medios cuentan para este total.",
+  "file_count_one": "{{n}} archivo",
+  "file_count_many": "{{n}} archivos",
+  "file_count_other": "{{n}} archivos"
+}

@@ -5,24 +5,27 @@ import { Section, StatusPill } from "@/components/app/kit";
 import { _getDoc, _updateDoc } from "@/lib/firestoreCrud";
 import { toast } from "sonner";
 import { Loader2, Check, Search } from "lucide-react";
+import { useTranslation } from "@/i18n/react";
 
+// Labels: settings:features.modules.<id>.{name,category,desc}.
 const DEFAULT_MODULES = [
-  { id: "automation", name: "Automation & Workflows", category: "Automation", desc: "Triggers, workflows, and multi-step automations." },
-  { id: "calendars", name: "Calendars & Appointments", category: "Calendar", desc: "Online booking, calendars, and availability." },
-  { id: "contacts", name: "Contacts & CRM", category: "CRM", desc: "Smart lists, tags, bulk actions, and company records." },
-  { id: "conversations", name: "Conversations & Inbox", category: "Conversations", desc: "SMS, Email, WhatsApp, and internal team chat." },
-  { id: "marketing", name: "Marketing & Campaigns", category: "Marketing", desc: "Social planner, email marketing, and affiliate manager." },
-  { id: "opportunities", name: "Opportunities & Pipelines", category: "CRM", desc: "Deals board, sales stages, and forecasting." },
-  { id: "payments", name: "Payments & Invoicing", category: "Payments", desc: "Invoices, transactions, subscriptions, and Razorpay/Stripe." },
-  { id: "reporting", name: "Reporting & Dashboards", category: "Reporting", desc: "Attribution, calls, appointments, and sales analytics." },
-  { id: "sites", name: "Sites, Funnels & Forms", category: "Sites", desc: "Landing pages, websites, surveys, and forms." },
-  { id: "media", name: "Media Storage", category: "Media", desc: "Asset library, images, documents, and videos." },
-  { id: "memberships", name: "Memberships & Courses", category: "Memberships", desc: "Client portal, courses, and digital products." },
-  { id: "reputation", name: "Reputation Management", category: "Reputation", desc: "Review requests, feedback monitoring, and widgets." },
-  { id: "ai_agents", name: "AI Agents & Assistants", category: "AI Agents", desc: "Conversation AI, content generation, and assistants." },
+  { id: "automation" },
+  { id: "calendars" },
+  { id: "contacts" },
+  { id: "conversations" },
+  { id: "marketing" },
+  { id: "opportunities" },
+  { id: "payments" },
+  { id: "reporting" },
+  { id: "sites" },
+  { id: "media" },
+  { id: "memberships" },
+  { id: "reputation" },
+  { id: "ai_agents" },
 ];
 
 export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
+  const { t } = useTranslation("settings");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -83,15 +86,21 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
         enabled_features: enabledFeatures,
         updated_at: new Date().toISOString(),
       });
-      toast.success("Features and usage limits saved");
+      toast.success(t("features.saved"));
     } catch (e) {
-      toast.error(e.message || "Failed to save features and limits");
+      toast.error(e.message || t("features.save_failed"));
     } finally {
       setSaving(false);
     }
   };
 
-  const filteredModules = DEFAULT_MODULES.filter((m) => {
+  const modules = DEFAULT_MODULES.map((m) => ({
+    id: m.id,
+    name: t(`features.modules.${m.id}.name`),
+    category: t(`features.modules.${m.id}.category`),
+    desc: t(`features.modules.${m.id}.desc`),
+  }));
+  const filteredModules = modules.filter((m) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return m.name.toLowerCase().includes(q) || m.category.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q);
@@ -108,20 +117,20 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
   return (
     <div className="space-y-6">
       <Section
-        title="Usage Limits"
-        description="Set the maximum users and contacts allowed in this sub-account. Leave blank for unlimited."
+        title={t("features.limits_title")}
+        description={t("features.limits_description")}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
           <div>
             <label htmlFor="user-limit" className="block text-[13px] font-medium text-ink">
-              User Limit
+              {t("features.user_limit")}
             </label>
-            <p className="text-[12px] text-ink-3 mt-0.5">Maximum team members and staff allowed.</p>
+            <p className="text-[12px] text-ink-3 mt-0.5">{t("features.user_limit_hint")}</p>
             <Input
               id="user-limit"
               type="number"
               min="1"
-              placeholder="Unlimited"
+              placeholder={t("features.unlimited")}
               value={userLimit}
               onChange={(e) => setUserLimit(e.target.value)}
               disabled={!canEdit}
@@ -130,14 +139,14 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
           </div>
           <div>
             <label htmlFor="contact-limit" className="block text-[13px] font-medium text-ink">
-              Contact Limit
+              {t("features.contact_limit")}
             </label>
-            <p className="text-[12px] text-ink-3 mt-0.5">Maximum contacts stored in this sub-account.</p>
+            <p className="text-[12px] text-ink-3 mt-0.5">{t("features.contact_limit_hint")}</p>
             <Input
               id="contact-limit"
               type="number"
               min="1"
-              placeholder="Unlimited"
+              placeholder={t("features.unlimited")}
               value={contactLimit}
               onChange={(e) => setContactLimit(e.target.value)}
               disabled={!canEdit}
@@ -148,15 +157,15 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
       </Section>
 
       <Section
-        title={`Features & Modules (${enabledFeatures.length}/${DEFAULT_MODULES.length} enabled)`}
-        description="Control which modules and tools this sub-account has access to."
+        title={t("features.modules_title", { enabled: enabledFeatures.length, total: DEFAULT_MODULES.length })}
+        description={t("features.modules_description")}
       >
         <div className="space-y-4 pt-2">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="relative w-full sm:w-64">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-4" aria-hidden="true" />
               <Input
-                placeholder="Search features…"
+                placeholder={t("features.search")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="h-8 pl-8 text-[13px]"
@@ -165,10 +174,10 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
             {canEdit && (
               <div className="flex items-center gap-2">
                 <Button type="button" variant="ghost" size="sm" onClick={enableAll}>
-                  Enable All
+                  {t("features.enable_all")}
                 </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={disableAll}>
-                  Disable All
+                  {t("features.disable_all")}
                 </Button>
               </div>
             )}
@@ -214,7 +223,7 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
             <div className="flex justify-end pt-3 border-t border-line">
               <Button onClick={handleSave} disabled={saving} size="sm">
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" aria-hidden="true" />}
-                Save Features & Limits
+                {t("features.save")}
               </Button>
             </div>
           )}

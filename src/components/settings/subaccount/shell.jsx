@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Megaphone, AlertTriangle, X } from "lucide-react";
 import { readAgency, writeOwnProfile } from "@/lib/tenancyWrites";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { getPlatformStatus } from "./api";
 
 const DISMISS_KEY = "nirantar_dismissed_announcements";
@@ -85,16 +86,18 @@ export function useDismissedAnnouncements(user) {
 }
 
 export function MaintenanceBanner({ platform }) {
+  const { t } = useTranslation("settings");
   if (!platform?.maintenanceMode) return null;
   return (
     <div role="status" className="flex flex-shrink-0 items-center gap-2.5 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-[13px] text-amber-200 sm:px-6">
       <AlertTriangle aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-amber-400" />
-      <p className="min-w-0">{platform.maintenanceMessage || "Scheduled maintenance is in progress. Some changes may be unavailable until it ends."}</p>
+      <p className="min-w-0">{platform.maintenanceMessage || t("subShell.maintenance_default")}</p>
     </div>
   );
 }
 
 export function AnnouncementBanner({ announcements, dismissed, onDismiss }) {
+  const { t } = useTranslation("settings");
   const current = announcements.find((a) => !dismissed.has(a.id));
   if (!current) return null;
   const warn = current.tone === "warning";
@@ -113,7 +116,7 @@ export function AnnouncementBanner({ announcements, dismissed, onDismiss }) {
       </div>
       <button
         type="button"
-        aria-label={`Dismiss announcement: ${current.title}`}
+        aria-label={t("subShell.dismiss_announcement", { title: current.title })}
         onClick={() => onDismiss(current.id)}
         className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
       >

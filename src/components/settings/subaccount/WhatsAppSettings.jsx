@@ -10,10 +10,10 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
+import { useTranslation, Trans } from "@/i18n/react";
 
 const E164 = /^\+[1-9]\d{6,14}$/;
 const REQUEST_KEY = "settings:whatsapp";
-const ADMIN_ONLY_HELP = "Only account admins can change this.";
 
 /**
  * WhatsApp sender for this sub-account. Messages to "whatsapp:+..." go through Twilio
@@ -22,6 +22,7 @@ const ADMIN_ONLY_HELP = "Only account admins can change this.";
  * Admins only (`canEdit`): everyone else sees the sender read-only, "Save Sender" locked and a "Request edit access" note.
  */
 export default function WhatsAppSettings({ accountId, canEdit }) {
+  const { t } = useTranslation("settings");
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -34,7 +35,7 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
     try {
       setStatus(await getTwilioStatus(accountId));
     } catch (err) {
-      setError(errorText(err, "Could not load the Twilio status of this sub-account."));
+      setError(errorText(err, t("whatsapp.sender.load_failed")));
     } finally {
       setLoading(false);
     }
@@ -44,17 +45,17 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
 
   const numbers = Array.from(new Set([...(status?.assigned_numbers || []), ...((status?.cached_numbers || []).map((n) => (typeof n === "string" ? n : n?.phone_number)).filter(Boolean))]));
   const trimmed = number.replace(/[\s()-]/g, "");
-  const invalid = trimmed && !E164.test(trimmed) ? "Use international format, for example +14155550123." : null;
+  const invalid = trimmed && !E164.test(trimmed) ? t("whatsapp.sender.invalid_number") : null;
 
   const save = async (value) => {
     setSaving(true);
     try {
       await saveTwilioCredentials({ accountId, whatsapp_number: value });
-      toast.success(value ? "WhatsApp sender saved" : "WhatsApp sender removed");
+      toast.success(value ? t("whatsapp.sender.saved") : t("whatsapp.sender.removed"));
       setNumber("");
       await load();
     } catch (err) {
-      toast.error(errorText(err, "Could not save the WhatsApp sender."));
+      toast.error(errorText(err, t("whatsapp.sender.save_failed")));
     } finally {
       setSaving(false);
     }
@@ -62,9 +63,9 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
 
   const remove = async () => {
     const ok = await confirmAction({
-      title: "Remove the WhatsApp sender?",
-      description: "WhatsApp messages from this sub-account will fail until you add a sender again.",
-      confirmText: "Remove Sender",
+      title: t("whatsapp.sender.remove_title"),
+      description: t("whatsapp.sender.remove_body"),
+      confirmText: t("whatsapp.sender.remove"),
       tone: "danger",
     });
     if (ok) save("");
@@ -73,20 +74,20 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
   const readOnlyNote = !canEdit && (
     <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
       <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-      <span className="min-w-0 flex-1">View only. Only account admins can change the WhatsApp sender.</span>
-      <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Change the WhatsApp sender">
-        Request edit access
+      <span className="min-w-0 flex-1">{t("whatsapp.sender.view_only")}</span>
+      <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label={t("whatsapp.sender.change_label")}>
+        {t("whatsapp.request_edit_access")}
       </RequestAccessButton>
     </div>
   );
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
+  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
   if (error) {
     return (
       <Section>
         <div className="flex items-center justify-between gap-4">
           <p role="alert" className="text-[13px] text-red-300">{error}</p>
-          <Button variant="outline" size="sm" onClick={load}>Try Again</Button>
+          <Button variant="outline" size="sm" onClick={load}>{t("whatsapp.try_again")}</Button>
         </div>
       </Section>
     );
@@ -99,9 +100,9 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
         <Section>
           <EmptyState
             icon={MessageCircle}
-            title="Connect Twilio first"
-            body="WhatsApp messages are sent through this sub-account's own Twilio account. Add your Account SID and Auth Token under Phone System, then come back to choose the WhatsApp sender."
-            action={<Button size="sm" variant="outline" asChild><Link to={`/account/${accountId}/settings-account?tab=phone`}>Open Phone System</Link></Button>}
+            title={t("whatsapp.sender.connect_title")}
+            body={t("whatsapp.sender.connect_body")}
+            action={<Button size="sm" variant="outline" asChild><Link to={`/account/${accountId}/settings-account?tab=phone`}>{t("whatsapp.sender.open_phone")}</Link></Button>}
           />
         </Section>
       </>
@@ -112,9 +113,9 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
     <>
       {readOnlyNote}
       <Section
-        title="WhatsApp Sender"
-        description="The Twilio number approved for WhatsApp that this sub-account sends from."
-        actions={status.whatsapp_configured ? <StatusPill tone="green">Configured</StatusPill> : <StatusPill tone="amber">Not set</StatusPill>}
+        title={t("whatsapp.sender.title")}
+        description={t("whatsapp.sender.description")}
+        actions={status.whatsapp_configured ? <StatusPill tone="green">{t("whatsapp.sender.configured")}</StatusPill> : <StatusPill tone="amber">{t("whatsapp.sender.not_set")}</StatusPill>}
       >
         <form
           className="space-y-4"
@@ -125,8 +126,8 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
           }}
         >
           <Field
-            label={status.whatsapp_configured ? "Replace sender number" : "Sender number"}
-            hint="The number must be registered as a WhatsApp sender in your Twilio Console (Messaging → Senders → WhatsApp senders)."
+            label={status.whatsapp_configured ? t("whatsapp.sender.replace_number") : t("whatsapp.sender.number")}
+            hint={t("whatsapp.sender.number_hint")}
             error={invalid}
           >
             <Input
@@ -140,34 +141,33 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
             />
           </Field>
           {numbers.length > 0 && (
-            <Field label="Or pick one of your Twilio numbers">
+            <Field label={t("whatsapp.sender.pick_number")}>
               <NativeSelect value="" onChange={(e) => e.target.value && setNumber(e.target.value)} disabled={!canEdit}>
-                <option value="">Choose a number…</option>
+                <option value="">{t("whatsapp.sender.choose_number")}</option>
                 {numbers.map((n) => <option key={n} value={n}>{n}</option>)}
               </NativeSelect>
             </Field>
           )}
           <div className="flex items-center justify-end gap-2">
             {status.whatsapp_configured && canEdit && (
-              <Button type="button" variant="ghost" size="sm" onClick={remove} disabled={saving}>Remove Sender</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={remove} disabled={saving}>{t("whatsapp.sender.remove")}</Button>
             )}
             {canEdit ? (
               <Button type="submit" size="sm" disabled={saving || !trimmed || Boolean(invalid)}>
                 {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {saving ? "Saving…" : "Save Sender"}
+                {saving ? t("common:status.saving") : t("whatsapp.sender.save")}
               </Button>
             ) : (
-              <LockedButton variant="default" size="sm" label="Change the WhatsApp sender" accountId={accountId} requestKey={REQUEST_KEY} help={ADMIN_ONLY_HELP}>
-                Save Sender
+              <LockedButton variant="default" size="sm" label={t("whatsapp.sender.change_label")} accountId={accountId} requestKey={REQUEST_KEY} help={t("whatsapp.admin_only")}>
+                {t("whatsapp.sender.save")}
               </LockedButton>
             )}
           </div>
         </form>
       </Section>
-      <Section title="Receiving WhatsApp replies">
+      <Section title={t("whatsapp.sender.replies_title")}>
         <p className="text-[13px] text-ink-2">
-          Set the sender&apos;s incoming message webhook in Twilio to the same <span className="font-mono text-[12px]">smsInbound</span> URL your SMS numbers use.
-          Replies then appear in Conversations next to SMS. WhatsApp only lets you start a conversation with an approved template; free-form replies work for 24 hours after the contact writes to you.
+          <Trans t={t} i18nKey="whatsapp.sender.replies_body" components={{ code: <span className="font-mono text-[12px]" /> }} />
         </p>
       </Section>
     </>

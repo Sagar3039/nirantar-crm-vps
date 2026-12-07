@@ -16,9 +16,9 @@ import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
 import { errorText } from "./api";
 import { vpsReadSubAccount, vpsSaveSubAccount as saveSubAccountFields } from "@/lib/crmVpsApi";
 import { pgCreatePipeline, pgListPipelines, pgSetDefaultPipeline, pgUpdatePipeline } from "@/lib/opportunitiesApi";
+import { useTranslation } from "@/i18n/react";
 
 const REQUEST_KEY = "settings:opportunities-pipelines";
-const VIEWER_REASON = "Viewers can look but not change anything.";
 
 /**
  * Settings > Opportunities & Pipelines: the sub-account's Pipeline docs (create / edit stages / duplicate / delete,
@@ -30,6 +30,7 @@ const VIEWER_REASON = "Viewers can look but not change anything.";
  * at the top offers "Request edit access", so nobody wonders where the controls went.
  */
 export default function PipelinesSettings({ accountId, canEdit }) {
+  const { t } = useTranslation("settings");
   const [pipelines, setPipelines] = useState([]);
   const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -54,7 +55,7 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       Promise.all(list.map((p) => countDeals(accountId, p.id).then((n) => [p.id, n]).catch(() => [p.id, null])))
         .then((pairs) => setCounts(Object.fromEntries(pairs)));
     } catch (err) {
-      toast.error(errorText(err, "Could not load pipelines."));
+      toast.error(errorText(err, t("pipelines.load_failed")));
     } finally {
       setLoading(false);
     }
@@ -84,10 +85,10 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       let name = base;
       for (let i = 2; pipelines.some((x) => x.name === name); i += 1) name = `${base} ${i}`;
       await pgCreatePipeline(accountId, { name, stages: p.stages || [], fresh_ids: true, lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons : [] });
-      toast.success(`Created “${name}”`);
+      toast.success(t("pipelines.duplicated", { name }));
       await load();
     } catch (err) {
-      toast.error(errorText(err, "Could not duplicate the pipeline."));
+      toast.error(errorText(err, t("pipelines.duplicate_failed")));
     }
   };
   const writeDefault = (id) => pgSetDefaultPipeline(accountId, id);
@@ -98,10 +99,10 @@ export default function PipelinesSettings({ accountId, canEdit }) {
   const setDefault = async (id) => {
     try {
       await writeDefault(id);
-      toast.success("Default pipeline updated");
+      toast.success(t("pipelines.default_updated"));
       await load();
     } catch (err) {
-      toast.error(errorText(err, "Could not change the default pipeline."));
+      toast.error(errorText(err, t("pipelines.default_failed")));
       throw err;
     }
   };
@@ -122,7 +123,7 @@ export default function PipelinesSettings({ accountId, canEdit }) {
       setReasons(next);
       return true;
     } catch (err) {
-      toast.error(errorText(err, "Could not save lost reasons."));
+      toast.error(errorText(err, t("pipelines.reasons_failed")));
       return false;
     } finally {
       setSavingReasons(false);
@@ -134,7 +135,7 @@ export default function PipelinesSettings({ accountId, canEdit }) {
     const r = newReason.trim();
     if (!r) return;
     if (reasons.some((x) => x.toLowerCase() === r.toLowerCase())) {
-      toast.error("That lost reason already exists.");
+      toast.error(t("pipelines.reason_exists"));
       return;
     }
     if (await persistReasons([...reasons, r])) setNewReason("");
@@ -146,52 +147,52 @@ export default function PipelinesSettings({ accountId, canEdit }) {
     try {
       await saveSubAccountFields(accountId, { "opportunity_settings.allow_duplicate_opportunities": value });
       setAccount((a) => ({ ...(a || {}), opportunity_settings: { ...(a?.opportunity_settings || {}), allow_duplicate_opportunities: value } }));
-      toast.success(value ? "Contacts can now have more than one open opportunity per pipeline" : "One open opportunity per contact per pipeline");
+      toast.success(value ? t("pipelines.duplicates_on") : t("pipelines.duplicates_off"));
     } catch (err) {
-      toast.error(errorText(err, "Could not save the setting."));
+      toast.error(errorText(err, t("pipelines.setting_failed")));
     } finally {
       setSavingSetting(false);
     }
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
+  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
 
   const defaultPipeline = pipelines.find((p) => p.is_default) || null;
   const countLabel = (id) => {
     const n = counts[id];
     if (n === undefined || n === null) return "";
-    return ` · ${n} ${n === 1 ? "opportunity" : "opportunities"}`;
+    return ` · ${t("pipelines.opportunity_count", { count: n })}`;
   };
 
-  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: VIEWER_REASON };
+  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: t("pipelines.viewer_reason") };
 
   return (
     <>
       {!canEdit && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
           <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">View only. You can see the pipelines and their settings, but not add or change them.</span>
-          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit pipelines">
-            Request edit access
+          <span className="min-w-0 flex-1">{t("pipelines.view_only")}</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label={t("pipelines.edit_label")}>
+            {t("pipelines.request_edit_access")}
           </RequestAccessButton>
         </div>
       )}
       <Section
         flush
-        title="Pipelines"
-        description="Stages your opportunities move through. Deals keep their stage when you rename it."
+        title={t("pipelines.title")}
+        description={t("pipelines.description")}
         actions={canEdit
-          ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}><Plus aria-hidden="true" />Add Pipeline</Button>
-          : <LockedButton variant="default" size="sm" icon={Plus} label="Edit pipelines" {...lockProps}>Add Pipeline</LockedButton>}
+          ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}><Plus aria-hidden="true" />{t("pipelines.add")}</Button>
+          : <LockedButton variant="default" size="sm" icon={Plus} label={t("pipelines.edit_label")} {...lockProps}>{t("pipelines.add")}</LockedButton>}
       >
         {pipelines.length === 0 ? (
           <EmptyState
             icon={GitBranch}
-            title="No pipelines yet"
-            body="Create a pipeline to start tracking opportunities in this sub-account."
+            title={t("pipelines.empty_title")}
+            body={t("pipelines.empty_body")}
             action={canEdit
-              ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}>Add Pipeline</Button>
-              : <LockedButton variant="default" size="sm" label="Edit pipelines" {...lockProps}>Add Pipeline</LockedButton>}
+              ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}>{t("pipelines.add")}</Button>
+              : <LockedButton variant="default" size="sm" label={t("pipelines.edit_label")} {...lockProps}>{t("pipelines.add")}</LockedButton>}
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -201,18 +202,18 @@ export default function PipelinesSettings({ accountId, canEdit }) {
                 <li key={p.id} className="flex items-center justify-between gap-4 px-5 py-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 text-[13.5px] font-medium text-ink">
-                      <span className="truncate">{p.name || "Untitled pipeline"}</span>
-                      {p.is_default && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                      <span className="truncate">{p.name || t("pipelines.untitled")}</span>
+                      {p.is_default && <StatusPill tone="blue" dot={false}>{t("pipelines.default")}</StatusPill>}
                     </p>
                     <p className="mt-0.5 truncate text-[12.5px] text-ink-3">
-                      {stages.length} {stages.length === 1 ? "stage" : "stages"}{countLabel(p.id)}
+                      {t("pipelines.stage_count", { count: stages.length })}{countLabel(p.id)}
                       {stages.length ? ` · ${stages.map((s) => s.name).join(" → ")}` : ""}
                     </p>
                   </div>
                   {canEdit && (
                     <div className="flex shrink-0 items-center gap-1">
-                      {!p.is_default && <Button variant="ghost" size="sm" onClick={() => setDefault(p.id).catch(() => null)}>Make Default</Button>}
-                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Duplicate ${p.name}`} title="Duplicate" onClick={() => duplicatePipeline(p)}>
+                      {!p.is_default && <Button variant="ghost" size="sm" onClick={() => setDefault(p.id).catch(() => null)}>{t("pipelines.make_default")}</Button>}
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("pipelines.duplicate_label", { name: p.name })} title={t("pipelines.duplicate")} onClick={() => duplicatePipeline(p)}>
                         <Copy aria-hidden="true" />
                       </Button>
                       {pipelines.length > 1 && (
@@ -220,15 +221,15 @@ export default function PipelinesSettings({ accountId, canEdit }) {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-ink-3 hover:bg-red-500/10 hover:text-red-300"
-                          aria-label={`Delete ${p.name}`}
-                          title="Delete"
+                          aria-label={t("pipelines.delete_label", { name: p.name })}
+                          title={t("common:actions.delete")}
                           disabled={checkingId === p.id}
                           onClick={() => requestDelete(p)}
                         >
                           {checkingId === p.id ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
                         </Button>
                       )}
-                      <Button variant="outline" size="sm" onClick={() => setEditing({ mode: "edit", pipeline: p })}><Pencil aria-hidden="true" />Edit</Button>
+                      <Button variant="outline" size="sm" onClick={() => setEditing({ mode: "edit", pipeline: p })}><Pencil aria-hidden="true" />{t("common:actions.edit")}</Button>
                     </div>
                   )}
                 </li>
@@ -238,31 +239,30 @@ export default function PipelinesSettings({ accountId, canEdit }) {
         )}
       </Section>
 
-      <Section title="Opportunity Settings" description="Rules that apply to every pipeline in this sub-account.">
+      <Section title={t("pipelines.settings_title")} description={t("pipelines.settings_description")}>
         <div className="divide-y divide-line">
           <Field
             layout="row"
             className="pt-0"
-            label="Default pipeline"
-            hint="Opens first on the Opportunities board and is used when a new opportunity doesn't name a pipeline."
+            label={t("pipelines.default_pipeline")}
+            hint={t("pipelines.default_pipeline_hint")}
           >
             <NativeSelect
               value={defaultPipeline?.id || ""}
               disabled={!canEdit || pipelines.length === 0}
               onChange={(e) => e.target.value && setDefault(e.target.value).catch(() => null)}
             >
-              {!defaultPipeline && <option value="">Choose a pipeline</option>}
-              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}</option>)}
+              {!defaultPipeline && <option value="">{t("pipelines.choose")}</option>}
+              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name || t("pipelines.untitled")}</option>)}
             </NativeSelect>
           </Field>
           <div className="grid gap-3 py-4 pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
             <div className="space-y-0.5">
               <label htmlFor="opp-allow-duplicates" className="block text-[12.5px] font-medium text-ink-2">
-                Allow more than one open opportunity per contact in the same pipeline
+                {t("pipelines.allow_duplicates")}
               </label>
               <p className="text-[12px] text-ink-3">
-                When off, a contact can only have one open opportunity in each pipeline. Imports skip the extra ones
-                unless you choose otherwise. Won, lost and abandoned opportunities never count.
+                {t("pipelines.allow_duplicates_hint")}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -278,9 +278,9 @@ export default function PipelinesSettings({ accountId, canEdit }) {
         </div>
       </Section>
 
-      <Section title="Lost Reasons" description="The choices your team picks from when an opportunity is marked lost. Every pipeline uses this list unless it has its own (Edit → Lost Reasons → Custom for this pipeline).">
+      <Section title={t("pipelines.reasons_title")} description={t("pipelines.reasons_description")}>
         {reasons.length === 0 ? (
-          <p className="text-[13px] text-ink-3">Using the default list: {DEFAULT_LOST_REASONS.join(", ")}. Add your own reasons to replace it.</p>
+          <p className="text-[13px] text-ink-3">{t("pipelines.reasons_default", { list: DEFAULT_LOST_REASONS.join(", ") })}</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {reasons.map((r) => (
@@ -289,7 +289,7 @@ export default function PipelinesSettings({ accountId, canEdit }) {
                 {canEdit && (
                   <button
                     type="button"
-                    aria-label={`Remove ${r}`}
+                    aria-label={t("pipelines.remove_reason", { reason: r })}
                     disabled={savingReasons}
                     onClick={() => persistReasons(reasons.filter((x) => x !== r))}
                     className="grid h-5 w-5 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink"
@@ -303,15 +303,15 @@ export default function PipelinesSettings({ accountId, canEdit }) {
         )}
         {!canEdit ? (
           <div className="mt-4">
-            <LockedButton icon={Plus} label="Edit lost reasons" {...lockProps}>Add Reason</LockedButton>
+            <LockedButton icon={Plus} label={t("pipelines.edit_reasons_label")} {...lockProps}>{t("pipelines.add_reason")}</LockedButton>
           </div>
         ) : (
           <form onSubmit={addReason} className="mt-4 flex gap-2">
-            <label htmlFor="lost-reason-new" className="sr-only">New lost reason</label>
-            <Input id="lost-reason-new" value={newReason} onChange={(e) => setNewReason(e.target.value)} placeholder="e.g. Chose a competitor" maxLength={80} />
+            <label htmlFor="lost-reason-new" className="sr-only">{t("pipelines.new_reason")}</label>
+            <Input id="lost-reason-new" value={newReason} onChange={(e) => setNewReason(e.target.value)} placeholder={t("pipelines.new_reason_placeholder")} maxLength={80} />
             <Button type="submit" variant="outline" disabled={savingReasons || !newReason.trim()}>
               {savingReasons && <Loader2 aria-hidden="true" className="animate-spin" />}
-              Add Reason
+              {t("pipelines.add_reason")}
             </Button>
           </form>
         )}

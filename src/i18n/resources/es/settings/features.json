@@ -1,0 +1,84 @@
+{
+  "saved": "Funciones y límites de uso guardados",
+  "save_failed": "No se pudieron guardar las funciones y los límites",
+  "limits_title": "Límites de uso",
+  "limits_description": "Define el máximo de usuarios y contactos permitidos en esta subcuenta. Déjalo en blanco para que no haya límite.",
+  "user_limit": "Límite de usuarios",
+  "user_limit_hint": "Máximo de miembros del equipo permitidos.",
+  "contact_limit": "Límite de contactos",
+  "contact_limit_hint": "Máximo de contactos guardados en esta subcuenta.",
+  "unlimited": "Ilimitado",
+  "modules_title": "Funciones y módulos ({{enabled}}/{{total}} activados)",
+  "modules_description": "Controla a qué módulos y herramientas tiene acceso esta subcuenta.",
+  "search": "Buscar funciones…",
+  "enable_all": "Activar todo",
+  "disable_all": "Desactivar todo",
+  "save": "Guardar funciones y límites",
+  "modules": {
+    "automation": {
+      "name": "Automatización y flujos de trabajo",
+      "category": "Automatización",
+      "desc": "Disparadores, flujos de trabajo y automatizaciones de varios pasos."
+    },
+    "calendars": {
+      "name": "Calendarios y citas",
+      "category": "Calendario",
+      "desc": "Reservas en línea, calendarios y disponibilidad."
+    },
+    "contacts": {
+      "name": "Contactos y CRM",
+      "category": "CRM",
+      "desc": "Listas inteligentes, etiquetas, acciones masivas y registros de empresas."
+    },
+    "conversations": {
+      "name": "Conversaciones y bandeja de entrada",
+      "category": "Conversaciones",
+      "desc": "SMS, correo, WhatsApp y chat interno del equipo."
+    },
+    "marketing": {
+      "name": "Marketing y campañas",
+      "category": "Marketing",
+      "desc": "Planificador social, email marketing y gestor de afiliados."
+    },
+    "opportunities": {
+      "name": "Oportunidades y embudos",
+      "category": "CRM",
+      "desc": "Tablero de negocios, etapas de venta y previsiones."
+    },
+    "payments": {
+      "name": "Pagos y facturación",
+      "category": "Pagos",
+      "desc": "Facturas, transacciones, suscripciones y Razorpay/Stripe."
+    },
+    "reporting": {
+      "name": "Informes y paneles",
+      "category": "Informes",
+      "desc": "Atribución, llamadas, citas y analítica de ventas."
+    },
+    "sites": {
+      "name": "Sitios, funnels y formularios",
+      "category": "Sitios",
+      "desc": "Páginas de destino, sitios web, encuestas y formularios."
+    },
+    "media": {
+      "name": "Almacenamiento de medios",
+      "category": "Medios",
+      "desc": "Biblioteca de recursos, imágenes, documentos y videos."
+    },
+    "memberships": {
+      "name": "Membresías y cursos",
+      "category": "Membresías",
+      "desc": "Portal de clientes, cursos y productos digitales."
+    },
+    "reputation": {
+      "name": "Gestión de la reputación",
+      "category": "Reputación",
+      "desc": "Solicitudes de reseñas, seguimiento de opiniones y widgets."
+    },
+    "ai_agents": {
+      "name": "Agentes y asistentes de IA",
+      "category": "Agentes de IA",
+      "desc": "IA de conversación, generación de contenido y asistentes."
+    }
+  }
+}

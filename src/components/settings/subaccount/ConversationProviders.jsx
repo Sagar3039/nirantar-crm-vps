@@ -5,6 +5,7 @@ import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
 import { listMailboxConnections, MAILBOX_PROVIDERS } from "@/lib/mailboxService";
 import { getSmsSettings } from "@/lib/smsProviderApi";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Which messaging providers this sub-account has connected, and how Conversations routes sends
@@ -12,6 +13,7 @@ import { getSmsSettings } from "@/lib/smsProviderApi";
  * Twilio or MSG91, functions/src/sms/routing.js); the rest is automatic, so this screen only reports it.
  */
 export default function ConversationProviders({ accountId }) {
+  const { t } = useTranslation("settings");
   const [loading, setLoading] = useState(true);
   const [twilio, setTwilio] = useState(null);
   const [email, setEmail] = useState(null);
@@ -38,7 +40,7 @@ export default function ConversationProviders({ accountId }) {
     return () => { cancelled = true; };
   }, [accountId]);
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
+  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
 
   const mail = emailSummary(email);
   const mailboxLabel = mailboxes.length
@@ -47,49 +49,49 @@ export default function ConversationProviders({ accountId }) {
 
   return (
     <>
-      <Section title="Connected Providers" description="What this sub-account can send through right now.">
+      <Section title={t("providers.connected_title")} description={t("providers.connected_description")}>
         <ul className="divide-y divide-line">
           <li className="flex items-center justify-between gap-4 py-3 first:pt-0">
             <div>
-              <p className="text-[13.5px] font-medium text-ink">Twilio (SMS, WhatsApp, Calls)</p>
-              <p className="text-[12.5px] text-ink-3">{twilio?.connected ? `Account ${twilio.account_sid_masked || ""}` : "Not connected in Phone System."}</p>
+              <p className="text-[13.5px] font-medium text-ink">{t("providers.twilio_name")}</p>
+              <p className="text-[12.5px] text-ink-3">{twilio?.connected ? t("providers.twilio_account", { sid: twilio.account_sid_masked || "" }) : t("providers.twilio_not_connected")}</p>
             </div>
-            <StatusPill tone={twilio?.connected ? "green" : "amber"}>{twilio?.connected ? "Connected" : "Not connected"}</StatusPill>
+            <StatusPill tone={twilio?.connected ? "green" : "amber"}>{twilio?.connected ? t("providers.connected") : t("providers.not_connected")}</StatusPill>
           </li>
           {sms?.provider === "msg91" && (
             <li className="flex items-center justify-between gap-4 py-3">
               <div>
-                <p className="text-[13.5px] font-medium text-ink">MSG91 (SMS in India)</p>
-                <p className="text-[12.5px] text-ink-3">{sms.msg91?.configured ? `${sms.dlt?.active_count || 0} approved DLT templates.` : "Auth key missing in SMS Provider."}</p>
+                <p className="text-[13.5px] font-medium text-ink">{t("providers.msg91_name")}</p>
+                <p className="text-[12.5px] text-ink-3">{sms.msg91?.configured ? t("providers.msg91_templates", { count: sms.dlt?.active_count || 0 }) : t("providers.msg91_missing")}</p>
               </div>
-              <StatusPill tone={sms.msg91?.configured ? "green" : "amber"}>{sms.msg91?.configured ? "Connected" : "Not connected"}</StatusPill>
+              <StatusPill tone={sms.msg91?.configured ? "green" : "amber"}>{sms.msg91?.configured ? t("providers.connected") : t("providers.not_connected")}</StatusPill>
             </li>
           )}
           <li className="flex items-center justify-between gap-4 py-3">
             <div className="min-w-0">
-              <p className="text-[13.5px] font-medium text-ink">Email</p>
-              <p className="break-words text-[12.5px] text-ink-3">{mail.detail || "Its status could not be read."}{mail.ready ? ` (${mail.carrier})` : ""}</p>
+              <p className="text-[13.5px] font-medium text-ink">{t("providers.email")}</p>
+              <p className="break-words text-[12.5px] text-ink-3">{mail.detail || t("providers.email_unknown")}{mail.ready ? ` (${mail.carrier})` : ""}</p>
             </div>
             <StatusPill tone={mail.tone} className="shrink-0">{mail.label}</StatusPill>
           </li>
           <li className="flex items-center justify-between gap-4 py-3 last:pb-0">
             <div>
-              <p className="text-[13.5px] font-medium text-ink">Your Mailbox (Gmail / Outlook)</p>
-              <p className="text-[12.5px] text-ink-3">{mailboxLabel || "Connect under Email Synchronization."}</p>
+              <p className="text-[13.5px] font-medium text-ink">{t("providers.mailbox_name")}</p>
+              <p className="text-[12.5px] text-ink-3">{mailboxLabel || t("providers.mailbox_connect")}</p>
             </div>
-            <StatusPill tone={mailboxes.length ? "green" : "neutral"}>{mailboxes.length ? "Connected" : "Not connected"}</StatusPill>
+            <StatusPill tone={mailboxes.length ? "green" : "neutral"}>{mailboxes.length ? t("providers.connected") : t("providers.not_connected")}</StatusPill>
           </li>
         </ul>
       </Section>
 
-      <Section title="How Messages Are Sent" description="The routing Conversations uses today. The SMS service is chosen in Settings → SMS Provider; the rest is automatic.">
+      <Section title={t("providers.routing_title")} description={t("providers.routing_description")}>
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-ink-2">
           {sms?.provider === "msg91" ? (
-            <li>SMS goes through MSG91, and only when it matches an approved DLT template (Settings → SMS Provider, Compliance). WhatsApp and calls go through Twilio.</li>
+            <li>{t("providers.routing_msg91")}</li>
           ) : (
-            <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
+            <li>{t("providers.routing_twilio")}</li>
           )}
-          <li className="break-words">Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account&apos;s email service{mail.from ? ` as ${mail.from}` : ""} (Settings → Email Services).</li>
+          <li className="break-words">{mail.from ? t("providers.routing_email_from", { from: mail.from }) : t("providers.routing_email")}</li>
         </ul>
       </Section>
     </>
