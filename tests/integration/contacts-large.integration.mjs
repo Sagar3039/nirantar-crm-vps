@@ -212,7 +212,11 @@ const confirmDelete = [...document.querySelectorAll('[role="dialog"] button, [ro
 const typed = document.querySelector('[role="dialog"] input[type="text"], [role="alertdialog"] input');
 if (typed) await setValue(typed, 'DELETE');
 await click(confirmDelete, 'confirm delete', 25);
-const job = (await vps.pool.query("SELECT type, total FROM jobs WHERE sub_account_id = 'S1' ORDER BY created_at DESC LIMIT 1")).rows[0];
+// The job row is written when the server answers the delete request, which can land after the click settles (a slow
+// runner): poll for it (up to ~10 s) instead of reading once. The check below stays strict.
+const lastJob = async () => (await vps.pool.query("SELECT type, total FROM jobs WHERE sub_account_id = 'S1' ORDER BY created_at DESC LIMIT 1")).rows[0];
+let job = await lastJob();
+for (const end = Date.now() + 10000; job?.type !== 'contacts_delete' && Date.now() < end;) { await settle(5); job = await lastJob(); }
 check('bulk delete: one server job for all 8,000', job?.type === 'contacts_delete' && Number(job.total) === 8000, JSON.stringify(job));
 
 // ---- other tabs -------------------------------------------------------------------------------------------------
