@@ -7,6 +7,7 @@ import { EmptyState, Field, NativeSelect, Segmented, StatusPill } from "@/compon
 import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { contactDisplayName, sortTasks, taskIsDone, toDateInput } from "./opportunityForm";
 import { listWhere, addRecord, updateRecord, deleteRecord } from "./records";
 import { TabLoading, TabError, NoContactState, errorText } from "./shared";
@@ -18,6 +19,7 @@ const today = () => toDateInput(new Date());
  * here) plus docs in the older Task collection. assigned_to holds the assignee's uid.
  */
 export default function TasksTab({ idBase, accountId, agencyId, contact, deal, user, people = [] }) {
+  const { t } = useTranslation("pipeline");
   const contactId = contact?.id || null;
   const [tasks, setTasks] = useState(null);
   const [error, setError] = useState("");
@@ -37,12 +39,12 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
         listWhere("Activity", { contact_id: contactId, sub_account_id: accountId, type: "task" }),
         listWhere("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
       ]);
-      setTasks([...acts.map((t) => ({ ...t, _coll: "Activity" })), ...direct.map((t) => ({ ...t, _coll: "Task" }))]);
+      setTasks([...acts.map((x) => ({ ...x, _coll: "Activity" })), ...direct.map((x) => ({ ...x, _coll: "Task" }))]);
     } catch (err) {
       setTasks([]);
-      setError(errorText(err, "Tasks could not be loaded."));
+      setError(errorText(err, t("modal.tasks.load_failed")));
     }
-  }, [contactId, accountId]);
+  }, [contactId, accountId, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -54,27 +56,27 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
 
   const visible = useMemo(() => {
     const list = sortTasks(tasks || []);
-    if (filter === "open") return list.filter((t) => !taskIsDone(t));
+    if (filter === "open") return list.filter((x) => !taskIsDone(x));
     if (filter === "done") return list.filter(taskIsDone);
     return list;
   }, [tasks, filter]);
 
-  if (!contactId) return <NoContactState what="Tasks" />;
+  if (!contactId) return <NoContactState what={t("modal.tasks.what")} />;
 
   const people2 = people.some((p) => p.id === user?.uid) || !user?.uid
     ? people
-    : [{ id: user.uid, name: user.displayName || user.email || "Me", email: user.email }, ...people];
+    : [{ id: user.uid, name: user.displayName || user.email || "Me" /* i18n-ignore: stored assignee name (data) */, email: user.email }, ...people];
 
   const addTask = async () => {
-    const t = title.trim();
-    if (!t || adding) return;
+    const name = title.trim();
+    if (!name || adding) return;
     setAdding(true);
     try {
       const now = new Date().toISOString();
       const person = people2.find((p) => p.id === assignee);
       const created = await addRecord(accountId, "Activity", {
         type: "task",
-        title: t,
+        title: name,
         description: "",
         contact_id: contactId,
         contact_name: contactDisplayName(contact),
@@ -86,7 +88,7 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
         completed: false,
         assigned_to: assignee || null,
         assignee_id: assignee || null,
-        assignee_name: person?.name || (assignee ? "Team member" : "Unassigned"),
+        assignee_name: person?.name || (assignee ? "Team member" : "Unassigned"), // i18n-ignore: stored assignee name (data)
         created_by: user?.uid || undefined,
         created_date: now,
         created_at: now,
@@ -95,9 +97,9 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
       setTitle("");
       setDue("");
       setFilter((f) => (f === "done" ? "open" : f));
-      toast.success("Task created");
+      toast.success(t("modal.tasks.created"));
     } catch (err) {
-      toast.error(errorText(err, "The task could not be created."));
+      toast.error(errorText(err, t("modal.tasks.create_failed")));
     } finally {
       setAdding(false);
     }
@@ -107,26 +109,26 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
     const done = !taskIsDone(task);
     const patch = { status: done ? "completed" : "pending", completed: done, updated_at: new Date().toISOString() };
     setBusyId(task.id);
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...patch } : t)));
+    setTasks((prev) => prev.map((x) => (x.id === task.id ? { ...x, ...patch } : x)));
     try {
       await updateRecord(accountId, task._coll, task.id, patch);
     } catch (err) {
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
-      toast.error(errorText(err, "The task could not be updated."));
+      setTasks((prev) => prev.map((x) => (x.id === task.id ? task : x)));
+      toast.error(errorText(err, t("modal.tasks.update_failed")));
     } finally {
       setBusyId(null);
     }
   };
 
   const remove = async (task) => {
-    if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
+    if (!(await confirmAction({ title: t("modal.tasks.delete_title"), description: t("modal.tasks.delete_body"), confirmText: t("modal.tasks.delete_confirm") }))) return;
     setBusyId(task.id);
     try {
       await deleteRecord(accountId, task._coll, task.id);
-      setTasks((prev) => prev.filter((t) => t.id !== task.id));
-      toast.success("Task deleted");
+      setTasks((prev) => prev.filter((x) => x.id !== task.id));
+      toast.success(t("modal.tasks.deleted"));
     } catch (err) {
-      toast.error(errorText(err, "The task could not be deleted."));
+      toast.error(errorText(err, t("modal.tasks.delete_failed")));
     } finally {
       setBusyId(null);
     }
@@ -141,86 +143,86 @@ export default function TasksTab({ idBase, accountId, agencyId, contact, deal, u
         onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); addTask(); }}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_150px_180px]">
-          <Field label="New task" required>
-            <Input id={`${idBase}-task-title`} autoComplete="off" placeholder="e.g. Send the quote" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Field label={t("modal.tasks.new")} required>
+            <Input id={`${idBase}-task-title`} autoComplete="off" placeholder={t("modal.tasks.placeholder")} value={title} onChange={(e) => setTitle(e.target.value)} />
           </Field>
-          <Field label="Due date">
+          <Field label={t("modal.tasks.due_date")}>
             <Input id={`${idBase}-task-due`} type="date" value={due} onChange={(e) => setDue(e.target.value)} className="tabular-nums" />
           </Field>
-          <Field label="Assign to">
+          <Field label={t("modal.tasks.assign_to")}>
             <NativeSelect id={`${idBase}-task-assignee`} value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">Unassigned</option>
-              {people2.map((p) => <option key={p.id} value={p.id}>{p.id === user?.uid ? `${p.name} (me)` : p.name}</option>)}
+              <option value="">{t("modal.tasks.unassigned")}</option>
+              {people2.map((p) => <option key={p.id} value={p.id}>{p.id === user?.uid ? t("modal.tasks.me", { name: p.name }) : p.name}</option>)}
             </NativeSelect>
           </Field>
         </div>
         <div className="mt-3 flex justify-end">
-          <Button type="submit" size="sm" disabled={!title.trim() || adding}>{adding ? "Adding…" : "Add Task"}</Button>
+          <Button type="submit" size="sm" disabled={!title.trim() || adding}>{adding ? t("modal.tasks.adding") : t("modal.tasks.add")}</Button>
         </div>
       </form>
 
       <div className="flex items-center justify-between gap-3">
         <Segmented
-          aria-label="Show tasks"
+          aria-label={t("modal.tasks.show")}
           value={filter}
           onChange={setFilter}
           items={[
-            { key: "open", label: `Open${tasks ? ` (${counts.open})` : ""}` },
-            { key: "done", label: `Done${tasks ? ` (${counts.done})` : ""}` },
-            { key: "all", label: "All" },
+            { key: "open", label: tasks ? t("modal.tasks.open_count", { count: counts.open }) : t("modal.tasks.open") },
+            { key: "done", label: tasks ? t("modal.tasks.done_count", { count: counts.done }) : t("modal.tasks.done") },
+            { key: "all", label: t("modal.tasks.all") },
           ]}
         />
       </div>
 
       {error && <TabError message={error} onRetry={load} />}
       {tasks === null ? (
-        <TabLoading label="Loading tasks…" />
+        <TabLoading label={t("modal.tasks.loading")} />
       ) : visible.length === 0 ? (
         !error && (
           <EmptyState
             compact
             icon={CheckSquare}
-            title={filter === "done" ? "No finished tasks" : filter === "open" ? "No open tasks" : "No tasks yet"}
-            body={filter === "done" ? "Tasks you tick off show up here." : "Add a task above to plan the next step with this contact."}
+            title={filter === "done" ? t("modal.tasks.empty_done") : filter === "open" ? t("modal.tasks.empty_open") : t("modal.tasks.empty_all")}
+            body={filter === "done" ? t("modal.tasks.empty_done_body") : t("modal.tasks.empty_body")}
           />
         )
       ) : (
-        <ul className="space-y-2" aria-label="Tasks">
-          {visible.map((t) => {
-            const done = taskIsDone(t);
-            const dueStr = toDateInput(t.due_date);
+        <ul className="space-y-2" aria-label={t("modal.tasks.list_label")}>
+          {visible.map((x) => {
+            const done = taskIsDone(x);
+            const dueStr = toDateInput(x.due_date);
             const overdue = !done && dueStr && dueStr < todayStr;
             const dueToday = !done && dueStr && dueStr === todayStr;
-            const who = t.assigned_to || t.assignee_id;
-            const checkboxId = `${idBase}-task-${t.id}`;
+            const who = x.assigned_to || x.assignee_id;
+            const checkboxId = `${idBase}-task-${x.id}`;
             return (
-              <li key={t.id} className={cn("flex items-start gap-3 rounded-xl border border-line bg-surface-1 p-3", done && "bg-surface-2")}>
+              <li key={x.id} className={cn("flex items-start gap-3 rounded-xl border border-line bg-surface-1 p-3", done && "bg-surface-2")}>
                 <input
                   id={checkboxId}
                   type="checkbox"
                   checked={done}
-                  disabled={busyId === t.id}
-                  onChange={() => toggle(t)}
+                  disabled={busyId === x.id}
+                  onChange={() => toggle(x)}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-[#2563eb]"
                 />
                 <div className="min-w-0 flex-1">
                   <label htmlFor={checkboxId} className={cn("block cursor-pointer text-[13px] font-medium text-ink", done && "text-ink-3 line-through")}>
-                    {t.title || "Untitled task"}
+                    {x.title || t("modal.tasks.untitled")}
                   </label>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-3">
                     {dueStr && (
-                      overdue ? <StatusPill tone="red">Overdue · {dueStr}</StatusPill>
-                        : dueToday ? <StatusPill tone="amber">Due today</StatusPill>
-                          : <span className="tabular-nums">Due {dueStr}</span>
+                      overdue ? <StatusPill tone="red">{t("modal.tasks.overdue", { date: dueStr })}</StatusPill>
+                        : dueToday ? <StatusPill tone="amber">{t("modal.tasks.due_today")}</StatusPill>
+                          : <span className="tabular-nums">{t("modal.tasks.due", { date: dueStr })}</span>
                     )}
-                    <span>{who ? assigneeLabel(who, people2, "Team member") : t.assignee_name || "Unassigned"}</span>
+                    <span>{who ? assigneeLabel(who, people2, t("modal.tasks.team_member")) : x.assignee_name || t("modal.tasks.unassigned")}</span>
                   </div>
                 </div>
                 <button
                   type="button"
-                  aria-label={`Delete task ${t.title || ""}`.trim()}
-                  disabled={busyId === t.id}
-                  onClick={() => remove(t)}
+                  aria-label={t("modal.tasks.delete_label", { title: x.title || "" }).trim()}
+                  disabled={busyId === x.id}
+                  onClick={() => remove(x)}
                   className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />

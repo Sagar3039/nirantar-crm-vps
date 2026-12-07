@@ -8,12 +8,13 @@ import { isOpportunityCustomField } from "../modal/opportunityForm.js";
 export const ME = "__me";
 export const UNASSIGNED = "__unassigned";
 
+// English labels: screens translate them by key (t(`board.status.${key}`, { defaultValue: label })).
 export const STATUS_FILTERS = [
-  { key: "open", label: "Open" },
-  { key: "won", label: "Won" },
-  { key: "lost", label: "Lost" },
-  { key: "abandoned", label: "Abandoned" },
-  { key: "all", label: "All statuses" },
+  { key: "open", label: "Open" }, // i18n-ignore
+  { key: "won", label: "Won" }, // i18n-ignore
+  { key: "lost", label: "Lost" }, // i18n-ignore
+  { key: "abandoned", label: "Abandoned" }, // i18n-ignore
+  { key: "all", label: "All statuses" }, // i18n-ignore
 ];
 
 export const DEFAULT_FILTERS = Object.freeze({
@@ -281,13 +282,13 @@ export function searchDeals(deals, q) {
 export const DEFAULT_SORT = Object.freeze({ key: "created", dir: "desc" });
 
 export const SORT_PRESETS = [
-  { id: "created_desc", label: "Newest first", sort: { key: "created", dir: "desc" } },
-  { id: "created_asc", label: "Oldest first", sort: { key: "created", dir: "asc" } },
-  { id: "updated_desc", label: "Recently updated", sort: { key: "updated", dir: "desc" } },
-  { id: "value_desc", label: "Highest value", sort: { key: "value", dir: "desc" } },
-  { id: "value_asc", label: "Lowest value", sort: { key: "value", dir: "asc" } },
-  { id: "name_asc", label: "Name (A to Z)", sort: { key: "name", dir: "asc" } },
-  { id: "days_in_stage_desc", label: "Longest in stage", sort: { key: "days_in_stage", dir: "desc" } },
+  { id: "created_desc", label: "Newest first", sort: { key: "created", dir: "desc" } }, // i18n-ignore
+  { id: "created_asc", label: "Oldest first", sort: { key: "created", dir: "asc" } }, // i18n-ignore
+  { id: "updated_desc", label: "Recently updated", sort: { key: "updated", dir: "desc" } }, // i18n-ignore
+  { id: "value_desc", label: "Highest value", sort: { key: "value", dir: "desc" } }, // i18n-ignore
+  { id: "value_asc", label: "Lowest value", sort: { key: "value", dir: "asc" } }, // i18n-ignore
+  { id: "name_asc", label: "Name (A to Z)", sort: { key: "name", dir: "asc" } }, // i18n-ignore
+  { id: "days_in_stage_desc", label: "Longest in stage", sort: { key: "days_in_stage", dir: "desc" } }, // i18n-ignore
 ];
 
 export const SORT_KEY_LABELS = {
@@ -309,11 +310,14 @@ export function normalizeSort(raw) {
   return { key, dir };
 }
 
-export function sortLabel(sort) {
+/** The sort order in words. `t` (the "pipeline" namespace's) gives it in the person's language; without it, English. */
+export function sortLabel(sort, t = null) {
   const s = normalizeSort(sort);
   const preset = SORT_PRESETS.find((p) => p.sort.key === s.key && p.sort.dir === s.dir);
-  if (preset) return preset.label;
-  return `${SORT_KEY_LABELS[s.key]} (${s.dir === "asc" ? "ascending" : "descending"})`;
+  if (preset) return t ? t(`board.sort.${preset.id}`, { defaultValue: preset.label }) : preset.label;
+  const key = t ? t(`board.sort_key.${s.key}`, { defaultValue: SORT_KEY_LABELS[s.key] }) : SORT_KEY_LABELS[s.key];
+  if (t) return t(s.dir === "asc" ? "board.sort_asc" : "board.sort_desc", { key });
+  return `${key} (${s.dir === "asc" ? "ascending" : "descending"})`; // i18n-ignore: English without t
 }
 
 /** A copy of `deals` in the given order. Empty values always sort last; ties keep newest first. */
@@ -382,47 +386,50 @@ export function groupByStage(deals, stages) {
  * One chip per active filter: { id, label, clear(filters) -> filters }.
  * ctx: { assigneesById: Map, customFields }.
  */
-export function filterChips(filters, { assigneesById = new Map(), customFields = [], stages = [] } = {}) {
+export function filterChips(filters, { assigneesById = new Map(), customFields = [], stages = [], t = null, formatDay = null } = {}) {
   const f = normalizeFilters(filters);
-  const name = (id) => (id === ME ? "Me" : id === UNASSIGNED ? "Unassigned" : assigneesById.get(id)?.name || "Former team member");
+  // English unless the screen passes its t ("pipeline" namespace): L(key, english, values)
+  const L = (key, en, values = {}) => (t ? t(`board.chips.${key}`, { ...values, defaultValue: en }) : en.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? ""));
+  const name = (id) => (id === ME ? L("me", "Me") : id === UNASSIGNED ? L("unassigned", "Unassigned") : assigneesById.get(id)?.name || L("former_member", "Former team member"));
   const list = (values) => (values.length > 2 ? `${values.slice(0, 2).join(", ")} +${values.length - 2}` : values.join(", "));
   const day = (v) => {
-    const t = dayStart(v);
-    return t === null ? v : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const ms = dayStart(v);
+    if (ms === null) return v;
+    return formatDay ? formatDay(ms) : new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   };
-  const range = (a, b) => (a && b ? `${day(a)} to ${day(b)}` : a ? `from ${day(a)}` : `until ${day(b)}`);
+  const range = (a, b) => (a && b ? L("range", "{{from}} to {{to}}", { from: day(a), to: day(b) }) : a ? L("from", "from {{from}}", { from: day(a) }) : L("until", "until {{to}}", { to: day(b) }));
   const chips = [];
   const set = (patch) => (cur) => ({ ...normalizeFilters(cur), ...patch });
   if (f.status !== "open") {
-    chips.push({ id: "status", label: `Status: ${STATUS_FILTERS.find((s) => s.key === f.status)?.label}`, clear: set({ status: "open" }) });
+    chips.push({ id: "status", label: L("status", "Status: {{value}}", { value: t ? t(`board.status.${f.status}`, { defaultValue: STATUS_FILTERS.find((s) => s.key === f.status)?.label }) : STATUS_FILTERS.find((s) => s.key === f.status)?.label }), clear: set({ status: "open" }) });
   }
-  if (f.owners.length) chips.push({ id: "owners", label: `Owner: ${list(f.owners.map(name))}`, clear: set({ owners: [] }) });
-  if (f.followers.length) chips.push({ id: "followers", label: `Follower: ${list(f.followers.map(name))}`, clear: set({ followers: [] }) });
-  if (f.tags.length) chips.push({ id: "tags", label: `Tag: ${list(f.tags)}`, clear: set({ tags: [] }) });
-  if (f.sources.length) chips.push({ id: "sources", label: `Source: ${list(f.sources)}`, clear: set({ sources: [] }) });
+  if (f.owners.length) chips.push({ id: "owners", label: L("owner", "Owner: {{value}}", { value: list(f.owners.map(name)) }), clear: set({ owners: [] }) });
+  if (f.followers.length) chips.push({ id: "followers", label: L("follower", "Follower: {{value}}", { value: list(f.followers.map(name)) }), clear: set({ followers: [] }) });
+  if (f.tags.length) chips.push({ id: "tags", label: L("tag", "Tag: {{value}}", { value: list(f.tags) }), clear: set({ tags: [] }) });
+  if (f.sources.length) chips.push({ id: "sources", label: L("source", "Source: {{value}}", { value: list(f.sources) }), clear: set({ sources: [] }) });
   if (f.valueMin !== "" || f.valueMax !== "") {
-    const label = f.valueMin !== "" && f.valueMax !== "" ? `${f.valueMin} to ${f.valueMax}` : f.valueMin !== "" ? `at least ${f.valueMin}` : `at most ${f.valueMax}`;
-    chips.push({ id: "value", label: `Value: ${label}`, clear: set({ valueMin: "", valueMax: "" }) });
+    const label = f.valueMin !== "" && f.valueMax !== "" ? L("range", "{{from}} to {{to}}", { from: f.valueMin, to: f.valueMax }) : f.valueMin !== "" ? L("at_least", "at least {{value}}", { value: f.valueMin }) : L("at_most", "at most {{value}}", { value: f.valueMax });
+    chips.push({ id: "value", label: L("value", "Value: {{value}}", { value: label }), clear: set({ valueMin: "", valueMax: "" }) });
   }
-  if (f.createdFrom || f.createdTo) chips.push({ id: "created", label: `Created ${range(f.createdFrom, f.createdTo)}`, clear: set({ createdFrom: "", createdTo: "" }) });
+  if (f.createdFrom || f.createdTo) chips.push({ id: "created", label: L("created", "Created {{range}}", { range: range(f.createdFrom, f.createdTo) }), clear: set({ createdFrom: "", createdTo: "" }) });
   if (f.stageChangedFrom || f.stageChangedTo) {
-    chips.push({ id: "stageChanged", label: `Stage changed ${range(f.stageChangedFrom, f.stageChangedTo)}`, clear: set({ stageChangedFrom: "", stageChangedTo: "" }) });
+    chips.push({ id: "stageChanged", label: L("stage_changed", "Stage changed {{range}}", { range: range(f.stageChangedFrom, f.stageChangedTo) }), clear: set({ stageChangedFrom: "", stageChangedTo: "" }) });
   }
-  if (f.staleOnly) chips.push({ id: "stale", label: "Stale only", clear: set({ staleOnly: false }) });
+  if (f.staleOnly) chips.push({ id: "stale", label: L("stale", "Stale only"), clear: set({ staleOnly: false }) });
   if (f.stages.length) {
-    const stageName = (id) => stages.find((st) => st.id === id)?.name || "Removed stage";
-    chips.push({ id: "stages", label: `Stage: ${list(f.stages.map(stageName))}`, clear: set({ stages: [] }) });
+    const stageName = (id) => stages.find((st) => st.id === id)?.name || L("removed_stage", "Removed stage");
+    chips.push({ id: "stages", label: L("stage", "Stage: {{value}}", { value: list(f.stages.map(stageName)) }), clear: set({ stages: [] }) });
   }
   for (const [id, want] of Object.entries(f.custom)) {
     const field = customFields.find((cf) => cf.id === id);
-    const label = field?.field_name || "Custom field";
+    const label = field?.field_name || L("custom_field", "Custom field");
     let text;
     if (typeof want === "object") {
       const a = want.min ?? want.from ?? "";
       const b = want.max ?? want.to ?? "";
-      text = field?.field_type === "date" ? range(a, b) : a !== "" && b !== "" ? `${a} to ${b}` : a !== "" ? `at least ${a}` : `at most ${b}`;
+      text = field?.field_type === "date" ? range(a, b) : a !== "" && b !== "" ? L("range", "{{from}} to {{to}}", { from: a, to: b }) : a !== "" ? L("at_least", "at least {{value}}", { value: a }) : L("at_most", "at most {{value}}", { value: b });
     } else {
-      text = want === "yes" && field?.field_type === "checkbox" ? "checked" : want === "no" && field?.field_type === "checkbox" ? "not checked" : `"${want}"`;
+      text = want === "yes" && field?.field_type === "checkbox" ? L("checked", "checked") : want === "no" && field?.field_type === "checkbox" ? L("not_checked", "not checked") : `"${want}"`;
     }
     chips.push({
       id: `custom:${id}`,

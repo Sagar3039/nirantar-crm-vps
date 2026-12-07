@@ -1,9 +1,11 @@
 import { Building2, ExternalLink, Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { contactDisplayName, contactInitials } from "./opportunityForm";
+import { useTranslation } from "@/i18n/react";
 
 /** The opportunity's contact at a glance: name, email, phone, company, "Open contact" and "Change". */
 export default function ContactQuickView({ contact, onOpen, onChange, loading = false }) {
+  const { t } = useTranslation("pipeline");
   if (!contact) return null;
   const name = contactDisplayName(contact);
   return (
@@ -17,37 +19,37 @@ export default function ContactQuickView({ contact, onOpen, onChange, loading = 
           {contact.email ? (
             <li className="flex min-w-0 items-center gap-1.5">
               <Mail aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-              <span className="sr-only">Email:</span>
+              <span className="sr-only">{t("modal.quick.email")}</span>
               <a href={`mailto:${contact.email}`} className="truncate hover:text-ink hover:underline">{contact.email}</a>
             </li>
           ) : null}
           {contact.phone ? (
             <li className="flex min-w-0 items-center gap-1.5">
               <Phone aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-              <span className="sr-only">Phone:</span>
+              <span className="sr-only">{t("modal.quick.phone")}</span>
               <a href={`tel:${contact.phone}`} className="truncate tabular-nums hover:text-ink hover:underline">{contact.phone}</a>
             </li>
           ) : null}
           {contact.company ? (
             <li className="flex min-w-0 items-center gap-1.5">
               <Building2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-              <span className="sr-only">Company:</span>
+              <span className="sr-only">{t("modal.quick.company")}</span>
               <span className="truncate">{contact.company}</span>
             </li>
           ) : null}
-          {!contact.email && !contact.phone && !contact.company && <li>No email or phone on file.</li>}
+          {!contact.email && !contact.phone && !contact.company && <li>{t("modal.quick.none")}</li>}
         </ul>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
         {onOpen && (
-          <Button type="button" variant="ghost" size="sm" onClick={onOpen} aria-label={`Open contact ${name}`}>
+          <Button type="button" variant="ghost" size="sm" onClick={onOpen} aria-label={t("modal.quick.open_label", { name })}>
             <ExternalLink aria-hidden="true" />
-            Open contact
+            {t("modal.quick.open")}
           </Button>
         )}
         {onChange && (
-          <Button type="button" variant="outline" size="sm" onClick={onChange} aria-label={`Change contact (currently ${name})`}>
-            Change
+          <Button type="button" variant="outline" size="sm" onClick={onChange} aria-label={t("modal.quick.change_label", { name })}>
+            {t("modal.quick.change")}
           </Button>
         )}
       </div>

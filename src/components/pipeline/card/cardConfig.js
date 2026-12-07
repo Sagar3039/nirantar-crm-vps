@@ -40,7 +40,7 @@ export function cardFieldLabel(id) {
  */
 const BASICS_GROUP = {
   id: "core",
-  title: "Basics",
+  title: "Basics", // i18n-ignore: English fallback; the drawer shows t(`card.groups.${id}`)
   fieldKeys: Object.values(FIELD_DEFINITIONS).filter((d) => d.group === "core" && !d.locked).map((d) => d.id)
 };
 export const CARD_FIELD_GROUPS = [BASICS_GROUP, ...ADD_FIELD_GROUPS]

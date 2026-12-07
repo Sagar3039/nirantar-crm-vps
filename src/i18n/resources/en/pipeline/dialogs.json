@@ -1,0 +1,44 @@
+{
+  "lost": {
+    "title": "Mark Opportunity as Lost?",
+    "desc_bulk": "Record why {{title}} were lost. The reason shows on the card and in reports.",
+    "desc_none": "Record why this opportunity was lost.",
+    "submit": "Mark as Lost",
+    "reason": "Lost Reason",
+    "reason_hint": "Pick the reason that fits best.",
+    "pick": "Pick a reason",
+    "note": "Note",
+    "note_hint": "Optional. Saved with the opportunity.",
+    "note_placeholder": "e.g. Went with a cheaper local provider",
+    "desc_single": "Record why \"{{title}}\" was lost. The reason shows on the card and in reports."
+  },
+  "empty": {
+    "title": "No Opportunities Yet",
+    "prefix": "{{name}} is empty. ",
+    "body_add_import": "{{prefix}}Add an opportunity to track a deal through these stages, or import existing deals from a CSV file.",
+    "body_add": "{{prefix}}Add an opportunity to track a deal through these stages.",
+    "body_none": "{{prefix}}Opportunities added by your team will show up here.",
+    "add": "Add Opportunity",
+    "import": "Import CSV",
+    "create_label": "Create opportunities"
+  },
+  "pick_stage": {
+    "move": "Move",
+    "pipeline": "Pipeline",
+    "default_suffix": " (default)",
+    "stage": "Stage",
+    "no_target": "There is no other pipeline to move them to. Create one first."
+  },
+  "move_stage": {
+    "this_stage": "this stage",
+    "title": "Delete “{{name}}”?",
+    "desc_unknown": "Opportunities in this stage will be moved to the stage you pick when you save the pipeline.",
+    "desc_one": "{{count}} opportunity is in this stage. They will be moved to the stage you pick when you save the pipeline.",
+    "desc_other": "{{count}} opportunities are in this stage. They will be moved to the stage you pick when you save the pipeline.",
+    "submit_move": "Move {{n}} & Delete Stage",
+    "submit": "Delete Stage",
+    "to": "Move opportunities to",
+    "untitled": "Untitled stage",
+    "note": "Nothing changes until you press Save. Cancel the pipeline edit to keep the stage."
+  }
+}

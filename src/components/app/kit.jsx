@@ -334,9 +334,10 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
  * With onSubmit the body is a <form> and the primary button submits it (Enter works).
  */
 export function FormDialog({
-  open, onOpenChange, title, description, children, onSubmit, submitText = "Save", submitting = false,
-  submitDisabled = false, cancelText = "Cancel", footerStart, danger = false, size = "md", hideFooter = false, className,
+  open, onOpenChange, title, description, children, onSubmit, submitText, submitting = false,
+  submitDisabled = false, cancelText, footerStart, danger = false, size = "md", hideFooter = false, className,
 }) {
+  const { t } = useTranslation("common");
   const width = size === "sm" ? "max-w-md" : size === "lg" ? "max-w-2xl" : size === "xl" ? "max-w-4xl" : "max-w-lg";
   const Body = onSubmit ? "form" : "div";
   const formProps = onSubmit
@@ -366,11 +367,11 @@ export function FormDialog({
           {hideFooter ? null : (
             <div className="flex items-center gap-2 border-t border-line px-5 py-3">
               <div className="mr-auto flex items-center gap-2">{footerStart}</div>
-              <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>{cancelText}</Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>{cancelText ?? t("actions.cancel")}</Button>
               {onSubmit ? (
                 <Button type="submit" disabled={submitting || submitDisabled} variant={danger ? "destructive" : "default"}>
                   {submitting ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-                  {submitText}
+                  {submitText ?? t("actions.save")}
                 </Button>
               ) : null}
             </div>

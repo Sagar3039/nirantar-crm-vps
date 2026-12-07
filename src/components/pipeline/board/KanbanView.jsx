@@ -2,6 +2,7 @@ import { Plus, Check } from "lucide-react";
 import OpportunityCard from "../OpportunityCard";
 import { formatMoney } from "@/lib/pipelineOps";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/react";
 import { useCardSignals } from "./useCardSignals";
 
 export const COLUMN_PAGE = 50;
@@ -11,6 +12,7 @@ export const COLUMN_PAGE = 50;
  * on the card toggle the selection instead of opening it, and dragging is off.
  */
 function SelectableCard({ selectMode, selected, onToggle, title, children }) {
+  const { t } = useTranslation("pipeline");
   if (!selectMode) return children;
   const stop = (e) => { e.stopPropagation(); };
   return (
@@ -26,7 +28,7 @@ function SelectableCard({ selectMode, selected, onToggle, title, children }) {
       <span
         role="checkbox"
         aria-checked={selected}
-        aria-label={`Select ${title || "opportunity"}`}
+        aria-label={t("board.kanban.select", { title: title || t("board.kanban.opportunity") })}
         tabIndex={0}
         className={cn(
           "absolute right-2 top-2 z-10 grid h-5 w-5 place-items-center rounded border shadow-sm",
@@ -70,8 +72,9 @@ export default function KanbanView({
   onAdd,
   limits = {},
   onShowMore,
-  emptyHint = "No opportunities"
+  emptyHint
 }) {
+  const { t } = useTranslation("pipeline");
   // Tasks, notes, appointments and unread messages for every card on screen: one batched read, not one per card.
   const visibleDeals = stages.flatMap((st) => (columns.get(st.id)?.deals || []).slice(0, limits[st.id] || COLUMN_PAGE));
   const signals = useCardSignals(accountId, visibleDeals, { openContactId });
@@ -108,7 +111,7 @@ export default function KanbanView({
                       type="checkbox"
                       checked={allSelected}
                       onChange={() => onToggleColumn(col.deals.map((d) => d.id), !allSelected)}
-                      aria-label={`Select all ${col.count} in ${st.name}`}
+                      aria-label={t("board.kanban.select_all", { n: col.count, stage: st.name })}
                       className="h-3.5 w-3.5 shrink-0 accent-primary"
                     />
                   )}
@@ -118,8 +121,8 @@ export default function KanbanView({
                     <button
                       type="button"
                       onClick={() => onAdd(st)}
-                      aria-label={`Add opportunity to ${st.name}`}
-                      title={`Add opportunity to ${st.name}`}
+                      aria-label={t("board.kanban.add_to", { stage: st.name })}
+                      title={t("board.kanban.add_to", { stage: st.name })}
                       className="ml-auto grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -127,10 +130,10 @@ export default function KanbanView({
                   )}
                 </div>
                 <p className="mt-0.5 flex items-center gap-1.5 text-[12px] tabular-nums">
-                  <span className="font-medium text-ink-2" title={`Total value: ${formatMoney(col.total, currency)}`}>{money(col.total)}</span>
+                  <span className="font-medium text-ink-2" title={t("board.kanban.total", { value: formatMoney(col.total, currency) })}>{money(col.total)}</span>
                   <span className="text-ink-4" aria-hidden="true">·</span>
-                  <span className="text-ink-4" title={`Weighted value (value × win probability): ${formatMoney(col.weighted, currency)}`}>
-                    {money(col.weighted)} weighted
+                  <span className="text-ink-4" title={t("board.kanban.weighted_title", { value: formatMoney(col.weighted, currency) })}>
+                    {t("board.kanban.weighted", { value: money(col.weighted) })}
                   </span>
                 </p>
               </header>
@@ -171,7 +174,7 @@ export default function KanbanView({
                     onClick={() => onShowMore(st.id)}
                     className="h-8 rounded-lg border border-dashed border-line-2 text-[12.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                   >
-                    Show {Math.min(hidden, COLUMN_PAGE)} more ({hidden} hidden)
+                    {t("board.kanban.show_more", { n: Math.min(hidden, COLUMN_PAGE), hidden })}
                   </button>
                 )}
 
@@ -182,7 +185,7 @@ export default function KanbanView({
                       isDragOver ? "border-primary/50 text-blue-300" : "border-line text-ink-4"
                     )}
                   >
-                    {draggingId ? "Drop here" : emptyHint}
+                    {draggingId ? t("board.kanban.drop_here") : emptyHint ?? t("board.kanban.empty")}
                   </div>
                 ) : (
                   canCreate && !selectMode && (
@@ -192,7 +195,7 @@ export default function KanbanView({
                       className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink-4 opacity-0 transition-[opacity,background-color,color] hover:bg-surface-2 hover:text-ink-2 focus-visible:opacity-100 group-hover/lane:opacity-100 [@media(hover:none)]:opacity-100"
                     >
                       <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                      Add Opportunity
+                      {t("board.kanban.add")}
                     </button>
                   )
                 )}

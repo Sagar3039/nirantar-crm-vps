@@ -21,6 +21,7 @@ import LostReasonsEditor from "./manage/LostReasonsEditor";
 import MoveStageDealsDialog from "./manage/MoveStageDealsDialog";
 import { usePipelineDelete } from "./manage/DeletePipelineDialog";
 import { friendlyError } from "./manage/pipelineAdmin";
+import { useTranslation } from "@/i18n/react";
 import {
   PIPELINE_TEMPLATES,
   colorForIndex,
@@ -30,7 +31,6 @@ import {
   isMoveTarget
 } from "./manage/stageModel";
 
-const plural = (n) => `${n} ${n === 1 ? "opportunity" : "opportunities"}`;
 
 /** Draft for editing a saved pipeline. Stages keep their ids (deals point at them); missing ids are filled in. */
 function editDraft(pipeline, subAccount) {
@@ -89,6 +89,7 @@ export default function PipelineManagerModal({
   confirmsDelete = false,
   canDelete = true
 }) {
+  const { t } = useTranslation("pipeline");
   const forceCreate = mode === "create" || !pipeline;
   const showTabs = !mode && Boolean(pipeline);
   const acc = accountId || pipeline?.sub_account_id || pipelines.find((p) => p.sub_account_id)?.sub_account_id || null;
@@ -203,7 +204,7 @@ export default function PipelineManagerModal({
 
   const handleSaveEdit = async () => {
     const name = draft.name.trim();
-    if (!name) return toast.error("Give the pipeline a name.");
+    if (!name) return toast.error(t("manage.editor.need_name"));
     const stages = normalizeStages(stagesForSave(draft.stages));
     const problem = validateStages(stages);
     if (problem) return toast.error(problem);
@@ -221,24 +222,24 @@ export default function PipelineManagerModal({
       const saved = await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave(), moves });
       if (!job && saved?.actionId) job = { actionId: saved.actionId };
       if (job?.actionId) {
-        toast.success(moves.length ? "Pipeline saved. Moving the opportunities of deleted stages on the server." : "Pipeline saved. Updating the stage name on its opportunities on the server.", {
-          description: "Follow it under Bulk Actions. You can close this window.",
+        toast.success(moves.length ? t("manage.editor.saved_moving") : t("manage.editor.saved_renaming"), {
+          description: t("manage.editor.follow"),
         });
         followBulkAction(job.actionId).then((final) => {
           if (!final) return;
           if (final.status === "completed") {
-            toast.success(moves.length ? `Moved ${plural(Number(final.stats?.moved) || 0)} out of deleted stages.` : `Stage name updated on ${plural(Number(final.stats?.renamed) || 0)}.`);
+            toast.success(moves.length ? t("manage.editor.moved", { count: Number(final.stats?.moved) || 0 }) : t("manage.editor.renamed", { count: Number(final.stats?.renamed) || 0 }));
           } else if (final.status !== "cancelled") {
-            toast.warning(`Some opportunities were not updated: ${final.last_error || "see Bulk Actions for which ones"}`);
+            toast.warning(t("manage.editor.partial", { reason: final.last_error || t("manage.editor.partial_reason") }));
           }
         });
       } else {
-        toast.success("Pipeline saved");
+        toast.success(t("manage.editor.saved"));
       }
       onOpenChange?.(false);
     } catch (err) {
       console.error("Error saving pipeline:", err);
-      toast.error(friendlyError(err, "Could not save the pipeline."));
+      toast.error(friendlyError(err, t("manage.editor.save_failed")));
     } finally {
       setSaving(false);
     }
@@ -246,22 +247,22 @@ export default function PipelineManagerModal({
 
   const handleCreate = async () => {
     const name = draft.name.trim();
-    if (!name) return toast.error("Give the new pipeline a name.");
+    if (!name) return toast.error(t("manage.editor.need_new_name"));
     const stages = normalizeStages(stagesForSave(draft.stages), { freshIds: true });
     const problem = validateStages(stages);
     if (problem) return toast.error(problem);
     if (pipelines.some((p) => String(p.name || "").trim().toLowerCase() === name.toLowerCase())) {
-      return toast.error(`A pipeline called “${name}” already exists. Pick another name.`);
+      return toast.error(t("manage.editor.exists", { name }));
     }
 
     setSaving(true);
     try {
       await onCreatePipeline?.({ name, stages, is_default: false, lost_reasons: lostReasonsToSave() });
-      toast.success(`Created pipeline “${name}”`);
+      toast.success(t("manage.editor.created", { name }));
       onOpenChange?.(false);
     } catch (err) {
       console.error("Error creating pipeline:", err);
-      toast.error(friendlyError(err, "Could not create the pipeline."));
+      toast.error(friendlyError(err, t("manage.editor.create_failed")));
     } finally {
       setSaving(false);
     }
@@ -283,12 +284,12 @@ export default function PipelineManagerModal({
       <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 p-0">
         <div className="border-b border-line px-5 pt-4 pr-12 pb-3">
           <DialogTitle className="text-[15px] font-semibold text-ink">
-            {showTabs ? "Manage Pipelines" : isEdit ? `Edit “${pipeline?.name || "Pipeline"}”` : "New Pipeline"}
+            {showTabs ? t("manage.editor.manage") : isEdit ? t("manage.editor.edit_title", { name: pipeline?.name || t("manage.editor.pipeline") }) : t("manage.editor.new")}
           </DialogTitle>
           <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
             {isEdit
-              ? "Rename stages, change their order and colours, and set how the forecast and charts treat them."
-              : "Name the pipeline and set up its stages. You can change everything later."}
+              ? t("manage.editor.edit_body")
+              : t("manage.editor.new_body")}
           </DialogDescription>
           {showTabs && (
             <PageTabs
@@ -297,8 +298,8 @@ export default function PipelineManagerModal({
               value={view}
               onChange={setView}
               items={[
-                { key: "edit", label: "Edit Pipeline", icon: Layers },
-                { key: "create", label: "New Pipeline", icon: FolderPlus }
+                { key: "edit", label: t("manage.editor.edit_tab"), icon: Layers },
+                { key: "create", label: t("manage.editor.new"), icon: FolderPlus }
               ]}
             />
           )}
@@ -308,25 +309,25 @@ export default function PipelineManagerModal({
           <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
               <div className={isEdit ? "" : "grid gap-4 sm:grid-cols-2"}>
-                <Field label="Pipeline Name" required>
+                <Field label={t("manage.editor.name")} required>
                   <Input
                     required
                     autoComplete="off"
                     maxLength={80}
                     value={draft.name}
                     onChange={(e) => patchDraft({ name: e.target.value })}
-                    placeholder={isEdit ? "e.g. Sales Pipeline" : "e.g. Client Onboarding or Renewals"}
+                    placeholder={isEdit ? t("manage.editor.name_ph_edit") : t("manage.editor.name_ph_new")}
                     disabled={saving}
                   />
                 </Field>
                 {!isEdit && (
-                  <Field label="Start from" hint="Replaces the stages below.">
+                  <Field label={t("manage.editor.start_from")} hint={t("manage.editor.start_hint")}>
                     <NativeSelect
                       value={draft.template}
                       disabled={saving}
                       onChange={(e) => setDrafts((prev) => ({ ...prev, create: { ...createDraft(e.target.value, account, prev.create.name), lostCustom: prev.create.lostCustom, lostText: prev.create.lostText, lostTouched: prev.create.lostTouched } }))}
                     >
-                      {PIPELINE_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                      {PIPELINE_TEMPLATES.map((tpl) => <option key={tpl.key} value={tpl.key}>{t(`manage.templates.${tpl.key}`, { defaultValue: tpl.label })}</option>)}
                     </NativeSelect>
                   </Field>
                 )}
@@ -335,9 +336,9 @@ export default function PipelineManagerModal({
               <div className="space-y-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-[12.5px] font-medium text-ink-2">
-                    Stages <span className="tabular-nums text-ink-4">{draft.stages.length}</span>
+                    {t("manage.editor.stages")} <span className="tabular-nums text-ink-4">{draft.stages.length}</span>
                   </p>
-                  <p className="text-[12px] text-ink-3">Deals move left to right on the board.</p>
+                  <p className="text-[12px] text-ink-3">{t("manage.editor.stages_hint")}</p>
                 </div>
                 <StageEditor
                   stages={draft.stages}
@@ -350,7 +351,7 @@ export default function PipelineManagerModal({
                 />
                 {isEdit && draft.moves.length > 0 && (
                   <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">
-                    When you save, opportunities in {draft.moves.length === 1 ? "the deleted stage" : `${draft.moves.length} deleted stages`} move to the stage you picked.
+                    {t("manage.editor.moves", { count: draft.moves.length })}
                   </p>
                 )}
               </div>
@@ -377,28 +378,28 @@ export default function PipelineManagerModal({
                     className="text-red-300 hover:bg-red-500/10 hover:text-red-300"
                   >
                     {checkingId ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
-                    Delete Pipeline
+                    {t("manage.editor.delete")}
                   </Button>
                 )}
                 {!canDelete && isEdit && pipeline?.id && pipelines.length > 1 && (
-                  <LockedButton variant="ghost" size="sm" icon={Trash2} label="Delete pipelines" requestKey="opportunities:delete_deals" accountId={acc}>
-                    Delete Pipeline
+                  <LockedButton variant="ghost" size="sm" icon={Trash2} label={t("manage.editor.delete_label")} requestKey="opportunities:delete_deals" accountId={acc}>
+                    {t("manage.editor.delete")}
                   </LockedButton>
                 )}
               </div>
               <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange?.(false)}>
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button type="submit" disabled={busy || !draft.name.trim() || draft.stages.length === 0}>
                 {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {isEdit ? (saving ? "Saving…" : "Save Pipeline") : saving ? "Creating…" : "Create Pipeline"}
+                {isEdit ? (saving ? t("manage.editor.saving") : t("manage.editor.save")) : saving ? t("manage.editor.creating") : t("manage.editor.create")}
               </Button>
             </div>
           </form>
         ) : (
           <div className="flex flex-1 items-center justify-center px-5 py-10 text-[13px] text-ink-3">
             <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
-            Loading…
+            {t("manage.editor.loading")}
           </div>
         )}
 

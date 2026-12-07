@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/app/kit";
 import { contactDisplayName, contactMatches, rankContacts } from "./opportunityForm";
 import { searchContacts, firstContacts } from "./records";
+import { useTranslation } from "@/i18n/react";
 
 const MAX = 8;
 
@@ -24,8 +25,9 @@ export default function ContactPicker({
   onCreate,
   invalid = false,
   describedBy,
-  placeholder = "Search by name, email or phone…",
+  placeholder,
 }) {
+  const { t } = useTranslation("pipeline");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [remote, setRemote] = useState([]);
@@ -117,7 +119,7 @@ export default function ContactPicker({
     if (active >= 0) document.getElementById(optionId(active))?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
 
-  const status = !open ? "" : loading ? "Searching…" : failed ? "Search isn't available right now." : q && !results.length ? "No contacts match." : "";
+  const status = !open ? "" : loading ? t("modal.picker.searching") : failed ? t("modal.picker.unavailable") : q && !results.length ? t("modal.picker.no_match") : "";
 
   return (
     <div className="relative">
@@ -134,7 +136,7 @@ export default function ContactPicker({
         aria-describedby={describedBy}
         autoComplete="off"
         spellCheck={false}
-        placeholder={placeholder}
+        placeholder={placeholder || t("modal.picker.placeholder")}
         value={term}
         onChange={(e) => { onTermChange?.(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
@@ -144,19 +146,19 @@ export default function ContactPicker({
         className={cn(fieldClass, "h-9 pl-8 pr-8", invalid && "border-red-500/60")}
       />
       {loading && <Loader2 aria-hidden="true" className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink-4" />}
-      <p className="sr-only" role="status" aria-live="polite">{status || (open && q ? `${results.length} contacts found` : "")}</p>
+      <p className="sr-only" role="status" aria-live="polite">{status || (open && q ? t("modal.picker.found", { count: results.length }) : "")}</p>
 
       {open && (
         <ul
           id={listId}
           role="listbox"
-          aria-label="Contacts"
+          aria-label={t("modal.picker.list_label")}
           // Keep focus in the input while clicking an option.
           onMouseDown={(e) => e.preventDefault()}
           className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-xl"
         >
           {!q && !results.length && (
-            <li role="presentation" className="px-2 py-3 text-center text-[12.5px] text-ink-4">Type a name, email or phone number to find a contact.</li>
+            <li role="presentation" className="px-2 py-3 text-center text-[12.5px] text-ink-4">{t("modal.picker.hint")}</li>
           )}
           {status && q && !results.length && (
             <li role="presentation" className="px-2 py-3 text-center text-[12.5px] text-ink-4">{status}</li>
@@ -175,7 +177,7 @@ export default function ContactPicker({
                 )}
               >
                 <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                Create a new contact “{q}”
+                {t("modal.picker.create", { term: q })}
               </li>
             ) : (
               <li

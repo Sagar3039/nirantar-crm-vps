@@ -24,13 +24,15 @@ import { FormDialog, Field, fieldClass, EmptyState } from "@/components/app/kit"
 import { cn } from "@/lib/utils";
 import PipelineStageDialog from "./PipelineStageDialog";
 import LockedButton from "@/components/access/LockedButton";
+import { useTranslation } from "@/i18n/react";
 
 const barBtn =
   "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-40 data-[state=open]:bg-surface-3";
 
-const parseTags = (text) => [...new Set(String(text || "").split(/[,\n]/).map((t) => t.trim()).filter(Boolean))].slice(0, 50);
+const parseTags = (text) => [...new Set(String(text || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean))].slice(0, 50);
 
 function TagsDialog({ open, onOpenChange, count, onSubmit }) {
+  const { t } = useTranslation("pipeline");
   const [add, setAdd] = useState("");
   const [remove, setRemove] = useState("");
   const [saving, setSaving] = useState(false);
@@ -42,9 +44,9 @@ function TagsDialog({ open, onOpenChange, count, onSubmit }) {
       open={open}
       onOpenChange={(v) => { if (!saving) onOpenChange(v); }}
       size="sm"
-      title="Add or Remove Tags"
-      description={`Changes the tags on ${count} selected ${count === 1 ? "opportunity" : "opportunities"}. Separate tags with commas.`}
-      submitText="Update Tags"
+      title={t("board.bulk.tags_title")}
+      description={t("board.bulk.tags_desc", { count })}
+      submitText={t("board.bulk.tags_submit")}
       submitting={saving}
       submitDisabled={!addList.length && !removeList.length}
       onSubmit={async () => {
@@ -58,11 +60,11 @@ function TagsDialog({ open, onOpenChange, count, onSubmit }) {
       }}
     >
       <div className="space-y-4">
-        <Field label="Add these tags">
-          <input type="text" value={add} onChange={(e) => setAdd(e.target.value)} placeholder="e.g. vip, follow-up" className={cn(fieldClass, "h-9")} />
+        <Field label={t("board.bulk.tags_add")}>
+          <input type="text" value={add} onChange={(e) => setAdd(e.target.value)} placeholder={t("board.bulk.tags_add_ph")} className={cn(fieldClass, "h-9")} />
         </Field>
-        <Field label="Remove these tags">
-          <input type="text" value={remove} onChange={(e) => setRemove(e.target.value)} placeholder="e.g. cold" className={cn(fieldClass, "h-9")} />
+        <Field label={t("board.bulk.tags_remove")}>
+          <input type="text" value={remove} onChange={(e) => setRemove(e.target.value)} placeholder={t("board.bulk.tags_remove_ph")} className={cn(fieldClass, "h-9")} />
         </Field>
       </div>
     </FormDialog>
@@ -70,6 +72,7 @@ function TagsDialog({ open, onOpenChange, count, onSubmit }) {
 }
 
 function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCount, onSubmit }) {
+  const { t } = useTranslation("pipeline");
   const [workflows, setWorkflows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -88,10 +91,10 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
           .filter((w) => w.status === "active" && !w.deleted_at)
           .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))));
       })
-      .catch((err) => alive && setLoadError(err?.code === "permission-denied" ? "You do not have access to workflows." : "Could not load your workflows. Close this and try again."))
+      .catch((err) => alive && setLoadError(err?.code === "permission-denied" ? t("board.bulk.wf_no_access") : t("board.bulk.wf_load_failed")))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [open, accountId]);
+  }, [open, accountId, t]);
 
   const chosen = workflows.find((w) => w.id === workflowId);
   const tooMany = contactCount > 500;
@@ -101,9 +104,9 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
       open={open}
       onOpenChange={(v) => { if (!saving) onOpenChange(v); }}
       size="sm"
-      title="Add to Workflow"
-      description={`Adds the contacts of the selected opportunities (${contactCount} ${contactCount === 1 ? "contact" : "contacts"}) to a published workflow. Contacts already in it are skipped.`}
-      submitText={contactCount ? `Add ${contactCount} ${contactCount === 1 ? "Contact" : "Contacts"}` : "Add Contacts"}
+      title={t("board.bulk.wf_title")}
+      description={t("board.bulk.wf_desc", { count: contactCount })}
+      submitText={contactCount ? t("board.bulk.wf_submit", { count: contactCount }) : t("board.bulk.wf_submit")}
       submitting={saving}
       submitDisabled={!chosen || !contactCount || tooMany}
       onSubmit={async () => {
@@ -121,21 +124,21 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
       <div className="space-y-3">
         {missingCount > 0 && (
           <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">
-            {missingCount} selected {missingCount === 1 ? "opportunity has" : "opportunities have"} no contact and will be left out.
+            {t("board.bulk.wf_missing", { count: missingCount })}
           </p>
         )}
-        {tooMany && <p role="alert" className="text-[12.5px] text-red-400">Add at most 500 contacts to a workflow at once. Select fewer opportunities.</p>}
+        {tooMany && <p role="alert" className="text-[12.5px] text-red-400">{t("board.bulk.wf_limit")}</p>}
         {loading ? (
           <p role="status" className="flex items-center justify-center gap-2 py-6 text-[13px] text-ink-3">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading workflows…
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("board.bulk.wf_loading")}
           </p>
         ) : loadError ? (
           <p role="alert" className="text-[12.5px] text-red-400">{loadError}</p>
         ) : workflows.length === 0 ? (
-          <EmptyState compact icon={Workflow} title="No published workflows" body="Publish a workflow under Automation first, then add contacts to it here." />
+          <EmptyState compact icon={Workflow} title={t("board.bulk.wf_empty")} body={t("board.bulk.wf_empty_body")} />
         ) : (
           <fieldset>
-            <legend className="mb-1.5 block text-[12.5px] font-medium text-ink-2">Workflow</legend>
+            <legend className="mb-1.5 block text-[12.5px] font-medium text-ink-2">{t("board.bulk.wf_label")}</legend>
             <div role="radiogroup" className="max-h-64 space-y-1 overflow-y-auto">
               {workflows.map((w) => (
                 <label
@@ -146,7 +149,7 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
                   )}
                 >
                   <input type="radio" name="opp-bulk-workflow" value={w.id} checked={workflowId === w.id} onChange={() => setWorkflowId(w.id)} className="h-3.5 w-3.5 accent-primary" />
-                  <span className="truncate font-medium">{w.name || "Untitled workflow"}</span>
+                  <span className="truncate font-medium">{w.name || t("board.bulk.wf_untitled")}</span>
                 </label>
               ))}
             </div>
@@ -184,6 +187,7 @@ export default function BulkActionBar({
   onExport,
   onDelete
 }) {
+  const { t } = useTranslation("pipeline");
   const [dialog, setDialog] = useState(null); // "pipeline" | "tags" | "workflow"
   if (!count) return null;
 
@@ -191,7 +195,7 @@ export default function BulkActionBar({
     <>
       <div
         role="toolbar"
-        aria-label={`Bulk actions for ${count} selected`}
+        aria-label={t("board.bulk.toolbar", { n: count })}
         className={cn(
           "fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-max flex-wrap items-center gap-1 rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-2xl transition-[transform,opacity] duration-200",
           hidden ? "pointer-events-none translate-y-24 opacity-0" : "translate-y-0 opacity-100"
@@ -199,28 +203,28 @@ export default function BulkActionBar({
       >
         <span className="flex h-8 items-center gap-2 px-2 text-[12.5px] font-medium text-ink tabular-nums">
           {busy && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-3" />}
-          {busy && progress ? `Working… ${progress.done}/${progress.total}` : `${count} selected`}
+          {busy && progress ? t("board.bulk.working", { done: progress.done, total: progress.total }) : t("board.bulk.selected", { n: count })}
         </span>
         <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-2" />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className={barBtn} disabled={busy}>
-              <CircleDot aria-hidden="true" className="h-3.5 w-3.5" /> Status <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
+              <CircleDot aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.status")} <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-40">
-            <DropdownMenuItem onClick={() => onStatus("open")}>Open</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onStatus("won")}>Won</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onStatus("lost")}>Lost…</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onStatus("abandoned")}>Abandoned</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onStatus("open")}>{t("board.bulk.open")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onStatus("won")}>{t("board.bulk.won")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onStatus("lost")}>{t("board.bulk.lost")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onStatus("abandoned")}>{t("board.bulk.abandoned")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className={barBtn} disabled={busy || !stages.length}>
-              <Columns3 aria-hidden="true" className="h-3.5 w-3.5" /> Stage <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
+              <Columns3 aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.stage")} <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="max-h-72 w-52 overflow-y-auto">
@@ -233,47 +237,47 @@ export default function BulkActionBar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <button type="button" className={barBtn} disabled={busy || !otherPipelines.length} onClick={() => setDialog("pipeline")} title={otherPipelines.length ? undefined : "There is no other pipeline"}>
-          <ArrowRightLeft aria-hidden="true" className="h-3.5 w-3.5" /> Pipeline
+        <button type="button" className={barBtn} disabled={busy || !otherPipelines.length} onClick={() => setDialog("pipeline")} title={otherPipelines.length ? undefined : t("board.bulk.no_other_pipeline")}>
+          <ArrowRightLeft aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.pipeline")}
         </button>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className={barBtn} disabled={busy}>
-              <UserRound aria-hidden="true" className="h-3.5 w-3.5" /> Owner <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
+              <UserRound aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.owner")} <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="max-h-72 w-56 overflow-y-auto">
-            <DropdownMenuItem onClick={() => onOwner(null)} className="text-ink-3">Unassigned</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onOwner(null)} className="text-ink-3">{t("board.bulk.unassigned")}</DropdownMenuItem>
             {assignees.length > 0 && <DropdownMenuSeparator />}
             {assignees.map((a) => (
               <DropdownMenuItem key={a.id} onClick={() => onOwner(a)}>
-                <span className="truncate">{a.name || a.email || "Team member"}</span>
+                <span className="truncate">{a.name || a.email || t("board.bulk.team_member")}</span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
 
         <button type="button" className={barBtn} disabled={busy} onClick={() => setDialog("tags")}>
-          <Tag aria-hidden="true" className="h-3.5 w-3.5" /> Tags
+          <Tag aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.tags")}
         </button>
         <button type="button" className={barBtn} disabled={busy} onClick={() => setDialog("workflow")}>
-          <Workflow aria-hidden="true" className="h-3.5 w-3.5" /> Workflow
+          <Workflow aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.workflow")}
         </button>
         <button type="button" className={barBtn} disabled={busy} onClick={onExport}>
-          <Download aria-hidden="true" className="h-3.5 w-3.5" /> Export
+          <Download aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.export")}
         </button>
         {canDelete ? (
           <button type="button" className={cn(barBtn, "text-red-300 hover:bg-red-500/10 hover:text-red-300")} disabled={busy} onClick={onDelete}>
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Delete
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> {t("board.bulk.delete")}
           </button>
         ) : (
-          <LockedButton variant="ghost" size="sm" className={cn(barBtn, "[&_svg]:size-3.5")} icon={Trash2} label="Delete opportunities" requestKey="opportunities:delete_deals" accountId={accountId} reason={lockReason}>
-            Delete
+          <LockedButton variant="ghost" size="sm" className={cn(barBtn, "[&_svg]:size-3.5")} icon={Trash2} label={t("board.bulk.delete_label")} requestKey="opportunities:delete_deals" accountId={accountId} reason={lockReason}>
+            {t("board.bulk.delete")}
           </LockedButton>
         )}
         <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-2" />
-        <button type="button" aria-label="Clear selection" title="Clear selection" className={cn(barBtn, "w-8 justify-center px-0")} disabled={busy} onClick={onClear}>
+        <button type="button" aria-label={t("board.bulk.clear")} title={t("board.bulk.clear")} className={cn(barBtn, "w-8 justify-center px-0")} disabled={busy} onClick={onClear}>
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -281,9 +285,9 @@ export default function BulkActionBar({
       <PipelineStageDialog
         open={dialog === "pipeline"}
         onOpenChange={(v) => { if (!v) setDialog(null); }}
-        title="Move to Another Pipeline"
-        description={`Moves ${count} selected ${count === 1 ? "opportunity" : "opportunities"} into the pipeline and stage you pick.`}
-        submitText={`Move ${count}`}
+        title={t("board.bulk.move_title")}
+        description={t("board.bulk.move_desc", { count })}
+        submitText={t("board.bulk.move_submit", { n: count })}
         pipelines={otherPipelines}
         onSubmit={({ pipeline, stage }) => onMovePipeline(pipeline, stage)}
       />

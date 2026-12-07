@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Asked when a stage that still has opportunities is deleted: where should they go?
@@ -8,6 +9,7 @@ import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
  *   onConfirm(toStageId)
  */
 export default function MoveStageDealsDialog({ open, onOpenChange, stageName, count = null, options = [], onConfirm }) {
+  const { t } = useTranslation("pipeline");
   const [toId, setToId] = useState("");
   const optionKey = options.map((o) => o.id).join("|");
 
@@ -15,16 +17,16 @@ export default function MoveStageDealsDialog({ open, onOpenChange, stageName, co
     if (open) setToId(options[0]?.id || "");
   }, [open, optionKey]); // options is a new array every render; its ids are what matter
 
-  const what = count === null ? "Opportunities in this stage" : `${count} ${count === 1 ? "opportunity is" : "opportunities are"} in this stage. They`;
+  const description = count === null ? t("dialogs.move_stage.desc_unknown") : t("dialogs.move_stage.desc", { count });
 
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
-      title={`Delete “${stageName || "this stage"}”?`}
-      description={`${what} will be moved to the stage you pick when you save the pipeline.`}
-      submitText={count ? `Move ${count} & Delete Stage` : "Delete Stage"}
+      title={t("dialogs.move_stage.title", { name: stageName || t("dialogs.move_stage.this_stage") })}
+      description={description}
+      submitText={count ? t("dialogs.move_stage.submit_move", { n: count }) : t("dialogs.move_stage.submit")}
       submitDisabled={!toId}
       danger
       onSubmit={() => {
@@ -32,14 +34,14 @@ export default function MoveStageDealsDialog({ open, onOpenChange, stageName, co
         onOpenChange?.(false);
       }}
     >
-      <Field label="Move opportunities to" required>
+      <Field label={t("dialogs.move_stage.to")} required>
         <NativeSelect value={toId} onChange={(e) => setToId(e.target.value)}>
           {options.map((o) => (
-            <option key={o.id} value={o.id}>{o.name?.trim() || "Untitled stage"}</option>
+            <option key={o.id} value={o.id}>{o.name?.trim() || t("dialogs.move_stage.untitled")}</option>
           ))}
         </NativeSelect>
       </Field>
-      <p className="mt-3 text-[12px] text-ink-3">Nothing changes until you press Save. Cancel the pipeline edit to keep the stage.</p>
+      <p className="mt-3 text-[12px] text-ink-3">{t("dialogs.move_stage.note")}</p>
     </FormDialog>
   );
 }

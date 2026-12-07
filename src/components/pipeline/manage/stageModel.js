@@ -12,11 +12,11 @@ import {
 
 /** Starting points offered when creating a pipeline. Stage ids are replaced with fresh ones on use. */
 export const PIPELINE_TEMPLATES = [
-  { key: "simple", label: "Simple sales (4 stages)", stages: COLD_OPPORTUNITIES_STAGES },
-  { key: "detailed", label: "Detailed sales (6 stages)", stages: HOT_OPPORTUNITIES_STAGES },
-  { key: "follow_up", label: "Follow-up (5 stages)", stages: WARM_OPPORTUNITIES_STAGES },
-  { key: "onboarding", label: "Client onboarding (5 stages)", stages: DEFAULT_ONBOARDING_STAGES },
-  { key: "blank", label: "Start empty (1 stage)", stages: [{ name: "New", color: STAGE_COLOR_PALETTE[0].value, probability: 10, rot_days: null }] }
+  { key: "simple", label: "Simple sales (4 stages)", stages: COLD_OPPORTUNITIES_STAGES }, // i18n-ignore: English; shown via t(`manage.templates.${key}`)
+  { key: "detailed", label: "Detailed sales (6 stages)", stages: HOT_OPPORTUNITIES_STAGES }, // i18n-ignore: English; shown via t(`manage.templates.${key}`)
+  { key: "follow_up", label: "Follow-up (5 stages)", stages: WARM_OPPORTUNITIES_STAGES }, // i18n-ignore: English; shown via t(`manage.templates.${key}`)
+  { key: "onboarding", label: "Client onboarding (5 stages)", stages: DEFAULT_ONBOARDING_STAGES }, // i18n-ignore: English; shown via t(`manage.templates.${key}`)
+  { key: "blank", label: "Start empty (1 stage)", stages: [{ name: "New", color: STAGE_COLOR_PALETTE[0].value, probability: 10, rot_days: null }] } // i18n-ignore: stage name "New" is stored data
 ];
 
 export function colorForIndex(i) {
