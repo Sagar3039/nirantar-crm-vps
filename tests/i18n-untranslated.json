@@ -92,7 +92,6 @@
     "src/pages/account/AccountReporting.jsx",
     "src/pages/account/AccountSuggestions.jsx",
     "src/pages/account/Launchpad.jsx",
-    "src/pages/account/Opportunities.jsx",
-    "src/pages/landing/meta.js"
+    "src/pages/account/Opportunities.jsx"
   ]
 }
