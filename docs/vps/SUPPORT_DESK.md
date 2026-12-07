@@ -60,6 +60,11 @@ The nine states, as the UI labels them:
 - **Close an open case:** needs a reason. The reasons are duplicate, spam, no response, merged and confirmed.
 - **Reopen:** the customer can reopen a case by replying within **14 days** of Resolved (`reopen_days`). After that the reply form says to send a new request.
 - **Auto-close:** the worker closes a case **7 days** after Resolved (`auto_close_days`).
+- **Waiting on customer** (`waiting.js`). Both counts are business days from `waiting_since`, on the business-hours calendar, holidays skipped.
+  - **Reminder.** After **2** (`waiting_nudge_days`), the customer gets one "Pending closure" e-mail with the closing date. The timeline shows `waiting_nudge`.
+  - **Auto-close.** After **5** (`waiting_close_days`), the case closes as **No response**. The customer can still reopen it within the reopen window.
+  - **Settings.** Both are set in Support Desk > Settings. 0 turns either off. The reminder must come before the close.
+  - **SLA clocks.** Unchanged: they stay paused while the case waits.
 - **Severity:** P1 Critical, P2 High, P3 Medium, P4 Low. The old priorities map as urgent → P1, high → P2, medium or none → P3, low → P4.
 - **Module:** taken from the page the request was sent from. A billing topic with no page gives the billing module.
 - **Channel:** the in-app widget, email, the web form, or phone (phone is for later).

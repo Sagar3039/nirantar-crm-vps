@@ -18,6 +18,7 @@
 import { createRequire } from "node:module";
 import * as M from "./model.js";
 import * as SLA from "./sla.js";
+import { waitingPlan, closeDateLabel } from "./waiting.js";
 import { pickAgent, pickQueue, escalationAfter } from "./routing.js";
 import { businessMinutesBetween, describeCalendar, describeMinutes } from "./clock.js";
 import { getAgencyDoc, getPlatformSetting, getSubAccountDoc, getUserDoc, upsertPlatformSetting } from "../../repo/tenancy.js";
@@ -1005,6 +1006,31 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     }
   }
 
+  /** Waiting on customer: the "pending closure" reminder, then closed as no_response (waiting.js). */
+  async function waitingScan(s, t, out) {
+    if (!(s.waiting_nudge_days > 0) && !(s.waiting_close_days > 0)) return;
+    const { rows } = await pool.query("SELECT id, waiting_since, waiting_nudged_at FROM support_cases WHERE status = 'waiting_on_customer' AND waiting_since IS NOT NULL ORDER BY waiting_since LIMIT 500");
+    for (const r of rows) {
+      const plan = waitingPlan(s, Date.parse(iso(r.waiting_since)), r.waiting_nudged_at ? Date.parse(iso(r.waiting_nudged_at)) : null, t);
+      if (plan.action === "close") {
+        try {
+          await transition(r.id, "closed", { reason: "no_response", summary: `No reply from the customer in ${s.waiting_close_days} business days.` });
+          out.waiting_closed += 1;
+        } catch (err) { if (!(err instanceof M.DeskError)) throw err; }
+      } else if (plan.action === "nudge") {
+        const row = (await pool.query(
+          `UPDATE support_cases SET waiting_nudged_at = $2 WHERE id = $1 AND status = 'waiting_on_customer' AND (waiting_nudged_at IS NULL OR waiting_nudged_at < waiting_since) RETURNING *`,
+          [r.id, iso(t)],
+        )).rows[0];
+        if (!row) continue; // another worker, or the customer answered meanwhile
+        const closeOn = closeDateLabel(s, plan.close_at);
+        await event(pool, r.id, SYSTEM, "waiting_nudge", { payload: { close_at: plan.close_at ? iso(plan.close_at) : null } });
+        await tell("ticket.updated", row, { change: "waiting_nudge", close_on: closeOn, close_days: s.waiting_close_days });
+        out.nudged += 1;
+      }
+    }
+  }
+
   async function autoAssign(out) {
     const { rows } = await pool.query(`SELECT id FROM support_cases WHERE assignee_uid IS NULL AND status IN ('new','triage','reopened','escalated') AND NOT manager_escalated ORDER BY created_at LIMIT 200`);
     for (const r of rows) if ((await route(r.id))?.assignee_uid) out.assigned += 1;
@@ -1012,7 +1038,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
 
   /** The worker minute. One worker at a time (advisory lock). -> counts */
   async function tick() {
-    const out = { assigned: 0, warnings: 0, breaches: 0, escalated: 0, closed: 0, skipped: false };
+    const out = { assigned: 0, warnings: 0, breaches: 0, escalated: 0, closed: 0, nudged: 0, waiting_closed: 0, skipped: false };
     const client = await pool.connect();
     try {
       if (!(await client.query("SELECT pg_try_advisory_lock($1) AS ok", [TICK_LOCK])).rows[0].ok) return { ...out, skipped: true };
@@ -1022,6 +1048,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
         await autoAssign(out);
         await slaScan(s, t, out);
         await escalationScan(s, t, out);
+        await waitingScan(s, t, out);
         await autoClose(s, t, out);
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [TICK_LOCK]).catch(() => {});

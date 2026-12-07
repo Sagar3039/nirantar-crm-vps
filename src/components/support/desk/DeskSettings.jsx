@@ -82,6 +82,8 @@ function Policies({ settings, onChange }) {
           {num("reopen_days", "Reopen window (days)")}
           {num("auto_close_days", "Auto-close after resolved (days)")}
           {num("pause_cap_days", "Max pause waiting on customer (business days)")}
+          {num("waiting_nudge_days", "Waiting on customer: reminder after (business days)", "\"Pending closure\" e-mail to the customer. 0 = no reminder.")}
+          {num("waiting_close_days", "Waiting on customer: close after (business days)", "Closed as \"No response\"; the customer can still reopen it. 0 = never.")}
           {num("warn_pct", "SLA warning at (%)")}
           {num("capacity_default", "Default agent capacity (open cases)")}
         </div>

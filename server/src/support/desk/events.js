@@ -2,7 +2,8 @@
  * Ticket events of the support desk and what the customer hears about them (Phase 3.7).
  *
  *   ticket.created    acknowledgement e-mail quoting the SLA (first response / resolution / hours)
- *   ticket.updated    an agent's answer to somebody who has no login (email / web-form cases), an escalation
+ *   ticket.updated    an agent's answer to somebody who has no login (email / web-form cases), an escalation, the
+ *                     "pending closure" reminder of a case waiting on the customer
  *   ticket.resolved   resolution summary + the 1-5 satisfaction survey (CSAT) + the 14-day reopen window
  *   ticket.closed     closed (merged into another case, or closed after the resolved period)
  *   ticket.reopened   reopened by the team
@@ -106,6 +107,15 @@ export function directDelivery({ mailer }) {
       });
       return "reply";
     }
+    if (type === "ticket.updated" && p.change === "waiting_nudge") {
+      const by = p.close_on ? ` by ${p.close_on}` : "";
+      await mailer({
+        ...base, subject: subjectOf(c, `Pending closure: ${c.subject}`), title: "We are waiting for your reply",
+        intro: `Your case ${caseRef(c)} is waiting for an answer from you. If we don't hear back${by}, it will close automatically.`,
+        blocks: [{ type: "rows", rows }, "Reply to this e-mail or on the case to keep it open."], button: { label: "Open Case", path: openPath(c) },
+      });
+      return "waiting_nudge";
+    }
     if (type === "ticket.updated" && p.change === "escalated") {
       await mailer({
         ...base, subject: subjectOf(c, `Escalated: ${c.subject}`), title: "Your case was escalated",
@@ -126,7 +136,9 @@ export function directDelivery({ mailer }) {
       return "resolved";
     }
     if (type === "ticket.closed") {
-      const merged = p.into_number ? `It was merged into case #${p.into_number}, where we continue.` : "Thank you for contacting us.";
+      const merged = p.into_number ? `It was merged into case #${p.into_number}, where we continue.`
+        : c.close_reason === "no_response" ? `We closed it because we did not hear back from you. Reply within ${p.reopen_days || 14} days and we reopen it.`
+          : "Thank you for contacting us.";
       await mailer({
         ...base, subject: subjectOf(c, `Closed: ${c.subject}`), title: "Your case is closed", intro: `Your case ${caseRef(c)} is closed. ${merged}`,
         blocks: [{ type: "rows", rows }], button: { label: "Open Case", path: openPath(c) },

@@ -93,6 +93,7 @@ export function eventText(e) {
     case "escalated": return `Escalated ${p.from_level} → ${p.to_level === "manager" ? "manager" : p.to_level} (${p.trigger})${p.summary ? `: ${p.summary}` : ""}`;
     case "sla_warning": return `SLA warning: ${p.milestone === "first_response" ? "first response" : "resolution"} at ${p.pct}%`;
     case "sla_breach": return `SLA breached: ${p.milestone === "first_response" ? "first response" : "resolution"}`;
+    case "waiting_nudge": return `Reminder sent: pending closure${p.close_at ? ` on ${new Date(p.close_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}`;
     case "merged": return `Merged into case #${p.into_number}`;
     case "merge_received": return `Case #${p.from_number} merged into this one${p.subject ? ` ("${p.subject}")` : ""}`;
     case "csat": return `Customer rated ${p.score}/5${p.comment ? `: "${p.comment}"` : ""}`;

@@ -35,6 +35,9 @@ export const TRANSITIONS = Object.freeze({
 export const REOPEN_DAYS = 14;
 export const AUTO_CLOSE_DAYS = 7;
 export const PAUSE_CAP_DAYS = 3;
+/** Waiting on customer: reminder after 2 business days, closed (no_response) after 5. 0 = off. */
+export const WAITING_NUDGE_DAYS = 2;
+export const WAITING_CLOSE_DAYS = 5;
 const DAY_MS = 86400000;
 
 export class DeskError extends Error {
@@ -204,7 +207,7 @@ export const DEFAULT_QUEUES = Object.freeze([
 export function defaultSettings() {
   return {
     version: 1, default_tier: "gold", grace_days: 14, reopen_days: REOPEN_DAYS, auto_close_days: AUTO_CLOSE_DAYS, pause_cap_days: PAUSE_CAP_DAYS,
-    warn_pct: 75, capacity_default: 8,
+    waiting_nudge_days: WAITING_NUDGE_DAYS, waiting_close_days: WAITING_CLOSE_DAYS, warn_pct: 75, capacity_default: 8,
     matrix: JSON.parse(JSON.stringify(DEFAULT_MATRIX)), calendars: JSON.parse(JSON.stringify(DEFAULT_CALENDARS)),
     sla: JSON.parse(JSON.stringify(DEFAULT_SLA)), escalation: { ...DEFAULT_ESCALATION }, queues: JSON.parse(JSON.stringify(DEFAULT_QUEUES)),
   };
@@ -248,9 +251,14 @@ export function cleanSettings(raw = {}) {
     reopen_days: intIn(r.reopen_days, 1, 90, d.reopen_days),
     auto_close_days: intIn(r.auto_close_days, 1, 60, d.auto_close_days),
     pause_cap_days: intIn(r.pause_cap_days, 0, 30, d.pause_cap_days),
+    waiting_nudge_days: intIn(r.waiting_nudge_days, 0, 30, d.waiting_nudge_days),
+    waiting_close_days: intIn(r.waiting_close_days, 0, 60, d.waiting_close_days),
     warn_pct: intIn(r.warn_pct, 10, 99, d.warn_pct),
     capacity_default: intIn(r.capacity_default, 1, 200, d.capacity_default),
   };
+  if (out.waiting_close_days > 0 && out.waiting_nudge_days >= out.waiting_close_days) {
+    throw bad("The reminder must come before the automatic close: set fewer reminder days than closing days (or 0 for no reminder).");
+  }
   if (r.matrix && typeof r.matrix === "object") {
     for (const t of TIERS) {
       const m = r.matrix[t] || {};
