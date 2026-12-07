@@ -1,0 +1,20 @@
+{
+  "categories": {
+    "transactional": {
+      "label": "Transactional",
+      "hint": "One-time passwords and alerts sent by banks. Sent at any time."
+    },
+    "service_implicit": {
+      "label": "Service (implicit)",
+      "hint": "Updates about something the customer bought, booked or asked for: orders, appointments, payments. Sent at any time."
+    },
+    "service_explicit": {
+      "label": "Service (explicit consent)",
+      "hint": "Messages to people who gave you recorded consent on DLT. Sent at any time."
+    },
+    "promotional": {
+      "label": "Promotional",
+      "hint": "Offers and marketing. Only sent between 10:00 and 21:00 IST; outside those hours messages wait until 10:00."
+    }
+  }
+}

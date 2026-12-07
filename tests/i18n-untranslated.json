@@ -64,8 +64,6 @@
     "src/components/whatsapp/TemplatePicker.jsx",
     "src/components/whatsapp/WhatsAppComposerBar.jsx",
     "src/hooks/useContactConversationRead.js",
-    "src/lib/customFieldTypes.js",
-    "src/lib/smsDlt.js",
     "src/pages/AcceptInvitation.jsx",
     "src/pages/AccountSnapshots.jsx",
     "src/pages/AddOns.jsx",

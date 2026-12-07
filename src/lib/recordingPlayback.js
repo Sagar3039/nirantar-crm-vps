@@ -123,7 +123,8 @@ const RECORDING_URL = /https?:\/\/(?:[^\s)"'<>]*twilio\.com[^\s)"'<>]*|[^\s)"'<>
 /** Replaces recording / Twilio links in text with "Recording" so the raw URL is never rendered. */
 export function stripRecordingUrls(text) {
   if (typeof text !== "string" || !text) return text;
-  return text.replace(RECORDING_URL, "Recording");
+  const word = lt("recordingPlayback.link", {}, "Recording");
+  return text.replace(RECORDING_URL, () => word);
 }
 
 /** Appends a page of items to a list, skipping ids already present (Load more may overlap a live update). */

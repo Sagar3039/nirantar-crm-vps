@@ -51,18 +51,24 @@ const count = (n) => (Number(n) || 0).toLocaleString("en-US");
 /** One line under the export button for the state the job is in. */
 export function exportStatusText(job, now = Date.now()) {
   if (!job) return "";
-  const records = `${count(job.records)} record${Number(job.records) === 1 ? "" : "s"}`;
+  const n = count(job.records);
+  const records = { n, count: Number(job.records) || 0 };
   switch (job.status) {
     case "running":
-      return job.current ? `Exporting ${exportStepLabel(job.current)}. ${records} so far.` : `Exporting. ${records} so far.`;
+      return job.current
+        ? lt("dataRights.export_status.running_step", { ...records, step: exportStepLabel(job.current) }, { one: "Exporting {{step}}. {{n}} record so far.", other: "Exporting {{step}}. {{n}} records so far." })
+        : lt("dataRights.export_status.running", records, { one: "Exporting. {{n}} record so far.", other: "Exporting. {{n}} records so far." });
     case "finalizing":
-      return `Putting ${records} into one file.`;
+      return lt("dataRights.export_status.finalizing", records, { one: "Putting {{n}} record into one file.", other: "Putting {{n}} records into one file." });
     case "ready":
-      return `Ready: ${records}, ${formatBytes(job.size_bytes)}. The file is deleted ${timeLeftLabel(job.expires_at, now)}.`;
+      return lt("dataRights.export_status.ready", { ...records, size: formatBytes(job.size_bytes), left: timeLeftLabel(job.expires_at, now) }, {
+        one: "Ready: {{n}} record, {{size}}. The file is deleted {{left}}.",
+        other: "Ready: {{n}} records, {{size}}. The file is deleted {{left}}.",
+      });
     case "failed":
-      return job.error || "The export stopped. Start it again.";
+      return job.error || lt("dataRights.export_status.failed", {}, "The export stopped. Start it again.");
     case "expired":
-      return "The last export was deleted after 24 hours. Start a new one to download your data.";
+      return lt("dataRights.export_status.expired", {}, "The last export was deleted after 24 hours. Start a new one to download your data.");
     default:
       return "";
   }
@@ -100,15 +106,15 @@ export const exportDownloadable = (job, now = Date.now()) => Boolean(job) && job
 /** "in 6 days" / "in 5 hours" / "in less than an hour" / "now". */
 export function timeLeftLabel(iso, now = Date.now()) {
   const ms = Date.parse(iso) - (now instanceof Date ? now.getTime() : Number(now));
-  if (!Number.isFinite(ms) || ms <= 0) return "now";
+  if (!Number.isFinite(ms) || ms <= 0) return lt("dataRights.time_left.now", {}, "now");
   const hours = ms / 3600000;
-  if (hours < 1) return "in less than an hour";
+  if (hours < 1) return lt("dataRights.time_left.under_hour", {}, "in less than an hour");
   if (hours < 48) {
     const h = Math.round(hours);
-    return `in ${h} hour${h === 1 ? "" : "s"}`;
+    return lt("dataRights.time_left.hours", { count: h }, { one: "in {{count}} hour", other: "in {{count}} hours" });
   }
   const d = Math.floor(hours / 24);
-  return `in ${d} days`;
+  return lt("dataRights.time_left.days", { count: d }, { one: "in {{count}} day", other: "in {{count}} days" });
 }
 
 /** "26 Nov 2026, 3:30 PM" in the reader's own time zone (or the one given). */
@@ -128,12 +134,16 @@ export function formatDeletionDate(iso, timeZone, locale = "en-GB") {
  * row) it says when it was asked for and the 24-hour rule instead of "on  (now)".
  */
 export function deletionBannerText(name, purgeAt, { requestedAt = null, now = Date.now(), timeZone } = {}) {
-  const who = String(name || "").trim() || "Sub-account";
+  const who = String(name || "").trim() || lt("dataRights.deletion_banner.default_name", {}, "Sub-account");
   const when = formatDeletionDate(purgeAt, timeZone);
-  if (when && Date.parse(purgeAt) > (now instanceof Date ? now.getTime() : Number(now))) return `${who} will be permanently deleted on ${when} (${timeLeftLabel(purgeAt, now)}).`;
-  if (when) return `${who} is being permanently deleted (scheduled for ${when}).`;
+  if (when && Date.parse(purgeAt) > (now instanceof Date ? now.getTime() : Number(now))) {
+    return lt("dataRights.deletion_banner.scheduled", { who, when, left: timeLeftLabel(purgeAt, now) }, "{{who}} will be permanently deleted on {{when}} ({{left}}).");
+  }
+  if (when) return lt("dataRights.deletion_banner.in_progress", { who, when }, "{{who}} is being permanently deleted (scheduled for {{when}}).");
   const asked = formatDeletionDate(requestedAt, timeZone);
-  return asked ? `${who} will be permanently deleted 24 hours after ${asked}.` : `${who} will be permanently deleted 24 hours after the deletion was requested.`;
+  return asked
+    ? lt("dataRights.deletion_banner.after_request", { who, asked }, "{{who}} will be permanently deleted 24 hours after {{asked}}.")
+    : lt("dataRights.deletion_banner.after_request_unknown", { who }, "{{who}} will be permanently deleted 24 hours after the deletion was requested.");
 }
 
 /** The type-the-name check, the same comparison the server makes (exact, ignoring spaces at the ends). */
@@ -146,7 +156,7 @@ export function nameMatches(typed, name) {
 export function windowLabel(hours) {
   const h = Number(hours);
   if (!Number.isFinite(h) || h <= 0) return "";
-  return h % 24 === 0 && h > 24 ? `${h / 24} days` : `${h} hours`;
+  return h % 24 === 0 && h > 24 ? lt("dataRights.window.days", { n: h / 24 }, "{{n}} days") : lt("dataRights.window.hours", { n: h }, "{{n}} hours");
 }
 
 /**

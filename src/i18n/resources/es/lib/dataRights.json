@@ -11,5 +11,42 @@
     "when_who": "Aplicada el {{when}} por {{who}}",
     "when": "Aplicada el {{when}}",
     "who": "Aplicada por {{who}}"
+  },
+  "export_status": {
+    "running_step_one": "Exportando {{step}}. {{n}} registro hasta ahora.",
+    "running_step_many": "Exportando {{step}}. {{n}} registros hasta ahora.",
+    "running_step_other": "Exportando {{step}}. {{n}} registros hasta ahora.",
+    "running_one": "Exportando. {{n}} registro hasta ahora.",
+    "running_many": "Exportando. {{n}} registros hasta ahora.",
+    "running_other": "Exportando. {{n}} registros hasta ahora.",
+    "finalizing_one": "Juntando {{n}} registro en un solo archivo.",
+    "finalizing_many": "Juntando {{n}} registros en un solo archivo.",
+    "finalizing_other": "Juntando {{n}} registros en un solo archivo.",
+    "ready_one": "Listo: {{n}} registro, {{size}}. El archivo se elimina {{left}}.",
+    "ready_many": "Listo: {{n}} registros, {{size}}. El archivo se elimina {{left}}.",
+    "ready_other": "Listo: {{n}} registros, {{size}}. El archivo se elimina {{left}}.",
+    "failed": "La exportación se detuvo. Vuelve a iniciarla.",
+    "expired": "La última exportación se eliminó a las 24 horas. Inicia una nueva para descargar tus datos."
+  },
+  "time_left": {
+    "now": "ahora",
+    "under_hour": "en menos de una hora",
+    "hours_one": "en {{count}} hora",
+    "hours_many": "en {{count}} horas",
+    "hours_other": "en {{count}} horas",
+    "days_one": "en {{count}} día",
+    "days_many": "en {{count}} días",
+    "days_other": "en {{count}} días"
+  },
+  "deletion_banner": {
+    "default_name": "Subcuenta",
+    "scheduled": "{{who}} se eliminará de forma permanente el {{when}} ({{left}}).",
+    "in_progress": "{{who}} se está eliminando de forma permanente (programado para el {{when}}).",
+    "after_request": "{{who}} se eliminará de forma permanente 24 horas después del {{asked}}.",
+    "after_request_unknown": "{{who}} se eliminará de forma permanente 24 horas después de solicitar la eliminación."
+  },
+  "window": {
+    "days": "{{n}} días",
+    "hours": "{{n}} horas"
   }
 }

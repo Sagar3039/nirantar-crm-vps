@@ -11,5 +11,6 @@
     "second_other": "{{count}} segundos"
   },
   "seek_of": "{{now}} de {{length}}",
-  "action_failed": "No se pudo completar la acción de grabación. Inténtalo de nuevo."
+  "action_failed": "No se pudo completar la acción de grabación. Inténtalo de nuevo.",
+  "link": "Grabación"
 }

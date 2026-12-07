@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 867 | 767 | 397 | 3448 | 16539 | 82.7% |
+| 868 | 770 | 398 | 3416 | 16559 | 82.9% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 18332 | 18332 | 100% | 225 | 0 | 0 |
+| es | 18358 | 18358 | 100% | 225 | 0 | 0 |
 
 ## Modules
 
@@ -33,7 +33,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
-| lib | 229 | 227 | 32 | 773 | 96% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -77,6 +76,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| lib | 230 | 230 | 0 | 793 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
@@ -250,15 +250,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 |---|---:|---:|---|
 | src/components/dashboard/RangeWidgets.jsx | 33 | 0 | baseline |
 | src/components/dashboard/rangeModel.js | 6 | 0 | baseline |
-
-</details>
-
-<details><summary>lib: 32 in 2 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/lib/customFieldTypes.js | 17 | 0 | baseline |
-| src/lib/smsDlt.js | 15 | 0 | baseline |
 
 </details>
 

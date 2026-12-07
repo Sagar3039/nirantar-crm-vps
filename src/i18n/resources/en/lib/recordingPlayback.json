@@ -8,5 +8,6 @@
     "second_other": "{{count}} seconds"
   },
   "seek_of": "{{now}} of {{length}}",
-  "action_failed": "Recording action failed. Please try again."
+  "action_failed": "Recording action failed. Please try again.",
+  "link": "Recording"
 }

@@ -14,24 +14,24 @@
  */
 
 export const CUSTOM_FIELD_TYPES = Object.freeze([
-  { value: "text", label: "Single line" },
-  { value: "textarea", label: "Multi line" },
-  { value: "textbox_list", label: "Text box list", options: "labels" },
-  { value: "number", label: "Number" },
-  { value: "phone", label: "Phone" },
-  { value: "monetary", label: "Monetary" },
-  { value: "dropdown", label: "Dropdown (single)", options: "choices" },
-  { value: "multiselect", label: "Dropdown (multiple)", options: "choices" },
-  { value: "radio", label: "Radio select", options: "choices" },
-  { value: "checkbox", label: "Checkbox", options: "choices" },
-  { value: "date", label: "Date picker" },
-  { value: "datetime", label: "Date & time" },
-  { value: "file", label: "File upload" },
-  { value: "signature", label: "Signature" },
-  { value: "user", label: "User" },
-  { value: "richtext", label: "Rich text" },
-  { value: "url", label: "URL" },
-  { value: "email", label: "Email" },
+  { value: "text", label: "Single line" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "textarea", label: "Multi line" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "textbox_list", label: "Text box list", options: "labels" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "number", label: "Number" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "phone", label: "Phone" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "monetary", label: "Monetary" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "dropdown", label: "Dropdown (single)", options: "choices" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "multiselect", label: "Dropdown (multiple)", options: "choices" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "radio", label: "Radio select", options: "choices" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "checkbox", label: "Checkbox", options: "choices" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "date", label: "Date picker" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "datetime", label: "Date & time" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "file", label: "File upload" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "signature", label: "Signature" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "user", label: "User" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "richtext", label: "Rich text" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "url", label: "URL" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
+  { value: "email", label: "Email" }, // i18n-ignore: stored type names; shown translated in Settings > Custom Fields (settings:customFields.types)
 ]);
 
 export const CUSTOM_FIELD_TYPE_LABELS = Object.freeze(Object.fromEntries(CUSTOM_FIELD_TYPES.map((t) => [t.value, t.label])));
