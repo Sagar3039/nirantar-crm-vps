@@ -1,0 +1,116 @@
+{
+  "header": {
+    "title": "Dashboard",
+    "sub_account": "Sub-account",
+    "client_workspace": "Client workspace",
+    "campaigns_one": "{{count}} campaign",
+    "campaigns_other": "{{count}} campaigns",
+    "add_contact": "Add Contact"
+  },
+  "kpi": {
+    "pipeline_value": "Pipeline Value",
+    "pipeline_trend": "new pipeline vs prior 30 days",
+    "open_count_one": "{{count}} open",
+    "open_count_other": "{{count}} open",
+    "no_open_deals": "No open deals",
+    "revenue_won": "Revenue Won",
+    "vs_prior": "vs prior 30 days",
+    "won_count_one": "{{count}} won",
+    "won_count_other": "{{count}} won",
+    "no_won_deals": "No won deals yet",
+    "contacts": "Contacts",
+    "contacts_trend": "new vs prior 30 days",
+    "in_this_account": "in this account",
+    "open_deals": "Open Deals",
+    "assigned_or_followed": "Assigned to you or followed",
+    "deals_in_pipeline_one": "{{count}} deals in pipeline",
+    "deals_in_pipeline_other": "{{count}} deals in pipeline",
+    "win_rate": "Win Rate",
+    "win_rate_hint": "{{won}} won of {{decided}} decided",
+    "win_rate_hint_abandoned": "{{won}} won of {{decided}} decided · {{abandoned}} abandoned not counted"
+  },
+  "revenue": {
+    "title": "Revenue",
+    "description": "Won deal value over the selected range",
+    "tooltip_deals_one": "{{count}} deal won",
+    "tooltip_deals_other": "{{count}} deals won"
+  },
+  "status": {
+    "lead": "Leads",
+    "prospect": "Prospects",
+    "customer": "Customers",
+    "churned": "Churned",
+    "unqualified": "Unqualified",
+    "title": "Contacts by Status",
+    "description_one": "{{total}} contact in this account",
+    "description_other": "{{total}} contacts in this account",
+    "count_failed": "The contacts could not be counted by status right now. Refresh to try again."
+  },
+  "funnel": {
+    "title": "Pipeline by Stage",
+    "description_of": "Open opportunities in each stage of {{name}}",
+    "this_pipeline": "this pipeline",
+    "description": "Open opportunities in each stage",
+    "pipeline": "Pipeline",
+    "untitled": "Untitled pipeline",
+    "view_pipeline": "View Pipeline",
+    "empty": {
+      "title": "No pipelines yet",
+      "body": "Open Opportunities to set up a pipeline and its stages.",
+      "action": "Open Opportunities"
+    },
+    "no_stages": {
+      "title": "No stages to show",
+      "body": "Add stages to this pipeline, or turn on “Show in funnel” for them."
+    },
+    "deals_one": "{{count}} deal",
+    "deals_other": "{{count}} deals",
+    "unstaged_one": "{{count}} open deal ({{value}}) in a stage this pipeline no longer has.",
+    "unstaged_other": "{{count}} open deals ({{value}}) in a stage this pipeline no longer has.",
+    "summary": {
+      "open": "Open",
+      "won": "Won",
+      "lost": "Lost"
+    }
+  },
+  "activity": {
+    "title": "Recent Activity",
+    "description": "Calls, messages, tasks and deals",
+    "pending_tasks_one": "{{n}} pending task",
+    "pending_tasks_other": "{{n}} pending tasks",
+    "empty": {
+      "title": "No activity yet",
+      "body": "Calls, messages, tasks and deal changes for this account show up here."
+    },
+    "manage_contacts": "Manage Contacts",
+    "filters": {
+      "tasks": "Tasks",
+      "calls_sms": "Calls & SMS",
+      "deals": "Deals"
+    },
+    "logged": "{{type}} logged",
+    "activity": "Activity",
+    "contact": "Contact: {{name}}",
+    "record": "Activity record",
+    "deal_won": "Deal Won: {{title}}",
+    "deal_lost": "Deal Lost: {{title}}",
+    "deal_stage": "Deal Stage: {{title}}",
+    "opportunity": "Opportunity",
+    "badge_won": "Won",
+    "badge_open": "Open",
+    "new_contact_name": "New Contact",
+    "new_contact": "New Contact: {{name}}",
+    "no_company": "No company",
+    "no_phone": "No phone"
+  },
+  "time": {
+    "recently": "Recently",
+    "just_now": "Just now",
+    "minutes_ago_one": "{{count}}m ago",
+    "minutes_ago_other": "{{count}}m ago",
+    "hours_ago_one": "{{count}}h ago",
+    "hours_ago_other": "{{count}}h ago",
+    "days_ago_one": "{{count}}d ago",
+    "days_ago_other": "{{count}}d ago"
+  }
+}

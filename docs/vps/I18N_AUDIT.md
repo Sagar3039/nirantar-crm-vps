@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 714 | 350 | 5885 | 14426 | 71% |
+| 868 | 715 | 351 | 5825 | 14509 | 71.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14920 | 14920 | 100% | 205 | 0 | 0 |
+| es | 14998 | 14998 | 100% | 205 | 0 | 0 |
 
 ## Modules
 
@@ -38,7 +38,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
 | utils | 8 | 4 | 71 | 0 | 0% |
 | portal | 4 | 1 | 65 | 0 | 0% |
-| account:AccountDashboard | 1 | 0 | 60 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
@@ -63,6 +62,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
+| account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
@@ -331,14 +331,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/pages/portal/MemberPortal.jsx | 38 | 0 | baseline |
 | src/pages/portal/CoursePlayer.jsx | 25 | 0 | baseline |
 | src/pages/portal/portalModel.js | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountDashboard: 60 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountDashboard.jsx | 60 | 0 | baseline |
 
 </details>
 

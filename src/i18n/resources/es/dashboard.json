@@ -1,0 +1,128 @@
+{
+  "header": {
+    "title": "Panel",
+    "sub_account": "Subcuenta",
+    "client_workspace": "Espacio de trabajo del cliente",
+    "campaigns_one": "{{count}} campaña",
+    "campaigns_many": "{{count}} campañas",
+    "campaigns_other": "{{count}} campañas",
+    "add_contact": "Agregar contacto"
+  },
+  "kpi": {
+    "pipeline_value": "Valor del embudo",
+    "pipeline_trend": "embudo nuevo vs. 30 días anteriores",
+    "open_count_one": "{{count}} abierta",
+    "open_count_many": "{{count}} abiertas",
+    "open_count_other": "{{count}} abiertas",
+    "no_open_deals": "No hay oportunidades abiertas",
+    "revenue_won": "Ingresos ganados",
+    "vs_prior": "vs. 30 días anteriores",
+    "won_count_one": "{{count}} ganada",
+    "won_count_many": "{{count}} ganadas",
+    "won_count_other": "{{count}} ganadas",
+    "no_won_deals": "Aún no hay oportunidades ganadas",
+    "contacts": "Contactos",
+    "contacts_trend": "nuevos vs. 30 días anteriores",
+    "in_this_account": "en esta cuenta",
+    "open_deals": "Oportunidades abiertas",
+    "assigned_or_followed": "Asignadas a ti o que sigues",
+    "deals_in_pipeline_one": "{{count}} oportunidad en el embudo",
+    "deals_in_pipeline_many": "{{count}} oportunidades en el embudo",
+    "deals_in_pipeline_other": "{{count}} oportunidades en el embudo",
+    "win_rate": "Tasa de éxito",
+    "win_rate_hint": "{{won}} ganadas de {{decided}} decididas",
+    "win_rate_hint_abandoned": "{{won}} ganadas de {{decided}} decididas · {{abandoned}} abandonadas no se cuentan"
+  },
+  "revenue": {
+    "title": "Ingresos",
+    "description": "Valor de las oportunidades ganadas en el período elegido",
+    "tooltip_deals_one": "{{count}} oportunidad ganada",
+    "tooltip_deals_many": "{{count}} oportunidades ganadas",
+    "tooltip_deals_other": "{{count}} oportunidades ganadas"
+  },
+  "status": {
+    "lead": "Prospectos",
+    "prospect": "Posibles clientes",
+    "customer": "Clientes",
+    "churned": "Perdidos",
+    "unqualified": "No calificados",
+    "title": "Contactos por estado",
+    "description_one": "{{total}} contacto en esta cuenta",
+    "description_many": "{{total}} contactos en esta cuenta",
+    "description_other": "{{total}} contactos en esta cuenta",
+    "count_failed": "Ahora no se pudieron contar los contactos por estado. Actualiza para volver a intentarlo."
+  },
+  "funnel": {
+    "title": "Embudo por etapa",
+    "description_of": "Oportunidades abiertas en cada etapa de {{name}}",
+    "this_pipeline": "este embudo",
+    "description": "Oportunidades abiertas en cada etapa",
+    "pipeline": "Embudo",
+    "untitled": "Embudo sin título",
+    "view_pipeline": "Ver embudo",
+    "empty": {
+      "title": "Aún no hay embudos",
+      "body": "Abre Oportunidades para configurar un embudo y sus etapas.",
+      "action": "Abrir Oportunidades"
+    },
+    "no_stages": {
+      "title": "No hay etapas para mostrar",
+      "body": "Agrega etapas a este embudo o activa “Mostrar en el embudo” para ellas."
+    },
+    "deals_one": "{{count}} oportunidad",
+    "deals_many": "{{count}} oportunidades",
+    "deals_other": "{{count}} oportunidades",
+    "unstaged_one": "{{count}} oportunidad abierta ({{value}}) en una etapa que este embudo ya no tiene.",
+    "unstaged_many": "{{count}} oportunidades abiertas ({{value}}) en una etapa que este embudo ya no tiene.",
+    "unstaged_other": "{{count}} oportunidades abiertas ({{value}}) en una etapa que este embudo ya no tiene.",
+    "summary": {
+      "open": "Abiertas",
+      "won": "Ganadas",
+      "lost": "Perdidas"
+    }
+  },
+  "activity": {
+    "title": "Actividad reciente",
+    "description": "Llamadas, mensajes, tareas y oportunidades",
+    "pending_tasks_one": "{{n}} tarea pendiente",
+    "pending_tasks_many": "{{n}} tareas pendientes",
+    "pending_tasks_other": "{{n}} tareas pendientes",
+    "empty": {
+      "title": "Aún no hay actividad",
+      "body": "Aquí aparecen las llamadas, los mensajes, las tareas y los cambios de oportunidades de esta cuenta."
+    },
+    "manage_contacts": "Administrar contactos",
+    "filters": {
+      "tasks": "Tareas",
+      "calls_sms": "Llamadas y SMS",
+      "deals": "Oportunidades"
+    },
+    "logged": "{{type}} registrado",
+    "activity": "Actividad",
+    "contact": "Contacto: {{name}}",
+    "record": "Registro de actividad",
+    "deal_won": "Oportunidad ganada: {{title}}",
+    "deal_lost": "Oportunidad perdida: {{title}}",
+    "deal_stage": "Etapa de la oportunidad: {{title}}",
+    "opportunity": "Oportunidad",
+    "badge_won": "Ganada",
+    "badge_open": "Abierta",
+    "new_contact_name": "Contacto nuevo",
+    "new_contact": "Contacto nuevo: {{name}}",
+    "no_company": "Sin empresa",
+    "no_phone": "Sin teléfono"
+  },
+  "time": {
+    "recently": "Recientemente",
+    "just_now": "Ahora mismo",
+    "minutes_ago_one": "hace {{count}} min",
+    "minutes_ago_many": "hace {{count}} min",
+    "minutes_ago_other": "hace {{count}} min",
+    "hours_ago_one": "hace {{count}} h",
+    "hours_ago_many": "hace {{count}} h",
+    "hours_ago_other": "hace {{count}} h",
+    "days_ago_one": "hace {{count}} d",
+    "days_ago_many": "hace {{count}} d",
+    "days_ago_other": "hace {{count}} d"
+  }
+}
