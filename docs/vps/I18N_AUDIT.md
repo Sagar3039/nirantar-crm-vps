@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 679 | 315 | 6495 | 13697 | 67.8% |
+| 868 | 687 | 323 | 6394 | 13850 | 68.4% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14195 | 14195 | 100% | 200 | 0 | 0 |
+| es | 14333 | 14333 | 100% | 200 | 0 | 0 |
 
 ## Modules
 
@@ -34,7 +34,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountWorkflowBuilder | 1 | 0 | 127 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
-| auth | 8 | 0 | 101 | 0 | 0% |
 | recordings | 5 | 0 | 97 | 0 | 0% |
 | account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
 | account:AccountAIAgents | 1 | 0 | 85 | 0 | 0% |
@@ -76,6 +75,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
+| auth | 8 | 8 | 0 | 153 | 100% |
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
@@ -290,21 +290,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/Launchpad.jsx | 108 | 0 | baseline |
-
-</details>
-
-<details><summary>auth: 101 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/auth/ResetPasswordDialog.jsx | 33 | 0 | baseline |
-| src/components/auth/ContactVerification.jsx | 22 | 0 | baseline |
-| src/components/auth/FirstLoginPasswordModal.jsx | 15 | 0 | baseline |
-| src/components/auth/PhoneOtpForm.jsx | 14 | 0 | baseline |
-| src/components/auth/ChangeEmailDialog.jsx | 6 | 0 | baseline |
-| src/components/auth/VerifyContactBanner.jsx | 5 | 0 | baseline |
-| src/components/auth/sendResetLink.js | 4 | 0 | baseline |
-| src/components/auth/ResetReadiness.jsx | 2 | 0 | baseline |
 
 </details>
 

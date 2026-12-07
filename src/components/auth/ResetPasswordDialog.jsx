@@ -9,6 +9,7 @@ import { requestPasswordReset } from "@/lib/accountEmails";
 import {
   MIN_PASSWORD_LENGTH, looksLikeEmail, startPasswordReset, verifyPasswordReset, completePasswordReset, passwordResetOptions,
 } from "@/lib/passwordReset";
+import { useTranslation } from "@/i18n/react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -25,6 +26,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * onDone({ signedIn, identifier, reason }) after the password has changed.
  */
 export default function ResetPasswordDialog({ open, onOpenChange, mode = "public", initialIdentifier = "", emailCode = false, sms = false, onDone }) {
+  const { t } = useTranslation("auth");
   const self = mode === "self";
   const [step, setStep] = useState("choose"); // choose | code | password | done
   const [identifier, setIdentifier] = useState("");
@@ -44,11 +46,11 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
 
   const isEmail = looksLikeEmail(identifier);
   const choices = self
-    ? [mine?.email && ["email", `Email a code to ${mine.email}`, Mail], mine?.sms && ["sms", `Text a code to ${mine.sms}`, MessageSquare]].filter(Boolean)
+    ? [mine?.email && ["email", t("reset.choices.email_to", { address: mine.email }), Mail], mine?.sms && ["sms", t("reset.choices.sms_to", { phone: mine.sms }), MessageSquare]].filter(Boolean)
     : [
-      emailCode && ["email", "Email me a code", Mail],
-      sms && ["sms", "Text me a code", MessageSquare],
-      ["link", "Email me a reset link", Link2],
+      emailCode && ["email", t("reset.choices.email"), Mail],
+      sms && ["sms", t("reset.choices.sms"), MessageSquare],
+      ["link", t("reset.choices.link"), Link2],
     ].filter(Boolean);
   const chosen = choices.some(([id]) => id === channel) ? channel : choices[0]?.[0] || "";
 
@@ -78,11 +80,11 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
     setError("");
     if (!self) {
       const value = identifier.trim();
-      if (!value) { setError("Enter the email address or phone number you sign in with."); return; }
+      if (!value) { setError(t("reset.errors.identifier_required")); return; }
       if (chosen === "link" || isEmail) {
-        if (!EMAIL_RE.test(value.toLowerCase())) { setError(chosen === "link" ? "Enter your email address to get a reset link." : "Enter a valid email address."); return; }
+        if (!EMAIL_RE.test(value.toLowerCase())) { setError(chosen === "link" ? t("reset.errors.link_email_required") : t("reset.errors.invalid_email")); return; }
       } else if (value.replace(/\D/g, "").length < 7) {
-        setError("Enter a valid phone number."); return;
+        setError(t("reset.errors.invalid_phone")); return;
       }
     }
     setBusy(true);
@@ -90,15 +92,15 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
       if (chosen === "link") {
         const address = identifier.trim().toLowerCase();
         const { sent } = await requestPasswordReset(address);
-        if (!sent) { setError("We couldn't send the reset email right now. Try again in a few minutes."); return; }
-        toast.success(`If there is an account for ${address}, we sent it a reset link. Check your inbox and spam folder.`);
+        if (!sent) { setError(t("reset.errors.reset_email_failed")); return; }
+        toast.success(t("reset.link_sent_to", { address }));
         onOpenChange(false);
         return;
       }
       const res = await startPasswordReset({ ...who(), channel: chosen });
       if (res.link) {
         // The server sends Firebase's own reset link (no codes without an admin credential, docs/vps/AUTH_ADMIN.md).
-        toast.success("If there is an account for this address, we sent it a reset link. Check your inbox and spam folder.");
+        toast.success(t("reset.link_sent"));
         onOpenChange(false);
         return;
       }
@@ -115,7 +117,7 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
 
   const checkCode = async () => {
     const digits = code.replace(/\D/g, "");
-    if (digits.length !== 6) { setError("Enter the 6-digit code."); return; }
+    if (digits.length !== 6) { setError(t("code.enter_six")); return; }
     setError("");
     setBusy(true);
     try {
@@ -130,15 +132,15 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
   };
 
   const savePassword = async () => {
-    if (password.trim().length < MIN_PASSWORD_LENGTH) { setError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`); return; }
-    if (password !== confirm) { setError("The two passwords do not match."); return; }
+    if (password.trim().length < MIN_PASSWORD_LENGTH) { setError(t("reset.errors.too_short", { min: MIN_PASSWORD_LENGTH })); return; }
+    if (password !== confirm) { setError(t("reset.errors.mismatch")); return; }
     setError("");
     setBusy(true);
     try {
       const res = await completePasswordReset({ resetToken: token, newPassword: password });
       setPassword(""); setConfirm("");
       if (self && res.signedIn) {
-        toast.success("Password changed. Every other device was signed out.");
+        toast.success(t("reset.changed_toast"));
         onOpenChange(false);
         onDone?.({ ...res, identifier: "" });
         return;
@@ -155,44 +157,44 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
   };
 
   const where = chosen === "sms"
-    ? sentTo ? `the phone number ending in ${sentTo.slice(-2)}` : "the verified phone number on that account"
-    : sentTo || "the verified email address on that account";
+    ? sentTo ? t("reset.where.phone_ending", { digits: sentTo.slice(-2) }) : t("reset.where.verified_phone")
+    : sentTo ? t("reset.where.address", { address: sentTo }) : t("reset.where.verified_email");
   const codeIntro = self
-    ? `We sent a 6-digit code to ${where}. It works once and expires in 10 minutes.`
-    : `If an account matches, we sent a 6-digit code to ${where}. It works once and expires in 10 minutes.`;
+    ? t("reset.code_intro_self", { where })
+    : t("reset.code_intro_public", { where });
 
   const steps = {
     choose: {
-      title: self ? "Change password with a code" : "Reset your password",
+      title: self ? t("reset.steps.choose_title_self") : t("reset.steps.choose_title"),
       description: self
-        ? "Forgot your current password? Confirm it's you with a one-time code instead."
-        : "We'll send a one-time code to the email or phone number on your account.",
-      submitText: chosen === "link" ? "Send Reset Link" : "Send Code",
+        ? t("reset.steps.choose_description_self")
+        : t("reset.steps.choose_description"),
+      submitText: chosen === "link" ? t("reset.steps.send_link") : t("code.send"),
       onSubmit: sendCode,
       submitDisabled: self ? !chosen : !identifier.trim() || !chosen,
     },
     code: {
-      title: "Enter your code",
+      title: t("reset.steps.code_title"),
       description: codeIntro,
-      submitText: "Verify Code",
+      submitText: t("reset.steps.verify_code"),
       onSubmit: checkCode,
       submitDisabled: code.replace(/\D/g, "").length !== 6,
     },
     password: {
-      title: "Choose a new password",
-      description: "Every other device will be signed out.",
-      submitText: "Change Password",
+      title: t("reset.steps.password_title"),
+      description: t("reset.steps.password_description"),
+      submitText: t("reset.steps.change_password"),
       onSubmit: savePassword,
       submitDisabled: !password || !confirm,
     },
-    done: { title: "Password changed", description: "You can sign in with your new password now." },
+    done: { title: t("reset.steps.done_title"), description: t("reset.steps.done_description") },
   }[step];
 
   const footerStart = step === "code" ? (
     <>
-      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setStep("choose"); setError(""); }}>Back</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setStep("choose"); setError(""); }}>{t("common:actions.back")}</Button>
       <Button type="button" variant="ghost" size="sm" disabled={busy || wait > 0} onClick={sendCode}>
-        {wait > 0 ? `Resend in ${wait}s` : "Resend Code"}
+        {wait > 0 ? t("code.resend_in", { seconds: wait }) : t("code.resend")}
       </Button>
     </>
   ) : null;
@@ -207,34 +209,34 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
       submitting={busy}
       submitDisabled={steps.submitDisabled}
       submitText={steps.submitText}
-      cancelText={step === "done" ? "Close" : "Cancel"}
+      cancelText={step === "done" ? t("common:actions.close") : t("common:actions.cancel")}
       footerStart={footerStart}
       size="sm"
     >
       {step === "choose" && (
         <div className="space-y-4">
           {!self && (
-            <Field label="Email or phone number" hint="For a phone number, add the country code (we assume +91 without it)." error={error || undefined}>
+            <Field label={t("reset.identifier_label")} hint={t("reset.identifier_hint")} error={error || undefined}>
               <Input
                 id="reset-identifier"
                 autoComplete="username"
                 spellCheck={false}
                 autoFocus
-                placeholder="you@company.com or +91 98765 43210"
+                placeholder={t("reset.identifier_placeholder")}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
               />
             </Field>
           )}
-          {self && mine === null && <p className="text-[12.5px] text-ink-3">Loading…</p>}
+          {self && mine === null && <p className="text-[12.5px] text-ink-3">{t("common:status.loading")}</p>}
           {self && mine && choices.length === 0 && (
             <p role="status" className="text-[12.5px] text-ink-3">
-              There is no verified email address or phone number on your account to send a code to, or codes can't be sent right now.
+              {t("reset.no_channels")}
             </p>
           )}
           {choices.length > 0 && (
             <fieldset className="space-y-2">
-              <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">{self ? "Send the code" : "How should we reach you?"}</legend>
+              <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">{self ? t("reset.send_the_code") : t("reset.how_reach")}</legend>
               {choices.map(([id, label, Icon]) => (
                 <label
                   key={id}
@@ -255,7 +257,7 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
       )}
 
       {step === "code" && (
-        <Field label="6-digit code" error={error || undefined}>
+        <Field label={t("code.label")} error={error || undefined}>
           <Input
             id="reset-code"
             inputMode="numeric"
@@ -272,14 +274,14 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
 
       {step === "password" && (
         <div className="space-y-3">
-          <Field label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
+          <Field label={t("reset.new_password")} hint={t("reset.min_hint", { min: MIN_PASSWORD_LENGTH })}>
             <Input id="reset-new-password" type={show ? "text" : "password"} autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
-          <Field label="Confirm new password" error={error || undefined}>
+          <Field label={t("reset.confirm_password")} error={error || undefined}>
             <Input id="reset-confirm-password" type={show ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </Field>
           <label className="flex items-center gap-2 text-[12px] text-ink-3">
-            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show password
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> {t("reset.show_password")}
           </label>
         </div>
       )}
@@ -287,16 +289,16 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
       {step === "done" && (
         <div role="status" className="space-y-3 text-[13px] text-ink-2">
           {result?.signedIn ? (
-            <p>Your password was changed and you're signed in. Every other device was signed out.</p>
+            <p>{t("reset.done.signed_in")}</p>
           ) : (
             <>
               <p>
                 {result?.reason === "two_factor_required"
-                  ? "Your password was changed. Sign in with your new password and the code from your authenticator app."
-                  : "Your password was changed. Sign in with your new password."}
+                  ? t("reset.done.two_factor")
+                  : t("reset.done.sign_in")}
               </p>
               <Button type="button" size="sm" onClick={() => { onOpenChange(false); onDone?.({ ...result, identifier: identifier.trim() }); }}>
-                Back to Sign In
+                {t("reset.done.back_to_sign_in")}
               </Button>
             </>
           )}

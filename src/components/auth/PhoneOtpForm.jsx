@@ -13,6 +13,7 @@ import { Loader2, Phone, RotateCw, ArrowLeft, ShieldCheck, AlertCircle } from 'l
 
 import { COUNTRIES } from '@/utils/countries';
 import { getCountryFlag } from '@/components/ui/phone-input';
+import { Trans, useTranslation } from '@/i18n/react';
 
 const COUNTRY_CODES = COUNTRIES.map((c) => ({
   code: c.dialCode,
@@ -21,6 +22,7 @@ const COUNTRY_CODES = COUNTRIES.map((c) => ({
 }));
 
 export default function PhoneOtpForm() {
+  const { t } = useTranslation('auth');
   const { sendOtp, loginWithOtp } = useAuth();
 
   const [countryCode, setCountryCode] = useState('91');
@@ -52,7 +54,7 @@ export default function PhoneOtpForm() {
 
     const cleanNumber = phoneNumber.trim().replace(/\D/g, '');
     if (!cleanNumber || cleanNumber.length < 7) {
-      setError('Please enter a valid phone number.');
+      setError(t('otp.invalid_phone'));
       return;
     }
 
@@ -65,7 +67,7 @@ export default function PhoneOtpForm() {
       setOtp('');
       setCountdown(60); // 60s countdown
     } catch (err) {
-      setError(err.message || 'Failed to send OTP. Please check your number.');
+      setError(err.message || t('otp.send_failed'));
     } finally {
       setLoading(false);
     }
@@ -77,7 +79,7 @@ export default function PhoneOtpForm() {
 
     const cleanOtp = otp.trim();
     if (cleanOtp.length !== 6) {
-      setError('Please enter all 6 digits of the verification code.');
+      setError(t('otp.enter_all'));
       return;
     }
 
@@ -85,7 +87,7 @@ export default function PhoneOtpForm() {
     try {
       await loginWithOtp(formattedPhone || `+${countryCode}${phoneNumber.trim()}`, cleanOtp, countryCode);
     } catch (err) {
-      setError(err.message || 'Invalid verification code. Please try again.');
+      setError(err.message || t('otp.invalid_code'));
     } finally {
       setLoading(false);
     }
@@ -100,7 +102,7 @@ export default function PhoneOtpForm() {
       setCountdown(60);
       setOtp('');
     } catch (err) {
-      setError(err.message || 'Failed to resend verification code.');
+      setError(err.message || t('otp.resend_failed'));
     } finally {
       setLoading(false);
     }
@@ -125,14 +127,14 @@ export default function PhoneOtpForm() {
         <form onSubmit={handleSendOtp} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="phoneNumber" className="text-xs font-medium text-ink-2">
-              Phone Number
+              {t('common:phone.number')}
             </Label>
             <div className="flex items-center gap-2">
               <select
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
                 disabled={loading}
-                aria-label="Country Code"
+                aria-label={t('common:phone.country_code')}
                 className="h-9 w-32 rounded-md border border-input bg-surface-1 px-2 py-1 text-xs font-medium text-ink shadow-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
               >
                 {COUNTRY_CODES.map((item) => (
@@ -159,7 +161,7 @@ export default function PhoneOtpForm() {
               </div>
             </div>
             <p className="text-[11px] text-ink-3">
-              We'll send a 6-digit SMS verification code to this number.
+              {t('otp.hint')}
             </p>
           </div>
 
@@ -171,10 +173,10 @@ export default function PhoneOtpForm() {
             {loading ? (
               <span className="flex items-center justify-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Sending OTP...
+                {t('otp.sending')}
               </span>
             ) : (
-              'Send OTP'
+              t('otp.send')
             )}
           </Button>
         </form>
@@ -184,7 +186,7 @@ export default function PhoneOtpForm() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-blue-400" />
               <span>
-                Code sent to <strong className="text-ink">{formattedPhone}</strong>
+                <Trans t={t} i18nKey="otp.sent_to" values={{ phone: formattedPhone }} components={{ b: <strong className="text-ink" /> }} />
               </span>
             </div>
             <button
@@ -193,13 +195,13 @@ export default function PhoneOtpForm() {
               disabled={loading}
               className="text-[11px] font-semibold text-blue-400 hover:text-blue-300 underline disabled:opacity-50"
             >
-              Change
+              {t('otp.change')}
             </button>
           </div>
 
           <div className="space-y-2 text-center">
             <Label htmlFor="otp-input" className="text-xs font-medium text-ink-2 block">
-              Enter 6-digit verification code
+              {t('otp.enter_code')}
             </Label>
             <div className="flex justify-center pt-1 pb-2">
               <InputOTP
@@ -233,10 +235,10 @@ export default function PhoneOtpForm() {
             {loading ? (
               <span className="flex items-center justify-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Verifying OTP...
+                {t('otp.verifying')}
               </span>
             ) : (
-              'Verify OTP'
+              t('otp.verify')
             )}
           </Button>
 
@@ -244,11 +246,11 @@ export default function PhoneOtpForm() {
           <div className="flex flex-col items-center gap-2 pt-2 border-t border-line">
             {countdown > 0 ? (
               <p className="text-xs text-ink-3">
-                Resend OTP in <span className="font-semibold text-ink-2">{countdown}s</span>
+                <Trans t={t} i18nKey="otp.resend_in" values={{ seconds: countdown }} components={{ b: <span className="font-semibold text-ink-2" /> }} />
               </p>
             ) : (
               <div className="flex items-center gap-1.5 text-xs text-ink-2">
-                <span>Didn't receive it?</span>
+                <span>{t('otp.not_received')}</span>
                 <button
                   type="button"
                   onClick={handleResendOtp}
@@ -256,7 +258,7 @@ export default function PhoneOtpForm() {
                   className="font-semibold text-blue-400 hover:text-blue-300 underline flex items-center gap-1 disabled:opacity-50"
                 >
                   <RotateCw className="h-3 w-3" />
-                  Resend OTP
+                  {t('otp.resend')}
                 </button>
               </div>
             )}
@@ -268,7 +270,7 @@ export default function PhoneOtpForm() {
               className="text-xs text-ink-3 hover:text-ink-2 flex items-center gap-1 mt-1 disabled:opacity-50"
             >
               <ArrowLeft className="h-3 w-3" />
-              Use a different phone number
+              {t('otp.different_number')}
             </button>
           </div>
         </form>

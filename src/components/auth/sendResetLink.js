@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { requestPasswordReset } from "@/lib/accountEmails";
 import { userErrorMessage } from "@/lib/errorMessage";
+import { t } from "@/i18n";
 
 /**
  * "Send Password Reset" on the screens where admins manage people: emails the person the reset link (what they would
@@ -10,19 +11,19 @@ import { userErrorMessage } from "@/lib/errorMessage";
 export async function sendResetLink(email) {
   const address = String(email || "").trim().toLowerCase();
   if (!address) {
-    toast.error("This person has no email address to send a reset link to.");
+    toast.error(t("auth:reset_link.no_email"));
     return false;
   }
   try {
     const { sent } = await requestPasswordReset(address);
     if (!sent) {
-      toast.error("The reset email couldn't be sent right now. Try again in a few minutes.");
+      toast.error(t("auth:reset_link.send_failed"));
       return false;
     }
-    toast.success(`We emailed ${address} a password reset link, if that is their sign-in email. They can also reset it with a code by email or text from "Forgot password?" on the sign-in page.`);
+    toast.success(t("auth:reset_link.sent", { address }));
     return true;
   } catch (err) {
-    toast.error(`Could not send the reset email: ${userErrorMessage(err, "try again in a moment")}.`);
+    toast.error(t("auth:reset_link.failed", { reason: userErrorMessage(err, t("auth:reset_link.try_again")) }));
     return false;
   }
 }

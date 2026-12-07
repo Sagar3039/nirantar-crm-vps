@@ -143,8 +143,8 @@ describe('pages (source)', () => {
     assert.match(invite, /verifyMail === "sent" \? \(\n\s*<>Open the verification link we emailed/);
     assert.match(invite, /if \(!sent && !alreadyVerified\) throw new Error/);
     // "Forgot password?" (sign-in and invite pages) and the admins' "Send Password Reset" (Team, Platform Users, staff).
-    assert.match(read('src/components/auth/ResetPasswordDialog.jsx'), /if \(!sent\) \{ setError\("We couldn't send the reset email/);
-    assert.match(read('src/components/auth/sendResetLink.js'), /if \(!sent\) \{\n\s*toast\.error\("The reset email couldn't be sent/);
+    assert.match(read('src/components/auth/ResetPasswordDialog.jsx'), /if \(!sent\) \{ setError\(t\("reset\.errors\.reset_email_failed"\)\)/);
+    assert.match(read('src/components/auth/sendResetLink.js'), /if \(!sent\) \{\n\s*toast\.error\(t\("auth:reset_link\.send_failed"\)\)/);
     assert.match(read('src/components/settings/SubAccountStaffManager.jsx'), /const handleForgotPassword = \(\) => sendResetLink\(userForm\.email\);/);
     assert.match(read('src/pages/portal/MemberPortal.jsx'), /if \(!sent\) throw new Error\("We couldn’t send the sign-in link/);
   });

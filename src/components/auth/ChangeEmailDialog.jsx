@@ -7,9 +7,11 @@ import { providerIdsOf } from "@/lib/twoFactorModel";
 import { FormDialog, Field } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useTranslation } from "@/i18n/react";
 
 /** "Change" next to the sign-in email: a link goes to the new address, and nothing changes until it is opened. */
 export default function ChangeEmailDialog() {
+  const { t } = useTranslation("auth");
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,14 +26,14 @@ export default function ChangeEmailDialog() {
     try {
       const { sent } = await requestEmailChange(address);
       if (!sent) {
-        setError("We couldn't send the confirmation email right now. Try again in a few minutes.");
+        setError(t("change_email.send_failed"));
         return;
       }
-      toast.success(`If ${address} is free to use, we sent it a confirmation link. Your email changes when you open it.`);
+      toast.success(t("change_email.sent", { address }));
       setOpen(false);
       setEmail("");
     } catch (err) {
-      setError(userErrorMessage(err, "Could not reach the server. Check your connection and try again."));
+      setError(userErrorMessage(err, t("verify.offline")));
     } finally {
       setBusy(false);
     }
@@ -39,19 +41,19 @@ export default function ChangeEmailDialog() {
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => { setError(""); setOpen(true); }}>Change</Button>
+      <Button type="button" variant="outline" onClick={() => { setError(""); setOpen(true); }}>{t("change_email.change")}</Button>
       <FormDialog
         open={open}
         onOpenChange={setOpen}
-        title="Change your sign-in email"
-        description="We email a confirmation link to the new address. Until you open it, you keep signing in with the current one."
+        title={t("change_email.title")}
+        description={t("change_email.description")}
         onSubmit={submit}
         submitting={busy}
         submitDisabled={!email.trim()}
-        submitText="Send Confirmation Link"
+        submitText={t("change_email.submit")}
         size="sm"
       >
-        <Field label="New email" required error={error || undefined}>
+        <Field label={t("change_email.new_email")} required error={error || undefined}>
           <Input type="email" autoComplete="email" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
       </FormDialog>

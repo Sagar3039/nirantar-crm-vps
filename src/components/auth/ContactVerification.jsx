@@ -10,6 +10,8 @@ import { userErrorMessage } from "@/lib/errorMessage";
 import { FormDialog, Field, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t as tr } from "@/i18n";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Verifying my own email address and phone number, so I can reset my password with a code later
@@ -24,7 +26,8 @@ import { Input } from "@/components/ui/input";
  *                         Users.phone_verified and the login's own phone).
  */
 
-const OFFLINE = "Could not reach the server. Check your connection and try again.";
+// Read when an error is shown (in the person's language), never at import.
+const offline = () => tr("auth:verify.offline");
 
 // Every useMyContactStatus on the page (a profile row and the banner) reads the login again when one of them refreshes it.
 const LOGIN_REFRESHED = "nirantar:login-refreshed";
@@ -65,24 +68,27 @@ function useCodeChannels() {
 }
 
 export function VerifiedPill({ verified, what }) {
+  const { t } = useTranslation("auth");
   return verified
-    ? <StatusPill tone="green">Verified</StatusPill>
-    : <StatusPill tone="amber"><span className="sr-only">{what} </span>Not verified</StatusPill>;
+    ? <StatusPill tone="green">{t("verify.verified")}</StatusPill>
+    : <StatusPill tone="amber"><span className="sr-only">{what} </span>{t("verify.not_verified")}</StatusPill>;
 }
 
 /** "Verify" next to my email. Renders nothing once it is verified, or when my login has no email. */
-export function EmailVerifyControl({ status, refresh, size = "sm", label = "Verify" }) {
+export function EmailVerifyControl({ status, refresh, size = "sm", label }) {
+  const { t } = useTranslation("auth");
   const [open, setOpen] = useState(false);
   if (!status?.email || status.emailVerified) return null;
   return (
     <>
-      <Button type="button" variant="outline" size={size} onClick={() => setOpen(true)}>{label}</Button>
+      <Button type="button" variant="outline" size={size} onClick={() => setOpen(true)}>{label || t("verify.verify")}</Button>
       <VerifyEmailDialog open={open} onOpenChange={setOpen} email={status.email} refresh={refresh} />
     </>
   );
 }
 
 function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
+  const { t } = useTranslation("auth");
   const { emailCodes } = useCodeChannels();
   const [mode, setMode] = useState("code"); // code | link
   const [step, setStep] = useState("start"); // start | code | sent
@@ -97,14 +103,14 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
 
   const done = async () => {
     await refresh();
-    toast.success(`${email} is verified. You can now reset your password with a code sent to it.`);
+    toast.success(t("verify.verified_toast", { target: email }));
     onOpenChange(false);
   };
 
   const sendLink = async () => {
     const { sent, alreadyVerified } = await sendVerificationEmail(window.location.href);
     if (alreadyVerified) { await done(); return; }
-    if (!sent) { setError("We couldn't send the email right now. Try again in a few minutes."); return; }
+    if (!sent) { setError(t("verify.email.send_failed")); return; }
     setMode("link");
     setStep("sent");
   };
@@ -119,25 +125,25 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
         // "I've Opened It": the login record says whether the link was opened.
         await refresh();
         if (auth.currentUser?.emailVerified) await done();
-        else setError("Not confirmed yet. Open the link in the newest email from us, then try again.");
+        else setError(t("verify.email.not_confirmed"));
       } else if (step === "start") {
         const res = await confirmEmailWithCode("send");
         if (res.already_verified) { await done(); return; }
-        if (res.sent === false) { setError("We couldn't send the code right now. Try again in a few minutes."); return; }
+        if (res.sent === false) { setError(t("verify.email.code_failed")); return; }
         setStep("code");
       } else {
         const digits = code.replace(/\D/g, "");
-        if (digits.length !== 6) { setError("Enter the 6-digit code."); return; }
+        if (digits.length !== 6) { setError(t("code.enter_six")); return; }
         await confirmEmailWithCode("check", digits);
         await done();
       }
     } catch (err) {
       if (err?.details?.reason === "use_link") {
         setMode("link");
-        await sendLink().catch((e) => setError(userErrorMessage(e, OFFLINE)));
+        await sendLink().catch((e) => setError(userErrorMessage(e, offline())));
         return;
       }
-      setError(userErrorMessage(err, OFFLINE));
+      setError(userErrorMessage(err, offline()));
     } finally {
       setBusy(false);
     }
@@ -145,17 +151,17 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
 
   const view = mode === "link"
     ? step === "start"
-      ? { description: `We'll email a confirmation link to ${email}.`, submitText: "Send Link" }
-      : { description: `We sent a confirmation link to ${email}. Open it, then come back here.`, submitText: "I've Opened the Link" }
+      ? { description: t("verify.email.link_start", { email }), submitText: t("verify.email.send_link") }
+      : { description: t("verify.email.link_sent", { email }), submitText: t("verify.email.opened_link") }
     : step === "start"
-      ? { description: `We'll email a 6-digit code to ${email}.`, submitText: "Send Code" }
-      : { description: `Enter the 6-digit code we emailed to ${email}. It expires in 10 minutes.`, submitText: "Verify Email" };
+      ? { description: t("verify.email.code_start", { email }), submitText: t("code.send") }
+      : { description: t("verify.email.code_sent", { email }), submitText: t("verify.email.verify_email") };
 
   return (
     <FormDialog
       open={open}
       onOpenChange={(next) => { if (!busy) onOpenChange(next); }}
-      title="Verify your email"
+      title={t("verify.email.title")}
       description={view.description}
       onSubmit={submit}
       submitting={busy}
@@ -163,13 +169,13 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
       submitText={view.submitText}
       footerStart={mode === "code" ? (
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setError(""); setMode("link"); setStep("start"); }}>
-          Use a link instead
+          {t("verify.email.use_link")}
         </Button>
       ) : null}
       size="sm"
     >
       {mode === "code" && step === "code" ? (
-        <Field label="6-digit code" error={error || undefined}>
+        <Field label={t("code.label")} error={error || undefined}>
           <Input
             id="verify-email-code"
             inputMode="numeric"
@@ -184,7 +190,7 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
         </Field>
       ) : (
         <div className="space-y-2 text-[13px] text-ink-2">
-          <p>A verified email lets you reset your password with a code if you ever forget it.</p>
+          <p>{t("verify.email.why")}</p>
           {error && <p role="alert" className="text-[12px] text-red-400">{error}</p>}
         </div>
       )}
@@ -194,10 +200,11 @@ function VerifyEmailDialog({ open, onOpenChange, email, refresh }) {
 
 /** "Verify" / "Add Phone" / "Change" next to my phone (a texted code). Nothing when texts can't be sent. */
 export function PhoneVerifyControl({ status, refresh, size = "sm", label }) {
+  const { t } = useTranslation("auth");
   const { sms } = useCodeChannels();
   const [open, setOpen] = useState(false);
   if (!status || !sms) return null;
-  const text = label || (status.phoneVerified ? "Change" : status.phone ? "Verify" : "Add Phone");
+  const text = label || (status.phoneVerified ? t("verify.phone.change") : status.phone ? t("verify.verify") : t("verify.phone.add"));
   return (
     <>
       <Button type="button" variant="outline" size={size} onClick={() => setOpen(true)}>{text}</Button>
@@ -207,6 +214,7 @@ export function PhoneVerifyControl({ status, refresh, size = "sm", label }) {
 }
 
 function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
+  const { t } = useTranslation("auth");
   const [step, setStep] = useState("number"); // number | code
   const [phone, setPhone] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -223,7 +231,7 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
     setError("");
     if (step === "number") {
       const target = normalizePhoneNumber(phone.trim(), "91");
-      if (!/^\+[1-9]\d{6,14}$/.test(target)) { setError("Enter a valid phone number with its country code, e.g. +91 98765 43210."); return; }
+      if (!/^\+[1-9]\d{6,14}$/.test(target)) { setError(t("verify.phone.invalid")); return; }
       setBusy(true);
       try {
         await sendOtp(target, "91", { mode: "login" });
@@ -231,22 +239,22 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
         setCode("");
         setStep("code");
       } catch (err) {
-        setError(userErrorMessage(err, OFFLINE));
+        setError(userErrorMessage(err, offline()));
       } finally {
         setBusy(false);
       }
       return;
     }
     const digits = code.replace(/\D/g, "");
-    if (digits.length !== 6) { setError("Enter the 6-digit code."); return; }
+    if (digits.length !== 6) { setError(t("code.enter_six")); return; }
     setBusy(true);
     try {
       await linkPhoneNumber(sentTo, digits, "91");
       await refresh();
-      toast.success(`${sentTo} is verified. You can now reset your password with a code sent to it.`);
+      toast.success(t("verify.verified_toast", { target: sentTo }));
       onOpenChange(false);
     } catch (err) {
-      setError(userErrorMessage(err, OFFLINE));
+      setError(userErrorMessage(err, offline()));
     } finally {
       setBusy(false);
     }
@@ -256,25 +264,25 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
     <FormDialog
       open={open}
       onOpenChange={(next) => { if (!busy) onOpenChange(next); }}
-      title={changing ? "Change your phone number" : "Verify your phone number"}
+      title={changing ? t("verify.phone.change_title") : t("verify.phone.verify_title")}
       description={step === "number"
-        ? "We'll text a 6-digit code to this number. A verified number lets you sign in or reset your password with a code."
-        : `Enter the 6-digit code we texted to ${sentTo}.`}
+        ? t("verify.phone.number_description")
+        : t("verify.phone.code_description", { phone: sentTo })}
       onSubmit={submit}
       submitting={busy}
       submitDisabled={step === "number" ? !phone.trim() : code.replace(/\D/g, "").length !== 6}
-      submitText={step === "number" ? "Send Code" : "Verify Phone"}
+      submitText={step === "number" ? t("code.send") : t("verify.phone.verify_phone")}
       footerStart={step === "code" ? (
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setStep("number"); setError(""); }}>Change Number</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setStep("number"); setError(""); }}>{t("verify.phone.change_number")}</Button>
       ) : null}
       size="sm"
     >
       {step === "number" ? (
-        <Field label="Phone number" hint="Include the country code; without it we assume +91." error={error || undefined}>
+        <Field label={t("verify.phone.label")} hint={t("verify.phone.hint")} error={error || undefined}>
           <Input id="verify-phone-number" type="tel" autoComplete="tel" autoFocus placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
       ) : (
-        <Field label="6-digit code" error={error || undefined}>
+        <Field label={t("code.label")} error={error || undefined}>
           <Input
             id="verify-phone-code"
             inputMode="numeric"

@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { KeyRound, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "@/i18n/react";
 
 export default function FirstLoginPasswordModal() {
+  const { t } = useTranslation("auth");
   const { user, clearMustChangePassword } = useAuth();
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -24,29 +26,29 @@ export default function FirstLoginPasswordModal() {
   const handleUpdate = async (e) => {
     if (e) e.preventDefault();
     if (!newPassword) {
-      toast.error("Please enter a new password");
+      toast.error(t("first_login.enter_password"));
       return;
     }
     if (newPassword.length < 6) {
-      toast.error("Password must be at least 6 characters");
+      toast.error(t("first_login.too_short"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match");
+      toast.error(t("first_login.mismatch"));
       return;
     }
 
     setSaving(true);
     try {
-      if (!auth.currentUser) throw new Error("No active user session");
+      if (!auth.currentUser) throw new Error(t("first_login.no_session"));
       await updatePassword(auth.currentUser, newPassword);
       noticeSecurityChange("password_changed");
       await clearMustChangePassword();
       setDismissedInSession(true);
-      toast.success("Password updated successfully! Welcome to your workspace.");
+      toast.success(t("first_login.updated"));
     } catch (err) {
       console.error("Failed to update password:", err);
-      toast.error(err.message || "Failed to update password. Try again later in Settings.");
+      toast.error(err.message || t("first_login.update_failed"));
     } finally {
       setSaving(false);
     }
@@ -54,7 +56,7 @@ export default function FirstLoginPasswordModal() {
 
   const handleSkip = () => {
     setDismissedInSession(true);
-    toast.info("You can change your password anytime from Settings.");
+    toast.info(t("first_login.skipped"));
   };
 
   if (!isOpen) return null;
@@ -67,22 +69,22 @@ export default function FirstLoginPasswordModal() {
             <KeyRound className="w-6 h-6" />
           </div>
           <DialogTitle className="text-lg font-bold text-ink">
-            Set Your Permanent Password
+            {t("first_login.title")}
           </DialogTitle>
           <DialogDescription className="text-xs text-ink-3">
-            Welcome to your workspace! You are currently signed in with a temporary password. Choose your permanent password now, or skip and change it later in Settings.
+            {t("first_login.description")}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleUpdate} className="space-y-4 py-2">
           <div>
-            <Label className="text-xs font-semibold text-ink-2">New Password</Label>
+            <Label className="text-xs font-semibold text-ink-2">{t("first_login.new_password")}</Label>
             <div className="relative mt-1">
               <Input
                 type={showPassword ? "text" : "password"}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 6 characters"
+                placeholder={t("first_login.new_placeholder")}
                 className="pr-10 rounded-xl text-xs h-10"
                 autoFocus
               />
@@ -97,12 +99,12 @@ export default function FirstLoginPasswordModal() {
           </div>
 
           <div>
-            <Label className="text-xs font-semibold text-ink-2">Confirm Password</Label>
+            <Label className="text-xs font-semibold text-ink-2">{t("first_login.confirm_password")}</Label>
             <Input
               type={showPassword ? "text" : "password"}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirm new password"
+              placeholder={t("first_login.confirm_placeholder")}
               className="mt-1 rounded-xl text-xs h-10"
             />
           </div>
@@ -114,14 +116,14 @@ export default function FirstLoginPasswordModal() {
               onClick={handleSkip}
               className="rounded-xl text-xs h-10 flex-1"
             >
-              Skip (Change Later in Settings)
+              {t("first_login.skip")}
             </Button>
             <Button
               type="submit"
               disabled={saving || !newPassword}
               className="rounded-xl text-xs h-10 flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
             >
-              {saving ? "Saving…" : "Update Password"}
+              {saving ? t("common:status.saving") : t("first_login.update")}
             </Button>
           </DialogFooter>
         </form>
