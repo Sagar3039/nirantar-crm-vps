@@ -10,39 +10,30 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 715 | 351 | 5825 | 14509 | 71.4% |
+| 867 | 767 | 397 | 3448 | 16539 | 82.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 14998 | 14998 | 100% | 205 | 0 | 0 |
+| es | 18332 | 18332 | 100% | 225 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| automation | 37 | 12 | 1430 | 35 | 2.4% |
 | pages | 27 | 3 | 1208 | 105 | 8% |
 | documents | 34 | 7 | 632 | 0 | 0% |
 | pipeline | 53 | 43 | 584 | 474 | 44.8% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
-| public | 9 | 1 | 172 | 0 | 0% |
-| snippets | 5 | 0 | 169 | 0 | 0% |
-| account:AccountAutomation | 1 | 0 | 154 | 0 | 0% |
-| account:AccountWorkflowBuilder | 1 | 0 | 127 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
 | account:Launchpad | 1 | 0 | 108 | 0 | 0% |
-| recordings | 5 | 0 | 97 | 0 | 0% |
-| account:AccountRecordings | 1 | 0 | 92 | 0 | 0% |
-| utils | 8 | 4 | 71 | 0 | 0% |
-| portal | 4 | 1 | 65 | 0 | 0% |
 | landing | 6 | 5 | 48 | 0 | 0% |
 | account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
 | whatsapp | 4 | 1 | 41 | 0 | 0% |
 | dashboard | 2 | 0 | 39 | 0 | 0% |
-| lib | 229 | 227 | 32 | 763 | 96% |
+| lib | 229 | 227 | 32 | 773 | 96% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -62,18 +53,22 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
+| account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
 | account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
+| account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
 | account:AccountSettings | 1 | 1 | 0 | 67 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
+| account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | ai | 8 | 8 | 0 | 99 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
 | auth | 8 | 8 | 0 | 153 | 100% |
+| automation | 35 | 35 | 0 | 1074 | 100% |
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
 | bulk | 6 | 6 | 0 | 83 | 100% |
@@ -86,47 +81,20 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
+| portal | 4 | 4 | 0 | 83 | 100% |
+| public | 9 | 9 | 0 | 195 | 100% |
+| recordings | 5 | 5 | 0 | 109 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
+| snippets | 5 | 5 | 0 | 161 | 100% |
 | support | 20 | 20 | 0 | 606 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
+| utils | 9 | 9 | 0 | 7 | 100% |
 
 ## Files with hard-coded strings
 
 `baseline` = listed in tests/i18n-untranslated.json (not translated yet). A file without the mark is held at zero by CI.
-
-<details><summary>automation: 1430 in 25 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/automation/workflowModel.js | 348 | 0 | baseline |
-| src/components/automation/actionFields/ActionExtras.jsx | 210 | 0 | baseline |
-| src/components/automation/panels.jsx | 178 | 0 | baseline |
-| src/components/automation/catalog/extraTriggers.js | 111 | 0 | baseline |
-| src/components/automation/RunsViews.jsx | 96 | 0 | baseline |
-| src/components/automation/catalog/extraTriggerFields.jsx | 91 | 0 | baseline |
-| src/components/automation/actionFields/WaitFields.jsx | 62 | 0 | baseline |
-| src/components/automation/actionFields/MessageComposer.jsx | 57 | 0 | baseline |
-| src/components/automation/BuilderExtras.jsx | 49 | 0 | baseline |
-| src/components/automation/list/WorkflowStats.jsx | 33 | 0 | baseline |
-| src/components/automation/ConditionsEditor.jsx | 28 | 0 | baseline |
-| src/components/automation/list/TransferDialogs.jsx | 26 | 0 | baseline |
-| src/components/automation/CanvasSurface.jsx | 20 | 0 | baseline |
-| src/components/automation/list/FolderDialogs.jsx | 18 | 0 | baseline |
-| src/components/automation/runLabels.js | 18 | 0 | baseline |
-| src/components/automation/list/RecipePicker.jsx | 17 | 0 | baseline |
-| src/components/automation/workflowTemplates.js | 17 | 0 | baseline |
-| src/components/automation/Canvas.jsx | 16 | 0 | baseline |
-| src/components/automation/catalog/leadAdsTriggerFields.jsx | 13 | 0 | baseline |
-| src/components/automation/actionFields/shared.jsx | 7 | 0 | baseline |
-| src/components/automation/actionFields/ChannelMessageFields.jsx | 5 | 0 | baseline |
-| src/components/automation/actionFields/WhatsAppTemplateFields.jsx | 5 | 0 | baseline |
-| src/components/automation/list/ListUi.jsx | 3 | 0 | baseline |
-| src/components/automation/list/workflowListModel.js | 1 | 0 | baseline |
-| src/components/automation/Minimap.jsx | 1 | 0 | baseline |
-
-</details>
 
 <details><summary>pages: 1208 in 24 files</summary>
 
@@ -232,49 +200,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>public: 172 in 8 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/public/helpdesk/HelpCenter.jsx | 48 | 0 | baseline |
-| src/pages/public/AppointmentManage.jsx | 35 | 0 | baseline |
-| src/pages/public/SignDocument.jsx | 35 | 0 | baseline |
-| src/pages/public/helpdesk/HelpDeskContact.jsx | 29 | 0 | baseline |
-| src/pages/public/SocialConnectInvite.jsx | 16 | 0 | baseline |
-| src/pages/public/helpdesk/HelpDeskFeedback.jsx | 5 | 0 | baseline |
-| src/pages/public/sites/PublicForm.jsx | 2 | 0 | baseline |
-| src/pages/public/sites/PublicSitePage.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>snippets: 169 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/snippets/CreateEmailSnippetModal.jsx | 98 | 0 | baseline |
-| src/components/snippets/CreateTextSnippetModal.jsx | 40 | 0 | baseline |
-| src/components/snippets/FolderManageModals.jsx | 15 | 0 | baseline |
-| src/components/snippets/DevicePhoneMockup.jsx | 9 | 0 | baseline |
-| src/components/snippets/EmojiPickerDropdown.jsx | 7 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountAutomation: 154 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountAutomation.jsx | 154 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountWorkflowBuilder: 127 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountWorkflowBuilder.jsx | 127 | 0 | baseline |
-
-</details>
-
 <details><summary>subaccounts: 125 in 3 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -290,47 +215,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/Launchpad.jsx | 108 | 0 | baseline |
-
-</details>
-
-<details><summary>recordings: 97 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/recordings/RecordingDetails.jsx | 36 | 0 | baseline |
-| src/components/recordings/RecordingPlayer.jsx | 22 | 0 | baseline |
-| src/components/recordings/RecordingSettingsPanel.jsx | 18 | 0 | baseline |
-| src/components/recordings/CallRecordingControl.jsx | 15 | 0 | baseline |
-| src/components/recordings/recordingsQuery.js | 6 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountRecordings: 92 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountRecordings.jsx | 92 | 0 | baseline |
-
-</details>
-
-<details><summary>utils: 71 in 4 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/utils/csvHelper.js | 34 | 0 | baseline |
-| src/utils/countries.js | 29 | 0 | baseline |
-| src/utils/businessTypes.js | 7 | 0 | baseline |
-| src/utils/versionHistory.js | 1 | 0 | baseline |
-
-</details>
-
-<details><summary>portal: 65 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/portal/MemberPortal.jsx | 38 | 0 | baseline |
-| src/pages/portal/CoursePlayer.jsx | 25 | 0 | baseline |
-| src/pages/portal/portalModel.js | 2 | 0 | baseline |
 
 </details>
 
