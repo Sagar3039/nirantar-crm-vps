@@ -9,6 +9,7 @@ import { writeAgency } from "@/lib/tenancyWrites";
 import { readAgency } from "@/lib/tenancyWrites";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import MobileAppSettings from "@/components/settings/agency/MobileAppSettings";
+import { useTranslation } from "@/i18n/react";
 
 // Convert 2-letter country code to flag emoji
 function getCountryFlag(countryCode) {
@@ -64,6 +65,7 @@ const PRIMARY_USES = [
   "Other"
 ];
 
+/** US state names (data, the value saved; shown as is). */
 const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
   "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
@@ -74,6 +76,45 @@ const US_STATES = [
   "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia",
   "Wisconsin", "Wyoming"
 ];
+
+/** The saved values above stay English; these give each one its label key (settings:agency.company.categories|niches|uses.*). */
+const CATEGORY_KEYS = {
+  "Business Coaching and Consulting": "coaching",
+  "Digital Marketing & Advertising Agency": "marketing_agency",
+  "Real Estate & Property Management": "real_estate",
+  "Healthcare, Dental & Medical": "healthcare",
+  "Software & Information Technology": "software",
+  "Financial Services & Accounting": "finance",
+  "Legal Services & Law Firm": "legal",
+  "Automotive & Dealerships": "automotive",
+  "Home Services & Contracting": "home_services",
+  "Fitness, Health & Wellness": "fitness",
+  "Retail & E-Commerce": "retail",
+  "Insurance & Risk Advisory": "insurance",
+  "Education & Coaching": "education",
+  "Hospitality & Restaurants": "hospitality",
+  "Other": "other",
+};
+const NICHE_KEYS = {
+  "Business Broker": "broker",
+  "Marketing Automation Specialist": "automation",
+  "Lead Generation & Acquisition": "lead_gen",
+  "SaaS Reseller & White-Label Provider": "saas_reseller",
+  "Sales Funnel Architect": "funnels",
+  "SEO & Content Strategy": "seo",
+  "CRM Implementation & Operations": "crm",
+  "Executive & Life Coaching": "coaching",
+  "Paid Media / Performance Marketing": "paid_media",
+  "Web Development & Design": "web",
+  "Other": "other",
+};
+const USE_KEYS = {
+  "As a Marketing Agency to provide Services to Clients": "agency",
+  "For my own single business": "own_business",
+  "SaaS / White Label Reselling": "saas",
+  "Internal Sales & CRM operations": "internal",
+  "Other": "other",
+};
 
 const EMPTY_BASIC = {
   relationship_number: "",
@@ -107,6 +148,7 @@ const EMPTY_WHITE_LABEL = {
 };
 
 export default function AgencyCompanySettings({ user, activeAgencyId }) {
+  const { t } = useTranslation("settings");
   const [activeTab, setActiveTab] = useState("basic");
   const [loading, setLoading] = useState(true);
   const [savingSection, setSavingSection] = useState(null);
@@ -167,7 +209,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         setSaved({ basic, address, white_label: whiteLabel, company_settings: cs });
       } catch (error) {
         console.warn("Could not fetch agency profile from Firestore:", error);
-        if (isMounted) setLoadError(error.message || "Could not load your company settings.");
+        if (isMounted) setLoadError(error.message || t("agency.company.load_failed"));
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -179,7 +221,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
   // Persist one section to Agency/{id}. A failed write is reported as an error, never as "saved".
   const saveSection = async (sectionKey, value) => {
     if (!effectiveAgencyId) {
-      toast.error("No agency is selected. Pick an agency first.");
+      toast.error(t("agency.company.no_agency_toast"));
       return;
     }
     setSavingSection(sectionKey);
@@ -195,15 +237,15 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
           country: value.country, timezone: value.timezone, postal_code: value.postal_code,
         });
       }
-      await writeAgency(effectiveAgencyId, patch, { label: "Company settings" });
+      await writeAgency(effectiveAgencyId, patch, { label: t("agency.company.write_label") });
       setSaved((prev) => ({ ...prev, [sectionKey]: value, company_settings: companySettings }));
-      toast.success("Changes saved");
+      toast.success(t("agency.company.saved"));
     } catch (err) {
       console.error("Save error:", err);
       toast.error(
         err?.code === "permission-denied"
-          ? "You do not have permission to change this agency. Only the agency owner can."
-          : `Could not save: ${err?.message || "unknown error"}. Try again.`
+          ? t("agency.company.no_permission")
+          : t("agency.company.save_failed", { message: err?.message || t("agency.company.unknown_error") })
       );
     } finally {
       setSavingSection(null);
@@ -214,17 +256,17 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
   const handleCopyRelationshipNumber = () => {
     navigator.clipboard.writeText(basicForm.relationship_number);
     setCopiedRelNumber(true);
-    toast.success("Relationship number copied to clipboard");
+    toast.success(t("agency.company.rel_copied"));
     setTimeout(() => setCopiedRelNumber(false), 2000);
   };
 
   const handleSaveBasic = () => {
     if (!basicForm.name.trim()) {
-      toast.error("Company Name is required");
+      toast.error(t("agency.company.name_required"));
       return;
     }
     if (!basicForm.email.trim()) {
-      toast.error("Company Email is required");
+      toast.error(t("agency.company.email_required"));
       return;
     }
     saveSection("basic", basicForm);
@@ -232,7 +274,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
 
   const handleSaveAddress = () => {
     if (!addressForm.address.trim()) {
-      toast.error("Address is required");
+      toast.error(t("agency.company.address_required"));
       return;
     }
     saveSection("address", addressForm);
@@ -243,12 +285,12 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
     const wl = Object.fromEntries(Object.entries(whiteLabelForm).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
     for (const k of ["logo_light_url", "logo_dark_url", "favicon_url", "privacy_policy_url", "terms_conditions_url"]) {
       if (wl[k] && !isHttpsUrl(wl[k])) {
-        toast.error("Logo, favicon and policy links must be full https:// addresses.");
+        toast.error(t("agency.company.urls_https"));
         return;
       }
     }
     if (wl.primary_color && !/^#[0-9a-f]{6}$/i.test(wl.primary_color)) {
-      toast.error("Accent colour must be a hex value like #2563EB.");
+      toast.error(t("agency.company.color_invalid"));
       return;
     }
     wl.portal_title = wl.app_name || "";
@@ -258,14 +300,14 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
   const dirty = (key, form) => JSON.stringify(form) !== JSON.stringify(saved[key]);
 
   const tabs = [
-    { key: "basic", label: "General" },
-    { key: "whitelabel", label: "White Label" },
+    { key: "basic", label: t("agency.company.tab_general") },
+    { key: "whitelabel", label: t("agency.company.tab_white_label") },
   ];
 
   const header = (
     <PageHeader
-      title="Company"
-      description="Your agency's details and the branding your team and clients see."
+      title={t("agency.company.title")}
+      description={t("agency.company.description")}
     >
       <PageTabs items={tabs} value={activeTab} onChange={setActiveTab} />
     </PageHeader>
@@ -278,7 +320,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         <Section>
           <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
             <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            Loading company settings…
+            {t("agency.company.loading")}
           </p>
         </Section>
       </>
@@ -292,15 +334,15 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         <Section>
           <EmptyState
             icon={Building2}
-            title={loadError ? "Could not load your company settings" : "No agency selected"}
-            body={loadError ? `${loadError} Reload the page to try again.` : "Pick an agency from the agency switcher at the top of the page first."}
+            title={loadError ? t("agency.company.load_failed_title") : t("agency.common.no_agency_title")}
+            body={loadError ? t("agency.company.load_failed_body", { error: loadError }) : t("agency.company.no_agency_body")}
           />
         </Section>
       </>
     );
   }
 
-  const savingLabel =(key, idle) => (savingSection === key ? "Saving…" : idle);
+  const savingLabel =(key, idle) => (savingSection === key ? t("common:status.saving") : idle);
 
   return (
     <>
@@ -311,18 +353,18 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         <>
           <Section
             flush
-            title="Company details"
-            description="Shown on invoices, emails and your client portal."
+            title={t("agency.company.details_title")}
+            description={t("agency.company.details_description")}
             actions={basicForm.relationship_number ? (
               <div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface-2 py-1 pl-2.5 pr-1 text-[12px]">
-                <span className="text-ink-3">Relationship No.</span>
+                <span className="text-ink-3">{t("agency.company.rel_no")}</span>
                 <span className="font-mono text-ink">{basicForm.relationship_number}</span>
                 <button
                   type="button"
                   onClick={handleCopyRelationshipNumber}
                   className="grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-4 hover:text-ink"
-                  aria-label="Copy relationship number"
-                  title="Copy relationship number"
+                  aria-label={t("agency.company.rel_copy")}
+                  title={t("agency.company.rel_copy")}
                 >
                   {copiedRelNumber ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" /> : <Copy aria-hidden="true" className="h-3.5 w-3.5" />}
                 </button>
@@ -330,18 +372,18 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
             ) : null}
           >
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="co-name" label="Company name" required className="sm:col-span-2">
+              <Field id="co-name" label={t("agency.company.name")} required className="sm:col-span-2">
                 <Input
                   id="co-name"
                   name="organization"
                   autoComplete="organization"
                   value={basicForm.name}
                   onChange={(e) => setBasicForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="e.g. Brightline Marketing"
+                  placeholder={t("agency.company.name_placeholder")}
                 />
               </Field>
 
-              <Field id="co-email" label="Company email" required>
+              <Field id="co-email" label={t("agency.company.email")} required>
                 <Input
                   id="co-email"
                   type="email"
@@ -354,10 +396,10 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 />
               </Field>
 
-              <Field id="co-phone" label="Company phone">
+              <Field id="co-phone" label={t("agency.company.phone")}>
                 <div className="flex h-9 items-center rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] hover:border-line-3 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
                   <span aria-hidden="true" className="select-none pl-2.5 text-[14px]">{getCountryFlag(basicForm.phone_country_code)}</span>
-                  <label htmlFor="co-phone-country" className="sr-only">Country code</label>
+                  <label htmlFor="co-phone-country" className="sr-only">{t("agency.company.country_code")}</label>
                   <select
                     id="co-phone-country"
                     value={basicForm.phone_country_code}
@@ -384,7 +426,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 </div>
               </Field>
 
-              <Field id="co-website" label="Website" className="sm:col-span-2">
+              <Field id="co-website" label={t("agency.company.website")} className="sm:col-span-2">
                 <Input
                   id="co-website"
                   type="url"
@@ -397,92 +439,92 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 />
               </Field>
 
-              <Field id="co-category" label="Business category" required>
+              <Field id="co-category" label={t("agency.company.category")} required>
                 <NativeSelect
                   id="co-category"
                   value={basicForm.business_category}
                   onChange={(e) => setBasicForm((prev) => ({ ...prev, business_category: e.target.value }))}
                 >
-                  {BUSINESS_CATEGORIES.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                  {BUSINESS_CATEGORIES.map((cat) => <option key={cat} value={cat}>{t(`agency.company.categories.${CATEGORY_KEYS[cat]}`)}</option>)}
                 </NativeSelect>
               </Field>
 
-              <Field id="co-niche" label="Business niche" required>
+              <Field id="co-niche" label={t("agency.company.niche")} required>
                 <NativeSelect
                   id="co-niche"
                   value={basicForm.business_niche}
                   onChange={(e) => setBasicForm((prev) => ({ ...prev, business_niche: e.target.value }))}
                 >
-                  {BUSINESS_NICHES.map((niche) => <option key={niche} value={niche}>{niche}</option>)}
+                  {BUSINESS_NICHES.map((niche) => <option key={niche} value={niche}>{t(`agency.company.niches.${NICHE_KEYS[niche]}`)}</option>)}
                 </NativeSelect>
               </Field>
 
-              <Field id="co-use" label={`Main use of ${BRAND.name}`}>
+              <Field id="co-use" label={t("agency.company.main_use", { brand: BRAND.name })}>
                 <NativeSelect
                   id="co-use"
                   value={basicForm.primary_use}
                   onChange={(e) => setBasicForm((prev) => ({ ...prev, primary_use: e.target.value }))}
                 >
-                  {PRIMARY_USES.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {PRIMARY_USES.map((u) => <option key={u} value={u}>{t(`agency.company.uses.${USE_KEYS[u]}`)}</option>)}
                 </NativeSelect>
               </Field>
 
-              <Field id="co-use-detail" label="Tell us more" hint="Optional">
+              <Field id="co-use-detail" label={t("agency.company.tell_more")} hint={t("common:status.optional")}>
                 <Input
                   id="co-use-detail"
                   value={basicForm.primary_use_detail}
                   onChange={(e) => setBasicForm((prev) => ({ ...prev, primary_use_detail: e.target.value }))}
-                  placeholder="e.g. Marketing services for clients"
+                  placeholder={t("agency.company.tell_more_placeholder")}
                 />
               </Field>
             </div>
             <SaveFooter>
               <Button type="button" variant="ghost" size="sm" disabled={!dirty("basic", basicForm)} onClick={() => setBasicForm(saved.basic)}>
-                Discard
+                {t("agency.company.discard")}
               </Button>
               <Button type="button" size="sm" onClick={handleSaveBasic} disabled={savingSection === "basic"}>
                 {savingSection === "basic" && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {savingLabel("basic", "Save Details")}
+                {savingLabel("basic", t("agency.company.save_details"))}
               </Button>
             </SaveFooter>
           </Section>
 
-          <Section flush title="Address" description="Your business address and the time zone used for reports and schedules.">
+          <Section flush title={t("agency.company.address_title")} description={t("agency.company.address_description")}>
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="co-address" label="Street address" required className="sm:col-span-2">
+              <Field id="co-address" label={t("agency.company.street")} required className="sm:col-span-2">
                 <Input
                   id="co-address"
                   name="street-address"
                   autoComplete="street-address"
                   value={addressForm.address}
                   onChange={(e) => setAddressForm((prev) => ({ ...prev, address: e.target.value }))}
-                  placeholder="Street and number"
+                  placeholder={t("agency.company.street_placeholder")}
                 />
               </Field>
 
-              <Field id="co-city" label="City" required>
+              <Field id="co-city" label={t("agency.company.city")} required>
                 <Input
                   id="co-city"
                   name="address-level2"
                   autoComplete="address-level2"
                   value={addressForm.city}
                   onChange={(e) => setAddressForm((prev) => ({ ...prev, city: e.target.value }))}
-                  placeholder="City"
+                  placeholder={t("agency.company.city")}
                 />
               </Field>
 
-              <Field id="co-postal" label="Postal code" required>
+              <Field id="co-postal" label={t("agency.company.postal")} required>
                 <Input
                   id="co-postal"
                   name="postal-code"
                   autoComplete="postal-code"
                   value={addressForm.postal_code}
                   onChange={(e) => setAddressForm((prev) => ({ ...prev, postal_code: e.target.value }))}
-                  placeholder="Postal code"
+                  placeholder={t("agency.company.postal")}
                 />
               </Field>
 
-              <Field id="co-state" label="State / region" required>
+              <Field id="co-state" label={t("agency.company.state")} required>
                 <NativeSelect
                   id="co-state"
                   autoComplete="address-level1"
@@ -493,7 +535,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 </NativeSelect>
               </Field>
 
-              <Field id="co-country" label="Country" required>
+              <Field id="co-country" label={t("agency.company.country")} required>
                 <NativeSelect
                   id="co-country"
                   autoComplete="country-name"
@@ -504,24 +546,24 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 </NativeSelect>
               </Field>
 
-              <Field id="co-timezone" label="Time zone" required className="sm:col-span-2">
+              <Field id="co-timezone" label={t("agency.company.timezone")} required className="sm:col-span-2">
                 <NativeSelect
                   id="co-timezone"
                   value={addressForm.timezone}
                   onChange={(e) => setAddressForm((prev) => ({ ...prev, timezone: e.target.value }))}
                 >
-                  <option value="">Select a time zone</option>
+                  <option value="">{t("agency.company.timezone_select")}</option>
                   {TIMEZONES.map((tz) => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
                 </NativeSelect>
               </Field>
             </div>
             <SaveFooter>
               <Button type="button" variant="ghost" size="sm" disabled={!dirty("address", addressForm)} onClick={() => setAddressForm(saved.address)}>
-                Discard
+                {t("agency.company.discard")}
               </Button>
               <Button type="button" size="sm" onClick={handleSaveAddress} disabled={savingSection === "address"}>
                 {savingSection === "address" && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {savingLabel("address", "Save Address")}
+                {savingLabel("address", t("agency.company.save_address"))}
               </Button>
             </SaveFooter>
           </Section>
@@ -532,9 +574,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
       {/* ===================== WHITE LABEL ===================== */}
       {activeTab === "whitelabel" && (
         <>
-          <Section flush title="Branding" description="Applied to the agency and sub-account workspaces for everyone in your agency: sidebar logo, app name in the browser tab, favicon and accent colour.">
+          <Section flush title={t("agency.company.branding_title")} description={t("agency.company.branding_description")}>
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-logo-light" label="Logo for light backgrounds" hint="320×80 px PNG or SVG with a transparent background." className="sm:col-span-2">
+              <Field id="wl-logo-light" label={t("agency.company.logo_light")} hint={t("agency.company.logo_light_hint")} className="sm:col-span-2">
                 <Input
                   id="wl-logo-light"
                   type="url"
@@ -544,7 +586,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://company.example/logo-light.png"
                 />
               </Field>
-              <Field id="wl-logo-dark" label="Logo for dark backgrounds">
+              <Field id="wl-logo-dark" label={t("agency.company.logo_dark")}>
                 <Input
                   id="wl-logo-dark"
                   type="url"
@@ -554,7 +596,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://company.example/logo-dark.png"
                 />
               </Field>
-              <Field id="wl-favicon" label="Favicon">
+              <Field id="wl-favicon" label={t("agency.company.favicon")}>
                 <Input
                   id="wl-favicon"
                   type="url"
@@ -564,20 +606,20 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://company.example/favicon.ico"
                 />
               </Field>
-              <Field id="wl-app-name" label="App name" hint={`Replaces “${BRAND.name}” in the sidebar and the browser tab.`}>
+              <Field id="wl-app-name" label={t("agency.company.app_name")} hint={t("agency.company.app_name_hint", { brand: BRAND.name })}>
                 <Input
                   id="wl-app-name"
                   maxLength={40}
                   value={whiteLabelForm.app_name}
                   onChange={(e) => setWhiteLabelForm((p) => ({ ...p, app_name: e.target.value }))}
-                  placeholder="e.g. Brightline"
+                  placeholder={t("agency.company.app_name_placeholder")}
                 />
               </Field>
-              <Field id="wl-color" label="Accent colour" hint="Hex value, e.g. #2563EB. Leave empty for the default blue.">
+              <Field id="wl-color" label={t("agency.company.accent")} hint={t("agency.company.accent_hint")}>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
-                    aria-label="Pick accent colour"
+                    aria-label={t("agency.company.accent_pick")}
                     value={/^#[0-9a-f]{6}$/i.test(whiteLabelForm.primary_color || "") ? whiteLabelForm.primary_color : "#2563eb"}
                     onChange={(e) => setWhiteLabelForm((p) => ({ ...p, primary_color: e.target.value }))}
                     className="h-9 w-10 flex-shrink-0 cursor-pointer rounded-lg border border-line-2 bg-surface-1 p-1"
@@ -592,7 +634,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   />
                 </div>
               </Field>
-              <Field id="wl-support" label="Support email">
+              <Field id="wl-support" label={t("agency.company.support_email")}>
                 <Input
                   id="wl-support"
                   type="email"
@@ -606,9 +648,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
             </div>
           </Section>
 
-          <Section flush title="Custom Domains" description="Host your white-labeled CRM and links on your own custom domain.">
+          <Section flush title={t("agency.company.domains_title")} description={t("agency.company.domains_description")}>
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-app-domain" label="White Label App Domain" hint="Point a CNAME record at your DNS provider to cname.nirantarcrm.com">
+              <Field id="wl-app-domain" label={t("agency.company.app_domain")} hint={t("agency.company.app_domain_hint")}>
                 <Input
                   id="wl-app-domain"
                   spellCheck={false}
@@ -617,7 +659,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="app.youragency.com"
                 />
               </Field>
-              <Field id="wl-api-domain" label="API & Branded Link Domain" hint="Used for white-labeled form embeds, surveys, tracking, and calendar booking links.">
+              <Field id="wl-api-domain" label={t("agency.company.api_domain")} hint={t("agency.company.api_domain_hint")}>
                 <Input
                   id="wl-api-domain"
                   spellCheck={false}
@@ -629,9 +671,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
             </div>
           </Section>
 
-          <Section flush title="Policies & Compliance" description="Legal documentation links displayed in your client portal and automated communications.">
+          <Section flush title={t("agency.company.policies_title")} description={t("agency.company.policies_description")}>
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-privacy" label="Privacy Policy URL">
+              <Field id="wl-privacy" label={t("agency.company.privacy_url")}>
                 <Input
                   id="wl-privacy"
                   type="url"
@@ -641,7 +683,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://youragency.com/privacy"
                 />
               </Field>
-              <Field id="wl-terms" label="Terms & Conditions URL">
+              <Field id="wl-terms" label={t("agency.company.terms_url")}>
                 <Input
                   id="wl-terms"
                   type="url"
@@ -654,9 +696,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
             </div>
           </Section>
 
-          <Section flush title="Advanced Customization & Security" description="Custom header scripts, stylesheets, and session lifetime for your agency portal.">
+          <Section flush title={t("agency.company.advanced_title")} description={t("agency.company.advanced_description")}>
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-session-timeout" label="Session Timeout (minutes)" hint="Automatically log users out after inactivity. Default is 60 minutes.">
+              <Field id="wl-session-timeout" label={t("agency.company.session_timeout")} hint={t("agency.company.session_timeout_hint")}>
                 <Input
                   id="wl-session-timeout"
                   type="number"
@@ -668,25 +710,25 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                 />
               </Field>
               <div className="sm:col-span-2 space-y-4">
-                <Field id="wl-custom-css" label="Custom CSS" hint="Injected into your branded agency and sub-account workspace.">
+                <Field id="wl-custom-css" label={t("agency.company.custom_css")} hint={t("agency.company.custom_css_hint")}>
                   <textarea
                     id="wl-custom-css"
                     rows={3}
                     spellCheck={false}
                     value={whiteLabelForm.custom_css}
                     onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_css: e.target.value }))}
-                    placeholder="/* Custom CSS overrides */"
+                    placeholder={t("agency.company.custom_css_placeholder")}
                     className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
                   />
                 </Field>
-                <Field id="wl-custom-js" label="Custom Header JS" hint="Injected into the <head> of your portal (e.g. tracking pixels, live chat widgets).">
+                <Field id="wl-custom-js" label={t("agency.company.custom_js")} hint={t("agency.company.custom_js_hint")}>
                   <textarea
                     id="wl-custom-js"
                     rows={3}
                     spellCheck={false}
                     value={whiteLabelForm.custom_js}
                     onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_js: e.target.value }))}
-                    placeholder="<!-- Custom header script -->"
+                    placeholder={t("agency.company.custom_js_placeholder")}
                     className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
                   />
                 </Field>
@@ -695,11 +737,11 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
 
             <SaveFooter>
               <Button type="button" variant="ghost" size="sm" disabled={!dirty("white_label", whiteLabelForm)} onClick={() => setWhiteLabelForm(saved.white_label)}>
-                Discard
+                {t("agency.company.discard")}
               </Button>
               <Button type="button" size="sm" onClick={handleSaveWhiteLabel} disabled={savingSection === "white_label"}>
                 {savingSection === "white_label" && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {savingLabel("white_label", "Save White Label Settings")}
+                {savingLabel("white_label", t("agency.company.save_white_label"))}
               </Button>
             </SaveFooter>
           </Section>

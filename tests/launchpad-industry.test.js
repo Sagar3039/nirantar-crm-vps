@@ -92,6 +92,6 @@ describe('sub-account Phone System without Twilio', () => {
   });
 
   it('the agency Settings page has the tab the button opens', () => {
-    assert.match(read('src/pages/Settings.jsx'), /\{ id: "phone", label: "Phone Integration" \}/);
+    assert.match(read('src/pages/Settings.jsx'), /\{ id: "phone", labelKey: "page\.nav\.phone" \}/);
   });
 });

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Section, StatusPill } from "@/components/app/kit";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { connectMailbox, disconnectMailbox, setDefaultMailbox } from "@/lib/mailboxService";
+import { useTranslation, Trans } from "@/i18n/react";
 
 // Clean Google & Microsoft SVG icons
 function GoogleIcon({ className = "w-5 h-5" }) {
@@ -43,6 +44,7 @@ function MicrosoftIcon({ className = "w-5 h-5" }) {
 }
 
 export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
+  const { t } = useTranslation("settings");
   const {
     connections,
     configured,
@@ -63,7 +65,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
 
     if (connected) {
       const label = connected === "google" ? "Gmail" : "Outlook";
-      toast.success(`Successfully connected ${label}${email ? ` (${email})` : ""}!`);
+      toast.success(email ? t("email.sync.connected_email", { label, email }) : t("email.sync.connected_toast", { label }));
       // Clean query params from URL without full reload
       params.delete("mailbox_connected");
       params.delete("mailbox_email");
@@ -72,7 +74,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
       window.history.replaceState({}, "", nextUrl);
       reload();
     } else if (error) {
-      toast.error(`Mailbox connection failed: ${error}`);
+      toast.error(t("email.sync.connect_failed", { error }));
       params.delete("mailbox_error");
       params.delete("mailbox_provider");
       const nextSearch = params.toString();
@@ -92,7 +94,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
       await connectMailbox(provider, returnUrl);
     } catch (err) {
       console.error("Connect mailbox error:", err);
-      toast.error(err.message || `Failed to initiate ${provider} connection`);
+      toast.error(err.message || t("email.sync.initiate_failed", { provider }));
       setConnectingProvider(null);
     }
   };
@@ -102,11 +104,11 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
     setDisconnectingProvider(provider);
     try {
       await disconnectMailbox(provider);
-      toast.success(`Disconnected ${label} mailbox`);
+      toast.success(t("email.sync.disconnected", { label }));
       await reload();
     } catch (err) {
       console.error("Disconnect mailbox error:", err);
-      toast.error(err.message || `Failed to disconnect ${label}`);
+      toast.error(err.message || t("email.sync.disconnect_failed", { label }));
     } finally {
       setDisconnectingProvider(null);
     }
@@ -117,11 +119,11 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
     try {
       await setDefaultMailbox(provider);
       const label = provider === "google" ? "Gmail" : "Outlook";
-      toast.success(`Set ${label} as your default sending mailbox`);
+      toast.success(t("email.sync.default_set", { label }));
       await reload();
     } catch (err) {
       console.error("Set default mailbox error:", err);
-      toast.error(err.message || "Failed to set default sending account");
+      toast.error(err.message || t("email.sync.default_failed"));
     } finally {
       setSettingDefault(null);
     }
@@ -135,30 +137,30 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
       name: "Gmail",
       icon: GoogleIcon,
       conn: googleConn,
-      connectLabel: "Connect Gmail",
-      connectingLabel: "Connecting to Google…",
-      hint: "Sign in with Google to send as your Gmail address. No password is stored.",
+      connectLabel: t("email.sync.connect_gmail"),
+      connectingLabel: t("email.sync.connecting_google"),
+      hint: t("email.sync.gmail_hint"),
     },
     {
       key: "microsoft",
-      name: "Outlook / Microsoft 365",
+      name: "Outlook / Microsoft 365", // i18n-ignore (product name)
       icon: MicrosoftIcon,
       conn: msConn,
-      connectLabel: "Connect Outlook",
-      connectingLabel: "Connecting to Microsoft…",
-      hint: "Sign in with a personal, work or school Microsoft account to send as that address.",
+      connectLabel: t("email.sync.connect_outlook"),
+      connectingLabel: t("email.sync.connecting_microsoft"),
+      hint: t("email.sync.outlook_hint"),
     },
   ];
 
   return (
     <Section
       flush
-      title="Email Sync"
-      description={`Connect a mailbox so emails you send from ${BRAND.name} go out from that address instead of your login email.`}
+      title={t("email.sync.title")}
+      description={t("email.sync.description", { brand: BRAND.name })}
       actions={
-        <Button type="button" variant="ghost" size="sm" onClick={reload} disabled={loading} title="Refresh connection status">
+        <Button type="button" variant="ghost" size="sm" onClick={reload} disabled={loading} title={t("email.sync.refresh_title")}>
           <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
-          Refresh
+          {t("common:actions.refresh")}
         </Button>
       }
     >
@@ -166,7 +168,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
         <div className="mx-5 mb-3 flex items-start gap-2.5 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
           <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-4" />
           <p>
-            You sign in as <span className="font-mono text-ink-2">{currentUserEmail}</span>. That address is only used for sign-in; a connected mailbox is used for sending.
+            <Trans t={t} i18nKey="email.sync.sign_in_as" values={{ email: currentUserEmail }} components={{ m: <span className="font-mono text-ink-2" /> }} />
           </p>
         </div>
       )}
@@ -184,12 +186,12 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-[13.5px] font-medium text-ink">{p.name}</h3>
-                    {conn ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not connected</StatusPill>}
-                    {conn?.is_default && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                    {conn ? <StatusPill tone="green">{t("email.sync.connected")}</StatusPill> : <StatusPill>{t("email.sync.not_connected")}</StatusPill>}
+                    {conn?.is_default && <StatusPill tone="blue" dot={false}>{t("email.sync.default")}</StatusPill>}
                   </div>
                   {conn ? (
                     <p className="mt-0.5 truncate text-[12.5px] text-ink-3">
-                      Sending from <span className="font-mono text-ink-2">{conn.email}</span>
+                      <Trans t={t} i18nKey="email.sync.sending_from" values={{ email: conn.email }} components={{ m: <span className="font-mono text-ink-2" /> }} />
                     </p>
                   ) : (
                     <p className="mt-0.5 text-[12.5px] text-ink-3">{p.hint}</p>
@@ -201,7 +203,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
                   <>
                     {totalConnected > 1 && !conn.is_default && (
                       <Button type="button" variant="ghost" size="sm" onClick={() => handleSetDefault(p.key)} disabled={settingDefault === p.key}>
-                        {settingDefault === p.key ? "Updating…" : "Make Default"}
+                        {settingDefault === p.key ? t("email.sync.updating") : t("email.sync.make_default")}
                       </Button>
                     )}
                     <Button
@@ -213,7 +215,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
                       className="text-red-300 hover:text-red-200"
                     >
                       <Unplug aria-hidden="true" />
-                      {disconnectingProvider === p.key ? "Disconnecting…" : "Disconnect"}
+                      {disconnectingProvider === p.key ? t("email.sync.disconnecting") : t("email.sync.disconnect")}
                     </Button>
                   </>
                 ) : (
@@ -230,10 +232,10 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
 
       {totalConnected > 1 && (
         <fieldset className="border-t border-line px-5 py-4">
-          <legend className="sr-only">Default outgoing mailbox</legend>
+          <legend className="sr-only">{t("email.sync.default_mailbox")}</legend>
           <div className="mb-2 flex items-center justify-between gap-3">
-            <p className="text-[12.5px] font-medium text-ink-2">Default outgoing mailbox</p>
-            <p className="text-[12px] text-ink-3">Pre-selected when you compose an email</p>
+            <p className="text-[12.5px] font-medium text-ink-2">{t("email.sync.default_mailbox")}</p>
+            <p className="text-[12px] text-ink-3">{t("email.sync.default_hint")}</p>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {connections.map((c) => (
@@ -263,7 +265,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
 
       <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[12px] text-ink-3">
         <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-        Tokens are encrypted (AES-256-GCM) on the server. {BRAND.name} never asks for your mailbox password.
+        {t("email.sync.tokens_note", { brand: BRAND.name })}
       </p>
     </Section>
   );
