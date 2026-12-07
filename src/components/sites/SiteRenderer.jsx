@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import FormRenderer from "./FormRenderer";
 import { fetchPublicForm } from "./publicApi";
 import { fontCss, resolveLink, safeImage, sectionDef, videoEmbedUrl } from "./blockLibrary";
+import { useTranslation } from "@/i18n/react";
 
 const PAD = {
   none: "py-0",
@@ -49,16 +50,27 @@ function CtaButton({ text, link, ctx, accent, size = "md", variant = "solid" }) 
   return <a href={href} className={cls} style={style} {...(external ? { rel: "noopener" } : {})}>{text}</a>;
 }
 
-function Countdown({ target, expired, accent }) {
+/**
+ * Setup hints (a section not filled in yet, the editor overlay): in the CRM user's language inside the editor; on the
+ * published page they stay English, like every text visitors see, until sites get a language of their own.
+ */
+function useBuilderText(preview) {
+  const { t, i18n } = useTranslation("sites");
+  return preview ? t : i18n.getFixedT("en", "sites");
+}
+
+function Countdown({ target, expired, accent, preview }) {
+  const t = useBuilderText(preview);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, []);
   const end = new Date(target || "").getTime();
-  if (!Number.isFinite(end)) return <p className="opacity-70">Set an end date for this countdown.</p>;
+  if (!Number.isFinite(end)) return <p className="opacity-70">{t("renderer.countdown_unset")}</p>;
   const left = Math.max(0, end - now);
   if (!left) return <p className="text-[18px] font-medium">{expired}</p>;
+  // Shown to visitors: English until sites get their own language. i18n-ignore
   const parts = [
     ["Days", Math.floor(left / 86400000)],
     ["Hours", Math.floor((left % 86400000) / 3600000)],
@@ -78,6 +90,7 @@ function Countdown({ target, expired, accent }) {
 }
 
 function EmbeddedForm({ formId, accountId, forms, ctx, afterSubmit }) {
+  const t = useBuilderText(ctx.preview);
   const local = forms?.[formId];
   const [state, setState] = useState({ form: local || null, error: "" });
   useEffect(() => {
@@ -89,9 +102,9 @@ function EmbeddedForm({ formId, accountId, forms, ctx, afterSubmit }) {
       .catch((err) => { if (err.name !== "AbortError") setState({ form: null, error: err.message }); });
     return () => ctrl.abort();
   }, [formId, accountId, local]);
-  if (!formId) return <p className="rounded-lg border border-dashed p-6 text-center opacity-70">Choose a form for this section.</p>;
+  if (!formId) return <p className="rounded-lg border border-dashed p-6 text-center opacity-70">{t("renderer.choose_form")}</p>;
   if (state.error) return <p className="rounded-lg border border-dashed p-6 text-center opacity-70">{state.error}</p>;
-  if (!state.form) return <div className="h-48 animate-pulse rounded-xl" style={{ background: "rgba(127,127,127,0.12)" }} aria-label="Loading form…" />;
+  if (!state.form) return <div className="h-48 animate-pulse rounded-xl" style={{ background: "rgba(127,127,127,0.12)" }} aria-label="Loading form…" /* i18n-ignore: visitors */ />;
   const nextHref = afterSubmit === "next" ? resolveLink("next", ctx) : null;
   return (
     <FormRenderer
@@ -107,6 +120,7 @@ function EmbeddedForm({ formId, accountId, forms, ctx, afterSubmit }) {
 }
 
 function Section({ section, theme, ctx, device, accountId, forms }) {
+  const t = useBuilderText(ctx.preview);
   const p = section.props || {};
   const s = section.style || {};
   const mobile = device === "mobile";
@@ -156,7 +170,7 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
       break;
     case "image": {
       const src = safeImage(p.image_url);
-      const img = src ? <img src={src} alt={p.alt || ""} className="mx-auto w-full rounded-xl object-cover" loading="lazy" /> : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">Add an image</div>;
+      const img = src ? <img src={src} alt={p.alt || ""} className="mx-auto w-full rounded-xl object-cover" loading="lazy" /> : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">{t("renderer.add_image")}</div>;
       const href = resolveLink(p.link, ctx);
       body = (
         <figure className={align}>
@@ -173,9 +187,9 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
           {p.heading ? <h2 className={`${h2} mb-6`}>{p.heading}</h2> : null}
           {src ? (
             <div className="relative mx-auto w-full overflow-hidden rounded-xl" style={{ paddingTop: "56.25%" }}>
-              <iframe src={src} title={p.heading || "Video"} className="absolute inset-0 h-full w-full" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen loading="lazy" />
+              <iframe src={src} title={p.heading || "Video" /* i18n-ignore: visitors */} className="absolute inset-0 h-full w-full" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen loading="lazy" />
             </div>
-          ) : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">Paste a YouTube, Vimeo, Loom or Wistia link</div>}
+          ) : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">{t("renderer.paste_video")}</div>}
         </div>
       );
       break;
@@ -288,10 +302,10 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
         <div className={align}>
           {p.heading ? <h2 className={`${h2} mb-6`}>{p.heading}</h2> : null}
           {slug && accountId && ctx.preview ? (
-            <div className="grid h-56 place-items-center rounded-xl border border-dashed px-6 opacity-70">Booking calendar “{slug}” appears here on the published page.</div>
+            <div className="grid h-56 place-items-center rounded-xl border border-dashed px-6 opacity-70">{t("renderer.calendar_preview", { slug })}</div>
           ) : slug && accountId ? (
-            <iframe src={`${origin}/book/${encodeURIComponent(accountId)}/${encodeURIComponent(slug)}`} title={p.heading || "Book a time"} className="h-[760px] w-full rounded-xl" style={{ border: `1px solid ${alpha(text, "1f")}`, background: "#fff" }} loading="lazy" />
-          ) : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">Choose a booking calendar for this section</div>}
+            <iframe src={`${origin}/book/${encodeURIComponent(accountId)}/${encodeURIComponent(slug)}`} title={p.heading || "Book a time" /* i18n-ignore: visitors */} className="h-[760px] w-full rounded-xl" style={{ border: `1px solid ${alpha(text, "1f")}`, background: "#fff" }} loading="lazy" />
+          ) : <div className="grid h-56 place-items-center rounded-xl border border-dashed opacity-60">{t("renderer.choose_calendar")}</div>}
         </div>
       );
       break;
@@ -300,7 +314,7 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
       body = (
         <div className={align}>
           {p.heading ? <h2 className="mb-5 text-[22px] font-semibold">{p.heading}</h2> : null}
-          <Countdown target={p.target} expired={p.expired_text} accent={accent} />
+          <Countdown target={p.target} expired={p.expired_text} accent={accent} preview={ctx.preview} />
         </div>
       );
       break;
@@ -309,7 +323,7 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
         <div className={`flex flex-col gap-3 text-[14px] ${mobile ? "" : "md:flex-row md:items-center md:justify-between"}`}>
           <p style={muted}>{p.text}</p>
           {(p.items || []).length ? (
-            <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
+            <nav aria-label="Footer" /* i18n-ignore: visitors */ className="flex flex-wrap gap-x-5 gap-y-2">
               {(p.items || []).map((it, i) => {
                 const href = resolveLink(it.url, ctx);
                 return href ? <a key={i} href={href} className="underline-offset-4 hover:underline">{it.label}</a> : <span key={i}>{it.label}</span>;
@@ -320,7 +334,7 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
       );
       break;
     default:
-      body = <p className="opacity-60">Unsupported section: {sectionDef(section.type)?.label || section.type}</p>;
+      body = <p className="opacity-60">{t("renderer.unsupported", { type: sectionDef(section.type)?.label || section.type })}</p>;
   }
 
   return (
@@ -335,9 +349,10 @@ function Section({ section, theme, ctx, device, accountId, forms }) {
  * forms (id -> form, editor only), editor ({ selectedId, onSelect, labelFor }) adds click-to-select overlays.
  */
 export default function SiteRenderer({ sections = [], theme = {}, accountId, ctx = {}, device = "auto", forms, editor }) {
+  const t = useBuilderText(Boolean(editor || ctx.preview));
   const rootStyle = { background: theme.background || "#ffffff", color: theme.text || "#0f172a", fontFamily: fontCss(theme.font) };
   if (!sections.length) {
-    return <div style={rootStyle} className="grid min-h-[320px] place-items-center p-10 text-center text-[15px] opacity-70">{editor ? "Add a section from the library to start this page." : "This page is empty."}</div>;
+    return <div style={rootStyle} className="grid min-h-[320px] place-items-center p-10 text-center text-[15px] opacity-70">{editor ? t("renderer.empty_editor") : "This page is empty." /* i18n-ignore: visitors */}</div>;
   }
   return (
     <div style={rootStyle}>
@@ -351,7 +366,7 @@ export default function SiteRenderer({ sections = [], theme = {}, accountId, ctx
             <button
               type="button"
               onClick={() => editor.onSelect(sec.id)}
-              aria-label={`Edit ${sectionDef(sec.type)?.label || sec.type} section`}
+              aria-label={t("renderer.edit_section", { name: sectionDef(sec.type)?.label || sec.type })}
               aria-pressed={selected}
               className={`absolute inset-0 z-10 cursor-pointer outline-none transition-[box-shadow] ${selected ? "shadow-[inset_0_0_0_2px_#2563eb]" : "hover:shadow-[inset_0_0_0_1px_#60a5fa] focus-visible:shadow-[inset_0_0_0_2px_#60a5fa]"}`}
             />

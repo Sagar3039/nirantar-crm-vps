@@ -6,10 +6,11 @@
 import test from "node:test";
 import assert from "node:assert";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import {
-  defaultForm, newField, newStep, validateFields, visibleSteps, toCsv, submissionsToRows, embedSnippet, fieldsBefore,
+  FIELD_TYPES, STANDARD_MAP, defaultForm, newField, newStep, validateFields, visibleSteps, toCsv, submissionsToRows, embedSnippet, fieldsBefore,
 } from "../src/components/sites/formModel.js";
-import { SECTION_LIBRARY, defaultSite, newSection, resolveLink, slugify, videoEmbedUrl, isExternalLink, sitePath } from "../src/components/sites/blockLibrary.js";
+import { FONTS, PADDINGS, SITE_TEMPLATES, WIDTHS, SECTION_LIBRARY, defaultSite, newSection, resolveLink, slugify, videoEmbedUrl, isExternalLink, sitePath } from "../src/components/sites/blockLibrary.js";
 
 const require = createRequire(import.meta.url);
 const serverForms = require("../functions/src/sites/forms.js");
@@ -102,4 +103,37 @@ test("legacy bookmark Site docs are treated as external links", () => {
   assert.equal(isExternalLink({ name: "Old", url: "https://x.com" }), true);
   assert.equal(isExternalLink({ type: "link" }), true);
   assert.equal(isExternalLink({ type: "funnel" }), false);
+});
+
+test("every builder label of the section library, templates and form fields is in the sites dictionary", () => {
+  // Outside the app i18next is not started, so each label reads as its key ("sites:blocks.sections.hero.label").
+  const dict = (lng) => ({
+    blocks: JSON.parse(readFileSync(new URL(`../src/i18n/resources/${lng}/sites/blocks.json`, import.meta.url), "utf8")),
+    builder: JSON.parse(readFileSync(new URL(`../src/i18n/resources/${lng}/sites/builder.json`, import.meta.url), "utf8")),
+  });
+  const keys = [];
+  for (const list of [PADDINGS, FONTS, WIDTHS, FIELD_TYPES, STANDARD_MAP]) for (const x of list) keys.push(x.label);
+  for (const tmpl of SITE_TEMPLATES) keys.push(tmpl.name, tmpl.desc);
+  for (const def of SECTION_LIBRARY) {
+    keys.push(def.label, def.description);
+    for (const f of def.fields) {
+      keys.push(f.label);
+      if (f.hint) keys.push(f.hint);
+      if (f.itemLabel) keys.push(f.itemLabel);
+      for (const o of f.options || []) if (String(o.label).startsWith("sites:")) keys.push(o.label);
+      for (const i of f.itemFields || []) keys.push(i.label);
+    }
+  }
+  for (const lng of ["en", "es"]) {
+    const d = dict(lng);
+    for (const key of keys) {
+      assert.match(key, /^sites:(blocks|builder)\./, key);
+      const [file, ...path] = key.slice("sites:".length).split(".");
+      const text = path.reduce((o, p) => o?.[p], d[file]);
+      assert.ok(typeof text === "string" && text, `${lng}: ${key}`);
+    }
+  }
+  // starter content saved into pages and forms stays as written
+  assert.equal(newSection("hero").props.button_text, "Get Started");
+  assert.equal(defaultForm("x").steps[0].fields[0].label, "Full Name");
 });

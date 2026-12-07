@@ -22,7 +22,8 @@
     "pct_of_views": "{{pct}}% of views",
     "form_submissions": "Form submissions"
   },
-  "shown": "{{count}} shown",
+  "shown_one": "{{count}} shown",
+  "shown_other": "{{count}} shown",
   "search": {
     "surveys": "Search surveys…",
     "forms": "Search forms…",

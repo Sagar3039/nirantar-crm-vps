@@ -3,113 +3,99 @@
  * public renderer. The server re-sanitises every section on publish (functions/src/sites/blocks.js).
  */
 import { uid } from "./formModel.js";
+import { labelled } from "./siteI18n.js";
 
-export const PADDINGS = [
-  { key: "none", label: "None" },
-  { key: "sm", label: "Small" },
-  { key: "md", label: "Medium" },
-  { key: "lg", label: "Large" },
-  { key: "xl", label: "Extra Large" },
-];
+/*
+ * Editor labels (section names, field labels, hints, options, item names) are not written here: they are read from
+ * the sites dictionary when shown (sites:blocks.*, see localizeLibrary below). `props` are the starter content saved
+ * into the customer's page and shown to their visitors, so they stay as written (i18n-ignore).
+ */
+export const PADDINGS = ["none", "sm", "md", "lg", "xl"].map((key) => labelled({ key }, "label", `sites:blocks.paddings.${key}`));
 export const FONTS = [
-  { key: "sans", label: "Sans Serif", css: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" },
-  { key: "serif", label: "Serif", css: "Georgia, Cambria, 'Times New Roman', serif" },
-  { key: "display", label: "Display", css: "'Trebuchet MS', 'Segoe UI', system-ui, sans-serif" },
-  { key: "mono", label: "Monospace", css: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
-];
-export const WIDTHS = [
-  { key: "narrow", label: "Narrow" },
-  { key: "normal", label: "Normal" },
-  { key: "wide", label: "Wide" },
-];
+  { key: "sans", css: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" },
+  { key: "serif", css: "Georgia, Cambria, 'Times New Roman', serif" },
+  { key: "display", css: "'Trebuchet MS', 'Segoe UI', system-ui, sans-serif" },
+  { key: "mono", css: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+].map((f) => labelled(f, "label", `sites:blocks.fonts.${f.key}`));
+export const WIDTHS = ["narrow", "normal", "wide"].map((key) => labelled({ key }, "label", `sites:blocks.widths.${key}`));
 
 export const fontCss = (key) => (FONTS.find((f) => f.key === key) || FONTS[0]).css;
 
 /**
  * Every section type. `fields` drives the side-panel editor:
- *   { key, label, kind: "text"|"textarea"|"link"|"image"|"video"|"datetime"|"form"|"calendar"|"select"|"toggle"|"items", ... }
+ *   { key, kind: "text"|"textarea"|"link"|"image"|"video"|"datetime"|"form"|"calendar"|"select"|"toggle"|"items", ... }
+ * `hint: true` / `itemLabel: true` mark texts that exist in the dictionary; an option with its own `label` keeps it.
  * Items fields describe a repeatable list (features, testimonials, plans, FAQ, footer links).
  */
 export const SECTION_LIBRARY = [
   {
     type: "hero",
-    label: "Hero",
-    description: "Headline, subheading and a button",
-    props: { eyebrow: "", heading: "A clear headline that says what you offer", subheading: "One or two sentences on who it is for and why it helps.", button_text: "Get Started", button_link: "next", image_url: "", layout: "center" },
+    props: { eyebrow: "", heading: "A clear headline that says what you offer", subheading: "One or two sentences on who it is for and why it helps.", button_text: "Get Started", button_link: "next", image_url: "", layout: "center" }, // i18n-ignore
     style: { padding: "xl", align: "center" },
     fields: [
-      { key: "eyebrow", label: "Eyebrow", kind: "text" },
-      { key: "heading", label: "Heading", kind: "textarea" },
-      { key: "subheading", label: "Subheading", kind: "textarea" },
-      { key: "button_text", label: "Button text", kind: "text" },
-      { key: "button_link", label: "Button link", kind: "link" },
-      { key: "image_url", label: "Image", kind: "image" },
-      { key: "layout", label: "Layout", kind: "select", options: [{ key: "center", label: "Centered" }, { key: "split", label: "Text left, image right" }] },
+      { key: "eyebrow", kind: "text" },
+      { key: "heading", kind: "textarea" },
+      { key: "subheading", kind: "textarea" },
+      { key: "button_text", kind: "text" },
+      { key: "button_link", kind: "link" },
+      { key: "image_url", kind: "image" },
+      { key: "layout", kind: "select", options: [{ key: "center" }, { key: "split" }] },
     ],
   },
   {
     type: "text",
-    label: "Text",
-    description: "Heading and paragraphs",
-    props: { heading: "Section heading", body: "Write your paragraph here. Leave a blank line between paragraphs." },
+    props: { heading: "Section heading", body: "Write your paragraph here. Leave a blank line between paragraphs." }, // i18n-ignore
     style: { padding: "lg", align: "left", width: "narrow" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "body", label: "Body", kind: "textarea", rows: 8 },
+      { key: "heading", kind: "text" },
+      { key: "body", kind: "textarea", rows: 8 },
     ],
   },
   {
     type: "image",
-    label: "Image",
-    description: "One image with an optional caption",
     props: { image_url: "", alt: "", caption: "", link: "" },
     style: { padding: "md" },
     fields: [
-      { key: "image_url", label: "Image", kind: "image" },
-      { key: "alt", label: "Alt text", kind: "text", hint: "Describes the image for screen readers and search engines." },
-      { key: "caption", label: "Caption", kind: "text" },
-      { key: "link", label: "Link (optional)", kind: "link" },
+      { key: "image_url", kind: "image" },
+      { key: "alt", kind: "text", hint: true },
+      { key: "caption", kind: "text" },
+      { key: "link", kind: "link" },
     ],
   },
   {
     type: "video",
-    label: "Video",
-    description: "YouTube, Vimeo, Loom or Wistia",
     props: { heading: "", video_url: "" },
     style: { padding: "lg" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "video_url", label: "Video URL", kind: "video", hint: "Paste a YouTube, Vimeo, Loom or Wistia link." },
+      { key: "heading", kind: "text" },
+      { key: "video_url", kind: "video", hint: true },
     ],
   },
   {
     type: "features",
-    label: "Feature Grid",
-    description: "Three or more benefits side by side",
     props: {
-      heading: "Why customers choose us",
+      heading: "Why customers choose us", // i18n-ignore
       subheading: "",
       columns: "3",
       items: [
-        { title: "Fast setup", body: "Explain the first benefit in one sentence." },
-        { title: "Real support", body: "Explain the second benefit in one sentence." },
-        { title: "Clear pricing", body: "Explain the third benefit in one sentence." },
+        { title: "Fast setup", body: "Explain the first benefit in one sentence." }, // i18n-ignore
+        { title: "Real support", body: "Explain the second benefit in one sentence." }, // i18n-ignore
+        { title: "Clear pricing", body: "Explain the third benefit in one sentence." }, // i18n-ignore
       ],
     },
     style: { padding: "lg" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "subheading", label: "Subheading", kind: "textarea" },
-      { key: "columns", label: "Columns", kind: "select", options: [{ key: "2", label: "2" }, { key: "3", label: "3" }, { key: "4", label: "4" }] },
-      { key: "items", label: "Features", kind: "items", itemLabel: "Feature", itemFields: [{ key: "title", label: "Title", kind: "text" }, { key: "body", label: "Text", kind: "textarea" }], newItem: { title: "New feature", body: "" } },
+      { key: "heading", kind: "text" },
+      { key: "subheading", kind: "textarea" },
+      { key: "columns", kind: "select", options: [{ key: "2", label: "2" }, { key: "3", label: "3" }, { key: "4", label: "4" }] },
+      // i18n-ignore (newItem is saved content)
+      { key: "items", kind: "items", itemLabel: true, itemFields: [{ key: "title", kind: "text" }, { key: "body", kind: "textarea" }], newItem: { title: "New feature", body: "" } },
     ],
   },
   {
     type: "testimonials",
-    label: "Testimonials",
-    description: "Quotes from customers",
     props: {
-      heading: "What our customers say",
+      heading: "What our customers say", // i18n-ignore
       items: [
         { quote: "Add a short, specific quote from a real customer.", name: "Customer Name", role: "Company", avatar: "" },
         { quote: "A second quote that backs up a different benefit.", name: "Customer Name", role: "Company", avatar: "" },
@@ -117,16 +103,14 @@ export const SECTION_LIBRARY = [
     },
     style: { padding: "lg" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "items", label: "Testimonials", kind: "items", itemLabel: "Testimonial", itemFields: [{ key: "quote", label: "Quote", kind: "textarea" }, { key: "name", label: "Name", kind: "text" }, { key: "role", label: "Role / company", kind: "text" }, { key: "avatar", label: "Photo", kind: "image" }], newItem: { quote: "", name: "", role: "", avatar: "" } },
+      { key: "heading", kind: "text" },
+      { key: "items", kind: "items", itemLabel: true, itemFields: [{ key: "quote", kind: "textarea" }, { key: "name", kind: "text" }, { key: "role", kind: "text" }, { key: "avatar", kind: "image" }], newItem: { quote: "", name: "", role: "", avatar: "" } },
     ],
   },
   {
     type: "pricing",
-    label: "Pricing",
-    description: "Plans with features and a button",
     props: {
-      heading: "Simple pricing",
+      heading: "Simple pricing", // i18n-ignore
       items: [
         { name: "Starter", price: "$49", period: "/month", features: "Feature one\nFeature two\nFeature three", button_text: "Choose Starter", button_link: "next", highlighted: false },
         { name: "Pro", price: "$99", period: "/month", features: "Everything in Starter\nFeature four\nFeature five", button_text: "Choose Pro", button_link: "next", highlighted: true },
@@ -134,82 +118,89 @@ export const SECTION_LIBRARY = [
     },
     style: { padding: "lg" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "items", label: "Plans", kind: "items", itemLabel: "Plan", itemFields: [{ key: "name", label: "Plan name", kind: "text" }, { key: "price", label: "Price", kind: "text" }, { key: "period", label: "Period", kind: "text" }, { key: "features", label: "Features (one per line)", kind: "textarea" }, { key: "button_text", label: "Button text", kind: "text" }, { key: "button_link", label: "Button link", kind: "link" }, { key: "highlighted", label: "Highlight this plan", kind: "toggle" }], newItem: { name: "Plan", price: "$0", period: "/month", features: "", button_text: "Choose Plan", button_link: "next", highlighted: false } },
+      { key: "heading", kind: "text" },
+      { key: "items", kind: "items", itemLabel: true, itemFields: [{ key: "name", kind: "text" }, { key: "price", kind: "text" }, { key: "period", kind: "text" }, { key: "features", kind: "textarea" }, { key: "button_text", kind: "text" }, { key: "button_link", kind: "link" }, { key: "highlighted", kind: "toggle" }], newItem: { name: "Plan", price: "$0", period: "/month", features: "", button_text: "Choose Plan", button_link: "next", highlighted: false } },
     ],
   },
   {
     type: "faq",
-    label: "FAQ",
-    description: "Questions and answers",
-    props: { heading: "Frequently asked questions", items: [{ q: "How does it work?", a: "Answer the question in two or three sentences." }, { q: "Can I cancel any time?", a: "Answer the question in two or three sentences." }] },
+    props: { heading: "Frequently asked questions", items: [{ q: "How does it work?", a: "Answer the question in two or three sentences." }, { q: "Can I cancel any time?", a: "Answer the question in two or three sentences." }] }, // i18n-ignore
     style: { padding: "lg", align: "left", width: "narrow" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "items", label: "Questions", kind: "items", itemLabel: "Question", itemFields: [{ key: "q", label: "Question", kind: "text" }, { key: "a", label: "Answer", kind: "textarea" }], newItem: { q: "New question", a: "" } },
+      { key: "heading", kind: "text" },
+      { key: "items", kind: "items", itemLabel: true, itemFields: [{ key: "q", kind: "text" }, { key: "a", kind: "textarea" }], newItem: { q: "New question", a: "" } },
     ],
   },
   {
     type: "cta",
-    label: "Call to Action",
-    description: "Short pitch and one button",
-    props: { heading: "Ready to get started?", body: "Tell visitors exactly what happens when they click.", button_text: "Book a Call", button_link: "next" },
+    props: { heading: "Ready to get started?", body: "Tell visitors exactly what happens when they click.", button_text: "Book a Call", button_link: "next" }, // i18n-ignore
     style: { padding: "xl" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "body", label: "Text", kind: "textarea" },
-      { key: "button_text", label: "Button text", kind: "text" },
-      { key: "button_link", label: "Button link", kind: "link" },
+      { key: "heading", kind: "text" },
+      { key: "body", kind: "textarea" },
+      { key: "button_text", kind: "text" },
+      { key: "button_link", kind: "link" },
     ],
   },
   {
     type: "form",
-    label: "Form",
-    description: "Embed one of your forms",
     props: { heading: "", body: "", form_id: "", after_submit: "form" },
     style: { padding: "lg", width: "narrow" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "body", label: "Text", kind: "textarea" },
-      { key: "form_id", label: "Form", kind: "form" },
-      { key: "after_submit", label: "After submit", kind: "select", options: [{ key: "form", label: "Use the form's own setting" }, { key: "next", label: "Go to the next step" }] },
+      { key: "heading", kind: "text" },
+      { key: "body", kind: "textarea" },
+      { key: "form_id", kind: "form" },
+      { key: "after_submit", kind: "select", options: [{ key: "form" }, { key: "next" }] },
     ],
   },
   {
     type: "calendar",
-    label: "Calendar",
-    description: "Let visitors book a time",
-    props: { heading: "Book a time", calendar_slug: "" },
+    props: { heading: "Book a time", calendar_slug: "" }, // i18n-ignore
     style: { padding: "lg" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "calendar_slug", label: "Booking calendar", kind: "calendar" },
+      { key: "heading", kind: "text" },
+      { key: "calendar_slug", kind: "calendar" },
     ],
   },
   {
     type: "countdown",
-    label: "Countdown",
-    description: "Timer to a date and time",
-    props: { heading: "Offer ends in", target: "", expired_text: "This offer has ended." },
+    props: { heading: "Offer ends in", target: "", expired_text: "This offer has ended." }, // i18n-ignore
     style: { padding: "md" },
     fields: [
-      { key: "heading", label: "Heading", kind: "text" },
-      { key: "target", label: "Ends at", kind: "datetime" },
-      { key: "expired_text", label: "Text after it ends", kind: "text" },
+      { key: "heading", kind: "text" },
+      { key: "target", kind: "datetime" },
+      { key: "expired_text", kind: "text" },
     ],
   },
   {
     type: "footer",
-    label: "Footer",
-    description: "Small print and links",
-    props: { text: "© Your Business. All rights reserved.", items: [{ label: "Privacy Policy", url: "" }] },
+    props: { text: "© Your Business. All rights reserved.", items: [{ label: "Privacy Policy", url: "" }] }, // i18n-ignore
     style: { padding: "md", background: "#0f172a", text: "#cbd5e1" },
     fields: [
-      { key: "text", label: "Text", kind: "text" },
-      { key: "items", label: "Links", kind: "items", itemLabel: "Link", itemFields: [{ key: "label", label: "Label", kind: "text" }, { key: "url", label: "URL", kind: "link" }], newItem: { label: "Link", url: "" } },
+      { key: "text", kind: "text" },
+      // i18n-ignore (newItem is saved content)
+      { key: "items", kind: "items", itemLabel: true, itemFields: [{ key: "label", kind: "text" }, { key: "url", kind: "link" }], newItem: { label: "Link", url: "" } },
     ],
   },
 ];
+
+/** Editor texts of the library, from sites:blocks.sections.<type>.* (tests/sites-model.test.js checks they all exist). */
+function localizeLibrary(library) {
+  for (const def of library) {
+    const base = `sites:blocks.sections.${def.type}`;
+    labelled(def, "label", `${base}.label`);
+    labelled(def, "description", `${base}.description`);
+    for (const f of def.fields) {
+      labelled(f, "label", `${base}.fields.${f.key}`);
+      if (f.hint) labelled(f, "hint", `${base}.hints.${f.key}`);
+      if (f.itemLabel) labelled(f, "itemLabel", `${base}.item`);
+      for (const o of f.options || []) if (!("label" in o)) labelled(o, "label", `${base}.options.${f.key}.${o.key}`);
+      for (const i of f.itemFields || []) labelled(i, "label", `${base}.item_fields.${i.key}`);
+    }
+  }
+  return library;
+}
+localizeLibrary(SECTION_LIBRARY);
 
 export const sectionDef = (type) => SECTION_LIBRARY.find((s) => s.type === type);
 
@@ -245,51 +236,28 @@ export function newPage(name, sections = []) {
   return { id: uid("p"), name, slug: slugify(name, "page"), seo: { title: "", description: "", og_image: "" }, sections };
 }
 
+/** Starting points in "New Funnel" / "New Website"; name and description from sites:blocks.templates.<id>. */
 export const SITE_TEMPLATES = [
-  {
-    id: "lead_gen_funnel",
-    type: "funnel",
-    name: "Lead Generation Funnel",
-    desc: "Opt-in page with social proof, FAQ, and an instant thank-you delivery step.",
-  },
-  {
-    id: "consultation_funnel",
-    type: "funnel",
-    name: "Consultation & Booking Funnel",
-    desc: "High-ticket qualification funnel with embedded calendar booking.",
-  },
-  {
-    id: "agency_website",
-    type: "website",
-    name: "Agency & Professional Services",
-    desc: "Complete 3-page website: Home, About Us, and Contact with inquiry forms.",
-  },
-  {
-    id: "local_biz_website",
-    type: "website",
-    name: "Local Business & Real Estate",
-    desc: "Modern local business presence with customer reviews, features, and call to action.",
-  },
-  {
-    id: "saas_launch_site",
-    type: "website",
-    name: "SaaS & Product Launch",
-    desc: "Tech product landing with pricing tiers, countdown timer, and feature highlights.",
-  },
-];
+  { id: "lead_gen_funnel", type: "funnel" },
+  { id: "consultation_funnel", type: "funnel" },
+  { id: "agency_website", type: "website" },
+  { id: "local_biz_website", type: "website" },
+  { id: "saas_launch_site", type: "website" },
+].map((tmpl) => labelled(labelled(tmpl, "name", `sites:blocks.templates.${tmpl.id}.name`), "desc", `sites:blocks.templates.${tmpl.id}.desc`));
 
+/* Template pages and their texts are saved into the customer's site (shown to visitors): they stay as written. */
 export function templateSite(templateId, name) {
   const theme = { font: "sans", primary: "#2563eb", background: "#ffffff", text: "#0f172a" };
   if (templateId === "consultation_funnel") {
     const booking = newPage("Book Call", [
       newSection("hero"),
-      { ...newSection("calendar"), props: { ...sectionDef("calendar").props, heading: "Schedule Your Free Strategy Session" } },
+      { ...newSection("calendar"), props: { ...sectionDef("calendar").props, heading: "Schedule Your Free Strategy Session" } }, // i18n-ignore
       newSection("testimonials"),
       newSection("faq"),
       newSection("footer")
     ]);
     const confirmed = newPage("Confirmed", [
-      { ...newSection("text"), props: { heading: "You're Scheduled!", body: "We sent calendar invitations and details to your email." }, style: { ...newSection("text").style, align: "center" } },
+      { ...newSection("text"), props: { heading: "You're Scheduled!", body: "We sent calendar invitations and details to your email." }, style: { ...newSection("text").style, align: "center" } }, // i18n-ignore
       newSection("footer")
     ]);
     return { type: "funnel", name, slug: slugify(name, "booking-funnel"), status: "draft", theme, pages: [booking, confirmed], domain: { name: "" } };
@@ -297,13 +265,13 @@ export function templateSite(templateId, name) {
   if (templateId === "lead_gen_funnel") {
     const optin = newPage("Free Guide", [
       newSection("hero"),
-      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Download Free Growth Playbook", after_submit: "next" } },
+      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Download Free Growth Playbook", after_submit: "next" } }, // i18n-ignore
       newSection("testimonials"),
       newSection("faq"),
       newSection("footer")
     ]);
     const thanks = newPage("Thank You", [
-      { ...newSection("text"), props: { heading: "Download Link Sent!", body: "Check your email for your guide. We also added a special welcome bonus inside." }, style: { ...newSection("text").style, align: "center" } },
+      { ...newSection("text"), props: { heading: "Download Link Sent!", body: "Check your email for your guide. We also added a special welcome bonus inside." }, style: { ...newSection("text").style, align: "center" } }, // i18n-ignore
       newSection("footer")
     ]);
     return { type: "funnel", name, slug: slugify(name, "lead-funnel"), status: "draft", theme, pages: [optin, thanks], domain: { name: "" } };
@@ -318,12 +286,12 @@ export function templateSite(templateId, name) {
       newSection("footer")
     ]);
     const about = newPage("About Us", [
-      { ...newSection("text"), props: { heading: "Our Mission & Team", body: "We help growing businesses automate client acquisition and scale revenue with proven digital systems." } },
+      { ...newSection("text"), props: { heading: "Our Mission & Team", body: "We help growing businesses automate client acquisition and scale revenue with proven digital systems." } }, // i18n-ignore
       newSection("features"),
       newSection("footer")
     ]);
     const contact = newPage("Contact", [
-      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Get in Touch with Our Specialists" } },
+      { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Get in Touch with Our Specialists" } }, // i18n-ignore
       newSection("footer")
     ]);
     return { type: "website", name, slug: slugify(name, "agency-site"), status: "draft", theme, pages: [home, about, contact], domain: { name: "" } };
@@ -347,8 +315,8 @@ export function templateSite(templateId, name) {
 export function defaultSite(type, name) {
   const theme = { font: "sans", primary: "#2563eb", background: "#ffffff", text: "#0f172a" };
   if (type === "funnel") {
-    const optin = newPage("Opt In", [newSection("hero"), { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Get instant access", after_submit: "next" } }, newSection("footer")]);
-    const thanks = newPage("Thank You", [{ ...newSection("text"), props: { heading: "You're in!", body: "Check your inbox for the next step." }, style: { ...newSection("text").style, align: "center" } }, newSection("footer")]);
+    const optin = newPage("Opt In", [newSection("hero"), { ...newSection("form"), props: { ...sectionDef("form").props, heading: "Get instant access", after_submit: "next" } }, newSection("footer")]); // i18n-ignore
+    const thanks = newPage("Thank You", [{ ...newSection("text"), props: { heading: "You're in!", body: "Check your inbox for the next step." }, style: { ...newSection("text").style, align: "center" } }, newSection("footer")]); // i18n-ignore
     return { type, name, slug: slugify(name, "funnel"), status: "draft", theme, pages: [optin, thanks], domain: { name: "" } };
   }
   const home = newPage("Home", [newSection("hero"), newSection("features"), newSection("testimonials"), newSection("cta"), newSection("footer")]);

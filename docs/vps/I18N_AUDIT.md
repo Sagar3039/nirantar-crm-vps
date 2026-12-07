@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 865 | 424 | 81 | 16411 | 3554 | 17.8% |
+| 866 | 430 | 84 | 16097 | 3703 | 18.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 3707 | 3707 | 100% | 41 | 0 | 0 |
+| es | 3988 | 3988 | 100% | 48 | 0 | 0 |
 
 ## Modules
 
@@ -34,7 +34,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | support | 20 | 2 | 510 | 0 | 0% |
 | account:AccountPayments | 1 | 0 | 457 | 0 | 0% |
 | app-shell | 16 | 4 | 456 | 7 | 1.5% |
-| sites | 9 | 4 | 314 | 196 | 38.4% |
 | search | 3 | 1 | 244 | 0 | 0% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
@@ -90,6 +89,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
+| sites | 10 | 10 | 0 | 345 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 
 ## Files with hard-coded strings
@@ -500,18 +500,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/UserNotRegisteredError.jsx | 10 | 0 | baseline |
 | src/components/PageErrorBoundary.jsx | 7 | 0 | baseline |
 | src/components/PageLoader.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>sites: 314 in 5 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/sites/blockLibrary.js | 127 | 0 | baseline |
-| src/components/sites/FormBuilder.jsx | 127 | 0 | baseline |
-| src/components/sites/formModel.js | 31 | 0 | baseline |
-| src/components/sites/SiteRenderer.jsx | 15 | 0 | baseline |
-| src/components/sites/FormRenderer.jsx | 14 | 0 | baseline |
 
 </details>
 

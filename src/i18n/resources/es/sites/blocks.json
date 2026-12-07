@@ -1,0 +1,212 @@
+{
+  "paddings": {
+    "none": "Ninguno",
+    "sm": "Pequeño",
+    "md": "Mediano",
+    "lg": "Grande",
+    "xl": "Extra grande"
+  },
+  "fonts": {
+    "sans": "Sans serif",
+    "serif": "Serif",
+    "display": "Display",
+    "mono": "Monoespaciada"
+  },
+  "widths": {
+    "narrow": "Estrecho",
+    "normal": "Normal",
+    "wide": "Ancho"
+  },
+  "templates": {
+    "lead_gen_funnel": {
+      "name": "Embudo de captación de prospectos",
+      "desc": "Página de registro con prueba social, preguntas frecuentes y un paso de agradecimiento con entrega inmediata."
+    },
+    "consultation_funnel": {
+      "name": "Embudo de consultas y reservas",
+      "desc": "Embudo de calificación para ventas de alto valor con reserva en calendario integrada."
+    },
+    "agency_website": {
+      "name": "Agencia y servicios profesionales",
+      "desc": "Sitio web completo de 3 páginas: Inicio, Nosotros y Contacto con formularios de consulta."
+    },
+    "local_biz_website": {
+      "name": "Negocio local e inmobiliaria",
+      "desc": "Presencia moderna para negocios locales con reseñas de clientes, características y llamada a la acción."
+    },
+    "saas_launch_site": {
+      "name": "Lanzamiento de SaaS y productos",
+      "desc": "Página de producto tecnológico con planes de precios, cuenta regresiva y características destacadas."
+    }
+  },
+  "sections": {
+    "hero": {
+      "label": "Portada",
+      "description": "Titular, subtítulo y un botón",
+      "fields": {
+        "eyebrow": "Antetítulo",
+        "heading": "Título",
+        "subheading": "Subtítulo",
+        "button_text": "Texto del botón",
+        "button_link": "Enlace del botón",
+        "image_url": "Imagen",
+        "layout": "Diseño"
+      },
+      "options": {
+        "layout": {
+          "center": "Centrado",
+          "split": "Texto a la izquierda, imagen a la derecha"
+        }
+      }
+    },
+    "text": {
+      "label": "Texto",
+      "description": "Título y párrafos",
+      "fields": {
+        "heading": "Título",
+        "body": "Cuerpo"
+      }
+    },
+    "image": {
+      "label": "Imagen",
+      "description": "Una imagen con un pie de foto opcional",
+      "fields": {
+        "image_url": "Imagen",
+        "alt": "Texto alternativo",
+        "caption": "Pie de foto",
+        "link": "Enlace (opcional)"
+      },
+      "hints": {
+        "alt": "Describe la imagen para lectores de pantalla y motores de búsqueda."
+      }
+    },
+    "video": {
+      "label": "Video",
+      "description": "YouTube, Vimeo, Loom o Wistia",
+      "fields": {
+        "heading": "Título",
+        "video_url": "URL del video"
+      },
+      "hints": {
+        "video_url": "Pega un enlace de YouTube, Vimeo, Loom o Wistia."
+      }
+    },
+    "features": {
+      "label": "Cuadrícula de características",
+      "description": "Tres o más beneficios uno al lado del otro",
+      "fields": {
+        "heading": "Título",
+        "subheading": "Subtítulo",
+        "columns": "Columnas",
+        "items": "Características"
+      },
+      "item": "Característica",
+      "item_fields": {
+        "title": "Título",
+        "body": "Texto"
+      }
+    },
+    "testimonials": {
+      "label": "Testimonios",
+      "description": "Citas de clientes",
+      "fields": {
+        "heading": "Título",
+        "items": "Testimonios"
+      },
+      "item": "Testimonio",
+      "item_fields": {
+        "quote": "Cita",
+        "name": "Nombre",
+        "role": "Cargo / empresa",
+        "avatar": "Foto"
+      }
+    },
+    "pricing": {
+      "label": "Precios",
+      "description": "Planes con características y un botón",
+      "fields": {
+        "heading": "Título",
+        "items": "Planes"
+      },
+      "item": "Plan",
+      "item_fields": {
+        "name": "Nombre del plan",
+        "price": "Precio",
+        "period": "Periodo",
+        "features": "Características (una por línea)",
+        "button_text": "Texto del botón",
+        "button_link": "Enlace del botón",
+        "highlighted": "Destacar este plan"
+      }
+    },
+    "faq": {
+      "label": "Preguntas frecuentes",
+      "description": "Preguntas y respuestas",
+      "fields": {
+        "heading": "Título",
+        "items": "Preguntas"
+      },
+      "item": "Pregunta",
+      "item_fields": {
+        "q": "Pregunta",
+        "a": "Respuesta"
+      }
+    },
+    "cta": {
+      "label": "Llamada a la acción",
+      "description": "Mensaje breve y un botón",
+      "fields": {
+        "heading": "Título",
+        "body": "Texto",
+        "button_text": "Texto del botón",
+        "button_link": "Enlace del botón"
+      }
+    },
+    "form": {
+      "label": "Formulario",
+      "description": "Inserta uno de tus formularios",
+      "fields": {
+        "heading": "Título",
+        "body": "Texto",
+        "form_id": "Formulario",
+        "after_submit": "Después del envío"
+      },
+      "options": {
+        "after_submit": {
+          "form": "Usar la configuración del propio formulario",
+          "next": "Ir al siguiente paso"
+        }
+      }
+    },
+    "calendar": {
+      "label": "Calendario",
+      "description": "Permite a los visitantes reservar un horario",
+      "fields": {
+        "heading": "Título",
+        "calendar_slug": "Calendario de reservas"
+      }
+    },
+    "countdown": {
+      "label": "Cuenta regresiva",
+      "description": "Temporizador hasta una fecha y hora",
+      "fields": {
+        "heading": "Título",
+        "target": "Termina el",
+        "expired_text": "Texto al terminar"
+      }
+    },
+    "footer": {
+      "label": "Pie de página",
+      "description": "Letra pequeña y enlaces",
+      "fields": {
+        "text": "Texto",
+        "items": "Enlaces"
+      },
+      "item": "Enlace",
+      "item_fields": {
+        "label": "Etiqueta",
+        "url": "URL"
+      }
+    }
+  }
+}

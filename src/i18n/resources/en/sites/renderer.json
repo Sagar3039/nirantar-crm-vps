@@ -1,0 +1,12 @@
+{
+  "countdown_unset": "Set an end date for this countdown.",
+  "choose_form": "Choose a form for this section.",
+  "add_image": "Add an image",
+  "paste_video": "Paste a YouTube, Vimeo, Loom or Wistia link",
+  "calendar_preview": "Booking calendar “{{slug}}” appears here on the published page.",
+  "choose_calendar": "Choose a booking calendar for this section",
+  "unsupported": "Unsupported section: {{type}}",
+  "empty_editor": "Add a section from the library to start this page.",
+  "edit_section": "Edit {{name}} section",
+  "preview_submitted": "Preview only: this submission was not saved."
+}

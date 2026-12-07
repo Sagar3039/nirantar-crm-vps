@@ -1,0 +1,205 @@
+{
+  "loading": "Cargando formulario…",
+  "not_found": {
+    "title": "Formulario no encontrado",
+    "body": "Puede que se haya eliminado o que pertenezca a otra subcuenta.",
+    "back": "Volver a Formularios"
+  },
+  "header": {
+    "back": "Formularios",
+    "untitled": "Formulario sin título",
+    "survey": "Encuesta de {{steps}} pasos",
+    "single": "Formulario de un paso",
+    "submissions_one": "{{n}} envío",
+    "submissions_many": "{{n}} envíos",
+    "submissions_other": "{{n}} envíos",
+    "open_form": "Abrir formulario",
+    "save": "Guardar formulario"
+  },
+  "status": {
+    "draft": "Borrador",
+    "active": "Aceptando envíos"
+  },
+  "tabs": {
+    "build": "Crear",
+    "settings": "Configuración",
+    "share": "Compartir e insertar",
+    "submissions": "Envíos"
+  },
+  "add_field": "Agregar campo",
+  "add_step": "Agregar paso",
+  "view": {
+    "label": "Vista del editor",
+    "questions": "Preguntas",
+    "preview": "Vista previa"
+  },
+  "list": {
+    "conditional": "condicional",
+    "move_step_up": "Subir el paso {{n}}",
+    "move_step_down": "Bajar el paso {{n}}",
+    "delete_step": "Eliminar el paso {{n}}",
+    "empty_step": "Agrega un campo de la lista o arrastra uno aquí.",
+    "untitled": "Sin título",
+    "saves_to": "se guarda en {{field}}",
+    "custom_field": "campo personalizado",
+    "move_up": "Subir {{name}}",
+    "move_down": "Bajar {{name}}",
+    "duplicate": "Duplicar {{name}}",
+    "remove": "Quitar {{name}}"
+  },
+  "inspector": {
+    "field": "Configuración del campo",
+    "step": "Configuración del paso"
+  },
+  "condition": {
+    "always": "Mostrar siempre",
+    "show_when": "Mostrar cuando “{{label}}” sea…",
+    "answer": "Respuesta",
+    "choose_answer": "Elige una respuesta…",
+    "equals": "La respuesta es igual a",
+    "equals_placeholder": "La respuesta es igual a…",
+    "no_sources": "Agrega una pregunta antes de esta para usar condiciones."
+  },
+  "field": {
+    "consent_text": "Texto de consentimiento",
+    "label": "Etiqueta",
+    "param": "Parámetro de URL",
+    "param_hint": "El valor se lee de este parámetro de consulta en la página (o en la página que inserta el formulario).",
+    "default_value": "Valor predeterminado",
+    "default_value_hint": "Se usa cuando falta el parámetro.",
+    "placeholder": "Texto de ejemplo",
+    "help": "Texto de ayuda",
+    "options": "Opciones",
+    "options_hint": "Una opción por línea.",
+    "min": "Mínimo",
+    "max": "Máximo",
+    "map_to": "Guardar la respuesta en un campo del contacto",
+    "map_to_hint": "Las respuestas de correo y teléfono también buscan o crean el contacto.",
+    "map_none": "No guardar en el contacto",
+    "standard_fields": "Campos estándar",
+    "custom_fields": "Campos personalizados",
+    "condition": "Condición"
+  },
+  "step": {
+    "title": "Título del paso",
+    "title_hint_multi": "Se muestra encima de la barra de progreso.",
+    "title_hint_single": "Título opcional encima de las preguntas.",
+    "default_title": "Paso {{n}}",
+    "show_if": "Mostrar este paso"
+  },
+  "confirm": {
+    "leave": {
+      "title": "¿Salir sin guardar?",
+      "body": "Se perderán los cambios de este formulario.",
+      "confirm": "Descartar cambios"
+    },
+    "delete_step": {
+      "title": "¿Eliminar “{{name}}”?",
+      "title_untitled": "¿Eliminar este paso?",
+      "body_one": "Su {{count}} pregunta se quita del formulario. Los envíos anteriores conservan sus respuestas.",
+      "body_many": "Sus {{count}} preguntas se quitan del formulario. Los envíos anteriores conservan sus respuestas.",
+      "body_other": "Sus {{count}} preguntas se quitan del formulario. Los envíos anteriores conservan sus respuestas.",
+      "confirm": "Eliminar paso"
+    }
+  },
+  "toasts": {
+    "saved": "Formulario guardado",
+    "save_no_permission": "No tienes permiso para editar formularios en esta subcuenta.",
+    "save_failed": "No se pudo guardar el formulario. Inténtalo de nuevo."
+  },
+  "validation": {
+    "name": "Ponle un nombre al formulario en Configuración.",
+    "no_fields": "Agrega al menos un campo.",
+    "label": "Cada campo necesita una etiqueta.",
+    "options": "“{{label}}” necesita al menos una opción.",
+    "hidden": "El campo oculto “{{label}}” necesita un parámetro de URL o un valor predeterminado.",
+    "redirect": "Escribe una URL de redirección completa que empiece por https:// o muestra un mensaje en su lugar.",
+    "email": "“{{email}}” no es una dirección de correo válida."
+  },
+  "settings": {
+    "general": "General",
+    "name": "Nombre del formulario",
+    "status": "Estado",
+    "status_hint": "Los formularios en borrador no aceptan envíos.",
+    "submit_text": "Texto del botón de envío",
+    "next_text": "Texto del botón siguiente"
+  },
+  "after_submit": {
+    "title": "Después del envío",
+    "label": "Después del envío",
+    "message": "Mostrar un mensaje",
+    "redirect": "Ir a una URL",
+    "redirect_url": "URL de redirección",
+    "redirect_url_hint": "Debe empezar por https://. En las páginas de un embudo puedes enviar a las personas al siguiente paso (configuración de la sección Formulario).",
+    "thank_you": "Mensaje de agradecimiento"
+  },
+  "contacts": {
+    "title": "Contactos y notificaciones",
+    "tags": "Agregar etiquetas",
+    "tags_hint": "Se aplican al contacto en cada envío.",
+    "tag_placeholder": "p. ej. prospecto web",
+    "new_tag": "Nueva etiqueta",
+    "remove_tag": "Quitar la etiqueta {{tag}}",
+    "notify": "Avisar al equipo por correo en cada envío",
+    "notify_hint": "Direcciones separadas por comas. Se envía con la configuración de correo de esta subcuenta.",
+    "utm": "Capturar parámetros UTM",
+    "utm_hint": "Guarda utm_source, utm_campaign, gclid y similares con cada envío y en los contactos nuevos.",
+    "capture": "Capturar"
+  },
+  "style": {
+    "title": "Estilo",
+    "button": "Color del botón",
+    "button_text": "Color del texto del botón",
+    "background": "Fondo",
+    "text": "Color del texto"
+  },
+  "share": {
+    "link_title": "Enlace público",
+    "link_description": "Compártelo donde quieras. Funciona sin iniciar sesión.",
+    "link_label": "Enlace público del formulario",
+    "link_copied": "Enlace copiado",
+    "draft_warning": "Este formulario es un borrador. Cámbialo a “Aceptando envíos” en Configuración antes de compartirlo.",
+    "unsaved_warning": "Tienes cambios sin guardar. Los visitantes ven la última versión guardada.",
+    "embed_title": "Código para insertar",
+    "embed_description": "Pégalo en cualquier sitio web. El marco se ajusta al contenido y transmite los parámetros UTM de la página.",
+    "embed_label": "Código para insertar",
+    "embed_note": "Para los embudos y sitios web creados aquí, agrega una sección <b>Formulario</b> en su lugar.",
+    "embed_copied": "Código para insertar copiado",
+    "copy_code": "Copiar código",
+    "automations_title": "Automatizaciones",
+    "automations_description": "Cada envío crea un registro FormSubmission. Los flujos de trabajo con el disparador “Formulario enviado” empiezan a partir de él.",
+    "open_automations": "Abrir Automatizaciones"
+  },
+  "field_types": {
+    "text": "Texto corto",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "textarea": "Texto largo",
+    "number": "Número",
+    "date": "Fecha",
+    "dropdown": "Lista desplegable",
+    "radio": "Opción única",
+    "checkboxes": "Casillas de verificación",
+    "file": "Subir archivo",
+    "signature": "Firma",
+    "captcha": "Protección contra bots (Captcha)",
+    "consent": "Consentimiento",
+    "hidden": "Oculto / UTM"
+  },
+  "contact_fields": {
+    "full_name": "Nombre completo",
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "company": "Nombre de la empresa",
+    "job_title": "Cargo",
+    "website": "Sitio web",
+    "address": "Dirección",
+    "city": "Ciudad",
+    "state": "Estado / región",
+    "postal_code": "Código postal",
+    "country": "País",
+    "date_of_birth": "Fecha de nacimiento"
+  }
+}

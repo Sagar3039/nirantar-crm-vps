@@ -1,0 +1,203 @@
+{
+  "loading": "Loading form…",
+  "not_found": {
+    "title": "Form not found",
+    "body": "It may have been deleted, or it belongs to another sub-account.",
+    "back": "Back to Forms"
+  },
+  "header": {
+    "back": "Forms",
+    "untitled": "Untitled form",
+    "survey": "Survey with {{steps}} steps",
+    "single": "Single-step form",
+    "submissions_one": "{{n}} submission",
+    "submissions_other": "{{n}} submissions",
+    "open_form": "Open Form",
+    "save": "Save Form"
+  },
+  "status": {
+    "draft": "Draft",
+    "active": "Accepting submissions"
+  },
+  "tabs": {
+    "build": "Build",
+    "settings": "Settings",
+    "share": "Share & Embed",
+    "submissions": "Submissions"
+  },
+  "add_field": "Add Field",
+  "add_step": "Add Step",
+  "view": {
+    "label": "Builder view",
+    "questions": "Questions",
+    "preview": "Preview"
+  },
+  "list": {
+    "conditional": "conditional",
+    "move_step_up": "Move step {{n}} up",
+    "move_step_down": "Move step {{n}} down",
+    "delete_step": "Delete step {{n}}",
+    "empty_step": "Add a field from the list, or drag one here.",
+    "untitled": "Untitled",
+    "saves_to": "saves to {{field}}",
+    "custom_field": "custom field",
+    "move_up": "Move {{name}} up",
+    "move_down": "Move {{name}} down",
+    "duplicate": "Duplicate {{name}}",
+    "remove": "Remove {{name}}"
+  },
+  "inspector": {
+    "field": "Field Settings",
+    "step": "Step Settings"
+  },
+  "condition": {
+    "always": "Always show",
+    "show_when": "Show when “{{label}}” is…",
+    "answer": "Answer",
+    "choose_answer": "Choose an answer…",
+    "equals": "Answer equals",
+    "equals_placeholder": "Answer equals…",
+    "no_sources": "Add a question before this one to use conditions."
+  },
+  "field": {
+    "consent_text": "Consent text",
+    "label": "Label",
+    "param": "URL parameter",
+    "param_hint": "The value is read from this query parameter on the page (or the page that embeds the form).",
+    "default_value": "Default value",
+    "default_value_hint": "Used when the parameter is missing.",
+    "placeholder": "Placeholder",
+    "help": "Help text",
+    "options": "Options",
+    "options_hint": "One option per line.",
+    "min": "Minimum",
+    "max": "Maximum",
+    "map_to": "Save answer to contact field",
+    "map_to_hint": "Email and phone answers also find or create the contact.",
+    "map_none": "Don't save to the contact",
+    "standard_fields": "Standard fields",
+    "custom_fields": "Custom fields",
+    "condition": "Condition"
+  },
+  "step": {
+    "title": "Step title",
+    "title_hint_multi": "Shown above the progress bar.",
+    "title_hint_single": "Optional heading above the questions.",
+    "default_title": "Step {{n}}",
+    "show_if": "Show this step"
+  },
+  "confirm": {
+    "leave": {
+      "title": "Leave without saving?",
+      "body": "Your changes to this form will be lost.",
+      "confirm": "Discard Changes"
+    },
+    "delete_step": {
+      "title": "Delete “{{name}}”?",
+      "title_untitled": "Delete “this step”?",
+      "body_one": "Its {{count}} question are removed from the form. Past submissions keep their answers.",
+      "body_other": "Its {{count}} questions are removed from the form. Past submissions keep their answers.",
+      "confirm": "Delete Step"
+    }
+  },
+  "toasts": {
+    "saved": "Form saved",
+    "save_no_permission": "You do not have permission to edit forms in this sub-account.",
+    "save_failed": "Could not save the form. Try again."
+  },
+  "validation": {
+    "name": "Give the form a name in Settings.",
+    "no_fields": "Add at least one field.",
+    "label": "Every field needs a label.",
+    "options": "“{{label}}” needs at least one option.",
+    "hidden": "Hidden field “{{label}}” needs a URL parameter or a default value.",
+    "redirect": "Enter a full redirect URL starting with https://, or show a message instead.",
+    "email": "“{{email}}” is not a valid email address."
+  },
+  "settings": {
+    "general": "General",
+    "name": "Form name",
+    "status": "Status",
+    "status_hint": "Draft forms do not accept submissions.",
+    "submit_text": "Submit button text",
+    "next_text": "Next button text"
+  },
+  "after_submit": {
+    "title": "After Submit",
+    "label": "After submit",
+    "message": "Show a message",
+    "redirect": "Go to a URL",
+    "redirect_url": "Redirect URL",
+    "redirect_url_hint": "Must start with https://. On funnel pages you can send people to the next step instead (Form section settings).",
+    "thank_you": "Thank-you message"
+  },
+  "contacts": {
+    "title": "Contacts & Notifications",
+    "tags": "Add tags",
+    "tags_hint": "Applied to the contact on every submission.",
+    "tag_placeholder": "e.g. website lead",
+    "new_tag": "New tag",
+    "remove_tag": "Remove tag {{tag}}",
+    "notify": "Email staff on submission",
+    "notify_hint": "Comma-separated addresses. Sent through this sub-account's email settings.",
+    "utm": "Capture UTM parameters",
+    "utm_hint": "Stores utm_source, utm_campaign, gclid and similar with each submission and on new contacts.",
+    "capture": "Capture"
+  },
+  "style": {
+    "title": "Style",
+    "button": "Button colour",
+    "button_text": "Button text colour",
+    "background": "Background",
+    "text": "Text colour"
+  },
+  "share": {
+    "link_title": "Public Link",
+    "link_description": "Share it anywhere. It works without signing in.",
+    "link_label": "Public form link",
+    "link_copied": "Link copied",
+    "draft_warning": "This form is a draft. Set it to “Accepting submissions” in Settings before sharing it.",
+    "unsaved_warning": "You have unsaved changes. Visitors see the last saved version.",
+    "embed_title": "Embed Code",
+    "embed_description": "Paste into any website. The frame resizes to fit and passes the page's UTM parameters through.",
+    "embed_label": "Embed code",
+    "embed_note": "For funnels and websites built here, add a <b>Form</b> section instead.",
+    "embed_copied": "Embed code copied",
+    "copy_code": "Copy Code",
+    "automations_title": "Automations",
+    "automations_description": "Every submission writes a FormSubmission record. Workflows with the “Form Submitted” trigger start from it.",
+    "open_automations": "Open Automations"
+  },
+  "field_types": {
+    "text": "Short Text",
+    "email": "Email",
+    "phone": "Phone",
+    "textarea": "Long Text",
+    "number": "Number",
+    "date": "Date",
+    "dropdown": "Dropdown",
+    "radio": "Single Choice",
+    "checkboxes": "Checkboxes",
+    "file": "File Upload",
+    "signature": "Signature",
+    "captcha": "Bot Protection (Captcha)",
+    "consent": "Consent",
+    "hidden": "Hidden / UTM"
+  },
+  "contact_fields": {
+    "full_name": "Full Name",
+    "first_name": "First Name",
+    "last_name": "Last Name",
+    "email": "Email",
+    "phone": "Phone",
+    "company": "Business Name",
+    "job_title": "Job Title",
+    "website": "Website",
+    "address": "Street Address",
+    "city": "City",
+    "state": "State / Region",
+    "postal_code": "Postal Code",
+    "country": "Country",
+    "date_of_birth": "Date of Birth"
+  }
+}

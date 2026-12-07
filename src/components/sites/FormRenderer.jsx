@@ -1,9 +1,12 @@
 /**
  * Renders a form or multi-step survey for visitors (public /f page, site pages, builder preview).
  * Styled with the form's own theme colours, not the app's dark UI: it lives on the customer's pages.
+ * Its fixed texts (buttons, signature and captcha labels, errors) are shown to the customer's visitors, so they stay
+ * English (i18n-ignore) until forms get a language of their own; only the builder-preview notice is translated.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleMatches, validateFields, visibleSteps } from "./formModel";
+import { useTranslation } from "@/i18n/react";
 import { captureUtm, sessionId, submitPublicForm, urlParam, warmUpFormSubmit } from "./publicApi";
 
 const inputBase =
@@ -31,7 +34,7 @@ function FieldControl({ field, value, onChange, error, theme, idPrefix }) {
       <div>
         {label}
         <select {...common} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{field.placeholder || "Select…"}</option>
+          <option value="">{field.placeholder || "Select…" /* i18n-ignore: visitors */}</option>
           {(field.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
         {help}{err}
@@ -104,13 +107,16 @@ function FieldControl({ field, value, onChange, error, theme, idPrefix }) {
           <input
             {...common}
             type="text"
+            // i18n-ignore: visitors
             placeholder="Type your full name as digital signature…"
             value={value ?? ""}
             onChange={(e) => onChange(e.target.value)}
             className="w-full border-b border-dashed border-slate-300 pb-1.5 font-serif text-[16px] italic bg-transparent focus:outline-none"
           />
           <div className="flex items-center justify-between pt-1.5 text-[11px] text-slate-400">
+            {/* i18n-ignore: visitors */}
             <span>Legally binding electronic signature</span>
+            {/* i18n-ignore: visitors */}
             {value && <button type="button" onClick={() => onChange("")} className="hover:text-red-500">Clear</button>}
           </div>
         </div>
@@ -131,10 +137,13 @@ function FieldControl({ field, value, onChange, error, theme, idPrefix }) {
               className="h-5 w-5 rounded"
               style={{ accentColor: theme.primary }}
             />
+            {/* i18n-ignore: visitors */}
             <span>I am not a robot</span>
           </label>
           <div className="flex flex-col items-center opacity-60 text-[10px]">
+            {/* i18n-ignore: visitors */}
             <span className="font-semibold text-slate-500">CAPTCHA</span>
+            {/* i18n-ignore: visitors */}
             <span className="text-slate-400">Privacy · Terms</span>
           </div>
         </div>
@@ -169,6 +178,7 @@ function FieldControl({ field, value, onChange, error, theme, idPrefix }) {
  * ({ site_id, page_id }), onSubmitted(result) - return true to take over the after-submit step.
  */
 export default function FormRenderer({ form, accountId, formId, preview = false, pageContext, onSubmitted, className = "" }) {
+  const { t } = useTranslation("sites");
   const theme = { primary: "#2563eb", background: "#ffffff", text: "#0f172a", button_text_color: "#ffffff", ...(form?.settings?.theme || {}) };
   const idPrefix = useMemo(() => `nf-${formId || "preview"}`, [formId]);
   const startedAt = useRef(Date.now());
@@ -228,7 +238,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
     setErrors(errs);
     if (Object.keys(errs).length) return focusFirstError(errs);
     if (preview) {
-      setDone({ type: "message", message: "Preview only: this submission was not saved." });
+      setDone({ type: "message", message: t("renderer.preview_submitted") });
       return;
     }
     setSubmitting(true);
@@ -276,7 +286,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
     );
   }
   if (!steps.length) {
-    return <div className={`rounded-xl p-6 text-[14px] ${className}`} style={shell}>This form has no questions yet.</div>;
+    return <div className={`rounded-xl p-6 text-[14px] ${className}`} style={shell}>{"This form has no questions yet." /* i18n-ignore: visitors */}</div>;
   }
 
   return (
@@ -284,7 +294,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
       {steps.length > 1 && (
         <div className="mb-5">
           <div className="mb-1.5 flex items-center justify-between text-[13px] opacity-75">
-            <span>{step?.title || `Step ${idx + 1}`}</span>
+            <span>{step?.title || `Step ${idx + 1}` /* i18n-ignore: visitors */}</span>
             <span className="tabular-nums">{idx + 1} / {steps.length}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full" style={{ background: "rgba(15,23,42,0.1)" }} aria-hidden="true">
@@ -302,6 +312,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
 
       {/* Honeypot: invisible to people, irresistible to bots. */}
       <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+        {/* i18n-ignore: honeypot, never shown */}
         <label htmlFor={`${idPrefix}-website`}>Website</label>
         <input id={`${idPrefix}-website`} type="text" tabIndex={-1} autoComplete="off" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} />
       </div>
@@ -310,6 +321,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
 
       <div className="mt-6 flex items-center gap-3">
         {idx > 0 && (
+          // i18n-ignore: visitors (Back)
           <button type="button" onClick={() => setStepIdx(idx - 1)} className="rounded-lg border px-4 py-2.5 text-[15px] font-medium transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" style={{ borderColor: "rgba(15,23,42,0.2)", color: theme.text }}>
             Back
           </button>
@@ -320,6 +332,7 @@ export default function FormRenderer({ form, accountId, formId, preview = false,
           className="flex-1 rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-[opacity,transform] hover:opacity-90 active:scale-[0.99] disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
           style={{ background: theme.primary, color: theme.button_text_color || "#fff", outlineColor: theme.primary }}
         >
+          {/* i18n-ignore: visitors */}
           {submitting ? "Sending…" : isLast ? form?.settings?.submit_text || "Submit" : form?.settings?.next_text || "Next"}
         </button>
       </div>

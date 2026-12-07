@@ -1,45 +1,20 @@
 /**
  * Forms & surveys: client-side model. The server (functions/src/sites/forms.js) re-validates every submission
  * against the stored form, so these rules are for instant feedback only. Keep the two in step.
- * No imports: this file is shared by the builder (signed-in app) and the public renderer.
+ * Shared by the builder (signed-in app) and the public renderer. Builder labels (field types, contact fields) come
+ * from the sites dictionary when shown (./siteI18n.js). What is saved into the form or shown to its visitors (default
+ * questions, validation messages) stays as written until forms get their own language (i18n-ignore).
  */
+import { labelled } from "./siteI18n.js";
 
-export const FIELD_TYPES = [
-  { type: "text", label: "Short Text" },
-  { type: "email", label: "Email" },
-  { type: "phone", label: "Phone" },
-  { type: "textarea", label: "Long Text" },
-  { type: "number", label: "Number" },
-  { type: "date", label: "Date" },
-  { type: "dropdown", label: "Dropdown" },
-  { type: "radio", label: "Single Choice" },
-  { type: "checkboxes", label: "Checkboxes" },
-  { type: "file", label: "File Upload" },
-  { type: "signature", label: "Signature" },
-  { type: "captcha", label: "Bot Protection (Captcha)" },
-  { type: "consent", label: "Consent" },
-  { type: "hidden", label: "Hidden / UTM" },
-];
+export const FIELD_TYPES = ["text", "email", "phone", "textarea", "number", "date", "dropdown", "radio", "checkboxes", "file", "signature", "captcha", "consent", "hidden"]
+  .map((type) => labelled({ type }, "label", `sites:builder.field_types.${type}`));
 
 export const OPTION_TYPES = new Set(["dropdown", "radio", "checkboxes"]);
 
 /** Contact fields a form field can fill. Custom fields are added as "cf:<id>". */
-export const STANDARD_MAP = [
-  { key: "full_name", label: "Full Name" },
-  { key: "first_name", label: "First Name" },
-  { key: "last_name", label: "Last Name" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone" },
-  { key: "company", label: "Business Name" },
-  { key: "job_title", label: "Job Title" },
-  { key: "website", label: "Website" },
-  { key: "address", label: "Street Address" },
-  { key: "city", label: "City" },
-  { key: "state", label: "State / Region" },
-  { key: "postal_code", label: "Postal Code" },
-  { key: "country", label: "Country" },
-  { key: "date_of_birth", label: "Date of Birth" },
-];
+export const STANDARD_MAP = ["full_name", "first_name", "last_name", "email", "phone", "company", "job_title", "website", "address", "city", "state", "postal_code", "country", "date_of_birth"]
+  .map((key) => labelled({ key }, "label", `sites:builder.contact_fields.${key}`));
 
 export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"];
 
@@ -51,6 +26,7 @@ export function uid(prefix = "") {
   return prefix + Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 10);
 }
 
+// Saved as the new question's label (shown to visitors): i18n-ignore
 const DEFAULT_LABELS = {
   text: "Your answer", email: "Email", phone: "Phone", textarea: "Message", number: "Number", date: "Date",
   dropdown: "Choose one", radio: "Choose one", checkboxes: "Choose any", consent: "I agree to receive messages about my enquiry.",
@@ -61,7 +37,7 @@ export function newField(type) {
   const f = {
     id: uid("f"),
     type,
-    label: DEFAULT_LABELS[type] || "Question",
+    label: DEFAULT_LABELS[type] || "Question", // i18n-ignore
     placeholder: "",
     required: type === "email" || type === "consent",
     options: OPTION_TYPES.has(type) ? ["Option 1", "Option 2"] : [],
@@ -77,6 +53,7 @@ export function newStep(title = "") {
 }
 
 export function defaultForm(name = "New Form") {
+  // i18n-ignore
   const nameField = { ...newField("text"), label: "Full Name", required: true, map_to: "full_name", placeholder: "Jane Doe" };
   const email = { ...newField("email"), placeholder: "jane@example.com" };
   const phone = { ...newField("phone"), required: false, placeholder: "+1 555 123 4567" };
@@ -117,7 +94,7 @@ export function isEmpty(v) {
   return v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && v.length === 0);
 }
 
-/** Errors for the visible fields of one step: { fieldId: message }. */
+/** Errors for the visible fields of one step: { fieldId: message }. Shown to the form's visitors: English for now (i18n-ignore). */
 export function validateFields(fields, answers) {
   const errors = {};
   for (const f of fields) {

@@ -22,7 +22,9 @@
     "pct_of_views": "{{pct}} % de las vistas",
     "form_submissions": "Envíos de formularios"
   },
-  "shown": "{{count}} mostrados",
+  "shown_one": "{{count}} mostrado",
+  "shown_many": "{{count}} mostrados",
+  "shown_other": "{{count}} mostrados",
   "search": {
     "surveys": "Buscar encuestas…",
     "forms": "Buscar formularios…",
