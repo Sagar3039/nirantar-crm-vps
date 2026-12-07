@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { NativeSelect } from "@/components/app/kit";
 import { TIME_OPTIONS, WEEK_DAYS } from "./constants";
 import { IconAction } from "./parts";
+import { useTranslation } from "@/i18n/react";
 
 function TimeSelect({ value, onChange, label }) {
   return (
@@ -23,9 +24,11 @@ function TimeSelect({ value, onChange, label }) {
 }
 
 export default function WeeklyHoursEditor({ scheduleData, setScheduleData, setIsScheduleDirty }) {
+  const { t } = useTranslation("settings");
   return (
     <ul className="divide-y divide-line border-t border-line">
-      {WEEK_DAYS.map(({ key: day, label: dayLabel }) => {
+      {WEEK_DAYS.map(({ key: day, labelKey }) => {
+        const dayLabel = t(labelKey);
         const dayData = scheduleData.weekly_hours[day] || { enabled: false, slots: [] };
         const isChecked = dayData.enabled;
         const switchId = `avail-day-${day}`;
@@ -98,7 +101,7 @@ export default function WeeklyHoursEditor({ scheduleData, setScheduleData, setIs
           });
           setScheduleData({ ...scheduleData, weekly_hours: updated });
           setIsScheduleDirty(true);
-          toast.success(`Copied ${day} hours to Monday–Friday`);
+          toast.success(t("calendar.weekly.copied", { day: t(`calendar.week_days_short.${day.toLowerCase()}`) }));
         };
 
         const slots = dayData.slots || [];
@@ -114,38 +117,38 @@ export default function WeeklyHoursEditor({ scheduleData, setScheduleData, setIs
 
             <div className="min-w-0 flex-1">
               {!isChecked ? (
-                <p className="flex h-8 items-center text-[13px] text-ink-4">Unavailable</p>
+                <p className="flex h-8 items-center text-[13px] text-ink-4">{t("calendar.weekly.unavailable")}</p>
               ) : slots.length === 0 ? (
                 <div className="flex h-8 items-center gap-1">
-                  <span className="text-[13px] text-ink-4">No hours set</span>
-                  <IconAction label={`Add time range to ${dayLabel}`} icon={Plus} onClick={handleAddSlot} />
+                  <span className="text-[13px] text-ink-4">{t("calendar.weekly.no_hours")}</span>
+                  <IconAction label={t("calendar.weekly.add_range", { day: dayLabel })} icon={Plus} onClick={handleAddSlot} />
                 </div>
               ) : (
                 <ul className="space-y-2">
                   {slots.map((slot, sIdx) => (
                     <li key={sIdx} className="flex flex-wrap items-center gap-2">
                       <TimeSelect
-                        label={`${dayLabel} range ${sIdx + 1} start time`}
+                        label={t("calendar.weekly.range_start", { day: dayLabel, n: sIdx + 1 })}
                         value={slot.start}
                         onChange={(val) => handleSlotChange(sIdx, "start", val)}
                       />
                       <span aria-hidden="true" className="text-ink-4">–</span>
                       <TimeSelect
-                        label={`${dayLabel} range ${sIdx + 1} end time`}
+                        label={t("calendar.weekly.range_end", { day: dayLabel, n: sIdx + 1 })}
                         value={slot.end}
                         onChange={(val) => handleSlotChange(sIdx, "end", val)}
                       />
                       <div className="flex items-center gap-0.5">
                         <IconAction
-                          label={`Remove ${dayLabel} time range ${sIdx + 1}`}
+                          label={t("calendar.weekly.remove_range", { day: dayLabel, n: sIdx + 1 })}
                           icon={Trash2}
                           tone="danger"
                           onClick={() => handleRemoveSlot(sIdx)}
                         />
                         {sIdx === 0 && (
                           <>
-                            <IconAction label={`Add time range to ${dayLabel}`} icon={Plus} onClick={handleAddSlot} />
-                            <IconAction label={`Copy ${dayLabel} hours to Monday–Friday`} icon={Copy} onClick={handleCopyToAllWeekdays} />
+                            <IconAction label={t("calendar.weekly.add_range", { day: dayLabel })} icon={Plus} onClick={handleAddSlot} />
+                            <IconAction label={t("calendar.weekly.copy_to_weekdays", { day: dayLabel })} icon={Copy} onClick={handleCopyToAllWeekdays} />
                           </>
                         )}
                       </div>

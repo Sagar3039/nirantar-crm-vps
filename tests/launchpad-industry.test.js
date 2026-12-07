@@ -84,11 +84,11 @@ describe('sub-account Phone System without Twilio', () => {
   it('the agency owner (or a platform admin) gets the way to Phone Integration, not "ask your agency admin"', () => {
     assert.match(src, /canConnectTwilio = Boolean\(user\?\.isAgencyOwner \|\| user\?\.isPlatformAdmin\)/);
     assert.match(src, /navigate\("\/settings\?tab=phone"\)/);
-    assert.match(src, /canConnectTwilio\s*\?\s*"Connect your Twilio account in Agency Settings/);
+    assert.match(src, /canConnectTwilio\s*\?\s*t\("phone\.sub\.not_connected\.body_owner"\)/);
   });
 
   it('everyone else is still told to ask the agency admin', () => {
-    assert.match(src, /: "Ask your agency admin to add Twilio credentials/);
+    assert.match(src, /: t\("phone\.sub\.not_connected\.body_member"\)/);
   });
 
   it('the agency Settings page has the tab the button opens', () => {

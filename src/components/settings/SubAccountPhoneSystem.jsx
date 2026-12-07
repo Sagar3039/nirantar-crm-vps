@@ -22,17 +22,20 @@ import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { receivingBadge } from "@/lib/phoneSystemModel";
 import { BuyNumberDialog, CallHandlingSection, ConnectTwilioSection, ReleaseNumberDialog, TwilioChangesNote } from "@/components/settings/PhoneSystemVps";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatRegion, isEnglish } from "@/i18n/format";
 
+// Shown as "🇮🇳 India (+91)": the English name in English, the Intl region name (formatRegion) in other languages.
 const COUNTRY_OPTIONS = [
-  { code: "91", label: "🇮🇳 India (+91)" },
-  { code: "1", label: "🇺🇸 United States (+1)" },
-  { code: "44", label: "🇬🇧 United Kingdom (+44)" },
-  { code: "61", label: "🇦🇺 Australia (+61)" },
-  { code: "49", label: "🇩🇪 Germany (+49)" },
-  { code: "33", label: "🇫🇷 France (+33)" },
-  { code: "971", label: "🇦🇪 UAE (+971)" },
-  { code: "65", label: "🇸🇬 Singapore (+65)" },
-  { code: "81", label: "🇯🇵 Japan (+81)" },
+  { code: "91", iso: "IN", flag: "🇮🇳", name: "India" },
+  { code: "1", iso: "US", flag: "🇺🇸", name: "United States" },
+  { code: "44", iso: "GB", flag: "🇬🇧", name: "United Kingdom" },
+  { code: "61", iso: "AU", flag: "🇦🇺", name: "Australia" },
+  { code: "49", iso: "DE", flag: "🇩🇪", name: "Germany" },
+  { code: "33", iso: "FR", flag: "🇫🇷", name: "France" },
+  { code: "971", iso: "AE", flag: "🇦🇪", name: "UAE" },
+  { code: "65", iso: "SG", flag: "🇸🇬", name: "Singapore" },
+  { code: "81", iso: "JP", flag: "🇯🇵", name: "Japan" },
 ];
 
 /** "YYYY-MM-DD" of a date in the viewer's own time zone. */
@@ -45,36 +48,39 @@ const dayEdge = (day, end) => {
 const RECOVER_MAX_DAYS = 400; // Twilio keeps its message log for about 400 days
 
 /** Whether a number's incoming texts reach the CRM (getTwilioNumbers `receiving`; the VPS adds more states). */
+// Label and hint: settings:phone.sub.receiving.<state> (VPS states: phone.sub.vps_receiving.<state>).
 const RECEIVING = {
-  ok: { tone: "green", label: "Receiving texts", hint: "Replies to this number show in Conversations." },
-  repaired: { tone: "green", label: "Receiving texts", hint: "This number's reply address was wrong and has just been fixed." },
-  elsewhere: { tone: "amber", label: "Texts go elsewhere", hint: "Twilio sends this number's texts to another system, so replies don't show here. Disconnect and add it again to point it at the CRM." },
+  ok: { tone: "green" },
+  repaired: { tone: "green" },
+  elsewhere: { tone: "amber" },
 };
 const badgeFor = (state, vps) => (vps ? receivingBadge(state) : RECEIVING[state] || null);
 
 function Capability({ ok, title, okText, missingText }) {
+  const { t } = useTranslation("settings");
   return (
   <div className="flex items-start justify-between gap-4 py-3 border-b border-line last:border-0">
     <div className="min-w-0">
       <p className="text-[13.5px] font-medium text-ink">{title}</p>
       <p className="mt-0.5 text-[12.5px] text-ink-3">{ok ? okText : missingText}</p>
     </div>
-    <StatusPill tone={ok ? "green" : "amber"}>{ok ? "Ready" : "Not set up"}</StatusPill>
+    <StatusPill tone={ok ? "green" : "amber"}>{ok ? t("phone.sub.ready") : t("phone.sub.not_set_up")}</StatusPill>
   </div>
   );
 }
 
 /** Shown to non-admins: the page stays readable, the controls are disabled, and they can ask for access. */
 function AdminOnlyNote({ accountId }) {
+  const { t } = useTranslation("settings");
   return (
     <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
       <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
-      <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">Only account admins can change these settings.</p>
+      <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">{t("phone.sub.admin_only")}</p>
       <RequestAccessButton
         accountId={accountId}
         kind="role"
         requestKey="settings:phone"
-        label="Phone System settings"
+        label={t("phone.sub.request_label")}
         variant="outline"
         size="sm"
       />
@@ -87,6 +93,7 @@ function AdminOnlyNote({ accountId }) {
  * default country code are admin-only on the server (requireTwilioAdmin). Everything stays visible, read-only.
  */
 export default function SubAccountPhoneSystem({ canEdit = true }) {
+  const { t } = useTranslation("settings");
   const { accountId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -151,9 +158,9 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         "settings.missed_call_text_back_message": voiceSettings.missed_call_text_back_message || "",
         updated_at: new Date().toISOString()
       });
-      toast.success("Voice and missed call settings saved");
+      toast.success(t("phone.sub.voice.saved"));
     } catch (e) {
-      toast.error("Failed to save voice settings");
+      toast.error(t("phone.sub.voice.save_failed"));
     } finally {
       setSavingVoice(false);
     }
@@ -169,7 +176,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       await loadStatus();
     } catch (e) {
       // stays with whatever cached numbers loadStatus already provided
-      toast.error(e.message || "Could not refresh numbers from Twilio");
+      toast.error(e.message || t("phone.sub.toasts.refresh_failed"));
     }
     setFetching(false);
   };
@@ -185,7 +192,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       await assignTwilioNumber(accountId, num.phone_number);
       await loadStatus();
     } catch (e) {
-      toast.error(e.message || "Failed to assign number");
+      toast.error(e.message || t("phone.sub.toasts.assign_failed"));
     } finally {
       setWorking(null);
     }
@@ -198,7 +205,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       await unassignTwilioNumber(accountId, phoneNumber);
       await loadStatus();
     } catch (e) {
-      toast.error(e.message || "Failed to disconnect number");
+      toast.error(e.message || t("phone.sub.toasts.disconnect_failed"));
     } finally {
       setWorking(null);
     }
@@ -211,7 +218,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       await setDefaultTwilioNumber(accountId, num);
       await loadStatus();
     } catch (e) {
-      toast.error(e.message || "Failed to set default number");
+      toast.error(e.message || t("phone.sub.toasts.default_failed"));
     } finally {
       setWorking(null);
     }
@@ -221,10 +228,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   // received texts every hour on its own).
   const today = dayString(new Date());
   const oldestDay = dayString(new Date(Date.now() - RECOVER_MAX_DAYS * 86400000));
-  const recoverInvalid = !recoverFrom || !recoverTo ? "Pick a From and a To date."
-    : recoverFrom > recoverTo ? "The From date must be on or before the To date."
-      : recoverFrom < oldestDay ? `Twilio keeps texts for about ${RECOVER_MAX_DAYS} days: pick a From date on or after ${oldestDay}.`
-        : recoverTo > today ? "The To date can't be in the future." : "";
+  const recoverInvalid = !recoverFrom || !recoverTo ? t("phone.sub.recover.pick_dates")
+    : recoverFrom > recoverTo ? t("phone.sub.recover.from_after_to")
+      : recoverFrom < oldestDay ? t("phone.sub.recover.too_old", { days: RECOVER_MAX_DAYS, date: oldestDay })
+        : recoverTo > today ? t("phone.sub.recover.future") : "";
   const recoverTexts = async () => {
     if (!canEdit || recoverInvalid) return;
     setRecovering(true);
@@ -235,10 +242,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       }).then((r) => r.data);
       setRecoverResult(res);
       const total = (res.received || 0) + (res.sent || 0);
-      if (total > 0) toast.success(`${total} missing ${total === 1 ? "text" : "texts"} brought back to Conversations.`);
-      else toast.success("Nothing was missing: every text in that period is already in Conversations.");
+      if (total > 0) toast.success(t("phone.sub.recover.done", { count: total }));
+      else toast.success(t("phone.sub.recover.nothing"));
     } catch (e) {
-      toast.error(e.message || "Could not check Twilio for missing texts");
+      toast.error(e.message || t("phone.sub.recover.failed"));
     } finally {
       setRecovering(false);
     }
@@ -252,9 +259,9 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       const r = await syncTwilioNumberWebhooks(accountId);
       setReceiving((prev) => ({ ...prev, ...(r.receiving || {}) }));
       setWarnings((prev) => ({ ...prev, ...(r.warnings || {}) }));
-      toast.success("Webhooks checked");
+      toast.success(t("phone.sub.toasts.webhooks_checked"));
     } catch (e) {
-      toast.error(e.message || "Could not fix the webhooks");
+      toast.error(e.message || t("phone.sub.toasts.webhooks_failed"));
     } finally {
       setWorking(null);
     }
@@ -267,7 +274,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       await setDefaultCountryCode(accountId, code);
       await loadStatus();
     } catch (e) {
-      toast.error(e.message || "Failed to update country code");
+      toast.error(e.message || t("phone.sub.toasts.country_failed"));
     } finally {
       setWorking(null);
     }
@@ -276,7 +283,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   if (loading) return (
     <div className="flex items-center justify-center py-20">
       <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t("common:status.loading")}</span>
     </div>
   );
 
@@ -291,17 +298,19 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
     <Section>
       <EmptyState
         icon={Phone}
-        title="Twilio is not connected"
+        title={t("phone.sub.not_connected.title")}
         body={canConnectTwilio
-          ? "Connect your Twilio account in Agency Settings, under Phone Integration. Then assign one of its numbers to this sub-account here."
-          : "Ask your agency admin to add Twilio credentials in Agency Settings, under Phone Integration."}
+          ? t("phone.sub.not_connected.body_owner")
+          : t("phone.sub.not_connected.body_member")}
         action={canConnectTwilio
-          ? <Button size="sm" onClick={() => navigate("/settings?tab=phone")}><Phone aria-hidden="true" className="w-3.5 h-3.5" /> Open Phone Integration</Button>
+          ? <Button size="sm" onClick={() => navigate("/settings?tab=phone")}><Phone aria-hidden="true" className="w-3.5 h-3.5" /> {t("phone.sub.not_connected.open")}</Button>
           : null}
       />
     </Section>
   );
 
+  // The receiving badge's words in the person's language (the state decides tone and text).
+  const badgeText = (state, part) => t(`phone.sub.${vps ? "vps_receiving" : "receiving"}.${state}.${part}`);
   const rawAssigned = status.assigned_numbers || [];
   const defaultNumber = status.default_number;
   const assignedNumbers = defaultNumber && rawAssigned.includes(defaultNumber)
@@ -315,37 +324,37 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       {!canEdit && <AdminOnlyNote accountId={accountId} />}
       {vps && <TwilioChangesNote status={status} />}
       {vps && status.account_error === "keys_refused" && (
-        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-[12.5px] text-ink-2">Twilio refused this account's keys at the last check: texts and calls may have stopped. Connect Twilio again with the current Auth Token.</div>
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3.5 py-2.5 text-[12.5px] text-ink-2">{t("phone.sub.keys_refused")}</div>
       )}
       <Section
-        title="Twilio Account"
+        title={t("phone.sub.account.title")}
         description={<span className="font-mono">{status.account_sid_masked}</span>}
         actions={
           <>
-            <StatusPill tone="green">Connected</StatusPill>
+            <StatusPill tone="green">{t("phone.sub.account.connected")}</StatusPill>
             <Button variant="outline" size="sm" onClick={fetchLiveNumbers} disabled={fetching}>
               {fetching ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />}
-              {fetching ? "Fetching…" : "Refresh Numbers"}
+              {fetching ? t("phone.sub.account.fetching") : t("phone.sub.account.refresh")}
             </Button>
           </>
         }
       >
         <Capability
           ok={status.voice_configured}
-          title="Browser Calling"
-          okText="API key and TwiML app are configured."
-          missingText="Add an API key SID, secret and TwiML app SID to turn on the dialer."
+          title={t("phone.sub.account.browser_calling")}
+          okText={t("phone.sub.account.browser_calling_ok")}
+          missingText={t("phone.sub.account.browser_calling_missing")}
         />
         <Capability
           ok={status.whatsapp_configured}
           title="WhatsApp"
-          okText="A WhatsApp sender is configured."
-          missingText="Add a WhatsApp-enabled number in the Twilio credentials."
+          okText={t("phone.sub.account.whatsapp_ok")}
+          missingText={t("phone.sub.account.whatsapp_missing")}
         />
         <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <div className="min-w-0">
-            <label htmlFor="phone-default-country" className="text-[13.5px] font-medium text-ink">Default Country Code</label>
-            <p className="mt-0.5 text-[12.5px] text-ink-3">Used when a contact's number has no country code.</p>
+            <label htmlFor="phone-default-country" className="text-[13.5px] font-medium text-ink">{t("phone.sub.account.country_code")}</label>
+            <p className="mt-0.5 text-[12.5px] text-ink-3">{t("phone.sub.account.country_code_hint")}</p>
           </div>
           <select
             id="phone-default-country"
@@ -354,7 +363,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
             disabled={!canEdit || working === "country"}
             className="h-9 border border-line-2 rounded-lg px-3 text-[13px] text-ink bg-surface-3 min-w-[200px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60"
           >
-            {COUNTRY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+            {COUNTRY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{t("phone.sub.account.country_option", { flag: c.flag, name: isEnglish() ? c.name : formatRegion(c.iso) || c.name, code: c.code })}</option>)}
           </select>
         </div>
       </Section>
@@ -365,19 +374,19 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
 
       <Section
         flush
-        title="Assigned Numbers"
-        description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}
+        title={t("phone.sub.assigned.title")}
+        description={t("phone.sub.assigned.description", { count: assignedNumbers.length })}
         actions={vps ? (canEdit ? (
           <>
             {assignedNumbers.length > 0 && (
-              <Button variant="outline" size="sm" onClick={fixWebhooks} disabled={!!working} title="Points this sub-account's own numbers at the CRM again">
+              <Button variant="outline" size="sm" onClick={fixWebhooks} disabled={!!working} title={t("phone.sub.assigned.fix_webhooks_title")}>
                 {working === "webhooks" ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />}
-                Fix webhooks
+                {t("phone.sub.assigned.fix_webhooks")}
               </Button>
             )}
             {status.own_credentials && (
               <Button size="sm" onClick={() => setBuyOpen(true)} disabled={!!working}>
-                <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Buy number
+                <Plus aria-hidden="true" className="w-3.5 h-3.5" /> {t("phone.buy.buy")}
               </Button>
             )}
           </>
@@ -387,10 +396,10 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
             size="sm"
             onClick={() => { setRecoverResult(null); setRecoverOpen(true); }}
             disabled={recovering}
-            title="Brings back texts (received and sent) that are missing from Conversations, for a period you pick"
+            title={t("phone.sub.recover.button_title")}
           >
             {recovering ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <History aria-hidden="true" className="w-3.5 h-3.5" />}
-            {recovering ? "Checking…" : "Recover missed texts"}
+            {recovering ? t("phone.sub.recover.checking") : t("phone.sub.recover.button")}
           </Button>
         ) : null}
       >
@@ -399,8 +408,8 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
             <EmptyState
               compact
               icon={Phone}
-              title="No numbers assigned"
-              body={canEdit ? "Add a number from the available list below." : "An account admin can add one from the available list below."}
+              title={t("phone.sub.assigned.empty_title")}
+              body={canEdit ? t("phone.sub.assigned.empty_body") : t("phone.sub.assigned.empty_body_read_only")}
             />
           </div>
         ) : (
@@ -416,17 +425,17 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                       const f = (allNumbers.find((n) => (n.phone_number || n) === num) || {}).friendly_name;
                       return f && f !== num ? <span className="text-[12px] text-ink-3 truncate">{f}</span> : null;
                     })()}
-                    {isDefault && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                    {isDefault && <StatusPill tone="blue" dot={false}>{t("phone.sub.assigned.default")}</StatusPill>}
                     {badgeFor(receiving[num], vps) && (
-                      <span title={warnings[num] || badgeFor(receiving[num], vps).hint}>
-                        <StatusPill tone={badgeFor(receiving[num], vps).tone}>{badgeFor(receiving[num], vps).label}</StatusPill>
+                      <span title={warnings[num] || badgeText(receiving[num], "hint")}>
+                        <StatusPill tone={badgeFor(receiving[num], vps).tone}>{badgeText(receiving[num], "label")}</StatusPill>
                       </span>
                     )}
                   </div>
                   {!isDefault && (
                     <Button variant="ghost" size="sm" onClick={() => setDefault(num)} disabled={!canEdit || working === num}>
                       {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Star aria-hidden="true" className="w-3.5 h-3.5" />}
-                      Set Default
+                      {t("phone.sub.assigned.set_default")}
                     </Button>
                   )}
                   <Button
@@ -437,11 +446,11 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                     className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
                   >
                     {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
-                    Disconnect
+                    {t("phone.sub.assigned.disconnect")}
                   </Button>
                   {vps && status.own_credentials && canEdit && (
-                    <Button variant="ghost" size="sm" onClick={() => setReleasing(num)} disabled={!!working} className="text-red-300 hover:text-red-200 hover:bg-red-500/10" title="Give the number back to Twilio">
-                      Release
+                    <Button variant="ghost" size="sm" onClick={() => setReleasing(num)} disabled={!!working} className="text-red-300 hover:text-red-200 hover:bg-red-500/10" title={t("phone.sub.assigned.release_title")}>
+                      {t("phone.sub.assigned.release")}
                     </Button>
                   )}
                 </li>
@@ -461,16 +470,14 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
       <Dialog open={recoverOpen} onOpenChange={(open) => { if (!recovering) setRecoverOpen(open); }}>
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">Recover missing texts</DialogTitle>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("phone.sub.recover.title")}</DialogTitle>
             <DialogDescription className="text-[12.5px] text-ink-3">
-              Brings back both sides of the conversations: texts your numbers received and texts they sent in this period
-              that are missing from Conversations. Texts already there are skipped, so nothing shows twice. Nothing is
-              sent and no workflow starts.
+              {t("phone.sub.recover.description")}
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
-              From
+              {t("phone.sub.recover.from")}
               <input
                 type="date"
                 value={recoverFrom}
@@ -482,7 +489,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
               />
             </label>
             <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">
-              To
+              {t("phone.sub.recover.to")}
               <input
                 type="date"
                 value={recoverTo}
@@ -496,29 +503,29 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
           </div>
           {recoverInvalid ? <p role="alert" className="text-[12.5px] text-amber-500">{recoverInvalid}</p> : null}
           {recovering ? (
-            <p role="status" className="text-[12.5px] text-ink-3">Checking Twilio… a long period can take a few minutes. If it stops, run it again: it carries on where it left off.</p>
+            <p role="status" className="text-[12.5px] text-ink-3">{t("phone.sub.recover.progress")}</p>
           ) : null}
           {recoverResult ? (
             <div role="status" className="rounded-lg border border-line bg-surface-1 px-3 py-2 text-[12.5px] text-ink-2">
-              <p><strong className="text-ink">{recoverResult.received || 0}</strong> received and <strong className="text-ink">{recoverResult.sent || 0}</strong> sent texts brought back.</p>
-              {recoverResult.already ? <p>{recoverResult.already} were already in Conversations.</p> : null}
-              {recoverResult.skipped ? <p>{recoverResult.skipped} sent texts went to numbers that aren't contacts here (for example staff alerts) and were left out.</p> : null}
+              <p><Trans t={t} i18nKey="phone.sub.recover.result" values={{ received: recoverResult.received || 0, sent: recoverResult.sent || 0 }} components={{ b: <strong className="text-ink" /> }} /></p>
+              {recoverResult.already ? <p>{t("phone.sub.recover.already", { n: recoverResult.already })}</p> : null}
+              {recoverResult.skipped ? <p>{t("phone.sub.recover.skipped", { n: recoverResult.skipped })}</p> : null}
             </div>
           ) : null}
           <DialogFooter className="pt-2">
             <Button variant="ghost" size="sm" onClick={() => setRecoverOpen(false)} disabled={recovering}>
-              {recoverResult ? "Close" : "Cancel"}
+              {recoverResult ? t("common:actions.close") : t("common:actions.cancel")}
             </Button>
             <Button size="sm" onClick={recoverTexts} disabled={recovering || Boolean(recoverInvalid)}>
               {recovering ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <History aria-hidden="true" className="w-3.5 h-3.5" />}
-              {recovering ? "Checking…" : "Recover texts"}
+              {recovering ? t("phone.sub.recover.checking") : t("phone.sub.recover.submit")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {availableList.length > 0 ? (
-        <Section flush title="Available Numbers" description={`${availableList.length} numbers in your Twilio account.`}>
+        <Section flush title={t("phone.sub.available.title")} description={t("phone.sub.available.description", { n: availableList.length })}>
           <ul className="border-t border-line divide-y divide-line">
             {availableList.map((n) => {
               const phoneNumber = n.phone_number || n;
@@ -532,11 +539,11 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                     {friendlyName !== phoneNumber && <span className="text-[12px] text-ink-3 ml-2">{friendlyName}</span>}
                   </div>
                   {isAssigned ? (
-                    <StatusPill tone="green">Assigned</StatusPill>
+                    <StatusPill tone="green">{t("phone.sub.available.assigned")}</StatusPill>
                   ) : (
                     <Button variant="outline" size="sm" onClick={() => assign(n)} disabled={!canEdit || !!working}>
                       {working === phoneNumber ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />}
-                      Add Number
+                      {t("phone.sub.available.add")}
                     </Button>
                   )}
                 </li>
@@ -546,17 +553,17 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         </Section>
       ) : (
         <Section>
-          <EmptyState compact icon={RefreshCw} title="No numbers loaded" body="Select Refresh Numbers to load the phone numbers in your Twilio account." />
+          <EmptyState compact icon={RefreshCw} title={t("phone.sub.available.empty_title")} body={t("phone.sub.available.empty_body")} />
         </Section>
       )}
 
       {vps ? <CallHandlingSection accountId={accountId} canEdit={canEdit} /> : (
-      <Section title="Voice, Voicemail & Missed Call Text-Back" description="Configure call timeout duration, voicemail message, and automated text-back when an incoming call is missed.">
+      <Section title={t("phone.sub.voice.title")} description={t("phone.sub.voice.description")}>
         <div className="space-y-4 pt-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="incoming-timeout" className="block text-[13px] font-medium text-ink">Incoming Call Timeout (seconds)</label>
-              <p className="text-[12px] text-ink-3 mt-0.5">Ring duration before forwarding to voicemail or missed call handling.</p>
+              <label htmlFor="incoming-timeout" className="block text-[13px] font-medium text-ink">{t("phone.sub.voice.timeout")}</label>
+              <p className="text-[12px] text-ink-3 mt-0.5">{t("phone.sub.voice.timeout_hint")}</p>
               <input
                 id="incoming-timeout"
                 type="number"
@@ -569,12 +576,12 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
               />
             </div>
             <div>
-              <label htmlFor="voicemail-msg" className="block text-[13px] font-medium text-ink">Voicemail Greeting / Instructions</label>
-              <p className="text-[12px] text-ink-3 mt-0.5">Spoken prompt played when a caller reaches voicemail.</p>
+              <label htmlFor="voicemail-msg" className="block text-[13px] font-medium text-ink">{t("phone.sub.voice.greeting")}</label>
+              <p className="text-[12px] text-ink-3 mt-0.5">{t("phone.sub.voice.greeting_hint")}</p>
               <input
                 id="voicemail-msg"
                 type="text"
-                placeholder="Please leave your name and message after the tone."
+                placeholder={t("phone.sub.voice.greeting_placeholder")}
                 value={voiceSettings.voicemail_message}
                 onChange={(e) => setVoiceSettings((prev) => ({ ...prev, voicemail_message: e.target.value }))}
                 disabled={!canEdit}
@@ -588,8 +595,8 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
               <div className="flex items-center gap-2.5">
                 <MessageSquare className="w-4 h-4 text-blue-400" aria-hidden="true" />
                 <div>
-                  <h4 className="text-[13.5px] font-medium text-ink">Automated Missed Call Text-Back</h4>
-                  <p className="text-[12px] text-ink-3">Automatically text callers when their call is missed.</p>
+                  <h4 className="text-[13.5px] font-medium text-ink">{t("phone.sub.voice.text_back")}</h4>
+                  <p className="text-[12px] text-ink-3">{t("phone.sub.voice.text_back_hint")}</p>
                 </div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
@@ -606,7 +613,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
 
             {voiceSettings.auto_missed_call_text_back && (
               <div className="pt-2">
-                <label htmlFor="missed-call-body" className="block text-[12.5px] font-medium text-ink-2">Text message template</label>
+                <label htmlFor="missed-call-body" className="block text-[12.5px] font-medium text-ink-2">{t("phone.sub.voice.template")}</label>
                 <textarea
                   id="missed-call-body"
                   rows={2}
@@ -615,7 +622,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
                   disabled={!canEdit}
                   className="mt-1.5 w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 text-[13px] text-ink leading-relaxed"
                 />
-                <p className="text-[11.5px] text-ink-4 mt-1">Available merge tags: {"{{location.name}}"}, {"{{contact.first_name}}"}</p>
+                <p className="text-[11.5px] text-ink-4 mt-1">{t("phone.sub.voice.merge_tags", { tag1: "{{location.name}}", tag2: "{{contact.first_name}}" })}</p>
               </div>
             )}
           </div>
@@ -624,7 +631,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
             <div className="flex justify-end pt-2">
               <Button onClick={saveVoice} disabled={savingVoice} size="sm">
                 {savingVoice ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
-                Save Voice Settings
+                {t("phone.sub.voice.save")}
               </Button>
             </div>
           )}
