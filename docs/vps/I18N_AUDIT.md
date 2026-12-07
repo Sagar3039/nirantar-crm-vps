@@ -10,29 +10,19 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 868 | 770 | 398 | 3416 | 16559 | 82.9% |
+| 869 | 829 | 455 | 1380 | 18875 | 93.2% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 18358 | 18358 | 100% | 225 | 0 | 0 |
+| es | 20661 | 20661 | 100% | 237 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
 | pages | 27 | 3 | 1208 | 105 | 8% |
-| documents | 34 | 7 | 632 | 0 | 0% |
-| pipeline | 53 | 43 | 584 | 474 | 44.8% |
-| account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
-| suggestions | 7 | 0 | 191 | 0 | 0% |
-| subaccounts | 3 | 0 | 125 | 0 | 0% |
-| account:Launchpad | 1 | 0 | 108 | 0 | 0% |
-| landing | 6 | 5 | 48 | 0 | 0% |
-| account:AccountMemberships | 1 | 0 | 41 | 0 | 0% |
-| whatsapp | 4 | 1 | 41 | 0 | 0% |
-| dashboard | 2 | 0 | 39 | 0 | 0% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -41,27 +31,28 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | sms | 1 | 0 | 17 | 0 | 0% |
 | account:AccountDocuments | 1 | 0 | 13 | 0 | 0% |
 | customFields | 1 | 0 | 13 | 0 | 0% |
-| help | 1 | 0 | 9 | 0 | 0% |
 | platformMessages | 3 | 1 | 8 | 0 | 0% |
 | hooks | 11 | 10 | 5 | 0 | 0% |
 | import | 2 | 1 | 3 | 0 | 0% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
 | pwa | 1 | 0 | 2 | 0 | 0% |
-| theme | 2 | 1 | 2 | 0 | 0% |
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
 | account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
+| account:AccountCalendars | 1 | 1 | 0 | 234 | 100% |
 | account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
+| account:AccountMemberships | 1 | 1 | 0 | 50 | 100% |
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
 | account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
 | account:AccountSettings | 1 | 1 | 0 | 67 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
+| account:Launchpad | 1 | 1 | 0 | 145 | 100% |
 | ai | 8 | 8 | 0 | 99 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
@@ -75,11 +66,16 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2089 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
+| dashboard | 2 | 2 | 0 | 39 | 100% |
+| documents | 35 | 35 | 0 | 805 | 100% |
+| help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
-| lib | 230 | 230 | 0 | 793 | 100% |
+| landing | 6 | 6 | 0 | 0 | 100% |
+| lib | 230 | 230 | 0 | 807 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
+| pipeline | 53 | 53 | 0 | 1094 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | portal | 4 | 4 | 0 | 83 | 100% |
 | public | 9 | 9 | 0 | 195 | 100% |
@@ -88,9 +84,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | settings | 72 | 72 | 0 | 3275 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
+| subaccounts | 3 | 3 | 0 | 146 | 100% |
+| suggestions | 7 | 7 | 0 | 221 | 100% |
 | support | 20 | 20 | 0 | 606 | 100% |
+| theme | 2 | 2 | 0 | 0 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
 | utils | 9 | 9 | 0 | 7 | 100% |
+| whatsapp | 4 | 4 | 0 | 33 | 100% |
 
 ## Files with hard-coded strings
 
@@ -124,132 +124,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/pages/AddOns.jsx | 4 | 0 | baseline |
 | src/pages/Ideas.jsx | 2 | 0 | baseline |
 | src/pages/LandingPage.jsx | 1 | 0 | baseline |
-
-</details>
-
-<details><summary>documents: 632 in 27 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/documents/manage/DocumentDetailDrawer.jsx | 66 | 0 | baseline |
-| src/components/documents/manage/SendDocumentDialog.jsx | 66 | 0 | baseline |
-| src/components/documents/manage/DocumentEditorPage.jsx | 62 | 0 | baseline |
-| src/components/documents/manage/DocumentsList.jsx | 52 | 0 | baseline |
-| src/components/documents/manage/TemplatesTab.jsx | 40 | 0 | baseline |
-| src/components/documents/editor/blocks/PricingBlock.jsx | 37 | 0 | baseline |
-| src/components/documents/editor/SidePanel.jsx | 37 | 0 | baseline |
-| src/components/documents/manage/documentActions.js | 26 | 0 | baseline |
-| src/components/documents/manage/NewDocumentDialog.jsx | 26 | 0 | baseline |
-| src/components/documents/editor/editorModel.js | 23 | 0 | baseline |
-| src/components/documents/render/DocumentView.jsx | 23 | 0 | baseline |
-| src/components/documents/editor/DocumentEditor.jsx | 20 | 0 | baseline |
-| src/components/documents/render/SignaturePad.jsx | 20 | 0 | baseline |
-| src/components/documents/editor/blocks/FieldBlock.jsx | 19 | 0 | baseline |
-| src/components/documents/editor/BlockCanvas.jsx | 15 | 0 | baseline |
-| src/components/documents/editor/blocks/ImageBlock.jsx | 15 | 0 | baseline |
-| src/components/documents/manage/ContactContracts.jsx | 15 | 0 | baseline |
-| src/components/documents/documentModel.js | 13 | 0 | baseline |
-| src/components/documents/editor/blocks/TextBlock.jsx | 13 | 0 | baseline |
-| src/components/documents/editor/blocks/TableBlock.jsx | 9 | 0 | baseline |
-| src/components/documents/manage/ui.jsx | 8 | 0 | baseline |
-| src/components/documents/editor/blocks/SimpleBlocks.jsx | 7 | 0 | baseline |
-| src/components/documents/manage/manageModel.js | 7 | 0 | baseline |
-| src/components/documents/editor/MergeTagPicker.jsx | 4 | 0 | baseline |
-| src/components/documents/render/renderModel.js | 4 | 0 | baseline |
-| src/components/documents/manage/starterTemplates.js | 3 | 0 | baseline |
-| src/components/documents/editor/editorUi.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>pipeline: 584 in 10 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/pipeline/PipelineBoard.jsx | 104 | 0 | baseline |
-| src/components/pipeline/ImportOpportunitiesModal.jsx | 99 | 0 | baseline |
-| src/components/pipeline/OpportunityModal.jsx | 95 | 0 | baseline |
-| src/components/pipeline/ForecastTab.jsx | 94 | 0 | baseline |
-| src/components/pipeline/CustomizeCardDrawer.jsx | 56 | 0 | baseline |
-| src/components/pipeline/OpportunityCard.jsx | 51 | 0 | baseline |
-| src/components/pipeline/pipelineConstants.js | 38 | 0 | baseline |
-| src/components/pipeline/manage/importModel.js | 21 | 0 | baseline |
-| src/components/pipeline/QuickContactModal.jsx | 19 | 0 | baseline |
-| src/components/pipeline/forecast/forecastMath.js | 7 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountCalendars: 216 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountCalendars.jsx | 216 | 0 | baseline |
-
-</details>
-
-<details><summary>suggestions: 191 in 7 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/suggestions/team/TeamSuggestionDrawer.jsx | 67 | 0 | baseline |
-| src/components/suggestions/SuggestionDetail.jsx | 38 | 0 | baseline |
-| src/components/suggestions/SuggestionFormDialog.jsx | 32 | 0 | baseline |
-| src/components/suggestions/SuggestionsBoard.jsx | 28 | 0 | baseline |
-| src/components/suggestions/parts.jsx | 13 | 0 | baseline |
-| src/components/suggestions/team/MergeDialog.jsx | 9 | 0 | baseline |
-| src/components/suggestions/TagInput.jsx | 4 | 0 | baseline |
-
-</details>
-
-<details><summary>subaccounts: 125 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/subaccounts/CreateSubAccountWizard.jsx | 72 | 0 | baseline |
-| src/components/subaccounts/ChangeMainContactDialog.jsx | 33 | 0 | baseline |
-| src/components/subaccounts/SubAccountForm.jsx | 20 | 0 | baseline |
-
-</details>
-
-<details><summary>account:Launchpad: 108 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/Launchpad.jsx | 108 | 0 | baseline |
-
-</details>
-
-<details><summary>landing: 48 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/landing/meta.js | 48 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountMemberships: 41 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountMemberships.jsx | 41 | 0 | baseline |
-
-</details>
-
-<details><summary>whatsapp: 41 in 3 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/whatsapp/BulkWhatsAppModal.jsx | 17 | 0 | baseline |
-| src/components/whatsapp/TemplatePicker.jsx | 17 | 0 | baseline |
-| src/components/whatsapp/WhatsAppComposerBar.jsx | 7 | 0 | baseline |
-
-</details>
-
-<details><summary>dashboard: 39 in 2 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/dashboard/RangeWidgets.jsx | 33 | 0 | baseline |
-| src/components/dashboard/rangeModel.js | 6 | 0 | baseline |
 
 </details>
 
@@ -317,14 +191,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>help: 9 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/help/HelpMenu.jsx | 9 | 0 | baseline |
-
-</details>
-
 <details><summary>platformMessages: 8 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -363,14 +229,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/pwa/PwaHost.jsx | 2 | 0 | baseline |
-
-</details>
-
-<details><summary>theme: 2 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/components/theme/ThemeToggle.jsx | 2 | 0 | baseline |
 
 </details>
 

@@ -201,6 +201,7 @@ const waveFiles = [
   'contact-import-server-parity.test.js',
   // Light / dark mode: which pages follow it, tokens of both themes, the toggle in every top bar, no dark-only colors.
   'theme.test.js',
+  'shell-topbar-i18n.test.js',
   'dialog-keys.test.js',
   'dialogs-radix.test.js',
   'return-focus.test.js',
