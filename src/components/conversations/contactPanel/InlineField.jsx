@@ -184,6 +184,7 @@ export default function InlineField({
         <button
           ref={viewRef}
           type="button"
+          data-inline-value=""
           onClick={start}
           disabled={disabled}
           aria-describedby={error ? errorId : undefined}

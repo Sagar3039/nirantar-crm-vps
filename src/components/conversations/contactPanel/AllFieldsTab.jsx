@@ -101,7 +101,6 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
     if (field.key === "phone") return renderPhone(label, value, force);
     if (!fieldVisible(label, field.search, value, force)) return null;
     const common = {
-      key: field.key,
       testId: field.key,
       label,
       value,
@@ -111,18 +110,18 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
       onSave: (v) => save(fieldPatch(field.key, typeof v === "string" ? v.trim() : v)),
     };
     if (field.type === "select") {
-      return <InlineField {...common} editor="select" display={optionLabel(field, value)} options={field.options.map((o) => ({ value: o, label: optionLabel(field, o) }))} />;
+      return <InlineField key={field.key} {...common} editor="select" display={optionLabel(field, value)} options={field.options.map((o) => ({ value: o, label: optionLabel(field, o) }))} />;
     }
     if (field.type === "country") {
-      return <InlineField {...common} editor="select" display={optionLabel(field, value)} options={withValue(CONTACT_COUNTRY_OPTIONS, value)} />;
+      return <InlineField key={field.key} {...common} editor="select" display={optionLabel(field, value)} options={withValue(CONTACT_COUNTRY_OPTIONS, value)} />;
     }
     if (field.type === "timezone") {
-      return <InlineField {...common} editor="select" options={withValue(CONTACT_TIMEZONE_OPTIONS, value)} />;
+      return <InlineField key={field.key} {...common} editor="select" options={withValue(CONTACT_TIMEZONE_OPTIONS, value)} />;
     }
     if (field.type === "date") {
-      return <InlineField {...common} editor="date" display={value ? formatDate(value, { dateStyle: "medium", timeZone: "UTC" }) : ""} />;
+      return <InlineField key={field.key} {...common} editor="date" display={value ? formatDate(value, { dateStyle: "medium", timeZone: "UTC" }) : ""} />;
     }
-    return <InlineField {...common} editor={field.type === "url" ? "url" : "text"} placeholder={field.type === "url" ? "https://" : ""} />;
+    return <InlineField key={field.key} {...common} editor={field.type === "url" ? "url" : "text"} placeholder={field.type === "url" ? "https://" : ""} />;
   };
 
   /* ------------------------------------------------------------------------------------- additional values -- */
