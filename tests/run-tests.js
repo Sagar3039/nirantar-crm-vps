@@ -229,6 +229,8 @@ const waveFiles = [
   'docs-site.test.js',
   // Consent history on the contact (SMS / WhatsApp STOP / START): source words, Opted out / in, current-state line.
   'consent-history.test.js',
+  // Conversations inbox parity: SLA rules match the server's, SLA sorts, Let's Start queue, trigger link tags, new filters.
+  'inbox-sla.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

@@ -60,7 +60,7 @@ import {
 import { useConversationStates, useConversationPrefs, saveConversationPrefs, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
-import { dialCodes } from "@/lib/contactsData";
+import { dialCodes, getContactsByIds } from "@/lib/contactsData";
 import { updateContact } from "@/lib/contactsWrite";
 import { messagesFrom, threadTarget } from "@/lib/inboxWindow";
 import { phoneLookupVariants } from "@/components/pipeline/modal/opportunityForm";
@@ -77,6 +77,8 @@ import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
 import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
+import { useInboxSummaries, useInboxViews, InboxViewsMenu, FOLLOWED_VIEW_FILTERS } from "@/components/conversations/InboxSla";
+import { slaCompare, SLA_SORTS } from "@/lib/inboxSla";
 import { formatDateTime, formatNumber } from "@/i18n/format";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -378,7 +380,8 @@ export default function Conversations() {
   const conversationPrefs = useConversationPrefs(myUid);
   const [railFilter, setRailFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all"); // inbox list: all channels / sms / whatsapp / email / live_chat / facebook / instagram
-  const [sortBy, setSortBy] = useState("latest"); // "latest" | "oldest" | "unread_first"
+  const [sortBy, setSortBy] = useState("latest"); // "latest" | "oldest" | "unread_first" | "manual_latest" | "manual_oldest" | "sla_overdue" | "sla_next"
+  const [inboxViewId, setInboxViewId] = useState(""); // "" all | "followed" | a saved view (src/components/conversations/InboxSla.jsx)
   // The Filters drawer: contact fields and last message (src/lib/conversationContactFilters.js). For the session only,
   // like GoHighLevel's filters.
   const [contactFilters, setContactFilters] = useState(emptyContactFilters);
@@ -1453,6 +1456,21 @@ export default function Conversations() {
   const filterTagNames = useMemo(() => (accountTags || []).map((t) => (typeof t === "string" ? t : t?.name)).filter(Boolean), [accountTags]);
   const filterChips = useMemo(() => contactFilterChips(contactFilters, { members: teamMembers }), [contactFilters, teamMembers]);
 
+  // SLA, last manual message and last outbound type of the newest conversations (VPS; nothing otherwise).
+  const summaryRows = useMemo(() => allRows.filter((r) => r.last).sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0)).slice(0, 400), [allRows]);
+  const inboxSummaries = useInboxSummaries(accountId, summaryRows);
+  const inboxViews = useInboxViews(accountId);
+  const selectInboxView = useCallback((id, view) => {
+    setInboxViewId(id);
+    if (id === "followed") { setContactFilters(FOLLOWED_VIEW_FILTERS); return; }
+    const c = view?.config || {};
+    setContactFilters(c.filters || emptyContactFilters());
+    setSortBy(c.sort || "latest");
+    setChannelFilter(c.channel || "all");
+    if (c.rail) setRailFilter(c.rail);
+    if (c.tab) setInboxTab(c.tab);
+  }, [setInboxTab]);
+
   const items = useMemo(() => {
     const term = search.trim().toLowerCase();
     const filtered = allRows.filter((r) => {
@@ -1469,7 +1487,7 @@ export default function Conversations() {
       if (filtersOn) {
         const ids = r.contact._allIds?.length ? r.contact._allIds : [r.contact.id];
         const foundByServer = filterMatches.keys && ids.some((id) => filterMatches.keys.has(id));
-        if (!foundByServer && !matchesContactFilters(r.contact, r.last, contactFilters, { myUid, isMine, thread: canonicalMessages[r.contact.id] })) return false;
+        if (!foundByServer && !matchesContactFilters(r.contact, r.last, contactFilters, { myUid, isMine, thread: canonicalMessages[r.contact.id], summary: inboxSummaries.summaryOf(r.contact.id), sla: inboxSummaries.slaOf(r.contact.id) })) return false;
       }
 
       if (term && !searchHitIds.has(r.contact.id)) {
@@ -1486,9 +1504,20 @@ export default function Conversations() {
       return !largeList || term || (canonicalMessages[r.contact.id] || []).length > 0 || r.contact.id === activeId;
     });
 
+    const newest = (a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0);
     if (sortBy === "oldest") {
       return filtered.sort((a, b) => (a.last?.timestamp || 0) - (b.last?.timestamp || 0));
     }
+    // "Latest / Oldest - Manual Messages": the newest message a person wrote (server summary; else the last message).
+    if (sortBy === "manual_latest" || sortBy === "manual_oldest") {
+      const manual = (r) => {
+        const v = inboxSummaries.summaryOf(r.contact.id)?.last_manual_at;
+        return v ? Date.parse(v) : r.last?.timestamp || 0;
+      };
+      const dir = sortBy === "manual_latest" ? -1 : 1;
+      return filtered.sort((a, b) => dir * (manual(a) - manual(b)));
+    }
+    if (SLA_SORTS.includes(sortBy)) return filtered.sort(slaCompare(sortBy, (r) => inboxSummaries.slaOf(r.contact.id), newest));
     if (sortBy === "unread_first") {
       return filtered.sort((a, b) => {
         if (a.isUnread && !b.isUnread) return -1;
@@ -1497,7 +1526,7 @@ export default function Conversations() {
       });
     }
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages, filtersOn, filterMatches.keys, contactFilters, myUid, isMine]);
+  }, [allRows, inboxTab, starredConversations, railFilter, channelFilter, sortBy, search, searchHitIds, openEnded, largeList, activeId, myself, teamMembers, canonicalMessages, filtersOn, filterMatches.keys, contactFilters, myUid, isMine, inboxSummaries.summaryOf, inboxSummaries.slaOf]);
 
   // The last messages of conversations that need them: whether an older customer message is unread (see readStateOf),
   // and what a starred conversation from before everything that is loaded last said.
@@ -1676,6 +1705,21 @@ export default function Conversations() {
       setChannelFilter={setChannelFilter}
       sortBy={sortBy}
       setSortBy={setSortBy}
+      slaOf={inboxSummaries.enabled ? inboxSummaries.slaOf : undefined}
+      slaNow={inboxSummaries.now}
+      onDismissSla={inboxSummaries.canDismiss ? (id) => inboxSummaries.dismiss(id).catch((err) => toast.error(err?.message || t("inbox.sla.dismiss_failed"))) : undefined}
+      slaSorts={inboxSummaries.enabled}
+      manualSorts={inboxViews.available}
+      viewsMenu={inboxViews.available ? (
+        <InboxViewsMenu
+          views={inboxViews.views}
+          value={inboxViewId}
+          onSelect={selectInboxView}
+          onCreate={inboxViews.create}
+          onDelete={inboxViews.remove}
+          currentConfig={() => ({ rail: railFilter, tab: inboxTab, channel: channelFilter, sort: sortBy, filters: contactFilters })}
+        />
+      ) : null}
       checked={checked}
       onToggleCheck={(id) =>
         setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
@@ -1933,7 +1977,16 @@ export default function Conversations() {
             </div>
           ) : currentView === "Manual Actions" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
-              <ManualActionsView accountId={accountId} />
+              <ManualActionsView
+                accountId={accountId}
+                onOpenContact={async (id) => {
+                  // "Let's Start" > Open conversation: the contact's thread in the inbox
+                  const c = contactById.get(id) || (await getContactsByIds(accountId, [id]).catch(() => new Map())).get(id);
+                  if (!c) { toast.error(t("tools.manual.queue.contact_missing")); return; }
+                  setCurrentView("Conversations");
+                  openConversation({ sub_account_id: accountId, ...c });
+                }}
+              />
             </div>
           ) : currentView === "Snippets" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
@@ -1951,6 +2004,7 @@ export default function Conversations() {
                 totalContacts={largeList ? book.total : canonicalContacts.length}
                 messages={canonicalMessages}
                 partial={inbox.hasOlder}
+                members={teamMembers}
               />
             </div>
           ) : (

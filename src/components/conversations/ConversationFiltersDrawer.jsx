@@ -33,7 +33,7 @@ function ValueInput({ row, onChange, tags, members, index }) {
   const label = t("inbox.filters.value_label", { n: index + 1 });
   if (!def) return <input disabled aria-label={label} placeholder={t("inbox.filters.value")} className={cn(FIELD, "opacity-60")} />;
   if (def.date) return <input type="date" aria-label={label} value={row.value} onChange={(e) => onChange(e.target.value)} className={FIELD} />;
-  if (row.type === "assigned" || row.type === "mention") {
+  if (row.type === "assigned" || row.type === "mention" || row.type === "follower") {
     return (
       <select aria-label={label} value={row.value} onChange={(e) => onChange(e.target.value)} className={FIELD}>
         <option value="">{t("inbox.filters.select")}</option>

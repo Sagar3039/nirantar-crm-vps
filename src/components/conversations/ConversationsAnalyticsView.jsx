@@ -5,6 +5,7 @@ import { Page, PageHeader, StatCard, Section, EmptyState } from "@/components/ap
 import { lastVisibleMessage, messageRole } from "@/lib/conversationReadModel";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import ResponseTimeSection from "@/components/conversations/ResponseTimeSection";
 
 /** Message totals counted by the server (nothing is downloaded), for sub-accounts whose messages are not all loaded. */
 function useServerCounts(accountId, enabled) {
@@ -23,7 +24,7 @@ function useServerCounts(accountId, enabled) {
 }
 
 /** `partial`: `messages` are only the newest ones - totals come from the server, the rest says what it covers. */
-export default function ConversationsAnalyticsView({ accountId, contacts = [], totalContacts = null, messages = {}, partial = false }) {
+export default function ConversationsAnalyticsView({ accountId, contacts = [], totalContacts = null, messages = {}, partial = false, members = [] }) {
   const { t } = useTranslation("conversations");
   const counts = useServerCounts(accountId, partial);
   const stats = useMemo(() => {
@@ -66,6 +67,8 @@ export default function ConversationsAnalyticsView({ accountId, contacts = [], t
         <StatCard label={t("tools.analytics.last_7_days")} value={total("last7")} />
         <StatCard label={t("tools.analytics.total_contacts")} value={totalContacts ?? contacts.length} />
       </div>
+
+      <ResponseTimeSection accountId={accountId} members={members} />
 
       <Section title={t("tools.analytics.most_active")} description={t("tools.analytics.most_active_hint")} flush>
         {top.length === 0 ? (

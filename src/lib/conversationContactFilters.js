@@ -40,6 +40,19 @@ export const FILTER_CHANNELS = [
   { value: "instagram", label: "Instagram" },
 ];
 export const DIRECTIONS = [{ value: "inbound", get label() { return lt("conversationContactFilters.directions.inbound", {}, "Inbound"); } }, { value: "outbound", get label() { return lt("conversationContactFilters.directions.outbound", {}, "Outbound"); } }];
+// "Last Outbound Message Type" (server: conversations.last_outbound_kind) and SLA (server: the SLA clock).
+export const OUTBOUND_KINDS = [
+  { value: "manual", get label() { return lt("conversationContactFilters.outbound_kinds.manual", {}, "Manual"); } },
+  { value: "workflow", get label() { return lt("conversationContactFilters.outbound_kinds.workflow", {}, "Workflow"); } },
+  { value: "bulk", get label() { return lt("conversationContactFilters.outbound_kinds.bulk", {}, "Bulk action"); } },
+  { value: "ai", get label() { return lt("conversationContactFilters.outbound_kinds.ai", {}, "AI agent"); } },
+];
+export const SLA_VALUES = [
+  { value: "overdue", get label() { return lt("conversationContactFilters.sla_values.overdue", {}, "Overdue"); } },
+  { value: "due_soon", get label() { return lt("conversationContactFilters.sla_values.due_soon", {}, "Due soon"); } },
+  { value: "on_track", get label() { return lt("conversationContactFilters.sla_values.on_track", {}, "On track"); } },
+  { value: "any", get label() { return lt("conversationContactFilters.sla_values.any", {}, "Running (any)"); } },
+];
 export const DND_VALUES = [{ value: "on", get label() { return lt("conversationContactFilters.dnd_values.on", {}, "On (any channel)"); } }, { value: "off", get label() { return lt("conversationContactFilters.dnd_values.off", {}, "Off"); } }];
 
 const IS = [{ value: "is", get label() { return lt("conversationContactFilters.is.is", {}, "Is"); } }, { value: "is_not", get label() { return lt("conversationContactFilters.is.is_not", {}, "Is not"); } }];
@@ -49,9 +62,12 @@ const WHEN = [{ value: "after", get label() { return lt("conversationContactFilt
 export const FILTER_TYPES = [
   { type: "assigned", get label() { return lt("conversationContactFilters.filter_types.assigned", {}, "Assigned"); }, ops: IS },
   { type: "tag", get label() { return lt("conversationContactFilters.filter_types.tag", {}, "Tag"); }, ops: IS },
+  { type: "follower", get label() { return lt("conversationContactFilters.filter_types.follower", {}, "Follower"); }, ops: IS },
   { type: "mention", get label() { return lt("conversationContactFilters.filter_types.mention", {}, "Mention"); }, ops: [{ value: "is", get label() { return lt("conversationContactFilters.filter_types.is", {}, "Is"); } }] },
   { type: "channel", get label() { return lt("conversationContactFilters.filter_types.channel", {}, "Last Message Channel"); }, ops: IS, values: FILTER_CHANNELS },
   { type: "direction", get label() { return lt("conversationContactFilters.filter_types.direction", {}, "Last Message Direction"); }, ops: IS, values: DIRECTIONS },
+  { type: "outbound_type", get label() { return lt("conversationContactFilters.filter_types.outbound_type", {}, "Last Outbound Message Type"); }, ops: IS, values: OUTBOUND_KINDS },
+  { type: "sla", label: "SLA", ops: IS, values: SLA_VALUES },
   { type: "status", get label() { return lt("conversationContactFilters.filter_types.status", {}, "Contact Type"); }, ops: IS, values: CONTACT_TYPES },
   { type: "source", get label() { return lt("conversationContactFilters.filter_types.source", {}, "Source"); }, ops: IS, values: CONTACT_SOURCES },
   { type: "dnd", label: "DND", ops: [{ value: "is", get label() { return lt("conversationContactFilters.filter_types.is", {}, "Is"); } }], values: DND_VALUES },
@@ -92,7 +108,7 @@ export const hasContactFilters = (f) => countContactFilters(f) > 0;
 export function conditionLabel(c, { members = [] } = {}) {
   const def = filterTypeOf(c.type);
   let value = def.values?.find((v) => v.value === c.value)?.label || c.value;
-  if (c.type === "assigned" || c.type === "mention") {
+  if (c.type === "assigned" || c.type === "mention" || c.type === "follower") {
     const m = members.find((p) => (p.uid || p.id) === c.value);
     value = c.value === "me" ? "Me" : c.value === "none" ? "Unassigned" : m?.name || m?.display_name || m?.email || "Team member";
   }
@@ -132,10 +148,10 @@ export function contactHasDnd(c) {
   return objs.some((o) => Object.values(o).some((v) => v === true));
 }
 
-const CONTACT_TYPES_SET = new Set(["assigned", "tag", "status", "source", "dnd", "created"]);
+const CONTACT_TYPES_SET = new Set(["assigned", "tag", "status", "source", "dnd", "created", "follower"]);
 
 /** Does one condition hold? Same rules as the server's SQL (server/src/conversations/model.js). */
-export function conditionMatches(c, contact, last, { myUid = null, isMine = null, thread = null } = {}) {
+export function conditionMatches(c, contact, last, { myUid = null, isMine = null, thread = null, summary = null, sla = null } = {}) {
   // A conversation that is not a saved contact has empty contact fields (the server: no contacts row).
   if (CONTACT_TYPES_SET.has(c.type) && (!contact || contact._unsaved)) contact = {};
   const neg = c.op === "is_not";
@@ -159,6 +175,20 @@ export function conditionMatches(c, contact, last, { myUid = null, isMine = null
       // A teammate @mentioned in one of the conversation's internal comments (the loaded ones; the server checks all).
       const uid = c.value === "me" ? myUid : c.value;
       return Boolean(uid) && (thread || []).some((m) => m?.type === "note" && Array.isArray(m.mentions) && m.mentions.includes(uid));
+    }
+    case "follower": {
+      // contacts.extra.followers (uids); "me" = the person looking
+      const uid = c.value === "me" ? myUid : c.value;
+      const followers = Array.isArray(contact?.followers) ? contact.followers : Array.isArray(contact?.extra?.followers) ? contact.extra.followers : [];
+      return holds(Boolean(uid) && followers.includes(uid));
+    }
+    // Known from the server's summary of the conversation (useInboxSummaries); unknown = left to the server's answer.
+    case "outbound_type": return summary?.last_outbound_kind ? holds(summary.last_outbound_kind === c.value) : false;
+    case "sla": {
+      if (!summary) return false;
+      const running = Boolean(sla);
+      const is = c.value === "any" ? running : running && sla.status === c.value;
+      return holds(is);
     }
     case "channel": return last ? holds((last.type || "sms") === c.value) : neg;
     case "direction": {
@@ -196,6 +226,7 @@ export function contactFilterQuery(f, { myUid = null } = {}) {
   const conditions = x.conditions.map((c) => {
     if (c.type === "assigned" && c.value === "me") return { ...c, value: myUid || "none" };
     if (c.type === "mention" && c.value === "me") return { ...c, value: myUid || "" };
+    if (c.type === "follower" && c.value === "me") return { ...c, value: myUid || "" };
     if (c.type === "last_message" || c.type === "created") return { ...c, value: new Date(dayBound(c.value)).toISOString() };
     return c;
   });

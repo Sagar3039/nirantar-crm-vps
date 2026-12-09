@@ -37,7 +37,9 @@
     "status": "Contact Type",
     "source": "Source",
     "last_message": "Last Message Date",
-    "created": "Contact Created"
+    "created": "Contact Created",
+    "follower": "Follower",
+    "outbound_type": "Last Outbound Message Type"
   },
   "sources": {
     "website": "Website",
@@ -47,5 +49,17 @@
     "paid_ads": "Paid ads",
     "event": "Event",
     "other": "Other"
+  },
+  "outbound_kinds": {
+    "manual": "Manual",
+    "workflow": "Workflow",
+    "bulk": "Bulk action",
+    "ai": "AI agent"
+  },
+  "sla_values": {
+    "overdue": "Overdue",
+    "due_soon": "Due soon",
+    "on_track": "On track",
+    "any": "Running (any)"
   }
 }
