@@ -12,6 +12,13 @@ const norm = (v) => String(v ?? "").trim().toLowerCase();
 const memberId = (m) => m?.id || m?.uid || null;
 const memberNames = (m) => [m?.name, m?.full_name, m?.display_name].filter(Boolean);
 
+/** A person's display name from a profile / auth user ({ full_name, display_name, name, first_name, last_name, email }). */
+export function personName(u, fallback = "") {
+  if (!u) return fallback;
+  const parts = [u.first_name || u.firstName, u.last_name || u.lastName].filter(Boolean).join(" ").trim();
+  return String(u.full_name || u.fullName || u.display_name || u.displayName || u.name || parts || u.email || fallback).trim();
+}
+
 /** The team member an `assigned_to` value (uid, email or name) refers to, or null. */
 export function resolveAssignee(value, members) {
   const raw = String(value ?? "").trim();

@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import { vpsList, vpsAdd, vpsUpdate, vpsDelete } from "@/lib/vpsRecords";
 import { vpsListAssignees } from "@/lib/crmVpsApi";
+import { personName } from "@/lib/assignees";
 import { listScoped } from "@/lib/tenantScope";
 import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
 import { viewTask } from "@/lib/taskFields";
@@ -148,7 +149,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         if (user && myUid && !list.some(u => u.id === myUid || u.uid === myUid)) {
           list.unshift({
             id: myUid,
-            name: user.name || user.email?.split("@")[0] || "You",
+            name: personName(user, "You"),
             email: user.email || "",
             role: user.role || "Owner"
           });
@@ -158,7 +159,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         if (isMounted && user && myUid) {
           setTeamMembers([{
             id: myUid,
-            name: user.name || "You",
+            name: personName(user, "You"),
             email: user.email || ""
           }]);
         }
