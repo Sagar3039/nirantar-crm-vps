@@ -328,7 +328,7 @@ describe("bulk SMS: select all N with a filter, skips, merge fields, MMS", () =>
   test("test SMS: one text to the person's phone with merge fields for a chosen contact; nothing recorded", async () => {
     const before = sends().length;
     const t = await ok("POST", "/v1/accounts/SB/messaging/bulk/test", { channel: "sms", to: "+15559990000", message: "Hi {{contact.first_name}} {{custom_values.promo}}", contactId: people.asha.id });
-    assert.equal(t.message, "Hi Asha SAVE20\n\nReply STOP to opt out.", "the test shows the opt-out footer a first-time recipient gets");
+    assert.equal(t.message, "Hi Asha SAVE20", "the test text as sent: no opt-out line by default (owner, 2026-12-09)");
     assert.equal(sends().length, before + 1);
     assert.equal(sends().at(-1).body.To, "+15559990000");
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM activities WHERE to_number = '+15559990000'")).rows[0].n, 0);

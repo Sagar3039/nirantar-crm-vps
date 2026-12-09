@@ -38,7 +38,6 @@ const LABEL = "block text-[12.5px] font-medium text-ink-2";
  *   selection: { contactIds, spec, total } (default: the selected contacts) - "Select all N" sends the list's filter and the server
  *   counts who can receive it (selectedContacts is then only what is on screen, for the preview); also a Test SMS.
  */
-const pct = (v) => `${(Math.round((Number(v) || 0) * 1000) / 10).toLocaleString()}%`;
 
 export default function BulkSmsModal({ open, onClose, selectedContacts = [], selection: given = null, accountId: propAccountId, onComplete, onViewActions, timeZone: knownTz = null }) {
   const { t } = useTranslation("contacts");
@@ -67,7 +66,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
   // "Reply STOP to opt out." (server smsHygiene.js): first text to a contact by default, like GHL; MSG91 / DLT texts never
-  const [optOutFooter, setOptOutFooter] = useState("first");
+  const [optOutFooter, setOptOutFooter] = useState("off"); // off by default (owner, 2026-12-09)
   const textareaRef = useRef(null);
   const fileRef = useRef(null);
 
@@ -76,7 +75,6 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
   const selection = useMemo(() => given || { contactIds: selectedContacts.map((c) => c.id), spec: null, total: selectedContacts.length }, [given, selectedContacts]);
   const { preview: serverView, loading: checking } = useBulkPreview({ open, accountId, channel: "sms", selection });
   const summary = recipientSummary(local, serverView, selection);
-  const stopRate = serverView?.stop_rate || null;
   const selectedCount = selection.total;
   const seg = useMemo(() => smsSegments(message), [message]);
   // India DLT: sub-accounts that send SMS through MSG91 need no Twilio number, but the text must fit an approved template.
@@ -269,12 +267,8 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
             </div>
           )}
 
-          {stopRate?.high && (
-            <div role="alert" data-testid="bulk-sms-stop-rate" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-ink-2">
-              <p className="font-medium text-ink">{t("bulk.sms.stop_rate_title", { rate: pct(stopRate.rate), limit: pct(stopRate.warn_at) })}</p>
-              <p className="mt-0.5">{t("bulk.sms.stop_rate_body", { stops: formatNumber(stopRate.stops), delivered: formatNumber(stopRate.delivered) })}</p>
-            </div>
-          )}
+          {/* The 30-day STOP-rate warning (serverView.stop_rate) is not shown while composing (owner, 2026-12-09): the
+              figures stay in the preview answer for the coming opt-out dashboard. */}
 
           {!sms.isMsg91 && (
             <div>

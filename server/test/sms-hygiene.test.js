@@ -108,9 +108,10 @@ describe("pure parts", () => {
     assert.equal(lineTypeFromLookup({ valid: false }), "invalid");
     assert.equal(lineTypeFromLookup({ valid: true, line_type_intelligence: { type: "landline" } }), "landline");
     assert.equal(lineTypeFromLookup({ valid: true, line_type_intelligence: { type: "nonFixedVoip" } }), "voip");
-    assert.equal(footerMode(undefined), "first");
+    assert.equal(footerMode(undefined), "off", "off unless chosen (owner, 2026-12-09)");
     assert.equal(footerMode("off"), "off");
-    assert.equal(footerMode("weird"), "first");
+    assert.equal(footerMode("weird"), "off");
+    assert.equal(footerMode("first"), "first");
   });
   test("settings: lookups off by default; limits are checked", () => {
     assert.deepEqual(cleanSettings({}), { lookup_enabled: false, lookup_monthly_cap: 1000, auto_dnd_enabled: true, auto_dnd_threshold: 3 });
@@ -122,8 +123,10 @@ describe("pure parts", () => {
 describe("bulk SMS opt-out footer", () => {
   test("first text to a number gets 'Reply STOP to opt out.'; the next bulk text does not; 'always' / 'off' / a message naming STOP", async () => {
     const c = await contact({ first_name: "Foot", phone: "+15552220001" });
-    const first = await bulk({ contactIds: [c.id], message: "Hi {{contact.first_name}}" });
-    assert.equal((await jobOf(first.actionId)).params.content.opt_out_footer, "first", "the default of a new bulk text");
+    const pc = await contact({ first_name: "Plain", phone: "+15552220009" });
+    const plain = await bulk({ contactIds: [pc.id], message: "Plain" });
+    assert.equal((await jobOf(plain.actionId)).params.content.opt_out_footer, "off", "the default of a new bulk text: no line (owner, 2026-12-09)");
+    const first = await bulk({ contactIds: [c.id], message: "Hi {{contact.first_name}}", opt_out_footer: "first" });
     await work();
     assert.equal(sendsTo("+15552220001").at(-1).body.Body, `Hi Foot\n\n${OPT_OUT_FOOTER}`);
     await bulk({ contactIds: [c.id], message: "Again" });

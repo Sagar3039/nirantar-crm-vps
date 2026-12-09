@@ -308,7 +308,7 @@ describe("bulk SMS / WhatsApp through the job runner", () => {
     assert.equal(job.status, "completed");
     assert.equal(job.stats.sent, 2);
     assert.equal(job.stats.skipped, 2);
-    assert.equal(lastTwilioSend().body.Body, "Hi B2\n\nReply STOP to opt out.", "first text to the number: the default opt-out footer");
+    assert.equal(lastTwilioSend().body.Body, "Hi B2", "no opt-out line unless chosen (owner, 2026-12-09)");
     const acts = (await db.pool.query("SELECT * FROM activities WHERE data->>'bulk_action_id' = $1", [r.actionId])).rows;
     assert.equal(acts.length, 2);
     assert.ok(acts.every((a) => a.data.automated === true && a.data.bulk_recipient_id));

@@ -252,7 +252,7 @@ export const STOP_RATE_WARN = 0.015;
 export const OPT_OUT_FOOTER = "Reply STOP to opt out.";
 export const FOOTER_MODES = Object.freeze(["first", "always", "off"]);
 /** The bulk composer's choice; new bulk texts default to "first" (the first text this sub-account sends the number). */
-export const footerMode = (v) => (FOOTER_MODES.includes(v) ? v : "first");
+export const footerMode = (v) => (FOOTER_MODES.includes(v) ? v : "off"); // off unless chosen (owner, 2026-12-09)
 const NAMES_STOP = /\bSTOP\b/i;
 
 /** Has this sub-account texted this number before (any outbound SMS on record)? */
