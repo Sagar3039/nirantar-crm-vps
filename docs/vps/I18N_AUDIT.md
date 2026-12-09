@@ -10,21 +10,21 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 867 | 767 | 397 | 3448 | 16539 | 82.7% |
+| 867 | 787 | 417 | 2766 | 17368 | 86.3% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 18332 | 18332 | 100% | 225 | 0 | 0 |
+| es | 19155 | 19155 | 100% | 233 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| pages | 27 | 3 | 1208 | 105 | 8% |
 | documents | 34 | 7 | 632 | 0 | 0% |
 | pipeline | 53 | 43 | 584 | 474 | 44.8% |
+| pages | 27 | 23 | 526 | 934 | 64% |
 | account:AccountCalendars | 1 | 0 | 216 | 0 | 0% |
 | suggestions | 7 | 0 | 191 | 0 | 0% |
 | subaccounts | 3 | 0 | 125 | 0 | 0% |
@@ -96,37 +96,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 `baseline` = listed in tests/i18n-untranslated.json (not translated yet). A file without the mark is held at zero by CI.
 
-<details><summary>pages: 1208 in 24 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/Team.jsx | 247 | 0 | baseline |
-| src/pages/SubAccounts.jsx | 116 | 0 | baseline |
-| src/pages/Reselling.jsx | 107 | 0 | baseline |
-| src/pages/Login.jsx | 98 | 0 | baseline |
-| src/pages/PlatformAgencies.jsx | 92 | 0 | baseline |
-| src/pages/AccountSnapshots.jsx | 83 | 0 | baseline |
-| src/pages/Dashboard.jsx | 74 | 0 | baseline |
-| src/pages/AcceptInvitation.jsx | 65 | 0 | baseline |
-| src/pages/PublicPay.jsx | 64 | 0 | baseline |
-| src/pages/Automations.jsx | 54 | 0 | baseline |
-| src/pages/PublicBooking.jsx | 36 | 0 | baseline |
-| src/pages/AgencyLaunchpad.jsx | 32 | 0 | baseline |
-| src/pages/Notifications.jsx | 25 | 0 | baseline |
-| src/pages/AffiliatePortal.jsx | 22 | 0 | baseline |
-| src/pages/SupportPage.jsx | 19 | 0 | baseline |
-| src/pages/TemplateLibrary.jsx | 18 | 0 | baseline |
-| src/pages/Reports.jsx | 14 | 0 | baseline |
-| src/pages/StatusPage.jsx | 13 | 0 | baseline |
-| src/pages/SubAccountConfig.jsx | 11 | 0 | baseline |
-| src/pages/Pipelines.jsx | 6 | 0 | baseline |
-| src/pages/Campaigns.jsx | 5 | 0 | baseline |
-| src/pages/AddOns.jsx | 4 | 0 | baseline |
-| src/pages/Ideas.jsx | 2 | 0 | baseline |
-| src/pages/LandingPage.jsx | 1 | 0 | baseline |
-
-</details>
-
 <details><summary>documents: 632 in 27 files</summary>
 
 | File | Hard-coded | Translated | |
@@ -175,6 +144,17 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | src/components/pipeline/manage/importModel.js | 21 | 0 | baseline |
 | src/components/pipeline/QuickContactModal.jsx | 19 | 0 | baseline |
 | src/components/pipeline/forecast/forecastMath.js | 7 | 0 | baseline |
+
+</details>
+
+<details><summary>pages: 526 in 4 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/pages/Team.jsx | 247 | 0 | baseline |
+| src/pages/SubAccounts.jsx | 116 | 0 | baseline |
+| src/pages/Login.jsx | 98 | 0 | baseline |
+| src/pages/AcceptInvitation.jsx | 65 | 0 | baseline |
 
 </details>
 

@@ -1,0 +1,124 @@
+{
+  "title": "Account Snapshots",
+  "description": "Capture a sub-account's setup, deploy it into other sub-accounts, or share it with another agency.",
+  "tabs": {
+    "all": "All",
+    "prebuilt": "Industry Templates",
+    "custom": "Your Snapshots"
+  },
+  "locked": {
+    "title": "Snapshots are not included in your plan",
+    "body": "You can look through the industry templates. Upgrade in Settings → Billing to create, deploy and share snapshots."
+  },
+  "search_ph": "Search snapshots…",
+  "count_one": "{{count}} snapshot",
+  "count_other": "{{count}} snapshots",
+  "loading": "Loading snapshots…",
+  "try_again": "Try Again",
+  "errors": {
+    "load": "Could not load snapshots.",
+    "load_title": "Snapshots could not be loaded",
+    "create": "Could not create the snapshot.",
+    "delete": "Could not delete the snapshot.",
+    "share_create": "Could not create a share link.",
+    "share_off": "Could not turn off the share link.",
+    "import": "Could not import the snapshot."
+  },
+  "empty": {
+    "no_match": "No snapshots match",
+    "no_match_body": "Nothing matches \"{{search}}\".",
+    "title": "No snapshots yet",
+    "body": "Create a snapshot from a sub-account you have set up, or import one from a share link.",
+    "clear_search": "Clear Search"
+  },
+  "card": {
+    "prebuilt": "Industry template",
+    "imported": "Imported snapshot",
+    "yours": "Your snapshot",
+    "shared": "Shared",
+    "delete_aria": "Delete {{name}}",
+    "no_description": "No description.",
+    "provided": "Provided by the platform",
+    "deployed_one": "Deployed {{count}} time",
+    "deployed_other": "Deployed {{count}} times",
+    "created": "Created {{date}}",
+    "share": "Share",
+    "deploy": "Deploy"
+  },
+  "summary": {
+    "workflows": "Workflows",
+    "email_templates": "Email templates",
+    "sms_templates": "SMS templates",
+    "snippets": "Snippets",
+    "pipelines": "Pipelines",
+    "calendars": "Calendars",
+    "calendar_groups": "Calendar groups",
+    "custom_fields": "Custom fields",
+    "custom_values": "Custom values",
+    "tags": "Tags",
+    "trigger_links": "Trigger links",
+    "forms": "Forms",
+    "smart_lists": "Smart lists",
+    "sites": "Sites",
+    "folders": "Folders"
+  },
+  "create": {
+    "action": "Create Snapshot",
+    "desc": "Copies the selected setup of a sub-account. Contacts, conversations and other customer data are never included.",
+    "creating": "Creating…",
+    "name": "Snapshot name",
+    "name_ph": "e.g. MedSpa Starter",
+    "description": "Description",
+    "description_ph": "What this snapshot sets up",
+    "source": "Copy from",
+    "include": "Include",
+    "need_sub_account": "Create a sub-account first: a snapshot copies the setup of an existing sub-account.",
+    "need_name": "Enter a snapshot name.",
+    "need_source": "Choose the sub-account to copy from.",
+    "need_include": "Choose at least one thing to include.",
+    "created": "Snapshot \"{{name}}\" created."
+  },
+  "delete": {
+    "title": "Delete snapshot \"{{name}}\"?",
+    "desc": "The snapshot and its share link are deleted. Sub-accounts it was deployed to keep their copies. This cannot be undone.",
+    "confirm": "Delete Snapshot",
+    "done": "Snapshot \"{{name}}\" deleted."
+  },
+  "view": {
+    "fallback_title": "Snapshot",
+    "deploy": "Deploy This Snapshot",
+    "captured": "Captured from {{source}} on {{date}}.",
+    "empty": "This snapshot is empty."
+  },
+  "share": {
+    "title": "Share Snapshot",
+    "desc": "Another agency can import a copy of \"{{name}}\" with this link.",
+    "new_title": "Create a new share link?",
+    "new_desc": "The current link stops working. Agencies that already imported the snapshot keep their copy.",
+    "create_new": "Create New Link",
+    "create": "Create Link",
+    "off_title": "Turn off the share link for \"{{name}}\"?",
+    "off_desc": "Anyone holding the link can no longer import this snapshot. Copies already imported are not affected.",
+    "off_confirm": "Turn Off Link",
+    "off_done": "Share link turned off.",
+    "turn_off": "Turn Off",
+    "copied": "Link copied.",
+    "copy_failed": "Could not copy. Select the link and copy it manually.",
+    "link": "Share link",
+    "link_hint": "Copy it now: for security only a fingerprint is stored, so this exact link is shown once.",
+    "own_copy": "The importing agency gets its own copy; later changes here are not sent to them.",
+    "on_hidden": "Sharing is on. The link was shown when it was created and cannot be displayed again. Create a new link to get one to copy (the old link then stops working), or turn sharing off."
+  },
+  "import": {
+    "action": "Import Snapshot",
+    "desc": "Paste a share link you received from another agency.",
+    "importing": "Importing…",
+    "checking": "Checking…",
+    "check": "Check Link",
+    "field": "Share link or token",
+    "shared_by": "Shared by {{name}}",
+    "need_token": "Paste a share link or token.",
+    "invalid": "This share link is not valid.",
+    "done": "Imported \"{{name}}\" into your snapshots."
+  }
+}

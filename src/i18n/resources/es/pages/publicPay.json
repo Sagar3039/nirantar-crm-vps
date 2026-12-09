@@ -1,0 +1,113 @@
+{
+  "loading": "Cargando",
+  "invalid_link": "Revisa el enlace que recibiste o contacta al negocio que te lo envió.",
+  "test_mode": "Modo de prueba",
+  "respond": "Responder",
+  "checkout_canceled": "Se canceló el pago. No se te hizo ningún cargo.",
+  "clear_checkout": "Borrar el estado del pago",
+  "errors": {
+    "not_test_card": "El modo de prueba solo acepta tarjetas de prueba de Stripe, por ejemplo 4242 4242 4242 4242. Nunca ingreses una tarjeta real aquí."
+  },
+  "done": {
+    "confirming": "Confirmando tu pago…",
+    "confirming_body": "Esto tarda unos segundos. Puedes cerrar esta página; tu recibo te llegará de Stripe.",
+    "title": "Pago recibido",
+    "paid_to": "Pagaste <amount>{{amount}}</amount> a {{business}}.",
+    "reference": "Referencia",
+    "test_mode": "Modo de prueba: no se movió dinero real.",
+    "download_receipt": "Descargar recibo en PDF"
+  },
+  "doc": {
+    "estimate": "Presupuesto",
+    "invoice": "Factura",
+    "payment": "Pago",
+    "due": "Vence el {{date}}",
+    "valid_until": "Válido hasta el {{date}}",
+    "prepared_for": "Preparado para",
+    "billed_to": "Facturado a"
+  },
+  "gst": {
+    "seller_gstin": "GSTIN de {{business}}:",
+    "your_gstin": "Tu GSTIN:",
+    "place_of_supply": "Lugar de suministro:",
+    "tax": "Impuesto:",
+    "zero_rated": "Exportación con tasa cero",
+    "no_gst": "Sin GST"
+  },
+  "totals": {
+    "discount": "Descuento",
+    "taxable_value": "Valor imponible",
+    "tax": "Impuesto",
+    "total": "Total",
+    "credit_notes": "Notas de crédito",
+    "paid_so_far": "Pagado hasta ahora",
+    "balance_due": "Saldo pendiente"
+  },
+  "recurring": {
+    "notice": "Esta compra inicia una suscripción: {{items}}. Cancela cuando quieras contactando a {{business}}.",
+    "day_one": "por día",
+    "day_many": "cada {{count}} días",
+    "day_other": "cada {{count}} días",
+    "week_one": "por semana",
+    "week_many": "cada {{count}} semanas",
+    "week_other": "cada {{count}} semanas",
+    "month_one": "al mes",
+    "month_many": "cada {{count}} meses",
+    "month_other": "cada {{count}} meses",
+    "year_one": "al año",
+    "year_many": "cada {{count}} años",
+    "year_other": "cada {{count}} años",
+    "trial_one": "después de una prueba de {{count}} día",
+    "trial_many": "después de una prueba de {{count}} días",
+    "trial_other": "después de una prueba de {{count}} días"
+  },
+  "banner": {
+    "accepted": "Aceptado. ¡Gracias!",
+    "accepted_by": "Aceptado por {{name}}. ¡Gracias!",
+    "accepted_on": "Aceptado el {{date}}. ¡Gracias!",
+    "accepted_by_on": "Aceptado por {{name}} el {{date}}. ¡Gracias!",
+    "estimate_declined": "Rechazaste este presupuesto.",
+    "estimate_expired": "Este presupuesto venció. Pide uno nuevo al negocio.",
+    "estimate_void": "Este presupuesto fue retirado.",
+    "estimate_draft": "Este presupuesto aún no se ha enviado.",
+    "invoice_paid": "Esta factura ya está pagada. ¡Gracias!",
+    "invoice_void": "Esta factura fue anulada.",
+    "invoice_refunded": "Esta factura fue reembolsada.",
+    "invoice_draft": "Esta factura aún no se ha enviado.",
+    "link_inactive": "Este enlace de pago ya no está activo.",
+    "on_hold": "El negocio está revisando esta factura. Contáctalo antes de volver a pagar.",
+    "not_ready": "Este negocio aún no termina de configurar los pagos en línea."
+  },
+  "estimate": {
+    "decline_title": "Rechazar presupuesto",
+    "reason": "Motivo (opcional)",
+    "back": "Volver",
+    "accept_title": "Aceptar presupuesto",
+    "accept_body": "Escribe tu nombre completo para aceptar. Luego {{business}} te enviará una factura.",
+    "full_name": "Nombre completo",
+    "accept": "Aceptar {{amount}}",
+    "decline": "Rechazar"
+  },
+  "form": {
+    "title_test": "Pagar con tarjeta (modo de prueba)",
+    "title": "Paga de forma segura",
+    "email": "Correo electrónico",
+    "name": "Nombre",
+    "phone": "Teléfono",
+    "coupon": "Código de cupón",
+    "coupon_applied": "<code>{{code}}</code> aplicado",
+    "remove": "Quitar",
+    "apply": "Aplicar",
+    "name_on_card": "Nombre en la tarjeta",
+    "test_card_number": "Número de tarjeta de prueba",
+    "expiry": "Vencimiento",
+    "expiry_placeholder": "MM / AA",
+    "processing": "Procesando…",
+    "opening_stripe": "Abriendo Stripe…",
+    "pay": "Pagar {{amount}}",
+    "pay_stripe": "Pagar {{amount}} con Stripe",
+    "test_notice": "Modo de prueba: no se mueve dinero real y se rechazan las tarjetas reales.",
+    "test_any_expiry": "Cualquier fecha de vencimiento futura y cualquier CVC.",
+    "stripe_notice": "Terminarás de pagar en la página de pago segura de Stripe. {{business}} nunca ve los datos de tu tarjeta."
+  }
+}

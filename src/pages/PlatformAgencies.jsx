@@ -20,11 +20,13 @@ import { ErrorBox, Notice, useAsync, fmtDate, fmtMicros, fmtMoney } from "@/comp
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
+import { useTranslation } from "@/i18n/react";
 
-const ADJUST_KINDS = [{ key: "wallet", label: "Wallet balance" }, { key: "credit", label: "Account credit" }];
-const ADJUST_DIRECTIONS = [{ key: "add", label: "Add" }, { key: "remove", label: "Remove" }];
-const KIND_NAME = { wallet: "Wallet balance", credit: "Account credit" };
-const KIND_SHORT = { wallet: "Wallet", credit: "Credit" };
+// Kinds and directions are server values; their labels are translated where they are shown.
+const adjustKinds = (t) => [{ key: "wallet", label: t("platformAgencies.adjust.kind.wallet") }, { key: "credit", label: t("platformAgencies.adjust.kind.credit") }];
+const adjustDirections = (t) => [{ key: "add", label: t("platformAgencies.adjust.direction.add") }, { key: "remove", label: t("platformAgencies.adjust.direction.remove") }];
+const kindName = (t, kind) => (kind === "wallet" ? t("platformAgencies.adjust.kind.wallet") : kind === "credit" ? t("platformAgencies.adjust.kind.credit") : undefined);
+const kindShort = (t, kind) => (kind === "wallet" ? t("platformAgencies.adjust.kind_short.wallet") : kind === "credit" ? t("platformAgencies.adjust.kind_short.credit") : undefined);
 
 /**
  * Platform admin: add or remove an agency's wallet balance or account credit, with a required reason
@@ -33,6 +35,7 @@ const KIND_SHORT = { wallet: "Wallet", credit: "Credit" };
  * replaces it for the next adjustment.
  */
 function AdjustBalanceDialog({ agency, onClose }) {
+  const { t } = useTranslation("pages");
   const uid = useId();
   const ids = { amount: `${uid}-amount`, reason: `${uid}-reason`, reasonHint: `${uid}-reason-hint`, blocked: `${uid}-blocked`, history: `${uid}-history` };
   const target = useMemo(() => ({ scope: "agency", agencyId: agency.id }), [agency.id]);
@@ -52,7 +55,7 @@ function AdjustBalanceDialog({ agency, onClose }) {
     ? { walletMinor: Math.floor(Number(account.wallet?.balance_micros || 0) / MICROS_PER_MINOR), creditMinor: Number(account.credit_cents || 0) }
     : {};
   const draft = adjustmentDraft(form, currency, balances);
-  const blockers = account ? draft.blockers : [summary.error ? "The current balances couldn't be loaded." : "Loading the current balances…"];
+  const blockers = account ? draft.blockers : [summary.error ? t("platformAgencies.adjust.balances_failed") : t("platformAgencies.adjust.balances_loading")];
   const blocked = blockers.length > 0;
   const adjustments = [...(history.data?.adjustments || [])].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
 
@@ -66,14 +69,14 @@ function AdjustBalanceDialog({ agency, onClose }) {
       const res = await bill(target, "admin_adjust", { kind: form.kind, amount_minor: draft.amountMinor, reason: draft.reason, request_id: requestId });
       const adj = res?.adjustment || {};
       const amount = fmtMoney(adj.amount_minor ?? draft.amountMinor, adj.currency || currency, { sign: true });
-      const what = KIND_NAME[adj.kind || form.kind];
-      toast.success(res?.duplicate ? `Already recorded: ${what} ${amount}. It was not applied twice.` : `${what} adjusted: ${amount}`);
+      const what = kindName(t, adj.kind || form.kind);
+      toast.success(res?.duplicate ? t("platformAgencies.adjust.toast_duplicate", { what, amount }) : t("platformAgencies.adjust.toast_done", { what, amount }));
       setRequestId(newRequestId());
       setForm((f) => ({ ...f, amount: "", reason: "" }));
       summary.reload();
       history.reload();
     } catch (err) {
-      setError(err?.message || "The adjustment couldn't be saved. Try again.");
+      setError(err?.message || t("platformAgencies.adjust.save_failed"));
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -81,8 +84,10 @@ function AdjustBalanceDialog({ agency, onClose }) {
   };
 
   const submitLabel = draft.amountMinor
-    ? `${form.direction === "remove" ? "Remove" : "Add"} ${money(Math.abs(draft.amountMinor))} ${form.direction === "remove" ? "from" : "to"} ${KIND_SHORT[form.kind]}`
-    : "Apply Adjustment";
+    ? (form.direction === "remove"
+      ? t("platformAgencies.adjust.submit_remove", { amount: money(Math.abs(draft.amountMinor)), target: kindShort(t, form.kind) })
+      : t("platformAgencies.adjust.submit_add", { amount: money(Math.abs(draft.amountMinor)), target: kindShort(t, form.kind) }))
+    : t("platformAgencies.adjust.submit");
   const segmentLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
 
   return (
@@ -90,23 +95,23 @@ function AdjustBalanceDialog({ agency, onClose }) {
       <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit} noValidate>
           <div className="border-b border-line px-5 py-4 pr-12">
-            <DialogTitle className="text-[15px] font-semibold text-ink">Adjust Balance</DialogTitle>
-            <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">Add or remove wallet balance or account credit for {agency.name}.</DialogDescription>
+            <DialogTitle className="text-[15px] font-semibold text-ink">{t("platformAgencies.adjust.title")}</DialogTitle>
+            <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">{t("platformAgencies.adjust.desc", { name: agency.name })}</DialogDescription>
           </div>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {summary.error ? (
               <ErrorBox message={summary.error} onRetry={summary.reload} />
             ) : !account ? (
-              <p role="status" className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading balances…</p>
+              <p role="status" className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("platformAgencies.adjust.loading_balances")}</p>
             ) : (
               <dl className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
-                  <dt className="text-[12px] text-ink-3">Wallet balance</dt>
+                  <dt className="text-[12px] text-ink-3">{t("platformAgencies.adjust.kind.wallet")}</dt>
                   <dd className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">{fmtMicros(account.wallet?.balance_micros || 0, 2, currency)}</dd>
                 </div>
                 <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
-                  <dt className="text-[12px] text-ink-3">Account credit</dt>
+                  <dt className="text-[12px] text-ink-3">{t("platformAgencies.adjust.kind.credit")}</dt>
                   <dd className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">{money(account.credit_cents || 0)}</dd>
                 </div>
               </dl>
@@ -114,52 +119,52 @@ function AdjustBalanceDialog({ agency, onClose }) {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <span className={segmentLabel} aria-hidden="true">Adjust</span>
-                <Segmented aria-label="What to adjust" items={ADJUST_KINDS} value={form.kind} onChange={(k) => set("kind", k)} />
+                <span className={segmentLabel} aria-hidden="true">{t("platformAgencies.adjust.field_kind")}</span>
+                <Segmented aria-label={t("platformAgencies.adjust.field_kind_aria")} items={adjustKinds(t)} value={form.kind} onChange={(k) => set("kind", k)} />
               </div>
               <div>
-                <span className={segmentLabel} aria-hidden="true">Direction</span>
-                <Segmented aria-label="Add or remove" items={ADJUST_DIRECTIONS} value={form.direction} onChange={(k) => set("direction", k)} />
+                <span className={segmentLabel} aria-hidden="true">{t("platformAgencies.adjust.field_direction")}</span>
+                <Segmented aria-label={t("platformAgencies.adjust.field_direction_aria")} items={adjustDirections(t)} value={form.direction} onChange={(k) => set("direction", k)} />
               </div>
             </div>
 
             <div>
-              <Label htmlFor={ids.amount} className={segmentLabel}>Amount ({currencySymbol(currency)})</Label>
+              <Label htmlFor={ids.amount} className={segmentLabel}>{t("platformAgencies.adjust.amount", { symbol: currencySymbol(currency) })}</Label>
               <Input id={ids.amount} name="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" className="tabular-nums sm:max-w-[220px]"
                 value={form.amount} onChange={(e) => set("amount", e.target.value)} />
             </div>
 
             <div>
-              <Label htmlFor={ids.reason} className={segmentLabel}>Reason<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></Label>
+              <Label htmlFor={ids.reason} className={segmentLabel}>{t("platformAgencies.adjust.reason")}<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></Label>
               <Textarea id={ids.reason} name="reason" rows={3} required aria-describedby={ids.reasonHint}
-                placeholder="e.g. Goodwill credit for the SMS outage on 18 Nov"
+                placeholder={t("platformAgencies.adjust.reason_ph")}
                 value={form.reason} onChange={(e) => set("reason", e.target.value)} />
               <p id={ids.reasonHint} className={cn("mt-1.5 text-[12px] tabular-nums", form.reason.trim().length > ADJUST_REASON_MAX ? "text-red-400" : "text-ink-3")}>
-                3 to {ADJUST_REASON_MAX} characters · {form.reason.trim().length}/{ADJUST_REASON_MAX}
+                {t("platformAgencies.adjust.reason_hint", { max: ADJUST_REASON_MAX, length: form.reason.trim().length })}
               </p>
             </div>
 
             <Notice tone="neutral" icon={ScrollText}>
-              Every adjustment is recorded in the agency&rsquo;s ledger and audit log with your name.
+              {t("platformAgencies.adjust.notice")}
             </Notice>
 
             {error && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{error}</p>}
 
             <section aria-labelledby={ids.history} className="border-t border-line pt-4">
-              <h3 id={ids.history} className="text-[13px] font-semibold text-ink">Recent Adjustments</h3>
+              <h3 id={ids.history} className="text-[13px] font-semibold text-ink">{t("platformAgencies.adjust.history_title")}</h3>
               {history.error ? (
                 <div className="mt-2"><ErrorBox message={history.error} onRetry={history.reload} /></div>
               ) : !history.data ? (
-                <p role="status" className="mt-2 text-[12.5px] text-ink-3">Loading…</p>
+                <p role="status" className="mt-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p>
               ) : adjustments.length === 0 ? (
-                <p className="mt-1 text-[12.5px] text-ink-3">No adjustments yet.</p>
+                <p className="mt-1 text-[12.5px] text-ink-3">{t("platformAgencies.adjust.history_empty")}</p>
               ) : (
                 <ul className="mt-2 divide-y divide-line rounded-lg border border-line">
                   {adjustments.map((a) => (
                     <li key={a.id} className="px-3 py-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="flex items-center gap-2 text-[12px] text-ink-3">
-                          <StatusPill dot={false}>{KIND_SHORT[a.kind] || a.kind}</StatusPill>
+                          <StatusPill dot={false}>{kindShort(t, a.kind) || a.kind}</StatusPill>
                           {fmtDate(a.created_at, true)}
                         </span>
                         <span className={cn("text-[13px] font-semibold tabular-nums", a.amount_minor < 0 ? "text-ink" : "text-emerald-300")}>
@@ -168,9 +173,9 @@ function AdjustBalanceDialog({ agency, onClose }) {
                       </div>
                       <p className="mt-1 break-words text-[12.5px] text-ink-2">{a.reason}</p>
                       <p className="mt-0.5 text-[12px] text-ink-3">
-                        By {a.admin_email || a.admin_uid || "a platform admin"}
                         {a.balance_after_minor != null && Number.isFinite(Number(a.balance_after_minor))
-                          ? ` · ${KIND_NAME[a.kind] || "Balance"} after: ${fmtMoney(a.balance_after_minor, a.currency || currency)}` : ""}
+                          ? t("platformAgencies.adjust.by_after", { who: a.admin_email || a.admin_uid || t("platformAgencies.adjust.by_fallback"), what: kindName(t, a.kind) || t("platformAgencies.adjust.balance_fallback"), amount: fmtMoney(a.balance_after_minor, a.currency || currency) })
+                          : t("platformAgencies.adjust.by", { who: a.admin_email || a.admin_uid || t("platformAgencies.adjust.by_fallback") })}
                       </p>
                     </li>
                   ))}
@@ -181,12 +186,12 @@ function AdjustBalanceDialog({ agency, onClose }) {
 
           <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
             <p id={ids.blocked} className="mr-auto min-w-0 flex-1 text-[12px] text-ink-3">{blocked ? blockers.join(" ") : null}</p>
-            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Close</Button>
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>{t("common:actions.close")}</Button>
             <Button type="submit" aria-disabled={blocked || submitting || undefined} aria-busy={submitting || undefined}
               aria-describedby={blocked ? ids.blocked : undefined}
               className={cn((blocked || submitting) && "cursor-not-allowed opacity-50")}>
               {submitting && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {submitting ? "Saving…" : submitLabel}
+              {submitting ? t("common:status.saving") : submitLabel}
             </Button>
           </div>
         </form>
@@ -196,6 +201,7 @@ function AdjustBalanceDialog({ agency, onClose }) {
 }
 
 export default function PlatformAgencies() {
+  const { t } = useTranslation("pages");
   const navigate = useNavigate();
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
   const [agencies, setAgencies] = useState([]);
@@ -235,7 +241,7 @@ export default function PlatformAgencies() {
       setUserCounts(uCounts);
     } catch (err) {
       console.error("Failed to load agencies:", err);
-      toast.error("Failed to load agencies");
+      toast.error(t("platformAgencies.toast.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -251,7 +257,7 @@ export default function PlatformAgencies() {
         name: form.name.trim(),
         owner_email: form.owner_email.trim() || null
       });
-      toast.success("Agency created successfully");
+      toast.success(t("platformAgencies.toast.created"));
       setShowForm(false);
       setForm({ name: "", owner_email: "" });
       if (res.data?.id) {
@@ -260,7 +266,7 @@ export default function PlatformAgencies() {
       load();
     } catch (err) {
       console.error(err);
-      toast.error(err.message || "Failed to create agency");
+      toast.error(err.message || t("platformAgencies.toast.create_failed"));
     } finally {
       setCreating(false);
     }
@@ -275,12 +281,12 @@ export default function PlatformAgencies() {
         name: editForm.name.trim(),
         status: editForm.status,
       });
-      toast.success("Agency updated successfully");
+      toast.success(t("platformAgencies.toast.updated"));
       setEditAgency(null);
       load();
     } catch (err) {
       console.error(err);
-      toast.error(err.message || "Failed to update agency");
+      toast.error(err.message || t("platformAgencies.toast.update_failed"));
     } finally {
       setUpdating(false);
     }
@@ -288,13 +294,13 @@ export default function PlatformAgencies() {
 
   const handleSwitchAgency = (agency) => {
     setActiveAgencyId(agency.id);
-    toast.success(`Switched active context to: ${agency.name}`);
+    toast.success(t("platformAgencies.toast.switched", { name: agency.name }));
     navigate("/dashboard");
   };
 
   const handleViewAllAgencies = () => {
     setActiveAgencyId(null);
-    toast.info("Switched to Global Multi-Agency Overview");
+    toast.info(t("platformAgencies.toast.view_all"));
   };
 
   const toggleStatus = async (agency) => {
@@ -303,33 +309,33 @@ export default function PlatformAgencies() {
     if (nextStatus === "suspended") {
       const subs = subAccountCounts[agency.id] || 0;
       const ok = await confirmAction({
-        title: `Suspend "${agency.name || "this agency"}"?`,
-        description: `Everyone in this agency${subs ? ` and its ${subs} sub-account${subs === 1 ? "" : "s"}` : ""} is locked out until you reactivate it. Nothing is deleted.`,
-        confirmText: "Suspend Agency",
+        title: t("platformAgencies.suspend.title", { name: agency.name || t("platformAgencies.suspend.this_agency") }),
+        description: subs ? t("platformAgencies.suspend.desc_subs", { count: subs }) : t("platformAgencies.suspend.desc"),
+        confirmText: t("platformAgencies.suspend.confirm"),
         tone: "danger",
       });
       if (!ok) return;
     }
     try {
       await vpsCallable("updateAgency")({ agencyId: agency.id, status: nextStatus });
-      toast.success(nextStatus === "suspended" ? "Agency suspended" : "Agency reactivated");
+      toast.success(nextStatus === "suspended" ? t("platformAgencies.toast.suspended") : t("platformAgencies.toast.reactivated"));
       load();
     } catch (err) {
-      toast.error(err.message || "Failed to update agency");
+      toast.error(err.message || t("platformAgencies.toast.update_failed"));
     }
   };
 
   const handleDelete = async (agency) => {
-    if (!(await confirmAction({ title: `Delete "${agency.name}"?`, description: "The agency is permanently deleted. This only works if it has no sub-accounts left.", confirmText: "Delete Agency", typeToConfirm: agency.name || undefined }))) return;
+    if (!(await confirmAction({ title: t("platformAgencies.delete.title", { name: agency.name }), description: t("platformAgencies.delete.desc"), confirmText: t("platformAgencies.delete.confirm"), typeToConfirm: agency.name || undefined }))) return;
     try {
       await vpsCallable("deleteAgency")({ agencyId: agency.id });
       if (activeAgencyId === agency.id) {
         setActiveAgencyId(null);
       }
-      toast.success("Agency deleted");
+      toast.success(t("platformAgencies.toast.deleted"));
       load();
     } catch (err) {
-      toast.error(err.message || "Failed to delete agency");
+      toast.error(err.message || t("platformAgencies.toast.delete_failed"));
     }
   };
 
@@ -338,13 +344,15 @@ export default function PlatformAgencies() {
   const activeAgenciesCount = agencies.filter((a) => a.status !== "suspended").length;
 
   const labelCls = "mb-1.5 block text-[12.5px] font-medium text-ink-3";
-  const focusName = activeAgencyId ? (agencies.find((a) => a.id === activeAgencyId)?.name || activeAgencyId) : "All Agencies";
+  const focusName = activeAgencyId ? (agencies.find((a) => a.id === activeAgencyId)?.name || activeAgencyId) : t("platformAgencies.scope.all");
+  // Status ids stay English (compared and saved); only the label is translated.
+  const statusLabel = (s) => (s === "suspended" ? t("platformAgencies.status.suspended") : !s || s === "active" ? t("platformAgencies.status.active") : s);
 
   return (
     <Page>
       <PageHeader
-        title="Agencies"
-        description="Create, open, suspend and remove agencies on the platform."
+        title={t("platformAgencies.title")}
+        description={t("platformAgencies.description")}
         actions={
           <>
             <Button
@@ -352,47 +360,47 @@ export default function PlatformAgencies() {
               size="icon"
               onClick={load}
               disabled={loading}
-              aria-label="Refresh"
-              title="Refresh"
+              aria-label={t("common:actions.refresh")}
+              title={t("common:actions.refresh")}
               className="h-8 w-8 text-ink-3"
             >
               <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
             </Button>
             <Button size="sm" onClick={() => setShowForm(true)}>
               <Plus aria-hidden="true" />
-              Create Agency
+              {t("platformAgencies.create")}
             </Button>
           </>
         }
       />
 
       <StatGrid>
-        <StatCard label="Agencies" value={agencies.length} hint={`${activeAgenciesCount} active`} icon={Shield} />
-        <StatCard label="Sub-Accounts" value={totalSubAccounts} hint="Across all agencies" icon={Building2} />
-        <StatCard label="Members" value={totalUsers} hint="Owners, admins and staff" icon={UsersIcon} />
+        <StatCard label={t("platformAgencies.stats.agencies")} value={agencies.length} hint={t("platformAgencies.stats.active", { count: activeAgenciesCount })} icon={Shield} />
+        <StatCard label={t("platformAgencies.stats.sub_accounts")} value={totalSubAccounts} hint={t("platformAgencies.stats.sub_accounts_hint")} icon={Building2} />
+        <StatCard label={t("platformAgencies.stats.members")} value={totalUsers} hint={t("platformAgencies.stats.members_hint")} icon={UsersIcon} />
         <div className="panel p-4">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[12.5px] font-medium text-ink-3">Current Scope</p>
+            <p className="text-[12.5px] font-medium text-ink-3">{t("platformAgencies.scope.current")}</p>
             <Layers aria-hidden="true" className="h-4 w-4 text-ink-4" />
           </div>
           <p className="mt-2 truncate text-[18px] font-semibold leading-8 tracking-[-0.01em] text-ink">{focusName}</p>
           {activeAgencyId ? (
             <button type="button" onClick={handleViewAllAgencies} className="mt-1 text-[12px] font-medium text-blue-300 hover:underline">
-              Reset to All Agencies
+              {t("platformAgencies.scope.reset")}
             </button>
           ) : (
-            <p className="mt-1 text-[12px] text-ink-3">Viewing every agency</p>
+            <p className="mt-1 text-[12px] text-ink-3">{t("platformAgencies.scope.viewing_all")}</p>
           )}
         </div>
       </StatGrid>
 
-      <Section title="All Agencies" flush>
+      <Section title={t("platformAgencies.scope.all")} flush>
         {!loading && agencies.length === 0 ? (
           <EmptyState
             icon={Shield}
-            title="No agencies yet"
-            body="Create the first agency, then invite its owner."
-            action={<Button size="sm" onClick={() => setShowForm(true)}><Plus aria-hidden="true" /> Create Agency</Button>}
+            title={t("platformAgencies.empty.title")}
+            body={t("platformAgencies.empty.body")}
+            action={<Button size="sm" onClick={() => setShowForm(true)}><Plus aria-hidden="true" /> {t("platformAgencies.create")}</Button>}
           />
         ) : (
           <ul className="divide-y divide-line border-t border-line">
@@ -411,29 +419,29 @@ export default function PlatformAgencies() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-[13.5px] font-medium text-ink">{agency.name}</span>
-                        <StatusPill tone={suspended ? "red" : "green"} className="capitalize">{agency.status || "active"}</StatusPill>
+                        <StatusPill tone={suspended ? "red" : "green"} className="capitalize">{statusLabel(agency.status)}</StatusPill>
                         {isSelected && (
-                          <StatusPill tone="blue" dot={false}><Check className="h-3 w-3" aria-hidden="true" /> Current Scope</StatusPill>
+                          <StatusPill tone="blue" dot={false}><Check className="h-3 w-3" aria-hidden="true" /> {t("platformAgencies.scope.current")}</StatusPill>
                         )}
                       </div>
                       <p className="mt-0.5 truncate text-[12px] text-ink-3">
                         {agency.owner_email ? `${agency.owner_email} · ` : ""}
-                        {subAccountCounts[agency.id] || 0} sub-accounts · {userCounts[agency.id] || 0} members
+                        {t("platformAgencies.row.sub_accounts", { count: subAccountCounts[agency.id] || 0 })} · {t("platformAgencies.row.members", { count: userCounts[agency.id] || 0 })}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex flex-shrink-0 items-center gap-1">
                     <Button size="sm" variant="outline" className="h-7" onClick={() => handleSwitchAgency(agency)}>
-                      {isSelected ? "Open Dashboard" : "Manage Agency"}
+                      {isSelected ? t("platformAgencies.row.open_dashboard") : t("platformAgencies.row.manage")}
                       <ArrowRight aria-hidden="true" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-ink-3"
-                      aria-label={`Edit ${agency.name}`}
-                      title="Edit agency"
+                      aria-label={t("platformAgencies.row.edit_aria", { name: agency.name })}
+                      title={t("platformAgencies.row.edit_title")}
                       onClick={() => {
                         setEditAgency(agency);
                         setEditForm({ name: agency.name || "", owner_email: agency.owner_email || "", status: agency.status || "active" });
@@ -445,8 +453,8 @@ export default function PlatformAgencies() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-ink-3"
-                      aria-label={`Adjust balance for ${agency.name}`}
-                      title="Adjust balance"
+                      aria-label={t("platformAgencies.row.adjust_aria", { name: agency.name })}
+                      title={t("platformAgencies.row.adjust_title")}
                       onClick={() => setAdjustAgency(agency)}
                     >
                       <Wallet aria-hidden="true" />
@@ -455,8 +463,8 @@ export default function PlatformAgencies() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-ink-3"
-                      aria-label={suspended ? `Reactivate ${agency.name}` : `Suspend ${agency.name}`}
-                      title={suspended ? "Reactivate agency" : "Suspend agency"}
+                      aria-label={suspended ? t("platformAgencies.row.reactivate_aria", { name: agency.name }) : t("platformAgencies.row.suspend_aria", { name: agency.name })}
+                      title={suspended ? t("platformAgencies.row.reactivate_title") : t("platformAgencies.row.suspend_title")}
                       onClick={() => toggleStatus(agency)}
                     >
                       {suspended ? <CheckCircle2 aria-hidden="true" /> : <Ban aria-hidden="true" />}
@@ -465,8 +473,8 @@ export default function PlatformAgencies() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-ink-3 hover:bg-red-500/10 hover:text-red-300"
-                      aria-label={`Delete ${agency.name}`}
-                      title="Delete agency"
+                      aria-label={t("platformAgencies.row.delete_aria", { name: agency.name })}
+                      title={t("platformAgencies.row.delete_title")}
                       onClick={() => handleDelete(agency)}
                     >
                       <Trash2 aria-hidden="true" />
@@ -483,26 +491,26 @@ export default function PlatformAgencies() {
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Agency</DialogTitle>
-            <DialogDescription>Each agency is a separate workspace with its own sub-accounts and team.</DialogDescription>
+            <DialogTitle>{t("platformAgencies.create")}</DialogTitle>
+            <DialogDescription>{t("platformAgencies.form.create_desc")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label htmlFor="new-agency-name" className={labelCls}>Agency name *</Label>
+              <Label htmlFor="new-agency-name" className={labelCls}>{t("platformAgencies.form.name")}</Label>
               <Input
                 id="new-agency-name"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="e.g. Apex Digital Media"
+                placeholder={t("platformAgencies.form.name_ph")}
               />
             </div>
             <div>
-              <Label htmlFor="new-agency-owner" className={labelCls}>Owner email (optional)</Label>
+              <Label htmlFor="new-agency-owner" className={labelCls}>{t("platformAgencies.form.owner")}</Label>
               <Input
                 id="new-agency-owner"
                 value={form.owner_email}
                 onChange={(e) => setForm((f) => ({ ...f, owner_email: e.target.value }))}
-                placeholder="e.g. owner@apexdigital.com"
+                placeholder={t("platformAgencies.form.owner_ph")}
                 type="email"
                 name="owner_email"
                 autoComplete="off"
@@ -511,9 +519,9 @@ export default function PlatformAgencies() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setShowForm(false)}>{t("common:actions.cancel")}</Button>
             <Button onClick={handleCreate} disabled={creating || !form.name.trim()}>
-              {creating ? "Creating…" : "Create Agency"}
+              {creating ? t("platformAgencies.form.creating") : t("platformAgencies.create")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -523,12 +531,12 @@ export default function PlatformAgencies() {
       <Dialog open={Boolean(editAgency)} onOpenChange={(open) => !open && setEditAgency(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Agency</DialogTitle>
-            <DialogDescription>Change the agency name or status.</DialogDescription>
+            <DialogTitle>{t("platformAgencies.form.edit_title")}</DialogTitle>
+            <DialogDescription>{t("platformAgencies.form.edit_desc")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label htmlFor="edit-agency-name" className={labelCls}>Agency name *</Label>
+              <Label htmlFor="edit-agency-name" className={labelCls}>{t("platformAgencies.form.name")}</Label>
               <Input
                 id="edit-agency-name"
                 value={editForm.name}
@@ -536,22 +544,22 @@ export default function PlatformAgencies() {
               />
             </div>
             <div>
-              <Label htmlFor="edit-agency-status" className={labelCls}>Status</Label>
+              <Label htmlFor="edit-agency-status" className={labelCls}>{t("platformAgencies.form.status")}</Label>
               <select
                 id="edit-agency-status"
                 value={editForm.status}
                 onChange={(e) => setEditForm((f) => ({ ...f, status: e.target.value }))}
                 className="h-9 w-full rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] text-ink"
               >
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
+                <option value="active">{t("platformAgencies.form.status_active")}</option>
+                <option value="suspended">{t("platformAgencies.form.status_suspended")}</option>
               </select>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setEditAgency(null)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setEditAgency(null)}>{t("common:actions.cancel")}</Button>
             <Button onClick={handleUpdate} disabled={updating || !editForm.name.trim()}>
-              {updating ? "Saving…" : "Save Changes"}
+              {updating ? t("common:status.saving") : t("common:actions.save_changes")}
             </Button>
           </DialogFooter>
         </DialogContent>

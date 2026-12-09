@@ -13,20 +13,24 @@ import {
   previewSharedSnapshot, importSharedSnapshot, snapshotShareUrl, parseShareToken, SNAPSHOT_COMPONENT_GROUPS,
 } from "@/lib/snapshotsApi";
 import DeploySnapshotDialog, { SnapshotContents, useAgencySubAccounts } from "@/components/snapshots/DeploySnapshotDialog";
+import { useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 const ALL_GROUPS = SNAPSHOT_COMPONENT_GROUPS.map((g) => g.key);
 const emptyCreateForm = (sourceSubAccountId = "") => ({ name: "", description: "", sourceSubAccountId, includeComponents: ALL_GROUPS });
 
-const SUMMARY_LABELS = {
-  workflows: "Workflows", email_templates: "Email templates", sms_templates: "SMS templates", snippets: "Snippets",
-  pipelines: "Pipelines", calendars: "Calendars", calendar_groups: "Calendar groups", custom_fields: "Custom fields",
-  custom_values: "Custom values", tags: "Tags", trigger_links: "Trigger links", forms: "Forms", smart_lists: "Smart lists",
-  sites: "Sites", folders: "Folders",
-};
+// Summary keys are server values; only their labels are translated.
+const summaryLabels = (t) => ({
+  workflows: t("snapshots.summary.workflows"), email_templates: t("snapshots.summary.email_templates"), sms_templates: t("snapshots.summary.sms_templates"), snippets: t("snapshots.summary.snippets"),
+  pipelines: t("snapshots.summary.pipelines"), calendars: t("snapshots.summary.calendars"), calendar_groups: t("snapshots.summary.calendar_groups"), custom_fields: t("snapshots.summary.custom_fields"),
+  custom_values: t("snapshots.summary.custom_values"), tags: t("snapshots.summary.tags"), trigger_links: t("snapshots.summary.trigger_links"), forms: t("snapshots.summary.forms"), smart_lists: t("snapshots.summary.smart_lists"),
+  sites: t("snapshots.summary.sites"), folders: t("snapshots.summary.folders"),
+});
 
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
+const fmtDate = (iso) => (iso ? formatDate(iso, { month: "short", day: "numeric", year: "numeric" }) : "");
 
 export default function AccountSnapshots() {
+  const { t } = useTranslation("pages");
   const { activeAgencyId, user } = useAuth();
   const ent = useEntitlements();
   const agencyId = activeAgencyId || user?.agencyId || user?.agency_id;
@@ -65,7 +69,7 @@ export default function AccountSnapshots() {
       const res = await listSnapshots(agencyId);
       setSnapshots(res.snapshots || []);
     } catch (err) {
-      setLoadError(err.message || "Could not load snapshots.");
+      setLoadError(err.message || t("snapshots.errors.load"));
     } finally {
       setLoading(false);
     }
@@ -95,7 +99,7 @@ export default function AccountSnapshots() {
 
   const openCreate = () => {
     if (subs.items.length === 0) {
-      toast.error("Create a sub-account first: a snapshot copies the setup of an existing sub-account.");
+      toast.error(t("snapshots.create.need_sub_account"));
       return;
     }
     setCreateForm(emptyCreateForm(subs.items[0].id));
@@ -103,17 +107,17 @@ export default function AccountSnapshots() {
   };
 
   const handleCreate = async () => {
-    if (!createForm.name.trim()) return toast.error("Enter a snapshot name.");
-    if (!createForm.sourceSubAccountId) return toast.error("Choose the sub-account to copy from.");
-    if (createForm.includeComponents.length === 0) return toast.error("Choose at least one thing to include.");
+    if (!createForm.name.trim()) return toast.error(t("snapshots.create.need_name"));
+    if (!createForm.sourceSubAccountId) return toast.error(t("snapshots.create.need_source"));
+    if (createForm.includeComponents.length === 0) return toast.error(t("snapshots.create.need_include"));
     setCreating(true);
     try {
       const created = await createSnapshot(agencyId, { ...createForm, name: createForm.name.trim() });
-      toast.success(`Snapshot "${created.name}" created.`);
+      toast.success(t("snapshots.create.created", { name: created.name }));
       setCreateOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(err.message || "Could not create the snapshot.");
+      toast.error(err.message || t("snapshots.errors.create"));
     } finally {
       setCreating(false);
     }
@@ -126,27 +130,27 @@ export default function AccountSnapshots() {
 
   const handleDelete = async (s) => {
     const ok = await confirmAction({
-      title: `Delete snapshot "${s.name}"?`,
-      description: "The snapshot and its share link are deleted. Sub-accounts it was deployed to keep their copies. This cannot be undone.",
-      confirmText: "Delete Snapshot",
+      title: t("snapshots.delete.title", { name: s.name }),
+      description: t("snapshots.delete.desc"),
+      confirmText: t("snapshots.delete.confirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await deleteSnapshot(agencyId, s.id);
-      toast.success(`Snapshot "${s.name}" deleted.`);
+      toast.success(t("snapshots.delete.done", { name: s.name }));
       await loadData();
     } catch (err) {
-      toast.error(err.message || "Could not delete the snapshot.");
+      toast.error(err.message || t("snapshots.errors.delete"));
     }
   };
 
   const handleCreateShare = async (s) => {
     if (s.share_enabled) {
       const ok = await confirmAction({
-        title: "Create a new share link?",
-        description: "The current link stops working. Agencies that already imported the snapshot keep their copy.",
-        confirmText: "Create New Link",
+        title: t("snapshots.share.new_title"),
+        description: t("snapshots.share.new_desc"),
+        confirmText: t("snapshots.share.create_new"),
       });
       if (!ok) return;
     }
@@ -156,7 +160,7 @@ export default function AccountSnapshots() {
       setShareFor({ snapshot: s, url: snapshotShareUrl(res.token) });
       await loadData();
     } catch (err) {
-      toast.error(err.message || "Could not create a share link.");
+      toast.error(err.message || t("snapshots.errors.share_create"));
     } finally {
       setSharing(false);
     }
@@ -164,28 +168,28 @@ export default function AccountSnapshots() {
 
   const handleRevokeShare = async (s) => {
     const ok = await confirmAction({
-      title: `Turn off the share link for "${s.name}"?`,
-      description: "Anyone holding the link can no longer import this snapshot. Copies already imported are not affected.",
-      confirmText: "Turn Off Link",
+      title: t("snapshots.share.off_title", { name: s.name }),
+      description: t("snapshots.share.off_desc"),
+      confirmText: t("snapshots.share.off_confirm"),
       tone: "danger",
     });
     if (!ok) return;
     try {
       await revokeSnapshotShareLink(agencyId, s.id);
-      toast.success("Share link turned off.");
+      toast.success(t("snapshots.share.off_done"));
       setShareFor(null);
       await loadData();
     } catch (err) {
-      toast.error(err.message || "Could not turn off the share link.");
+      toast.error(err.message || t("snapshots.errors.share_off"));
     }
   };
 
   const copy = async (text) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Link copied.");
+      toast.success(t("snapshots.share.copied"));
     } catch {
-      toast.error("Could not copy. Select the link and copy it manually.");
+      toast.error(t("snapshots.share.copy_failed"));
     }
   };
 
@@ -194,14 +198,14 @@ export default function AccountSnapshots() {
     setImportPreview(null);
     setImportError("");
     if (!token) {
-      setImportError("Paste a share link or token.");
+      setImportError(t("snapshots.import.need_token"));
       return;
     }
     setImportBusy(true);
     try {
       setImportPreview({ token, ...(await previewSharedSnapshot(agencyId, token)) });
     } catch (err) {
-      setImportError(err.message || "This share link is not valid.");
+      setImportError(err.message || t("snapshots.import.invalid"));
     } finally {
       setImportBusy(false);
     }
@@ -229,13 +233,13 @@ export default function AccountSnapshots() {
     setImportBusy(true);
     try {
       const created = await importSharedSnapshot(agencyId, importPreview.token);
-      toast.success(`Imported "${created.name}" into your snapshots.`);
+      toast.success(t("snapshots.import.done", { name: created.name }));
       setImportBusy(false);
       closeImport(false);
       setFilterTab("custom");
       await loadData();
     } catch (err) {
-      setImportError(err.message || "Could not import the snapshot.");
+      setImportError(err.message || t("snapshots.errors.import"));
       setImportBusy(false);
     }
   };
@@ -245,15 +249,15 @@ export default function AccountSnapshots() {
   return (
     <Page>
       <PageHeader
-        title="Account Snapshots"
-        description="Capture a sub-account's setup, deploy it into other sub-accounts, or share it with another agency."
+        title={t("snapshots.title")}
+        description={t("snapshots.description")}
         actions={
           <>
             <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} disabled={!canUse}>
-              <Download aria-hidden="true" /> Import Snapshot
+              <Download aria-hidden="true" /> {t("snapshots.import.action")}
             </Button>
             <Button size="sm" onClick={openCreate} disabled={!canUse || subs.loading}>
-              <Plus aria-hidden="true" /> Create Snapshot
+              <Plus aria-hidden="true" /> {t("snapshots.create.action")}
             </Button>
           </>
         }
@@ -262,9 +266,9 @@ export default function AccountSnapshots() {
           value={filterTab}
           onChange={setFilterTab}
           items={[
-            { key: "all", label: "All", count: snapshots.length },
-            { key: "prebuilt", label: "Industry Templates", count: prebuiltCount },
-            { key: "custom", label: "Your Snapshots", count: snapshots.length - prebuiltCount },
+            { key: "all", label: t("snapshots.tabs.all"), count: snapshots.length },
+            { key: "prebuilt", label: t("snapshots.tabs.prebuilt"), count: prebuiltCount },
+            { key: "custom", label: t("snapshots.tabs.custom"), count: snapshots.length - prebuiltCount },
           ]}
         />
       </PageHeader>
@@ -273,34 +277,34 @@ export default function AccountSnapshots() {
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="text-[13px]">
-            <p className="font-medium text-amber-200">Snapshots are not included in your plan</p>
-            <p className="mt-0.5 text-amber-300/80">You can look through the industry templates. Upgrade in Settings → Billing to create, deploy and share snapshots.</p>
+            <p className="font-medium text-amber-200">{t("snapshots.locked.title")}</p>
+            <p className="mt-0.5 text-amber-300/80">{t("snapshots.locked.body")}</p>
           </div>
         </div>
       )}
 
       <Toolbar>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search snapshots…" className="w-full sm:w-72" />
+        <SearchInput value={search} onChange={setSearch} placeholder={t("snapshots.search_ph")} className="w-full sm:w-72" />
         <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">
-          {filtered.length} {filtered.length === 1 ? "snapshot" : "snapshots"}
+          {t("snapshots.count", { count: filtered.length })}
         </p>
       </Toolbar>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading snapshots…">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label={t("snapshots.loading")}>
           {[0, 1, 2].map((i) => <div key={i} className="panel h-[220px] animate-pulse" />)}
         </div>
       ) : loadError ? (
         <div className="panel">
-          <EmptyState icon={AlertCircle} title="Snapshots could not be loaded" body={loadError} action={<Button size="sm" variant="outline" onClick={loadData}>Try Again</Button>} />
+          <EmptyState icon={AlertCircle} title={t("snapshots.errors.load_title")} body={loadError} action={<Button size="sm" variant="outline" onClick={loadData}>{t("snapshots.try_again")}</Button>} />
         </div>
       ) : filtered.length === 0 ? (
         <div className="panel">
           <EmptyState
             icon={Layers}
-            title={search ? "No snapshots match" : "No snapshots yet"}
-            body={search ? `Nothing matches "${search}".` : "Create a snapshot from a sub-account you have set up, or import one from a share link."}
-            action={search ? <Button size="sm" variant="outline" onClick={() => setSearch("")}>Clear Search</Button> : undefined}
+            title={search ? t("snapshots.empty.no_match") : t("snapshots.empty.title")}
+            body={search ? t("snapshots.empty.no_match_body", { search }) : t("snapshots.empty.body")}
+            action={search ? <Button size="sm" variant="outline" onClick={() => setSearch("")}>{t("snapshots.empty.clear_search")}</Button> : undefined}
           />
         </div>
       ) : (
@@ -311,33 +315,33 @@ export default function AccountSnapshots() {
               <article key={s.id} className="panel flex flex-col p-4 transition-colors hover:border-line-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12px] font-medium text-ink-3">{s.is_prebuilt ? "Industry template" : s.imported_from ? "Imported snapshot" : "Your snapshot"}</span>
-                    {s.share_enabled && <StatusPill tone="blue" dot={false}>Shared</StatusPill>}
+                    <span className="text-[12px] font-medium text-ink-3">{s.is_prebuilt ? t("snapshots.card.prebuilt") : s.imported_from ? t("snapshots.card.imported") : t("snapshots.card.yours")}</span>
+                    {s.share_enabled && <StatusPill tone="blue" dot={false}>{t("snapshots.card.shared")}</StatusPill>}
                   </div>
                   {!s.is_prebuilt && (
-                    <Button aria-label={`Delete ${s.name}`} variant="ghost" size="icon" className="-mr-1.5 -mt-1.5 h-7 w-7 text-ink-4 hover:bg-red-500/10 hover:text-red-300" onClick={() => handleDelete(s)}>
+                    <Button aria-label={t("snapshots.card.delete_aria", { name: s.name })} variant="ghost" size="icon" className="-mr-1.5 -mt-1.5 h-7 w-7 text-ink-4 hover:bg-red-500/10 hover:text-red-300" onClick={() => handleDelete(s)}>
                       <Trash2 aria-hidden="true" />
                     </Button>
                   )}
                 </div>
                 <h3 className="mt-2 line-clamp-1 text-[14px] font-semibold text-ink">{s.name}</h3>
-                <p className="mt-1 line-clamp-2 min-h-[38px] text-[12.5px] leading-[19px] text-ink-3">{s.description || "No description."}</p>
+                <p className="mt-1 line-clamp-2 min-h-[38px] text-[12.5px] leading-[19px] text-ink-3">{s.description || t("snapshots.card.no_description")}</p>
                 <SnapshotContents stats={s.stats} className="mt-4 flex-1 content-start border-t border-line pt-3" />
                 <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
                   <span className="text-[12px] tabular-nums text-ink-3">
-                    {s.is_prebuilt ? "Provided by the platform" : deployments > 0 ? `Deployed ${deployments} ${deployments === 1 ? "time" : "times"}` : `Created ${fmtDate(s.created_date)}`}
+                    {s.is_prebuilt ? t("snapshots.card.provided") : deployments > 0 ? t("snapshots.card.deployed", { count: deployments }) : t("snapshots.card.created", { date: fmtDate(s.created_date) })}
                   </span>
                   <div className="flex items-center gap-1">
                     <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" onClick={() => setViewSnapshot(s)}>
-                      <Eye aria-hidden="true" /> View
+                      <Eye aria-hidden="true" /> {t("common:actions.view")}
                     </Button>
                     {!s.is_prebuilt && (
                       <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" disabled={!canUse || sharing} onClick={() => (s.share_enabled ? setShareFor({ snapshot: s, url: null }) : handleCreateShare(s))}>
-                        <Link2 aria-hidden="true" /> Share
+                        <Link2 aria-hidden="true" /> {t("snapshots.card.share")}
                       </Button>
                     )}
                     <Button variant="outline" size="sm" className="h-7 px-2.5" disabled={!canUse} onClick={() => setDeployTarget(s)}>
-                      Deploy <ArrowRight aria-hidden="true" />
+                      {t("snapshots.card.deploy")} <ArrowRight aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
@@ -360,27 +364,27 @@ export default function AccountSnapshots() {
       <FormDialog
         open={createOpen}
         onOpenChange={(v) => !creating && setCreateOpen(v)}
-        title="Create Snapshot"
-        description="Copies the selected setup of a sub-account. Contacts, conversations and other customer data are never included."
+        title={t("snapshots.create.action")}
+        description={t("snapshots.create.desc")}
         onSubmit={handleCreate}
         submitting={creating}
-        submitText={creating ? "Creating…" : "Create Snapshot"}
+        submitText={creating ? t("snapshots.create.creating") : t("snapshots.create.action")}
         size="lg"
       >
         <div className="space-y-4">
-          <Field label="Snapshot name" required>
-            <Input value={createForm.name} onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))} placeholder="e.g. MedSpa Starter" maxLength={120} autoComplete="off" />
+          <Field label={t("snapshots.create.name")} required>
+            <Input value={createForm.name} onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))} placeholder={t("snapshots.create.name_ph")} maxLength={120} autoComplete="off" />
           </Field>
-          <Field label="Description">
-            <Input value={createForm.description} onChange={(e) => setCreateForm((p) => ({ ...p, description: e.target.value }))} placeholder="What this snapshot sets up" maxLength={500} autoComplete="off" />
+          <Field label={t("snapshots.create.description")}>
+            <Input value={createForm.description} onChange={(e) => setCreateForm((p) => ({ ...p, description: e.target.value }))} placeholder={t("snapshots.create.description_ph")} maxLength={500} autoComplete="off" />
           </Field>
-          <Field label="Copy from">
+          <Field label={t("snapshots.create.source")}>
             <NativeSelect value={createForm.sourceSubAccountId} onChange={(e) => setCreateForm((p) => ({ ...p, sourceSubAccountId: e.target.value }))}>
               {subs.items.map((sa) => <option key={sa.id} value={sa.id}>{sa.name || sa.id}</option>)}
             </NativeSelect>
           </Field>
           <fieldset className="space-y-2">
-            <legend className="text-[12.5px] font-medium text-ink-2">Include</legend>
+            <legend className="text-[12.5px] font-medium text-ink-2">{t("snapshots.create.include")}</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {SNAPSHOT_COMPONENT_GROUPS.map((g) => {
                 const id = `snap-inc-${g.key}`;
@@ -404,20 +408,20 @@ export default function AccountSnapshots() {
       <FormDialog
         open={Boolean(viewSnapshot)}
         onOpenChange={(v) => !v && setViewSnapshot(null)}
-        title={viewSnapshot?.name || "Snapshot"}
+        title={viewSnapshot?.name || t("snapshots.view.fallback_title")}
         description={viewSnapshot?.description}
-        cancelText="Close"
+        cancelText={t("common:actions.close")}
         footerStart={canUse && viewSnapshot ? (
-          <Button type="button" size="sm" onClick={() => { const s = viewSnapshot; setViewSnapshot(null); setDeployTarget(s); }}>Deploy This Snapshot</Button>
+          <Button type="button" size="sm" onClick={() => { const s = viewSnapshot; setViewSnapshot(null); setDeployTarget(s); }}>{t("snapshots.view.deploy")}</Button>
         ) : null}
       >
         {viewSnapshot && (
           <div className="space-y-4 text-[13px]">
-            {viewSnapshot.source_sub_account_name && <p className="text-[12.5px] text-ink-3">Captured from {viewSnapshot.source_sub_account_name} on {fmtDate(viewSnapshot.created_date)}.</p>}
-            {Object.keys(viewSnapshot.summary || {}).length === 0 && <p className="text-ink-3">This snapshot is empty.</p>}
+            {viewSnapshot.source_sub_account_name && <p className="text-[12.5px] text-ink-3">{t("snapshots.view.captured", { source: viewSnapshot.source_sub_account_name, date: fmtDate(viewSnapshot.created_date) })}</p>}
+            {Object.keys(viewSnapshot.summary || {}).length === 0 && <p className="text-ink-3">{t("snapshots.view.empty")}</p>}
             {Object.entries(viewSnapshot.summary || {}).map(([key, names]) => (
               <div key={key} className="space-y-1.5">
-                <h4 className="text-[12.5px] font-medium text-ink-2">{SUMMARY_LABELS[key] || key} <span className="tabular-nums text-ink-3">({viewSnapshot.stats?.[`${key}_count`] ?? names.length})</span></h4>
+                <h4 className="text-[12.5px] font-medium text-ink-2">{summaryLabels(t)[key] || key} <span className="tabular-nums text-ink-3">({viewSnapshot.stats?.[`${key}_count`] ?? names.length})</span></h4>
                 <div className="flex flex-wrap gap-1">
                   {names.map((n, i) => <span key={`${n}-${i}`} className="rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[12px] text-ink-2">{n}</span>)}
                 </div>
@@ -431,33 +435,33 @@ export default function AccountSnapshots() {
       <FormDialog
         open={Boolean(shareFor)}
         onOpenChange={(v) => !v && setShareFor(null)}
-        title="Share Snapshot"
-        description={shareFor ? `Another agency can import a copy of "${shareFor.snapshot.name}" with this link.` : ""}
-        cancelText="Close"
+        title={t("snapshots.share.title")}
+        description={shareFor ? t("snapshots.share.desc", { name: shareFor.snapshot.name }) : ""}
+        cancelText={t("common:actions.close")}
         footerStart={shareFor ? (
           <>
             <Button type="button" size="sm" variant="outline" disabled={sharing} onClick={() => handleCreateShare(shareFor.snapshot)}>
-              <Link2 aria-hidden="true" /> {shareFor.url ? "Create New Link" : "Create Link"}
+              <Link2 aria-hidden="true" /> {shareFor.url ? t("snapshots.share.create_new") : t("snapshots.share.create")}
             </Button>
             <Button type="button" size="sm" variant="ghost" className="text-red-300 hover:text-red-200" onClick={() => handleRevokeShare(shareFor.snapshot)}>
-              <Link2Off aria-hidden="true" /> Turn Off
+              <Link2Off aria-hidden="true" /> {t("snapshots.share.turn_off")}
             </Button>
           </>
         ) : null}
       >
         {shareFor?.url ? (
           <div className="space-y-2">
-            <Field label="Share link" hint="Copy it now: for security only a fingerprint is stored, so this exact link is shown once.">
+            <Field label={t("snapshots.share.link")} hint={t("snapshots.share.link_hint")}>
               <div className="flex gap-2">
                 <Input readOnly value={shareFor.url} className="font-mono text-[12px]" onFocus={(e) => e.target.select()} />
-                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => copy(shareFor.url)}><Copy aria-hidden="true" /> Copy</Button>
+                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => copy(shareFor.url)}><Copy aria-hidden="true" /> {t("common:actions.copy")}</Button>
               </div>
             </Field>
-            <p className="text-[12px] text-ink-3">The importing agency gets its own copy; later changes here are not sent to them.</p>
+            <p className="text-[12px] text-ink-3">{t("snapshots.share.own_copy")}</p>
           </div>
         ) : (
           <p className="text-[13px] text-ink-2">
-            Sharing is on. The link was shown when it was created and cannot be displayed again. Create a new link to get one to copy (the old link then stops working), or turn sharing off.
+            {t("snapshots.share.on_hidden")}
           </p>
         )}
       </FormDialog>
@@ -466,14 +470,14 @@ export default function AccountSnapshots() {
       <FormDialog
         open={importOpen}
         onOpenChange={closeImport}
-        title="Import Snapshot"
-        description="Paste a share link you received from another agency."
+        title={t("snapshots.import.action")}
+        description={t("snapshots.import.desc")}
         onSubmit={handleImport}
         submitting={importBusy}
-        submitText={importPreview ? (importBusy ? "Importing…" : "Import Snapshot") : (importBusy ? "Checking…" : "Check Link")}
+        submitText={importPreview ? (importBusy ? t("snapshots.import.importing") : t("snapshots.import.action")) : (importBusy ? t("snapshots.import.checking") : t("snapshots.import.check"))}
       >
         <div className="space-y-4">
-          <Field label="Share link or token" error={importError}>
+          <Field label={t("snapshots.import.field")} error={importError}>
             <Input
               value={importInput}
               onChange={(e) => { setImportInput(e.target.value); setImportPreview(null); setImportError(""); }}
@@ -485,7 +489,7 @@ export default function AccountSnapshots() {
           {importPreview && (
             <div className="rounded-lg border border-line bg-surface-2 p-3">
               <p className="text-[13px] font-medium text-ink">{importPreview.name}</p>
-              {importPreview.from_agency_name && <p className="mt-0.5 text-[12px] text-ink-3">Shared by {importPreview.from_agency_name}</p>}
+              {importPreview.from_agency_name && <p className="mt-0.5 text-[12px] text-ink-3">{t("snapshots.import.shared_by", { name: importPreview.from_agency_name })}</p>}
               {importPreview.description && <p className="mt-1 text-[12.5px] text-ink-3">{importPreview.description}</p>}
               <SnapshotContents stats={importPreview.stats} className="mt-3 border-t border-line pt-3" />
             </div>

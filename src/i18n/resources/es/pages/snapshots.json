@@ -1,0 +1,126 @@
+{
+  "title": "Snapshots de cuentas",
+  "description": "Captura la configuración de una subcuenta, impleméntala en otras subcuentas o compártela con otra agencia.",
+  "tabs": {
+    "all": "Todos",
+    "prebuilt": "Plantillas del sector",
+    "custom": "Tus snapshots"
+  },
+  "locked": {
+    "title": "Los snapshots no están incluidos en tu plan",
+    "body": "Puedes explorar las plantillas del sector. Mejora tu plan en Configuración → Facturación para crear, implementar y compartir snapshots."
+  },
+  "search_ph": "Buscar snapshots…",
+  "count_one": "{{count}} snapshot",
+  "count_many": "{{count}} snapshots",
+  "count_other": "{{count}} snapshots",
+  "loading": "Cargando snapshots…",
+  "try_again": "Intentar de nuevo",
+  "errors": {
+    "load": "No se pudieron cargar los snapshots.",
+    "load_title": "No se pudieron cargar los snapshots",
+    "create": "No se pudo crear el snapshot.",
+    "delete": "No se pudo eliminar el snapshot.",
+    "share_create": "No se pudo crear un enlace para compartir.",
+    "share_off": "No se pudo desactivar el enlace para compartir.",
+    "import": "No se pudo importar el snapshot."
+  },
+  "empty": {
+    "no_match": "Ningún snapshot coincide",
+    "no_match_body": "Nada coincide con \"{{search}}\".",
+    "title": "Aún no hay snapshots",
+    "body": "Crea un snapshot a partir de una subcuenta que ya configuraste o importa uno desde un enlace para compartir.",
+    "clear_search": "Borrar búsqueda"
+  },
+  "card": {
+    "prebuilt": "Plantilla del sector",
+    "imported": "Snapshot importado",
+    "yours": "Tu snapshot",
+    "shared": "Compartido",
+    "delete_aria": "Eliminar {{name}}",
+    "no_description": "Sin descripción.",
+    "provided": "Proporcionado por la plataforma",
+    "deployed_one": "Implementado {{count}} vez",
+    "deployed_many": "Implementado {{count}} veces",
+    "deployed_other": "Implementado {{count}} veces",
+    "created": "Creado el {{date}}",
+    "share": "Compartir",
+    "deploy": "Implementar"
+  },
+  "summary": {
+    "workflows": "Flujos de trabajo",
+    "email_templates": "Plantillas de correo electrónico",
+    "sms_templates": "Plantillas de SMS",
+    "snippets": "Fragmentos",
+    "pipelines": "Embudos",
+    "calendars": "Calendarios",
+    "calendar_groups": "Grupos de calendarios",
+    "custom_fields": "Campos personalizados",
+    "custom_values": "Valores personalizados",
+    "tags": "Etiquetas",
+    "trigger_links": "Enlaces de activación",
+    "forms": "Formularios",
+    "smart_lists": "Listas inteligentes",
+    "sites": "Sitios",
+    "folders": "Carpetas"
+  },
+  "create": {
+    "action": "Crear snapshot",
+    "desc": "Copia la configuración seleccionada de una subcuenta. Nunca se incluyen contactos, conversaciones ni otros datos de clientes.",
+    "creating": "Creando…",
+    "name": "Nombre del snapshot",
+    "name_ph": "p. ej., MedSpa Starter",
+    "description": "Descripción",
+    "description_ph": "Qué configura este snapshot",
+    "source": "Copiar desde",
+    "include": "Incluir",
+    "need_sub_account": "Primero crea una subcuenta: un snapshot copia la configuración de una subcuenta existente.",
+    "need_name": "Escribe un nombre para el snapshot.",
+    "need_source": "Elige la subcuenta desde la que copiar.",
+    "need_include": "Elige al menos un elemento para incluir.",
+    "created": "Snapshot \"{{name}}\" creado."
+  },
+  "delete": {
+    "title": "¿Eliminar el snapshot \"{{name}}\"?",
+    "desc": "Se eliminan el snapshot y su enlace para compartir. Las subcuentas en las que se implementó conservan sus copias. Esta acción no se puede deshacer.",
+    "confirm": "Eliminar snapshot",
+    "done": "Snapshot \"{{name}}\" eliminado."
+  },
+  "view": {
+    "fallback_title": "Snapshot",
+    "deploy": "Implementar este snapshot",
+    "captured": "Capturado de {{source}} el {{date}}.",
+    "empty": "Este snapshot está vacío."
+  },
+  "share": {
+    "title": "Compartir snapshot",
+    "desc": "Otra agencia puede importar una copia de \"{{name}}\" con este enlace.",
+    "new_title": "¿Crear un nuevo enlace para compartir?",
+    "new_desc": "El enlace actual deja de funcionar. Las agencias que ya importaron el snapshot conservan su copia.",
+    "create_new": "Crear nuevo enlace",
+    "create": "Crear enlace",
+    "off_title": "¿Desactivar el enlace para compartir de \"{{name}}\"?",
+    "off_desc": "Quien tenga el enlace ya no podrá importar este snapshot. Las copias ya importadas no se ven afectadas.",
+    "off_confirm": "Desactivar enlace",
+    "off_done": "Enlace para compartir desactivado.",
+    "turn_off": "Desactivar",
+    "copied": "Enlace copiado.",
+    "copy_failed": "No se pudo copiar. Selecciona el enlace y cópialo manualmente.",
+    "link": "Enlace para compartir",
+    "link_hint": "Cópialo ahora: por seguridad solo se guarda una huella, así que este enlace exacto se muestra una sola vez.",
+    "own_copy": "La agencia que lo importa recibe su propia copia; los cambios posteriores aquí no se le envían.",
+    "on_hidden": "Compartir está activado. El enlace se mostró al crearlo y no se puede volver a mostrar. Crea un nuevo enlace para obtener uno que puedas copiar (el anterior deja de funcionar) o desactiva el uso compartido."
+  },
+  "import": {
+    "action": "Importar snapshot",
+    "desc": "Pega un enlace para compartir que recibiste de otra agencia.",
+    "importing": "Importando…",
+    "checking": "Comprobando…",
+    "check": "Comprobar enlace",
+    "field": "Enlace para compartir o token",
+    "shared_by": "Compartido por {{name}}",
+    "need_token": "Pega un enlace para compartir o un token.",
+    "invalid": "Este enlace para compartir no es válido.",
+    "done": "\"{{name}}\" se importó a tus snapshots."
+  }
+}

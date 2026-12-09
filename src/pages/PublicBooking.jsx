@@ -13,29 +13,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect } from "@/components/app/kit";
-import SlotPicker, { formatLongDate, formatTime, slotRangeForMonth, viewerTimezone } from "@/components/calendar/SlotPicker";
+import SlotPicker, { slotRangeForMonth, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots, warmUpBooking } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
 import { bookingPageTimezone, isSlotGoneMessage } from "@/components/calendar/calendarModel";
 import { useNoIndex, usePageHead } from "@/hooks/usePageHead";
 import { NOINDEX, INDEX } from "@/lib/seo";
 import { phoneExampleE164 } from "@/lib/localeDefaults";
+import { usePublicTranslation } from "@/i18n/usePublicTranslation";
+import { formatDate, formatTime as formatClock } from "@/i18n/format";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function NotFound({ message }) {
   useNoIndex();
+  const { t } = usePublicTranslation("pages");
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
       <div className="panel w-full max-w-md px-8 py-12 text-center">
         <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2">
           <AlertCircle aria-hidden="true" className="h-[18px] w-[18px] text-ink-3" />
         </div>
-        <h1 className="text-[15px] font-semibold text-ink">Calendar not found</h1>
-        <p className="mt-1 text-[13px] text-ink-3">{message || "This booking link doesn't exist or isn't taking bookings right now. Ask the business for an up-to-date link."}</p>
+        <h1 className="text-[15px] font-semibold text-ink">{t("publicBooking.not_found.title")}</h1>
+        <p className="mt-1 text-[13px] text-ink-3">{message || t("publicBooking.not_found.body")}</p>
         <div className="pt-5">
           <Button asChild variant="outline" size="sm">
-            <Link to="/">Go to Home</Link>
+            <Link to="/">{t("publicBooking.not_found.home")}</Link>
           </Button>
         </div>
       </div>
@@ -45,6 +48,7 @@ function NotFound({ message }) {
 
 /** Calendar group page: pick one of the group's calendars, then book it on its own page. */
 function GroupPicker({ group, isEmbedded }) {
+  const { t } = usePublicTranslation("pages");
   const businessName = group.business?.name || "";
   const suffix = isEmbedded ? "?embed=true" : "";
   return (
@@ -53,7 +57,7 @@ function GroupPicker({ group, isEmbedded }) {
         {businessName && <p className="text-[12.5px] text-ink-3">{businessName}</p>}
         <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{group.name}</h1>
         {group.description && <p className="mt-2 whitespace-pre-wrap text-[13.5px] text-ink-2">{group.description}</p>}
-        <h2 className="mb-2 mt-6 text-[14px] font-semibold text-ink">Choose what to book</h2>
+        <h2 className="mb-2 mt-6 text-[14px] font-semibold text-ink">{t("publicBooking.group.choose")}</h2>
         <ul className="divide-y divide-line rounded-lg border border-line">
           {group.calendars.map((c) => (
             <li key={c.id}>
@@ -67,7 +71,7 @@ function GroupPicker({ group, isEmbedded }) {
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] tabular-nums text-ink-3">
                   <Clock aria-hidden="true" className="h-3.5 w-3.5" />
-                  {c.duration_minutes} min
+                  {t("publicBooking.minutes", { minutes: c.duration_minutes })}
                 </span>
                 <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
               </Link>
@@ -80,14 +84,15 @@ function GroupPicker({ group, isEmbedded }) {
 }
 
 function MeetingMeta({ cal }) {
+  const { t } = usePublicTranslation("pages");
   const Icon = cal.appointment_type === "phone" ? Phone : cal.appointment_type === "in_person" ? MapPin : Video;
   const where =
-    cal.conference_provider === "google_meet" ? "Google Meet (link sent after booking)" : cal.conference_provider === "teams" ? "Microsoft Teams (link sent after booking)" : cal.location || (cal.appointment_type === "phone" ? "Phone call" : "Online");
+    cal.conference_provider === "google_meet" ? t("publicBooking.meta.google_meet") : cal.conference_provider === "teams" ? t("publicBooking.meta.teams") : cal.location || (cal.appointment_type === "phone" ? t("publicBooking.meta.phone") : t("publicBooking.meta.online"));
   return (
     <ul className="flex flex-col gap-2 text-[13px] text-ink-2">
       <li className="flex items-center gap-2">
         <Clock aria-hidden="true" className="h-4 w-4 text-ink-4" />
-        {cal.duration_minutes} min
+        {t("publicBooking.minutes", { minutes: cal.duration_minutes })}
       </li>
       <li className="flex items-center gap-2">
         <Icon aria-hidden="true" className="h-4 w-4 text-ink-4" />
@@ -96,7 +101,7 @@ function MeetingMeta({ cal }) {
       {cal.seats_per_slot > 1 && (
         <li className="flex items-center gap-2">
           <Users aria-hidden="true" className="h-4 w-4 text-ink-4" />
-          Group session, up to {cal.seats_per_slot} people
+          {t("publicBooking.meta.group_session", { count: cal.seats_per_slot })}
         </li>
       )}
     </ul>
@@ -104,11 +109,12 @@ function MeetingMeta({ cal }) {
 }
 
 function QuestionInput({ field, value, onChange, ...rest }) {
+  const { t } = usePublicTranslation("pages");
   if (field.type === "textarea") return <Textarea {...rest} rows={3} value={value || ""} onChange={(e) => onChange(e.target.value)} className="resize-none" />;
   if (field.type === "select")
     return (
       <NativeSelect {...rest} value={value || ""} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose…</option>
+        <option value="">{t("publicBooking.form.choose")}</option>
         {field.options.map((o) => (
           <option key={o} value={o}>{o}</option>
         ))}
@@ -123,6 +129,8 @@ function QuestionInput({ field, value, onChange, ...rest }) {
 }
 
 export default function PublicBooking() {
+  // Opened by the business's customer: their language, not the CRM user's.
+  const { t, lng } = usePublicTranslation("pages");
   const params = useParams();
   const [searchParams] = useSearchParams();
   // /book/:accountId/:slug, or /book/:slug (slug resolved server-side only when it is unique).
@@ -161,7 +169,7 @@ export default function PublicBooking() {
         setCal(meta);
         setUse24h(meta.widget?.time_format === "13:30");
       })
-      .catch((err) => alive && setLoadError(bookingErrorMessage(err, "This booking link isn't available right now.")))
+      .catch((err) => alive && setLoadError(bookingErrorMessage(err, t("publicBooking.errors.unavailable"))))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -172,8 +180,8 @@ export default function PublicBooking() {
   // One address per calendar: /booking/... and ?embed=true point their canonical at /book/<account>/<slug>.
   const headSpec = cal && !loadError
     ? {
-        title: [cal.name, cal.business?.name].filter(Boolean).join(" | ") || "Book a time",
-        description: String(cal.description || (cal.business?.name ? `Book a time with ${cal.business.name}.` : "Pick a time that suits you.")).replace(/\s+/g, " ").trim().slice(0, 160),
+        title: [cal.name, cal.business?.name].filter(Boolean).join(" | ") || t("publicBooking.head.title"),
+        description: String(cal.description || (cal.business?.name ? t("publicBooking.head.description_named", { business: cal.business.name }) : t("publicBooking.head.description"))).replace(/\s+/g, " ").trim().slice(0, 160),
         path: `/book/${cal.sub_account_id || accountId}/${cal.slug || slug}`,
         origin: window.location.origin,
         siteName: cal.business?.name || "",
@@ -194,15 +202,31 @@ export default function PublicBooking() {
     return fresh();
   }, [cal, accountId, slug]);
 
+  // Dates and times in the visitor's language, in the time zone the page shows.
+  const formatLongDate = (iso, tz) => {
+    try {
+      return formatDate(iso, { locale: lng, timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    } catch {
+      return new Date(iso).toDateString();
+    }
+  };
+  const formatTime = (iso, tz, h24) => {
+    try {
+      return formatClock(iso, { locale: lng, timeZone: tz, hour: "numeric", minute: "2-digit", hour12: !h24 });
+    } catch {
+      return new Date(iso).toLocaleTimeString();
+    }
+  };
+
   const validate = () => {
     const e = {};
-    if (!form.name.trim()) e.name = "Enter your name.";
-    if (!EMAIL_RE.test(form.email.trim())) e.email = "Enter a valid email address.";
+    if (!form.name.trim()) e.name = t("publicBooking.errors.name");
+    if (!EMAIL_RE.test(form.email.trim())) e.email = t("publicBooking.errors.email");
     for (const f of cal.form_fields || []) {
       const v = answers[f.id];
-      if (f.required && (f.type === "checkbox" ? v !== true : !String(v ?? "").trim())) e[`q_${f.id}`] = "This question is required.";
+      if (f.required && (f.type === "checkbox" ? v !== true : !String(v ?? "").trim())) e[`q_${f.id}`] = t("publicBooking.errors.required");
     }
-    if (cal.consent?.required && !consent) e.consent = "Accept this to book.";
+    if (cal.consent?.required && !consent) e.consent = t("publicBooking.errors.consent");
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -229,7 +253,7 @@ export default function PublicBooking() {
       setBooked(res);
       setStep("done");
     } catch (err) {
-      const msg = bookingErrorMessage(err, "We couldn't complete your booking. Please try again.");
+      const msg = bookingErrorMessage(err, t("publicBooking.errors.book_failed"));
       setSubmitError(msg);
       // The time is gone (taken since, or by someone booking at the same moment): back to the times, freshly loaded.
       if (isSlotGoneMessage(msg)) {
@@ -250,17 +274,17 @@ export default function PublicBooking() {
       start: booked.start,
       end: booked.end,
       location: booked.meeting_url || booked.location || "",
-      details: [cal.business?.name ? `With ${cal.business.name}` : "", booked.meeting_url ? `Join: ${booked.meeting_url}` : "", manageUrl ? `Reschedule or cancel: ${manageUrl}` : ""].filter(Boolean).join("\n"),
+      details: [cal.business?.name ? t("publicBooking.event.with", { business: cal.business.name }) : "", booked.meeting_url ? t("publicBooking.event.join", { url: booked.meeting_url }) : "", manageUrl ? t("publicBooking.event.manage", { url: manageUrl }) : ""].filter(Boolean).join("\n"),
       url: manageUrl,
     };
-  }, [booked, cal]);
+  }, [booked, cal, t]);
 
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
         <div className="flex flex-col items-center gap-3 text-ink-3" role="status">
           <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
-          <p className="text-[13px]">Loading calendar…</p>
+          <p className="text-[13px]">{t("publicBooking.loading")}</p>
         </div>
       </div>
     );
@@ -279,7 +303,7 @@ export default function PublicBooking() {
             {step === "form" && (
               <button type="button" onClick={() => setStep("time")} className="inline-flex w-fit items-center gap-1.5 rounded-md text-[12.5px] font-medium text-ink-3 transition-colors hover:text-ink">
                 <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                Back to Times
+                {t("publicBooking.back_to_times")}
               </button>
             )}
             <div className="flex items-center gap-3">
@@ -309,7 +333,7 @@ export default function PublicBooking() {
           <section className="min-w-0 p-6">
             {step === "time" && (
               <>
-                <h2 className="mb-4 text-[14px] font-semibold text-ink">Select a Date & Time</h2>
+                <h2 className="mb-4 text-[14px] font-semibold text-ink">{t("publicBooking.time_title")}</h2>
                 {submitError && <p role="alert" className="mb-4 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-300">{submitError}</p>}
                 <SlotPicker
                   loadSlots={loadSlots}
@@ -331,14 +355,14 @@ export default function PublicBooking() {
 
             {step === "form" && slot && (
               <form onSubmit={submit} noValidate className="flex max-w-[520px] flex-col gap-4">
-                <h2 className="text-[14px] font-semibold text-ink">Enter Your Details</h2>
-                <Field label="Name" required error={errors.name}>
+                <h2 className="text-[14px] font-semibold text-ink">{t("publicBooking.form.title")}</h2>
+                <Field label={t("publicBooking.form.name")} required error={errors.name}>
                   <Input autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </Field>
-                <Field label="Email" required error={errors.email}>
+                <Field label={t("publicBooking.form.email")} required error={errors.email}>
                   <Input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </Field>
-                <Field label="Phone" hint="With country code. For reminders by text, if the business sends them.">
+                <Field label={t("publicBooking.form.phone")} hint={t("publicBooking.form.phone_hint")}>
                   <Input type="tel" autoComplete="tel" placeholder={phoneExampleE164()} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </Field>
                 {(cal.form_fields || []).map((f) =>
@@ -361,10 +385,10 @@ export default function PublicBooking() {
                     </Field>
                   )
                 )}
-                <Field label="Anything we should know?">
+                <Field label={t("publicBooking.form.notes")}>
                   <Textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="resize-none" />
                 </Field>
-                <Field label="Guests" hint="Email addresses, separated by commas.">
+                <Field label={t("publicBooking.form.guests")} hint={t("publicBooking.form.guests_hint")}>
                   <Input value={form.guests} onChange={(e) => setForm({ ...form, guests: e.target.value })} autoComplete="off" />
                 </Field>
                 {cal.consent && (
@@ -383,7 +407,7 @@ export default function PublicBooking() {
                 <div>
                   <Button type="submit" disabled={submitting}>
                     {submitting && <Loader2 aria-hidden="true" className="animate-spin" />}
-                    {submitting ? "Booking…" : "Confirm Booking"}
+                    {submitting ? t("publicBooking.form.booking") : t("publicBooking.form.confirm")}
                   </Button>
                 </div>
               </form>
@@ -394,39 +418,39 @@ export default function PublicBooking() {
                 <div className="flex items-start gap-3">
                   <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
                   <div>
-                    <h2 className="text-[15px] font-semibold text-ink">You're booked</h2>
+                    <h2 className="text-[15px] font-semibold text-ink">{t("publicBooking.done.title")}</h2>
                     <p className="mt-0.5 text-[13px] text-ink-3">
                       {booked.confirmation_email_sent === false
-                        ? "We couldn't email your confirmation, so keep these details or add the event to your calendar below."
-                        : `A confirmation was sent to ${booked.contact?.email}.`}
+                        ? t("publicBooking.done.not_emailed")
+                        : t("publicBooking.done.emailed", { email: booked.contact?.email })}
                     </p>
                   </div>
                 </div>
                 <dl className="grid gap-2 rounded-lg border border-line bg-surface-2 px-4 py-3 text-[13px]">
-                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">What</dt><dd className="text-ink">{cal.name}</dd></div>
-                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">When</dt><dd className="tabular-nums text-ink">{formatLongDate(booked.start, timezone)}, {formatTime(booked.start, timezone, use24h)} – {formatTime(booked.end, timezone, use24h)} <span className="text-ink-3">({timezone.replace(/_/g, " ")})</span></dd></div>
-                  {booked.host_name && <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">With</dt><dd className="text-ink">{booked.host_name}</dd></div>}
+                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">{t("publicBooking.done.what")}</dt><dd className="text-ink">{cal.name}</dd></div>
+                  <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">{t("publicBooking.done.when")}</dt><dd className="tabular-nums text-ink">{formatLongDate(booked.start, timezone)}, {formatTime(booked.start, timezone, use24h)} – {formatTime(booked.end, timezone, use24h)} <span className="text-ink-3">({timezone.replace(/_/g, " ")})</span></dd></div>
+                  {booked.host_name && <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">{t("publicBooking.done.with")}</dt><dd className="text-ink">{booked.host_name}</dd></div>}
                   {booked.meeting_url ? (
-                    <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">Join</dt><dd className="min-w-0"><a href={booked.meeting_url} target="_blank" rel="noreferrer" className="break-all text-blue-400 underline-offset-4 hover:underline">{booked.meeting_url}</a></dd></div>
+                    <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">{t("publicBooking.done.join")}</dt><dd className="min-w-0"><a href={booked.meeting_url} target="_blank" rel="noreferrer" className="break-all text-blue-400 underline-offset-4 hover:underline">{booked.meeting_url}</a></dd></div>
                   ) : booked.location ? (
-                    <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">Where</dt><dd className="text-ink">{booked.location}</dd></div>
+                    <div className="flex gap-3"><dt className="w-20 shrink-0 text-ink-3">{t("publicBooking.done.where")}</dt><dd className="text-ink">{booked.location}</dd></div>
                   ) : null}
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild variant="outline" size="sm">
-                    <a href={googleCalendarUrl(event)} target="_blank" rel="noreferrer"><CalendarPlus aria-hidden="true" />Add to Google Calendar</a>
+                    <a href={googleCalendarUrl(event)} target="_blank" rel="noreferrer"><CalendarPlus aria-hidden="true" />{t("publicBooking.done.add_google")}</a>
                   </Button>
                   <Button asChild variant="outline" size="sm">
-                    <a href={outlookCalendarUrl(event)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Add to Outlook</a>
+                    <a href={outlookCalendarUrl(event)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />{t("publicBooking.done.add_outlook")}</a>
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => downloadIcs(event, `appointment-${booked.appointment_id}.ics`)}>
-                    <Download aria-hidden="true" />Download .ics
+                    <Download aria-hidden="true" />{t("publicBooking.done.download_ics")}
                   </Button>
                 </div>
                 {booked.manage_token && (
                   <p className="text-[13px] text-ink-3">
-                    Need to change it?{" "}
-                    <Link to={`/appointment/${encodeURIComponent(booked.manage_token)}`} className="font-medium text-blue-400 underline-offset-4 hover:underline">Reschedule or cancel</Link>
+                    {t("publicBooking.done.change")}{" "}
+                    <Link to={`/appointment/${encodeURIComponent(booked.manage_token)}`} className="font-medium text-blue-400 underline-offset-4 hover:underline">{t("publicBooking.done.manage")}</Link>
                   </p>
                 )}
               </div>

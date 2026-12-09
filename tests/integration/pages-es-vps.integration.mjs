@@ -5,7 +5,8 @@
  * on the part this module owns: the page header and the page's own sections, marked below as `scope`.
  * Covered so far (grows with each i18n/pages-* batch):
  *   Automations, Agency Launchpad, Notifications, Affiliate Portal, Support, Template Library, Reports, Status,
- *   Sub-account Config, Pipelines (picker), Campaigns, Add-Ons, Ideas, Dashboard, Reselling
+ *   Sub-account Config, Pipelines (picker), Campaigns, Add-Ons, Ideas, Dashboard, Reselling, Platform Agencies,
+ *   Account Snapshots, Public Pay, Public Booking (public pages: in the visitor's browser language)
  * Run: node tests/integration/pages-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -129,5 +130,35 @@ await show(await load('/src/pages/Dashboard.jsx'));
 await waitFor(() => text().includes('Actividad reciente'));
 has('Dashboard', ['Panel', 'Embudo abierto', 'Ingresos ganados', 'Actividad reciente', 'Cronómetro']);
 noEnglish('Dashboard');
+
+/* ---- Platform Agencies ---- */
+await show(await load('/src/pages/PlatformAgencies.jsx'), { route: '/platform/agencies', path: '/platform/agencies' });
+await waitFor(() => text().includes('Agencias') && !document.querySelector('[aria-busy="true"]'));
+has('Platform Agencies', ['Agencias', 'Crear agencia']);
+noEnglish('Platform Agencies (heading)', document.querySelector('h1')?.parentElement);
+
+/* ---- Account Snapshots ---- */
+await show(await load('/src/pages/AccountSnapshots.jsx'));
+await waitFor(() => text().includes('Crear snapshot'));
+has('Account Snapshots', ['Crear snapshot', 'Importar snapshot', 'Plantillas del sector', 'Tus snapshots']);
+noEnglish('Account Snapshots (heading)', document.querySelector('h1')?.parentElement);
+
+/* ---- Public pages: the language is the VISITOR's (browser), not the CRM user's ---- */
+Object.defineProperty(globalThis.navigator, 'languages', { value: ['es-ES', 'es'], configurable: true });
+
+/* ---- Public Pay (a link that is not valid: the page's own hint is in Spanish) ---- */
+await show(await load('/src/pages/PublicPay.jsx'), { route: '/pay/invoice/not-a-token', path: '/pay/:type/:token' });
+await waitFor(() => text().includes('Revisa el enlace'));
+has('Public Pay (bad link)', ['Revisa el enlace que recibiste']);
+
+/* ---- Public Booking ---- */
+{
+  const allDay = Object.fromEntries(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => [d, { enabled: true, slots: [{ start: '12:00 AM', end: '11:30 PM' }] }]));
+  await t.api('POST', `/v1/accounts/${ACCOUNT}/calendars`, { name: 'Consulta', slug: 'consulta-es', duration_minutes: 30, availability_source: 'custom', custom_schedule: { timezone: 'UTC', weekly_hours: allDay } });
+  await show(await load('/src/pages/PublicBooking.jsx'), { route: `/book/${ACCOUNT}/consulta-es`, path: '/book/:accountId/:slug' });
+  await waitFor(() => text().includes('Selecciona fecha y hora'));
+  has('Public Booking', ['Selecciona fecha y hora', 'Consulta']);
+  noEnglish('Public Booking (heading)', [...document.querySelectorAll('h1, h2')].find((el) => el.textContent.includes('Selecciona'))?.parentElement, ['Consulta']);
+}
 
 await finish();
