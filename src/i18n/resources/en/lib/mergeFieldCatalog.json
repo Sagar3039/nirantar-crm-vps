@@ -8,7 +8,10 @@
     "custom_values": "Custom values",
     "trigger_links": "Trigger links",
     "opportunity": "Opportunity",
-    "appointment": "Appointment"
+    "appointment": "Appointment",
+    "company": "Company",
+    "message": "Message",
+    "client_portal": "Client portal"
   },
   "extra": {
     "country": "Country",
@@ -77,6 +80,21 @@
     "appointment_calendar_name": "Calendar",
     "appointment_location": "Location",
     "appointment_meeting_link": "Meeting Link",
-    "appointment_status": "Status"
+    "appointment_status": "Status",
+    "company_name": "Name",
+    "company_phone": "Phone",
+    "company_email": "Email",
+    "company_website": "Website",
+    "company_address": "Address",
+    "company_city": "City",
+    "company_state": "State",
+    "company_postal_code": "Postal Code",
+    "company_country": "Country",
+    "company_industry": "Industry",
+    "message_body": "Body",
+    "message_subject": "Subject",
+    "message_channel": "Channel",
+    "client_portal_link": "Link",
+    "client_portal_email": "Login Email"
   }
 }

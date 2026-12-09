@@ -286,6 +286,12 @@ describe("send SMS / MMS / WhatsApp and the status webhook", () => {
   before(async () => {
     contact = await makeContact({ first_name: "Ravi", last_name: "K", phone: "+15551239000" });
   });
+  test("merge fields with a fallback: the fallback when the value is empty, the contact's last message", async () => {
+    twilio.calls.length = 0;
+    await ok("POST", "/v1/accounts/S1/messages/sms", { to: "+15551239000", message: "Hi {{contact.first_name|there}} from {{company.name|our team}}, re: {{message.body|your note}}", contactId: contact.id });
+    const req = twilio.calls.find((x) => x.url.endsWith("/Messages.json"));
+    assert.equal(req.body.Body, "Hi Ravi from our team, re: your note");
+  });
   test("sends from the default number with our status callback, writes the outbound message", async () => {
     twilio.calls.length = 0;
     const r = await ok("POST", "/v1/accounts/S1/messages/sms", { to: "+15551239000", message: "Hi {{contact.first_name}}", contactId: contact.id });

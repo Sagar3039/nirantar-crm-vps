@@ -109,6 +109,21 @@ describe("composer e-mail on the VPS", () => {
     assert.doesNotMatch(rows[0].data.html, /script/i);
   });
 
+  test("merge fields only a reply has: the contact's last message, the client portal, the company", async () => {
+    await db.pool.query("INSERT INTO activities (id, sub_account_id, contact_id, type, direction, status, title, body) VALUES ('actInbound000000001', 'S1', $1, 'email', 'inbound', 'received', 'Where is my order?', 'It has not arrived yet')", [contact.id]);
+    await db.pool.query("UPDATE contacts SET company_name = 'Eva Bakes' WHERE id = $1", [contact.id]);
+    const was = process.env.APP_ORIGIN;
+    process.env.APP_ORIGIN = "https://crm.example.test/";
+    try {
+      await ok("POST", "/v1/accounts/S1/messages/email", { to: "eva@example.test", subject: "Re: {{message.subject}}", text: "You wrote by {{message.channel}}: {{message.body}}. Portal: {{client_portal.link}} ({{client_portal.email}}). {{company.name}} {{company.phone|no phone}}", contactId: contact.id }, "agencyOwner", 201);
+    } finally {
+      if (was === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = was;
+    }
+    const m = transport.sent.at(-1);
+    assert.equal(m.subject, "Re: Where is my order?");
+    assert.equal(m.text, "You wrote by Email: It has not arrived yet. Portal: https://crm.example.test/portal/S1 (eva@example.test). Eva Bakes no phone");
+  });
+
   test("merge fields in a plain email: a value, an empty value with no fallback, the sender", async () => {
     await ok("POST", "/v1/accounts/S1/messages/email", { to: "eva@example.test", subject: "Hi", text: "Dear {{contact.first_name}}{{contact.last_name}}, {{user.name}}", contactId: contact.id }, "agencyOwner", 201);
     // the fake sign-in has no display name: {{user.name}} is the sender's email name

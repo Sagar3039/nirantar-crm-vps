@@ -30,6 +30,7 @@ import { readBuffer } from "../files/store.js";
 import { replyToForContact } from "../email/inbound.js";
 import { cleanComposerHtml, composerPlainText } from "../email/composerHtml.js";
 import { mergeContext, renderHtml, renderPlain, renderSubject } from "../email/render.js";
+import { conversationMergeExtras } from "../conversations/mergeExtras.js";
 
 /** {{user.*}} of the person sending: their own profile. */
 export function senderMergeUser(profile = {}, token = {}) {
@@ -100,7 +101,10 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     if (contactId && !contact) fail(404, "not-found", "Contact not found.");
     // merge fields ({{contact.first_name|there}}, {{user.name}}, {{location.name}}, custom values ...) are filled in here
     if ([subject, text, html].some((v) => v.includes("{{"))) {
-      const mctx = await mergeContext(pool, ctx.accountId, contact || { email: to }, { texts: [subject, text, html], user: senderMergeUser(ctx.profile || {}, ctx.token || {}) });
+      const mergeContact = contact ? { ...(contact.extra || {}), ...contact, company: contact.company_name || contact.company } : { email: to };
+      // {{user.*}}: the contact's assigned user, else the person sending (as SMS replies do)
+      const mctx = await mergeContext(pool, ctx.accountId, mergeContact, { texts: [subject, text, html], fallbackUser: senderMergeUser(ctx.profile || {}, ctx.token || {}) });
+      mctx.extra = await conversationMergeExtras(pool, ctx.accountId, mergeContact, [subject, text, html]);
       subject = renderSubject(subject, mctx) || subject;
       text = renderPlain(text, mctx);
       if (html) html = cleanComposerHtml(renderHtml(html, mctx));

@@ -19,7 +19,6 @@ import {
   ChevronDown,
   Smile,
   Zap,
-  Tag,
   DollarSign,
   Delete,
   Minus,
@@ -40,6 +39,7 @@ import { insertMention, memberName, mentionQuery, mentionSuggestions, mentionedU
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
+import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 import AiConversationTools from "@/components/ai/AiConversationTools";
 import { toast } from "sonner";
@@ -650,6 +650,17 @@ export default function ChatThread({
     { key: "Note", label: channelText("Note"), icon: StickyNote },
   ];
   const composerIcon = "grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink";
+  // Merge fields go in at the cursor (the server fills them in when the message is sent).
+  const insertAtCursor = (text) => {
+    const el = textareaRef.current;
+    const cur = String(message || "");
+    const start = el && typeof el.selectionStart === "number" ? el.selectionStart : cur.length;
+    const end = el && typeof el.selectionEnd === "number" ? el.selectionEnd : cur.length;
+    setMessage(`${cur.slice(0, start)}${text}${cur.slice(end)}`);
+    if (el) requestAnimationFrame(() => { try { el.focus(); el.setSelectionRange(start + text.length, start + text.length); } catch { /* gone */ } });
+  };
+  // What each field would say for this contact (empty values show nothing, never the raw tag).
+  const mergePreview = { contact: contact || {}, user: currentUser || auth.currentUser || {}, location: { id: accountId } };
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -1376,45 +1387,17 @@ export default function ChatThread({
                   </PopoverContent>
                 </Popover>
 
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button aria-label={t("thread.composer.merge_field")} type="button" className={composerIcon} title={t("thread.composer.merge_field")}>
-                      <Tag aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-64 p-1.5" align="start">
-                    <p className="eyebrow px-2 pb-1 pt-1">{t("thread.composer.merge_fields")}</p>
-                    {[
-                      { id: "first_name", tag: "{{contact.first_name}}" },
-                      { id: "last_name", tag: "{{contact.last_name}}" },
-                      { id: "full_name", tag: "{{contact.name}}" },
-                      { id: "phone", tag: "{{contact.phone}}" },
-                      { id: "email", tag: "{{contact.email}}" },
-                      { id: "user_name", tag: "{{user.name}}" },
-                    ].map(({ id, tag }) => ({ label: t(`thread.composer.fields.${id}`), tag })).map(({ label, tag }) => {
-                      const sampleResolved = renderTemplate(tag, {
-                        contact: contact || {},
-                        user: currentUser || auth.currentUser || {}
-                      });
-                      const previewVal = sampleResolved && sampleResolved !== tag ? sampleResolved : tag;
-
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => {
-                            setMessage((p) => (p ? `${p} ${previewVal}` : previewVal));
-                            toast.success(t("thread.composer.inserted_field", { label, value: previewVal }));
-                          }}
-                          className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
-                        >
-                          <span>{label}</span>
-                          <code className="max-w-[120px] truncate font-mono text-[11px] text-ink-3">{previewVal}</code>
-                        </button>
-                      );
-                    })}
-                  </PopoverContent>
-                </Popover>
+                {/* GHL "Custom values": every merge field, searchable; the token goes in at the cursor and the server
+                    fills it in when the message is sent ({{contact.first_name|there}} for a fallback). */}
+                <MergeFieldPicker
+                  accountId={accountId}
+                  onInsert={insertAtCursor}
+                  label={t("thread.composer.merge_field")}
+                  triggerClassName={composerIcon}
+                  preview={mergePreview}
+                  side="top"
+                  align="start"
+                />
 
                 <button
                   aria-label={t("thread.composer.payment_link")}

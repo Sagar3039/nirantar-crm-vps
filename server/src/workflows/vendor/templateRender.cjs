@@ -255,6 +255,24 @@ function fullAddress(loc) {
  * Value of one tag, or null when the tag is unknown. `context` is either a contact doc or
  * { contact, user, location, customValues, customFieldKeys, triggerLinks, extra, timezone }.
  */
+// VPS: the contact's business ({{company.*}}); the same fields src/lib/templateRender.js reads.
+function companyValue(contact, field) {
+  const c = contact || {};
+  switch (field) {
+    case "name": return toText(c.company || c.company_name || c.business_name);
+    case "phone": return toText(c.business_phone);
+    case "email": return toText(c.business_email);
+    case "website": return toText(c.website);
+    case "address": return toText(c.address);
+    case "city": return toText(c.city);
+    case "state": return toText(c.state);
+    case "postal_code": return toText(c.postal_code);
+    case "country": return toText(c.country);
+    case "industry": return toText(c.industry);
+    default: return "";
+  }
+}
+
 function mergeValue(context, rawTag) {
   if (!rawTag) return "";
   const raw = String(rawTag).trim();
@@ -281,6 +299,11 @@ function mergeValue(context, rawTag) {
     const k = slugKey(key.slice("custom_values.".length));
     return customValues[k] !== undefined ? toText(customValues[k]) : "";
   }
+
+  // VPS: {{company.*}} - the contact's business (Conversations › Business keeps it on the contact)
+  if (key.startsWith("company.")) return companyValue(contact, key.slice("company.".length));
+  // VPS: {{message.*}} / {{client_portal.*}} are filled by the sender (extra above); empty when it has none
+  if (key.startsWith("message.") || key.startsWith("client_portal.")) return "";
 
   // {{custom_fields.<id>}} / {{contact.custom_fields.<id>}} (ids are case sensitive)
   const cfMatch = /^(?:contact\.)?custom_fields\.(.+)$/i.exec(raw);
@@ -389,6 +412,13 @@ function mergeValue(context, rawTag) {
     case "right_now.year":
     case "year":
       return now.toLocaleDateString("en-US", { year: "numeric", ...tzOpt });
+    // VPS: more of GoHighLevel's "Right now" values
+    case "right_now.day_of_week":
+      return now.toLocaleDateString("en-US", { weekday: "long", ...tzOpt });
+    case "right_now.month_name":
+      return now.toLocaleDateString("en-US", { month: "long", ...tzOpt });
+    case "right_now.day":
+      return now.toLocaleDateString("en-US", { day: "numeric", ...tzOpt });
 
     default: {
       if (key.startsWith("user.") || key.startsWith("location.") || key.startsWith("right_now.")) return null;

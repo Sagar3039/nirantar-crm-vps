@@ -18,16 +18,36 @@ describe('custom values catalog (GHL categories)', () => {
   const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
 
   it('has GHL category names in GHL order', () => {
-    assert.deepEqual(groups.map((g) => g.name), ['Contact', 'Contact custom fields', 'User', 'Account', 'Right now', 'Custom values', 'Trigger links']);
+    assert.deepEqual(groups.map((g) => g.name), ['Contact', 'Company', 'User', 'Message', 'Account', 'Right now', 'Client portal', 'Custom values', 'Trigger links']);
   });
   it('contact fields drop the "Contact " prefix and include the GHL extras', () => {
     const labels = byId.contact.items.map((i) => i.label);
     for (const l of ['Full Name', 'First Name', 'Last Name', 'Email', 'Phone', 'Country', 'Date of Birth', 'Source', 'Website', 'Contact ID']) assert.ok(labels.includes(l), l);
   });
-  it('only contact custom fields are offered, never opportunity / company ones or ones shadowing a standard field', () => {
-    const tags = byId.contact_custom.items.map((i) => i.tag);
-    assert.deepEqual(tags.sort(), ['contact.custom_fields.f4', 'contact.designation']);
-    assert.equal(byId.contact_custom.items.find((i) => i.tag === 'contact.designation').hint, 'Additional Info · Text');
+  it('Contact lists every contact custom field after the standard ones, never opportunity / company ones or ones shadowing a standard field', () => {
+    const tags = byId.contact.items.map((i) => i.tag);
+    assert.ok(tags.includes('contact.custom_fields.f4') && tags.includes('contact.designation'));
+    assert.ok(!tags.includes('opportunity.deal_value') && !tags.some((t) => t.includes('employee_count')));
+    assert.equal(tags.filter((t) => t === 'contact.email').length, 1);
+    assert.ok(tags.indexOf('contact.designation') > tags.indexOf('contact.first_name'));
+    assert.equal(byId.contact.items.find((i) => i.tag === 'contact.designation').hint, 'Additional Info · Text');
+  });
+  it('Company, Message, Right now and Client portal have the GHL values', () => {
+    assert.ok(['company.name', 'company.phone', 'company.email', 'company.website', 'company.industry'].every((t) => byId.company.items.some((i) => i.tag === t)));
+    assert.deepEqual(byId.message.items.map((i) => i.tag), ['message.body', 'message.subject', 'message.channel']);
+    assert.ok(['right_now.date', 'right_now.time', 'right_now.day_of_week', 'right_now.month_name'].every((t) => byId.right_now.items.some((i) => i.tag === t)));
+    assert.deepEqual(byId.client_portal.items.map((i) => i.tag), ['client_portal.link', 'client_portal.email']);
+    assert.equal(byId.company.items[0].label, 'Name');
+  });
+  it('{{tag|fallback}}: the fallback when empty; empty (never the raw tag) without one', () => {
+    const ctx = { contact: { first_name: 'Asha', last_name: '' } };
+    assert.equal(renderTemplate('Hi {{contact.first_name|there}}', ctx), 'Hi Asha');
+    assert.equal(renderTemplate('Hi {{contact.last_name|there}}!', ctx), 'Hi there!');
+    assert.equal(renderTemplate('Hi {{ contact.last_name | dear friend }}!', ctx), 'Hi dear friend!');
+    assert.equal(renderTemplate('[{{contact.last_name}}]', ctx), '[]');
+    assert.equal(renderTemplate('{{company.name|your company}}', { contact: { company_name: 'Acme' } }), 'Acme');
+    assert.equal(renderTemplate('{{company.name|your company}}', { contact: {} }), 'your company');
+    assert.equal(renderTemplate('<b>{{contact.last_name|<i>x</i>}}</b>', ctx, { escape: (v) => v.replace(/</g, '&lt;') }), '<b>&lt;i>x&lt;/i></b>');
   });
   it('custom values and trigger links insert their own tag forms', () => {
     assert.equal(byId.custom_values.items[0].tag, 'custom_values.offer_code');
@@ -41,7 +61,7 @@ describe('custom values catalog (GHL categories)', () => {
   });
   it('empty categories are hidden', () => {
     const g = buildMergeCatalog({}).map((x) => x.id);
-    assert.ok(!g.includes('contact_custom') && !g.includes('custom_values') && !g.includes('trigger_links'));
+    assert.ok(!g.includes('custom_values') && !g.includes('trigger_links'));
   });
   it('search matches every word across label, tag and category', () => {
     const tags = filterMergeCatalog(groups, 'first name').flatMap((g) => g.items.map((i) => i.tag));

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Braces, CalendarClock, Building2, ChevronRight, ExternalLink, Link2, Search, Sparkles, User, UserCog, Variable } from "lucide-react";
+import { Braces, Briefcase, CalendarClock, Building2, ChevronRight, ExternalLink, KeyRound, Link2, MessageSquare, Search, Sparkles, User, UserCog, Variable } from "lucide-react";
 import { vpsList } from "@/lib/vpsRecords"; // the VPS API only (Firebase is sign-in only)
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { buildMergeCatalog, filterMergeCatalog, mergeTagText } from "@/lib/mergeFieldCatalog";
+import { mergeValue } from "@/lib/templateRender";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 
 const GROUP_ICONS = {
-  contact: User, contact_custom: Sparkles, user: UserCog, location: Building2, right_now: CalendarClock,
+  contact: User, contact_custom: Sparkles, company: Briefcase, user: UserCog, message: MessageSquare, location: Building2,
+  right_now: CalendarClock, client_portal: KeyRound,
   custom_values: Variable, trigger_links: Link2, opportunity: Braces, appointment: CalendarClock,
 };
 
@@ -27,14 +29,31 @@ function useCustomFields(accountId, enabled, given) {
   return fields;
 }
 
+/** The sub-account's custom values ([{ key, name, value }]) when the caller does not pass them, loaded on first open. */
+function useCustomValues(accountId, enabled, given) {
+  const [values, setValues] = useState(given || null);
+  useEffect(() => {
+    if (given) { setValues(given); return undefined; }
+    if (!enabled || !accountId || values) return undefined;
+    let alive = true;
+    vpsList(accountId, "CustomValue")
+      .then((list) => { if (alive) setValues((list || []).map((v) => ({ key: v.key || v.unique_key || "", name: v.name || v.key, value: v.value ?? "" })).filter((v) => v.key)); })
+      .catch(() => { if (alive) setValues([]); });
+    return () => { alive = false; };
+  }, [accountId, enabled, given, values]);
+  return values || [];
+}
+
 /**
  * "Custom values" button + picker (GHL-style): search on top, categories on the left, the fields on the right with the
  * tag each one inserts. Keyboard: type to search, Up/Down to move, Enter to insert, Esc to close.
  * onInsert(text) gets "{{tag}}".
+ * preview: a render context ({ contact, user, location }) - each field then shows its value for this contact (an empty
+ * value shows nothing, never the raw tag). customValues: given by the caller, else loaded when the picker opens.
  */
 export default function MergeFieldPicker({
-  onInsert, accountId, customFields, customValues = [], triggerLinks = [], include = [], disabled = false,
-  triggerClassName, align = "start", side = "top", label: labelProp,
+  onInsert, accountId, customFields, customValues: givenValues, triggerLinks = [], include = [], disabled = false,
+  triggerClassName, align = "start", side = "top", label: labelProp, preview = null,
 }) {
   const { t } = useTranslation("bulk");
   const label = labelProp ?? t("merge.button");
@@ -44,6 +63,7 @@ export default function MergeFieldPicker({
   const [cursor, setCursor] = useState(0);
   const listRef = useRef(null);
   const fields = useCustomFields(accountId, open, customFields);
+  const customValues = useCustomValues(accountId, open, givenValues && givenValues.length ? givenValues : null);
 
   const catalog = useMemo(
     () => buildMergeCatalog({ customFields: fields || [], customValues, triggerLinks, include }),
@@ -185,7 +205,11 @@ export default function MergeFieldPicker({
                     >
                       <span className="flex w-full items-center gap-2">
                         <span className={cn("min-w-0 flex-1 truncate text-[13px]", on ? "text-ink" : "text-ink-2")}>{item.label}</span>
-                        {item.hint && <span className="max-w-[45%] shrink-0 truncate text-[11px] text-ink-4">{item.hint}</span>}
+                        {(() => {
+                          const value = preview ? mergeValue(preview, item.tag) : null;
+                          const shown = value || item.hint;
+                          return shown ? <span className={cn("max-w-[45%] shrink-0 truncate text-[11px]", value ? "text-ink-3" : "text-ink-4")} data-merge-preview={value ? "" : undefined}>{shown}</span> : null;
+                        })()}
                       </span>
                       <code className="max-w-full truncate font-mono text-[11px] text-ink-4">{mergeTagText(item.tag)}</code>
                     </button>
