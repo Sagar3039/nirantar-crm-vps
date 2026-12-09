@@ -638,7 +638,21 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const ctx = await guard(req, req.params.accountId, { module: "contacts", action: "delete" });
       const q = req.query || {};
       const r = await contacts.listContacts(pool, ctx.accountId, { filters: { ...filtersFromQuery(q), deleted: true }, sort: "deleted_at", direction: "desc", limit: q.limit, cursor: q.cursor || null, withTotal: flag(q.total), counter: contactCounts.count });
-      return { contacts: r.rows.map(contactDoc), nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
+      // "Deleted by" shows the person's name, not their uid (deleted_by holds the uid, or a workflow name for workflow deletes).
+      const uids = [...new Set(r.rows.filter((c) => c.deleted_by && c.deleted_via !== "workflow").map((c) => String(c.deleted_by)))];
+      const names = new Map();
+      if (uids.length) {
+        const { rows: people } = await pool.query(
+          `SELECT id, coalesce(nullif(btrim(full_name), ''), nullif(btrim(display_name), ''), nullif(btrim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), ''), email::text) AS name
+             FROM users WHERE id = ANY($1::text[])`, [uids]);
+        for (const p of people) if (p.name) names.set(p.id, p.name);
+      }
+      const docs = r.rows.map((c) => {
+        const doc = contactDoc(c);
+        const name = c.deleted_by ? names.get(String(c.deleted_by)) : null;
+        return name ? { ...doc, deleted_by_name: name } : doc;
+      });
+      return { contacts: docs, nextCursor: r.nextCursor, ...(r.total !== undefined ? { total: r.total } : {}) };
     });
 
     api.post("/accounts/:accountId/recycle-bin/contacts/restore", async (req) => {

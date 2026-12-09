@@ -153,6 +153,12 @@ describe("bulk jobs", () => {
     const inBin = await ok("GET", `/v1/accounts/S1/recycle-bin/contacts?bulk_action_id=${started.actionId}&limit=200`);
     assert.equal(inBin.contacts.length, 7, "the Recycle Bin can show one bulk delete");
     assert.ok(inBin.contacts.every((c) => c.delete_action_id === started.actionId && c.deleted_via === "bulk"));
+    // "Deleted by" carries the person's name, not the uid (C-B5).
+    await db.pool.query(
+      `INSERT INTO users (id, email, full_name, role, status) VALUES ('agencyOwner', 'owner@example.test', 'Olivia Owner', 'agency_owner', 'active')
+       ON CONFLICT (id) DO UPDATE SET full_name = EXCLUDED.full_name`);
+    const named = await ok("GET", `/v1/accounts/S1/recycle-bin/contacts?bulk_action_id=${started.actionId}&limit=200`);
+    assert.ok(named.contacts.every((c) => c.deleted_by === "agencyOwner" && c.deleted_by_name === "Olivia Owner"), JSON.stringify(named.contacts[0]));
     const back = await ok("POST", "/v1/accounts/S1/jobs/recycle-bin", { op: "restore_bulk_action", bulkActionId: started.actionId }, "agencyOwner", 201);
     assert.equal(back.total, 7);
     await drain();

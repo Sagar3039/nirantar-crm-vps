@@ -20,7 +20,10 @@ const pad = (n) => String(n).padStart(2, "0");
 /** The stored assignee value: a uid (assignee_id / assigned_to) or, for Manual Actions tasks, the owner's email. */
 export function taskAssigneeValue(task) {
   const t = task || {};
-  return String(t.assignee_id || t.assigned_to || t.owner_email || "").trim();
+  const v = String(t.assignee_id || t.assigned_to || t.owner_email || "").trim();
+  // Some older tasks stored the filter value "me" instead of a uid: that meant the person who created the task.
+  if (v.toLowerCase() === "me") return String(t.created_by || t.created_by_uid || t.owner_uid || "").trim();
+  return v;
 }
 
 /** { id, name } of the task's assignee; id "" and name "Unassigned" when there is none. */
