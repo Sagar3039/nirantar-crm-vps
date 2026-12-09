@@ -11,6 +11,7 @@
  * not one of them is refused (workflows: fallbackFrom -> the default). With no `from`: the contact's conversation
  * number while it is still assigned, else the default. WhatsApp: the configured WhatsApp sender wins.
  */
+import { conversationMergeExtras } from "./mergeExtras.js";
 import { withTx } from "../db/tx.js";
 import { InputError } from "../lib/contactModel.js";
 import { newId } from "../lib/ids.js";
@@ -160,7 +161,7 @@ const CHANNEL_LABEL = { sms: "SMS", mms: "MMS", whatsapp: "WhatsApp", email: "Em
  * "Friend" without one), the contact's assigned user else the sender, the sub-account, custom values, custom fields,
  * trigger links. `cache` (a Map) is shared by a bulk job.
  */
-export async function renderMessage(cx, accountId, text, { contact = null, subAccount = null, sender = {}, cache = null } = {}) {
+export async function renderMessage(cx, accountId, text, { contact = null, subAccount = null, sender = {}, cache = null, extra = {} } = {}) {
   const raw = String(text ?? "");
   if (!raw.includes("{{")) return raw;
   const acc = await loadAccountMergeData(cx.pool, accountId, [raw], cache).catch(() => ({ customValues: {}, customFieldKeys: null, triggerLinks: null }));
@@ -171,7 +172,7 @@ export async function renderMessage(cx, accountId, text, { contact = null, subAc
     user: user ? { ...user, name: user.display_name || user.full_name || user.name || "" } : { name: sender.name || "", email: sender.email || "" },
     location: subAccount ? { ...subAccount } : { id: accountId },
     ...acc,
-    extra: {}, opportunity: {}, trigger: {},
+    extra, opportunity: {}, trigger: {},
   });
 }
 
@@ -202,7 +203,10 @@ export async function performSmsSend(cx, accountId, sender, data = {}, { subAcco
   const senderName = data.senderName || profile.display_name || profile.name || profile.full_name || (senderEmail ? senderEmail.split("@")[0] : "Agent");
   const senderPhoto = data.senderPhoto || profile.photo_url || "";
   const raw = String(data.message || "");
-  const message = raw.includes("{{") ? await renderMessage(cx, accountId, raw, { contact, subAccount, sender: { name: senderName, email: senderEmail } }) : raw;
+  // a reply can also use {{message.*}} (the contact's last message) and {{client_portal.*}}
+  const message = raw.includes("{{")
+    ? await renderMessage(cx, accountId, raw, { contact, subAccount, sender: { name: senderName, email: senderEmail }, extra: await conversationMergeExtras(cx.pool, accountId, contact, [raw]) })
+    : raw;
 
   const sent = await deliverSms(cx, accountId, { to: data.to, from: data.from || null, message, mediaUrls: attachments.map((a) => a.url), contact });
   const { sid, status, formattedTo, isWhatsApp } = sent;

@@ -1,0 +1,43 @@
+{
+  "toolbar": "Formato",
+  "body": "Mensaje de correo",
+  "bold": "Negrita",
+  "italic": "Cursiva",
+  "underline": "Subrayado",
+  "strike": "Tachado",
+  "size": "Tamaño de letra",
+  "sizes": {
+    "small": "Pequeño",
+    "normal": "Normal",
+    "large": "Grande",
+    "huge": "Muy grande"
+  },
+  "color": "Color del texto",
+  "colors": {
+    "black": "Negro",
+    "gray": "Gris",
+    "red": "Rojo",
+    "orange": "Naranja",
+    "green": "Verde",
+    "blue": "Azul",
+    "purple": "Morado",
+    "pink": "Rosa",
+    "teal": "Verde azulado",
+    "yellow": "Amarillo",
+    "brown": "Marrón",
+    "white": "Blanco"
+  },
+  "bullets": "Lista con viñetas",
+  "numbers": "Lista numerada",
+  "align_left": "Alinear a la izquierda",
+  "align_center": "Centrar",
+  "align_right": "Alinear a la derecha",
+  "link": "Insertar enlace",
+  "link_label": "Dirección del enlace",
+  "link_insert": "Insertar",
+  "link_invalid": "Escribe una dirección web (https://…) o un correo electrónico.",
+  "image": "Agregar imagen",
+  "image_upload": "Subir desde el equipo",
+  "image_media": "Elegir del almacenamiento de medios",
+  "clear": "Quitar formato"
+}

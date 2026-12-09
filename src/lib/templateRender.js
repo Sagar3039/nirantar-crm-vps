@@ -54,6 +54,30 @@ export const MERGE_TAGS = [
   { tag: "right_now.date", en: "Current Date" },
   { tag: "right_now.time", en: "Current Time" },
   { tag: "right_now.year", en: "Current Year" },
+  { tag: "right_now.day_of_week", en: "Current Day of Week" },
+  { tag: "right_now.month_name", en: "Current Month" },
+  { tag: "right_now.day", en: "Current Day" },
+
+  // The contact's business (Conversations › Business)
+  { tag: "company.name", en: "Company Name" },
+  { tag: "company.phone", en: "Company Phone" },
+  { tag: "company.email", en: "Company Email" },
+  { tag: "company.website", en: "Company Website" },
+  { tag: "company.address", en: "Company Address" },
+  { tag: "company.city", en: "Company City" },
+  { tag: "company.state", en: "Company State" },
+  { tag: "company.postal_code", en: "Company Postal Code" },
+  { tag: "company.country", en: "Company Country" },
+  { tag: "company.industry", en: "Company Industry" },
+
+  // Filled by the server when a person replies in Conversations: the contact's last message to you
+  { tag: "message.body", en: "Message Body" },
+  { tag: "message.subject", en: "Message Subject" },
+  { tag: "message.channel", en: "Message Channel" },
+
+  // The client portal of this sub-account
+  { tag: "client_portal.link", en: "Client Portal Link" },
+  { tag: "client_portal.email", en: "Client Portal Login Email" },
   // Workflows started by an opportunity (or that created/updated one) fill these in on the server.
   { tag: "opportunity.name", en: "Opportunity Name" },
   { tag: "opportunity.value", en: "Opportunity Value" },
@@ -92,7 +116,8 @@ for (const [list, section] of [[MERGE_TAGS, "tags"], [TRIGGER_DATA_TAGS, "trigge
 }
 
 // "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
-export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+// An optional fallback after "|" ({{contact.first_name|there}}) is used when the value is empty (group 2).
+export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}|\r\n]{0,200}))?\}\}/g;
 
 /** Filled in by a later step on the server (unsubscribe link, review link): always left as they are. */
 export const PASSTHROUGH_TAGS = new Set(["unsubscribe_link", "review_link"]);
@@ -165,6 +190,23 @@ function fullAddress(loc) {
   return [loc.address, cityLine, loc.country].filter(Boolean).join(", ");
 }
 
+/** {{company.<field>}}: the contact's business (server/src/workflows/vendor/templateRender.cjs companyValue). */
+function companyValue(c, field) {
+  switch (field) {
+    case "name": return toText(c.company || c.company_name || c.business_name);
+    case "phone": return toText(c.business_phone);
+    case "email": return toText(c.business_email);
+    case "website": return toText(c.website);
+    case "address": return toText(c.address);
+    case "city": return toText(c.city);
+    case "state": return toText(c.state);
+    case "postal_code": return toText(c.postal_code);
+    case "country": return toText(c.country);
+    case "industry": return toText(c.industry);
+    default: return null;
+  }
+}
+
 /** A string, KEEP (known tag, data only on the server) or null (unknown tag). */
 function resolve(context, tag) {
   const raw = String(tag || "").trim();
@@ -207,6 +249,10 @@ function resolve(context, tag) {
   }
   // The personalised, tracked URL is built by the server when the message is sent.
   if (key.startsWith("trigger_link.")) return KEEP;
+  // The contact's business (Conversations › Business keeps it on the contact); same fields as the server.
+  if (key.startsWith("company.")) return contact ? companyValue(c, key.slice("company.".length)) : KEEP;
+  // The message being answered and the client portal link: the server fills them in when it sends.
+  if (key.startsWith("message.") || key.startsWith("client_portal.")) return KEEP;
   if (key.startsWith("custom_values.")) {
     if (!customValues) return KEEP;
     const v = customValues[slugKey(key.slice("custom_values.".length))];
@@ -260,6 +306,9 @@ function resolve(context, tag) {
     case "right_now.date": case "date": return new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     case "right_now.time": case "time": return new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     case "right_now.year": case "year": return String(new Date().getFullYear());
+    case "right_now.day_of_week": return new Date().toLocaleDateString("en-US", { weekday: "long" });
+    case "right_now.month_name": return new Date().toLocaleDateString("en-US", { month: "long" });
+    case "right_now.day": return String(new Date().getDate());
 
     default: {
       if (key.startsWith("user.") || key.startsWith("location.") || key.startsWith("right_now.")) return null;
@@ -295,11 +344,13 @@ export function mergeValue(context, tag) {
 // empty when the message is actually sent.
 export function renderTemplate(text, context, { escape = null, keepUnknown = true } = {}) {
   if (text === undefined || text === null || text === "") return "";
-  return String(text).replace(TAG_PATTERN, (match, rawKey) => {
+  return String(text).replace(TAG_PATTERN, (match, rawKey, fallback) => {
     if (PASSTHROUGH_TAGS.has(String(rawKey).toLowerCase())) return match;
     const value = resolve(context, rawKey);
     if (value === KEEP) return match;
-    if (value === null) return keepUnknown ? match : "";
-    return escape ? escape(value) : value;
+    if (value === null && keepUnknown) return match;
+    // {{key|fallback}}: the fallback when the value is empty or unknown; empty otherwise (never the raw tag)
+    const out = value === null || value === "" ? (fallback === undefined ? "" : fallback.trim()) : value;
+    return escape ? escape(out) : out;
   });
 }

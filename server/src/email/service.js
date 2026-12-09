@@ -254,8 +254,38 @@ export function createEmailService({ pool, transport, files = null, env = proces
     return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id, account: own ? "own" : "platform" };
   }
 
+  /**
+   * The From addresses a person may pick for one message in this sub-account (Conversations composer):
+   * the platform default, the workspace's saved From on a verified domain, and any address on a domain this
+   * workspace (or its agency) verified; on the workspace's own SES / SendGrid account, its own From.
+   */
+  async function fromChoices(accountId) {
+    const own = accountId && ownProviders ? await ownProviders.load(accountId).catch(() => null) : null;
+    if (own && !own.problem) {
+      const f = emailKey(own.from);
+      return { own: true, defaultFrom: f || null, saved: f || null, domains: f ? [f.split("@")[1]] : [], name: own.name || null };
+    }
+    const info = accountId && senderInfo ? await senderInfo.load(accountId).catch(() => null) : null;
+    const domains = [...(info?.verified || [])].sort();
+    const saved = info?.fromEmail && domains.includes(info.fromEmail.split("@")[1]) ? info.fromEmail : null;
+    return { own: false, defaultFrom: emailKey(defaultFrom) || null, saved, domains, name: info?.senderName || null };
+  }
+
+  /** null when `from` may be used for this sub-account (fromChoices), else why not: "invalid" | "unverified". */
+  async function fromRefusal(accountId, from) {
+    const want = emailKey(from);
+    if (!want) return null;
+    if (!isValidEmail(want)) return "invalid";
+    const c = await fromChoices(accountId);
+    if (want === c.defaultFrom || want === c.saved) return null;
+    if (c.domains.includes(want.split("@")[1])) return null;
+    return "unverified";
+  }
+
   return {
     idempotent: true,
+    fromChoices,
+    fromRefusal,
     senders: senderInfo,
     ownProviders,
     provider: transport.provider || "ses",

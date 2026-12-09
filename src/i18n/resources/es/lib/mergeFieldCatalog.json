@@ -8,7 +8,10 @@
     "custom_values": "Valores personalizados",
     "trigger_links": "Enlaces de seguimiento",
     "opportunity": "Oportunidad",
-    "appointment": "Cita"
+    "appointment": "Cita",
+    "company": "Empresa",
+    "message": "Mensaje",
+    "client_portal": "Portal de clientes"
   },
   "extra": {
     "country": "País",
@@ -77,6 +80,21 @@
     "appointment_calendar_name": "Calendario",
     "appointment_location": "Lugar",
     "appointment_meeting_link": "Enlace de la reunión",
-    "appointment_status": "Estado"
+    "appointment_status": "Estado",
+    "company_name": "Nombre",
+    "company_phone": "Teléfono",
+    "company_email": "Correo",
+    "company_website": "Sitio web",
+    "company_address": "Dirección",
+    "company_city": "Ciudad",
+    "company_state": "Estado",
+    "company_postal_code": "Código postal",
+    "company_country": "País",
+    "company_industry": "Sector",
+    "message_body": "Texto",
+    "message_subject": "Asunto",
+    "message_channel": "Canal",
+    "client_portal_link": "Enlace",
+    "client_portal_email": "Correo de acceso"
   }
 }

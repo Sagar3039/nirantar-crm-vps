@@ -59,6 +59,7 @@ const waveFiles = [
   'audit-fixes.test.js',
   'crm-model.test.js',
   'merge-field-picker.test.js',
+  'email-composer-model.test.js',
   'contact-list-parity.test.js',
   'contacts-parity-model.test.js',
   'contacts-backend.test.js',

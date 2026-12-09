@@ -1,0 +1,17 @@
+{
+  "choose": "Choose the From address",
+  "none": "No sender",
+  "loading": "Loading…",
+  "your_mailbox": "Your mailbox",
+  "workspace": "This sub-account",
+  "default": "Default",
+  "verified": "Verified",
+  "other_on": "Another address on {{domain}}",
+  "local_placeholder": "name",
+  "use": "Use",
+  "bad_address": "Enter the part before @ (letters, numbers, dots, dashes).",
+  "no_domains": "Verify a domain in Settings > Email Services to send from your own address.",
+  "name": "Name",
+  "name_label": "From name",
+  "name_placeholder": "From name"
+}

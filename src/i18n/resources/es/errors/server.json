@@ -603,6 +603,7 @@
   "there_s_no_import_continue_for": "No hay ninguna importación que continuar para este formulario. Inicia una primero.",
   "this_api_key_was_revoked": "Esta clave de API fue revocada.",
   "this_auth_token_does_not_belong": "Este Auth Token no pertenece a ese Account SID de Twilio.",
+  "this_from_address_not_on_verified": "Esta dirección de remitente no está en un dominio verificado de esta subcuenta. Elige una de la lista.",
   "this_sla_was_not_breached": "Este SLA no se incumplió.",
   "this_account_paused_or_locked_so": "Esta cuenta está en pausa o bloqueada, así que no se puede cambiar nada por ahora.",
   "this_account_scheduled_for_deletion_undo": "Esta cuenta está programada para eliminarse. Primero deshaz la eliminación y luego aplica la retención: una grabación bajo retención legal debe seguir accesible.",

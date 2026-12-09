@@ -2,6 +2,7 @@
  * GET /accounts/:a/assignees -> { users: [{ id, name, email }] }: the people who can own / follow records of the
  * sub-account (the VPS replacement of the crmListAssignees callable): active users assigned to it or given access to
  * it, and the agency owners of its agency. Anyone who can open the sub-account may read the list.
+ * One entry per person: two user rows with the same email (any case) show once (the first, by name then id).
  */
 export function assigneeRoutes(api, { pool, guard }) {
   api.get("/accounts/:accountId/assignees", async (req) => {
@@ -17,6 +18,22 @@ export function assigneeRoutes(api, { pool, guard }) {
       [ctx.accountId, agencyId],
     );
     const name = (u) => u.full_name || u.display_name || [u.first_name, u.last_name].filter(Boolean).join(" ").trim() || u.email || "Team member";
-    return { users: rows.map((u) => ({ id: u.id, name: name(u), email: u.email ? String(u.email) : null })) };
+    return { users: uniquePeople(rows.map((u) => ({ id: u.id, name: name(u), email: u.email ? String(u.email) : null }))) };
   });
+}
+
+/** Drop repeats of a person: the same id, or the same email ignoring case. */
+export function uniquePeople(list) {
+  const seen = new Set();
+  const out = [];
+  for (const m of list || []) {
+    const id = m?.id ? `id:${m.id}` : "";
+    const email = m?.email ? `em:${String(m.email).trim().toLowerCase()}` : "";
+    if (!id && !email) continue;
+    if ((id && seen.has(id)) || (email && seen.has(email))) continue;
+    if (id) seen.add(id);
+    if (email) seen.add(email);
+    out.push(m);
+  }
+  return out;
 }

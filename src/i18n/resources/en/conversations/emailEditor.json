@@ -1,0 +1,43 @@
+{
+  "toolbar": "Formatting",
+  "body": "Email message",
+  "bold": "Bold",
+  "italic": "Italic",
+  "underline": "Underline",
+  "strike": "Strikethrough",
+  "size": "Font size",
+  "sizes": {
+    "small": "Small",
+    "normal": "Normal",
+    "large": "Large",
+    "huge": "Huge"
+  },
+  "color": "Text colour",
+  "colors": {
+    "black": "Black",
+    "gray": "Gray",
+    "red": "Red",
+    "orange": "Orange",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "pink": "Pink",
+    "teal": "Teal",
+    "yellow": "Yellow",
+    "brown": "Brown",
+    "white": "White"
+  },
+  "bullets": "Bulleted list",
+  "numbers": "Numbered list",
+  "align_left": "Align left",
+  "align_center": "Align center",
+  "align_right": "Align right",
+  "link": "Insert link",
+  "link_label": "Link address",
+  "link_insert": "Insert",
+  "link_invalid": "Enter a web address (https://…) or an email address.",
+  "image": "Add image",
+  "image_upload": "Upload from computer",
+  "image_media": "Choose from Media Storage",
+  "clear": "Clear formatting"
+}

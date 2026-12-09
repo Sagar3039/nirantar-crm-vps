@@ -76,13 +76,16 @@ export function buildMergeCatalog({ customFields = [], customValues = [], trigge
   const seen = new Set();
   const dedupe = (items) => items.filter((i) => (seen.has(i.tag) ? false : (seen.add(i.tag), true)));
 
-  // GHL's category names and order: Contact (+ its custom fields), User, Account, Right now, Custom values.
+  // GHL's category names and order: Contact (standard fields, then every contact custom field), Company, User, Message,
+  // Account, Right now, Client portal, then this sub-account's custom values and trigger links.
   const groups = [
-    { id: "contact", name: groupName("contact", "Contact"), items: [...by((t) => t.startsWith("contact."), "Contact "), ...EXTRA_CONTACT_ITEMS] },
-    { id: "contact_custom", name: groupName("contact_custom", "Contact custom fields"), items: contactFields },
+    { id: "contact", name: groupName("contact", "Contact"), items: [...by((t) => t.startsWith("contact."), "Contact "), ...EXTRA_CONTACT_ITEMS, ...contactFields] },
+    { id: "company", name: groupName("company", "Company"), items: by((t) => t.startsWith("company."), "Company ") },
     { id: "user", name: groupName("user", "User"), items: by((t) => t.startsWith("user."), "User ") },
+    { id: "message", name: groupName("message", "Message"), items: by((t) => t.startsWith("message."), "Message ") },
     { id: "location", name: groupName("location", "Account"), items: by((t) => t.startsWith("location."), "Location ") },
     { id: "right_now", name: groupName("right_now", "Right now"), items: by((t) => t.startsWith("right_now.")) },
+    { id: "client_portal", name: groupName("client_portal", "Client portal"), items: by((t) => t.startsWith("client_portal."), "Client Portal ") },
     { id: "custom_values", name: groupName("custom_values", "Custom values"),
       items: (customValues || []).filter((v) => v?.key).map((v) => ({ tag: `custom_values.${v.key}`, label: v.name || v.key, hint: v.value ? String(v.value).slice(0, 40) : undefined })),
     },

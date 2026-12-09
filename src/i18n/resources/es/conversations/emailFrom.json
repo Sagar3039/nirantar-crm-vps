@@ -1,0 +1,17 @@
+{
+  "choose": "Elige la dirección del remitente",
+  "none": "Sin remitente",
+  "loading": "Cargando…",
+  "your_mailbox": "Tu buzón",
+  "workspace": "Esta subcuenta",
+  "default": "Predeterminado",
+  "verified": "Verificado",
+  "other_on": "Otra dirección en {{domain}}",
+  "local_placeholder": "nombre",
+  "use": "Usar",
+  "bad_address": "Escribe la parte antes de @ (letras, números, puntos, guiones).",
+  "no_domains": "Verifica un dominio en Configuración > Servicios de correo para enviar desde tu propia dirección.",
+  "name": "Nombre",
+  "name_label": "Nombre del remitente",
+  "name_placeholder": "Nombre del remitente"
+}

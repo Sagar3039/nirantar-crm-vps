@@ -31,11 +31,27 @@ export const mergeContacts = async (args) => (await import("@/lib/contactsWrite"
 export const listContactPayments = (accountId, contactId) =>
   vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/payments`);
 
+/** One entry per person: the same id, or the same email ignoring case, shows once (the first). */
+export function uniqueMembers(list) {
+  const seen = new Set();
+  const out = [];
+  for (const m of list || []) {
+    const id = m?.id || m?.uid ? `id:${m.id || m.uid}` : "";
+    const email = m?.email ? `em:${String(m.email).trim().toLowerCase()}` : "";
+    if (!id && !email) continue;
+    if ((id && seen.has(id)) || (email && seen.has(email))) continue;
+    if (id) seen.add(id);
+    if (email) seen.add(email);
+    out.push(m);
+  }
+  return out;
+}
+
 /** People who can own / follow records in the sub-account: [{ id, name, email }] (GET /v1/accounts/:a/assignees). */
 export async function listAssignees(accountId) {
   if (!accountId) return [];
   try {
-    return (await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/assignees`)).users || [];
+    return uniqueMembers((await vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/assignees`)).users || []);
   } catch (err) {
     console.warn("The list of team members could not be loaded:", err?.message);
     return [];

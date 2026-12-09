@@ -114,3 +114,12 @@ export async function getEmailIdentityStatus(subAccountId, domainOrEmail = null)
   });
   return res.data;
 }
+
+/**
+ * The workspace From addresses the Conversations composer offers (server/src/records/conversationEmail.js):
+ * { defaultFrom, saved, domains: [verified domain], name, own }. Any other From is refused by the server.
+ */
+export async function getEmailFromOptions(subAccountId) {
+  if (!subAccountId) return { defaultFrom: null, saved: null, domains: [], name: null, own: false };
+  return vpsRequest("GET", vpsPath(subAccountId, "/messages/email/from-options"));
+}
