@@ -31,6 +31,10 @@ export async function pgGetContact(accountId, id) { log('pgGetContact', accountI
 export async function pgContactsByKeys(accountId, keys) { log('pgContactsByKeys', accountId, keys); return []; }
 export async function pgVerifyContactEmail(accountId, id) { log('pgVerifyContactEmail', accountId, id); return { verification: { email: panel.contact?.email, status: 'valid' } }; }
 export async function pgContactAuditLogs() { return { items: [], nextCursor: null }; }
+export const subscribeAccount = () => () => {}; // live record events (the rail panels): none in this test
+export async function pgCreateCompany() { return {}; }
+export async function pgLinkContacts() { return {}; }
+export async function pgUnlinkContacts() { return {}; }
 // customSchema
 export async function listSchemaRecords(accountId) { log('listSchemaRecords', accountId); return { fields: panel.fields, folders: panel.folders }; }
 // vpsRecords

@@ -221,42 +221,49 @@ await until(async () => (await contactRow(c2.id)).dnd_settings?.sms === true);
 const dndRow = await contactRow(c2.id);
 check('DND: one channel turned on and saved (the others untouched)', dndRow.dnd_settings?.sms === true && !dndRow.dnd_settings?.all && !dndRow.dnd_settings?.email, `${JSON.stringify(dndRow.dnd_settings)} labels: ${[...document.querySelectorAll('label')].map((l) => l.textContent.trim()).filter((t) => t.length < 40).join('|')}`);
 
-// Notes: add, edit, delete
+// Notes: add, edit, delete (the rail's Notes panel: railPanels/NotesPanel.jsx)
+const NOTE = (body) => q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body = $2", [c2.id, body]);
 await click(rail('notes'));
-const noteBox = document.querySelector('textarea[aria-label="Note"]');
-await setValue(noteBox, 'Prefers WhatsApp after 6pm');
-await click(btn('Save Note'));
-await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body = 'Prefers WhatsApp after 6pm'", [c2.id])).length === 1);
-check('notes: a note is saved on the server', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body = 'Prefers WhatsApp after 6pm'", [c2.id])).length === 1);
+await until(() => btn('Add'));
+await click(btn('Add'));
+await until(() => document.querySelector('textarea[aria-label="New note"]'));
+await setValue(document.querySelector('textarea[aria-label="New note"]'), 'Prefers WhatsApp after 6pm');
+await click(btn('Save note'));
+await until(async () => (await NOTE('Prefers WhatsApp after 6pm')).length === 1);
+check('notes: a note is saved on the server', (await NOTE('Prefers WhatsApp after 6pm')).length === 1);
 await until(() => text().includes('Prefers WhatsApp after 6pm'));
 check('notes: and listed', text().includes('Prefers WhatsApp after 6pm'));
 await click(btn('Edit note'));
-const editBox = [...document.querySelectorAll('textarea')].find((t) => t.value === 'Prefers WhatsApp after 6pm' && t.getAttribute('aria-label') !== 'Note');
-if (editBox) await setValue(editBox, 'Prefers WhatsApp after 7pm');
-await click(btn('Save') || btnStarting('Save'));
-await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body = 'Prefers WhatsApp after 7pm'", [c2.id])).length === 1);
-check('notes: edit saved', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body = 'Prefers WhatsApp after 7pm'", [c2.id])).length === 1, text().slice(-600));
+await until(() => document.querySelector('textarea[aria-label="Edit note"]'));
+await setValue(document.querySelector('textarea[aria-label="Edit note"]'), 'Prefers WhatsApp after 7pm');
+await click(btn('Save note'));
+await until(async () => (await NOTE('Prefers WhatsApp after 7pm')).length === 1);
+check('notes: edit saved', (await NOTE('Prefers WhatsApp after 7pm')).length === 1, text().slice(-600));
 await click(btn('Delete note'));
 await confirmDialog();
 await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body LIKE 'Prefers%'", [c2.id])).length === 0);
 check('notes: delete removes it on the server', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body LIKE 'Prefers%'", [c2.id])).length === 0);
 
-// Tasks: add, complete, delete
+// Tasks: add, complete, delete (the rail's Tasks panel: railPanels/TasksPanel.jsx, the task window)
+const TASK = () => q("SELECT status FROM activities WHERE contact_id = $1 AND type = 'task' AND title = 'Send the quote'", [c2.id]);
 await click(rail('tasks'));
-await setValue(document.querySelector('input[placeholder="Task title…"]'), 'Send the quote');
-await click(btn('Add Task'));
-await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'task' AND title = 'Send the quote'", [c2.id])).length === 1);
-check('tasks: a task is saved for the contact', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'task' AND title = 'Send the quote'", [c2.id])).length === 1);
-await until(() => text().includes('Send the quote'));
-const taskCheck = [...document.querySelectorAll('button,input[type="checkbox"]')].find((b) => /complete|Mark/i.test(b.getAttribute('aria-label') || '') || b.getAttribute('type') === 'checkbox' && b.closest('div')?.textContent.includes('Send the quote'));
-await click(taskCheck);
-await until(async () => (await q("SELECT status FROM activities WHERE contact_id = $1 AND title = 'Send the quote'", [c2.id]))[0]?.status === 'completed');
-check('tasks: completing it is saved', (await q("SELECT status FROM activities WHERE contact_id = $1 AND title = 'Send the quote'", [c2.id]))[0]?.status === 'completed');
-await click(btn('All'));
-await click(btn('Delete task'));
+await until(() => btn('Add'));
+await click(btn('Add'));
+await until(() => document.querySelector('input[placeholder="e.g. Call back about the proposal"]'));
+await setValue(document.querySelector('input[placeholder="e.g. Call back about the proposal"]'), 'Send the quote');
+await click(btn('Save Task'));
+await until(async () => (await TASK()).length === 1);
+check('tasks: a task is saved for the contact', (await TASK()).length === 1, text().slice(-400));
+await until(() => btn('Mark Send the quote as done'));
+await click(btn('Mark Send the quote as done'));
+await until(async () => (await TASK())[0]?.status === 'completed');
+check('tasks: completing it is saved', (await TASK())[0]?.status === 'completed', JSON.stringify(await TASK()));
+await click([...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.trim() === 'All'));
+await until(() => btn('Delete Send the quote'));
+await click(btn('Delete Send the quote'));
 await confirmDialog();
-await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND title = 'Send the quote'", [c2.id])).length === 0);
-check('tasks: delete removes it on the server', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND title = 'Send the quote'", [c2.id])).length === 0);
+await until(async () => (await TASK()).length === 0);
+check('tasks: delete removes it on the server', (await TASK()).length === 0);
 
 // Workflows: add, remove
 await click(panelTab('Actions'));

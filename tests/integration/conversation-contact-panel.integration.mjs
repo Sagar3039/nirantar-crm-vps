@@ -283,9 +283,9 @@ check('remounted, the panel opens on the remembered tab', tabBtn('Actions')?.get
 /* ------------------------------------------------------------------------------------------------- the rail ---- */
 check('the rail: nine icons, Contact pressed', $$('[data-rail]').length === 9 && $('[data-rail="contact"]')?.getAttribute('aria-pressed') === 'true');
 await click($('[data-rail="tasks"]'));
-check('an icon opens its panel and puts it in the URL', $('#loc')?.textContent === '?view=tasks' && $('[data-rail-view="tasks"]') && $('[data-testid="rail-placeholder"]'));
+check('an icon opens its panel and puts it in the URL', $('#loc')?.textContent === '?view=tasks' && $('[data-rail-view="tasks"]') && !$('[data-testid="rail-placeholder"]'));
 await click($('[data-rail="notes"]'));
-check('Notes shows the notes until railPanels/NotesPanel.jsx lands', $('[data-testid="notes-panel"]') && $('#loc')?.textContent === '?view=notes');
+check('Notes opens railPanels/NotesPanel.jsx', $('[data-rail-view="notes"]') && !$('[data-testid="rail-placeholder"]') && $('#loc')?.textContent === '?view=notes');
 await click($('[data-rail="notes"]'));
 check('the open icon closes the panel', !$('#conversation-side-panel') && $('[data-rail="notes"]')?.getAttribute('aria-pressed') === 'false');
 await click($('[data-rail="contact"]'));
@@ -297,7 +297,7 @@ check('arrow keys move along the rail (one tab stop)', document.activeElement ==
   && $$('[data-rail]').filter((b) => b.tabIndex === 0).length === 1);
 await unmount();
 await mount('/account/acc1/conversations?view=business');
-check('an old ?view=business link opens Associations', $('[data-rail-view="associations"]') && $('[data-testid="business-panel"]'));
+check('an old ?view=business link opens Associations', $('[data-rail-view="associations"]') && !$('[data-testid="rail-placeholder"]'));
 await unmount();
 
 /* ------------------------------------------------------------- contact page: the same workspace (3 panes) ---- */
@@ -322,7 +322,7 @@ check('contact page workspace: details left, centre, rail on the right (no "cont
   && $$('[data-rail]').map((b) => b.dataset.rail).join('|') === 'associations|notes|payments', $$('[data-rail]').map((b) => b.dataset.rail).join('|'));
 await act(async () => { $('[data-rail="notes"]').click(); });
 await settle(10);
-check('contact page workspace: a rail icon opens the page\'s own panel until railPanels/* lands', $('#contact-rail-panel [data-testid="page-notes"]'), document.body.innerHTML.slice(0, 300));
+check('contact page workspace: a rail icon opens its railPanels/* panel, not the page fallback', $('#contact-rail-panel [data-rail-view="notes"]') && !$('#contact-rail-panel [data-testid="page-notes"]'), document.body.innerHTML.slice(0, 300));
 await act(async () => { $('[data-rail="notes"]').click(); });
 await settle(5);
 check('contact page workspace: the same icon closes it again', !$('#contact-rail-panel'));
