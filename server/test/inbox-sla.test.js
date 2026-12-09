@@ -12,6 +12,7 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { normalizeSlaSettings, slaState, slaVariant, slaDuration, SlaError, DEFAULT_SLA } from "../src/conversations/sla.js";
 import { cleanViewConfig, statsRange } from "../src/conversations/inbox.js";
+import { renderTargetUrl } from "../src/conversations/triggerLinks.js";
 
 let db;
 let app;
@@ -277,5 +278,44 @@ describe("saved views, analytics, thread activities", () => {
     assert.ok(!a.some((x) => x.id === "ap2"));
     assert.equal((await call("GET", "/v1/accounts/S2/conversations/t1/activities")).statusCode, 403);
     assert.deepEqual((await ok("GET", "/v1/accounts/S1/conversations/n:5551234567/activities")).activities, []);
+  });
+});
+
+describe("trigger links: merge tags in the URL, folders", () => {
+  test("renderTargetUrl fills tags after the host only, URL-encoded", () => {
+    const ctx = { contact: { first_name: "Ana María", email: "a@x.test" }, customValues: { promo: "SAVE 10" } };
+    assert.equal(renderTargetUrl("https://shop.test/p?n={{contact.first_name}}&c={{custom_values.promo}}", ctx), "https://shop.test/p?n=Ana%20Mar%C3%ADa&c=SAVE%2010");
+    assert.equal(renderTargetUrl("https://shop.test/%7B%7Bcontact.email%7D%7D", ctx), "https://shop.test/a%40x.test");
+    assert.equal(renderTargetUrl("https://shop.test/plain", ctx), "https://shop.test/plain");
+    // a tag in the host is never filled in
+    assert.equal(renderTargetUrl("https://{{contact.email}}.test/x", ctx), "https://.test/x");
+    // values cannot break out of the path into another host
+    assert.equal(new URL(renderTargetUrl("https://shop.test/{{contact.first_name}}", { contact: { first_name: "//evil.test" } })).host, "shop.test");
+  });
+
+  test("API: tags kept on save, filled in on click; host tags refused; folders and Add to Folder", async () => {
+    await db.pool.query("INSERT INTO custom_values (id, sub_account_id, name, key, value) VALUES ('cv1', 'S1', 'Promo', 'promo', 'WINTER 5')");
+    await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name, email) VALUES ('tl1', 'S1', 'Zoë', 'z@x.test')");
+    assert.equal((await call("POST", "/v1/accounts/S1/trigger-links", "agencyOwner", { name: "Bad", target_url: "https://{{contact.email}}/x" })).statusCode, 400);
+    const folder = (await ok("POST", "/v1/accounts/S1/trigger-link-folders", { name: "Promos" }, "agencyOwner", 201)).folder;
+    assert.equal((await call("POST", "/v1/accounts/S1/trigger-link-folders", "agencyOwner", { name: "promos" })).statusCode, 409);
+    assert.equal((await call("POST", "/v1/accounts/S1/trigger-links", "agencyOwner", { name: "x", target_url: "https://a.test", folder_id: "nope" })).statusCode, 400);
+    const link = (await ok("POST", "/v1/accounts/S1/trigger-links", { name: "Offer", target_url: "https://shop.test/o?n={{contact.first_name}}&p={{custom_values.promo}}", folder_id: folder.id }, "agencyOwner", 201)).link;
+    assert.equal(link.folder_id, folder.id);
+    assert.match(link.target_url, /\{\{contact\.first_name\}\}/);
+    const r = await app.inject({ method: "GET", url: `/v1/hooks/links/${link.key}?c=tl1`, headers: { "user-agent": "Mozilla/5.0" } });
+    assert.equal(r.statusCode, 302);
+    assert.equal(r.headers.location, "https://shop.test/o?n=Zo%C3%AB&p=WINTER%205");
+    const scan = await app.inject({ method: "HEAD", url: `/v1/hooks/links/${link.key}?c=tl1` });
+    assert.equal(scan.headers.location, "https://shop.test/o?n=&p=WINTER%205");
+    // Add to Folder / move out; deleting the folder keeps the link
+    assert.equal((await ok("PATCH", `/v1/accounts/S1/trigger-links/${link.id}`, { folder_id: null })).link.folder_id, null);
+    await ok("PATCH", `/v1/accounts/S1/trigger-links/${link.id}`, { folder_id: folder.id });
+    assert.equal((await ok("PATCH", `/v1/accounts/S1/trigger-link-folders/${folder.id}`, { name: "Promotions" })).folder.name, "Promotions");
+    await ok("DELETE", `/v1/accounts/S1/trigger-link-folders/${folder.id}`);
+    const after = (await ok("GET", "/v1/accounts/S1/trigger-links")).links.find((l) => l.id === link.id);
+    assert.equal(after.folder_id, null);
+    assert.deepEqual((await ok("GET", "/v1/accounts/S1/trigger-link-folders")).folders, []);
+    assert.equal((await call("GET", "/v1/accounts/S2/trigger-link-folders")).statusCode, 403);
   });
 });
