@@ -34,6 +34,7 @@ const STUB = [
   'case " $* " in *" staging-postgres "*) who=STG ;; *" exec "*) who=PROD ;; *) who=- ;; esac',
   'echo "$who $*" >> "$log"',
   'case " $* " in',
+  '  *" network inspect "*) [ -z "$STUB_NO_NET" ] || exit 1 ;;',
   '  *" inspect "*) echo healthy ;;',
   '  *" ps -q "*) echo cid123 ;;',
   '  *" pg_dump "*) echo DUMPDATA ;;',
@@ -50,12 +51,16 @@ const STUB = [
   "exit 0",
 ].join("\n");
 
-function setup({ moved = false, paused = false, apiUrl = API_URL } = {}) {
+// compose "isolated" = this repo's staging compose file; "shared" = the set-up before it (staging on production's backend)
+const SHARED_COMPOSE = ["networks:", "  backend:", "    external: true", "    name: nirantar_backend", ""].join("\n");
+function setup({ moved = false, paused = false, apiUrl = API_URL, compose = "isolated" } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "stgdb-"));
   for (const d of ["bin", "deploy/staging", "deploy/postgres", "etc", "state"]) mkdirSync(path.join(dir, d), { recursive: true });
   writeFileSync(path.join(dir, "bin/docker"), STUB + "\n");
   chmodSync(path.join(dir, "bin/docker"), 0o755);
   copyFileSync(path.join(VPS, "staging/staging-db.sh"), path.join(dir, "deploy/staging/staging-db.sh"));
+  if (compose === "isolated") copyFileSync(path.join(VPS, "staging/docker-compose.yml"), path.join(dir, "deploy/staging/docker-compose.yml"));
+  else writeFileSync(path.join(dir, "deploy/staging/docker-compose.yml"), SHARED_COMPOSE);
   writeFileSync(path.join(dir, "deploy/postgres/roles.sh"), `#!/usr/bin/env bash\necho "ROLES own=$ROLES_STAGING_OWN" >> '${fwd(path.join(dir, "calls.log"))}'\n`);
   chmodSync(path.join(dir, "deploy/postgres/roles.sh"), 0o755);
   writeFileSync(path.join(dir, "etc/staging-api.env"), `PORT=8081\n${apiUrl}\nPG_POOL_MAX=5\n`);
@@ -142,7 +147,7 @@ describe("staging-db.sh", { skip }, () => {
   });
 
   test("back: env files point at production's postgres again, marker gone, staging-postgres stopped; refused once the old copy is dropped", () => {
-    const dir = setup({ moved: true, apiUrl: API_URL.replace("@postgres:", "@staging-postgres:") });
+    const dir = setup({ moved: true, compose: "shared", apiUrl: API_URL.replace("@postgres:", "@staging-postgres:") });
     writeFileSync(path.join(dir, "etc/staging-migrate.env"), `${MIG_URL.replace("@postgres:", "@staging-postgres:")}\n`);
     const gone = run(dir, ["back"], { PROD_HAS_DB: "" });
     assert.notEqual(gone.status, 0);
@@ -178,7 +183,7 @@ describe("staging-db.sh", { skip }, () => {
   });
 
   test("pause / resume: flag file for health.sh; staging-postgres stopped and started only once moved", () => {
-    const shared = setup();
+    const shared = setup({ compose: "shared" });
     const p = run(shared, ["pause"]);
     assert.equal(p.status, 0, p.out);
     assert.ok(p.has("state/staging.paused"));
@@ -225,6 +230,40 @@ function roles(moved) {
   }
   return { status: r.status, out: r.stdout + r.stderr, blocks };
 }
+
+describe("staging-db.sh with the isolated staging network", { skip }, () => {
+  test("move refuses, changing nothing, until the production project has made nirantar_staging_web", () => {
+    const dir = setup();
+    const r = run(dir, ["move"], { STUB_NO_NET: "1" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /nirantar_staging_web is missing: push the compose files first/);
+    assert.ok(!/ (stop|pg_dump|up -d)/.test(r.calls), r.calls);
+    assert.ok(!r.has("etc/staging-own-pg"));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("back refuses once staging is isolated (it could not reach production's postgres)", () => {
+    const dir = setup({ moved: true, apiUrl: API_URL.replace("@postgres:", "@staging-postgres:") });
+    const r = run(dir, ["back"]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /isolated from production's network/);
+    assert.ok(r.has("etc/staging-own-pg"));
+    assert.ok(r.read("etc/staging-api.env").includes("@staging-postgres:"));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("resume refuses while the database is still in production's postgres; works once moved", () => {
+    const dir = setup({ paused: true });
+    const r = run(dir, ["resume"]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /run staging-db.sh move/);
+    assert.ok(r.has("state/staging.paused"));
+    rmSync(dir, { recursive: true, force: true });
+    const moved = setup({ moved: true, paused: true });
+    assert.equal(run(moved, ["resume"]).status, 0);
+    rmSync(moved, { recursive: true, force: true });
+  });
+});
 
 describe("roles.sh with staging in its own container", { skip }, () => {
   test("not moved: everything in production's postgres, as before", () => {

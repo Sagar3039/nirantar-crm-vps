@@ -129,11 +129,16 @@ services:
       BRAND_APEX: ${BRAND_APEX:-brand.localhost}
       # Error tracking UI (deploy/vps/glitchtip/setup.sh sets it); default = a harmless local-only address.
       GLITCHTIP_SITE_ADDRESS: ${GLITCHTIP_SITE_ADDRESS:-http://glitchtip.localhost}
-    networks: [web]
+    # staging_web: Caddy -> staging-api:8081 only. Staging never joins "web" or "backend" (docs/vps/STAGING.md).
+    networks: [web, staging_web]
 
 networks:
   backend:
   web:
+  # Shared with the staging project as the external network nirantar_staging_web. Internal: no route out; Caddy
+  # keeps its internet access through "web".
+  staging_web:
+    internal: true
 
 volumes:
   caddy_data:

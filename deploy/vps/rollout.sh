@@ -152,6 +152,11 @@ cmd_activate_docs() {
 roll() {
   local env=$1 tag=$2
   target "$env"
+  # staging is isolated from production's networks (docs/vps/STAGING.md): its database must be in staging-postgres
+  if [ "$env" = staging ] && ! grep -q 'name: nirantar_backend' "$DIR/docker-compose.yml" && [ ! -e /etc/nirantar/staging-own-pg ]; then
+    log "staging: its database is still in production's postgres, which isolated staging cannot reach; run staging/staging-db.sh move first"
+    return 1
+  fi
   docker image inspect "nirantar-api:$tag" >/dev/null 2>&1 || die "no image nirantar-api:$tag (build it first)"
   local prev; prev=$(env_get "$DIR/.env" "$TAGVAR")
   log "$env: ${prev:-none} -> $tag"

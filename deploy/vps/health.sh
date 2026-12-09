@@ -98,6 +98,16 @@ for s in "${svcs[@]}"; do
   esac
 done
 
+# staging must never sit on production's networks (docs/vps/STAGING.md "Network isolation")
+netbad=()
+for c in $(docker ps -q --filter label=com.docker.compose.project=nirantar-staging 2>/dev/null); do
+  nets=$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c" 2>/dev/null)
+  if printf ' %s ' "$nets" | grep -Eq ' (nirantar_backend|nirantar_web) '; then
+    netbad+=("$(docker inspect --format '{{.Name}}' "$c" | tr -d /): $nets")
+  fi
+done
+if [ ${#netbad[@]} -gt 0 ]; then res WARN staging-net "on production's networks: ${netbad[*]}"; else res OK staging-net "isolated"; fi
+
 # caddy / https (via loopback, real TLS name)
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$SITE:443:127.0.0.1" "https://$SITE/healthz")
 [ "$code" = 200 ] && res OK caddy "https /healthz 200" || res CRIT caddy "https /healthz -> $code"

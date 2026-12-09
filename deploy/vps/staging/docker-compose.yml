@@ -1,11 +1,13 @@
 # Inasuitcase CRM -- STAGING API, compose project "nirantar-staging".
-# On the VPS at /opt/nirantar/deploy/staging. Database nirantar_staging (its own roles) lives either in the
-# production Postgres container (the original set-up) or, after `staging-db.sh move` + `switch`, in its own
-# capped container staging-postgres below (docs/vps/STAGING.md). Uses the production Caddy through the production
-# project's networks, so the production stack must be up first.
-#   https://<site>/staging/api/*  ->  staging-api:8081 (prefix stripped)
-# Service names are prefixed "staging-" because both projects share the "web" network and a
-# second service called "api" there would get production traffic (Docker DNS round robin).
+# On the VPS at /opt/nirantar/deploy/staging. Database nirantar_staging (its own roles) lives in its own capped
+# container staging-postgres below (`staging-db.sh move`, docs/vps/STAGING.md).
+# Networks: staging is NEVER on production's "backend" / "web" (server/test/staging-network.test.js fails if it is):
+#   stagingdb    internal, this project only: staging api / worker / migrate <-> staging-postgres
+#   staging_web  internal, created by the production project (nirantar_staging_web): Caddy -> staging-api only
+#   stagingout   this project only: the way out to the internet (Firebase keys, Twilio, SES) for api / worker
+# So no staging container can reach production's postgres, api, worker or anything else of production; Caddy is the
+# one shared container, and it only proxies /staging/api/* to staging-api:8081 (prefix stripped).
+# Service names stay prefixed "staging-" so Caddy's upstream names never collide with production's.
 # STAGING_API_TAG lives in /opt/nirantar/deploy/staging/.env (set by rollout.sh).
 name: nirantar-staging
 
@@ -17,7 +19,7 @@ x-app: &app
     TZ: Asia/Kolkata
     # "staging", not "production": the staging-only test sign-in (STAGING_TEST_AUTH_SECRET) is refused on production.
     NODE_ENV: staging
-  networks: [backend, stagingdb]
+  networks: [stagingdb]
   stop_grace_period: 15s
   # Logs: JSON lines (pino) to the systemd journal, so they outlive the container (every release makes a new one) and
   # are kept 31 days / at most 6 GB (install.sh: /etc/systemd/journald.conf.d/50-inasuitcase.conf). Read them with
@@ -29,8 +31,8 @@ x-app: &app
 services:
   # Staging's own PostgreSQL (docs/vps/STAGING.md). Profile "ownpg": a plain `docker compose up` never starts it;
   # staging-db.sh does. Hard caps so staging cannot take production's memory, page cache or CPU (cgroup v2 counts
-  # the page cache of what it reads against mem_limit). Not on the "backend" network and no host port: only the
-  # staging containers reach it.
+  # the page cache of what it reads against mem_limit). On "stagingdb" only and no host port: only the staging
+  # containers reach it.
   staging-postgres:
     image: postgres:17
     profiles: ["ownpg"]
@@ -83,7 +85,7 @@ services:
     volumes:
       - /srv/nirantar/files/staging:/srv/files      # files served at /staging/api/v1/files/* (DECISIONS.md #7)
     expose: ["8081"]
-    networks: [backend, web, stagingdb]
+    networks: [stagingdb, staging_web, stagingout]
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -102,6 +104,7 @@ services:
     command: ["node", "src/worker.js"]
     volumes:
       - /srv/nirantar/files/staging:/srv/files
+    networks: [stagingdb, stagingout]
     mem_limit: 256m
     healthcheck:
       disable: true
@@ -110,9 +113,9 @@ networks:
   # staging api / worker / migrate <-> staging-postgres only; internal (no route out)
   stagingdb:
     internal: true
-  backend:
+  # Caddy <-> staging-api; made by the production project (it is Caddy's), internal there
+  staging_web:
     external: true
-    name: nirantar_backend
-  web:
-    external: true
-    name: nirantar_web
+    name: nirantar_staging_web
+  # outbound internet for staging api / worker; nothing of production is on it
+  stagingout:
