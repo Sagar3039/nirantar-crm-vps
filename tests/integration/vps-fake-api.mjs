@@ -9,6 +9,7 @@
  *   GET  /v1/accounts/:a/jobs                          store BulkAction docs whose id starts with job_  { jobs }
  *   GET  /v1/jobs/:id                                  { job }
  *   GET  /v1/accounts/:a/messaging/bulk/:id/batches    store BulkActionBatch docs  { batches }
+ *   GET  /v1/accounts/:a/messaging/bulk/:id/error-codes  none: { codes: [] }
  *   GET  /v1/accounts/:a/(messaging|email)/bulk/:id/recipients   store CampaignRecipient docs  { recipients, counts }
  *   POST /v1/accounts/:a/(messaging|email)/bulk        callables.startBulkMessage({ accountId, ...body })
  *   POST /v1/accounts/:a/email/bulk/test               callables.sendBulkTestEmail({ accountId, ...body })
@@ -93,6 +94,9 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
       if (rest === "/jobs" && method === "GET") return json({ jobs: docsOf("BulkAction", a).filter((d) => String(d.id).startsWith("job_")) });
       const batches = /^\/messaging\/bulk\/([^/]+)\/batches$/.exec(rest);
       if (batches) return json({ batches: docsOf("BulkActionBatch", a).filter((b) => b.bulk_action_id === decodeURIComponent(batches[1])) });
+      // the job drawer's "Undelivered by reason" (server/src/conversations/bulkErrorCodes.js): none in these fakes
+      const codes = /^\/messaging\/bulk\/([^/]+)\/error-codes$/.exec(rest);
+      if (codes) return json({ job_id: decodeURIComponent(codes[1]), total: 0, sent: 0, problems: 0, codes: [] });
       const recips = /^\/(messaging|email)\/bulk\/([^/]+)\/recipients$/.exec(rest);
       if (recips) {
         const all = docsOf("CampaignRecipient", a).filter((r) => r.campaign_id === decodeURIComponent(recips[2]));
