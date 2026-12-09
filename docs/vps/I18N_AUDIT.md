@@ -10,19 +10,19 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 870 | 850 | 476 | 698 | 19726 | 96.6% |
+| 870 | 853 | 479 | 288 | 20113 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 21533 | 21533 | 100% | 247 | 0 | 0 |
+| es | 21976 | 21976 | 100% | 249 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| pages | 27 | 23 | 526 | 934 | 64% |
+| pages | 27 | 26 | 116 | 1321 | 91.9% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -96,14 +96,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 `baseline` = listed in tests/i18n-untranslated.json (not translated yet). A file without the mark is held at zero by CI.
 
-<details><summary>pages: 526 in 4 files</summary>
+<details><summary>pages: 116 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
-| src/pages/Team.jsx | 247 | 0 | baseline |
 | src/pages/SubAccounts.jsx | 116 | 0 | baseline |
-| src/pages/Login.jsx | 98 | 0 | baseline |
-| src/pages/AcceptInvitation.jsx | 65 | 0 | baseline |
 
 </details>
 
