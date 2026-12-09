@@ -118,6 +118,9 @@ export default function InlineField({
   const shown = display ?? (Array.isArray(value) ? value.join(", ") : value);
   const empty = shown === undefined || shown === null || shown === "";
   const labelId = `${id}-label`;
+  // Stable hooks for tests: contact-<key> on the shown value, contact-<key>-editor on the editor.
+  const valueTestId = testId ? `contact-${testId}` : undefined;
+  const editorTestId = testId ? `contact-${testId}-editor` : undefined;
   const errorId = `${id}-error`;
 
   let input = null;
@@ -127,6 +130,7 @@ export default function InlineField({
       "aria-labelledby": labelId,
       "aria-invalid": Boolean(error) || undefined,
       "aria-describedby": error ? errorId : undefined,
+      "data-testid": editorTestId,
       onKeyDown: keys,
       className: cn(panelInput, error && "border-red-500/60"),
     };
@@ -141,7 +145,7 @@ export default function InlineField({
       input = <textarea {...common} autoFocus rows={3} value={draft ?? ""} placeholder={placeholder} onChange={(e) => setDraftValue(e.target.value)} onBlur={() => save(draftRef.current)} className={cn(common.className, "h-auto resize-y py-1.5 leading-5")} />;
     } else if (editor === "custom") {
       input = (
-        <div ref={wrapRef} onKeyDown={keys} onBlur={leaveWrapper} aria-labelledby={labelId} role="group">
+        <div ref={wrapRef} onKeyDown={keys} onBlur={leaveWrapper} aria-labelledby={labelId} role="group" data-testid={editorTestId}>
           {renderEditor?.({
             id,
             value: draft,
@@ -193,6 +197,7 @@ export default function InlineField({
           ref={viewRef}
           type="button"
           data-inline-value=""
+          data-testid={valueTestId}
           onClick={start}
           disabled={disabled}
           aria-describedby={error ? errorId : undefined}

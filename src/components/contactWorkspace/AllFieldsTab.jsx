@@ -12,7 +12,7 @@ import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { customValueText } from "@/lib/customFieldTypes";
 import PhoneInput from "@/components/ui/phone-input";
 import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS, withValue } from "@/lib/contactLocationOptions";
-import { countryName } from "@/lib/contactLocation";
+import { countryName, effectiveContactLocation } from "@/lib/contactLocation";
 import { ADDITIONAL_IMPORT_LIMIT } from "@/lib/contactAdditional";
 import { subAccountPhoneCountry } from "@/lib/phoneDefault";
 import { pgVerifyContactEmail } from "@/lib/contactsApi";
@@ -66,6 +66,19 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
   const phoneCountry = subAccountPhoneCountry(subAccount) || undefined;
 
   const folders = useMemo(() => folderSections(schema.fields, schema.folders), [schema.fields, schema.folders]);
+  // A contact with no country / time zone shows the one it is treated as (its state, its phone, else the
+  // SUB-ACCOUNT's, never the viewer's browser) with where it comes from. Shown only: nothing is saved until picked.
+  const location = useMemo(() => (subAccount ? effectiveContactLocation(contact, subAccount) : null), [contact, subAccount]);
+  const inherited = (key, value) => {
+    if (value || !location) return null;
+    const shown = key === "country" ? location.country : location.timezone;
+    const source = key === "country" ? location.countrySource : location.timezoneSource;
+    if (!shown || !source || source === "contact") return null;
+    return {
+      display: shown,
+      hint: <p data-testid={`contact-${key}-hint`} className="px-2.5 text-[11.5px] text-ink-4">{t(`panel.location_hint.${source}`)}</p>,
+    };
+  };
   const searching = Boolean(query.trim());
 
   const save = async (patch, opts) => {
@@ -113,10 +126,12 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
       return <InlineField key={field.key} {...common} editor="select" display={optionLabel(field, value)} options={field.options.map((o) => ({ value: o, label: optionLabel(field, o) }))} />;
     }
     if (field.type === "country") {
-      return <InlineField key={field.key} {...common} editor="select" display={optionLabel(field, value)} options={withValue(CONTACT_COUNTRY_OPTIONS, value)} />;
+      const from = inherited("country", value);
+      return <InlineField key={field.key} {...common} editor="select" display={from?.display ?? optionLabel(field, value)} hint={from?.hint} options={withValue(CONTACT_COUNTRY_OPTIONS, value)} />;
     }
     if (field.type === "timezone") {
-      return <InlineField key={field.key} {...common} editor="select" options={withValue(CONTACT_TIMEZONE_OPTIONS, value)} />;
+      const from = inherited("timezone", value);
+      return <InlineField key={field.key} {...common} editor="select" display={from?.display} hint={from?.hint} options={withValue(CONTACT_TIMEZONE_OPTIONS, value)} />;
     }
     if (field.type === "date") {
       return <InlineField key={field.key} {...common} editor="date" display={value ? formatDate(value, { dateStyle: "medium", timeZone: "UTC" }) : ""} />;
