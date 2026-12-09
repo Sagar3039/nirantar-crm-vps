@@ -266,9 +266,10 @@
     "filters": "Filters"
   },
   "unsaved": {
-    "label": "Unsaved changes to this smart list",
+    "label": "Unsaved changes to this list",
     "text": "Unsaved changes",
-    "save_new": "Save as new"
+    "save_new": "Save as new smart list",
+    "discard": "Discard changes"
   },
   "large": {
     "quick": "Quick matches shown, checking every contact…",
@@ -363,7 +364,21 @@
     "remove_tag": "Remove tag {{tag}}",
     "tags_hint": "Press Enter or comma to add a tag, or pick an existing one.",
     "save_another": "Save and Add Another",
-    "save": "Save Contact"
+    "save": "Save Contact",
+    "dnd": {
+      "title": "Do not disturb",
+      "all": "All channels",
+      "channels": {
+        "sms": "SMS",
+        "email": "Email",
+        "calls": "Calls",
+        "whatsapp": "WhatsApp",
+        "facebook": "Facebook Messenger",
+        "instagram": "Instagram",
+        "gmb": "GMB Messenger",
+        "inbound": "Inbound calls and SMS"
+      }
+    }
   },
   "contact_types": {
     "lead": "Lead",
@@ -572,5 +587,14 @@
       "tag_placeholder": "Type tag and press Enter",
       "saving": "Saving…"
     }
+  },
+  "row_menu": {
+    "open": "Actions for {{name}}",
+    "book": "Book appointment",
+    "opportunity": "Create opportunity",
+    "review": "Send review request",
+    "delete": "Delete contact",
+    "deleted": "Contact deleted. It is in the Recycle Bin.",
+    "delete_failed": "Could not delete the contact."
   }
 }

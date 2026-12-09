@@ -1,0 +1,62 @@
+// Contacts list parity with GoHighLevel: sort by any field, row menu, unsaved changes on every list, DND on create.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { isApiSort, API_SORTS } from '../src/lib/contactsApiModel.js';
+import { sortContacts } from '../src/lib/contactListLocal.js';
+import { dndSettingsFromForm, smartListChanges, smartListUpdate, ADD_DND_CHANNELS } from '../src/lib/contactListModel.js';
+
+const page = readFileSync(new URL('../src/pages/account/AccountContacts.jsx', import.meta.url), 'utf8');
+
+describe('sort by any field', () => {
+  it('the API takes list columns and custom fields, nothing else', () => {
+    for (const k of ['city', 'date_of_birth', 'lead_score', 'tags', 'industry', 'custom.abc_123']) assert.equal(isApiSort(k), true, k);
+    for (const k of ['password', 'custom.', "custom.x'--", '', null]) assert.equal(isApiSort(k), false, String(k));
+    assert.ok(API_SORTS.has('created_date'));
+  });
+  it('small lists sort by a custom field in the browser', () => {
+    const rows = [{ id: 'a', custom_fields: { tier: 'b' } }, { id: 'b', custom_fields: { tier: 'A' } }, { id: 'c', custom_fields: {} }];
+    assert.deepEqual(sortContacts(rows, { sortField: 'custom.tier', sortDirection: 'asc' }).map((r) => r.id).filter((id) => id !== 'c'), ['b', 'a']);
+  });
+  it('the sort menu has any field, direction and Clear', () => {
+    for (const key of ['list.sort.any_field', 'list.sort.direction', 'list.sort.clear']) assert.ok(page.includes(key), key);
+  });
+});
+
+describe('row menu', () => {
+  it('book appointment, create opportunity, review request, delete with confirm', () => {
+    for (const key of ['list.row_menu.book', 'list.row_menu.opportunity', 'list.row_menu.review', 'list.row_menu.delete']) assert.ok(page.includes(key), key);
+    assert.match(page, /open=\{!!rowDelete\}/, 'delete goes through the confirm dialog');
+    assert.match(page, /calendars\?book_for=/);
+  });
+  it('the name link keeps the list for prev / next (one state prop, not two)', () => {
+    assert.doesNotMatch(page, /state=\{\{ contact: c, contactIds: listIds, listSpec: navSpec \}\}\s*state=/);
+  });
+});
+
+describe('unsaved changes', () => {
+  const builtIn = { name: 'All', status: 'all', sortField: 'created_date', sortDirection: 'desc', visibleColumns: ['name', 'email'], filters: null };
+  it('a built-in list notices sort, column and filter changes', () => {
+    assert.deepEqual(smartListChanges(builtIn, { sortField: 'created_date', sortDirection: 'desc', visibleColumns: ['name', 'email'], filters: {} }), []);
+    assert.deepEqual(smartListChanges(builtIn, { sortField: 'city', sortDirection: 'asc', visibleColumns: ['name'], filters: { tag: 'vip' } }), ['sort', 'columns', 'filters']);
+  });
+  it('save as new keeps a built-in list\'s own status', () => {
+    const patch = smartListUpdate({ ...builtIn, status: 'lead' }, { sortField: 'city', sortDirection: 'asc', visibleColumns: ['name'] });
+    assert.equal({ ...builtIn, status: 'lead', ...patch }.status, 'lead');
+    assert.equal(patch.sortField, 'city');
+  });
+  it('the bar offers save as new and discard on every list', () => {
+    assert.match(page, /const unsavedChanges = smartListChanges\(listBaseline, onScreen\)/);
+    assert.ok(page.includes('list.unsaved.discard'));
+  });
+});
+
+describe('Add Contact DND', () => {
+  it('all, some channels, or nothing', () => {
+    assert.deepEqual(dndSettingsFromForm({ all: true, sms: true }), { all: true });
+    assert.deepEqual(dndSettingsFromForm({ sms: true, gmb: true, email: false }), { sms: true, gmb: true });
+    assert.equal(dndSettingsFromForm({}), null);
+    assert.equal(dndSettingsFromForm(null), null);
+    assert.ok(ADD_DND_CHANNELS.includes('inbound'));
+  });
+});

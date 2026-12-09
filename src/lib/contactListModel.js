@@ -223,3 +223,15 @@ export function smartListUpdate(saved, current = {}) {
   }
   return patch;
 }
+
+/** DND channels the Add Contact form offers (server dnd_settings keys; the filters use the same). */
+export const ADD_DND_CHANNELS = ["sms", "email", "calls", "whatsapp", "facebook", "instagram", "gmb", "inbound"];
+
+/** Add Contact "Do not disturb": { all } or the ticked channels -> dnd_settings, or null when nothing is on. */
+export function dndSettingsFromForm(form) {
+  if (!form || typeof form !== "object") return null;
+  if (form.all) return { all: true };
+  const out = {};
+  for (const ch of ADD_DND_CHANNELS) if (form[ch]) out[ch] = true;
+  return Object.keys(out).length ? out : null;
+}

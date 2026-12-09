@@ -11,11 +11,12 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronDown,
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
-  GitMerge, MessageCircle, MoreHorizontal, Check, Pencil, RefreshCw,
+  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -61,7 +62,7 @@ import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { customFieldObject } from "@/lib/customFieldValues";
-import { columnsStorageKey, contactDndChannels, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
+import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, dndSettingsFromForm, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
@@ -78,7 +79,7 @@ import { queryContactIds } from "@/lib/contactsServer";
 import { browserTimeZoneName, isApiSort } from "@/lib/contactsApiModel";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
-import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
+import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDeleteContact, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
 import { useDialogKeys } from "@/hooks/useDialogKeys";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
@@ -354,11 +355,19 @@ export default function AccountContacts() {
   // The column chooser is remembered per person and sub-account (HighLevel keeps it too); a smart list's own columns win.
   const columnsKey = columnsStorageKey(authUser?.uid, accountId);
   const columnsLoadedRef = useRef(null);
+  // How a built-in list (All, Leads…) looked when opened: changing sort or columns shows "Unsaved changes" there too.
+  const [defaultListView, setDefaultListView] = useState({ visibleColumns: DEFAULT_VISIBLE_KEYS, sortField: "created_date", sortDirection: "desc" });
+  const viewNowRef = useRef(null);
+  viewNowRef.current = { visibleColumns, sortField, sortDirection };
+  useEffect(() => {
+    if (DEFAULT_SMART_LISTS.includes(activeSmartList)) setDefaultListView(viewNowRef.current);
+  }, [activeSmartList]);
   useEffect(() => {
     let saved = null;
     try { saved = restoreColumns(window.localStorage.getItem(columnsKey), CONTACT_COLUMNS.map((c) => c.key)); } catch { saved = null; }
     columnsLoadedRef.current = columnsKey;
     if (saved) setVisibleColumns(saved);
+    if (saved) setDefaultListView((v) => ({ ...v, visibleColumns: saved }));
   }, [columnsKey]);
   useEffect(() => {
     if (columnsLoadedRef.current !== columnsKey) return;
@@ -443,6 +452,8 @@ export default function AccountContacts() {
   const [addFormErrors, setAddFormErrors] = useState({});
   const [addTagInput, setAddTagInput] = useState("");
   const [savingAdd, setSavingAdd] = useState(false);
+  // Add Contact "Do not disturb" (GoHighLevel): all channels, or some.
+  const [addDnd, setAddDnd] = useState({});
 
   // UI Tabs & Navigation
   const [activeTab, setActiveTab] = useState(() => {
@@ -770,6 +781,38 @@ export default function AccountContacts() {
   };
 
   // Bulk Actions
+  // Row "⋮" menu (GoHighLevel, on hover over the name): one contact's actions. Create opportunity and review request
+  // reuse the bulk dialogs with just that contact selected.
+  const [rowDelete, setRowDelete] = useState(null);
+  const [rowDeleting, setRowDeleting] = useState(false);
+  const rowAction = (action, c) => {
+    if (action === "book") { navigate(`/account/${accountId}/calendars?book_for=${encodeURIComponent(c.id)}`); return; }
+    if (action === "delete") { setRowDelete(c); return; }
+    setSelected([c.id]);
+    setSelectAllAcrossPages(false);
+    if (action === "opportunity") { setOppMode("create"); setShowManageOpportunitiesModal(true); }
+    if (action === "review") setShowReviewsModal(true);
+  };
+  const confirmRowDelete = async () => {
+    const c = rowDelete;
+    if (!c) return;
+    setRowDeleting(true);
+    try {
+      await pgDeleteContact(accountId, c.id);
+      setContacts(prev => prev.filter(x => x.id !== c.id));
+      setSelected(prev => prev.filter(id => id !== c.id));
+      forgetContactCount(accountId);
+      if (serverList) setListVersion(v => v + 1);
+      toast.success(t("list.row_menu.deleted"));
+      setRowDelete(null);
+    } catch (e) {
+      console.error(e);
+      toast.error(e?.message || t("list.row_menu.delete_failed"));
+    } finally {
+      setRowDeleting(false);
+    }
+  };
+
   const handleBulkDelete = () => {
     if (!selected.length) return;
     setShowBulkDeleteModal(true);
@@ -787,7 +830,7 @@ export default function AccountContacts() {
       const gone = new Set(ids);
       setContacts(prev => prev.filter(c => !gone.has(c.id)));
       forgetContactCount(accountId);
-      if (large) setListVersion(v => v + 1);
+      if (serverList) setListVersion(v => v + 1);
       setSelected([]);
       setSelectAllAcrossPages(false);
       setShowBulkDeleteModal(false);
@@ -1019,6 +1062,7 @@ export default function AccountContacts() {
         secondary_phone: addForm.additional_phones?.[0] || "",
         company: (addForm.company || "").trim(),
         custom_fields: addCustomValues,
+        ...(dndSettingsFromForm(addDnd) ? { dnd_settings: dndSettingsFromForm(addDnd) } : {}),
         // No last activity: creating a contact is not an interaction (the server sets it on the first one).
         created_date: nowIso,
         sub_account_id: accountId,
@@ -1032,7 +1076,7 @@ export default function AccountContacts() {
       setContacts(prev => [created, ...prev.filter(c => c.id !== created.id)]);
       forgetContactCount(accountId);
       if (!matched) setAccountTotal(n => n + 1);
-      if (large) setListVersion(v => v + 1);
+      if (serverList) setListVersion(v => v + 1);
       setAddTagInput("");
       const savedMessage = matched === "email"
         ? t("list.toasts.matched_email")
@@ -1055,6 +1099,7 @@ export default function AccountContacts() {
           tags: []
         });
         setAddCustomValues({});
+        setAddDnd({});
         setAddFormErrors({});
         if (savedMessage) toast.info(savedMessage, { duration: 8000 });
         else toast.success(t("list.toasts.added_next"));
@@ -1074,6 +1119,7 @@ export default function AccountContacts() {
           tags: []
         });
         setAddCustomValues({});
+        setAddDnd({});
         setAddFormErrors({});
         if (savedMessage) toast.info(savedMessage, { duration: 8000 });
         else toast.success(t("list.toasts.created"));
@@ -1093,7 +1139,21 @@ export default function AccountContacts() {
     [activeSmartList, customSmartLists],
   );
   const onScreen = { sortField, sortDirection, visibleColumns, defaultColumns: DEFAULT_VISIBLE_KEYS, filters, conditions: advancedConditions };
-  const unsavedChanges = activeCustomList ? smartListChanges(activeCustomList, onScreen) : [];
+  // A built-in list compares with how it looked when opened (sort, columns), with no extra filters.
+  const listBaseline = activeCustomList || {
+    name: activeSmartList,
+    status: { Leads: "lead", Customers: "customer", Prospects: "prospect", Churned: "churned" }[activeSmartList] || "all",
+    ...defaultListView, filters: null,
+  };
+  const unsavedChanges = smartListChanges(listBaseline, onScreen);
+  /** "Discard changes": back to the list as saved (or as a built-in list opens). */
+  const handleDiscardListChanges = () => {
+    setSortField(listBaseline.sortField || "created_date");
+    setSortDirection(listBaseline.sortDirection || "desc");
+    if (Array.isArray(listBaseline.visibleColumns) && listBaseline.visibleColumns.length) setVisibleColumns(listBaseline.visibleColumns);
+    setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false });
+    setAdvancedConditions(null);
+  };
   const [savingList, setSavingList] = useState(false);
   const handleSaveListChanges = async () => {
     if (!activeCustomList?.id) return;
@@ -1113,8 +1173,8 @@ export default function AccountContacts() {
     }
   };
   const handleSaveListAsNew = () => {
-    const patch = smartListUpdate(activeCustomList, onScreen);
-    setEditingSmartList({ ...activeCustomList, ...patch, id: undefined, name: `${activeCustomList?.name || "Smart list"} (copy)` });
+    const patch = smartListUpdate(listBaseline, onScreen);
+    setEditingSmartList({ ...listBaseline, ...patch, id: undefined, name: `${listBaseline?.name || "Smart list"} (copy)` });
     setShowAddSmartListModal(true);
   };
 
@@ -1645,7 +1705,7 @@ export default function AccountContacts() {
           canPurge={isAccountAdmin}
           bulkActionId={new URLSearchParams(location.search).get("bulk") || ""}
           onClearBulk={() => navigate(`/account/${accountId}/contacts?tab=recycle-bin`, { replace: true })}
-          onRestored={() => { forgetContactCount(accountId); if (large) setListVersion((v) => v + 1); loadData(); }}
+          onRestored={() => { forgetContactCount(accountId); if (serverList) setListVersion((v) => v + 1); loadData(); }}
         />
       )}
       {activeTab === "Recycle Bin" && !canDeleteContacts && (
@@ -1845,8 +1905,9 @@ export default function AccountContacts() {
               {unsavedChanges.length > 0 && (
                 <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5" role="status" aria-label={t("list.unsaved.label")}>
                   <span className="text-[12.5px] font-medium text-amber-300">{t("list.unsaved.text")}</span>
-                  <Button variant="ghost" size="sm" disabled={savingList} onClick={handleSaveListChanges}>{savingList ? t("common:status.saving") : t("common:actions.save")}</Button>
+                  {activeCustomList && <Button variant="ghost" size="sm" disabled={savingList} onClick={handleSaveListChanges}>{savingList ? t("common:status.saving") : t("common:actions.save")}</Button>}
                   <Button variant="ghost" size="sm" onClick={handleSaveListAsNew}>{t("list.unsaved.save_new")}</Button>
+                  <Button variant="ghost" size="sm" onClick={handleDiscardListChanges}>{t("list.unsaved.discard")}</Button>
                 </div>
               )}
 
@@ -2198,19 +2259,39 @@ export default function AccountContacts() {
                           {visibleColumns.map((colKey) => {
                             if (colKey === "name") {
                               return (
-                                <td key="name" className={cn(cell, "max-w-[260px]")}>
+                                <td key="name" className={cn(cell, "group/name max-w-[260px]")}>
                                   <div className="flex min-w-0 items-center gap-2.5">
                                     <ContactAvatar name={fullName} />
                                     <Link
                                       to={detailPath}
                                       state={{ contact: c, contactIds: listIds, listSpec: navSpec }}
-                                      state={{ contact: c }}
                                       onClick={e => e.stopPropagation()}
                                       className="truncate rounded font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"
                                       title={fullName}
                                     >
                                       {fullName}
                                     </Link>
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => e.stopPropagation()}
+                                          aria-label={t("list.row_menu.open", { name: fullName })}
+                                          className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-3 opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink focus-visible:opacity-100 group-hover/name:opacity-100 data-[state=open]:opacity-100"
+                                        >
+                                          <MoreVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                                        </button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+                                        <DropdownMenuItem onSelect={() => rowAction("book", c)}><CalendarPlus aria-hidden="true" /> {t("list.row_menu.book")}</DropdownMenuItem>
+                                        <DropdownMenuItem onSelect={() => rowAction("opportunity", c)}><Briefcase aria-hidden="true" /> {t("list.row_menu.opportunity")}</DropdownMenuItem>
+                                        <DropdownMenuItem onSelect={() => rowAction("review", c)}><Star aria-hidden="true" /> {t("list.row_menu.review")}</DropdownMenuItem>
+                                        {canDeleteContacts && <>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem onSelect={() => rowAction("delete", c)} className="text-red-300 focus:text-red-300"><Trash2 aria-hidden="true" /> {t("list.row_menu.delete")}</DropdownMenuItem>
+                                        </>}
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
                                   </div>
                                 </td>
                               );
@@ -2625,6 +2706,22 @@ export default function AccountContacts() {
                       className={FIELD}
                     />
                   </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="space-y-2">
+                <legend className="eyebrow mb-3">{t("list.add.dnd.title")}</legend>
+                <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                  <input type="checkbox" className={CHECKBOX} checked={!!addDnd.all} onChange={(e) => setAddDnd(e.target.checked ? { all: true } : {})} />
+                  {t("list.add.dnd.all")}
+                </label>
+                <div className="grid grid-cols-2 gap-2 pl-6">
+                  {ADD_DND_CHANNELS.map((ch) => (
+                    <label key={ch} className={cn("flex items-center gap-2 text-[12.5px]", addDnd.all ? "text-ink-4" : "text-ink-2")}>
+                      <input type="checkbox" className={CHECKBOX} disabled={!!addDnd.all} checked={!!addDnd.all || !!addDnd[ch]} onChange={(e) => setAddDnd((d) => ({ ...d, [ch]: e.target.checked }))} />
+                      {t(`list.add.dnd.channels.${ch}`)}
+                    </label>
+                  ))}
                 </div>
               </fieldset>
 
@@ -3088,6 +3185,14 @@ export default function AccountContacts() {
         selectedCount={selected.length}
         customFields={customFields}
         onStarted={() => setSelected([])}
+      />
+
+      <BulkDeleteModal
+        open={!!rowDelete}
+        onClose={() => { if (!rowDeleting) setRowDelete(null); }}
+        selectedCount={1}
+        onConfirm={confirmRowDelete}
+        deleting={rowDeleting}
       />
 
       <BulkDeleteModal
