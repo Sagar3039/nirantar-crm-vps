@@ -55,7 +55,8 @@ Extensions in `nirantar` and `template1`: pg_trgm, citext, unaccent, pgcrypto, p
 ### SSH access
 
 - `ssh -i ~/.ssh/nirantar_vps_ed25519 deploy@189.72.185.30` -- normal admin user, passwordless sudo, in `docker` group.
-- `root@` with the same key still works (backup path; `PermitRootLogin prohibit-password`).
+- `root@` over SSH is off once `harden.sh sshd` has run (`PermitRootLogin no`, `MaxAuthTries 3`): sign in as `deploy`
+  and use sudo; pass `-o IdentitiesOnly=yes`. Rollback and console access: header of `harden.sh`.
 - Password and keyboard-interactive logins are off (`/etc/ssh/sshd_config.d/00-nirantar-hardening.conf`,
   which sorts before cloud-init's `50-cloud-init.conf`; sshd uses the first value it sees).
 - If locked out: Hostinger hPanel -> VPS -> Browser terminal / recovery console.

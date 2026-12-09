@@ -149,6 +149,7 @@ const waveFiles = [
   'rls-trial-script.test.js',
   'zod-4.test.js',
   'router-v7.test.js',
+  'ssh-hardening.test.js',
   'subaccount-admin-scope.test.js',
   'team-permissions.test.js',
   'error-reporting.test.js',

@@ -5,13 +5,24 @@
 #   harden.sh user     # create 'deploy' sudo user with root's authorized_keys
 #   harden.sh system   # ufw, fail2ban, unattended-upgrades, timezone, swap, sysctl
 #   harden.sh sshd     # sshd lockdown -- ONLY after verifying from your PC:
-#                      #   ssh -i ~/.ssh/nirantar_vps_ed25519 deploy@<ip> sudo -n true
+#                      #   ssh -i ~/.ssh/nirantar_vps_ed25519 -o IdentitiesOnly=yes deploy@<ip> sudo -n true
 #   harden.sh all      # user + system (sshd step is always explicit)
 #
-# Never locks out root key login: PermitRootLogin stays prohibit-password.
+# sshd step: no root login over SSH (PermitRootLogin no), keys only, MaxAuthTries 3. Sign in as 'deploy' and use sudo.
+# It refuses to run unless 'deploy' exists, has a key, has passwordless sudo, and has signed in with a key in the
+# last 30 days (journal), so the change cannot lock everyone out. FORCE=1 skips only the recent-login check.
+# MaxAuthTries 3: every key the SSH client offers counts; use -o IdentitiesOnly=yes (push.sh / release.sh do).
+#
+# Rollback (root login over SSH back as before, keys only), from a deploy session or the Hostinger browser console:
+#   sudo sed -i 's/^PermitRootLogin no$/PermitRootLogin prohibit-password/; /^MaxAuthTries /d' \
+#     /etc/ssh/sshd_config.d/00-nirantar-hardening.conf && sudo sshd -t && sudo systemctl reload ssh
+# Locked out of SSH entirely: Hostinger hPanel > VPS > Browser terminal (console login is not SSH), same command.
 set -euo pipefail
 
 DEPLOY_USER=deploy
+SSHD_D=${SSHD_D:-/etc/ssh/sshd_config.d}
+CLOUD_D=${CLOUD_D:-/etc/cloud/cloud.cfg.d}
+HOME_BASE=${HOME_BASE:-/home}
 SWAP_FILE=/swapfile
 SWAP_SIZE_GB=4
 TZ_NAME=Asia/Kolkata
@@ -127,28 +138,44 @@ EOF
 }
 
 step_sshd() {
+  local keys=$HOME_BASE/$DEPLOY_USER/.ssh/authorized_keys conf=$SSHD_D/00-nirantar-hardening.conf
   id "$DEPLOY_USER" >/dev/null 2>&1 || { echo "run 'user' step first" >&2; exit 1; }
-  [ -s /home/$DEPLOY_USER/.ssh/authorized_keys ] || { echo "deploy has no keys" >&2; exit 1; }
+  [ -s "$keys" ] || { echo "$DEPLOY_USER has no keys in $keys: refusing (it must be able to sign in)" >&2; exit 1; }
+  sudo -n -l -U "$DEPLOY_USER" 2>/dev/null | grep -q 'NOPASSWD: ALL' \
+    || { echo "$DEPLOY_USER has no passwordless sudo: refusing (run the 'user' step first)" >&2; exit 1; }
+  if [ "${FORCE:-0}" != 1 ]; then
+    journalctl -u ssh -u sshd --since "-30 days" --no-pager -q 2>/dev/null | grep -q "Accepted publickey for $DEPLOY_USER " \
+      || { echo "no key login of $DEPLOY_USER in the last 30 days: sign in once as $DEPLOY_USER first (or FORCE=1)" >&2; exit 1; }
+  fi
   # 00- sorts first; sshd uses the FIRST value it sees, so this overrides
   # 50-cloud-init.conf (which ships 'PasswordAuthentication yes').
-  cat > /etc/ssh/sshd_config.d/00-nirantar-hardening.conf <<'EOF'
+  if [ -f "$conf" ]; then cp -p "$conf" "$conf.bak"; fi
+  cat > "$conf" <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password
+PermitRootLogin no
 PubkeyAuthentication yes
 PermitEmptyPasswords no
+MaxAuthTries 3
 X11Forwarding no
 LoginGraceTime 30
 EOF
-  chmod 644 /etc/ssh/sshd_config.d/00-nirantar-hardening.conf
-  [ -f /etc/ssh/sshd_config.d/50-cloud-init.conf ] && \
-    sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config.d/50-cloud-init.conf
-  mkdir -p /etc/cloud/cloud.cfg.d
-  echo 'ssh_pwauth: false' > /etc/cloud/cloud.cfg.d/99-nirantar-ssh.cfg
-  sshd -t
+  chmod 644 "$conf"
+  if [ -f "$SSHD_D/50-cloud-init.conf" ]; then
+    sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' "$SSHD_D/50-cloud-init.conf"
+  fi
+  mkdir -p "$CLOUD_D"
+  echo 'ssh_pwauth: false' > "$CLOUD_D/99-nirantar-ssh.cfg"
+  if ! sshd -t; then
+    if [ -f "$conf.bak" ]; then mv "$conf.bak" "$conf"; else rm -f "$conf"; fi
+    echo "sshd -t failed: previous settings restored, sshd not reloaded" >&2; exit 1
+  fi
   systemctl reload ssh || systemctl restart ssh
-  sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication) '
-  log "sshd hardened -- verify NEW logins before closing your current session"
+  local eff; eff=$(sshd -T)
+  printf '%s\n' "$eff" | grep -Ei '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication|maxauthtries) ' || true
+  { printf '%s\n' "$eff" | grep -qx 'permitrootlogin no' && printf '%s\n' "$eff" | grep -qx 'maxauthtries 3'; } \
+    || { echo "sshd did not take the settings (does another file set them first?)" >&2; exit 1; }
+  log "sshd hardened -- keep this session open and check a NEW login: ssh -o IdentitiesOnly=yes -i <key> $DEPLOY_USER@<ip> sudo -n true"
 }
 
 case "${1:-}" in

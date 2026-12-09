@@ -50,7 +50,7 @@ case "$ENV" in
   *) echo "env must be staging or production" >&2; exit 2 ;;
 esac
 
-SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30)
+SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30)
 say() { echo "[cutover $(date +%H:%M:%S)] $*"; }
 # SQL on the target database (stdin), as the postgres superuser inside the container; values are checked ids only.
 sql() { "${SSH[@]}" "$HOST" "cd /opt/nirantar/deploy && sudo docker compose exec -T postgres psql -U postgres -d $DB -v ON_ERROR_STOP=1 -Atq"; }
