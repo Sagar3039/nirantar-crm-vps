@@ -188,6 +188,7 @@ const settingsNavSections = [
     key: "other_settings",
     label: "OTHER SETTINGS", // i18n-ignore
     items: [
+      { id: "contacts", label: "Contacts", icon: Users }, // i18n-ignore
       { id: "custom-fields", label: "Custom Fields", icon: Hash }, // i18n-ignore
       { id: "custom-values", label: "Custom Values", icon: Hash }, // i18n-ignore
       { id: "import-data", label: "Import Data", icon: Users }, // i18n-ignore

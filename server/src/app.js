@@ -1122,7 +1122,9 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     api.get("/accounts/:accountId/jobs", async (req) => {
       const ctx = await guard(req, req.params.accountId, VIEW);
       const q = req.query || {};
-      const rows = await jobs.listJobs(pool, ctx.accountId, { limit: q.limit, running: flag(q.running), createdBy: flag(q.mine) ? ctx.uid : null });
+      const types = String(q.types || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z_]{1,60}$/.test(x)).slice(0, 10);
+      const before = q.before && !Number.isNaN(Date.parse(String(q.before))) ? new Date(String(q.before)).toISOString() : null;
+      const rows = await jobs.listJobs(pool, ctx.accountId, { limit: q.limit, running: flag(q.running), createdBy: flag(q.mine) ? ctx.uid : null, types, before });
       return { jobs: rows.map(jobs.jobDoc) };
     });
 

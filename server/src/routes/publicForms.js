@@ -17,6 +17,9 @@ import { newId } from "../lib/ids.js";
 import * as F from "../lib/formModel.js";
 import { DAY, clientIp, hit, ipHash } from "../lib/rateLimit.js";
 import { contactName, ownCustomFieldIds, saveIntakeContact } from "../repo/intake.js";
+import attributionLib from "../lib/attribution.cjs";
+
+const { buildAttribution } = attributionLib;
 import { recordSiteEvent } from "../sites/repo.js";
 
 // perIpPerDay: 6 a minute alone still let one address send ~8,600 a day into a sub-account's contacts.
@@ -99,7 +102,7 @@ export function publicFormRoutes(app, { pool, limits = FORM_LIMITS, log = () => 
         if (patch.email || patch.phone) {
           const r = await saveIntakeContact(db, {
             accountId, agencyId, source: "form", email: patch.email, phone: patch.phone, fields: patch.fields, custom: patch.custom, tags,
-            attribution: Object.keys(utm).length ? { ...utm, form_id: formId, captured_at: now } : null,
+            attribution: form.settings?.capture_utm === false ? null : buildAttribution({ utm, page, channel: kind, now: new Date(now), extra: { form_id: formId } }),
             createDefaults: { source: `Form: ${formName}`, created_source: "form" },
           });
           contact = r.row;

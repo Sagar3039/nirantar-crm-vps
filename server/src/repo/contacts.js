@@ -27,8 +27,36 @@ const SORTS = {
   source: { expr: "lower(coalesce(c.source, ''))", cast: "text" },
   job_title: { expr: "lower(coalesce(c.job_title, ''))", cast: "text" },
   deleted_at: { expr: "c.deleted_at", cast: "timestamptz" },
+  // Sort by any column of the list (GoHighLevel "Sort: any field"). Never NULL, so keyset paging stays exact.
+  name: { expr: "lower(btrim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')))", cast: "text" },
+  city: { expr: "lower(coalesce(c.address->>'city', ''))", cast: "text" },
+  state: { expr: "lower(coalesce(c.address->>'state', ''))", cast: "text" },
+  country: { expr: "lower(coalesce(c.address->>'country', ''))", cast: "text" },
+  postal_code: { expr: "lower(coalesce(c.address->>'postal_code', c.address->>'zip', ''))", cast: "text" },
+  address: { expr: "lower(coalesce(c.address->>'address1', c.address->>'address', ''))", cast: "text" },
+  timezone: { expr: "lower(coalesce(c.address->>'timezone', c.extra->>'timezone', ''))", cast: "text" },
+  website: { expr: "lower(coalesce(c.extra->>'website', ''))", cast: "text" },
+  assigned_to: { expr: "coalesce(c.assigned_to, '')", cast: "text" },
+  created_source: { expr: "lower(coalesce(c.created_source, ''))", cast: "text" },
+  last_activity_type: { expr: "lower(coalesce(c.last_activity_type, ''))", cast: "text" },
+  // As YYYY-MM-DD text (a date value would come back as a local-time Date and shift a day in the cursor).
+  date_of_birth: { expr: "coalesce(to_char(crm_try_date(coalesce(c.extra->>'date_of_birth', c.extra->>'dob')), 'YYYY-MM-DD'), '')", cast: "text" },
+  lead_score: { expr: "coalesce(crm_try_num(coalesce(c.extra->>'lead_score', c.extra->>'score')), -1e15)", cast: "numeric" },
+  tags: { expr: "lower(coalesce(c.tags[1], ''))", cast: "text" },
 };
+// Contact fields kept in `extra` that the list can show as columns.
+const EXTRA_SORTS = new Set(["middle_name", "suffix", "prefix", "nickname", "industry", "company_size", "annual_revenue", "linkedin_url", "twitter", "facebook",
+  "secondary_phone", "secondary_email", "fax", "contact_method", "follow_up_date"]);
+for (const k of EXTRA_SORTS) SORTS[k] = { expr: `lower(coalesce(c.extra->>'${k}', ''))`, cast: "text" };
 export const SORT_KEYS = Object.keys(SORTS);
+const CUSTOM_SORT = /^custom\.([A-Za-z0-9_-]{1,128})$/;
+/** A sort key -> { expr, cast }: a column above, or "custom.<field id>" (the value as text, any case). */
+export function sortOf(sort) {
+  if (Object.hasOwn(SORTS, sort)) return SORTS[sort];
+  const m = CUSTOM_SORT.exec(String(sort || ""));
+  // The id is checked by the pattern above (letters, digits, _ and -), so it is safe as a SQL literal.
+  return m ? { expr: `lower(coalesce(crm_jsonb_text(c.custom_fields -> '${m[1]}'), ''))`, cast: "text" } : null;
+}
 
 const likeEscape = (s) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
@@ -137,8 +165,8 @@ export const needsFilterContext = (filters = {}) => countConditions(filters.cond
 
 /** One page. -> { rows, nextCursor, total? } */
 export async function listContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", limit = 50, cursor = null, withTotal = false, onlyAssignedUid = null, counter = countContacts } = {}) {
-  const s = SORTS[sort];
-  if (!s) throw new InputError(`Contacts cannot be sorted by ${sort}.`);
+  const s = sortOf(sort);
+  if (!s) throw new InputError(`Contacts cannot be sorted by ${String(sort).slice(0, 80)}.`);
   const dir = direction === "asc" ? "asc" : "desc";
   const size = Math.min(Math.max(Number(limit) || 50, 1), MAX_PAGE);
   const { sql: where, p } = whereFor(accountId, filters, params(), { onlyAssignedUid });
@@ -161,7 +189,7 @@ export async function listContacts(db, accountId, { filters = {}, sort = "create
  * Ids are one narrow index-ordered read; at most 300,000 per call.
  */
 export async function queryContacts(db, accountId, { filters = {}, sort = "created_date", direction = "desc", offset = 0, limit = 1000, idsOnly = false, onlyAssignedUid = null } = {}) {
-  const s = SORTS[sort] || SORTS.created_date;
+  const s = sortOf(sort) || SORTS.created_date;
   const dir = direction === "asc" ? "ASC" : "DESC";
   const { sql: where, p } = whereFor(accountId, filters, params(), { onlyAssignedUid });
   const lim = Math.min(Math.max(Math.floor(Number(limit)) || 1, 1), 300000);

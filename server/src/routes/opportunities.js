@@ -507,6 +507,63 @@ export function opportunityRoutes(api, { pool, guard, HttpError }) {
 
   /* ---- jobs --------------------------------------------------------------------------------------------------- */
 
+  /**
+   * Contacts' bulk "Manage opportunities" (GoHighLevel): in one pipeline, the selected contacts' opportunities
+   *   mode "update"  existing ones (their own, or where they are an extra contact) get the stage and / or status
+   *   mode "upsert"  the same, and a new opportunity for each contact that has none in that pipeline
+   * (mode "create" is op create_from_contacts above). One job each; the response lists them.
+   */
+  api.post("/accounts/:accountId/jobs/opportunities/manage", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
+    const b = req.body || {};
+    const mode = b.mode === "upsert" ? "upsert" : b.mode === "update" ? "update" : null;
+    if (!mode) throw new InputError('mode must be "update" or "upsert".');
+    const ctx = await guard(req, req.params.accountId, need("edit"));
+    if (mode === "upsert") await guard(req, req.params.accountId, need("create"));
+    const ids = idList(b.contactIds || b.ids, "contactIds", MAX_JOB_IDS);
+    const p = b.params || {};
+    if (!isId(p.pipeline_id)) throw new InputError("Choose a pipeline.");
+    const pipe = await deals.getPipeline(pool, ctx.accountId, p.pipeline_id);
+    if (!pipe) throw new InputError("That pipeline is not in this sub-account.");
+    const stage = (pipe.stages || []).find((st) => (p.stage_id && st.id === p.stage_id) || (p.stage && String(st.name).toLowerCase() === String(p.stage).toLowerCase())) || null;
+    if ((p.stage_id || p.stage) && !stage) throw new InputError("That stage is not in the pipeline.");
+    const status = p.status ? String(p.status).toLowerCase() : null;
+    if (status && !["open", "won", "lost", "abandoned"].includes(status)) throw new InputError("Choose a status.");
+    if (!stage && !status) throw new InputError("Choose a stage or a status.");
+    const restrict = restrictOf(ctx);
+    const currency = currencyFor(ctx.subAccount);
+    const dealsOf = `FROM deals d WHERE d.sub_account_id = $1 AND d.pipeline_id = $2
+      AND (d.contact_id = ANY ($3::text[]) OR d.id IN (SELECT dc.deal_id FROM deal_contacts dc WHERE dc.sub_account_id = $1 AND dc.contact_id = ANY ($3::text[])))`;
+    const made = await jobTx(ctx, async (db) => {
+      const out = [];
+      const update = {
+        op: "update", kind: "stage_status", pipeline_id: pipe.id, stage_id: stage?.id || null, stage: stage?.name || null, status,
+        lost_reason: status === "lost" ? p.lost_reason ?? null : null, lost_note: status === "lost" ? p.lost_note ?? null : null, currency,
+        ...(restrict ? { restricted_uid: restrict } : {}),
+      };
+      out.push(await jobs.createJob(db, {
+        accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: "opportunities_update", createdBy: creator(ctx), params: update,
+        title: `Update opportunities of ${plural(ids.length, "contact", "contacts")} in "${pipe.name}"`.slice(0, 200),
+        items: { sql: `SELECT d.id ${dealsOf}`, values: [ctx.accountId, pipe.id, ids] },
+      }));
+      if (mode === "upsert") {
+        const { rows } = await db.query(`SELECT x.id FROM unnest($3::text[]) AS x(id) WHERE NOT EXISTS (SELECT 1 FROM deals d WHERE d.sub_account_id = $1 AND d.pipeline_id = $2
+          AND (d.contact_id = x.id OR d.id IN (SELECT dc.deal_id FROM deal_contacts dc WHERE dc.sub_account_id = $1 AND dc.contact_id = x.id)))`, [ctx.accountId, pipe.id, ids]);
+        const rest = rows.map((r) => r.id);
+        if (rest.length) {
+          const first = stage || (pipe.stages || [])[0] || null;
+          out.push(await jobs.createJob(db, {
+            accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: "opportunities_create", createdBy: creator(ctx),
+            title: `Create opportunities for ${plural(rest.length, "contact", "contacts")}`,
+            params: { op: "create_from_contacts", pipeline_id: pipe.id, stage_id: first?.id || null, stage: first?.name || null, value: Number(p.value) || 0, owner_id: null, owner_name: null, source: null, currency, ...(restrict ? { restricted_uid: restrict } : {}) },
+            items: { ids: rest },
+          }));
+        }
+      }
+      return out;
+    });
+    return reply.code(201).send({ jobs: made.map((j) => ({ actionId: j.id, total: j.total, title: j.title, status: j.status })), actionId: made[0].id, total: made.reduce((n, j) => n + j.total, 0) });
+  });
+
   /** Bulk actions (bulkJobs "start" ops deals_update / deals_delete / create_opportunities). */
   api.post("/accounts/:accountId/jobs/opportunities", { bodyLimit: JOB_BODY_LIMIT }, async (req, reply) => {
     const b = req.body || {};

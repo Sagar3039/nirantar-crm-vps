@@ -11,7 +11,7 @@ import { useTranslation } from "@/i18n/react";
 import { fieldDef, operatorsFor, OPERATORS } from "@/lib/smartListFilter";
 import { resolveAssignee } from "@/lib/assignees";
 
-const SECTION_KEYS = { "Contact information": "info", DND: "dnd", "Contact activity": "activity", "Custom fields": "custom" };
+const SECTION_KEYS = { "Contact information": "info", DND: "dnd", "Contact activity": "activity", "Opportunity information": "opportunity", "Client portal": "portal", Attribution: "attribution", "Custom fields": "custom" };
 
 const valueText = (v) => {
   if (Array.isArray(v)) return v.filter((x) => String(x ?? "").trim()).join(", ");
@@ -33,6 +33,8 @@ export function filterLabels(t) {
     if (op.noValue) return t("filters.chip.no_value", { field: label, operator: opText });
     let v = valueText(cond.value);
     if (def.assignee && v) v = resolveAssignee(v, def.members || [])?.name || v;
+    // Ids (pipelines, workflows, offers, followers) and option keys read as their names.
+    if (def.optionLabels && v) v = (Array.isArray(cond.value) ? cond.value : String(cond.value).split(",")).map((x) => String(x).trim()).filter(Boolean).map((x) => def.optionLabels[x] ?? x).join(", ");
     if (op.days) return t(`filters.chip.days.${op.key}`, { field: label, n: v || "…", defaultValue: `${label} ${op.chip.replace("{n}", v || "…")}` });
     return t("filters.chip.value", { field: label, operator: opText, value: v || "…" });
   };

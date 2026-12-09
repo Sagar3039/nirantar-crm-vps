@@ -241,5 +241,47 @@
       "preparing": "Preparando… {{percent}} %",
       "start_import": "Iniciar importación"
     }
+  },
+  "history": {
+    "tab_new": "Nueva importación",
+    "tab_history": "Historial de importaciones",
+    "title": "Historial de importaciones",
+    "description": "Todas las importaciones CSV de esta subcuenta, de la más reciente a la más antigua.",
+    "load_failed": "No se pudo cargar el historial de importaciones.",
+    "filter_object": "Qué se importó",
+    "filter_status": "Estado",
+    "refresh": "Actualizar",
+    "empty_title": "Aún no hay importaciones",
+    "empty_body": "Las importaciones desde un archivo CSV aparecen aquí con sus resultados.",
+    "running": "En curso…",
+    "download_errors": "Errores",
+    "download_errors_for": "Descargar los errores de {{file}}",
+    "load_more": "Cargar más",
+    "objects": {
+      "all": "Todos los objetos",
+      "contacts": "Contactos",
+      "companies": "Empresas",
+      "opportunities": "Oportunidades"
+    },
+    "statuses": {
+      "all": "Todos los estados",
+      "running": "En curso",
+      "completed": "Completada",
+      "with_errors": "Con errores",
+      "failed": "Fallida o cancelada"
+    },
+    "cols": {
+      "file": "Archivo",
+      "object": "Objeto",
+      "status": "Estado",
+      "rows": "Filas",
+      "created": "Creados",
+      "updated": "Actualizados",
+      "failed": "Fallidos",
+      "by": "Importado por",
+      "started": "Inicio",
+      "completed": "Fin",
+      "actions": "Acciones"
+    }
   }
 }

@@ -87,6 +87,8 @@ describe("pure model", () => {
   });
   test("bulk update plans", () => {
     assert.equal(planBulkUpdate({ status: "won" }, { kind: "status", status: "won" }), null);
+    assert.deepEqual(planBulkUpdate({ pipeline_id: "A", stage_id: "s1", status: "open" }, { kind: "stage_status", pipeline_id: "A", stage_id: "s2", status: "won" }), { stage_id: "s2", status: "won" });
+    assert.equal(planBulkUpdate({ pipeline_id: "A", stage_id: "s2", status: "won" }, { kind: "stage_status", pipeline_id: "A", stage_id: "s2", status: "won" }), null);
     assert.deepEqual(planBulkUpdate({ status: "won", probability: 100 }, { kind: "status", status: "open" }), { status: "open", probability: null });
     assert.deepEqual(planBulkUpdate({ pipeline_id: "B" }, { kind: "stage", pipeline_id: "A", stage_id: "s" }), { skip: "Now in another pipeline" });
     assert.deepEqual(planBulkUpdate({ tags: ["A", "b"] }, { kind: "tags", add: ["B", "c"], remove: ["a"] }), { tags: ["b", "c"] });
@@ -346,6 +348,23 @@ describe("jobs", () => {
     const made = (await db.pool.query("SELECT * FROM deals WHERE contact_id = $1", [c1.id])).rows;
     assert.deepEqual([made.length, made[0].title, Number(made[0].value), made[0].stage_id, made[0].created_bulk_action_id], [1, "Bulk One Opportunity", 50, "hot_lead_in", cr.actionId]);
     // re-running the same job id would not duplicate (deterministic ids)
+
+    // Contacts' "Manage opportunities": update existing (stage + status), or create the missing ones too.
+    const c2 = (await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Bulk", last_name: "Two" }, "agencyOwner", 201)).contact;
+    const up = await ok("POST", "/v1/accounts/S1/jobs/opportunities/manage", { mode: "update", contactIds: [c1.id, c2.id], params: { pipeline_id: "S1_hot", stage_id: "hot_meeting", status: "won" } }, "agencyOwner", 201);
+    assert.equal(up.jobs.length, 1, "update only: no create job");
+    await drain();
+    let rows = (await db.pool.query("SELECT contact_id, stage_id, status FROM deals WHERE contact_id = ANY ($1) ORDER BY contact_id", [[c1.id, c2.id]])).rows;
+    assert.deepEqual(rows.map((r) => [r.contact_id, r.stage_id, r.status]), [[c1.id, "hot_meeting", "won"]], "c2 has no deal and update mode makes none");
+    const ups = await ok("POST", "/v1/accounts/S1/jobs/opportunities/manage", { mode: "upsert", contactIds: [c1.id, c2.id], params: { pipeline_id: "S1_hot", stage_id: "hot_lead_in", value: 9 } }, "agencyOwner", 201);
+    assert.equal(ups.jobs.length, 2);
+    await drain();
+    rows = (await db.pool.query("SELECT contact_id, stage_id, status FROM deals WHERE contact_id = ANY ($1) AND pipeline_id = 'S1_hot'", [[c1.id, c2.id]])).rows;
+    assert.equal(rows.length, 2, "one deal each, the existing one not duplicated");
+    assert.ok(rows.every((r) => r.stage_id === "hot_lead_in"));
+    for (const bad of [{ mode: "nope" }, { mode: "update", params: { pipeline_id: "S1_hot" } }, { mode: "update", params: { pipeline_id: "S1_hot", stage_id: "warm_followup" } }, { mode: "update", params: { pipeline_id: "S1_hot", status: "maybe" } }]) {
+      assert.equal((await call("POST", "/v1/accounts/S1/jobs/opportunities/manage", "agencyOwner", { contactIds: [c1.id], ...bad })).statusCode, 400, JSON.stringify(bad));
+    }
   });
 
   test("CSV import: rows, commit, creates contacts and deals, updates in update mode", async () => {

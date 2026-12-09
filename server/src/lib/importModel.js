@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { cleanAdditional, ADDITIONAL_IMPORT_LIMIT } from "./contactAdditional.js";
 import { subAccountDialCode } from "./phoneDefault.js";
+import { matchOrderOf } from "./contactMatch.js";
 
 /** The built-in lists of the primary Email / Phone ("Additional Emails" / "Additional Phones" columns). */
 export const ADDITIONAL_FIELDS = { additional_emails: { kind: "email", primary: "email" }, additional_phones: { kind: "phone", primary: "phone" } };
@@ -157,6 +158,7 @@ export function buildImportUpdate(row, existing = {}) {
  */
 export function importPlanner({ mode, deduplicationSettings } = {}) {
   const allowDuplicates = mode === "create_all" || deduplicationSettings?.allow_duplicates === true;
+  const matchOrder = matchOrderOf(deduplicationSettings);
   const byEmail = new Map();
   const byPhone = new Map();
   const byId = new Map();
@@ -177,10 +179,12 @@ export function importPlanner({ mode, deduplicationSettings } = {}) {
   const findMatch = (row) => {
     const id = String(row?._contact_id ?? "").trim();
     if (id && byId.has(id)) return { ...byId.get(id), by: "id" };
-    const e = importEmailKey(row?.email);
-    if (e && byEmail.has(e)) return { ...byEmail.get(e), by: "email" };
-    const p = importPhoneKey(row?.phone);
-    if (p && byPhone.has(p)) return { ...byPhone.get(p), by: "phone" };
+    for (const k of matchOrder) {
+      const e = k === "email" ? importEmailKey(row?.email) : "";
+      if (e && byEmail.has(e)) return { ...byEmail.get(e), by: "email" };
+      const p = k === "phone" ? importPhoneKey(row?.phone) : "";
+      if (p && byPhone.has(p)) return { ...byPhone.get(p), by: "phone" };
+    }
     return (row?._import_id && byId.has(row._import_id) && { ...byId.get(row._import_id), by: "id" }) || null;
   };
   const plan = [];

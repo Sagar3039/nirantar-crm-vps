@@ -32,7 +32,31 @@
     "import_list": "Import",
     "last_activity": "Last Activity",
     "last_activity_type": "Last Activity Type",
-    "updated": "Updated"
+    "updated": "Updated",
+    "age": "Age",
+    "email_status": "Email Status",
+    "facebook_id": "Facebook ID",
+    "google_id": "Google ID",
+    "instagram_id": "Instagram ID",
+    "tiktok_lead_id": "TikTok Lead ID",
+    "followers": "Followers",
+    "primary_company": "Primary Company",
+    "wildcard_name": "Wildcard Name",
+    "whatsapp_status": "WhatsApp Status",
+    "dnd_facebook": "Facebook Messenger DND",
+    "dnd_instagram": "Instagram DND",
+    "dnd_gmb": "GMB Messenger DND",
+    "dnd_inbound": "Inbound Calls and SMS DND",
+    "last_appointment": "Last Appointment",
+    "last_email_opened": "Last Email Opened Date",
+    "last_email_clicked": "Last Email Clicked Date",
+    "workflow_active": "Workflow (Active)",
+    "workflow_finished": "Workflow (Finished)",
+    "opportunity_pipeline": "Pipeline",
+    "opportunity_stage": "Pipeline Stage",
+    "opportunity_status": "Opportunity Status",
+    "portal_offer": "Offer",
+    "portal_product": "Product"
   },
   "operators": {
     "date": {
@@ -100,7 +124,10 @@
       "has_all": "has all of",
       "has_none": "has none of",
       "is_empty": "has no tags",
-      "is_not_empty": "has any tag"
+      "is_not_empty": "has any tag",
+      "is": "is",
+      "is_not": "is not",
+      "is_any_of": "is any of"
     },
     "boolean": {
       "is_true": "is enabled",
@@ -109,6 +136,10 @@
     "presence": {
       "is_not_empty": "has a value",
       "is_empty": "is empty"
+    },
+    "wildcard": {
+      "is": "matches",
+      "is_not": "does not match"
     }
   },
   "visibility": {
@@ -116,5 +147,41 @@
     "private": "Only me",
     "shared": "Me and chosen team members"
   },
-  "custom_field": "Custom field"
+  "custom_field": "Custom field",
+  "attribution": {
+    "source": "Source",
+    "medium": "Medium",
+    "utm_source": "UTM Source",
+    "utm_medium": "UTM Medium",
+    "utm_campaign": "UTM Campaign",
+    "campaign_id": "Campaign ID",
+    "utm_content": "UTM Content",
+    "utm_keyword": "UTM Keyword",
+    "utm_term": "UTM Term",
+    "utm_matchtype": "UTM Match Type",
+    "adgroup_id": "Ad Group ID",
+    "ad_id": "Ad ID",
+    "fbclid": "Facebook Click ID",
+    "gclid": "Google Click ID",
+    "first": "{{name}} (first attribution)",
+    "last": "{{name}} (last attribution)"
+  },
+  "options": {
+    "email_status": {
+      "valid": "Valid",
+      "risky": "Risky",
+      "invalid": "Invalid",
+      "unknown": "Unknown"
+    },
+    "whatsapp_status": {
+      "valid": "Valid",
+      "invalid": "Invalid"
+    },
+    "opportunity_status": {
+      "open": "Open",
+      "won": "Won",
+      "lost": "Lost",
+      "abandoned": "Abandoned"
+    }
+  }
 }

@@ -26,6 +26,7 @@
  *   ChatSession/{id}/messages/{msgId}  { direction: "inbound"|"outbound", sender: "visitor"|"agent", text,
  *                       attachments?, agent_name?, agent_avatar_url?, sent_by_uid?, emailed?, sub_account_id, created_at }
  */
+const Attribution = require("../../lib/attribution.cjs");
 require("../../apps/fb/admin.cjs") /* VPS: was ../lib/admin */; // sets up the Firebase app: a function deployed from this module loads only this module
 const crypto = require("node:crypto");
 const { onRequest, HttpsError } = require("../../apps/fb/https.cjs") /* VPS: was firebase-functions/v2/https */;
@@ -185,9 +186,11 @@ function createLiveChat(overrides = {}) {
     }
     const v = session.visitor || {};
     const existing = await findContact(accountId, v.email, v.phone);
+    // Attribution (lib/attribution.cjs): the page the chat started on (its UTMs / click ids) and its referrer.
+    const touch = Attribution.buildAttribution({ page: { url: session.page_url, referrer: session.referrer }, channel: "live_chat", now: new Date(now) });
     let contact;
     if (existing) {
-      const patch = { ...blankFill(existing, v), chat_session_id: sessionId, updated_date: now, last_activity: now, ...lastActivityPatch(existing, now, "chat_inbound") };
+      const patch = { ...blankFill(existing, v), chat_session_id: sessionId, updated_date: now, last_activity: now, ...lastActivityPatch(existing, now, "chat_inbound"), ...Attribution.attributionPatch(existing, touch) };
       await db().collection("Contact").doc(existing.id).update(patch);
       contact = { ...existing, ...patch };
     } else {
@@ -208,6 +211,7 @@ function createLiveChat(overrides = {}) {
         updated_date: now,
         last_activity: now,
         ...lastActivityPatch(null, now, "chat_inbound"),
+        ...Attribution.attributionPatch({}, touch),
       };
       const ref = await db().collection("Contact").add(doc);
       contact = { id: ref.id, ...doc };

@@ -5,6 +5,7 @@
  * contacts/importJob.js, contacts/companyImport.js. Workflow enrolment, smart lists and the import's Activity entry
  * live in Firestore and are not done here (see docs/vps/DESIGN.md "Writes").
  */
+import { getSubAccountDoc } from "../repo/tenancy.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc } from "../lib/contactModel.js";
 import { cleanTags, tagKey, splitTagCell, canonicalTags } from "../lib/tags.js";
 import { isId } from "../lib/ids.js";
@@ -72,12 +73,16 @@ async function removeTags(tx, job, ids, keys = cleanTags(job.params.tags).map(ta
 }
 
 /** Bulk "set a field" (functions/src/bulkJobs.js FIELDS): company, contact owner, Do Not Disturb (all channels). */
+const COMPANY_OF = "(SELECT co.id FROM companies co WHERE co.sub_account_id = contacts.sub_account_id AND co.deleted_at IS NULL AND co.name_key = lower(btrim($3)) ORDER BY co.created_at LIMIT 1)";
 export const SET_FIELDS = {
-  company: { normalize: (v) => { const s = String(v ?? "").trim(); if (!s) throw new InputError("Enter a company name."); return s.slice(0, 200); }, sql: "company_name = $3", title: (v) => `Set company to "${v}"` },
+  // Replace: the name, linked to the sub-account's company of that name (or to none, never left on the old one).
+  company: { normalize: (v) => { const s = String(v ?? "").trim(); if (!s) throw new InputError("Enter a company name."); return s.slice(0, 200); }, sql: `company_name = $3, company_id = ${COMPANY_OF}`, title: (v) => `Set company to "${v}"` },
+  // Remove: no company name and no company link.
+  company_remove: { normalize: () => null, sql: "company_name = $3::text, company_id = $3::text", title: () => "Remove company" },
   assigned_to: { normalize: (v) => (v === null || v === undefined || v === "" ? null : String(v).trim().slice(0, 128)), sql: "assigned_to = $3", title: (v, p) => (v ? `Assign to ${p.value_label || "a team member"}` : "Remove contact owner") },
   dnd: { normalize: (v) => v === true || v === "true" || v === "on", sql: "dnd_settings = dnd_settings || jsonb_build_object('all', $3::boolean)", title: (v) => (v ? "Turn on Do Not Disturb (all channels)" : "Turn off Do Not Disturb (all channels)") },
 };
-const SAME = { company: "company_name IS NOT DISTINCT FROM $3", assigned_to: "assigned_to IS NOT DISTINCT FROM $3", dnd: "coalesce((dnd_settings ->> 'all')::boolean, false) = $3::boolean" };
+const SAME = { company: `company_name IS NOT DISTINCT FROM $3 AND company_id IS NOT DISTINCT FROM ${COMPANY_OF}`, company_remove: "company_name IS NULL AND company_id IS NULL", assigned_to: "assigned_to IS NOT DISTINCT FROM $3", dnd: "coalesce((dnd_settings ->> 'all')::boolean, false) = $3::boolean" };
 
 async function setField(tx, job, ids) {
   const { field, value } = job.params;
@@ -217,7 +222,9 @@ async function importContacts(tx, job, rows) {
     );
     existing = found.map(contactDoc);
   }
-  const planner = M.importPlanner({ mode: p.mode, deduplicationSettings: { allow_duplicates: p.allow_duplicates === true } });
+  // The sub-account's "match by" choice (Settings > Contacts); the import's own "allow duplicates" decides that part.
+  const dedupe = (await getSubAccountDoc(tx, accountId))?.deduplication_settings || {};
+  const planner = M.importPlanner({ mode: p.mode, deduplicationSettings: { primary_preference: dedupe.primary_preference, secondary_preference: dedupe.secondary_preference, allow_duplicates: p.allow_duplicates === true } });
   existing.forEach(planner.addExisting);
   rows.forEach(planner.add);
 

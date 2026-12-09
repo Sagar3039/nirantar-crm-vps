@@ -51,7 +51,8 @@
     "media-usage": "Media Storage Usage",
     "audit-logs": "Audit Logs",
     "version-history": "Version History",
-    "brand-boards": "Brand Boards"
+    "brand-boards": "Brand Boards",
+    "contacts": "Contacts"
   },
   "locked_name": "{{label}} (locked)",
   "lock_hint_plan": "{{label}} isn't in your plan - open it to see how to upgrade",

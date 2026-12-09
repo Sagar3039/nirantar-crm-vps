@@ -13,7 +13,7 @@ const input = cn(fieldClass, "h-8 text-[13px]");
 const asArray = (v) => (Array.isArray(v) ? v : String(v ?? "").trim() ? String(v).split(",").map((s) => s.trim()).filter(Boolean) : []);
 
 /** Several options ticked (is any of / has any of ...). */
-function OptionChecklist({ options, value, onChange, label }) {
+function OptionChecklist({ options, value, onChange, label, labels = {} }) {
   const chosen = new Set(asArray(value).map((v) => v.toLowerCase()));
   return (
     <div role="group" aria-label={label} className="max-h-36 overflow-y-auto rounded-lg border border-line-2 bg-surface-1 px-2 py-1">
@@ -27,7 +27,7 @@ function OptionChecklist({ options, value, onChange, label }) {
               checked={on}
               onChange={() => onChange(on ? asArray(value).filter((v) => v.toLowerCase() !== o.toLowerCase()) : [...asArray(value), o])}
             />
-            <span className="truncate">{o}</span>
+            <span className="truncate">{labels[o] ?? o}</span>
           </label>
         );
       })}
@@ -56,7 +56,10 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
     return <input id={id} aria-label={t("filters.value.days")} type="number" min="0" step="1" inputMode="numeric" className={cn(input, "tabular-nums")} placeholder="30" value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
   }
   if ((op.list || def.type === "multi") && options.length) {
-    return <OptionChecklist options={options} value={cond.value} onChange={onChange} label={t("filters.value.values")} />;
+    return <OptionChecklist options={options} labels={def.optionLabels || {}} value={cond.value} onChange={onChange} label={t("filters.value.values")} />;
+  }
+  if (def.type === "wildcard") {
+    return <input id={id} aria-label={t("filters.value.value")} autoComplete="off" className={input} placeholder={t("filters.value.wildcard_example")} value={cond.value ?? ""} onChange={(e) => onChange(e.target.value)} />;
   }
   if (def.type === "tags" || op.list || def.type === "multi") {
     const value = Array.isArray(cond.value) ? cond.value.join(", ") : cond.value || "";
@@ -102,7 +105,7 @@ export default function ConditionValueInput({ def, cond, onChange, tagsList = []
     return (
       <NativeSelect id={id} size="sm" aria-label={t("filters.value.value")} value={cond.value || ""} onChange={(e) => onChange(e.target.value)}>
         <option value="">{t("filters.value.choose")}</option>
-        {options.map((o) => <option key={o} value={o} className="capitalize">{def.key === "status" ? t(`list.contact_types.${o}`, { defaultValue: o }) : o}</option>)}
+        {options.map((o) => <option key={o} value={o} className="capitalize">{def.key === "status" ? t(`list.contact_types.${o}`, { defaultValue: o }) : def.optionLabels?.[o] ?? o}</option>)}
       </NativeSelect>
     );
   }

@@ -32,7 +32,31 @@
     "import_list": "Importación",
     "last_activity": "Última actividad",
     "last_activity_type": "Tipo de última actividad",
-    "updated": "Actualizado"
+    "updated": "Actualizado",
+    "age": "Edad",
+    "email_status": "Estado del correo",
+    "facebook_id": "ID de Facebook",
+    "google_id": "ID de Google",
+    "instagram_id": "ID de Instagram",
+    "tiktok_lead_id": "ID de cliente potencial de TikTok",
+    "followers": "Seguidores",
+    "primary_company": "Empresa principal",
+    "wildcard_name": "Nombre con comodines",
+    "whatsapp_status": "Estado de WhatsApp",
+    "dnd_facebook": "No molestar en Facebook Messenger",
+    "dnd_instagram": "No molestar en Instagram",
+    "dnd_gmb": "No molestar en GMB Messenger",
+    "dnd_inbound": "No molestar en llamadas y SMS entrantes",
+    "last_appointment": "Última cita",
+    "last_email_opened": "Fecha del último correo abierto",
+    "last_email_clicked": "Fecha del último clic en un correo",
+    "workflow_active": "Flujo de trabajo (activo)",
+    "workflow_finished": "Flujo de trabajo (terminado)",
+    "opportunity_pipeline": "Embudo",
+    "opportunity_stage": "Etapa del embudo",
+    "opportunity_status": "Estado de la oportunidad",
+    "portal_offer": "Oferta",
+    "portal_product": "Producto"
   },
   "operators": {
     "date": {
@@ -100,7 +124,10 @@
       "has_all": "tiene todos",
       "has_none": "no tiene ninguno de",
       "is_empty": "no tiene etiquetas",
-      "is_not_empty": "tiene alguna etiqueta"
+      "is_not_empty": "tiene alguna etiqueta",
+      "is": "es",
+      "is_not": "no es",
+      "is_any_of": "es cualquiera de"
     },
     "boolean": {
       "is_true": "está activado",
@@ -109,6 +136,10 @@
     "presence": {
       "is_not_empty": "tiene un valor",
       "is_empty": "está vacío"
+    },
+    "wildcard": {
+      "is": "coincide con",
+      "is_not": "no coincide con"
     }
   },
   "visibility": {
@@ -116,5 +147,41 @@
     "private": "Solo yo",
     "shared": "Yo y los miembros del equipo elegidos"
   },
-  "custom_field": "Campo personalizado"
+  "custom_field": "Campo personalizado",
+  "attribution": {
+    "source": "Origen",
+    "medium": "Medio",
+    "utm_source": "Origen UTM",
+    "utm_medium": "Medio UTM",
+    "utm_campaign": "Campaña UTM",
+    "campaign_id": "ID de campaña",
+    "utm_content": "Contenido UTM",
+    "utm_keyword": "Palabra clave UTM",
+    "utm_term": "Término UTM",
+    "utm_matchtype": "Tipo de concordancia UTM",
+    "adgroup_id": "ID del grupo de anuncios",
+    "ad_id": "ID del anuncio",
+    "fbclid": "ID de clic de Facebook",
+    "gclid": "ID de clic de Google",
+    "first": "{{name}} (primera atribución)",
+    "last": "{{name}} (última atribución)"
+  },
+  "options": {
+    "email_status": {
+      "valid": "Válido",
+      "risky": "Arriesgado",
+      "invalid": "No válido",
+      "unknown": "Desconocido"
+    },
+    "whatsapp_status": {
+      "valid": "Válido",
+      "invalid": "No válido"
+    },
+    "opportunity_status": {
+      "open": "Abierta",
+      "won": "Ganada",
+      "lost": "Perdida",
+      "abandoned": "Abandonada"
+    }
+  }
 }

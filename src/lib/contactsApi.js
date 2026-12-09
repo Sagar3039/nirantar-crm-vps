@@ -202,8 +202,8 @@ export const pgImportRows = (accountId, jobId, part, rows) => request("POST", `$
 export const pgCommitImport = (accountId, jobId, parts) => request("POST", `${acc(accountId)}/jobs/${enc(jobId)}/commit`, { body: { parts } });
 export const pgCancelJob = (accountId, jobId) => request("POST", `${acc(accountId)}/jobs/${enc(jobId)}/cancel`, { body: {} });
 export const pgGetJob = async (jobId) => (await request("GET", `/v1/jobs/${enc(jobId)}`)).job;
-export const pgListJobs = async (accountId, { limit = 50, running = false, mine = false } = {}) =>
-  (await request("GET", `${acc(accountId)}/jobs`, { query: { limit, running: running ? "1" : "", mine: mine ? "1" : "" } })).jobs || [];
+export const pgListJobs = async (accountId, { limit = 50, running = false, mine = false, types = null, before = null } = {}) =>
+  (await request("GET", `${acc(accountId)}/jobs`, { query: { limit, running: running ? "1" : "", mine: mine ? "1" : "", types: Array.isArray(types) ? types.join(",") : "", before: before || "" } })).jobs || [];
 
 /* ---- HighLevel parity (docs/vps/PARITY_CONTACTS.md, server/src/records/contactParity.js) ------------------------- */
 

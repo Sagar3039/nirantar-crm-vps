@@ -223,3 +223,46 @@ export function smartListUpdate(saved, current = {}) {
   }
   return patch;
 }
+
+/** DND channels the Add Contact form offers (server dnd_settings keys; the filters use the same). */
+export const ADD_DND_CHANNELS = ["sms", "email", "calls", "whatsapp", "facebook", "instagram", "gmb", "inbound"];
+
+/** Add Contact "Do not disturb": { all } or the ticked channels -> dnd_settings, or null when nothing is on. */
+export function dndSettingsFromForm(form) {
+  if (!form || typeof form !== "object") return null;
+  if (form.all) return { all: true };
+  const out = {};
+  for (const ch of ADD_DND_CHANNELS) if (form[ch]) out[ch] = true;
+  return Object.keys(out).length ? out : null;
+}
+
+/** "Mark as default" (smart list tab menu): the list a person opens Contacts on, kept per person and sub-account. */
+export const defaultListStorageKey = (uid, accountId) => `contacts.defaultList.${uid || "anon"}.${accountId || ""}`;
+/** The remembered default list name, if that list still exists (built-in names always do). */
+export function pickDefaultList(stored, builtIn = [], custom = []) {
+  const name = typeof stored === "string" ? stored.trim() : "";
+  if (!name) return null;
+  return builtIn.includes(name) || custom.some((sl) => sl?.name === name) ? name : null;
+}
+
+/**
+ * Where a built-in list's columns are remembered: "All" keeps the original key (columns chosen before lists had
+ * their own), the others get their own. Saved smart lists keep their columns on the list itself: null.
+ */
+export function listColumnsKey(baseKey, listName, builtIn = []) {
+  if (!builtIn.includes(listName)) return null;
+  return listName === "All" ? baseKey : `${baseKey}.${listName}`;
+}
+
+/** Column order after dragging `key` onto `ontoKey` (it takes that place). "name" always stays first. */
+export function moveColumn(list, key, ontoKey) {
+  const cols = Array.isArray(list) ? [...list] : [];
+  const from = cols.indexOf(key);
+  const to = cols.indexOf(ontoKey);
+  if (from < 0 || to < 0 || from === to || key === "name") return cols;
+  cols.splice(from, 1);
+  cols.splice(to, 0, key);
+  const n = cols.indexOf("name");
+  if (n > 0) { cols.splice(n, 1); cols.unshift("name"); }
+  return cols;
+}

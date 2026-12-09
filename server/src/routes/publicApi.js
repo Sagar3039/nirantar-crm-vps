@@ -27,6 +27,9 @@ import * as deals from "../repo/deals.js";
 import { hashKey } from "./apiKeys.js";
 import { contactCopies } from "./opportunities.js";
 import { staffAppointmentDoc } from "../calendars/model.js";
+import attributionLib from "../lib/attribution.cjs";
+
+const { attributionPatch, buildAttribution } = attributionLib;
 
 export const RATE_LIMIT_PER_MINUTE = 120;
 const LAST_USED_THROTTLE_S = 300;
@@ -43,7 +46,7 @@ class ApiError extends Error {
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PHONE_RE = /^\+?[0-9 ()\-.]{6,32}$/;
 const CF_KEY = /^[A-Za-z0-9_\-.]{1,64}$/;
-const CONTACT_KEYS = ["first_name", "last_name", "email", "phone", "company", "tags", "source", "custom_fields"];
+const CONTACT_KEYS = ["first_name", "last_name", "email", "phone", "company", "tags", "source", "custom_fields", "attribution"];
 
 /** publicApi.js validateContactInput. -> clean fields (only those present). */
 export function validateContactBody(body, { partial = false } = {}) {
@@ -82,6 +85,13 @@ export function validateContactBody(body, { partial = false } = {}) {
       clean[k] = typeof v === "string" ? v.slice(0, 2000) : v;
     }
     out.custom_fields = clean;
+  }
+  if (body.attribution !== undefined && body.attribution !== null) {
+    // { utm_source, utm_medium, utm_campaign, utm_id, utm_term, utm_content, gclid, fbclid, ..., page_url, referrer }
+    const a = body.attribution;
+    if (typeof a !== "object" || Array.isArray(a) || Object.keys(a).length > 40) throw new ApiError(400, "invalid_attribution", "attribution must be an object of UTM parameters.");
+    const touch = buildAttribution({ utm: a, page: { url: typeof a.page_url === "string" ? a.page_url : "", referrer: typeof a.referrer === "string" ? a.referrer : "" }, channel: "api" });
+    if (touch) out.attribution = touch;
   }
   if (!partial && !out.first_name && !out.last_name && !out.email && !out.phone) throw new ApiError(400, "missing_identity", "Give at least one of first_name, last_name, email or phone.");
   if (partial && !Object.keys(out).length) throw new ApiError(400, "empty_patch", "Nothing to change.");
@@ -181,9 +191,14 @@ export function publicApiRoutes(app, { pool, limit = RATE_LIMIT_PER_MINUTE }) {
     // The duplicate rule (lib/contactMatch.js): same email -> that contact is updated (200, matched "email"; a new phone
     // replaces the old one, which is kept in additional_phones); else same phone -> that contact, unchanged (200,
     // matched "phone"); else a new contact (201).
+    const { attribution: touch, ...fields } = f;
     const out = await tx(req, async (db) => {
-      const doc = { ...f, tags: f.tags || [], source: f.source || "API", full_name: fullName(f.first_name, f.last_name), created_via: "api" };
-      const r = await createOrMatchContact(db, { accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", doc: { ...f }, input: parseContactInput(doc) });
+      const doc = { ...fields, tags: fields.tags || [], source: fields.source || "API", full_name: fullName(fields.first_name, fields.last_name), created_via: "api", ...attributionPatch({}, touch) };
+      const r = await createOrMatchContact(db, { accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", doc: { ...fields }, input: parseContactInput(doc) });
+      // Matched by email: the touch becomes the last one (and the first when it had none). A phone match stays as it is.
+      if (touch && !r.created && r.matchedBy === "email") {
+        r.row = await updateContact(db, { accountId: req.api.accountId, id: r.row.id, actorUid: null, source: "api", input: parseContactInput(attributionPatch(r.row.extra, touch)) }) || r.row;
+      }
       if (r.matchedBy === "email" && ("first_name" in f || "last_name" in f)) {
         const full = fullName(r.row.first_name, r.row.last_name);
         if (full !== r.row.extra?.full_name) r.row = await updateContact(db, { accountId: req.api.accountId, id: r.row.id, actorUid: null, source: "api", input: parseContactInput({ full_name: full }) }) || r.row;
@@ -198,8 +213,8 @@ export function publicApiRoutes(app, { pool, limit = RATE_LIMIT_PER_MINUTE }) {
     const row = await tx(req, async (db) => {
       const cur = isId(req.params.id) ? await getContact(db, req.api.accountId, req.params.id) : null;
       if (!cur) throw notFound();
-      const { custom_fields: cf, ...rest } = f;
-      const body = { ...rest };
+      const { custom_fields: cf, attribution: touch, ...rest } = f;
+      const body = { ...rest, ...attributionPatch(cur.extra, touch) };
       if (cf) for (const [k, v] of Object.entries(cf)) body[`custom_fields.${k}`] = v;
       if ("first_name" in f || "last_name" in f) body.full_name = fullName("first_name" in f ? f.first_name : cur.first_name, "last_name" in f ? f.last_name : cur.last_name);
       return updateContact(db, { accountId: req.api.accountId, id: cur.id, actorUid: null, source: "api", input: parseContactInput(body) });

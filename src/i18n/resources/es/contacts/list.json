@@ -111,7 +111,8 @@
     "merge_max": "Combina como máximo 11 contactos a la vez",
     "whatsapp_sending_one": "Enviando WhatsApp a {{count}} contacto{{skipped}}. Sigue el progreso en Acciones masivas.",
     "whatsapp_sending_many": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas.",
-    "whatsapp_sending_other": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas."
+    "whatsapp_sending_other": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas.",
+    "managing_opps": "Actualizando las oportunidades de {{count}} contactos en {{pipeline}} en segundo plano. Síguelo en Acciones masivas."
   },
   "bulk": {
     "verbs": {
@@ -144,8 +145,8 @@
       "add_tags": "Agregar etiquetas",
       "add_to_workflow": "Agregar a un flujo de trabajo",
       "request_reviews": "Solicitar reseñas",
-      "set_company": "Asignar empresa",
-      "create_opportunities": "Crear oportunidades",
+      "set_company": "Gestionar empresa",
+      "create_opportunities": "Gestionar oportunidades",
       "remove_tags": "Quitar etiquetas",
       "tag_by_field": "Etiquetar por valor de campo",
       "merge": "Combinar contactos",
@@ -226,7 +227,12 @@
     "recent_activity": "Actividad reciente",
     "least_recent_activity": "Actividad menos reciente",
     "custom": "Personalizado",
-    "label": "Ordenar:"
+    "label": "Ordenar:",
+    "any_field": "Ordenar por cualquier campo",
+    "direction": "Dirección del orden",
+    "ascending": "Ascendente",
+    "descending": "Descendente",
+    "clear": "Quitar orden"
   },
   "page": {
     "title": "Contactos",
@@ -252,7 +258,16 @@
     "churned": "Perdidos",
     "edit": "Editar la lista inteligente {{name}}",
     "new": "Nueva lista",
-    "manage": "Gestionar listas"
+    "manage": "Gestionar listas",
+    "menu": "Opciones de la lista {{name}}",
+    "edit_item": "Editar",
+    "clone": "Clonar",
+    "mark_default": "Marcar como predeterminada",
+    "unmark_default": "Quitar como predeterminada",
+    "export": "Exportar esta lista",
+    "delete": "Eliminar lista inteligente",
+    "default_set": "Contactos se abrirá en {{name}} para ti.",
+    "default_cleared": "Contactos se abrirá en Todos los contactos para ti."
   },
   "table": {
     "label": "Tabla de contactos",
@@ -270,9 +285,10 @@
     "filters": "Filtros"
   },
   "unsaved": {
-    "label": "Cambios sin guardar en esta lista inteligente",
+    "label": "Cambios sin guardar en esta lista",
     "text": "Cambios sin guardar",
-    "save_new": "Guardar como nueva"
+    "save_new": "Guardar como nueva lista inteligente",
+    "discard": "Descartar cambios"
   },
   "large": {
     "quick": "Se muestran coincidencias rápidas; revisando todos los contactos…",
@@ -288,7 +304,11 @@
     "title": "Columnas visibles",
     "reset": "Restablecer valores predeterminados",
     "search": "Buscar columnas",
-    "search_placeholder": "Buscar columnas…"
+    "search_placeholder": "Buscar columnas…",
+    "order_hint": "Columnas visibles, en orden. Arrastra para reordenar.",
+    "order_label": "Orden de las columnas",
+    "move_up": "Mover {{name}} a la izquierda",
+    "move_down": "Mover {{name}} a la derecha"
   },
   "chips": {
     "label": "Filtros aplicados",
@@ -368,7 +388,22 @@
     "remove_tag": "Quitar la etiqueta {{tag}}",
     "tags_hint": "Pulsa Intro o coma para agregar una etiqueta, o elige una existente.",
     "save_another": "Guardar y agregar otro",
-    "save": "Guardar contacto"
+    "save": "Guardar contacto",
+    "dnd": {
+      "title": "No molestar",
+      "all": "Todos los canales",
+      "channels": {
+        "sms": "SMS",
+        "email": "Correo electrónico",
+        "calls": "Llamadas",
+        "whatsapp": "WhatsApp",
+        "facebook": "Facebook Messenger",
+        "instagram": "Instagram",
+        "gmb": "GMB Messenger",
+        "inbound": "Llamadas y SMS entrantes"
+      }
+    },
+    "required_field": "Este campo es obligatorio."
   },
   "contact_types": {
     "lead": "Prospecto",
@@ -387,12 +422,22 @@
     "other": "Otro"
   },
   "company": {
-    "title": "Asignar empresa",
-    "description_one": "Asigna el nombre de la empresa a {{count}} contacto seleccionado.",
-    "description_many": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
-    "description_other": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
+    "title": "Gestionar empresa",
+    "description_one": "Reemplaza o quita la empresa del {{count}} contacto seleccionado.",
+    "description_many": "Reemplaza o quita la empresa de los {{count}} contactos seleccionados.",
+    "description_other": "Reemplaza o quita la empresa de los {{count}} contactos seleccionados.",
     "update": "Actualizar empresa",
-    "placeholder": "Talleres Cinco Estrellas"
+    "placeholder": "Talleres Cinco Estrellas",
+    "mode_label": "Qué hacer",
+    "mode": {
+      "replace": "Reemplazar",
+      "remove": "Quitar"
+    },
+    "remove_action": "Quitar empresa",
+    "remove_help_one": "El contacto seleccionado se quedará sin nombre de empresa y sin vínculo con una empresa.",
+    "remove_help_many": "Los {{count}} contactos seleccionados se quedarán sin nombre de empresa y sin vínculo con una empresa.",
+    "remove_help_other": "Los {{count}} contactos seleccionados se quedarán sin nombre de empresa y sin vínculo con una empresa.",
+    "replace_help": "Reemplaza la empresa actual. Si en Empresas hay una con este nombre, los contactos quedan vinculados a ella."
   },
   "opps": {
     "title": "Crear oportunidades",
@@ -404,7 +449,34 @@
     "none": "Esta subcuenta aún no tiene embudos. <link>Abre Oportunidades</link> para configurar uno.",
     "pipeline": "Embudo",
     "stage": "Etapa",
-    "value": "Valor ({{currency}})"
+    "value": "Valor ({{currency}})",
+    "manage_title": "Gestionar oportunidades",
+    "mode_label": "Qué hacer",
+    "mode": {
+      "create": "Crear nuevas",
+      "update": "Actualizar existentes",
+      "upsert": "Crear o actualizar"
+    },
+    "mode_help": {
+      "create_one": "Abre una oportunidad nueva en el embudo para el {{count}} contacto seleccionado.",
+      "create_other": "Abre una oportunidad nueva en el embudo para cada uno de los {{count}} contactos seleccionados.",
+      "update_one": "Cambia la etapa o el estado de las oportunidades del contacto seleccionado en este embudo. Si no tiene ninguna, se omite.",
+      "update_other": "Cambia la etapa o el estado de las oportunidades de los {{count}} contactos seleccionados en este embudo. Los que no tengan ninguna se omiten.",
+      "upsert_one": "Actualiza las oportunidades del contacto seleccionado en este embudo o abre una si no tiene ninguna.",
+      "upsert_other": "Actualiza las oportunidades de los {{count}} contactos seleccionados en este embudo y abre una para cada contacto que no tenga ninguna.",
+      "create_many": "Abre una oportunidad nueva en el embudo para cada uno de los {{count}} contactos seleccionados.",
+      "update_many": "Cambia la etapa o el estado de las oportunidades de los {{count}} contactos seleccionados en este embudo. Los que no tengan ninguna se omiten.",
+      "upsert_many": "Actualiza las oportunidades de los {{count}} contactos seleccionados en este embudo y abre una para cada contacto que no tenga ninguna."
+    },
+    "apply": "Aplicar",
+    "status": "Estado",
+    "status_keep": "Mantener el estado actual",
+    "statuses": {
+      "open": "Abierta",
+      "won": "Ganada",
+      "lost": "Perdida",
+      "abandoned": "Abandonada"
+    }
   },
   "remove_tag": {
     "title": "Quitar etiqueta",
@@ -559,5 +631,14 @@
       "tag_placeholder": "Escribe la etiqueta y presiona Enter",
       "saving": "Guardando…"
     }
+  },
+  "row_menu": {
+    "open": "Acciones para {{name}}",
+    "book": "Reservar cita",
+    "opportunity": "Crear oportunidad",
+    "review": "Enviar solicitud de reseña",
+    "delete": "Eliminar contacto",
+    "deleted": "Contacto eliminado. Está en la papelera.",
+    "delete_failed": "No se pudo eliminar el contacto."
   }
 }

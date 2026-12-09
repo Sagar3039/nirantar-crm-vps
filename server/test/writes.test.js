@@ -182,6 +182,27 @@ describe("bulk jobs", () => {
     assert.equal((await call("POST", "/v1/accounts/S1/jobs/contacts", "agencyOwner", { op: "add_tags", ids: ["x"], params: { tags: ["a"] }, schedule: { mode: "drip" } })).statusCode, 400);
   });
 
+  test("bulk Set Company: replace links the company of that name; remove clears name and link", async () => {
+    const ids = [];
+    for (let i = 0; i < 2; i++) ids.push((await make({ first_name: `Co${i}`, status: "cojob" })).id);
+    await db.pool.query("INSERT INTO companies (sub_account_id, id, name) VALUES ('S1', 'coAcme', 'Acme Ltd') ON CONFLICT DO NOTHING");
+    await db.pool.query("UPDATE contacts SET company_id = 'coAcme', company_name = 'Acme Ltd' WHERE id = $1", [ids[1]]);
+    const rep = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids, params: { field: "company", value: "acme ltd" } }, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(rep.actionId)).status, "completed");
+    let rows = (await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = ANY ($1) ORDER BY first_name", [ids])).rows;
+    assert.deepEqual(rows.map((r) => r.company_id), ["coAcme", "coAcme"]);
+    const other = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids: [ids[0]], params: { field: "company", value: "Nowhere Inc" } }, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(other.actionId)).status, "completed");
+    assert.deepEqual((await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = $1", [ids[0]])).rows[0], { company_name: "Nowhere Inc", company_id: null }, "replacing never keeps the old company link");
+    const rm = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids, params: { field: "company_remove" } }, "agencyOwner", 201);
+    assert.equal(rm.title, "Remove company (2 contacts)");
+    await drain();
+    rows = (await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = ANY ($1)", [ids])).rows;
+    assert.ok(rows.every((r) => r.company_name === null && r.company_id === null));
+  });
+
   test("scheduled job waits for its time", async () => {
     const c = await make({ first_name: "Later" });
     const at = new Date(Date.now() + 3600e3).toISOString();
@@ -279,6 +300,15 @@ describe("bulk jobs", () => {
     assert.equal(one.job.id, list.jobs[0].id);
     assert.equal((await call("GET", `/v1/jobs/${list.jobs[0].id}`, "outsider")).statusCode, 403);
     assert.equal((await call("GET", "/v1/jobs/job_nope")).statusCode, 404);
+    // Import history: only the asked types, paged by time; junk type names are ignored, not sent to SQL.
+    const adds = await ok("GET", "/v1/accounts/S1/jobs?types=contacts_add_tags,contacts_update_field&limit=200");
+    assert.ok(adds.jobs.length > 0 && adds.jobs.every((j) => ["contacts_add_tags", "contacts_update_field"].includes(j.type)));
+    const none = await ok("GET", "/v1/accounts/S1/jobs?types=contacts_import");
+    assert.equal(none.jobs.length, 0);
+    const oldest = adds.jobs[adds.jobs.length - 1].created_at;
+    const older = await ok("GET", `/v1/accounts/S1/jobs?types=contacts_add_tags,contacts_update_field&before=${encodeURIComponent(adds.jobs[0].created_at)}`);
+    assert.ok(older.jobs.every((j) => j.created_at < adds.jobs[0].created_at) && older.jobs.some((j) => j.created_at === oldest || adds.jobs.length === 1));
+    assert.ok((await ok("GET", "/v1/accounts/S1/jobs?types=x';drop table jobs;--")).jobs.length > 0, "a bad type name is dropped");
   });
 
   test("job changes are outbox events (ids only) for the live tray", async () => {
