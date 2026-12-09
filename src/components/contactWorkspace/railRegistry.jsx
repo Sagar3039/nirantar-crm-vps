@@ -14,7 +14,7 @@ import { RAIL_VIEWS } from "./panelModel";
 import BusinessPanel from "./BusinessPanel";
 import NotesFallbackPanel from "./NotesFallbackPanel";
 
-const files = import.meta.glob("../railPanels/*Panel.jsx");
+const files = import.meta.glob("../conversations/railPanels/*Panel.jsx");
 
 export const RAIL_ICONS = {
   contact: User,
@@ -32,7 +32,7 @@ const lazies = new Map();
 /** The Performance agent's component of a view, or null when its file is not there yet. */
 export function railComponent(id) {
   const view = RAIL_VIEWS.find((v) => v.id === id);
-  const loader = view?.file ? files[`../railPanels/${view.file}.jsx`] : null;
+  const loader = view?.file ? files[`../conversations/railPanels/${view.file}.jsx`] : null;
   if (!loader) return null;
   if (!lazies.has(id)) lazies.set(id, lazy(loader));
   return lazies.get(id);

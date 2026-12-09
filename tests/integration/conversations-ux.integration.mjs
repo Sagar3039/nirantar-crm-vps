@@ -310,9 +310,11 @@ await unmount();
 // ---------- parity: the inbox views and the Contact Details panel render with data ----------
 seed(); sessionStorage.setItem(TAB_KEY, 'Recent');
 await mount();
-const panel = document.querySelector('aside[aria-label="Contact details"]');
+const panel = document.querySelector('aside#conversation-side-panel');
 check('P.1 the right-hand Contact Details panel shows Owner, Followers and Tags of the open contact', panel && /Owner/.test(panel.textContent) && /Followers/.test(panel.textContent) && /VIP/.test(panel.textContent), panel?.textContent?.slice(0, 200));
-check('P.2 ...with its Contact / Business / Notes / DND tabs', panel && ['Contact', 'Business', 'Notes', 'DND'].every((t) => [...panel.querySelectorAll('[role="tab"], [role="radio"], button')].some((b) => b.textContent.trim() === t)));
+// GHL's Contact Details: All fields / DND / Actions; Business and Notes moved to the right rail (Associations, Notes).
+check('P.2 ...with its All fields / DND / Actions tabs, and the right rail beside it', panel && ['All fields', 'DND', 'Actions'].every((t) => [...panel.querySelectorAll('[role="tab"]')].some((b) => b.textContent.trim() === t))
+  && ['contact', 'associations', 'notes'].every((id) => document.querySelector(`[data-testid="right-rail"] [data-rail="${id}"]`)));
 const pageTab = (label) => [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim().startsWith(label));
 check('P.3 the rail has Team inbox (All Messages) and My inbox (Assigned to Me)', Boolean(btn('All Messages')) && Boolean(btn('Assigned to Me')));
 if (btn('Assigned to Me')) await click(btn('Assigned to Me'));

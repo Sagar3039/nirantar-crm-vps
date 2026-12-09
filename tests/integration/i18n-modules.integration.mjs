@@ -136,7 +136,10 @@ await until(() => has('Alice'));
 const es = i18n.default.getResourceBundle('es', 'contacts');
 const enDetail = i18n.default.getResourceBundle('en', 'contacts');
 check('contact page renders the contact (data unchanged)', has('Alice') && has('VIP lead'), text().slice(0, 300));
-check('contact page in Spanish: tabs, fields and composer', ['Actividad', 'Tareas', 'Notas', 'Etiquetas', 'Nombre de la empresa', 'Código postal', 'Enviar'].every(has), text().slice(0, 500));
+check('contact page in Spanish: tabs, fields and composer', ['Actividad', 'Etiquetas', 'Nombre de la empresa', 'Código postal', 'Enviar'].every(has), text().slice(0, 500));
+// Tasks / Notes are icons of the right rail now (GHL): their names are the buttons' labels
+const railNames = [...document.querySelectorAll('[data-rail]')].map((b) => b.getAttribute('aria-label'));
+check('contact page in Spanish: the right rail', ['Tareas', 'Notas'].every((n) => railNames.includes(n)), railNames.join('|'));
 check('...no English labels for them', !/\bActivity\b|\bTasks\b|\bBusiness Name\b|\bPostal Code\b|\bSend\b/.test(text()), text().slice(0, 500));
 check('...the date the contact was added, in Spanish (Intl)', has('4 dic 2026'), text().slice(0, 300));
 check('contact page: the detail section is in both dictionaries', Boolean(es?.detail) && Boolean(enDetail?.detail));

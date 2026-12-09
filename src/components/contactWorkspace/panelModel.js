@@ -2,7 +2,7 @@
  * The Conversations contact panel (GHL "Contact Details"): what it shows and how one field is saved. Pure (no React, no
  * network): tests/conversation-contact-panel.test.js loads it in Node.
  *
- *  - FIELD_SECTIONS: the built-in sections, "Contact" then "General info", in GHL's order. Keys are the contact
+ *  - FIELD_SECTIONS: the built-in sections, "Contact" then "Business and address" (GHL's "General info"), in GHL's order. Keys are the contact
  *    record's own fields; labels are keys under conversations:panel.fields.*.
  *  - folderSections(): every custom-field folder of the sub-account with its Contact fields (empty folders included),
  *    then the fields with no folder, the same folders and order as Settings > Custom Fields.
@@ -14,7 +14,7 @@
  *  - RAIL_VIEWS / viewFromParam(): the right rail's views and the ?view= value of the URL.
  *  - panelPrefs: the open tab, view and width, remembered per user on this device.
  */
-import { validateContactForm } from "../../../utils/validation.js";
+import { validateContactForm } from "../../utils/validation.js";
 
 export const PANEL_TABS = Object.freeze(["fields", "dnd", "actions"]);
 
@@ -43,6 +43,7 @@ export const FIELD_SECTIONS = Object.freeze([
     id: "general",
     fields: [
       { key: "company", type: "text", autoComplete: "organization", search: "business name company" },
+      { key: "job_title", type: "text", autoComplete: "organization-title", search: "job title role" },
       { key: "address", type: "text", autoComplete: "street-address", search: "street address" },
       { key: "city", type: "text", autoComplete: "address-level2", search: "city" },
       { key: "country", type: "country", search: "country" },

@@ -181,7 +181,7 @@ for (const size of [{ name: '390x844', width: 390, height: 844, mobile: true }, 
 
     // Details as a sheet
     await page.locator('button[aria-label="Show details"]').click();
-    await page.waitForSelector('[data-phone-pane="details"] aside[aria-label="Contact details"]', { timeout: 10000 });
+    await page.waitForSelector('[data-phone-pane="details"] aside#conversation-side-panel', { timeout: 10000 });
     await page.waitForTimeout(600);
     await shot(page, `${size.name}-details`);
     const sheet = await page.locator('[data-phone-pane="details"]').boundingBox();

@@ -27,7 +27,7 @@
   "empty_folder": "Esta carpeta aún no tiene campos.",
   "yes": "Sí",
   "no": "No",
-  "sections": { "contact": "Contacto", "general": "Información general", "other": "Otros campos" },
+  "sections": { "contact": "Contacto", "general": "Empresa y dirección", "other": "Otros campos" },
   "fields": {
     "first_name": "Nombre",
     "last_name": "Apellidos",
@@ -37,6 +37,7 @@
     "source": "Origen del contacto",
     "status": "Tipo de contacto",
     "company": "Nombre de la empresa",
+    "job_title": "Cargo",
     "address": "Dirección",
     "city": "Ciudad",
     "country": "País",

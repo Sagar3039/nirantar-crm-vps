@@ -47,6 +47,8 @@ export default function InlineField({
   const wrapRef = useRef(null);
   const refocus = useRef(false);
   const savedTimer = useRef(null);
+  const open = useRef(false); // editing, for the blur that follows a select's change (already closed by then)
+  const lastSent = useRef(null); // the value this edit already saved (a control's own commit, then leaving it)
 
   useEffect(() => () => clearTimeout(savedTimer.current), []);
   // Back to the value after Enter / Esc, so keyboard users stay on the field.
@@ -65,26 +67,32 @@ export default function InlineField({
     draftRef.current = value ?? "";
     setDraft(value ?? "");
     setError("");
+    open.current = true;
+    lastSent.current = JSON.stringify(value ?? "");
     setEditing(true);
   };
 
   const cancel = () => {
+    open.current = false;
     refocus.current = true;
     setError("");
     setEditing(false);
   };
 
   const save = async (next, { close = true, keyboard = false } = {}) => {
-    const v = typeof next === "string" ? next : next;
-    const same = JSON.stringify(v ?? "") === JSON.stringify(value ?? "");
+    if (!open.current) return;
+    const v = next;
+    const same = JSON.stringify(v ?? "") === lastSent.current;
     const problem = !same && validate ? validate(v) : "";
     if (problem) { setError(problem); return; }
-    if (close) { refocus.current = keyboard; setEditing(false); }
+    if (close) { open.current = false; refocus.current = keyboard; setEditing(false); }
     if (same) return;
+    lastSent.current = JSON.stringify(v ?? "");
     setStatus("saving");
     let r;
     try { r = await onSave?.(v); } catch (e) { r = { ok: false, message: e?.message }; }
     if (r && r.ok === false) {
+      lastSent.current = JSON.stringify(value ?? ""); // the same value may be tried again
       setStatus("error");
       setError(r.message || t("panel.inline.save_failed"));
       return;

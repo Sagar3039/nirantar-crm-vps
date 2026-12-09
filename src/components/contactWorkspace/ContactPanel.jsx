@@ -25,6 +25,8 @@ const storage = typeof window !== "undefined" ? window.localStorage : null;
 export default function ContactPanel({
   accountId, contact: given, onContactUpdated, members = [], uid, contactHref,
   onClose, onDelete, onCall, onEmail, onSms, chatChannels, onReplyOn,
+  dndExtra = null, // node or (record) => node: the contact page adds the consent history under the DND switches
+  showQuickActions = true, // Call / Email / SMS in the footer (the contact page has them in its header)
 }) {
   const { t } = useTranslation("conversations");
   const record = useContactRecord({ accountId, contact: given, onContactUpdated });
@@ -102,12 +104,17 @@ export default function ContactPanel({
             {channels && <div className="mt-3">{channels}</div>}
           </>
         )}
-        {tab === "dnd" && <DndTab record={record} />}
+        {tab === "dnd" && (
+          <>
+            <DndTab record={record} />
+            {dndExtra && <div className="mt-3">{typeof dndExtra === "function" ? dndExtra(record) : dndExtra}</div>}
+          </>
+        )}
         {tab === "actions" && <ActionsTab accountId={accountId} record={record} members={members} />}
       </div>
 
       <div className="flex-shrink-0 space-y-2 border-t border-line px-3 py-2.5">
-        {(onCall || onEmail || onSms) && (
+        {showQuickActions && (onCall || onEmail || onSms) && (
           <div className="flex items-center gap-1.5">
             {[
               { key: "call", label: t("context.call"), hint: t("context.call_contact"), icon: Phone, onClick: onCall },

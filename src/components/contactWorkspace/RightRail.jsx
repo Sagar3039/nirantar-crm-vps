@@ -10,24 +10,25 @@ import { useTranslation } from "@/i18n/react";
 import { RAIL_IDS } from "./panelModel";
 import { RAIL_ICONS } from "./railRegistry";
 
-export default function RightRail({ view, open, onPick, orientation = "vertical", className }) {
+/** views: the icons to show (the contact page leaves "contact" out: its details are always on the left). */
+export default function RightRail({ view, open, onPick, orientation = "vertical", className, views = RAIL_IDS }) {
   const { t } = useTranslation("conversations");
   const refs = useRef({});
   const current = open ? view : null;
-  const focusable = current || RAIL_IDS[0];
+  const focusable = views.includes(current) ? current : views[0];
 
   const keys = (e) => {
     const prev = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
     const next = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
-    const i = RAIL_IDS.indexOf(document.activeElement?.dataset?.rail);
+    const i = views.indexOf(document.activeElement?.dataset?.rail);
     let j = null;
-    if (e.key === next) j = (i + 1) % RAIL_IDS.length;
-    if (e.key === prev) j = (i - 1 + RAIL_IDS.length) % RAIL_IDS.length;
+    if (e.key === next) j = (i + 1) % views.length;
+    if (e.key === prev) j = (i - 1 + views.length) % views.length;
     if (e.key === "Home") j = 0;
-    if (e.key === "End") j = RAIL_IDS.length - 1;
+    if (e.key === "End") j = views.length - 1;
     if (j === null) return;
     e.preventDefault();
-    refs.current[RAIL_IDS[j]]?.focus();
+    refs.current[views[j]]?.focus();
   };
 
   return (
@@ -44,7 +45,7 @@ export default function RightRail({ view, open, onPick, orientation = "vertical"
         className,
       )}
     >
-      {RAIL_IDS.map((id) => {
+      {views.map((id) => {
         const Icon = RAIL_ICONS[id];
         const active = current === id;
         const label = t(`panel.rail.${id}`);

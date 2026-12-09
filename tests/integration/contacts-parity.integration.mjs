@@ -121,6 +121,9 @@ const until = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Dat
 const text = (el = document.body) => (el?.textContent || '').replace(/\s+/g, ' ');
 const click = async (el) => { if (!el) return; await act(async () => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(); };
 const btn = (label, root = document.body) => [...root.querySelectorAll('button')].find((b) => b.textContent.replace(/\s+/g, ' ').trim() === label || b.getAttribute('aria-label') === label);
+// The contact page is GHL's workspace: details on the left (tabs All fields / DND / Actions), the right rail's panels.
+const rail = (view) => document.querySelector(`[data-rail="${view}"]`);
+const panelTab = (label) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === label);
 const btnStarting = (label, root = document.body) => [...root.querySelectorAll('button')].find((b) => b.textContent.replace(/\s+/g, ' ').trim().startsWith(label));
 const setValue = async (el, value) => {
   const proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? w.HTMLSelectElement.prototype : w.HTMLInputElement.prototype;
@@ -187,40 +190,39 @@ await mount(`/account/S1/contacts/${c2.id}`, DETAIL, h(ContactDetail));
 await until(() => text().includes('Bala'));
 
 // Followers (multi-user)
-await click(btn('Followers (0)') || [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-labelledby') === 'followers-label'));
+await click([...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-labelledby') || '').startsWith('panel-followers-label')));
 const followBox = [...document.querySelectorAll('label')].find((l) => l.textContent.trim() === 'Sam Staff')?.querySelector('input');
 if (followBox) await click(followBox);
 await until(async () => ((await contactRow(c2.id)).extra?.followers || []).includes('staff'));
-check('followers: picking a team member saves their uid on the contact', ((await contactRow(c2.id)).extra?.followers || []).includes('staff'), `${JSON.stringify((await contactRow(c2.id)).extra)} menu: ${text(document.querySelector('[aria-label="Contact properties"]')).slice(0, 300)}`);
+check('followers: picking a team member saves their uid on the contact', ((await contactRow(c2.id)).extra?.followers || []).includes('staff'), `${JSON.stringify((await contactRow(c2.id)).extra)} menu: ${text(document.querySelector('[data-workspace]')).slice(0, 300)}`);
 
 // Phone type
-const phoneType = document.querySelector('select[aria-label="Phone type"]');
+const phoneType = document.querySelector('select[aria-label^="Phone type"]');
 if (phoneType) await setValue(phoneType, 'work');
 await until(async () => (await contactRow(c2.id)).extra?.phone_labels?.['+919800000302'] === 'work');
 check('phone type: saved per number', (await contactRow(c2.id)).extra?.phone_labels?.['+919800000302'] === 'work', JSON.stringify((await contactRow(c2.id)).extra?.phone_labels));
 
 // Email verification
-await click(btn('Verify email'));
+await click(btn('Verify here'));
 await until(async () => (await contactRow(c2.id)).extra?.email_verification?.status === 'invalid');
 check('verify email: checked on the server, the result kept on the contact', (await contactRow(c2.id)).extra?.email_verification?.status === 'invalid', JSON.stringify((await contactRow(c2.id)).extra));
-await until(() => text().includes('Invalid email'));
-check('verify email: the result shows next to the email', text().includes('Invalid email'), document.querySelector('[data-testid="email-verification"]')?.textContent);
+await until(() => text().includes('Invalid'));
+check('verify email: the result shows next to the email', text().includes('Invalid'), document.querySelector('[data-testid="email-verification"]')?.textContent);
 const exclude = [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Exclude from email verification'))?.querySelector('input');
 await click(exclude);
 await until(async () => (await contactRow(c2.id)).extra?.email_verification_excluded === true);
 check('exclude from email verification: saved', (await contactRow(c2.id)).extra?.email_verification_excluded === true);
-check('exclude from email verification: the Verify button goes away', !btn('Verify again') && !btn('Verify email'));
+check('exclude from email verification: the Verify button goes away', !btn('Verify again') && !btn('Verify here'));
 
 // DND per channel
-const dndBox = (label) => [...document.querySelectorAll('label')].find((l) => l.textContent.replace(/\s+/g, ' ').trim().startsWith(label))?.querySelector('input[type="checkbox"]');
-if (!dndBox('SMS')) await click([...document.querySelectorAll('button')].find((b) => b.textContent.includes('Do Not Disturb')));
-await click(dndBox('Text messages'));
+await click(panelTab('DND'));
+await click(document.getElementById('dnd-sms'));
 await until(async () => (await contactRow(c2.id)).dnd_settings?.sms === true);
 const dndRow = await contactRow(c2.id);
 check('DND: one channel turned on and saved (the others untouched)', dndRow.dnd_settings?.sms === true && !dndRow.dnd_settings?.all && !dndRow.dnd_settings?.email, `${JSON.stringify(dndRow.dnd_settings)} labels: ${[...document.querySelectorAll('label')].map((l) => l.textContent.trim()).filter((t) => t.length < 40).join('|')}`);
 
 // Notes: add, edit, delete
-await click(btnStarting('Notes'));
+await click(rail('notes'));
 const noteBox = document.querySelector('textarea[aria-label="Note"]');
 await setValue(noteBox, 'Prefers WhatsApp after 6pm');
 await click(btn('Save Note'));
@@ -240,7 +242,7 @@ await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1
 check('notes: delete removes it on the server', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'note' AND body LIKE 'Prefers%'", [c2.id])).length === 0);
 
 // Tasks: add, complete, delete
-await click(btnStarting('Tasks'));
+await click(rail('tasks'));
 await setValue(document.querySelector('input[placeholder="Task title…"]'), 'Send the quote');
 await click(btn('Add Task'));
 await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND type = 'task' AND title = 'Send the quote'", [c2.id])).length === 1);
@@ -257,27 +259,28 @@ await until(async () => (await q("SELECT 1 FROM activities WHERE contact_id = $1
 check('tasks: delete removes it on the server', (await q("SELECT 1 FROM activities WHERE contact_id = $1 AND title = 'Send the quote'", [c2.id])).length === 0);
 
 // Workflows: add, remove
-await click(btnStarting('Workflows'));
-await click(btnStarting('Add to Workflow'));
+await click(panelTab('Actions'));
+await click(btnStarting('Add to workflow'));
+await until(() => [...document.querySelectorAll('select')].some((s) => [...s.options].some((o) => o.value === wf.id)));
 const wfSelect = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === wf.id));
 if (wfSelect) await setValue(wfSelect, wf.id);
-await click(btn('Enroll Contact'));
+await click(btn('Add'));
 await until(async () => (await q('SELECT 1 FROM automation_runs WHERE contact_id = $1 AND automation_id = $2', [c2.id, wf.id])).length === 1);
 check('workflows: Add to workflow enrolls the contact on the server', (await q('SELECT 1 FROM automation_runs WHERE contact_id = $1 AND automation_id = $2', [c2.id, wf.id])).length === 1);
 await q("UPDATE automation_runs SET status = 'waiting', queued = false WHERE contact_id = $1", [c2.id]);
 await unmount();
 await mount(`/account/S1/contacts/${c2.id}`, DETAIL, h(ContactDetail));
 await until(() => text().includes('Bala'));
-await click(btnStarting('Workflows'));
+await click(panelTab('Actions'));
 await until(() => text().includes('Nurture'));
-const removeWf = [...document.querySelectorAll('button')].find((b) => /Remove/i.test(b.textContent) || /Remove/i.test(b.getAttribute('aria-label') || '') || /Remove/i.test(b.getAttribute('title') || ''));
+const removeWf = [...document.querySelectorAll('button')].find((b) => /^Remove from /.test(b.getAttribute('aria-label') || ''));
 await click(removeWf);
 await confirmDialog();
 await until(async () => (await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id]))[0]?.status === 'stopped');
 check('workflows: Remove from workflow stops the run on the server', (await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id]))[0]?.status === 'stopped', JSON.stringify(await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id])));
 
 // Appointments: book from the contact page
-await click(btnStarting('Appointments'));
+await click(rail('appointments'));
 await click(btnStarting('Book Appointment'));
 await setValue(document.querySelector('input[placeholder="Appointment title (e.g. Discovery Call)…"]'), 'Site visit');
 await setValue(document.querySelector('form input[type="date"]'), '2027-01-15');
@@ -288,15 +291,15 @@ await until(() => text().includes('Site visit'));
 check('appointments: and lists it', text().includes('Site visit'));
 
 // Opportunities and payments panels list the contact's records
-await click(btnStarting('Associations'));
+await click(rail('associations'));
 await until(() => text().includes('Bala renovation'));
 check('opportunities: the contact\'s deal is listed', text().includes('Bala renovation'), text().slice(-500));
-await click(btnStarting('Payments'));
+await click(rail('payments'));
 await until(() => text().includes('INV-77') || text().includes('Design fee'));
 check('payments: the contact\'s invoice is listed', text().includes('INV-77') || text().includes('Design fee'), text().slice(-500));
 
 // Documents: add a link, delete it
-await click(btnStarting('Documents'));
+await click(rail('documents'));
 await click(btnStarting('Add Document'));
 await click(btn('Link'));
 const urlIn = document.querySelector('input[placeholder="https://drive.google.com/…"]');

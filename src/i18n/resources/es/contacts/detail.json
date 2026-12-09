@@ -573,7 +573,7 @@
         "contact": "contacto",
         "voicemail": "buzón de voz"
       },
-      "duration": "Duración: {{duration}}",
+      "duration": "Periodo",
       "disposition": "Resultado: {{value}}",
       "notes": "Notas: {{value}}",
       "empty_all": "Todavía no hay actividad",
@@ -585,7 +585,23 @@
       "due": "Vence el {{date}}",
       "appointment_title": "Cita: {{title}}",
       "cancelled_title": "Cancelada: {{title}}",
-      "appointment": "Cita"
+      "appointment": "Cita",
+      "durations": {
+        "all": "Todo",
+        "1d": "Últimas 24 horas",
+        "7d": "Últimos 7 días",
+        "30d": "Últimos 30 días",
+        "90d": "Últimos 90 días"
+      },
+      "users": "Usuarios",
+      "all_users": "Todos los usuarios",
+      "sort_newest": "Más recientes primero",
+      "sort_oldest": "Más antiguos primero",
+      "refresh": "Actualizar",
+      "refreshing": "Actualizando…",
+      "refresh_failed": "No se pudo actualizar la actividad. Inténtalo de nuevo.",
+      "first_attribution": "Primera fuente de atribución",
+      "no_attribution": "No registrada"
     },
     "appointment_statuses": {
       "scheduled": "programada",

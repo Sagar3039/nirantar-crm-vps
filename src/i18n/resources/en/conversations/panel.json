@@ -26,7 +26,7 @@
   "empty_folder": "No fields in this folder yet.",
   "yes": "Yes",
   "no": "No",
-  "sections": { "contact": "Contact", "general": "General info", "other": "Other fields" },
+  "sections": { "contact": "Contact", "general": "Business and address", "other": "Other fields" },
   "fields": {
     "first_name": "First name",
     "last_name": "Last name",
@@ -36,6 +36,7 @@
     "source": "Contact source",
     "status": "Contact type",
     "company": "Business name",
+    "job_title": "Job title",
     "address": "Street address",
     "city": "City",
     "country": "Country",

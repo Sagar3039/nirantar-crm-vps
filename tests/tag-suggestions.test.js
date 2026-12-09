@@ -102,8 +102,8 @@ describe('CSV import: tags once each (browser and server agree)', () => {
 describe('every typed tag box uses the shared combobox', () => {
   const files = [
     'src/components/ContactDetailDrawer.jsx', 'src/components/contacts/ContactsTab.jsx', 'src/pages/account/AccountContacts.jsx',
-    'src/components/contacts/BulkTagModal.jsx', 'src/components/contacts/ContactDetailsPanel.jsx',
-    'src/components/conversations/contactPanel/PanelHeader.jsx', 'src/components/pipeline/OpportunityModal.jsx',
+    'src/components/contacts/BulkTagModal.jsx',
+    'src/components/contactWorkspace/PanelHeader.jsx', 'src/components/pipeline/OpportunityModal.jsx',
     'src/components/contacts/ImportWizard.jsx', 'src/components/automation/ui.jsx',
     'src/components/settings/subaccount/ScoringRules.jsx', 'src/components/marketing/CampaignEditorDialog.jsx',
   ];

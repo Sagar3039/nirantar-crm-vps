@@ -340,7 +340,7 @@ describe("contact country / time zone defaults", () => {
     assert.equal(effectiveContactLocation({}, { id: "S2", timezone: "Asia/Kolkata" }).country, "India");
     assert.equal(typeof L.contactFormDefaults, "undefined", "the viewer-based default is gone");
     const fs = await import("node:fs");
-    for (const f of ["src/pages/account/ContactDetail.jsx", "src/components/ContactDetailDrawer.jsx", "src/components/contacts/ContactDetailsPanel.jsx"]) {
+    for (const f of ["src/pages/account/ContactDetail.jsx", "src/components/ContactDetailDrawer.jsx", "src/components/contactWorkspace/AllFieldsTab.jsx"]) {
       const src = fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
       assert.doesNotMatch(src, /contactFormDefaults|guessCountryCode|browserTimeZone/, `${f} must not use the viewer's locale for contact data`);
     }

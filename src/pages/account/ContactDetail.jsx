@@ -15,7 +15,7 @@ import { renderTemplate } from "@/lib/templateRender";
 import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
-  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
+  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall,
   MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
@@ -24,8 +24,6 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { friendlySendError } from "@/lib/errorMessage";
 import { formatCallDuration } from "@/lib/callUtils";
-import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
-import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
 import ConversationPanel from "@/components/contacts/ConversationPanel";
 import { contactHeaderSubline } from "@/lib/contactHeaderModel";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
@@ -33,22 +31,22 @@ import { canAccessRecordings } from "@/lib/recordingService";
 import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { pickMessageMeta } from "@/lib/messageInfoModel";
-import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import * as contactsApi from "@/lib/contactsApi";
 import { pgWriter } from "@/lib/contactsWriteModel";
-import { confirmAction, promptText } from "@/components/app/confirm";
-import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+import { confirmAction } from "@/components/app/confirm";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
+import ContactWorkspace from "@/components/contactWorkspace/ContactWorkspace";
+import ContactPanel from "@/components/contactWorkspace/ContactPanel";
+import { RAIL_IDS } from "@/components/contactWorkspace/panelModel";
+import { ACTIVITY_DURATIONS, ACTIVITY_TYPES, activityUsers, filterActivities, firstAttribution } from "@/components/contactWorkspace/activityFilters";
+import ContactConsentHistory from "@/components/contacts/ContactConsentHistory";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
 import { isSignDocument } from "@/components/documents/manage/manageModel";
 import { currencyForAccount } from "@/lib/localeDefaults";
-import { effectiveContactLocation } from "@/lib/contactLocation";
-import { subAccountPhoneCountry } from "@/lib/phoneDefault";
-import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS } from "@/lib/contactLocationOptions";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
 import { forgetContactCount } from "@/lib/contactsData";
-import { pgGetContact, watchContact, pgListCompanies, pgContactNeighbours, pgVerifyContactEmail, pgListAssignees, pgContactsByKeys } from "@/lib/contactsApi";
+import { pgGetContact, watchContact, pgListCompanies, pgContactNeighbours, pgListAssignees } from "@/lib/contactsApi";
 import ContactAuditLogDialog from "@/components/contacts/ContactAuditLogDialog";
 import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
 import { pgUploadFile } from "@/lib/marketingApi";
@@ -62,49 +60,9 @@ import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 // contactsApi, account records / activities through vpsRecords (explicit sub-account, no Firestore fallback),
 // appointments through calendarsApi, workflows through the workflow routes.
 const vpsContacts = pgWriter(contactsApi);
-const { changeContactTags, deleteContact, updateContact } = vpsContacts;
+const { deleteContact, updateContact } = vpsContacts;
 const enc = encodeURIComponent;
-/** Value equality for change detection (strings compared trimmed, missing == ""). */
-const normForDiff = (v) => (typeof v === "string" ? v.trim() : v ?? "");
-const sameValue = (a, b) => JSON.stringify(normForDiff(a)) === JSON.stringify(normForDiff(b));
-/** Firestore field-path segment that can be written as `parent.key` without escaping. */
-const SAFE_PATH_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/**
- * Applies a partial update (which may contain dotted `parent.child` paths) to a local copy of a
- * document, so state can be merged with what was written instead of being replaced by it.
- */
-const applyPartial = (target, partial) => {
-  const next = { ...(target || {}) };
-  for (const [k, v] of Object.entries(partial || {})) {
-    if (k.includes(".")) {
-      const [parent, ...rest] = k.split(".");
-      const child = rest.join(".");
-      next[parent] = { ...(next[parent] && typeof next[parent] === "object" ? next[parent] : {}), [child]: v };
-    } else {
-      next[k] = v;
-    }
-  }
-  return next;
-};
-
-// Country / time zone pickers: every country and IANA zone (the contact's own value is added when it is not in the list).
-const COUNTRIES = CONTACT_COUNTRY_OPTIONS;
-const TIMEZONES = CONTACT_TIMEZONE_OPTIONS;
-
-const DEFAULT_DND = {
-  all: false,
-  email: false,
-  sms: false,
-  calls: false,
-  inbound: false,
-  whatsapp: false,
-  // website chat / Facebook Messenger / Instagram DMs (same keys as the Activity types and the workflow DND action)
-  live_chat: false,
-  facebook: false,
-  instagram: false
-};
-const DND_CHANNEL_KEYS = Object.keys(DEFAULT_DND).filter((k) => k !== "all");
 
 /** Document categories: the value saved on the record (English) and its key under detail.page.documents.categories. */
 const DOC_CATEGORIES = [["Contract", "contract"], ["Proposal", "proposal"], ["Invoice", "invoice"], ["ID Verification", "id_verification"], ["Other", "other"]];
@@ -129,6 +87,11 @@ const ACTIVITY_ICONS = {
 };
 
 
+// The right rail of the contact page: every panel but "contact" (the details are always on the left).
+const CONTACT_RAIL_VIEWS = RAIL_IDS.filter((v) => v !== "contact");
+// Page tab names (?tab= links, openPanel callers) -> rail views.
+const RAIL_OF_TAB = { Tasks: "tasks", Notes: "notes", Appointments: "appointments", Documents: "documents", Payments: "payments", Associations: "associations", Opportunities: "opportunities" };
+
 export default function ContactDetail() {
   const { t } = useTranslation("contacts");
   const { accountId, contactId } = useParams();
@@ -142,15 +105,8 @@ export default function ContactDetail() {
   // Core Data
   const [contact, setContact] = useState(null);
   const [form, setForm] = useState({});
-  const [formErrors, setFormErrors] = useState({});
-  const [customFields, setCustomFields] = useState([]);
-  const [customValues, setCustomValues] = useState({});
-  const [tags, setTags] = useState([]);
-  const [tagInput, setTagInput] = useState("");
-  const [dnd, setDnd] = useState(DEFAULT_DND);
   const [hideEmpty, setHideEmpty] = useState(false);
   const [activeTab, setActiveTab] = useState("Contact");
-  const [saving, setSaving] = useState(false);
   const [user, setUser] = useState(null);
 
   // Omni-Channel Conversation Stream
@@ -169,23 +125,25 @@ export default function ContactDetail() {
 
   // Right Panel States (default to Conversation view as requested)
   const queryTab = new URLSearchParams(location.search).get("tab");
-  const [rightPanel, setRightPanel] = useState(queryTab && queryTab !== "Conversation" ? queryTab : "Activity");
-  const [mainView, setMainView] = useState(queryTab ? (queryTab === "Conversation" ? "Conversation" : "panel") : "Conversation");
+  // The centre (Conversation | Activity) and the right rail's open panel (?tab= of older links still opens it).
+  const [mainView, setMainView] = useState(queryTab === "Activity" ? "Activity" : "Conversation");
+  const [railView, setRailView] = useState(RAIL_OF_TAB[queryTab] || null);
   // Read / unread of this contact's conversation: the same button, rules and storage as the Conversations inbox.
   const conversationRead = useContactConversationRead(accountId, contactId, messages, { open: mainView === "Conversation" });
   const [activities, setActivities] = useState([]);
   const [activityFilter, setActivityFilter] = useState("all");
+  // GHL's Activity filters: Duration / Users, and newest or oldest first.
+  const [activityDuration, setActivityDuration] = useState("all");
+  const [activityUser, setActivityUser] = useState("all");
+  const [activityOrder, setActivityOrder] = useState("desc");
+  const [refreshingActivity, setRefreshingActivity] = useState(false);
   const [snippets, setSnippets] = useState([]);
-  const [showRightPanel, setShowRightPanel] = useState(true);
 
   useEffect(() => {
     const tab = new URLSearchParams(location.search).get("tab");
     if (tab) {
-      if (tab === "Conversation") setMainView("Conversation");
-      else {
-        setRightPanel(tab);
-        setMainView("panel");
-      }
+      if (tab === "Conversation" || tab === "Activity") setMainView(tab);
+      else setRailView(RAIL_OF_TAB[tab] || null);
     }
   }, [location.search]);
   const [starred, setStarred] = useState(() => {
@@ -224,7 +182,6 @@ export default function ContactDetail() {
   // The contacts before / after this one (ids): in the list the person came from, else by date (newest first).
   const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null, position: null, total: null });
   const [showAuditLogs, setShowAuditLogs] = useState(false);
-  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [subAccountData, setSubAccountData] = useState(null);
 
   // Appointments
@@ -280,7 +237,6 @@ export default function ContactDetail() {
 
   const bottomRef = useRef(null);
   const contactRef = useRef(null);
-  const baselineRef = useRef({});
   const selectedNumberRef = useRef("");
   const loadSeqRef = useRef(0);
 
@@ -343,19 +299,10 @@ export default function ContactDetail() {
           assigned_to: currentContact.assigned_to || "",
           followers: currentContact.followers || []
         };
-        // Snapshot of what the form started from: Save writes only the fields the user changed
-        // since, so fields the backend changed meanwhile (DND opt-outs, workflow updates) survive.
-        baselineRef.current = { ...initialForm, custom_fields: { ...(currentContact.custom_fields || {}) } };
         setForm(initialForm);
-        setCustomValues(currentContact.custom_fields || {});
-        setTags(Array.isArray(currentContact.tags) ? currentContact.tags : []);
-        setDnd({ ...DEFAULT_DND, ...(currentContact.dnd_settings || {}) });
       }
 
-      // 2. Load custom fields
-      const cfs = await vpsList(accountId, "CustomField").catch(() => []);
-      if (stale()) return;
-      setCustomFields((cfs || []).filter(f => (!f.sub_account_id || f.sub_account_id === accountId) && (!f.object_type || f.object_type === "Contact")));
+      // 2. Custom fields: the details pane loads them (contactWorkspace/useContactRecord).
 
       // 3. Load current user
       const currentUser = auth.currentUser;
@@ -579,8 +526,6 @@ export default function ContactDetail() {
       setContact(prev => ({ ...prev, ...data }));
       // Tags and DND are saved the moment they change, so the stored doc is authoritative
       // (e.g. a STOP reply sets dnd_settings.sms on the server).
-      if (Array.isArray(data.tags)) setTags(data.tags);
-      if (data.dnd_settings && typeof data.dnd_settings === "object") setDnd({ ...DEFAULT_DND, ...data.dnd_settings });
       setForm(f => ({
         ...f,
         phone: f.phone ? f.phone : (data.phone || ""),
@@ -609,268 +554,6 @@ export default function ContactDetail() {
     return () => off();
   }, [accountId]);
 
-  // Left Column Handlers
-  const handleFieldChange = (key, val) => {
-    setForm(p => ({ ...p, [key]: val }));
-    if (formErrors[key]) {
-      setFormErrors(p => {
-        const next = { ...p };
-        delete next[key];
-        return next;
-      });
-    }
-  };
-
-  const persistTags = async (updated) => {
-    const previous = tags;
-    setTags(updated);
-    // Add / remove only the tags that changed so tags added elsewhere meanwhile are kept.
-    const added = updated.filter(tag => !previous.includes(tag));
-    const removed = previous.filter(tag => !updated.includes(tag));
-    try {
-      await changeContactTags(accountId, contact.id, { add: added, remove: removed });
-      setContact(prev => {
-        const cur = Array.isArray(prev?.tags) ? prev.tags : [];
-        return { ...prev, tags: [...cur.filter(tag => !removed.includes(tag)), ...added.filter(tag => !cur.includes(tag))] };
-      });
-    } catch (err) {
-      setTags(previous);
-      toast.error(t("detail.page.toasts.tags_failed"));
-    }
-  };
-
-  const handleAddTag = (e, explicitTag = null) => {
-    const val = explicitTag || tagInput;
-    if ((e?.key === "Enter" || e?.key === "," || explicitTag) && val && val.trim()) {
-      e?.preventDefault?.();
-      const updated = addTagsCaseInsensitive(val, tags);
-      setTagInput("");
-      persistTags(updated);
-    } else if (e?.key === "Backspace" && !tagInput && tags.length > 0) {
-      persistTags(tags.slice(0, -1));
-    }
-  };
-
-  const removeTag = (tag) => {
-    persistTags(tags.filter(x => x !== tag));
-  };
-
-  const persistDnd = async (next) => {
-    const previous = dnd;
-    setDnd(next);
-    // Write only the channels that changed, so an opt-out recorded by the backend on another
-    // channel (STOP / unsubscribe) is not reverted by this toggle.
-    const patch = {};
-    for (const [ch, val] of Object.entries(next)) {
-      if (Boolean(previous?.[ch]) !== Boolean(val)) patch[`dnd_settings.${ch}`] = Boolean(val);
-    }
-    if (Object.keys(patch).length === 0) return;
-    try {
-      await updateContact(accountId, contact.id, patch);
-      setContact(prev => applyPartial(prev, patch));
-    } catch (err) {
-      setDnd(previous);
-      toast.error(t("detail.page.toasts.dnd_failed"));
-    }
-  };
-
-  const toggleDndMaster = (checked) => {
-    persistDnd(Object.fromEntries(["all", ...DND_CHANNEL_KEYS].map((k) => [k, checked])));
-  };
-
-  const toggleDndChannel = (channel, checked) => {
-    const next = { ...dnd, [channel]: checked };
-    if (!checked) next.all = false;
-    else if (DND_CHANNEL_KEYS.every((k) => next[k])) next.all = true;
-    persistDnd(next);
-  };
-
-  /** Another contact with this phone or email (looked up by those two, never by reading the whole list). */
-  const findDuplicate = async (phone, email) => {
-    const deduplicationSettings = subAccountData?.deduplication_settings;
-    if (deduplicationSettings?.allow_duplicates === true) return { hasDuplicate: false };
-    let contacts = [];
-    try {
-      contacts = await pgContactsByKeys(accountId, { emails: [email], phones: [phone] });
-    } catch (err) {
-      // A failed lookup must not block saving.
-      console.warn("Duplicate contacts could not be checked:", err?.code || err?.message);
-    }
-    return checkContactDuplicates({ phone, email, excludeContactId: contact.id, contacts, deduplicationSettings });
-  };
-
-  const persistField = async (key, value) => {
-    if (key === "assigned_to") value = assigneeUid(value, teamMembers);
-    if (sameValue(contact?.[key], value)) return;
-
-    if (key === "phone" || key === "email") {
-      const dupCheck = await findDuplicate(key === "phone" ? value : form.phone, key === "email" ? value : form.email);
-      if (dupCheck.hasDuplicate) {
-        toast.error(dupCheck.message);
-        return;
-      }
-    }
-
-    try {
-      const updatePayload = { [key]: value };
-      if (key === "additional_emails" && Array.isArray(value)) {
-        updatePayload.secondary_email = value[0] || "";
-      }
-      if (key === "additional_phones" && Array.isArray(value)) {
-        updatePayload.secondary_phone = value[0] || "";
-      }
-      await updateContact(accountId, contact.id, updatePayload);
-      setContact(prev => ({ ...prev, ...updatePayload }));
-      baselineRef.current = { ...baselineRef.current, ...updatePayload };
-      if (key === "assigned_to") setForm(p => ({ ...p, assigned_to: value }));
-    } catch (err) {
-      toast.error(t("detail.page.toasts.changes_failed"));
-    }
-  };
-
-  /**
-   * Partial update for custom fields: only keys the user changed since load (differs from the
-   * baseline) that also differ from the current doc, so values set elsewhere meanwhile survive.
-   */
-  const customFieldsPatch = (values) => {
-    const current = contact?.custom_fields || {};
-    const loaded = baselineRef.current?.custom_fields || {};
-    const local = values || {};
-    const changed = Object.keys({ ...loaded, ...local })
-      .filter(k => !sameValue(local[k], loaded[k]) && !sameValue(local[k], current[k]));
-    if (changed.length === 0) return { patch: {}, changed };
-    const picked = Object.fromEntries(changed.map(k => [k, local[k] ?? ""]));
-    // Keys that are not plain identifiers cannot be used in a dotted path: write the merged map.
-    if (changed.some(k => !SAFE_PATH_KEY.test(k))) return { patch: { custom_fields: { ...current, ...picked } }, changed };
-    return { patch: Object.fromEntries(changed.map(k => [`custom_fields.${k}`, picked[k]])), changed };
-  };
-
-  const markCustomSaved = (values, changed) => {
-    const loaded = { ...(baselineRef.current?.custom_fields || {}) };
-    changed.forEach(k => { loaded[k] = values?.[k] ?? ""; });
-    baselineRef.current = { ...baselineRef.current, custom_fields: loaded };
-  };
-
-  const persistCustomValues = async (values) => {
-    const { patch, changed } = customFieldsPatch(values);
-    if (changed.length === 0) return;
-    try {
-      await updateContact(accountId, contact.id, patch);
-      setContact(prev => applyPartial(prev, patch));
-      markCustomSaved(values, changed);
-    } catch (err) {
-      toast.error(t("detail.page.toasts.custom_field_failed"));
-    }
-  };
-
-  const handleSaveContact = async () => {
-    const { isValid, errors } = validateContactForm(form);
-    if (!isValid) {
-      setFormErrors(errors);
-      toast.error(t("detail.page.toasts.required_fields"));
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const dupCheck = await findDuplicate(form.phone, form.email);
-      if (dupCheck.hasDuplicate) {
-        toast.error(dupCheck.message);
-        return;
-      }
-      const candidate = {
-        ...form,
-        first_name: form.first_name.trim(),
-        last_name: (form.last_name || "").trim(),
-        email: (form.email || "").trim(),
-        phone: (form.phone || "").trim(),
-        company: (form.company || "").trim(),
-        additional_emails: Array.isArray(form.additional_emails)
-          ? form.additional_emails.map(e => (typeof e === "string" ? e.trim() : "")).filter(Boolean)
-          : [],
-        additional_phones: Array.isArray(form.additional_phones)
-          ? form.additional_phones.map(p => (typeof p === "string" ? p.trim() : "")).filter(Boolean)
-          : [],
-      };
-      if (candidate.additional_emails.length) {
-        candidate.secondary_email = candidate.additional_emails[0];
-      }
-      if (candidate.additional_phones.length) {
-        candidate.secondary_phone = candidate.additional_phones[0];
-      }
-
-      // Write only what the user changed since the form was loaded and that differs from the
-      // current doc. Tags and DND are saved as they change (persistTags / persistDnd), so they
-      // are never rewritten here: a stale copy would revert server-side opt-outs.
-      const base = baselineRef.current || {};
-      const payload = {};
-      for (const [k, v] of Object.entries(candidate)) {
-        if (k === "assigned_to") continue;
-        if (!sameValue(v, base[k]) && !sameValue(v, contact?.[k])) payload[k] = v;
-      }
-
-      // Owner: store the uid. A legacy email / name is upgraded when it resolves to a member.
-      const formOwner = assigneeUid(form.assigned_to, teamMembers);
-      const docOwner = contact?.assigned_to || "";
-      if (!sameValue(form.assigned_to, base.assigned_to)) {
-        if (!sameValue(formOwner, docOwner)) payload.assigned_to = formOwner || "";
-      } else if (docOwner) {
-        const member = resolveAssignee(docOwner, teamMembers);
-        const uid = member ? (member.id || member.uid) : null;
-        if (uid && uid !== docOwner) payload.assigned_to = uid;
-      }
-
-      const custom = customFieldsPatch(customValues);
-      Object.assign(payload, custom.patch);
-
-      if (Object.keys(payload).length === 0) {
-        toast.success(t("detail.page.toasts.up_to_date"));
-        return;
-      }
-      await updateContact(accountId, contact.id, payload);
-      // Merge what was written into state (never replace it with the write payload).
-      const updated = applyPartial(contact, payload);
-      setContact(prev => applyPartial(prev, payload));
-      const savedOwner = payload.assigned_to ?? form.assigned_to;
-      baselineRef.current = { ...baselineRef.current, ...candidate, assigned_to: savedOwner };
-      markCustomSaved(customValues, custom.changed);
-      if (payload.assigned_to !== undefined) setForm(p => ({ ...p, assigned_to: payload.assigned_to }));
-
-      // Audit log activity (saved data: stays in English whatever the interface language)
-      await vpsAdd(accountId, "Activity", {
-        type: "note",
-        title: "Contact Updated", // i18n-ignore
-        description: `Updated profile details for ${updated.first_name} ${updated.last_name}`, // i18n-ignore
-        contact_id: contactId,
-        contact_name: `${updated.first_name} ${updated.last_name}`,
-        sub_account_id: accountId,
-        owner_email: user?.email || "system",
-        created_date: new Date().toISOString()
-      });
-
-      const acts = await contactActivities(accountId, contactId);
-      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-
-      toast.success(t("detail.page.toasts.profile_updated"));
-    } catch (err) {
-      console.error("Failed to save contact:", err);
-      toast.error(t("detail.page.toasts.update_failed"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleQuickUpdateField = async (field, value) => {
-    try {
-      await updateContact(accountId, contact.id, { [field]: value });
-      setContact(prev => ({ ...prev, [field]: value }));
-      setForm(p => ({ ...p, [field]: value }));
-      toast.success(t("detail.page.toasts.field_updated", { field: field.replace("_", " ") }));
-    } catch (err) {
-      toast.error(t("detail.page.toasts.field_failed"));
-    }
-  };
-
   const handleDeleteContact = async () => {
     if (!(await confirmAction({ title: t("detail.page.confirm.delete_contact_title"), description: t("detail.page.confirm.delete_contact_body"), confirmText: t("detail.page.confirm.delete_contact_confirm") }))) return;
     try {
@@ -880,15 +563,6 @@ export default function ContactDetail() {
       navigate(`/account/${accountId}/contacts`);
     } catch (err) {
       toast.error(t("detail.page.toasts.delete_failed"));
-    }
-  };
-
-  const handleAddFollower = async () => {
-    const email = await promptText({ title: t("detail.page.follower.title"), label: t("detail.page.follower.label"), description: t("detail.page.follower.body"), inputType: "email", placeholder: "name@company.com", confirmText: t("detail.page.follower.title") });
-    if (email && email.trim()) {
-      const current = contact.followers || [];
-      const updatedFollowers = Array.from(new Set([...current, email.trim()]));
-      await handleQuickUpdateField("followers", updatedFollowers);
     }
   };
 
@@ -1289,22 +963,6 @@ export default function ContactDetail() {
     else toast.info(t("detail.page.toasts.last_contact"));
   };
 
-  // "Verify email": checked on the server now, the result kept on the contact (VPS sub-accounts).
-  const handleVerifyEmail = async () => {
-    setVerifyingEmail(true);
-    try {
-      const r = await pgVerifyContactEmail(accountId, contactId);
-      setContact(prev => ({ ...prev, email_verification: r.verification }));
-      const v = r.verification || {};
-      if (v.status === "valid") toast.success(t("detail.page.toasts.email_verified"));
-      else toast.warning(v.reason || t("detail.page.toasts.email_may_fail"));
-    } catch (err) {
-      toast.error(err?.message || t("detail.page.toasts.email_verify_failed"));
-    } finally {
-      setVerifyingEmail(false);
-    }
-  };
-
   // Appointment Handlers
   const handleBookAppointment = async (e) => {
     e?.preventDefault();
@@ -1561,7 +1219,7 @@ export default function ContactDetail() {
 
   // Payments tab: invoices and transactions for this contact (Payments module, via callable)
   useEffect(() => {
-    if (rightPanel !== "Payments" || mainView === "Conversation" || !accountId || !contactId) return undefined;
+    if (railView !== "payments" || !accountId || !contactId) return undefined;
     let cancelled = false;
     setPayData(p => ({ ...p, loading: true, error: "" }));
     vpsRequest("GET", `/v1/accounts/${enc(accountId)}/contacts/${enc(contactId)}/payments`)
@@ -1575,7 +1233,7 @@ export default function ContactDetail() {
         });
       });
     return () => { cancelled = true; };
-  }, [rightPanel, mainView, accountId, contactId, t]);
+  }, [railView, accountId, contactId, t]);
 
   // Filtered lists for right panel. The timeline also shows the contact's tasks (Task collection) and
   // appointments, so everything that happened with this contact is in one place (GHL activity view).
@@ -1596,19 +1254,26 @@ export default function ContactDetail() {
       .sort((a, b) => new Date(b.created_date) - new Date(a.created_date));
   }, [activities, directTasks, appointments, t]);
 
-  const filteredActivities = useMemo(() => {
-    return timeline.filter(act => {
-      if (activityFilter === "sms") return act.type === "sms";
-      if (activityFilter === "whatsapp") return act.type === "whatsapp";
-      if (activityFilter === "live_chat" || activityFilter === "facebook" || activityFilter === "instagram") return act.type === activityFilter;
-      if (activityFilter === "email") return act.type === "email" || act.type === "email_event";
-      if (activityFilter === "calls") return act.type === "call";
-      if (activityFilter === "notes") return act.type === "note";
-      if (activityFilter === "tasks") return act.type === "task";
-      if (activityFilter === "appointments") return act.type === "appointment" || act.type === "meeting";
-      return true;
-    });
-  }, [timeline, activityFilter]);
+  const filteredActivities = useMemo(
+    () => filterActivities(timeline, { type: activityFilter, duration: activityDuration, user: activityUser, order: activityOrder }),
+    [timeline, activityFilter, activityDuration, activityUser, activityOrder]
+  );
+  const activityUserIds = useMemo(() => activityUsers(timeline), [timeline]);
+  const memberName = (uid) => {
+    const m = (teamMembers || []).find((x) => x.uid === uid || x.id === uid || x.email === uid);
+    return m?.full_name || m?.name || m?.display_name || m?.email || uid;
+  };
+  const refreshActivity = async () => {
+    setRefreshingActivity(true);
+    try {
+      const acts = await contactActivities(accountId, contactId);
+      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
+    } catch {
+      toast.error(t("detail.page.activity.refresh_failed"));
+    } finally {
+      setRefreshingActivity(false);
+    }
+  };
 
   const taskActivities = useMemo(() => {
     const fromTasks = directTasks.map(task => ({
@@ -1649,24 +1314,10 @@ export default function ContactDetail() {
   const createdLabel = contact.created_date && !isNaN(new Date(contact.created_date).getTime())
     ? formatDate(contact.created_date, { month: "short", day: "numeric", year: "numeric" })
     : null;
-  const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length
-    + directTasks.filter(task => !(task.status === "completed" || task.completed === true)).length;
-  const VIEW_TABS = [
-    { key: "Activity", label: t("detail.page.tabs.activity") },
-    { key: "Conversation", label: t("detail.page.tabs.conversation") },
-    { key: "Tasks", label: t("detail.page.tabs.tasks"), count: openTaskCount || null },
-    { key: "Notes", label: t("detail.page.tabs.notes"), count: userNotes.length || null },
-    { key: "Appointments", label: t("detail.page.tabs.appointments"), count: appointments.length || null },
-    { key: "Workflows", label: t("detail.page.tabs.workflows"), count: workflowRuns.filter((r) => r.status === "active" || r.status === "running" || r.status === "waiting").length || null },
-    { key: "Documents", label: t("detail.page.tabs.documents") },
-    { key: "Payments", label: t("detail.page.tabs.payments") },
-    { key: "Associations", label: t("detail.page.tabs.associations") },
-  ];
-  const currentView = mainView === "Conversation" ? "Conversation" : rightPanel;
+  // Older callers name a page tab: Conversation / Activity open in the centre, the others in the right rail.
   const openPanel = (key) => {
-    if (key === "Conversation") { setMainView("Conversation"); return; }
-    setRightPanel(key);
-    setMainView("panel");
+    if (key === "Conversation" || key === "Activity") { setMainView(key); return; }
+    setRailView(RAIL_OF_TAB[key] || null);
   };
   const callContact = () => {
     if (contact?.phone) {
@@ -1681,85 +1332,12 @@ export default function ContactDetail() {
     return key ? t(`detail.page.documents.categories.${key}`) : value;
   };
 
-  const headerSub = contactHeaderSubline({ ...contact, company: form.company || contact?.company, job_title: form.job_title || contact?.job_title });
-
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
-
-      {/* Identity header */}
-      <header className="shrink-0 border-b border-line px-5 pt-4 lg:px-8">
-        <div className="flex items-center justify-between gap-3">
-          <nav aria-label={t("detail.page.header.breadcrumb")} className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3">
-            <Link to={`/account/${accountId}/contacts`} className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:bg-surface-2 hover:text-ink">
-              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /> {t("detail.page.header.contacts")}
-            </Link>
-            <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
-            <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
-          </nav>
-          <div className="flex items-center gap-1">
-            {neighboursReady && neighbours.position && neighbours.total ? (
-              <span className="mr-1 text-[12px] tabular-nums text-ink-3" data-testid="contact-position">
-                {formatNumber(neighbours.position)} / {formatNumber(neighbours.total)}
-              </span>
-            ) : null}
-            <button type="button" aria-label={t("detail.page.header.previous")} title={t("detail.page.header.previous")} onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
-              <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" aria-label={t("detail.page.header.next")} title={t("detail.page.header.next")} onClick={handleNextContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
-              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
-            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-medium text-ink-2">
-              {detailInitials}
-            </span>
-            {/* Line 1 the full name, line 2 the company (and job title); phone / email are in the details panel. */}
-            <div className="min-w-0 flex-1" data-contact-header="">
-              <div className="flex min-w-0 items-center gap-2">
-                <h1 className="min-w-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink" title={fullName}>{fullName}</h1>
-                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="shrink-0 capitalize">{t(`detail.page.statuses.${statusKey}`, { defaultValue: statusKey })}</StatusPill>
-              </div>
-              <p className="mt-1 flex min-w-0 items-center gap-x-3 text-[12.5px] text-ink-3">
-                {headerSub && <span data-contact-company="" className="inline-flex min-w-0 items-center gap-1.5" title={headerSub}><Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" /><span className="truncate">{headerSub}</span></span>}
-                {createdLabel && <span className="shrink-0 tabular-nums">{t("detail.page.header.added", { date: createdLabel })}</span>}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" aria-label={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} aria-pressed={starred} title={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} onClick={handleToggleStar}>
-              <Star aria-hidden="true" className={cn(starred && "fill-amber-400 text-amber-400")} />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label={t("detail.page.header.delete")} title={t("detail.page.header.delete")} onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
-              <Trash2 aria-hidden="true" />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label={showRightPanel ? t("detail.page.header.hide_panel") : t("detail.page.header.show_panel")} aria-pressed={showRightPanel} title={showRightPanel ? t("detail.page.header.hide_panel") : t("detail.page.header.show_panel")} onClick={() => setShowRightPanel(p => !p)}>
-              <PanelRight aria-hidden="true" />
-            </Button>
-            <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
-            <Button variant="outline" size="sm" onClick={() => { setMsgTab("Email"); openPanel("Conversation"); }}>
-              <Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.email")}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => { setMsgTab("SMS"); openPanel("Conversation"); }}>
-              <MessageSquare aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.text")}
-            </Button>
-            <Button size="sm" onClick={callContact}>
-              <Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.call")}
-            </Button>
-          </div>
-        </div>
-
-        <PageTabs className="mt-4 border-b-0" items={VIEW_TABS} value={currentView} onChange={openPanel} />
-      </header>
-
-      {/* Two columns: workspace + properties */}
-      <ResizablePanelGroup direction="horizontal" autoSaveId="contact-detail-layout-v2" className="min-h-0 flex-1 overflow-hidden">
-
-        <ResizablePanel defaultSize={showRightPanel ? 68 : 100} minSize={40} className="flex h-full min-h-0 flex-col overflow-hidden">
-        {mainView === "Conversation" ? (
+  // The middle pane (GHL): Conversation | Activity. The other panels moved to the right rail.
+  const CENTRE_TABS = [
+    { key: "Conversation", label: t("detail.page.tabs.conversation") },
+    { key: "Activity", label: t("detail.page.tabs.activity") },
+  ];
+  const conversationEl = (
         <ConversationPanel
           contact={mergedContact}
           messages={messages}
@@ -1795,30 +1373,30 @@ export default function ContactDetail() {
           onToggleStar={handleToggleStar}
           onDelete={handleDeleteContact}
           onOpenBusinessTab={() => {
-            if (!showRightPanel) setShowRightPanel(true);
             openPanel("Associations");
           }}
-          showContextPanel={showRightPanel}
-          onToggleContextPanel={() => setShowRightPanel(p => !p)}
+          showContextPanel={false}
           snippets={snippets}
           accountId={accountId}
           onOpenContact={() => navigate(`/account/${accountId}/conversations?contactId=${contact?.id}`)}
           isUnread={conversationRead.isUnread}
           onToggleRead={conversationRead.toggle}
         />
-        ) : (
+  );
+  // The page's own content of a panel: the centre's Activity, and the rail's panels until railPanels/* land.
+  const pagePanel = (pv) => (
           <div className="h-full overflow-y-auto">
-          <div className="mx-auto w-full max-w-[820px] px-5 py-6 lg:px-8">
-          <div className="mb-4 flex min-h-8 items-center justify-between gap-3">
-            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? t("detail.page.activity.timeline") : t(`detail.page.tabs.${String(rightPanel).toLowerCase()}`, { defaultValue: rightPanel })}</h2>
-            {rightPanel === "Tasks" && (
+          <div className={cn("w-full", pv === "Activity" ? "mx-auto max-w-[820px] px-5 py-5 lg:px-8" : "px-4 py-4")}>
+          <div className="mb-4 flex min-h-8 flex-wrap items-center justify-end gap-2 empty:hidden">
+            {pv === "Tasks" && (
               <Segmented
                 items={[{ key: "open", label: t("detail.page.tasks.filter_open") }, { key: "completed", label: t("detail.page.tasks.filter_completed") }, { key: "all", label: t("detail.page.tasks.filter_all") }]}
                 value={taskFilter}
                 onChange={setTaskFilter}
               />
             )}
-            {rightPanel === "Activity" && (
+            {pv === "Activity" && (
+              <>
               <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
                 <span className="text-ink-3">{t("detail.page.activity.show")}</span>
                 <select
@@ -1826,25 +1404,37 @@ export default function ContactDetail() {
                   onChange={e => setActivityFilter(e.target.value)}
                   className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
                 >
-                  <option value="all">{t("detail.page.activity.filters.all")}</option>
-                  <option value="sms">SMS</option>
-                  <option value="whatsapp">WhatsApp</option>
-                  <option value="email">{t("detail.page.activity.filters.email")}</option>
-                  <option value="live_chat">{t("detail.page.activity.filters.live_chat")}</option>
-                  <option value="facebook">Facebook</option>
-                  <option value="instagram">Instagram</option>
-                  <option value="calls">{t("detail.page.activity.filters.calls")}</option>
-                  <option value="notes">{t("detail.page.activity.filters.notes")}</option>
-                  <option value="tasks">{t("detail.page.activity.filters.tasks")}</option>
-                  <option value="appointments">{t("detail.page.activity.filters.appointments")}</option>
+                  {ACTIVITY_TYPES.map((k) => (
+                    <option key={k} value={k}>{{ sms: "SMS", whatsapp: "WhatsApp", facebook: "Facebook", instagram: "Instagram" }[k] || t(`detail.page.activity.filters.${k}`)}</option>
+                  ))}
                 </select>
               </label>
+              <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                <span className="text-ink-3">{t("detail.page.activity.duration")}</span>
+                <select value={activityDuration} onChange={(e) => setActivityDuration(e.target.value)} aria-label={t("detail.page.activity.duration")} className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none">
+                  {ACTIVITY_DURATIONS.map((k) => <option key={k} value={k}>{t(`detail.page.activity.durations.${k}`)}</option>)}
+                </select>
+              </label>
+              <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                <span className="text-ink-3">{t("detail.page.activity.users")}</span>
+                <select value={activityUser} onChange={(e) => setActivityUser(e.target.value)} aria-label={t("detail.page.activity.users")} className="h-7 max-w-[160px] rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none">
+                  <option value="all">{t("detail.page.activity.all_users")}</option>
+                  {activityUserIds.map((uid) => <option key={uid} value={uid}>{memberName(uid)}</option>)}
+                </select>
+              </label>
+              <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setActivityOrder((o) => (o === "desc" ? "asc" : "desc"))} aria-label={activityOrder === "desc" ? t("detail.page.activity.sort_newest") : t("detail.page.activity.sort_oldest")}>
+                {activityOrder === "desc" ? t("detail.page.activity.sort_newest") : t("detail.page.activity.sort_oldest")}
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8" onClick={refreshActivity} disabled={refreshingActivity}>
+                {refreshingActivity ? t("detail.page.activity.refreshing") : t("detail.page.activity.refresh")}
+              </Button>
+              </>
             )}
           </div>
 
           <div className="space-y-3">
 
-            {rightPanel === "Activity" && (
+            {pv === "Activity" && (
               <AiInsightCard
                 kind="contact_summary"
                 accountId={accountId}
@@ -1854,10 +1444,10 @@ export default function ContactDetail() {
             )}
 
             {/* 1. ACTIVITY TIMELINE */}
-            {rightPanel === "Activity" && activities.length >= CONTACT_ACTIVITY_MAX && (
+            {pv === "Activity" && activities.length >= CONTACT_ACTIVITY_MAX && (
               <p className="text-[12.5px] text-ink-3">{t("detail.page.activity.long_history", { max: formatNumber(CONTACT_ACTIVITY_MAX) })}</p>
             )}
-            {rightPanel === "Activity" && (
+            {pv === "Activity" && (
               filteredActivities.length > 0 ? (
                 <ol className="relative">
                   {filteredActivities.map((act, i) => {
@@ -1932,7 +1522,7 @@ export default function ContactDetail() {
             )}
 
             {/* 2. TASKS CHECKLIST */}
-            {rightPanel === "Tasks" && (
+            {pv === "Tasks" && (
               <div className="space-y-3.5">
                 {/* Add Task Box */}
                 <div className="panel p-4 space-y-3">
@@ -2022,7 +1612,7 @@ export default function ContactDetail() {
             )}
 
             {/* 3. NOTES MANAGEMENT */}
-            {rightPanel === "Notes" && (
+            {pv === "Notes" && (
               <div className="space-y-3.5">
                 {/* Add Note Box */}
                 <div className="panel p-4 space-y-3">
@@ -2154,7 +1744,7 @@ export default function ContactDetail() {
             )}
 
             {/* 4. ASSOCIATIONS (Company & Opportunities) */}
-            {rightPanel === "Associations" && (
+            {pv === "Associations" && (
               <div className="space-y-4">
                 {/* Associated Business / Company */}
                 <div className="space-y-2">
@@ -2298,7 +1888,7 @@ export default function ContactDetail() {
             )}
 
             {/* 5. APPOINTMENTS */}
-            {rightPanel === "Appointments" && (
+            {pv === "Appointments" && (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-semibold text-ink">
@@ -2482,7 +2072,7 @@ export default function ContactDetail() {
             )}
 
             {/* WORKFLOWS PANEL */}
-            {rightPanel === "Workflows" && (
+            {pv === "Workflows" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2635,7 +2225,7 @@ export default function ContactDetail() {
             )}
 
             {/* 6. DOCUMENTS */}
-            {rightPanel === "Documents" && (
+            {pv === "Documents" && (
               <div className="space-y-3.5">
                 <ContactContracts accountId={accountId} contactId={contactId} contact={mergedContact} />
                 <div className="flex items-center justify-between border-t border-line pt-3.5">
@@ -2804,7 +2394,7 @@ export default function ContactDetail() {
             )}
 
             {/* 7. PAYMENTS */}
-            {rightPanel === "Payments" && (
+            {pv === "Payments" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-semibold text-ink">{t("detail.page.payments.heading")}</span>
@@ -2911,48 +2501,144 @@ export default function ContactDetail() {
           </div>
           </div>
           </div>
-        )}
-        </ResizablePanel>
+  );
+  const attribution = firstAttribution(mergedContact || contact);
+  const railFallback = (view) => {
+    if (view === "opportunities") return <div className="p-3"><ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccountData} assignees={teamMembers} /></div>;
+    const key = Object.keys(RAIL_OF_TAB).find((k) => RAIL_OF_TAB[k] === view);
+    return key && key !== "Opportunities" ? pagePanel(key) : null;
+  };
+  // An inline edit of the details pane: the header and the rest of the page show it at once.
+  const handleContactPanelUpdate = (next) => {
+    setContact((prev) => ({ ...(prev || {}), ...next }));
+    setForm((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(next || {}).filter(([k]) => k in prev)) }));
+  };
 
-        {showRightPanel && (
-          <>
-            <ResizableHandle withHandle />
-            <ResizablePanel defaultSize={32} minSize={22} maxSize={45} className="h-full min-h-0">
-              <ContactDetailsPanel
-                contact={contact}
-                form={form}
-                formErrors={formErrors}
-                onFieldChange={handleFieldChange}
-                onFieldCommit={persistField}
-                onCustomValuesCommit={persistCustomValues}
-                tags={tags}
-                tagInput={tagInput}
-                setTagInput={setTagInput}
-                onAddTag={handleAddTag}
-                onRemoveTag={removeTag}
-                tagsMeta={subAccountData?.tags_meta || []}
-                dnd={dnd}
-                onToggleDndMaster={toggleDndMaster}
-                onToggleDndChannel={toggleDndChannel}
-                customFields={customFields}
-                customValues={customValues}
-                setCustomValues={setCustomValues}
-                countries={COUNTRIES}
-                timezones={TIMEZONES}
-                location={effectiveContactLocation({ ...(contact || {}), ...form }, subAccountData)}
-                phoneCountry={subAccountPhoneCountry(subAccountData)}
-                teamMembers={teamMembers}
-                onAuditLogs={() => setShowAuditLogs(true)}
-                onVerifyEmail={handleVerifyEmail}
-                verifyingEmail={verifyingEmail}
-                onSave={handleSaveContact}
-                saving={saving}
-              />
-            </ResizablePanel>
-          </>
-        )}
+  const headerSub = contactHeaderSubline({ ...contact, company: form.company || contact?.company, job_title: form.job_title || contact?.job_title });
 
-      </ResizablePanelGroup>
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
+
+      {/* Identity header */}
+      <header className="shrink-0 border-b border-line px-5 pt-4 lg:px-8">
+        <div className="flex items-center justify-between gap-3">
+          <nav aria-label={t("detail.page.header.breadcrumb")} className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3">
+            <Link to={`/account/${accountId}/contacts`} className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:bg-surface-2 hover:text-ink">
+              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /> {t("detail.page.header.contacts")}
+            </Link>
+            <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
+            <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
+          </nav>
+          <div className="flex items-center gap-1">
+            {neighboursReady && neighbours.position && neighbours.total ? (
+              <span className="mr-1 text-[12px] tabular-nums text-ink-3" data-testid="contact-position">
+                {formatNumber(neighbours.position)} / {formatNumber(neighbours.total)}
+              </span>
+            ) : null}
+            <button type="button" aria-label={t("detail.page.header.previous")} title={t("detail.page.header.previous")} onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+              <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" aria-label={t("detail.page.header.next")} title={t("detail.page.header.next")} onClick={handleNextContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
+            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-medium text-ink-2">
+              {detailInitials}
+            </span>
+            {/* Line 1 the full name, line 2 the company (and job title); phone / email are in the details panel. */}
+            <div className="min-w-0 flex-1" data-contact-header="">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="min-w-0 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink" title={fullName}>{fullName}</h1>
+                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="shrink-0 capitalize">{t(`detail.page.statuses.${statusKey}`, { defaultValue: statusKey })}</StatusPill>
+              </div>
+              <p className="mt-1 flex min-w-0 items-center gap-x-3 text-[12.5px] text-ink-3">
+                {headerSub && <span data-contact-company="" className="inline-flex min-w-0 items-center gap-1.5" title={headerSub}><Building2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" /><span className="truncate">{headerSub}</span></span>}
+                {createdLabel && <span className="shrink-0 tabular-nums">{t("detail.page.header.added", { date: createdLabel })}</span>}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="icon" aria-label={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} aria-pressed={starred} title={starred ? t("detail.page.header.unstar") : t("detail.page.header.star")} onClick={handleToggleStar}>
+              <Star aria-hidden="true" className={cn(starred && "fill-amber-400 text-amber-400")} />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={t("detail.page.header.delete")} title={t("detail.page.header.delete")} onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
+              <Trash2 aria-hidden="true" />
+            </Button>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
+            <Button variant="outline" size="sm" onClick={() => { setMsgTab("Email"); openPanel("Conversation"); }}>
+              <Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.email")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => { setMsgTab("SMS"); openPanel("Conversation"); }}>
+              <MessageSquare aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.text")}
+            </Button>
+            <Button size="sm" onClick={callContact}>
+              <Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("detail.page.header.call")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="h-4" />
+      </header>
+
+      {/* GHL's contact screen: details (inline edit) | Conversation / Activity | the right rail's panels */}
+      <ContactWorkspace
+        accountId={accountId}
+        contactId={contactId}
+        conversationId={contactId}
+        autoSaveId={`contact-workspace:${user?.uid || "anon"}`}
+        views={CONTACT_RAIL_VIEWS}
+        view={railView}
+        onViewChange={setRailView}
+        fallbackFor={railFallback}
+        left={(
+          <ContactPanel
+            key={contact.id}
+            accountId={accountId}
+            contact={contact}
+            onContactUpdated={handleContactPanelUpdate}
+            members={teamMembers}
+            uid={user?.uid}
+            showQuickActions={false}
+            dndExtra={(record) => (contact?.id && contact?.sub_account_id ? (
+              <section className="rounded-xl border border-line bg-surface-1 p-3">
+                <h3 className="mb-2 text-[13px] font-semibold text-ink">{t("detail.consent.title")}</h3>
+                <ContactConsentHistory
+                  accountId={contact.sub_account_id}
+                  contactId={contact.id}
+                  refreshKey={JSON.stringify([record.contact?.dnd_settings?.sms ?? null, record.contact?.dnd_settings?.whatsapp ?? null])}
+                  onSmsBackOn={() => record.saveFields({ "dnd_settings.sms": false, "dnd_settings.all": false })}
+                />
+              </section>
+            ) : null)}
+          />
+        )}
+        centre={(
+          <div className="flex h-full min-h-0 flex-col">
+            <PageTabs className="shrink-0 border-b border-line px-5" items={CENTRE_TABS} value={mainView} onChange={setMainView} />
+            <div className="min-h-0 flex-1 overflow-hidden">{mainView === "Activity" ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <div className="min-h-0 flex-1">{pagePanel("Activity")}</div>
+                <footer data-testid="first-attribution" className="shrink-0 border-t border-line bg-surface-1 px-5 py-2.5 text-[12.5px] text-ink-3">
+                  <span className="font-medium text-ink-2">{t("detail.page.activity.first_attribution")}:</span>{" "}
+                  {attribution ? (
+                    <>
+                      <span className="text-ink">{attribution.source}</span>
+                      {attribution.medium ? <> · {attribution.medium}</> : null}
+                      {attribution.campaign ? <> · {attribution.campaign}</> : null}
+                      {attribution.at ? <> · {formatDate(attribution.at)}</> : null}
+                    </>
+                  ) : t("detail.page.activity.no_attribution")}
+                </footer>
+              </div>
+            ) : conversationEl}</div>
+          </div>
+        )}
+      />
 
       {showAuditLogs && (
         <ContactAuditLogDialog accountId={accountId} contactId={contactId} contactName={fullName} onClose={() => setShowAuditLogs(false)} />

@@ -1,5 +1,5 @@
 /**
- * The Conversations contact panel (GHL Contact Details), its pure rules (src/components/conversations/contactPanel/
+ * The Conversations contact panel (GHL Contact Details), its pure rules (src/components/contactWorkspace/
  * panelModel.js): every custom-field folder shows (the owner's main complaint: only "Contact" showed), one field saves
  * on its own with the contact page's validation, DND writes only what changed, the rail's ?view= and the per-user prefs.
  * The page behaviour (inline edit, Esc, the tabs) is tests/integration/conversation-contact-panel.integration.mjs.
@@ -11,7 +11,7 @@ import {
   FIELD_SECTIONS, BUILT_IN_KEYS, fieldValue, fieldPatch, fieldError, folderSections, customValueOf, customFieldPatch,
   matchesSearch, dndState, toggleDnd, dndPatch, applyPatch, DND_CHANNELS, viewFromParam, RAIL_IDS, RAIL_VIEWS,
   readPanelPrefs, writePanelPrefs, prefsKey, createdSource, sameValue,
-} from '../src/components/conversations/contactPanel/panelModel.js';
+} from '../src/components/contactWorkspace/panelModel.js';
 
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
@@ -19,7 +19,7 @@ describe('sections like GHL: Contact, then General info, then every custom folde
   it('the built-in sections hold the GHL fields in order', () => {
     assert.deepEqual(FIELD_SECTIONS.map((s) => s.id), ['contact', 'general']);
     assert.deepEqual(FIELD_SECTIONS[0].fields.map((f) => f.key), ['first_name', 'last_name', 'email', 'phone', 'date_of_birth', 'source', 'status']);
-    assert.deepEqual(FIELD_SECTIONS[1].fields.map((f) => f.key), ['company', 'address', 'city', 'country', 'state', 'postal_code', 'website', 'timezone', 'linkedin']);
+    assert.deepEqual(FIELD_SECTIONS[1].fields.map((f) => f.key), ['company', 'job_title', 'address', 'city', 'country', 'state', 'postal_code', 'website', 'timezone', 'linkedin']);
     assert.equal(new Set(BUILT_IN_KEYS).size, BUILT_IN_KEYS.length);
   });
 
@@ -172,10 +172,13 @@ describe('the right rail', () => {
   });
 
   it('the shell mounts the Performance agent panels by file name with the agreed props', () => {
-    const reg = read('src/components/conversations/contactPanel/railRegistry.jsx');
-    assert.match(reg, /import\.meta\.glob\("\.\.\/railPanels\/\*Panel\.jsx"\)/);
-    const shell = read('src/components/conversations/ConversationContextPanel.jsx');
-    assert.match(shell, /<Theirs accountId=\{accountId\} contactId=\{contact\.id\} conversationId=\{conversationId\} onClose=\{onClose\} \/>/);
+    const reg = read('src/components/contactWorkspace/railRegistry.jsx');
+    assert.match(reg, /import\.meta\.glob\("\.\.\/conversations\/railPanels\/\*Panel\.jsx"\)/);
+    const host = read('src/components/contactWorkspace/RailPanelHost.jsx');
+    assert.match(host, /<Theirs accountId=\{accountId\} contactId=\{contactId\} conversationId=\{conversationId\} onClose=\{onClose\} \/>/);
+    for (const f of ['src/components/conversations/ConversationContextPanel.jsx', 'src/components/contactWorkspace/ContactWorkspace.jsx']) {
+      assert.match(read(f), /<RailPanelHost /, `${f} mounts the rail panels through the shared host`);
+    }
   });
 });
 
@@ -213,16 +216,71 @@ describe('footer "Created by"', () => {
 describe('no big Save button any more; every value saves on its own', () => {
   it('the panel files have no "Save Details" and no full-record writes', () => {
     for (const f of ['ContactPanel.jsx', 'AllFieldsTab.jsx', 'PanelHeader.jsx', 'DndTab.jsx']) {
-      const src = read(`src/components/conversations/contactPanel/${f}`);
+      const src = read(`src/components/contactWorkspace/${f}`);
       assert.doesNotMatch(src, /save_details|saveAll/, f);
       assert.doesNotMatch(src, /updateContact\(/, `${f} saves through useContactRecord`);
     }
   });
 
   it('only this contact is read (FranNest-size accounts): no contact list in the panel', () => {
-    const hook = read('src/components/conversations/contactPanel/useContactRecord.js');
+    const hook = read('src/components/contactWorkspace/useContactRecord.js');
     assert.match(hook, /pgGetContact\(accountId, contactId\)/);
     assert.match(hook, /pgContactsByKeys\(accountId, \{ emails: \[email\], phones: \[phone\] \}\)/, 'duplicates asked by key');
     assert.doesNotMatch(hook, /pgListContacts|listContacts\(/);
+  });
+});
+
+describe('contact page = the same workspace (GHL: details | Conversation / Activity | right rail)', () => {
+  it('ContactDetail uses ContactWorkspace + ContactPanel; no top tabs, no Save Changes panel', () => {
+    const page = read('src/pages/account/ContactDetail.jsx');
+    assert.match(page, /<ContactWorkspace\b/);
+    assert.match(page, /<ContactPanel\b/);
+    assert.doesNotMatch(page, /ContactDetailsPanel/, 'the old fields panel with its Save Changes button is gone');
+    assert.doesNotMatch(page, /VIEW_TABS/, 'the top tabs moved: centre Conversation / Activity, the rest in the rail');
+    assert.doesNotMatch(page, /handleSaveContact/);
+    assert.match(page, /<ContactConsentHistory\b/, 'consent history kept (under DND)');
+    for (const keep of ['ChevronLeft', 'Star', 'callContact']) assert.match(page, new RegExp(keep), `${keep} kept`);
+    assert.match(page, /contact-workspace:\$\{user\?\.uid/, 'column widths per user');
+  });
+});
+
+import {
+  ACTIVITY_DURATIONS, activityUsers, filterActivities, firstAttribution,
+} from '../src/components/contactWorkspace/activityFilters.js';
+
+describe('Activity tab filters (Duration / type / Users, sort) and first attribution', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const list = [
+    { id: 'a', type: 'sms', created_date: '2026-12-10T10:00:00Z', user_id: 'u1' },
+    { id: 'b', type: 'email_event', created_date: '2026-12-05T10:00:00Z', created_by: 'u2' },
+    { id: 'c', type: 'call', created_date: '2026-10-01T10:00:00Z' },
+    { id: 'd', type: 'note', created_date: '2026-12-09T10:00:00Z', user_id: 'u1' },
+  ];
+  const ids = (o) => filterActivities(list, { now, ...o }).map((a) => a.id);
+
+  it('durations offered', () => assert.deepEqual(ACTIVITY_DURATIONS, ['all', '1d', '7d', '30d', '90d']));
+  it('newest first by default, oldest first on asc', () => {
+    assert.deepEqual(ids({}), ['a', 'd', 'b', 'c']);
+    assert.deepEqual(ids({ order: 'asc' }), ['c', 'b', 'd', 'a']);
+  });
+  it('duration cuts older entries', () => {
+    assert.deepEqual(ids({ duration: '1d' }), ['a']);
+    assert.deepEqual(ids({ duration: '7d' }), ['a', 'd', 'b']);
+    assert.deepEqual(ids({ duration: '90d' }), ['a', 'd', 'b', 'c']);
+  });
+  it('type: email includes email events, calls = call', () => {
+    assert.deepEqual(ids({ type: 'email' }), ['b']);
+    assert.deepEqual(ids({ type: 'calls' }), ['c']);
+  });
+  it('users: listed once, filter by who did it', () => {
+    assert.deepEqual(activityUsers(list), ['u1', 'u2']);
+    assert.deepEqual(ids({ user: 'u1' }), ['a', 'd']);
+  });
+  it('first attribution: UTM first, then lead ads, then the contact source, else null', () => {
+    assert.deepEqual(firstAttribution({ attribution: { utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'x', captured_at: 't' } }),
+      { source: 'google', medium: 'cpc', campaign: 'x', at: 't' });
+    assert.equal(firstAttribution({ extra: { attribution: { source: 'facebook_lead_ads', form_name: 'F' } } }).source, 'facebook_lead_ads');
+    assert.equal(firstAttribution({ contact_source: 'Website' }).source, 'Website');
+    assert.equal(firstAttribution({}), null);
   });
 });

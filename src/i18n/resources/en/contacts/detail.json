@@ -572,7 +572,7 @@
         "contact": "contact",
         "voicemail": "voicemail"
       },
-      "duration": "Duration: {{duration}}",
+      "duration": "Duration",
       "disposition": "Disposition: {{value}}",
       "notes": "Notes: {{value}}",
       "empty_all": "No activity yet",
@@ -584,7 +584,23 @@
       "due": "Due {{date}}",
       "appointment_title": "Appointment: {{title}}",
       "cancelled_title": "Cancelled: {{title}}",
-      "appointment": "Appointment"
+      "appointment": "Appointment",
+      "durations": {
+        "all": "All time",
+        "1d": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "90d": "Last 90 days"
+      },
+      "users": "Users",
+      "all_users": "All users",
+      "sort_newest": "Newest first",
+      "sort_oldest": "Oldest first",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "refresh_failed": "The activity could not be refreshed. Try again.",
+      "first_attribution": "First attribution source",
+      "no_attribution": "Not recorded"
     },
     "appointment_statuses": {
       "scheduled": "scheduled",

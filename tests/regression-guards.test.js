@@ -35,8 +35,8 @@ describe('contact page conversation keeps message attachments (5f27d49)', () => 
 
 describe('Conversations details panel header: name, then company; no phone / email (1ad4920)', () => {
   it('the identity card shows the name and the company / job title, never contact.phone or contact.email', () => {
-    // The panel's header moved to contactPanel/PanelHeader.jsx (GHL contact panel).
-    const src = read('src/components/conversations/contactPanel/PanelHeader.jsx');
+    // The panel's header moved to contactWorkspace/PanelHeader.jsx (GHL contact panel).
+    const src = read('src/components/contactWorkspace/PanelHeader.jsx');
     const card = slice(src, '{/* Identity Card */}', '{/* Owner & Followers', 'Conversations panel identity card');
     assert.doesNotMatch(card, /contact\??\.(phone|email)\b/, 'phone / e-mail are in the fields below, not under the name');
     const name = card.indexOf('{name}');

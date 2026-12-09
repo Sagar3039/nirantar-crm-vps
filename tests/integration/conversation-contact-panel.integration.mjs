@@ -47,8 +47,9 @@ const { createRoot } = await import('react-dom/client');
 const { MemoryRouter, Routes, Route, useLocation } = await import('react-router-dom');
 const { panel } = await server.ssrLoadModule(API);
 const { default: ConversationContextPanel } = await server.ssrLoadModule('/src/components/conversations/ConversationContextPanel.jsx');
-const { default: RightRail } = await server.ssrLoadModule('/src/components/conversations/contactPanel/RightRail.jsx');
-const { default: useRailView } = await server.ssrLoadModule('/src/components/conversations/contactPanel/useRailView.js');
+const { default: RightRail } = await server.ssrLoadModule('/src/components/contactWorkspace/RightRail.jsx');
+const { default: useRailView } = await server.ssrLoadModule('/src/components/contactWorkspace/useRailView.js');
+const { default: ContactWorkspace } = await server.ssrLoadModule('/src/components/contactWorkspace/ContactWorkspace.jsx');
 const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.jsx');
 const i18n = await server.ssrLoadModule('/src/i18n/index.js');
 console.log('modules loaded');
@@ -131,8 +132,8 @@ check('header: name, open-contact link in a new tab', $('[data-testid="panel-con
 check('header: owner picker (Unassigned + team), followers, tags', $('#panel-owner')?.value === 'u1'
   && [...$('#panel-owner').options].map((o) => o.textContent).join('|') === 'Unassigned|Agent|Sam' && document.body.textContent.includes('VIP'));
 check('three tabs: All fields | DND | Actions', $$('[role="tab"]').map((b) => b.textContent.trim()).join('|') === 'All fields|DND|Actions');
-check('All fields: Contact, General info, then every custom folder (empty one too), then the loose fields',
-  sectionTitles().join('|') === 'Contact|General info|Investment|Franchise|Empty folder|Other fields', sectionTitles().join('|'));
+check('All fields: Contact, Business and address (GHL General info), then every custom folder (empty one too), then the loose fields',
+  sectionTitles().join('|') === 'Contact|Business and address|Investment|Franchise|Empty folder|Other fields', sectionTitles().join('|'));
 check('custom folders hold their fields (opportunity fields left out)', field('cf-cf_budget') && field('cf-cf_city') && !field('cf-cf_deal')
   && $('[data-section="folder-f3"]')?.textContent.includes('No fields in this folder yet.'));
 check('custom value shows', valueButton('cf-cf_budget')?.textContent.includes('10L'));
@@ -299,12 +300,40 @@ await mount('/account/acc1/conversations?view=business');
 check('an old ?view=business link opens Associations', $('[data-rail-view="associations"]') && $('[data-testid="business-panel"]'));
 await unmount();
 
+/* ------------------------------------------------------------- contact page: the same workspace (3 panes) ---- */
+w.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+globalThis.ResizeObserver ??= w.ResizeObserver;
+function PageHarness() {
+  const [view, setView] = React.useState(null);
+  return h(ContactWorkspace, {
+    accountId: 'acc1', contactId: 'c1', autoSaveId: 'contact-workspace:u1',
+    views: ['associations', 'notes', 'payments'], view, onViewChange: setView,
+    fallbackFor: (v) => h('div', { 'data-testid': `page-${v}` }, `page ${v}`),
+    left: h('div', { 'data-testid': 'ws-left' }, 'details'),
+    centre: h('div', { 'data-testid': 'ws-centre' }, 'centre'),
+  });
+}
+document.body.innerHTML = '<div id="root"></div>';
+root = createRoot(document.getElementById('root'));
+await act(async () => { root.render(h(MemoryRouter, null, h(PageHarness))); });
+await settle(10);
+check('contact page workspace: details left, centre, rail on the right (no "contact" icon there)',
+  $('[data-workspace="wide"]') && $('[data-testid="ws-left"]') && $('[data-testid="ws-centre"]')
+  && $$('[data-rail]').map((b) => b.dataset.rail).join('|') === 'associations|notes|payments', $$('[data-rail]').map((b) => b.dataset.rail).join('|'));
+await act(async () => { $('[data-rail="notes"]').click(); });
+await settle(10);
+check('contact page workspace: a rail icon opens the page\'s own panel until railPanels/* lands', $('#contact-rail-panel [data-testid="page-notes"]'), document.body.innerHTML.slice(0, 300));
+await act(async () => { $('[data-rail="notes"]').click(); });
+await settle(5);
+check('contact page workspace: the same icon closes it again', !$('#contact-rail-panel'));
+await unmount();
+
 /* ------------------------------------------------------------------------------------------------- Spanish ---- */
 await act(async () => { await i18n.setLanguage('es'); });
 seed();
 await mount();
 check('Spanish: tabs', $$('[role="tab"]').map((b) => b.textContent.trim()).join('|') === 'Todos los campos|No molestar|Acciones', $$('[role="tab"]').map((b) => b.textContent.trim()).join('|'));
-check('Spanish: sections and search', sectionTitles().slice(0, 2).join('|') === 'Contacto|Información general' && $('input[aria-label="Buscar campos y carpetas"]'));
+check('Spanish: sections and search', sectionTitles().slice(0, 2).join('|') === 'Contacto|Empresa y dirección' && $('input[aria-label="Buscar campos y carpetas"]'));
 check('Spanish: footer and rail', $('[data-testid="panel-footer"]')?.textContent.includes('Creado por:') && $('[data-rail="appointments"]')?.getAttribute('aria-label') === 'Citas');
 await unmount();
 await act(async () => { await i18n.setLanguage('en'); });

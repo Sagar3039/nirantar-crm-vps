@@ -135,6 +135,6 @@ test("every Conversations / Dialer data path goes through the router", () => {
   assert.match(page, /await pgAddNote\(accountId, targetContact\.id, text(, \{ mentions: [^}]*\})?\);/);
   assert.match(read("src/components/conversations/ScheduledMessages.jsx"), /return watchScheduled\(accountId, contactId, setItems\);/);
   // The notes of the Conversations panel (the rail's Notes view until railPanels/NotesPanel.jsx lands).
-  const panel = read("src/components/conversations/contactPanel/NotesFallbackPanel.jsx");
+  const panel = read("src/components/contactWorkspace/NotesFallbackPanel.jsx");
   for (const n of ["pgListNotes(accountId, contact.id)", "pgAddNote(accountId, contact.id", "pgDeleteNote(accountId, noteId)"]) assert.ok(panel.includes(n), n);
 });

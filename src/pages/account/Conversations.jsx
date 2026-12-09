@@ -32,8 +32,8 @@ import { contactFilterChips, countContactFilters, emptyContactFilters, hasContac
 import ChatThread from "@/components/conversations/ChatThread";
 import ConversationRail from "@/components/conversations/ConversationRail";
 import ConversationContextPanel from "@/components/conversations/ConversationContextPanel";
-import RightRail from "@/components/conversations/contactPanel/RightRail";
-import useRailView, { useNarrowLayout } from "@/components/conversations/contactPanel/useRailView";
+import RightRail from "@/components/contactWorkspace/RightRail";
+import useRailView, { useNarrowLayout } from "@/components/contactWorkspace/useRailView";
 import NewConversationModal from "@/components/conversations/NewConversationModal";
 import BulkWorkflowModal from "@/components/conversations/BulkWorkflowModal";
 import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModal";
