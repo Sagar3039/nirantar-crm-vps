@@ -106,6 +106,20 @@ describe("owner / follower pickers", () => {
     assert.equal(r.users.find((u) => u.id === "staff").name, "Sam Staff");
     assert.equal((await call("GET", "/v1/accounts/S1/assignees", "outsider")).statusCode, 403);
   });
+
+  test("assignees: one entry per person when two user rows share an email (any case)", async () => {
+    await db.pool.query("UPDATE users SET full_name = 'Sam Staff', email = 'sam@example.test' WHERE id = 'staff'");
+    const before = (await db.pool.query("SELECT email FROM users WHERE id = 'subAdmin'")).rows[0]?.email ?? null;
+    await db.pool.query("UPDATE users SET email = 'SAM@Example.test' WHERE id = 'subAdmin'");
+    try {
+      const r = await ok("GET", "/v1/accounts/S1/assignees", undefined, "staff");
+      const sams = r.users.filter((u) => String(u.email || "").toLowerCase() === "sam@example.test");
+      assert.equal(sams.length, 1, JSON.stringify(r.users));
+      assert.equal(new Set(r.users.map((u) => u.id)).size, r.users.length);
+    } finally {
+      await db.pool.query("UPDATE users SET email = $1 WHERE id = 'subAdmin'", [before]);
+    }
+  });
 });
 
 describe("prev / next through the list", () => {
