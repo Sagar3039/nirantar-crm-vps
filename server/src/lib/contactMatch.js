@@ -37,18 +37,38 @@ export const MATCH_MESSAGES = Object.freeze({
  * `lookup` = { byEmail(key) -> contact | null, byPhone(key) -> contact | null }.
  * -> { contact, by: "email" | "phone" } or { contact: null, by: null }
  */
-export function decideMatch({ email, phone } = {}, lookup) {
-  const e = matchEmailKey(email);
-  if (e) {
-    const hit = lookup.byEmail(e);
-    if (hit) return { contact: hit, by: "email" };
-  }
-  const p = matchPhoneKey(phone);
-  if (p) {
-    const hit = lookup.byPhone(p);
-    if (hit) return { contact: hit, by: "phone" };
+export function decideMatch({ email, phone } = {}, lookup, order = DEFAULT_MATCH_ORDER) {
+  for (const key of order) {
+    if (key === "email") {
+      const e = matchEmailKey(email);
+      const hit = e ? lookup.byEmail(e) : null;
+      if (hit) return { contact: hit, by: "email" };
+    } else if (key === "phone") {
+      const p = matchPhoneKey(phone);
+      const hit = p ? lookup.byPhone(p) : null;
+      if (hit) return { contact: hit, by: "phone" };
+    }
   }
   return { contact: null, by: null };
+}
+
+export const DEFAULT_MATCH_ORDER = Object.freeze(["email", "phone"]);
+
+/**
+ * The sub-account's "Prevent duplicate contacts" choice (deduplication_settings, Settings > Contacts / Business
+ * details): primary_preference "Email" | "Phone" | "Email or Phone", secondary_preference "Phone" | "Email" | "None".
+ * -> the keys to match on, in order. Anything unknown keeps the default (email, then phone).
+ */
+export function matchOrderOf(settings) {
+  const pick = (v) => (/^email$/i.test(String(v || "").trim()) ? "email" : /^phone$/i.test(String(v || "").trim()) ? "phone" : null);
+  const primaryRaw = String(settings?.primary_preference || "").trim();
+  if (!primaryRaw || /^email or phone$/i.test(primaryRaw)) return [...DEFAULT_MATCH_ORDER];
+  const primary = pick(primaryRaw);
+  if (!primary) return [...DEFAULT_MATCH_ORDER];
+  const secondaryRaw = settings?.secondary_preference;
+  if (/^none$/i.test(String(secondaryRaw || "").trim())) return [primary];
+  const secondary = pick(secondaryRaw) || (primary === "email" ? "phone" : "email");
+  return secondary === primary ? [primary] : [primary, secondary];
 }
 
 /**

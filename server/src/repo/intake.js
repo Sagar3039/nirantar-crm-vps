@@ -145,7 +145,7 @@ export async function findIntakeContact(db, accountId, { email, phone, contactId
     const { rows } = await db.query("SELECT * FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE", [accountId, contactId]);
     if (rows[0]) return tagged(rows[0], "id");
   }
-  const { contact, by } = await findMatchingContact(db, accountId, { email, phone }, { lock: true });
+  const { contact, by } = await findMatchingContact(db, accountId, { email, phone }, { lock: true, useSettings: true });
   return tagged(contact, by);
 }
 

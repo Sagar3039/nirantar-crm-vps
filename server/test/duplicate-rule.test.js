@@ -13,7 +13,8 @@ import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { createJobRunner } from "../src/jobs/runner.js";
-import { decideMatch, groupDuplicates, matchPhoneKey, phoneChangePatch, MATCH_MESSAGES } from "../src/lib/contactMatch.js";
+import { importPlanner } from "../src/lib/importModel.js";
+import { decideMatch, groupDuplicates, matchOrderOf, matchPhoneKey, phoneChangePatch, MATCH_MESSAGES } from "../src/lib/contactMatch.js";
 import { emailMatchUpdate, findMatchingContact } from "../src/repo/contactMatch.js";
 import { findIntakeContact, matchedBy, saveIntakeContact } from "../src/repo/intake.js";
 import { findContactByPhone } from "../src/conversations/repo.js";
@@ -93,6 +94,45 @@ describe("the rule (pure)", () => {
       { id: "e", email: "e@x.test", created: "2026-01-05" },
     ]);
     assert.deepEqual(groups.map((g) => [g.reason, g.ids]), [["Same email", ["a", "c"]], ["Same phone", ["b", "d"]]]);
+  });
+});
+
+describe("the sub-account's match-by choice (Settings > Contacts)", () => {
+  test("primary / secondary preference -> match order", () => {
+    assert.deepEqual(matchOrderOf(undefined), ["email", "phone"]);
+    assert.deepEqual(matchOrderOf({ primary_preference: "Email or Phone", secondary_preference: "None" }), ["email", "phone"]);
+    assert.deepEqual(matchOrderOf({ primary_preference: "Phone", secondary_preference: "Email" }), ["phone", "email"]);
+    assert.deepEqual(matchOrderOf({ primary_preference: "Phone", secondary_preference: "None" }), ["phone"]);
+    assert.deepEqual(matchOrderOf({ primary_preference: "Email", secondary_preference: "Email" }), ["email"]);
+    assert.deepEqual(matchOrderOf({ primary_preference: "Fax" }), ["email", "phone"]);
+    const lookup = { byEmail: () => ({ id: "E" }), byPhone: () => ({ id: "P" }) };
+    assert.equal(decideMatch({ email: "a@x.test", phone: "+15550001111" }, lookup, ["phone", "email"]).contact.id, "P");
+    assert.equal(decideMatch({ email: "a@x.test", phone: "" }, lookup, ["phone"]).contact, null);
+    // CSV import plans with the same order
+    const planner = importPlanner({ mode: "create_update", deduplicationSettings: { primary_preference: "Phone", secondary_preference: "Email" } });
+    planner.addExisting({ id: "E", email: "a@x.test" });
+    planner.addExisting({ id: "P", phone: "+1 555 000 1111" });
+    planner.add({ email: "a@x.test", phone: "+1 555 000 1111" });
+    assert.deepEqual([planner.plan[0].reason, planner.plan[0].target?.id], ["phone_match", "P"]);
+  });
+
+  test("Add Contact follows it: phone only never matches by email; phone first wins over email", async () => {
+    const setPref = (v) => db.pool.query("UPDATE sub_accounts SET data = jsonb_set(coalesce(data, '{}'), '{deduplication_settings}', $1::jsonb) WHERE id = 'S1'", [JSON.stringify(v)]);
+    try {
+      const byMail = await insert("mb_mail", { email: "mb@x.test" });
+      const byPhone = await insert("mb_phone", { phone: "+91 94444 00001" });
+      await setPref({ primary_preference: "Phone", secondary_preference: "None" });
+      const r1 = await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Only mail", email: "mb@x.test" }, "agencyOwner", 201);
+      assert.notEqual(r1.contact.id, byMail.id, "email is not a match key now");
+      await setPref({ primary_preference: "Phone", secondary_preference: "Email" });
+      const r2 = await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Both", email: "mb@x.test", phone: "+91 94444 00001" });
+      assert.deepEqual([r2.matched, r2.contact.id], ["phone", byPhone.id]);
+      await setPref({ primary_preference: "Email", secondary_preference: "Phone" });
+      const r3 = await ok("POST", "/v1/accounts/S1/contacts", { first_name: "Both again", email: "mb@x.test", phone: "+91 94444 00001" });
+      assert.deepEqual([r3.matched, r3.contact.id], ["email", byMail.id], "the default order still works");
+    } finally {
+      await db.pool.query("UPDATE sub_accounts SET data = data - 'deduplication_settings' WHERE id = 'S1'");
+    }
   });
 });
 

@@ -5,6 +5,7 @@
  * contacts/importJob.js, contacts/companyImport.js. Workflow enrolment, smart lists and the import's Activity entry
  * live in Firestore and are not done here (see docs/vps/DESIGN.md "Writes").
  */
+import { getSubAccountDoc } from "../repo/tenancy.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc } from "../lib/contactModel.js";
 import { cleanTags, tagKey, splitTagCell, canonicalTags } from "../lib/tags.js";
 import { isId } from "../lib/ids.js";
@@ -221,7 +222,9 @@ async function importContacts(tx, job, rows) {
     );
     existing = found.map(contactDoc);
   }
-  const planner = M.importPlanner({ mode: p.mode, deduplicationSettings: { allow_duplicates: p.allow_duplicates === true } });
+  // The sub-account's "match by" choice (Settings > Contacts); the import's own "allow duplicates" decides that part.
+  const dedupe = (await getSubAccountDoc(tx, accountId))?.deduplication_settings || {};
+  const planner = M.importPlanner({ mode: p.mode, deduplicationSettings: { primary_preference: dedupe.primary_preference, secondary_preference: dedupe.secondary_preference, allow_duplicates: p.allow_duplicates === true } });
   existing.forEach(planner.addExisting);
   rows.forEach(planner.add);
 

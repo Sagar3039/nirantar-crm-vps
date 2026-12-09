@@ -8,11 +8,17 @@
  *   emailMatchUpdate(existingDoc, incomingDoc)           the whole update an email match makes
  *   createOrMatchContact(db, {...})                      "Add Contact" / the public API: match, update or create
  */
-import { decideMatch, matchEmailKey, matchPhoneKey, phoneChangePatch } from "../lib/contactMatch.js";
+import { DEFAULT_MATCH_ORDER, decideMatch, matchEmailKey, matchOrderOf, matchPhoneKey, phoneChangePatch } from "../lib/contactMatch.js";
+import { getSubAccountDoc } from "./tenancy.js";
 import { contactDoc, parseContactInput } from "../lib/contactModel.js";
 import { insertContact, updateContact } from "./contacts.js";
 
-export async function findMatchingContact(db, accountId, { email, phone } = {}, { lock = false } = {}) {
+export async function findMatchingContact(db, accountId, { email, phone } = {}, { lock = false, order = null, useSettings = false } = {}) {
+  // useSettings: duplicate prevention (forms, Add Contact, the API) follows the sub-account's "match by" choice.
+  // Routing an inbound message to its contact (one key, no settings) keeps the default.
+  let keys = order;
+  if (!keys && useSettings) keys = matchOrderOf((await getSubAccountDoc(db, accountId))?.deduplication_settings);
+  if (!keys) keys = DEFAULT_MATCH_ORDER;
   const forUpdate = lock ? " FOR UPDATE" : "";
   const one = async (col, key) => {
     const { rows } = await db.query(
@@ -22,11 +28,17 @@ export async function findMatchingContact(db, accountId, { email, phone } = {}, 
     return rows[0] || null;
   };
   // decideMatch is synchronous: look both keys up first (email only matters when present), then decide.
-  const e = matchEmailKey(email);
-  const byEmail = e ? await one("email_key", e) : null;
-  const p = byEmail ? "" : matchPhoneKey(phone);
-  const byPhone = p ? await one("phone_tail", p) : null;
-  return decideMatch({ email, phone }, { byEmail: () => byEmail, byPhone: () => byPhone });
+  const e = keys.includes("email") ? matchEmailKey(email) : "";
+  const p = keys.includes("phone") ? matchPhoneKey(phone) : "";
+  let byEmail = null;
+  let byPhone = null;
+  // Look keys up in order and stop at the first hit (only that row is locked).
+  for (const k of keys) {
+    if (k === "email" && e) byEmail = await one("email_key", e);
+    if (k === "phone" && p) byPhone = await one("phone_tail", p);
+    if (byEmail || byPhone) break;
+  }
+  return decideMatch({ email, phone }, { byEmail: () => byEmail, byPhone: () => byPhone }, keys);
 }
 
 const phoneKey = (p) => matchPhoneKey(p) || String(p ?? "").replace(/\D/g, "");
@@ -107,7 +119,7 @@ export async function lockContactKeys(db, accountId, { email, phone } = {}) {
 export async function createOrMatchContact(db, { accountId, agencyId = null, actorUid = null, source = "web", doc, input = null, allowDuplicates = false, checkMatch = null }) {
   if (!allowDuplicates) {
     await lockContactKeys(db, accountId, doc);
-    const { contact, by } = await findMatchingContact(db, accountId, { email: doc?.email, phone: doc?.phone }, { lock: true });
+    const { contact, by } = await findMatchingContact(db, accountId, { email: doc?.email, phone: doc?.phone }, { lock: true, useSettings: true });
     if (contact && checkMatch) checkMatch(contact); // may throw (e.g. the match is not this person's to see)
     if (by === "phone") return { row: contact, created: false, matchedBy: "phone" };
     if (by === "email") {
