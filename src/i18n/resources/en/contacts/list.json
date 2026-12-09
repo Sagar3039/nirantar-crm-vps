@@ -293,7 +293,11 @@
     "title": "Visible Columns",
     "reset": "Reset to Default",
     "search": "Search columns",
-    "search_placeholder": "Search columns…"
+    "search_placeholder": "Search columns…",
+    "order_hint": "Shown columns, in order. Drag to reorder.",
+    "order_label": "Column order",
+    "move_up": "Move {{name}} left",
+    "move_down": "Move {{name}} right"
   },
   "chips": {
     "label": "Applied filters",

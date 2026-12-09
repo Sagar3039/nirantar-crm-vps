@@ -11,7 +11,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronDown,
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
-  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Copy, Check, Pencil, RefreshCw,
+  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Copy, GripVertical, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
@@ -62,7 +62,7 @@ import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { customFieldObject } from "@/lib/customFieldValues";
-import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListStorageKey, dndSettingsFromForm, pickDefaultList, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
+import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListStorageKey, dndSettingsFromForm, listColumnsKey, moveColumn, pickDefaultList, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
@@ -362,17 +362,25 @@ export default function AccountContacts() {
   useEffect(() => {
     if (DEFAULT_SMART_LISTS.includes(activeSmartList)) setDefaultListView(viewNowRef.current);
   }, [activeSmartList]);
+  // Each built-in list remembers its own columns (and order); a saved smart list keeps them on the list.
+  const viewColumnsKey = listColumnsKey(columnsKey, activeSmartList, DEFAULT_SMART_LISTS);
   useEffect(() => {
+    if (!viewColumnsKey) { columnsLoadedRef.current = null; return; }
     let saved = null;
-    try { saved = restoreColumns(window.localStorage.getItem(columnsKey), CONTACT_COLUMNS.map((c) => c.key)); } catch { saved = null; }
-    columnsLoadedRef.current = columnsKey;
-    if (saved) setVisibleColumns(saved);
-    if (saved) setDefaultListView((v) => ({ ...v, visibleColumns: saved }));
-  }, [columnsKey]);
+    try { saved = restoreColumns(window.localStorage.getItem(viewColumnsKey), CONTACT_COLUMNS.map((c) => c.key)); } catch { saved = null; }
+    if (!saved && viewColumnsKey !== columnsKey) {
+      try { saved = restoreColumns(window.localStorage.getItem(columnsKey), CONTACT_COLUMNS.map((c) => c.key)); } catch { saved = null; }
+    }
+    columnsLoadedRef.current = viewColumnsKey;
+    const cols = saved || DEFAULT_VISIBLE_KEYS;
+    setVisibleColumns(cols);
+    setDefaultListView((v) => ({ ...v, visibleColumns: cols }));
+  }, [viewColumnsKey, columnsKey]);
   useEffect(() => {
-    if (columnsLoadedRef.current !== columnsKey) return;
-    try { window.localStorage.setItem(columnsKey, JSON.stringify(visibleColumns)); } catch { /* private window: not remembered */ }
-  }, [columnsKey, visibleColumns]);
+    if (!viewColumnsKey || columnsLoadedRef.current !== viewColumnsKey) return;
+    try { window.localStorage.setItem(viewColumnsKey, JSON.stringify(visibleColumns)); } catch { /* private window: not remembered */ }
+  }, [viewColumnsKey, visibleColumns]);
+  const [dragColumn, setDragColumn] = useState(null);
   const [showColumnPicker, setShowColumnPicker] = useState(false);
   const [columnSearch, setColumnSearch] = useState("");
 
@@ -2002,6 +2010,37 @@ export default function AccountContacts() {
                         >
                           {t("list.columns_picker.reset")}
                         </button>
+                      </div>
+                      {/* Shown columns in table order: drag (or the arrows) to reorder. */}
+                      <div className="border-b border-line px-1 py-1.5">
+                        <p className="px-2.5 pb-1 text-[11.5px] font-medium text-ink-4">{t("list.columns_picker.order_hint")}</p>
+                        <ul className="max-h-48 overflow-y-auto" aria-label={t("list.columns_picker.order_label")}>
+                          {visibleColumns.map((key, i) => {
+                            const col = ALL_52_COLUMNS.find((c) => c.key === key);
+                            if (!col) return null;
+                            const fixed = key === "name";
+                            return (
+                              <li
+                                key={key}
+                                draggable={!fixed}
+                                onDragStart={(e) => { setDragColumn(key); e.dataTransfer.effectAllowed = "move"; }}
+                                onDragOver={(e) => { if (dragColumn && !fixed) e.preventDefault(); }}
+                                onDrop={(e) => { e.preventDefault(); if (dragColumn) setVisibleColumns((prev) => moveColumn(prev, dragColumn, key)); setDragColumn(null); }}
+                                onDragEnd={() => setDragColumn(null)}
+                                className={cn("flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink-2", !fixed && "cursor-grab hover:bg-surface-4", dragColumn === key && "opacity-50")}
+                              >
+                                <GripVertical aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0", fixed ? "text-transparent" : "text-ink-4")} />
+                                <span className="flex-1 truncate">{colLabel(col)}</span>
+                                {!fixed && (
+                                  <>
+                                    <button type="button" disabled={i <= 1} aria-label={t("list.columns_picker.move_up", { name: colLabel(col) })} onClick={() => setVisibleColumns((prev) => moveColumn(prev, key, prev[i - 1]))} className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:text-ink disabled:opacity-30"><ArrowUp aria-hidden="true" className="h-3 w-3" /></button>
+                                    <button type="button" disabled={i >= visibleColumns.length - 1} aria-label={t("list.columns_picker.move_down", { name: colLabel(col) })} onClick={() => setVisibleColumns((prev) => moveColumn(prev, key, prev[i + 1]))} className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:text-ink disabled:opacity-30"><ArrowDown aria-hidden="true" className="h-3 w-3" /></button>
+                                  </>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
                       </div>
                       <div className="p-2">
                         <input

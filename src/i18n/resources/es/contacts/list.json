@@ -304,7 +304,11 @@
     "title": "Columnas visibles",
     "reset": "Restablecer valores predeterminados",
     "search": "Buscar columnas",
-    "search_placeholder": "Buscar columnas…"
+    "search_placeholder": "Buscar columnas…",
+    "order_hint": "Columnas visibles, en orden. Arrastra para reordenar.",
+    "order_label": "Orden de las columnas",
+    "move_up": "Mover {{name}} a la izquierda",
+    "move_down": "Mover {{name}} a la derecha"
   },
   "chips": {
     "label": "Filtros aplicados",

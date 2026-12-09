@@ -244,3 +244,25 @@ export function pickDefaultList(stored, builtIn = [], custom = []) {
   if (!name) return null;
   return builtIn.includes(name) || custom.some((sl) => sl?.name === name) ? name : null;
 }
+
+/**
+ * Where a built-in list's columns are remembered: "All" keeps the original key (columns chosen before lists had
+ * their own), the others get their own. Saved smart lists keep their columns on the list itself: null.
+ */
+export function listColumnsKey(baseKey, listName, builtIn = []) {
+  if (!builtIn.includes(listName)) return null;
+  return listName === "All" ? baseKey : `${baseKey}.${listName}`;
+}
+
+/** Column order after dragging `key` onto `ontoKey` (it takes that place). "name" always stays first. */
+export function moveColumn(list, key, ontoKey) {
+  const cols = Array.isArray(list) ? [...list] : [];
+  const from = cols.indexOf(key);
+  const to = cols.indexOf(ontoKey);
+  if (from < 0 || to < 0 || from === to || key === "name") return cols;
+  cols.splice(from, 1);
+  cols.splice(to, 0, key);
+  const n = cols.indexOf("name");
+  if (n > 0) { cols.splice(n, 1); cols.unshift("name"); }
+  return cols;
+}

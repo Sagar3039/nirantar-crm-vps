@@ -77,3 +77,21 @@ describe('smart list tab menu', () => {
     assert.match(page, /field: "company_remove"/);
   });
 });
+
+describe('columns', () => {
+  it('drag to reorder; name stays first', async () => {
+    const { moveColumn, listColumnsKey } = await import('../src/lib/contactListModel.js');
+    assert.deepEqual(moveColumn(['name', 'email', 'phone', 'tags'], 'tags', 'email'), ['name', 'tags', 'email', 'phone']);
+    assert.deepEqual(moveColumn(['name', 'email', 'phone'], 'email', 'phone'), ['name', 'phone', 'email']);
+    assert.deepEqual(moveColumn(['name', 'email'], 'email', 'name'), ['name', 'email']);
+    assert.deepEqual(moveColumn(['name', 'email'], 'name', 'email'), ['name', 'email']);
+    assert.deepEqual(moveColumn(['name'], 'gone', 'name'), ['name']);
+    // each built-in list has its own remembered columns; "All" keeps the old key; saved lists keep them on the list
+    assert.equal(listColumnsKey('k', 'All', ['All', 'Leads']), 'k');
+    assert.equal(listColumnsKey('k', 'Leads', ['All', 'Leads']), 'k.Leads');
+    assert.equal(listColumnsKey('k', 'VIP', ['All', 'Leads']), null);
+  });
+  it('a reorder counts as an unsaved change on a saved list', () => {
+    assert.deepEqual(smartListChanges({ visibleColumns: ['name', 'email', 'phone'] }, { visibleColumns: ['name', 'phone', 'email'] }), ['columns']);
+  });
+});
