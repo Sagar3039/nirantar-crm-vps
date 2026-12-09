@@ -1,4 +1,4 @@
-/* Vendored unchanged (except require paths, marked VPS:) from the Firebase version functions/src/lib/templateRender.js (pure part) on 2026-11-29.
+/* Vendored unchanged (except require paths and the {{key|fallback}} syntax, marked VPS:) from the Firebase version functions/src/lib/templateRender.js (pure part) on 2026-11-29.
  * Pure logic shared with the Firebase engine, so both decide triggers / conditions / waits identically.
  * Update by copying the file again; do not edit the logic here. */
 /**
@@ -97,7 +97,9 @@ const MERGE_TAGS = Object.freeze([
 ]);
 
 // "-" is allowed so custom field ids / keys like "abc-123" match.
-const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+// VPS: an optional fallback after "|" ({{contact.first_name|there}}) is used when the value is empty (GoHighLevel's
+// default-value syntax); group 2 is the fallback text.
+const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}|\r\n]{0,200}))?\}\}/g;
 
 /** Filled in by a later step (tracking.instrumentEmail, reputation review link), so they are left as they are. */
 const PASSTHROUGH_TAGS = new Set(["unsubscribe_link", "review_link"]);
@@ -414,11 +416,13 @@ function mergeValue(context, rawTag) {
  */
 function renderTemplate(text, context, { escape = null, keepUnknown = false } = {}) {
   if (text === undefined || text === null || text === "") return "";
-  return String(text).replace(TAG_PATTERN, (match, rawKey) => {
+  return String(text).replace(TAG_PATTERN, (match, rawKey, fallback) => {
     if (PASSTHROUGH_TAGS.has(String(rawKey).toLowerCase())) return match;
     const value = mergeValue(context, rawKey);
-    if (value === null) return keepUnknown ? match : "";
-    return escape ? escape(value) : value;
+    if (value === null && keepUnknown) return match;
+    // VPS: {{key|fallback}} - the fallback when the value is empty or unknown
+    const out = value === null || value === "" ? (fallback === undefined ? "" : fallback.trim()) : value;
+    return escape ? escape(out) : out;
   });
 }
 

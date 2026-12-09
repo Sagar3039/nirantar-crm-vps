@@ -92,7 +92,8 @@ for (const [list, section] of [[MERGE_TAGS, "tags"], [TRIGGER_DATA_TAGS, "trigge
 }
 
 // "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
-export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+// An optional fallback after "|" ({{contact.first_name|there}}) is used when the value is empty (group 2).
+export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}|\r\n]{0,200}))?\}\}/g;
 
 /** Filled in by a later step on the server (unsubscribe link, review link): always left as they are. */
 export const PASSTHROUGH_TAGS = new Set(["unsubscribe_link", "review_link"]);
@@ -295,11 +296,13 @@ export function mergeValue(context, tag) {
 // empty when the message is actually sent.
 export function renderTemplate(text, context, { escape = null, keepUnknown = true } = {}) {
   if (text === undefined || text === null || text === "") return "";
-  return String(text).replace(TAG_PATTERN, (match, rawKey) => {
+  return String(text).replace(TAG_PATTERN, (match, rawKey, fallback) => {
     if (PASSTHROUGH_TAGS.has(String(rawKey).toLowerCase())) return match;
     const value = resolve(context, rawKey);
     if (value === KEEP) return match;
-    if (value === null) return keepUnknown ? match : "";
-    return escape ? escape(value) : value;
+    if (value === null && keepUnknown) return match;
+    // {{key|fallback}}: the fallback when the value is empty or unknown; empty otherwise (never the raw tag)
+    const out = value === null || value === "" ? (fallback === undefined ? "" : fallback.trim()) : value;
+    return escape ? escape(out) : out;
   });
 }
