@@ -1,0 +1,25 @@
+{
+  "kind": {
+    "spelling": "Ortografía",
+    "grammar": "Gramática",
+    "style": "Estilo"
+  },
+  "accept": "Reemplazar por “{{word}}”",
+  "remove": "(quitar)",
+  "no_suggestions": "No hay sugerencias.",
+  "ignore": "Ignorar",
+  "add_word": "Agregar al diccionario",
+  "off": "Usando la revisión ortográfica del navegador",
+  "checking": "Revisando la ortografía…",
+  "none": "Sin errores de ortografía ni de gramática",
+  "count_one": "{{count}} posible error",
+  "count_many": "{{count}} posibles errores",
+  "count_other": "{{count}} posibles errores",
+  "fix_all_one": "Corregir todo ({{count}})",
+  "fix_all_many": "Corregir todo ({{count}})",
+  "fix_all_other": "Corregir todo ({{count}})",
+  "use_crm": "Revisión ortográfica y gramatical con IA",
+  "use_crm_hint_on": "Subraya los errores mientras escribes. Desactívala para usar la revisión ortográfica de tu navegador.",
+  "use_crm_hint_off": "La revisión ortográfica de tu navegador está activa. Activa esta opción para usar la revisión con IA.",
+  "save_failed": "No se pudo guardar esta opción en tu perfil. Solo se aplica en esta página."
+}

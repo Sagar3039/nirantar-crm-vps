@@ -8,6 +8,7 @@ import { formatBytes } from "@/lib/conversationMessaging";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 
 /** "Send SMS to selected contacts" with the first avatars and "+N". */
 export function SelectedAvatars({ contacts = [], title, summary, total = null }) {
@@ -79,8 +80,14 @@ export function ConsentCheckbox({ id, checked, onChange, disabled }) {
  * Inserts at the cursor of `targetRef`. accountId lets the custom values picker load the contact custom fields.
  * mediaLabel / mediaTitle name the media button for the channel (email: "Insert image").
  */
-export function MessageToolbar({ targetRef, value, onChange, accountId, customFields, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true, mediaLabel, mediaTitle }) {
+/**
+ * The row under a bulk message box. Render it right after the <textarea> (same parent): it also draws the AI spell
+ * check's underlines over the box and shows its button (src/components/ai/AiSpellcheck.jsx); `spellcheck={false}` for
+ * boxes holding code (HTML).
+ */
+export function MessageToolbar({ targetRef, value, onChange, accountId, customFields, customValues = [], triggerLinks = [], onPickMedia, onAttach, disabled, allowMedia = true, mediaLabel, mediaTitle, spellcheck = true }) {
   const { t } = useTranslation("bulk");
+  const spell = useAiSpellcheck({ accountId, targetRef, value: String(value ?? ""), onChange, disabled: disabled || !spellcheck });
   const insert = (text) => {
     const el = targetRef?.current;
     const cur = String(value ?? "");
@@ -91,6 +98,8 @@ export function MessageToolbar({ targetRef, value, onChange, accountId, customFi
   };
   const btn = "grid h-7 w-7 place-items-center rounded text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40";
   return (
+    <>
+    {spell.layer}
     <div className="flex items-center gap-1 border-t border-line bg-surface-2 px-2 py-1.5">
       {allowMedia && (
         <button type="button" className={btn} title={mediaTitle ?? t("dialog.toolbar.media_title")} aria-label={mediaLabel ?? t("dialog.toolbar.media")} onClick={onPickMedia} disabled={disabled}>
@@ -112,7 +121,9 @@ export function MessageToolbar({ targetRef, value, onChange, accountId, customFi
           {!onAttach && !triggerLinks.length && <DropdownMenuItem disabled>{t("dialog.toolbar.no_trigger_links")}</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
+      {spell.control}
     </div>
+    </>
   );
 }
 

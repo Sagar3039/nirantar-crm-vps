@@ -1,0 +1,23 @@
+{
+  "kind": {
+    "spelling": "Spelling",
+    "grammar": "Grammar",
+    "style": "Style"
+  },
+  "accept": "Replace with “{{word}}”",
+  "remove": "(remove)",
+  "no_suggestions": "No suggestions.",
+  "ignore": "Ignore",
+  "add_word": "Add to dictionary",
+  "off": "Using the browser's spell check",
+  "checking": "Checking spelling…",
+  "none": "No spelling or grammar mistakes",
+  "count_one": "{{count}} possible mistake",
+  "count_other": "{{count}} possible mistakes",
+  "fix_all_one": "Fix all ({{count}})",
+  "fix_all_other": "Fix all ({{count}})",
+  "use_crm": "AI spell and grammar check",
+  "use_crm_hint_on": "Underlines mistakes as you type. Switch it off to use your browser's spell check.",
+  "use_crm_hint_off": "Your browser's spell check is on. Switch this on to use the AI check.",
+  "save_failed": "Couldn't save this choice on your profile. It applies on this page only."
+}

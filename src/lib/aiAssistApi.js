@@ -104,3 +104,18 @@ export async function streamAiText(accountId, body, { onText = () => {}, signal 
 export function draftWorkflowWithAi(accountId, { prompt, current = null }) {
   return request("POST", `/v1/accounts/${encodeURIComponent(accountId)}/workflows/ai-draft`, { prompt, ...(current ? { current } : {}) });
 }
+
+/* ---- spell check (server/src/aiAssist/spellcheck.js) ---------------------------------------------------------- */
+
+/** The paragraphs to check -> { results: [{ issues }] } (offsets in each paragraph). */
+export async function checkSpelling(accountId, chunks, { signal } = {}) {
+  const res = await fetch(apiUrl(base(), `/v1/accounts/${encodeURIComponent(accountId)}/ai/spellcheck`), {
+    method: "POST", headers: await headers(true), body: JSON.stringify({ chunks }), ...(signal ? { signal } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, data);
+  return data;
+}
+
+/** Add a word to the sub-account's dictionary ("Add to dictionary"). -> { words } */
+export const addSpellWord = (accountId, word) => request("POST", `/v1/accounts/${encodeURIComponent(accountId)}/ai/spellcheck/dictionary`, { word });

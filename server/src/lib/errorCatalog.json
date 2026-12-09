@@ -184,6 +184,7 @@
     "Enter a valid email for invoices.": "enter_valid_email_for_invoices",
     "Enter a valid phone number.": "enter_valid_phone_number",
     "Enter a web address starting with https://.": "enter_web_address_starting_with_https",
+    "Enter a word of up to 60 characters.": "enter_word_up_60_characters",
     "Enter an amount above zero, or leave it empty to credit everything that is left.": "enter_amount_above_zero_or_leave",
     "Enter an amount of at least 0.50.": "enter_amount_at_least_0_50",
     "Enter the 6-digit code.": "enter_6_digit_code",
@@ -409,6 +410,7 @@
     "Select at least one conversation.": "select_at_least_one_conversation",
     "Send the file as the request body.": "send_file_as_request_body",
     "Send the sub-account id in X-Sub-Account-Id.": "send_sub_account_id_in_x",
+    "Send the text to check.": "send_text_check",
     "Send your API key as Authorization: Bearer <key>.": "send_api_key_as_authorization_bearer",
     "SendGrid rejected this API key - check it's correct and has at least 'Read' account access.": "sendgrid_rejected_this_api_key_check",
     "Sending in batches (drip) is not available for this sub-account yet. Run it now or at one time.": "sending_in_batches_drip_not_available",
@@ -499,6 +501,7 @@
     "The AI answer could not be read. Try again.": "ai_answer_could_not_read_try",
     "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.": "ai_assistant_switched_off_for_this",
     "The AI could not build this workflow. Describe it differently and try again.": "ai_could_not_build_this_workflow",
+    "The AI could not check this text.": "ai_could_not_check_this_text",
     "The AI returned no text. Try again or add more detail.": "ai_returned_no_text_try_again",
     "The API key is not valid.": "api_key_not_valid",
     "The Account SID starts with AC and has 34 characters.": "account_sid_starts_with_ac_and",
@@ -524,6 +527,7 @@
     "The date range is not valid. Pick the dates again.": "date_range_not_valid_pick_dates",
     "The deletion has already started and cannot be undone.": "deletion_has_already_started_and_cannot",
     "The destination pipeline has no stages.": "destination_pipeline_has_no_stages",
+    "The dictionary is full. Remove some words first.": "dictionary_full_remove_some_words_first",
     "The export has changed. Reload this page, then export again.": "export_has_changed_reload_this_page",
     "The file is larger than 2 MB. Export only the approved templates.": "file_larger_than_2_mb_export",
     "The file's contents do not match its type.": "file_s_contents_do_not_match",
@@ -1730,6 +1734,22 @@
       "params": [
         "label",
         "message"
+      ]
+    },
+    {
+      "key": "check_at_most_max_chars_characters",
+      "english": "Check at most {{MAX_CHARS}} characters at a time.",
+      "regex": "^Check at most ([\\s\\S]+?) characters at a time\\.$",
+      "params": [
+        "MAX_CHARS"
+      ]
+    },
+    {
+      "key": "check_at_most_max_chunks_paragraphs",
+      "english": "Check at most {{MAX_CHUNKS}} paragraphs at a time.",
+      "regex": "^Check at most ([\\s\\S]+?) paragraphs at a time\\.$",
+      "params": [
+        "MAX_CHUNKS"
       ]
     },
     {

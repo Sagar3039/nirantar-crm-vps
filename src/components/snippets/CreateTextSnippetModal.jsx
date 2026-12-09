@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { Upload, Plus, Send, Info, Trash2, Loader2, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
+import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 import EmojiPickerDropdown from "./EmojiPickerDropdown";
 import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendSmsMessage } from "@/lib/smsService";
@@ -64,6 +65,7 @@ export default function CreateTextSnippetModal({
   const [uploadingFiles, setUploadingFiles] = useState(false);
 
   const textareaRef = useRef(null);
+  const spell = useAiSpellcheck({ accountId, targetRef: textareaRef, value: body || "", onChange: setBody });
   const fileInputRef = useRef(null);
 
   // Initialize data on open / snippet change
@@ -304,6 +306,7 @@ export default function CreateTextSnippetModal({
                   <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
                     <EmojiPickerDropdown onSelect={insertAtCursor} side="bottom" />
                     <MergeFieldPicker onInsert={insertAtCursor} accountId={accountId} include={SNIPPET_MERGE_GROUPS} side="bottom" />
+                    {spell.control}
                   </div>
                   <textarea
                     id="text-snippet-body"
@@ -316,6 +319,7 @@ export default function CreateTextSnippetModal({
                     aria-describedby="text-snippet-body-meta"
                     className="block w-full resize-none bg-transparent p-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
+                  {spell.layer}
                   <div
                     id="text-snippet-body-meta"
                     className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-[12px] text-ink-3"
