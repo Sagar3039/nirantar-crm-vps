@@ -56,6 +56,8 @@ export function englishLeft(root, { allow = [] } = {}) {
   const seen = new Set();
   const left = [];
   for (const p of pageTexts(root)) {
+    // Time-zone identifiers ("America/New York", "Europe/Isle of Man") are standard names, never translated.
+    if (/^[A-Z][A-Za-z]+(\/[A-Z][A-Za-z_' -]+)+$/.test(String(p.text).trim())) continue;
     const words = englishWords(p.text, allow);
     const key = `${p.where}|${p.text}`;
     if (words.length && !seen.has(key)) { seen.add(key); left.push({ ...p, words }); }
