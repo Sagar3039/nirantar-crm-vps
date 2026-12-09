@@ -61,7 +61,9 @@ test("appointment / calendar readers outside the calendars page go through appoi
   const contact = src("src/pages/account/ContactDetail.jsx");
   // The contact page is VPS-only (Firebase for sign-in only): appointments go straight to the calendars API.
   assert.match(contact, /calList\(accountId, "Appointment", \{ contact_id: contactId \}\)/);
-  assert.match(contact, /calAdd\(accountId, "Appointment",/);
+  // "Book appointment" (custom date / time) is shared with the Conversations rail panel: lib/contactAppointments.js
+  assert.match(contact, /bookCustomAppointment\(accountId,/);
+  assert.match(src("src/lib/contactAppointments.js"), /calAdd\(accountId, "Appointment",/);
   assert.match(contact, /calUpdate\(accountId, "Appointment", apptId,/);
   assert.match(contact, /calDelete\(accountId, "Appointment", apptId\)/);
   assert.doesNotMatch(contact, /_(getDocs|addDoc|updateDoc|deleteDoc)\("Appointment"/, "no Firestore appointment calls");

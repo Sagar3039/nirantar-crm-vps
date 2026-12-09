@@ -22,13 +22,20 @@ import { useTranslation } from "@/i18n/react";
 export function PanelShell({
   title, count = null, onAdd, addMenu = null, addLabel, addDisabled = false, onRefresh, search, onSearch, searchPlaceholder,
   loading = false, error = "", onRetry, empty = null, more = null, loadingMore = false, toolbar = null, children, className,
+  heading = null, testId, addTestId,
 }) {
   const { t } = useTranslation("conversations");
   return (
-    <section aria-label={title} className={cn("flex h-full min-h-0 flex-col bg-surface-1", className)}>
-      {(count != null || onRefresh || onAdd || addMenu) && (
+    <section aria-label={title} data-testid={testId} className={cn("flex h-full min-h-0 flex-col bg-surface-1", className)}>
+      {(heading || count != null || onRefresh || onAdd || addMenu) && (
         <div className="flex items-center gap-2 px-3 pt-2.5">
-          <p className="min-w-0 flex-1 truncate text-[12px] tabular-nums text-ink-3" aria-live="polite">{count != null ? t("rail.common.count", { count }) : ""}</p>
+          {heading ? (
+            <h3 className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink-2">
+              {heading}{count != null && <span className="ml-1 font-normal tabular-nums text-ink-3">({count})</span>}
+            </h3>
+          ) : (
+            <p className="min-w-0 flex-1 truncate text-[12px] tabular-nums text-ink-3" aria-live="polite">{count != null ? t("rail.common.count", { count }) : ""}</p>
+          )}
           {onRefresh && (
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.refresh")} title={t("rail.common.refresh")} onClick={onRefresh}>
               <RefreshCw aria-hidden="true" className="!size-3.5" />
@@ -37,7 +44,7 @@ export function PanelShell({
           {addMenu && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" disabled={addDisabled}>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" disabled={addDisabled} data-testid={addTestId}>
                   <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
                 </Button>
               </DropdownMenuTrigger>
@@ -47,7 +54,7 @@ export function PanelShell({
             </DropdownMenu>
           )}
           {onAdd && !addMenu && (
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={onAdd} disabled={addDisabled}>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={onAdd} disabled={addDisabled} data-testid={addTestId}>
               <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
             </Button>
           )}

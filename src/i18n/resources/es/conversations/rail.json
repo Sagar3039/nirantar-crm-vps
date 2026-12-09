@@ -100,7 +100,21 @@
     "need_email": "Este contacto no tiene correo. Agrega uno antes de reservar.",
     "need_slot": "Elige una hora libre.",
     "booked": "Cita reservada",
-    "book_failed": "No se pudo reservar la cita."
+    "book_failed": "No se pudo reservar la cita.",
+    "book_how": "Cómo reservar",
+    "mode_slot": "Horario libre",
+    "mode_custom": "Fecha y hora personalizadas",
+    "no_calendars_custom": "No hay ningún calendario de reservas configurado. Usa Fecha y hora personalizadas para reservar.",
+    "custom_title": "Título",
+    "custom_title_ph": "p. ej., Consulta",
+    "start": "Hora de inicio",
+    "end": "Hora de fin",
+    "calendar_optional": "Calendario (opcional)",
+    "no_calendar": "Sin calendario",
+    "assigned_to": "Asignada a",
+    "unassigned": "Sin asignar",
+    "custom_missing": "Agrega un título y una fecha.",
+    "custom_bad_range": "La hora de fin debe ser posterior a la de inicio."
   },
   "documents": {
     "title": "Documentos",
@@ -113,7 +127,8 @@
     "load_failed": "No se pudieron cargar los documentos.",
     "locked": "Los documentos están bloqueados",
     "plan_locked": "Tu plan no incluye Documentos y contratos.",
-    "role_locked": "Documentos y contratos forman parte del permiso de Pagos, que tu rol no incluye."
+    "role_locked": "Documentos y contratos forman parte del permiso de Pagos, que tu rol no incluye.",
+    "contracts": "Documentos y contratos"
   },
   "payments": {
     "title": "Pagos",
@@ -211,5 +226,14 @@
       "message": "mensaje"
     },
     "items_many": "{{count}} elementos"
+  },
+  "files": {
+    "title": "Archivos",
+    "add_link": "Agregar enlace",
+    "link": "Enlace",
+    "empty": "Aún no hay archivos",
+    "empty_body": "Sube un archivo o guarda un enlace para este contacto.",
+    "load_failed": "No se pudieron cargar los archivos.",
+    "delete_named": "Eliminar {{name}}"
   }
 }

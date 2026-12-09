@@ -4,6 +4,8 @@
  *   empty: "Aún no hay documentos"; another contact's document never shows
  *   add: a document from a template, prefilled with this contact; stored for this contact; the send window opens next
  *   the list (status), "Buscar por nombre de documento", opening a draft opens the send window again
+ *   Files: the contact's uploaded files and links (ContactFile, lib/contactFiles.js shared with the contact page):
+ *   empty, upload a file (the real upload route), add a link, open, delete with the confirm; another contact's not shown
  *   no English interface text left (spanish-check.mjs)
  * Run: node tests/integration/rail-documents-vps.integration.mjs   (also part of `npm run test:pages`)
  */
@@ -11,7 +13,7 @@ import { startVpsPage } from './vps-harness.mjs';
 import { englishLeft } from './spanish-check.mjs';
 
 const t = await startVpsPage({ path: '/account/acc1/conversations', quietErrors: ['not wrapped in act'] });
-const { h, act, check, settle, text, click, btn, typeInto, waitFor, mount, api, db, finish, ACCOUNT } = t;
+const { w, h, act, check, settle, text, click, btn, typeInto, waitFor, mount, api, db, finish, openMenu, menuItem, toasts, ACCOUNT } = t;
 const i18n = await t.server.ssrLoadModule('/src/i18n/index.js');
 const { default: DocumentsPanel } = await t.server.ssrLoadModule('/src/components/conversations/railPanels/DocumentsPanel.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -66,6 +68,64 @@ check('search: by document name', text().includes(docName));
 await click([...document.querySelectorAll('ul button')].find((b) => b.textContent.includes(docName)));
 await waitFor(() => text().includes(`Enviar "${docName}"`));
 check('open: a draft opens the send window', text().includes(`Enviar "${docName}"`));
+
+
+// ---- Files: uploads and links (ContactFile), the same records as the contact page ----
+// The upload goes through XMLHttpRequest (progress): answered by the real API, like fetch in vps-harness.mjs.
+class FakeXHR {
+  constructor() { this.upload = {}; this.headers = {}; }
+  open(method, url) { this.method = method; this.url = new URL(url); }
+  setRequestHeader(k, v) { this.headers[k.toLowerCase()] = v; }
+  async send(blob) {
+    const payload = Buffer.from(await blob.arrayBuffer());
+    this.upload.onprogress?.({ lengthComputable: true, loaded: payload.length, total: payload.length });
+    const r = await t.app.inject({ method: this.method, url: this.url.pathname + this.url.search, headers: this.headers, payload });
+    this.status = r.statusCode; this.responseText = r.body; this.onload?.();
+  }
+}
+globalThis.XMLHttpRequest = w.XMLHttpRequest = FakeXHR;
+const filesOf = async (id) => (await db.pool.query("SELECT doc FROM account_records WHERE sub_account_id = $1 AND collection = 'ContactFile' AND doc->>'contact_id' = $2", [ACCOUNT, id])).rows.map((r) => r.doc);
+await api('POST', `${A}/records/ContactFile`, { record: { contact_id: other.id, title: 'File of someone else', url: 'https://example.com/x.pdf', source: 'link', category: 'Other' } });
+const filesBox = () => document.querySelector('[data-testid="rail-files"]');
+await waitFor(() => filesBox()?.textContent.includes('Aún no hay archivos'));
+check('files: the "Archivos" section, empty, under Documentos y contratos', filesBox()?.textContent.includes('Archivos') && text().indexOf('Documentos y contratos') < text().indexOf('Aún no hay archivos') && !text().includes('File of someone else'), filesBox()?.textContent);
+
+await openMenu(document.querySelector('[data-testid="rail-files-add"]'));
+check('files: Add offers "Subir archivo" and "Agregar enlace"', Boolean(menuItem('Subir archivo')) && Boolean(menuItem('Agregar enlace')));
+await click(menuItem('Subir archivo'));
+await waitFor(() => Boolean(document.querySelector('[data-testid="rail-file-input"]')));
+noEnglish('upload window', [docName]);
+const input = document.querySelector('[data-testid="rail-file-input"]');
+Object.defineProperty(input, 'files', { value: [new w.File(['%PDF-1.4 x-ray report'], 'xray-report.pdf', { type: 'application/pdf' })], configurable: true });
+await act(async () => { input.dispatchEvent(new w.Event('change', { bubbles: true })); });
+await click(btn('Subir archivo', document.querySelector('[role="dialog"]')));
+await waitFor(async () => (await filesOf(jane.id)).length === 1);
+const up = (await filesOf(jane.id))[0];
+check('upload: stored in the file store and as a ContactFile of Jane', up?.source === 'file' && up?.title === 'xray-report.pdf' && up?.vps_file === true && String(up?.storage_path || '').includes(`contacts/${jane.id}`), JSON.stringify(up));
+await waitFor(() => filesBox()?.textContent.includes('xray-report.pdf') && !document.querySelector('[role="dialog"]'));
+check('upload: listed with size and toast "Archivo subido"', filesBox().textContent.includes('xray-report.pdf') && /\d+[.,]?\d* ?kB/.test(filesBox().textContent) && toasts.list.some((x) => x.message === 'Archivo subido'), filesBox().textContent);
+
+await openMenu(document.querySelector('[data-testid="rail-files-add"]'));
+await click(menuItem('Agregar enlace'));
+await waitFor(() => Boolean(document.querySelector('[data-testid="rail-file-url"]')));
+await typeInto(document.querySelector('[data-testid="rail-file-url"]'), 'drive.example.com/plan');
+await typeInto(document.querySelector('[data-testid="rail-file-title"]'), 'Treatment plan');
+await act(async () => { const sel = document.querySelector('[data-testid="rail-file-category"]'); sel.value = 'Proposal'; sel.dispatchEvent(new w.Event('change', { bubbles: true })); });
+await click(btn('Guardar enlace', document.querySelector('[role="dialog"]')));
+await waitFor(async () => (await filesOf(jane.id)).length === 2);
+const link = (await filesOf(jane.id)).find((f) => f.source === 'link');
+check('link: saved with https:// and its category', link?.url === 'https://drive.example.com/plan' && link?.category === 'Proposal', JSON.stringify(link));
+await waitFor(() => filesBox()?.textContent.includes('Treatment plan'));
+const linkRow = [...document.querySelectorAll('[data-testid="rail-file-row"]')].find((r) => r.textContent.includes('Treatment plan'));
+check('link: listed as "Propuesta · Enlace", opens in a new tab', linkRow?.textContent.includes('Propuesta · Enlace') && linkRow.querySelector('[data-testid="rail-file-open"]')?.getAttribute('href') === 'https://drive.example.com/plan' && linkRow.querySelector('[data-testid="rail-file-open"]')?.getAttribute('target') === '_blank', linkRow?.textContent);
+noEnglish('panel with files', [docName, 'xray-report.pdf', 'Treatment plan', 'owner@example.com']);
+
+await click(linkRow.querySelector('[data-testid="rail-file-delete"]'));
+await waitFor(() => text().includes('¿Eliminar este documento?'));
+await click([...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent.trim() === 'Eliminar documento'));
+await waitFor(async () => (await filesOf(jane.id)).length === 1);
+await waitFor(() => !filesBox()?.textContent.includes('Treatment plan'));
+check('delete: removed from PostgreSQL and the list, toast "Documento eliminado"', (await filesOf(jane.id)).length === 1 && toasts.list.some((x) => x.message === 'Documento eliminado'));
 
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();

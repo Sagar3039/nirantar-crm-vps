@@ -11,7 +11,7 @@ import { startVpsPage } from './vps-harness.mjs';
 import { englishLeft } from './spanish-check.mjs';
 
 const t = await startVpsPage({ path: '/account/acc1/conversations', quietErrors: ['not wrapped in act'] });
-const { w, h, act, check, settle, text, click, btn, typeInto, waitFor, mount, api, db, app, toasts, finish, ACCOUNT } = t;
+const { w, h, act, check, settle, unmount, text, click, btn, typeInto, waitFor, mount, api, db, app, toasts, finish, ACCOUNT } = t;
 const i18n = await t.server.ssrLoadModule('/src/i18n/index.js');
 const { default: AppointmentsPanel } = await t.server.ssrLoadModule('/src/components/conversations/railPanels/AppointmentsPanel.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
@@ -27,7 +27,7 @@ const pub = (method, url, body) => app.inject({ method, url, headers: { 'x-forwa
 const slots = (await pub('GET', `/v1/public/booking/${ACCOUNT}/consult/slots?from=${tomorrow}&to=${tomorrow}`)).slots || [];
 await pub('POST', `${A.replace('/v1/accounts', '/v1/public/booking')}/consult/book`, { start: slots[5]?.start, consent: true, contact: { name: 'Other Person', email: 'other@example.com' } });
 const apptsOf = async (id) => (await db.pool.query('SELECT id, status, booking_calendar_id, start_time FROM appointments WHERE sub_account_id = $1 AND contact_id = $2', [ACCOUNT, id])).rows;
-const DATA = ['Jane Doe', 'Jane', 'jane@example.com', 'Consult', 'Test Owner'];
+const DATA = ['Jane Doe', 'Jane', 'jane@example.com', 'Consult', 'Test Owner', 'Team Mate', 'Follow-up visit', 'Bring the x-rays'];
 const noEnglish = (name, extra = []) => { const left = englishLeft(document.body, { allow: [...DATA, ...extra] }); check(`${name}: no English interface text left`, left.length === 0, JSON.stringify(left.slice(0, 6))); };
 
 await act(async () => { await i18n.setLanguage('es'); });
@@ -71,6 +71,45 @@ check('status: a Spanish status menu', Boolean(status) && [...status.options].so
 await act(async () => { status.value = 'confirmed'; status.dispatchEvent(new w.Event('change', { bubbles: true })); });
 await waitFor(async () => (await apptsOf(jane.id))[0]?.status === 'confirmed');
 check('status: saved in PostgreSQL', (await apptsOf(jane.id))[0]?.status === 'confirmed');
+
+// "Custom date/time" (GHL): any date and time, no free slot needed; same fields as the contact page's form
+await typeInto(document.querySelector('input[type="search"]'), '');
+await click(document.querySelector('[data-testid="rail-appointments-add"]'));
+await waitFor(() => Boolean(document.querySelector('[data-testid="rail-appointment-dialog"]')));
+const radio = (label) => [...document.querySelectorAll('[role="dialog"] [role="radio"]')].find((b) => b.textContent.trim() === label);
+check('custom: slot booking is the default when calendars exist', radio('Horario libre')?.getAttribute('aria-checked') === 'true');
+await click(radio('Fecha y hora personalizadas'));
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+check('custom: title, date, start/end, optional calendar, assignee and notes', ['rail-appointment-title', 'rail-appointment-date', 'rail-appointment-start', 'rail-appointment-end', 'rail-appointment-calendar', 'rail-appointment-assignee', 'rail-appointment-notes'].every((id) => q(id)));
+noEnglish('custom booking window', [document.querySelector('ul li p')?.textContent || '']);
+const later = new Date(Date.now() + 2 * 86400000);
+await typeInto(q('rail-appointment-date'), `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, '0')}-${String(later.getDate()).padStart(2, '0')}`);
+await typeInto(q('rail-appointment-title'), 'Follow-up visit');
+await typeInto(q('rail-appointment-start'), '15:00');
+await typeInto(q('rail-appointment-end'), '14:00');
+await click(btn('Reservar', document.querySelector('[role="dialog"]')));
+await waitFor(() => text().includes('La hora de fin debe ser posterior a la de inicio.'));
+check('custom: end before start is refused (Spanish)', text().includes('La hora de fin debe ser posterior a la de inicio.'), JSON.stringify([q('rail-appointment-start')?.value, q('rail-appointment-end')?.value, q('rail-appointment-date')?.value]) + document.querySelector('[role="dialog"]')?.textContent.slice(-300));
+await typeInto(q('rail-appointment-end'), '15:45');
+await typeInto(q('rail-appointment-notes'), 'Bring the x-rays');
+const before = (await apptsOf(jane.id)).length;
+await click(btn('Reservar', document.querySelector('[role="dialog"]')));
+await waitFor(async () => (await apptsOf(jane.id)).length === before + 1);
+const custom = (await db.pool.query("SELECT title, owner_uid, start_time, end_time, booking_calendar_id FROM appointments WHERE sub_account_id = $1 AND contact_id = $2 AND title = 'Follow-up visit'", [ACCOUNT, jane.id])).rows[0];
+check('custom: saved with 45 minutes, assigned to me, no calendar', Boolean(custom) && (new Date(custom.end_time) - new Date(custom.start_time)) === 45 * 60000 && custom.owner_uid === t.UID && !custom.booking_calendar_id, JSON.stringify(custom));
+await waitFor(() => text().includes('Follow-up visit') && !document.querySelector('[role="dialog"]'));
+check('custom: listed under Próximas', text().includes('Follow-up visit'));
+
+// a sub-account without a booking calendar: the window opens on Custom date/time
+await api('PATCH', `${A}/calendars/${cal.id}`, { is_active: false });
+await unmount();
+await mount(h(t.React.Fragment, null, h(AppointmentsPanel, { accountId: ACCOUNT, contactId: jane.id, onClose: () => {} }), h(ConfirmHost)));
+await waitFor(() => text().includes('Follow-up visit'));
+await click(document.querySelector('[data-testid="rail-appointments-add"]'));
+await waitFor(() => Boolean(document.querySelector('[data-testid="rail-appointment-title"]')));
+check('no calendar: opens on Custom date/time', radio('Fecha y hora personalizadas')?.getAttribute('aria-checked') === 'true');
+await click(btn('Cancelar', document.querySelector('[role="dialog"]')));
+await waitFor(() => !document.querySelector('[role="dialog"]'));
 
 await typeInto(document.querySelector('input[type="search"]'), '');
 await click([...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.trim() === 'Pasadas'));
