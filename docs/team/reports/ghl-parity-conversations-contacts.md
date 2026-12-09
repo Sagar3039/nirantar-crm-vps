@@ -144,3 +144,71 @@ GHL: "Best Franchise Options" (4,475 contacts). Ours: "Testing" (62 contacts).
 | Bulk › Manage opportunities | "Add/update opportunity": **Action name** (shown in the Bulk Actions report), Pipeline\*, Stage\*, **"+ Add fields"** (set any opportunity field), runs over time | | **different**: "Create Opportunities" with Pipeline, Stage and Value only. It **cannot update** existing deals, has no action name in the bulk log, and cannot set other fields. | Med |
 | Bulk › Manage companies | Add or remove a company association | | **different**: "Set Company" only. Remove was not seen. | Low |
 | Import | Page "Import data": **Import records from CSV** / **Import from HubSpot**, and an **Import history** table (Date / Source / Status filters, imported by, objects, records, errors, start / end) | | **different**: a 4-step wizard (Start › Upload › Map › Verify) for Contacts. Opportunities are imported from Opportunities; Companies are "Disabled until eligible". **No HubSpot import, and no import history on the page** (a link goes to Bulk Actions). | Low |
+
+---
+
+## 4. Contacts: Bulk Actions, Tasks, Companies, Restore and the contact detail page
+
+The right-rail panels (Associations, Opportunities, Tasks, Notes, Appointments, Documents, Payments, Agent logs) are excluded: two agents are already building them.
+
+| Area | GHL control | What GHL does | Ours | Sev |
+|---|---|---|---|---|
+| Bulk Actions | Date from/to, All statuses, All actions; table Action label / Operation / Status / User / Created / Completed / Statistics / Actions | | **same, and richer** (search, type, status, user, dates, progress bars, duration, "Live") | - |
+| Tasks | All / Due today / Overdue / Upcoming / + List; Assignee / Status / Due Date / Filters / Sort; search; Manage fields; table; Add Task | | **same** (+ New List, Columns, ⋯) | - |
+| Tasks › New task | Title\*, rich-text description (0/2000), due date and time, "Setup recurring tasks", Assign to, Associated objects, Save and add another | | **same** (Repeat Task, AI assist in the description) | - |
+| Tasks | Assignee column | Shows the user's name | **bug C-B4**: shows a login / email-like id ("sagarkarmakar3.1…", "sagarkarmakar10…"), not the user's name | Med |
+| Companies | Import, Add Company, **+ List (saved lists)**, **Filters**, **Sort**, Search, **Manage fields**, **row checkboxes (bulk)**, 11+ columns | | **different**: stat cards, Table/Cards, Import, Export, Add Company, search, row view/edit/delete. **Missing: Filters, Sort, saved lists, column chooser, bulk select** | Med |
+| Restore | ⋮ › Restore: Name / Email / Phone / Deleted on, multi-select **Restore** | | **same** (Recycle Bin: 30 days, restore single, Empty Recycle Bin) | - |
+| Restore | Deleted by | | **bug C-B5**: the "Deleted by" column shows a raw user id ("8yTI6eW2e1T0wZI353VM0tDDk763"), not a name | Med |
+| Detail header | ← Contact Details, **1/4475 ‹ ›**, avatar, name, delete | | **same** (11/62 ‹ ›, star, delete, hide panel, Email / Text / Call, Lead badge) | - |
+| Detail, left panel | Owner, Followers, Tags | | **same** | - |
+| Detail, left panel tabs | **All fields / DND / Actions** | **All fields:** search fields and folders, with folders Contact, General info, etc. **DND:** DND All Channels, OR Email / Text Messages / Calls & voicemail / **Inbound Calls and SMS**. **Actions:** **Opportunities (+ Add)**, **Workflows**, **Client portal**. | **different**: one scrolling panel with search, Contact, Business and Address, Additional Info, Do Not Disturb, Consent history (extra), Save Changes. Workflows, Documents, Payments and Associations are tabs in the middle. **No "Client portal" section**, and **no per-contact "Inbound Calls and SMS" DND** was seen. | Low |
+| Detail, email field | "Email is Not verified, you can **Verify here**", "Exclude from email verification" | | **different**: shows "Not verified". No verify-now link or exclude box was seen. | Low |
+| Detail, save | Optional "Auto-save contact fields" (setting) | | **different**: an explicit "Save Changes" only | Low |
+| Detail, centre | **Conversations / Activity** tabs, "Customize" | | **different**: tabs Activity / Conversation / Tasks / Notes / Appointments / Workflows / Documents / Payments / Associations | - |
+| Detail, Activity | Filters **Duration** (any time…), **Activity** type, **Users**, sort ↓, Refresh; "First attribution source" footer; page visits, forms, appointments, calls | | **different**: "Show: All Events" filter and AI Summary (extra). **No duration or user filters, and no attribution footer.** | Med |
+| Detail, Customize | "Customize contact detail view": up to 5 custom layouts per set of users, "Manage all users"; "Customize fields for add Contact" | | **missing** | Med |
+| Detail, footer | Created by / Created on, **Audit logs** | | **same** | - |
+
+---
+
+## 5. Top 30 gaps, ranked
+
+The ranking weighs daily use first, then how far ours is from GHL. "§" is the section above where the gap is described.
+
+| # | Gap | § | Sev |
+|---|---|---|---|
+| 1 | Email composer has no rich-text formatting (bold, lists, links, font, colour); the body is plain text | 1d | High |
+| 2 | Email "From" address and From Name cannot be chosen (fixed no-reply@inasuitcase.com) | 1d | High |
+| 3 | Custom values / merge fields: only 6 fields; GHL has search and Contact / Company / User / Message / Account / Right now / Client portal categories, including custom fields | 1d | High |
+| 4 | Contact list Filters: no Opportunity pipeline/stage/status, Workflow active/finished, Last appointment | 3 | High |
+| 5 | Contact list Filters: no Attribution / UTM fields (17), Email status, Last email opened/clicked, Followers, Primary Company | 3 | High |
+| 6 | Conversation Activity tab (page visits, forms, attribution) missing in the inbox thread; on the contact page it has no Duration / User filters or attribution footer | 1c, 4 | Med |
+| 7 | SLA: Settings › Set SLA, inbox SLA filter and sorts, Analytics SLA overview, all missing | 1b, 2 | Med |
+| 8 | Inbox saved Views ("Create view") | 1a | Med |
+| 9 | Internal chat between teammates (Message Teammates) | 1a | Med |
+| 10 | "Followed by me" inbox view, and Follower filter | 1a, 1b | Med |
+| 11 | Contact Sort is limited to 7 presets; GHL sorts by any field ↑↓ | 3 | Med |
+| 12 | Request Payment is not an invoice builder (items, discount, tax, due date, preview) | 1d | Med |
+| 13 | Email composer: Insert Link and Add Image | 1d | Med |
+| 14 | Thread message filter lacks the "Activities" types (appointments, opportunities, payments, invoices, AI logs…) | 1c | Med |
+| 15 | Bulk "Manage opportunities" cannot update existing deals or set other fields, and has no action name | 3 | Med |
+| 16 | "AI campaign" (header and bulk) missing | 3 | Med |
+| 17 | Companies list: no Filters, Sort, saved lists, column chooser or bulk select | 4 | Med |
+| 18 | Contact settings page: duplicate match fields, auto-save, customise add-contact form | 3 | Med |
+| 19 | Customize contact detail view (custom layouts per user) | 4 | Med |
+| 20 | Smart list tab menu: Mark as default and per-list Export | 3 | Med |
+| 21 | Manual Actions "Let's Start" (work the queue one task at a time) | 2 | Med |
+| 22 | Trigger Links: custom values inside the URL, and folders | 2 | Med |
+| 23 | Inbox filter: Last Outbound Message Type and an AND/OR choice; sorts "Latest/Oldest – Manual Messages" | 1b | Med |
+| 24 | Bugs C-B4 and C-B5: user ids or logins shown instead of names (Tasks assignee, Recycle Bin "Deleted by") | 4 | Med |
+| 25 | Bug C-B1: Owner dropdown lists the same user twice | 1e | Med |
+| 26 | Bug C-B3: top bar shows "Agency View / All client accounts" inside a sub-account | 1e | Med |
+| 27 | New conversation: group message / teammate options | 1a | Med |
+| 28 | Contact detail: Client portal section, "Verify here" for email, Inbound DND | 4 | Low |
+| 29 | Import: HubSpot import and an import history on the page | 3 | Low |
+| 30 | Columns: drag to reorder, "Add custom field", save the view ("Unsaved changes") | 3 | Low |
+
+Where ours is ahead of GHL (keep these): more inbox bulk actions; Unassigned / Awaiting Reply views; AI assist (Suggest / Draft / Analyse, AI summary); the Smart List builder (live count, "tag everyone", all/any groups); Tag by Field Value; the Bulk Actions log; Consent history; the Recycle Bin with a 30-day countdown.
+
+No test records were created in "Testing" during this audit. In GHL nothing was saved, sent, imported or deleted (see the header and §2 notes).
