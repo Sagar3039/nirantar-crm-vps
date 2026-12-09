@@ -391,7 +391,8 @@
         "gmb": "GMB Messenger",
         "inbound": "Inbound calls and SMS"
       }
-    }
+    },
+    "required_field": "This field is required."
   },
   "contact_types": {
     "lead": "Lead",

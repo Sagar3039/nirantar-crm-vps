@@ -402,7 +402,8 @@
         "gmb": "GMB Messenger",
         "inbound": "Llamadas y SMS entrantes"
       }
-    }
+    },
+    "required_field": "Este campo es obligatorio."
   },
   "contact_types": {
     "lead": "Prospecto",

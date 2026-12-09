@@ -14,6 +14,7 @@ import CustomValuesManager from "@/components/settings/CustomValuesManager";
 import VersionHistory from "@/components/settings/VersionHistory";
 import IntegrationsView from "@/components/settings/IntegrationsView";
 import BasicDetailsTab from "@/components/settings/BasicDetailsTab";
+import ContactSettings from "@/components/settings/ContactSettings";
 import SubAccountStaffManager from "@/components/settings/SubAccountStaffManager";
 import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
@@ -397,6 +398,12 @@ export default function AccountSettings() {
             <>
               <PageHeader title={t("accountPage.tabs.media.title")} description={t("accountPage.tabs.media.description")} />
               <MediaStorageUsage accountId={accountId} />
+            </>
+          )}
+          {tab === "contacts" && (
+            <>
+              <PageHeader title={t("contactSettings.title")} description={t("contactSettings.description")} />
+              <ContactSettings accountId={accountId} canEdit={canEditHere} />
             </>
           )}
           {tab === "custom-fields" && <CustomFieldsManager />}

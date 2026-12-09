@@ -49,7 +49,7 @@ const SERVER_SUB_FIELDS = ["owner_uid", "email", "phone", "owner_email", "saas_p
 const STAFF_EDITABLE = new Set(["name", "friendly_business_name", "legal_business_name", "logo_url", "branded_domain", "website", "business_niche", "business_currency",
   "business_type", "business_industry", "registration_id_type", "registration_number", "is_not_registered", "regions_of_operations", "address", "city", "postal_code",
   "state", "country", "timezone", "platform_language", "outbound_language", "rep_first_name", "rep_last_name", "rep_email", "rep_job_position", "rep_phone",
-  "general_settings", "deduplication_settings", "lost_reasons", "opportunity_settings", "tags", "tags_meta", "tag_categories", "google_calendar_connected",
+  "general_settings", "deduplication_settings", "contact_settings", "lost_reasons", "opportunity_settings", "tags", "tags_meta", "tag_categories", "google_calendar_connected",
   "google_calendar_email", "google_calendar_connected_at", "google_calendar_disconnected_at", "updated_at"]);
 const RECORDING_KEYS = ["call_recording_mode", "call_recording_notice", "call_recording_notice_text", "call_recording_retention_days"];
 /** firestore.rules Agency update: never by the agency owner. */

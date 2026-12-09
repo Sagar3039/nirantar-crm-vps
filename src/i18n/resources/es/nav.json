@@ -51,7 +51,8 @@
     "media-usage": "Uso del almacenamiento de medios",
     "audit-logs": "Registros de auditoría",
     "version-history": "Historial de versiones",
-    "brand-boards": "Tableros de marca"
+    "brand-boards": "Tableros de marca",
+    "contacts": "Contactos"
   },
   "locked_name": "{{label}} (bloqueado)",
   "lock_hint_plan": "{{label}} no está incluido en tu plan: ábrelo para ver cómo mejorar tu plan",

@@ -111,3 +111,34 @@ describe('import history', () => {
     assert.deepEqual(filterImportRows([r, co], { status: 'completed' }).map((x) => x.id), ['j2']);
   });
 });
+
+describe('Settings > Contacts: Add Contact form', () => {
+  it('layout keeps saved order, appends new fields, first name always shown and required', async () => {
+    const M = await import('../src/lib/addContactFormModel.js');
+    const cfs = [{ id: 'cf1' }, { id: 'cf2' }];
+    const saved = [{ key: 'custom.cf2', visible: true, required: true }, { key: 'email', visible: false }, { key: 'first_name', visible: false, required: false }, { key: 'gone', visible: true }];
+    const layout = M.addFormLayout(saved, cfs);
+    assert.deepEqual(layout.slice(0, 3).map((e) => e.key), ['custom.cf2', 'email', 'first_name']);
+    assert.equal(layout.find((e) => e.key === 'first_name').visible, true);
+    assert.equal(layout.find((e) => e.key === 'first_name').required, true);
+    assert.ok(layout.some((e) => e.key === 'custom.cf1'), 'a new custom field shows');
+    assert.ok(!layout.some((e) => e.key === 'gone'));
+    const rules = M.addFormRules(layout);
+    assert.equal(rules.shown('email'), false);
+    assert.equal(rules.required('custom.cf2'), true);
+    assert.ok(rules.order('custom.cf2') < rules.order('phone'));
+    // a hidden field is never required
+    assert.equal(M.addFormToSave([{ key: 'phone', visible: false, required: true }])[0].required, false);
+  });
+  it('required fields left empty are reported', async () => {
+    const M = await import('../src/lib/addContactFormModel.js');
+    const layout = M.addFormLayout([{ key: 'phone', required: true }, { key: 'tags', required: true }, { key: 'dnd', required: true }, { key: 'custom.cf1', required: true }, { key: 'company', visible: false, required: true }], [{ id: 'cf1' }]);
+    assert.deepEqual(Object.keys(M.missingRequired(layout, { form: { first_name: 'A', phone: ' ', tags: [] }, custom: {}, dnd: {} })).sort(), ['custom.cf1', 'dnd', 'phone', 'tags']);
+    assert.deepEqual(M.missingRequired(layout, { form: { phone: '+15550001111', tags: ['x'] }, custom: { cf1: 'v' }, dnd: { sms: true } }), {});
+    assert.deepEqual(M.moveAddField([{ key: 'a' }, { key: 'b' }, { key: 'c' }], 'c', 'a').map((e) => e.key), ['c', 'a', 'b']);
+  });
+  it('the drawer follows the layout', () => {
+    assert.match(page, /addFormLayout\(subAccountData\?\.contact_settings\?\.add_form, contactCustomFields\)/);
+    assert.match(page, /missingRequired\(addLayout,/);
+  });
+});

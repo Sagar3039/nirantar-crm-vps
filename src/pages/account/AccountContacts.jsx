@@ -62,6 +62,7 @@ import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { customFieldObject } from "@/lib/customFieldValues";
+import { addFormLayout, addFormRules, missingRequired } from "@/lib/addContactFormModel";
 import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListStorageKey, dndSettingsFromForm, listColumnsKey, moveColumn, pickDefaultList, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -307,6 +308,11 @@ export default function AccountContacts() {
     });
   }, [customFields]);
   const [subAccountData, setSubAccountData] = useState(null);
+  // Settings > Contacts > "Customize the Add Contact form": which fields show, their order, which are required.
+  const addLayout = useMemo(() => addFormLayout(subAccountData?.contact_settings?.add_form, contactCustomFields), [subAccountData, contactCustomFields]);
+  const addRules = useMemo(() => addFormRules(addLayout), [addLayout]);
+  const reqMark = (key) => (addRules.required(key) ? <span className="text-red-400" aria-hidden="true"> *</span> : null);
+  const ord = (key) => ({ order: addRules.order(key) });
   // Opportunity values are in the sub-account's currency (its saved currency, else its country's, else the viewer's).
   const accountCurrency = currencyFor(subAccountData);
   // Bulk sends and scheduled / drip bulk actions run in the sub-account's time zone (IST for Indian accounts).
@@ -1070,7 +1076,11 @@ export default function AccountContacts() {
   };
 
   const saveNewContact = async (andAddAnother = false) => {
-    const { isValid, errors: valErrors } = validateContactForm(addForm);
+    const { isValid: formValid, errors: formErrors } = validateContactForm(addForm);
+    const missing = missingRequired(addLayout, { form: { ...addForm, tags: withPendingTag(addForm.tags, addTagInput, knownTags) }, custom: addCustomValues, dnd: addDnd });
+    const valErrors = { ...formErrors };
+    for (const k of Object.keys(missing)) if (!valErrors[k]) valErrors[k] = t("list.add.required_field");
+    const isValid = formValid && !Object.keys(missing).length;
     if (!isValid) {
       setAddFormErrors(valErrors);
       toast.error(t("list.toasts.fill_required"));
@@ -2585,7 +2595,7 @@ export default function AccountContacts() {
               <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.person")}</legend>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div style={ord("first_name")}>
                     <label htmlFor="add-first-name" className={LABEL}>
                       {t("list.add.fields.first_name")} <span className="text-red-400" aria-hidden="true">*</span>
                     </label>
@@ -2606,8 +2616,8 @@ export default function AccountContacts() {
                       <p id="add-first-name-err" className="mt-1 text-[12px] text-red-400">{addFormErrors.first_name}</p>
                     )}
                   </div>
-                  <div>
-                    <label htmlFor="add-last-name" className={LABEL}>{t("list.add.fields.last_name")}</label>
+                  {addRules.shown("last_name") && <div style={ord("last_name")}>
+                    <label htmlFor="add-last-name" className={LABEL}>{t("list.add.fields.last_name")}{reqMark("last_name")}</label>
                     <input
                       id="add-last-name"
                       name="last_name"
@@ -2615,18 +2625,20 @@ export default function AccountContacts() {
                       placeholder={t("list.add.placeholders.last_name")}
                       value={addForm.last_name}
                       onChange={e => handleAddFormChange("last_name", e.target.value)}
-                      className={FIELD}
+                      className={cn(FIELD, addFormErrors.last_name && "border-red-500/60")}
                     />
-                  </div>
+                    {addFormErrors.last_name && <p className="mt-1 text-[12px] text-red-400">{addFormErrors.last_name}</p>}
+                  </div>}
                 </div>
               </fieldset>
 
-              <fieldset className="space-y-3">
+              {(addRules.shown("email") || addRules.shown("phone")) && <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.reach")}</legend>
-                <div>
+                <div className="flex flex-col gap-3">
+                {addRules.shown("email") && <div style={ord("email")}>
                   <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="add-email" className={LABEL}>{t("list.add.fields.email")}</label>
-                    <div className="flex items-center gap-1.5">
+                    <label htmlFor="add-email" className={LABEL}>{t("list.add.fields.email")}{reqMark("email")}</label>
+                    {addRules.shown("additional_emails") && <div className="flex items-center gap-1.5">
                       {(addForm.additional_emails || []).length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
                           <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("list.add.default")}
@@ -2641,7 +2653,7 @@ export default function AccountContacts() {
                       >
                         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
-                    </div>
+                    </div>}
                   </div>
                   <input
                     id="add-email"
@@ -2701,11 +2713,11 @@ export default function AccountContacts() {
                       </button>
                     </div>
                   ))}
-                </div>
-                <div>
+                </div>}
+                {addRules.shown("phone") && <div style={ord("phone")}>
                   <div className="flex items-center justify-between mb-1">
-                    <span className={LABEL} id="add-phone-label">{t("list.add.fields.phone")}</span>
-                    <div className="flex items-center gap-1.5">
+                    <span className={LABEL} id="add-phone-label">{t("list.add.fields.phone")}{reqMark("phone")}</span>
+                    {addRules.shown("additional_phones") && <div className="flex items-center gap-1.5">
                       {(addForm.additional_phones || []).length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300">
                           <Star aria-hidden="true" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {t("list.add.default")}
@@ -2720,7 +2732,7 @@ export default function AccountContacts() {
                       >
                         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
-                    </div>
+                    </div>}
                   </div>
                   <div aria-labelledby="add-phone-label" role="group">
                     <PhoneInput
@@ -2771,14 +2783,15 @@ export default function AccountContacts() {
                       </button>
                     </div>
                   ))}
+                </div>}
                 </div>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="space-y-3">
+              {(addRules.shown("company") || addRules.shown("job_title")) && <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.work")}</legend>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="add-company" className={LABEL}>{t("list.add.fields.company")}</label>
+                  {addRules.shown("company") && <div style={ord("company")}>
+                    <label htmlFor="add-company" className={LABEL}>{t("list.add.fields.company")}{reqMark("company")}</label>
                     <input
                       id="add-company"
                       name="company"
@@ -2786,11 +2799,12 @@ export default function AccountContacts() {
                       placeholder={t("list.add.placeholders.company")}
                       value={addForm.company}
                       onChange={e => handleAddFormChange("company", e.target.value)}
-                      className={FIELD}
+                      className={cn(FIELD, addFormErrors.company && "border-red-500/60")}
                     />
-                  </div>
-                  <div>
-                    <label htmlFor="add-job-title" className={LABEL}>{t("list.add.fields.job_title")}</label>
+                    {addFormErrors.company && <p className="mt-1 text-[12px] text-red-400">{addFormErrors.company}</p>}
+                  </div>}
+                  {addRules.shown("job_title") && <div style={ord("job_title")}>
+                    <label htmlFor="add-job-title" className={LABEL}>{t("list.add.fields.job_title")}{reqMark("job_title")}</label>
                     <input
                       id="add-job-title"
                       name="job_title"
@@ -2798,14 +2812,16 @@ export default function AccountContacts() {
                       placeholder={t("list.add.placeholders.job_title")}
                       value={addForm.job_title}
                       onChange={e => handleAddFormChange("job_title", e.target.value)}
-                      className={FIELD}
+                      className={cn(FIELD, addFormErrors.job_title && "border-red-500/60")}
                     />
-                  </div>
+                    {addFormErrors.job_title && <p className="mt-1 text-[12px] text-red-400">{addFormErrors.job_title}</p>}
+                  </div>}
                 </div>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="space-y-2">
-                <legend className="eyebrow mb-3">{t("list.add.dnd.title")}</legend>
+              {addRules.shown("dnd") && <fieldset className="space-y-2">
+                <legend className="eyebrow mb-3">{t("list.add.dnd.title")}{reqMark("dnd")}</legend>
+                {addFormErrors.dnd && <p className="text-[12px] text-red-400">{addFormErrors.dnd}</p>}
                 <label className="flex items-center gap-2 text-[13px] text-ink-2">
                   <input type="checkbox" className={CHECKBOX} checked={!!addDnd.all} onChange={(e) => setAddDnd(e.target.checked ? { all: true } : {})} />
                   {t("list.add.dnd.all")}
@@ -2818,13 +2834,13 @@ export default function AccountContacts() {
                     </label>
                   ))}
                 </div>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="space-y-3">
+              {(addRules.shown("status") || addRules.shown("source") || addRules.shown("tags")) && <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.classification")}</legend>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="add-status" className={LABEL}>{t("list.add.fields.status")}</label>
+                  {addRules.shown("status") && <div style={ord("status")}>
+                    <label htmlFor="add-status" className={LABEL}>{t("list.add.fields.status")}{reqMark("status")}</label>
                     <select
                       id="add-status"
                       value={addForm.status}
@@ -2837,9 +2853,9 @@ export default function AccountContacts() {
                       <option value="churned">{t("list.contact_types.churned")}</option>
                       <option value="unqualified">{t("list.contact_types.unqualified")}</option>
                     </select>
-                  </div>
-                  <div>
-                    <label htmlFor="add-source" className={LABEL}>{t("list.add.fields.source")}</label>
+                  </div>}
+                  {addRules.shown("source") && <div style={ord("source")}>
+                    <label htmlFor="add-source" className={LABEL}>{t("list.add.fields.source")}{reqMark("source")}</label>
                     <select
                       id="add-source"
                       value={addForm.source}
@@ -2854,10 +2870,10 @@ export default function AccountContacts() {
                       <option value="event">{t("list.sources.event")}</option>
                       <option value="other">{t("list.sources.other")}</option>
                     </select>
-                  </div>
+                  </div>}
                 </div>
-                <div>
-                  <label htmlFor="add-tags" className={LABEL}>{t("list.add.fields.tags")}</label>
+                {addRules.shown("tags") && <div>
+                  <label htmlFor="add-tags" className={LABEL}>{t("list.add.fields.tags")}{reqMark("tags")}</label>
                   {(addForm.tags || []).length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {(addForm.tags || []).map(tag => (
@@ -2883,15 +2899,16 @@ export default function AccountContacts() {
                     inputClassName={FIELD}
                   />
                   <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">{t("list.add.tags_hint")}</p>
-                </div>
-              </fieldset>
+                  {addFormErrors.tags && <p className="mt-1 text-[12px] text-red-400">{addFormErrors.tags}</p>}
+                </div>}
+              </fieldset>}
 
-              {contactCustomFields.length > 0 && (
+              {contactCustomFields.some((cf) => addRules.shown(`custom.${cf.id}`)) && (
                 <fieldset className="space-y-3">
                   <legend className="eyebrow mb-3">{t("list.add.sections.custom_fields")}</legend>
-                  {contactCustomFields.map(cf => (
+                  {contactCustomFields.filter((cf) => addRules.shown(`custom.${cf.id}`)).sort((a, b) => addRules.order(`custom.${a.id}`) - addRules.order(`custom.${b.id}`)).map(cf => (
                     <div key={cf.id}>
-                      <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}</label>
+                      <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}{reqMark(`custom.${cf.id}`)}</label>
                       <CustomFieldControl
                         id={`add-cf-${cf.id}`}
                         cf={cf}
@@ -2902,6 +2919,7 @@ export default function AccountContacts() {
                         onCommit={v => setAddCustomValues(p => ({ ...p, [cf.id]: v }))}
                       />
                       {cf.description && <p className="mt-1 text-[12px] text-ink-4">{cf.description}</p>}
+                      {addFormErrors[`custom.${cf.id}`] && <p className="mt-1 text-[12px] text-red-400">{addFormErrors[`custom.${cf.id}`]}</p>}
                     </div>
                   ))}
                 </fieldset>
