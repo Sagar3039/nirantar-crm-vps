@@ -22,8 +22,11 @@ import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { useNoIndex } from "@/hooks/usePageHead";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatDate } from "@/i18n/format";
 
 export default function AcceptInvitation() {
+  const { t } = useTranslation("pages");
   useNoIndex(); // signed-in or private screen: keep it out of search results
   const { token } = useParams();
   const navigate = useNavigate();
@@ -98,15 +101,15 @@ export default function AcceptInvitation() {
     setVerifyBusy(true);
     try {
       const { sent, alreadyVerified } = await sendVerificationEmail(window.location.href);
-      if (!sent && !alreadyVerified) throw new Error("Could not send the verification email. Try again in a few minutes.");
+      if (!sent && !alreadyVerified) throw new Error(t("invite.verify_failed"));
       setVerifyMail(sent ? "sent" : "verified");
-      if (again && sent) toast.success("Verification email sent again");
+      if (again && sent) toast.success(t("invite.verify_sent_again"));
     } catch (err) {
       console.warn("Could not send verification email:", err?.code || err?.message);
       setVerifyMail((was) => (was === "sent" ? was : "failed"));
       toast.error(err?.code === "auth/too-many-requests"
-        ? "Too many requests. Wait a minute and try again."
-        : userErrorMessage(err, "Could not send the verification email. Try again in a few minutes."));
+        ? t("invite.too_many_tries")
+        : userErrorMessage(err, t("invite.verify_failed")));
     } finally {
       setVerifyBusy(false);
     }
@@ -117,7 +120,7 @@ export default function AcceptInvitation() {
     try {
       await auth.currentUser?.reload();
       if (!auth.currentUser?.emailVerified) {
-        toast.error("Your email is not verified yet. Open the link in the email we sent, then try again.");
+        toast.error(t("invite.not_verified"));
         return;
       }
       await auth.currentUser.getIdToken(true);
@@ -132,7 +135,7 @@ export default function AcceptInvitation() {
   const handleAcceptInvite = async () => {
     if (!token || !invite) return;
     if (!auth.currentUser) {
-      toast.error("Please log in or create an account first");
+      toast.error(t("invite.login_first"));
       return;
     }
 
@@ -153,13 +156,13 @@ export default function AcceptInvitation() {
 
       if (res.data?.success) {
         forgetInvite();
-        toast.success(`Welcome to ${invite.sub_account_name || "the sub-account"}!`);
+        toast.success(t("invite.welcome", { name: invite.sub_account_name || t("invite.the_sub_account") }));
         await refreshUserProfile?.();
         // Redirect to launchpad or dashboard
         const accId = res.data.subAccountId || invite.sub_account_id;
         navigate(`/account/${accId}/launchpad`, { replace: true });
       } else {
-        throw new Error(res.data?.message || "Failed to accept invitation");
+        throw new Error(res.data?.message || t("invite.accept_failed"));
       }
     } catch (err) {
       console.error("Accept invite error:", err);
@@ -168,7 +171,7 @@ export default function AcceptInvitation() {
         await sendVerificationMail();
         return;
       }
-      toast.error(err?.message || "Could not accept invitation link");
+      toast.error(err?.message || t("invite.accept_link_failed"));
     } finally {
       setAccepting(false);
     }
@@ -178,7 +181,7 @@ export default function AcceptInvitation() {
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     if (!authEmail || !authPassword) {
-      toast.error("Please enter email and password");
+      toast.error(t("invite.need_credentials"));
       return;
     }
 
@@ -198,10 +201,10 @@ export default function AcceptInvitation() {
       if (err?.code === "auth/email-already-in-use") {
         // Not a dead end: sign in instead, or reset the password with a code.
         setAuthMode("login");
-        toast.error("That email already has an account. Sign in, or choose \"Forgot password?\" to reset it with a code.");
+        toast.error(t("invite.email_in_use"));
         return;
       }
-      toast.error(err?.message || "Authentication failed");
+      toast.error(err?.message || t("invite.auth_failed"));
     } finally {
       setAuthSubmitting(false);
     }
@@ -211,7 +214,7 @@ export default function AcceptInvitation() {
   // come straight back here; the invite token is remembered in this tab.
   const sendToTwoStepSignIn = (err) => {
     if (err?.code !== "auth/multi-factor-auth-required") return false;
-    toast.info("This account uses two-step verification. Sign in with your code, then the invitation opens again.");
+    toast.info(t("invite.two_step"));
     navigate(`/login?next=${encodeURIComponent(window.location.pathname)}`);
     return true;
   };
@@ -225,7 +228,7 @@ export default function AcceptInvitation() {
     } catch (err) {
       if (sendToTwoStepSignIn(err)) return;
       console.error("Google login error:", err);
-      toast.error(err?.message || "Google sign-in failed");
+      toast.error(err?.message || t("invite.google_failed"));
     } finally {
       setAuthSubmitting(false);
     }
@@ -237,7 +240,7 @@ export default function AcceptInvitation() {
       <div className="min-h-screen bg-[#0b0c0d] flex flex-col items-center justify-center p-4">
         <div className="bg-[#0f1011] p-8 rounded-[8px] shadow-sm border border-[#23252a] text-center max-w-sm w-full space-y-4">
           <Loader2 className="w-8 h-8 animate-spin text-[#5b8dff] mx-auto" />
-          <p className="text-sm font-medium text-[#d0d6e0]">Verifying invitation link…</p>
+          <p className="text-sm font-medium text-[#d0d6e0]">{t("invite.checking")}</p>
         </div>
       </div>
     );
@@ -245,31 +248,9 @@ export default function AcceptInvitation() {
 
   // Render Error / Invalid Invite
   if (errorReason) {
-    const errorDetails = {
-      "not-found": {
-        title: "Invitation Not Found",
-        desc: "This invitation link is invalid or does not exist. Please double-check the URL or request a new invite."
-      },
-      "revoked": {
-        title: "Invitation Revoked",
-        desc: "An administrator has revoked this invitation link. Please request a new invite link."
-      },
-      "expired": {
-        title: "Invitation Expired",
-        desc: "This invitation link has expired. Please contact the sub-account administrator for a new invite."
-      },
-      "exhausted": {
-        title: "Maximum Uses Reached",
-        desc: "This invitation link has reached its maximum allowed number of uses and cannot be reused."
-      },
-      "error": {
-        title: "Unable to Load Invitation",
-        desc: "An unexpected error occurred while verifying the invitation. Please try again later."
-      }
-    }[errorReason] || {
-      title: "Invalid Invitation",
-      desc: "This link is no longer valid."
-    };
+    // The server's reasons ("not-found", "revoked"...); anything else reads as an invalid link.
+    const reasonKey = { "not-found": "not_found", revoked: "revoked", expired: "expired", exhausted: "exhausted", error: "error" }[errorReason] || "invalid";
+    const errorDetails = { title: t(`invite.reason.${reasonKey}.title`), desc: t(`invite.reason.${reasonKey}.desc`) };
 
     return (
       <div className="min-h-screen bg-[#0b0c0d] flex flex-col items-center justify-center p-4">
@@ -286,7 +267,7 @@ export default function AcceptInvitation() {
               to="/login"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-surface-2 hover:bg-[#3b76f6] text-white text-xs font-semibold rounded-[8px] transition-colors"
             >
-              Go to Login <ArrowRight className="w-3.5 h-3.5" />
+              {t("invite.go_login")} <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
@@ -303,9 +284,9 @@ export default function AcceptInvitation() {
           <div className="w-14 h-14 bg-[#0f1011]/10 backdrop-blur-xs rounded-[8px] border border-line/20 flex items-center justify-center mx-auto shadow-inner">
             <Building2 className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight">You&apos;re Invited!</h1>
+          <h1 className="text-xl font-bold tracking-tight">{t("invite.invited")}</h1>
           <p className="text-xs text-blue-100">
-            Join <strong className="text-white font-semibold">{invite.sub_account_name || "Sub-Account"}</strong> on {BRAND.name}
+            <Trans t={t} i18nKey="invite.join" values={{ name: invite.sub_account_name || t("invite.sub_account"), brand: BRAND.name }} components={{ b: <strong className="text-white font-semibold" /> }} />
           </p>
         </div>
 
@@ -313,11 +294,11 @@ export default function AcceptInvitation() {
         <div className="p-6 space-y-6">
           <div className="bg-[#0b0c0d] border border-[#23252a] rounded-[12px] p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#8a8f98] font-medium">Target Sub-Account:</span>
-              <span className="text-[#f7f8f8] font-semibold">{invite.sub_account_name || "Location"}</span>
+              <span className="text-[#8a8f98] font-medium">{t("invite.target")}</span>
+              <span className="text-[#f7f8f8] font-semibold">{invite.sub_account_name || t("invite.location")}</span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#8a8f98] font-medium">Assigned Role:</span>
+              <span className="text-[#8a8f98] font-medium">{t("invite.role")}</span>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#2563eb]/15 text-[#7aa2ff]">
                 <ShieldCheck className="w-3 h-3" />
                 {invite.role_label || invite.role}
@@ -325,25 +306,25 @@ export default function AcceptInvitation() {
             </div>
             {invite.created_by_name && (
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#8a8f98] font-medium">Invited By:</span>
+                <span className="text-[#8a8f98] font-medium">{t("invite.invited_by")}</span>
                 <span className="text-[#d0d6e0]">{invite.created_by_name}</span>
               </div>
             )}
             {invite.expires_at && (
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#8a8f98] font-medium">Expires On:</span>
+                <span className="text-[#8a8f98] font-medium">{t("invite.expires")}</span>
                 <span className="text-[#d0d6e0] flex items-center gap-1">
                   <Clock className="w-3 h-3 text-[#8a8f98]" />
-                  {new Date(invite.expires_at).toLocaleDateString()}
+                  {formatDate(invite.expires_at, { year: "numeric", month: "numeric", day: "numeric" })}
                 </span>
               </div>
             )}
             {invite.email_restricted && (
               <div className="flex items-center justify-between text-xs pt-1 border-t border-[#23252a]">
                 <span className="text-amber-400 font-medium flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> Restricted to:
+                  <Lock className="w-3 h-3" /> {t("invite.restricted")}
                 </span>
-                <span className="text-amber-200 font-mono text-[11px] font-semibold">{invite.restrict_email_hint || "one email address"}</span>
+                <span className="text-amber-200 font-mono text-[11px] font-semibold">{invite.restrict_email_hint || t("invite.one_email")}</span>
               </div>
             )}
           </div>
@@ -352,7 +333,7 @@ export default function AcceptInvitation() {
           {isAuthenticated && user ? (
             <div className="space-y-4">
               <div className="text-center space-y-1">
-                <p className="text-xs text-[#8a8f98]">Currently logged in as:</p>
+                <p className="text-xs text-[#8a8f98]">{t("invite.logged_in_as")}</p>
                 <p className="text-xs font-semibold text-[#f7f8f8] bg-[#141516] py-1.5 px-3 rounded-[8px] inline-block">
                   {user.email || user.displayName}
                 </p>
@@ -361,25 +342,25 @@ export default function AcceptInvitation() {
               {needsVerify && (
                 <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 p-4 space-y-3 text-center" role="status">
                   <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/15 text-amber-200"><Mail className="h-4 w-4" /></div>
-                  <p className="text-xs font-semibold text-amber-200">Verify your email to join</p>
+                  <p className="text-xs font-semibold text-amber-200">{t("invite.verify_title")}</p>
                   <p className="text-[11px] leading-relaxed text-amber-200">
-                    This invitation is restricted to one address, so we need to confirm it is yours.{" "}
+                    {t("invite.verify_body")}{" "}
                     {verifyMail === "sent" ? (
-                      <>Open the verification link we emailed to <strong>{user.email}</strong>, then come back and continue.</>
+                      <Trans t={t} i18nKey="invite.verify_sent" values={{ email: user.email }} components={{ b: <strong /> }} />
                     ) : verifyMail === "verified" ? (
-                      <><strong>{user.email}</strong> is already verified. Choose continue.</>
+                      <Trans t={t} i18nKey="invite.verify_done" values={{ email: user.email }} components={{ b: <strong /> }} />
                     ) : verifyMail === "failed" ? (
-                      <>We couldn&apos;t email a verification link to <strong>{user.email}</strong>. Choose Resend email to try again.</>
+                      <Trans t={t} i18nKey="invite.verify_send_failed" values={{ email: user.email }} components={{ b: <strong /> }} />
                     ) : (
-                      <>Sending a verification link to <strong>{user.email}</strong>…</>
+                      <Trans t={t} i18nKey="invite.verify_sending" values={{ email: user.email }} components={{ b: <strong /> }} />
                     )}
                   </p>
                   <div className="flex items-center justify-center gap-2">
                     <button type="button" onClick={continueAfterVerify} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
-                      {verifyBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} I&apos;ve verified - continue
+                      {verifyBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} {t("invite.verified_continue")}
                     </button>
                     <button type="button" onClick={() => sendVerificationMail({ again: true })} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] border border-amber-500/30 bg-[#0f1011] px-3 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
-                      <RefreshCw className="h-3 w-3" /> Resend email
+                      <RefreshCw className="h-3 w-3" /> {t("invite.resend")}
                     </button>
                   </div>
                 </div>
@@ -394,12 +375,12 @@ export default function AcceptInvitation() {
                 {accepting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Joining Sub-Account…</span>
+                    <span>{t("invite.joining")}</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Accept Invitation &amp; Join</span>
+                    <span>{t("invite.accept")}</span>
                   </>
                 )}
               </button>
@@ -410,7 +391,7 @@ export default function AcceptInvitation() {
                   onClick={async () => { await logout?.(false); navigate(`/join/${token}`, { replace: true }); }}
                   className="text-[11px] text-[#8a8f98] hover:text-white"
                 >
-                  Not you? Use a different account
+                  {t("invite.not_you")}
                 </button>
               </div>
             </div>
@@ -419,7 +400,7 @@ export default function AcceptInvitation() {
             <div className="space-y-4">
               <div className="text-center space-y-1">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8a8f98]">
-                  {authMode === "signup" ? "Create an account to join" : "Sign in to accept invite"}
+                  {authMode === "signup" ? t("invite.signup_heading") : t("invite.login_heading")}
                 </h3>
               </div>
 
@@ -436,19 +417,19 @@ export default function AcceptInvitation() {
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                 </svg>
-                <span>Continue with Google</span>
+                <span>{t("invite.google")}</span>
               </button>
 
               <div className="relative flex items-center justify-center">
                 <div className="border-t border-[#23252a] w-full" />
-                <span className="bg-[#0f1011] px-2 text-[10px] uppercase font-semibold text-[#8a8f98] absolute">or</span>
+                <span className="bg-[#0f1011] px-2 text-[10px] uppercase font-semibold text-[#8a8f98] absolute">{t("invite.or")}</span>
               </div>
 
               {/* Form */}
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authMode === "signup" && (
                   <div>
-                    <label htmlFor="invite-name" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Your Full Name</label>
+                    <label htmlFor="invite-name" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">{t("invite.full_name")}</label>
                     <div className="relative">
                       <User className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                       <input
@@ -457,7 +438,7 @@ export default function AcceptInvitation() {
                         autoComplete="name"
                         value={authName}
                         onChange={(e) => setAuthName(e.target.value)}
-                        placeholder="John Doe"
+                        placeholder={t("invite.name_ph")}
                         required={authMode === "signup"}
                         className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8]"
                       />
@@ -466,7 +447,7 @@ export default function AcceptInvitation() {
                 )}
 
                 <div>
-                  <label htmlFor="invite-email" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Email Address</label>
+                  <label htmlFor="invite-email" className="text-[11px] font-medium text-[#d0d6e0] block mb-1">{t("invite.email")}</label>
                   <div className="relative">
                     <Mail className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
@@ -475,7 +456,7 @@ export default function AcceptInvitation() {
                       autoComplete="email"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
-                      placeholder={invite.email_restricted ? `Use the invited address (${invite.restrict_email_hint || ""})` : "you@company.com"}
+                      placeholder={invite.email_restricted ? t("invite.email_restricted_ph", { hint: invite.restrict_email_hint || "" }) : t("invite.email_ph")}
                                             required
                       className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8] disabled:bg-[#0b0c0d]"
                     />
@@ -484,10 +465,10 @@ export default function AcceptInvitation() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="invite-password" className="text-[11px] font-medium text-[#d0d6e0] block">Password</label>
+                    <label htmlFor="invite-password" className="text-[11px] font-medium text-[#d0d6e0] block">{t("invite.password")}</label>
                     {authMode === "login" && (
                       <button type="button" onClick={() => { rememberInvite(); setResetOpen(true); }} className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer">
-                        Forgot password?
+                        {t("invite.forgot")}
                       </button>
                     )}
                   </div>
@@ -515,10 +496,10 @@ export default function AcceptInvitation() {
                   {authSubmitting ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Processing…</span>
+                      <span>{t("invite.processing")}</span>
                     </>
                   ) : (
-                    <span>{authMode === "signup" ? "Create Account & Join" : "Sign In & Join"}</span>
+                    <span>{authMode === "signup" ? t("invite.signup_join") : t("invite.login_join")}</span>
                   )}
                 </button>
               </form>
@@ -542,7 +523,7 @@ export default function AcceptInvitation() {
                   onClick={() => setAuthMode(authMode === "signup" ? "login" : "signup")}
                   className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
                 >
-                  {authMode === "signup" ? "Already have an account? Sign In" : "Need an account? Sign Up"}
+                  {authMode === "signup" ? t("invite.to_login") : t("invite.to_signup")}
                 </button>
               </div>
             </div>

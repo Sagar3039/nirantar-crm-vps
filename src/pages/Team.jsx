@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatNumber } from "@/i18n/format";
 import {
   Users, UserCheck, Eye, Search, Check, Shield, Building2,
   RefreshCw, MoreVertical, UserPlus, AlertCircle,
@@ -41,76 +43,64 @@ const onKeyActivate = (handler) => (e) => {
 const PERMISSION_CATEGORIES = [
   {
     id: "calling",
-    title: "Calling & Phone System",
-    description: "In-browser VoIP calling, incoming ring, and call recordings",
     icon: PhoneCall,
     color: "text-emerald-300 bg-emerald-500/10 border-emerald-500/30",
     permissions: [
       // One switch for both directions: the server checks the same permission to place a call and to ring this
       // person's browser (twilioVoice / voiceWebhooks). "Receive Inbound Calls" was never read and was removed.
-      { key: "make_calls", label: "Make & Receive Calls", description: "Place browser calls via the dialer and ring this person's browser on incoming calls" },
-      { key: "recordings", label: "Access Call Recordings", description: "Open the Call Recordings page to listen to and download recordings and voicemails (only admins can delete)" },
+      { key: "make_calls" },
+      { key: "recordings" },
     ],
   },
   {
     id: "conversations",
-    title: "Messaging & 2-Way Inbox",
-    description: "SMS, WhatsApp, and 2-way conversation threads",
     icon: MessageSquare,
     color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
-      { key: "view", label: "View Conversations", description: "Access inbox threads and message history" },
-      { key: "send", label: "Send SMS & WhatsApp", description: "Compose and dispatch outbound messages" },
-      { key: "delete", label: "Delete Conversations", description: "Delete messages or conversation threads" },
+      { key: "view" },
+      { key: "send" },
+      { key: "delete" },
     ],
   },
   {
     id: "contacts",
-    title: "Contacts & Leads",
-    description: "Customer database, contact editing, and CSV export",
     icon: Users,
     color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
-      { key: "view", label: "View Contacts", description: "Browse contacts, smart lists, and contact details" },
-      { key: "create", label: "Create Contacts", description: "Add new contacts manually or through import" },
-      { key: "edit", label: "Edit Contacts", description: "Update names, tags, notes, and custom fields" },
-      { key: "delete", label: "Delete Contacts", description: "Permanently delete contact records" },
-      { key: "export_import", label: "Export / Bulk Actions", description: "Export contacts to CSV and run bulk actions" },
+      { key: "view" },
+      { key: "create" },
+      { key: "edit" },
+      { key: "delete" },
+      { key: "export_import" },
     ],
   },
   {
     id: "calendars",
-    title: "Calendars & Appointments",
-    description: "Booking, appointment management, and schedules",
     icon: Calendar,
     color: "text-amber-300 bg-amber-500/10 border-amber-500/30",
     permissions: [
-      { key: "view", label: "View Calendars", description: "View schedule and team booking calendars" },
-      { key: "book", label: "Book Appointments", description: "Schedule appointments with contacts" },
-      { key: "delete", label: "Cancel Appointments", description: "Cancel or remove existing bookings" },
+      { key: "view" },
+      { key: "book" },
+      { key: "delete" },
     ],
   },
   {
     id: "opportunities",
-    title: "Opportunities & Pipelines",
-    description: "Sales pipelines, deal stages, and revenue tracking",
     icon: TrendingUp,
     color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
-      { key: "view", label: "View Pipelines", description: "View opportunity boards and deal stages" },
-      { key: "edit", label: "Create & Update Deals", description: "Move deal stages and change deal values" },
-      { key: "delete", label: "Delete Deals", description: "Remove deals from sales pipelines" },
+      { key: "view" },
+      { key: "edit" },
+      { key: "delete" },
     ],
   },
   {
     id: "marketing",
-    title: "Marketing",
-    description: "Campaigns, email templates, and other marketing tools (workflows are set per sub-account in My Staff)",
     icon: Zap,
     color: "text-rose-300 bg-rose-500/10 border-rose-500/30",
     permissions: [
-      { key: "view", label: "View Marketing", description: "Open the Marketing pages" },
-      { key: "edit", label: "Edit & Send Campaigns", description: "Create, change and send campaigns" },
+      { key: "view" },
+      { key: "edit" },
     ],
   },
 ];
@@ -159,13 +149,16 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
 };
 
 const COUNTRY_CODES = [
-  { code: "91", flag: "🇮🇳", label: "+91 (IN)" },
-  { code: "1", flag: "🇺🇸", label: "+1 (US)" },
-  { code: "44", flag: "🇬🇧", label: "+44 (UK)" },
-  { code: "971", flag: "🇦🇪", label: "+971 (UAE)" },
-  { code: "61", flag: "🇦🇺", label: "+61 (AU)" },
-  { code: "1", flag: "🇨🇦", label: "+1 (CA)" },
+  { code: "91", flag: "🇮🇳", id: "in" },
+  { code: "1", flag: "🇺🇸", id: "us" },
+  { code: "44", flag: "🇬🇧", id: "uk" },
+  { code: "971", flag: "🇦🇪", id: "uae" },
+  { code: "61", flag: "🇦🇺", id: "au" },
+  { code: "1", flag: "🇨🇦", id: "ca" },
 ];
+
+// Copy-to-clipboard field names (also the copiedField state) and their labels.
+const COPY_LABEL = { Email: "team.copy.email", Password: "team.copy.password", "Login URL": "team.copy.login_url" };
 
 const selectCls =
   "h-8 cursor-pointer rounded-lg border border-line-2 bg-surface-3 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-line-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50";
@@ -182,46 +175,20 @@ const roleChipCls =
 const fieldLabel = "block text-[12.5px] font-medium text-ink-2";
 const checkboxCls = "h-4 w-4 flex-shrink-0 cursor-pointer rounded border-line-2 bg-surface-3 accent-[#2563eb]";
 
+// Text lives in pages/team.json under team.guide.<id> (summary, can.a…, cannot.a…).
 const ROLE_GUIDE = [
-  {
-    title: "Platform Admin",
-    icon: Shield,
-    summary: "The whole platform. The only role that crosses agency boundaries.",
-    can: ["Create, suspend and delete agencies", "Full access to every agency's data", "Manage platform users and roles", "Platform settings and audit logs"],
-    cannot: [],
-  },
-  {
-    title: "Agency Owner",
-    icon: Building2,
-    summary: "Full control of their own agency, never another agency's data.",
-    can: ["Full access to all sub-accounts in their agency", "Invite members, assign roles, suspend members", "Manage agency billing and settings"],
-    cannot: ["No access to other agencies"],
-  },
-  {
-    title: "Sub-Account Admin",
-    icon: UserCheck,
-    summary: "Full admin of their assigned sub-accounts only.",
-    can: ["Invite and remove staff on assigned sub-accounts", "Assign roles and permissions in the sub-account", "Full CRM access on assigned sub-accounts"],
-    cannot: ["Cannot create sub-accounts or manage the agency"],
-  },
-  {
-    title: "Staff",
-    icon: Users,
-    summary: "Permission-based access to assigned sub-accounts.",
-    can: ["Create and edit contacts, conversations, opportunities", "Two-way conversations and the dialer"],
-    cannot: ["No delete access unless granted", "No team, billing or settings access"],
-  },
-  {
-    title: "Viewer",
-    icon: Eye,
-    summary: "Read-only access to assigned sub-accounts.",
-    can: ["View dashboard, contacts, conversations, opportunities and reports"],
-    cannot: ["Cannot create, edit, delete or send", "No staff or settings management"],
-  },
+  { id: "platform_admin", icon: Shield, can: ["a", "b", "c", "d"], cannot: [] },
+  { id: "agency_owner", icon: Building2, can: ["a", "b", "c"], cannot: ["a"] },
+  { id: "sub_account_admin", icon: UserCheck, can: ["a", "b", "c"], cannot: ["a"] },
+  { id: "staff", icon: Users, can: ["a", "b"], cannot: ["a", "b"] },
+  { id: "viewer", icon: Eye, can: ["a"], cannot: ["a", "b"] },
 ];
+const ROLE_IDS = new Set(["platform_admin", "agency_owner", "sub_account_admin", "sub_account_owner", "staff", "viewer"]);
 
 export default function Team({ inSettings = false }) {
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
+  const { t } = useTranslation("pages");
+  const roleLabel = (role) => (ROLE_IDS.has(role) ? t(`team.roles.${role}`) : role);
   const navigate = useNavigate();
   const [members, setMembers] = useState([]);
   const [subAccounts, setSubAccounts] = useState([]);
@@ -283,28 +250,13 @@ export default function Team({ inSettings = false }) {
   const isAdmin = Boolean(user?.hasAgencyAccess);
   const canGrantOwnerRoles = Boolean(user?.isPlatformAdmin);
   const ROLE_OPTIONS = canGrantOwnerRoles
-    ? [
-        { value: "platform_admin", label: "Platform Admin" },
-        { value: "agency_owner", label: "Agency Owner" },
-        { value: "sub_account_admin", label: "Sub-Account Admin" },
-        { value: "staff", label: "Staff" },
-        { value: "viewer", label: "Viewer" },
-      ]
+    ? ["platform_admin", "agency_owner", "sub_account_admin", "staff", "viewer"].map((value) => ({ value, label: roleLabel(value) }))
     : [
         // GHL "Agency Admin": an owner can add co-owners to their own agency.
-        { value: "agency_owner", label: "Agency Owner (co-admin)" },
-        { value: "sub_account_admin", label: "Sub-Account Admin" },
-        { value: "staff", label: "Staff" },
-        { value: "viewer", label: "Viewer" },
+        { value: "agency_owner", label: t("team.roles.agency_owner_co") },
+        ...["sub_account_admin", "staff", "viewer"].map((value) => ({ value, label: roleLabel(value) })),
       ];
-  const ROLE_META = {
-    platform_admin: { label: "Platform Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-    agency_owner: { label: "Agency Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-    sub_account_admin: { label: "Sub-Account Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-    sub_account_owner: { label: "Sub-Account Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
-    staff: { label: "Staff", style: "text-ink-2 bg-surface-3 border-line" },
-    viewer: { label: "Viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
-  };
+  const ROLE_META = Object.fromEntries([...ROLE_IDS].map((id) => [id, { label: roleLabel(id) }]));
 
   const load = async () => {
     if (!isAdmin) { setLoading(false); return; }
@@ -329,7 +281,7 @@ export default function Team({ inSettings = false }) {
       setSubAccounts(accs);
     } catch (err) {
       console.error("Error loading team data:", err);
-      setError(err.message || "Failed to load team data");
+      setError(err.message || t("team.toasts.load_failed"));
     } finally {
       setLoading(false);
     }
@@ -342,29 +294,29 @@ export default function Team({ inSettings = false }) {
   // Deletes the person's sign-in and profile (server: accountDeletion "delete_login"); their records stay.
   const handleDeleteLogin = async (m, memberName) => {
     const ok = await confirmAction({
-      title: `Delete the login of ${memberName}?`,
+      title: t("team.delete_login.title", { name: memberName }),
       description: [
-        "They can no longer sign in, and their profile and connected mailbox and calendar are removed.",
-        "Everything they created or were assigned (contacts, opportunities, tasks, notes, messages, workflows) stays in the sub-accounts exactly as it is.",
-        "This cannot be undone. To block access but keep the login, use Suspend Member instead.",
+        t("team.delete_login.line1"),
+        t("team.delete_login.line2"),
+        t("team.delete_login.line3"),
         "",
-        "Type their email address to confirm.",
+        t("team.delete_login.line4"),
       ].join("\n"),
-      confirmText: "Delete Login",
+      confirmText: t("team.delete_login.confirm"),
       typeToConfirm: m.email || memberName,
     });
     if (!ok) return;
     setWorking(m.id);
     try {
       const res = await deleteStaffLogin(m.id);
-      toast.success(`Deleted the login of ${memberName}`, {
+      toast.success(t("team.toasts.deleted", { name: memberName }), {
         description: res?.login === "kept_member_login"
-          ? "They are also a member of a course portal, so that sign-in was kept; their team access is gone."
-          : "Their records were kept.",
+          ? t("team.toasts.deleted_kept")
+          : t("team.toasts.deleted_records"),
       });
       load();
     } catch (err) {
-      toast.error(err?.message || "Could not delete the login");
+      toast.error(err?.message || t("team.toasts.delete_failed"));
     } finally {
       setWorking(null);
     }
@@ -378,12 +330,12 @@ export default function Team({ inSettings = false }) {
 
     try {
       await vpsCallable("setUserStatus")({ uid, ...patch });
-      toast.success("Team member permissions updated");
+      toast.success(t("team.toasts.updated"));
       load();
     } catch (err) {
       console.error("Failed to update member status:", err);
-      setError(err.message || "Failed to update team member");
-      toast.error(err.message || "Failed to update team member");
+      setError(err.message || t("team.toasts.update_failed"));
+      toast.error(err.message || t("team.toasts.update_failed"));
       load();
     } finally {
       setWorking(null);
@@ -408,10 +360,10 @@ export default function Team({ inSettings = false }) {
 
     try {
       await vpsCallable("setUserStatus")({ uid: member.id, assigned_subaccounts: newAssignments });
-      toast.success(`${isCurrentlyAssigned ? "Removed" : "Assigned"} sub-account for ${member.display_name || member.email}`);
+      toast.success(t(isCurrentlyAssigned ? "team.toasts.matrix_removed" : "team.toasts.matrix_assigned", { name: member.display_name || member.email }));
     } catch (err) {
       console.error("Failed matrix update:", err);
-      toast.error("Failed to update sub-account assignment");
+      toast.error(t("team.toasts.matrix_failed"));
       load();
     }
   };
@@ -443,13 +395,13 @@ export default function Team({ inSettings = false }) {
         assigned_subaccounts: newAssignments,
       });
 
-      toast.success(`Sub-accounts updated (${newAssignments.length} assigned)`);
+      toast.success(t("team.toasts.subs_updated", { n: formatNumber(newAssignments.length) }));
       setAssignModalUser(null);
       load();
     } catch (err) {
       console.error("Failed to save sub-account assignments:", err);
-      setError(err.message || "Failed to save sub-account assignments");
-      toast.error(err.message || "Failed to save sub-account assignments");
+      setError(err.message || t("team.toasts.subs_failed"));
+      toast.error(err.message || t("team.toasts.subs_failed"));
       load();
     } finally {
       setSavingAssignments(false);
@@ -474,7 +426,7 @@ export default function Team({ inSettings = false }) {
     const link = `${window.location.origin}/login`;
     navigator.clipboard.writeText(link);
     setCopiedLink(true);
-    toast.success("Registration link copied to clipboard!");
+    toast.success(t("team.toasts.link_copied"));
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
@@ -509,7 +461,7 @@ export default function Team({ inSettings = false }) {
     }
     const member = members.find((m) => m.id === req.requester_uid);
     if (!member) {
-      toast.info(loading ? "The team list is still loading. Try again in a moment." : `${req.requester_name || req.requester_email || "This person"} isn't on your team list.`);
+      toast.info(loading ? t("team.toasts.list_loading") : (req.requester_name || req.requester_email) ? t("team.toasts.not_on_team", { name: req.requester_name || req.requester_email }) : t("team.toasts.not_on_team_anon"));
       return false;
     }
     setActiveTab("roster");
@@ -540,7 +492,7 @@ export default function Team({ inSettings = false }) {
   const applyPresetToMember = (roleKey) => {
     const template = DEFAULT_PERMISSIONS_BY_ROLE[roleKey] || DEFAULT_PERMISSIONS_BY_ROLE.staff;
     setMemberPermissions(JSON.parse(JSON.stringify(template)));
-    toast.info(`Applied ${ROLE_META[roleKey]?.label || roleKey} permission preset`);
+    toast.info(t("team.toasts.preset_applied", { role: ROLE_META[roleKey]?.label || roleKey }));
   };
 
   const applyPresetToInvite = (roleKey) => {
@@ -560,11 +512,11 @@ export default function Team({ inSettings = false }) {
       setMembers((prev) =>
         prev.map((m) => (m.id === targetUid ? { ...m, permissions: memberPermissions } : m))
       );
-      toast.success(`Permissions updated for ${permModalUser.display_name || permModalUser.email}`);
+      toast.success(t("team.toasts.perms_updated", { name: permModalUser.display_name || permModalUser.email }));
       setPermModalUser(null);
     } catch (err) {
       console.error("Failed to save permissions:", err);
-      toast.error(err.message || "Failed to save permissions");
+      toast.error(err.message || t("team.toasts.perms_failed"));
     } finally {
       setSavingPermissions(false);
     }
@@ -573,11 +525,11 @@ export default function Team({ inSettings = false }) {
   const handleCreateTeamMember = async (e) => {
     e.preventDefault();
     if (!inviteEmail) {
-      toast.error("Email is required");
+      toast.error(t("team.toasts.email_required"));
       return;
     }
     if (!autoGeneratePassword && (!customPassword || customPassword.length < 6)) {
-      toast.error("Password must be at least 6 characters");
+      toast.error(t("team.toasts.password_short"));
       return;
     }
 
@@ -587,7 +539,7 @@ export default function Team({ inSettings = false }) {
       let cleanPhone = null;
       if (rawDigits.length > 0) {
         if (rawDigits.length < 7) {
-          toast.error("Phone number is too short. Please enter a valid number (at least 7 digits) or leave it blank.");
+          toast.error(t("team.toasts.phone_short"));
           setSendingInvite(false);
           return;
         }
@@ -608,7 +560,7 @@ export default function Team({ inSettings = false }) {
       });
 
       if (res.data?.success) {
-        toast.success(`Team member ${inviteEmail} created successfully!`);
+        toast.success(t("team.toasts.member_created", { email: inviteEmail }));
         setCreatedMemberResult(res.data);
         setInviteModalOpen(false);
         // Reset form
@@ -623,11 +575,11 @@ export default function Team({ inSettings = false }) {
         setShowInvitePerms(false);
         load();
       } else {
-        throw new Error(res.data?.message || "Failed to add member");
+        throw new Error(res.data?.message || t("team.toasts.add_failed"));
       }
     } catch (err) {
       console.error("Failed to add team member:", err);
-      toast.error(err.message || "Failed to add team member");
+      toast.error(err.message || t("team.toasts.add_member_failed"));
     } finally {
       setSendingInvite(false);
     }
@@ -637,7 +589,7 @@ export default function Team({ inSettings = false }) {
     if (!text) return;
     navigator.clipboard.writeText(text);
     setCopiedField(fieldName);
-    toast.success(`${fieldName} copied to clipboard!`);
+    toast.success(t("team.toasts.copied", { label: COPY_LABEL[fieldName] ? t(COPY_LABEL[fieldName]) : fieldName }));
     setTimeout(() => setCopiedField(""), 2000);
   };
 
@@ -717,9 +669,9 @@ export default function Team({ inSettings = false }) {
   );
 
   const viewTabs = [
-    { key: "roster", label: "Members", count: agencyMembers.length },
-    { key: "matrix", label: "Sub-Account Access", count: agencySubAccounts.length },
-    { key: "roles", label: "Roles & Permissions" },
+    { key: "roster", label: t("team.tabs.members"), count: agencyMembers.length },
+    { key: "matrix", label: t("team.tabs.matrix"), count: agencySubAccounts.length },
+    { key: "roles", label: t("team.tabs.roles") },
   ];
 
   const openInvite = () => {
@@ -730,12 +682,12 @@ export default function Team({ inSettings = false }) {
   if (!isAdmin) {
     return (
       <Page width="wide">
-        <PageHeader title="Team" description="Manage who can access your agency and its sub-accounts." />
+        <PageHeader title={t("team.title")} description={t("team.desc_locked")} />
         <Section>
           <EmptyState
             icon={Lock}
-            title="Admin access required"
-            body="Only agency admins can view and manage team access. Ask an agency owner to change your role."
+            title={t("team.locked.title")}
+            body={t("team.locked.body")}
           />
         </Section>
       </Page>
@@ -745,17 +697,17 @@ export default function Team({ inSettings = false }) {
   return (
     <Page width="wide">
       <PageHeader
-        title="Team"
-        description="Manage member roles, feature permissions and which sub-accounts each person can open."
+        title={t("team.title")}
+        description={t("team.desc")}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={load} disabled={loading}>
               <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
-              Refresh
+              {t("common:actions.refresh")}
             </Button>
             <Button size="sm" onClick={openInvite}>
               <UserPlus aria-hidden="true" />
-              Invite Member
+              {t("team.invite_member")}
             </Button>
           </>
         }
@@ -773,15 +725,15 @@ export default function Team({ inSettings = false }) {
       />
 
       <StatGrid>
-        <StatCard label="Members" value={agencyMembers.length} hint={`${adminCount} admin${adminCount === 1 ? "" : "s"}`} icon={Users} />
+        <StatCard label={t("team.stats.members")} value={agencyMembers.length} hint={t("team.stats.admins", { count: adminCount })} icon={Users} />
         <StatCard
-          label="Active"
+          label={t("team.stats.active")}
           value={activeCount}
-          hint={`${agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0}% of members`}
+          hint={t("team.stats.active_pct", { pct: formatNumber(agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0) })}
           icon={ShieldCheck}
         />
-        <StatCard label="Pending Approval" value={pendingCount} hint={pendingCount > 0 ? "Needs review" : "All approved"} icon={Clock} />
-        <StatCard label="Sub-Accounts" value={agencySubAccounts.length} hint="Available to assign" icon={Building2} />
+        <StatCard label={t("team.stats.pending")} value={pendingCount} hint={pendingCount > 0 ? t("team.stats.needs_review") : t("team.stats.all_approved")} icon={Clock} />
+        <StatCard label={t("team.stats.sub_accounts")} value={agencySubAccounts.length} hint={t("team.stats.available")} icon={Building2} />
       </StatGrid>
 
       {error && (
@@ -790,7 +742,7 @@ export default function Team({ inSettings = false }) {
             <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setError("")} className="h-7 text-red-300 hover:text-red-200">Dismiss</Button>
+          <Button variant="ghost" size="sm" onClick={() => setError("")} className="h-7 text-red-300 hover:text-red-200">{t("team.dismiss")}</Button>
         </div>
       )}
 
@@ -802,17 +754,17 @@ export default function Team({ inSettings = false }) {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" aria-hidden="true" />
               <Input
                 type="search"
-                aria-label="Search members"
+                aria-label={t("team.roster.search_aria")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, email or role…"
+                placeholder={t("team.roster.search_ph")}
                 className="h-8 pl-9 text-[13px]"
               />
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {user?.isPlatformAdmin && agencies.length > 0 && (
                 <select
-                  aria-label="Filter by agency"
+                  aria-label={t("team.roster.agency_filter_aria")}
                   value={selectedAgencyFilter}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -822,7 +774,7 @@ export default function Team({ inSettings = false }) {
                   }}
                   className={selectCls}
                 >
-                  <option value="all">All agencies ({members.length})</option>
+                  <option value="all">{t("team.roster.all_agencies", { n: formatNumber(members.length) })}</option>
                   {agencies.map((ag) => {
                     const agCount = members.filter(m => m.agency_id === ag.id).length;
                     return (
@@ -835,32 +787,30 @@ export default function Team({ inSettings = false }) {
               )}
               <Segmented
                 items={[
-                  { key: "all", label: "All" },
-                  { key: "active", label: "Active" },
-                  { key: "pending", label: `Pending${pendingCount ? ` ${pendingCount}` : ""}` },
-                  { key: "suspended", label: "Suspended" },
+                  { key: "all", label: t("team.filter.all") },
+                  { key: "active", label: t("team.filter.active") },
+                  { key: "pending", label: pendingCount ? t("team.filter.pending_n", { n: formatNumber(pendingCount) }) : t("team.filter.pending") },
+                  { key: "suspended", label: t("team.filter.suspended") },
                 ]}
                 value={statusFilter}
                 onChange={setStatusFilter}
               />
               <select
-                aria-label="Filter by role"
+                aria-label={t("team.roster.role_filter_aria")}
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 className={selectCls}
               >
-                <option value="all">All roles</option>
-                <option value="platform_admin">Platform Admin</option>
-                <option value="agency_owner">Agency Owner</option>
-                <option value="sub_account_admin">Sub-Account Admin</option>
-                <option value="staff">Staff</option>
-                <option value="viewer">Viewer</option>
+                <option value="all">{t("team.roster.all_roles")}</option>
+                {["platform_admin", "agency_owner", "sub_account_admin", "staff", "viewer"].map((r) => (
+                  <option key={r} value={r}>{roleLabel(r)}</option>
+                ))}
               </select>
             </div>
           </Toolbar>
 
           {loading ? (
-            <div className="divide-y divide-line" aria-busy="true" aria-label="Loading members…">
+            <div className="divide-y divide-line" aria-busy="true" aria-label={t("team.roster.loading_aria")}>
               {[0, 1, 2].map((i) => (
                 <div key={i} className="flex h-11 items-center gap-3 px-4">
                   <div className="h-7 w-7 rounded-full bg-surface-3" />
@@ -873,22 +823,22 @@ export default function Team({ inSettings = false }) {
             agencyMembers.length === 0 ? (
               <EmptyState
                 icon={Users}
-                title="No team members yet"
-                body="Invite a colleague to give them access to your agency and its sub-accounts."
+                title={t("team.roster.empty_title")}
+                body={t("team.roster.empty_body")}
                 action={
                   <Button size="sm" onClick={openInvite}>
-                    <UserPlus aria-hidden="true" /> Invite Member
+                    <UserPlus aria-hidden="true" /> {t("team.invite_member")}
                   </Button>
                 }
               />
             ) : (
               <EmptyState
                 icon={Search}
-                title="No members match these filters"
-                body="Change the search or filters to see more members."
+                title={t("team.roster.no_match_title")}
+                body={t("team.roster.no_match_body")}
                 action={
                   <Button variant="outline" size="sm" onClick={() => { setSearchQuery(""); setStatusFilter("all"); setRoleFilter("all"); }}>
-                    Clear Filters
+                    {t("team.roster.clear_filters")}
                   </Button>
                 }
               />
@@ -898,12 +848,12 @@ export default function Team({ inSettings = false }) {
               <table className="w-full min-w-[760px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-line text-[12px] text-ink-3">
-                    <th scope="col" className="h-9 px-4 font-medium">Member</th>
-                    {user?.isPlatformAdmin && <th scope="col" className="h-9 px-4 font-medium">Agency</th>}
-                    <th scope="col" className="h-9 px-4 font-medium">Role</th>
-                    <th scope="col" className="h-9 px-4 font-medium">Status</th>
-                    <th scope="col" className="h-9 px-4 font-medium">Sub-Account Access</th>
-                    <th scope="col" className="h-9 px-4 text-right font-medium"><span className="sr-only">Actions</span></th>
+                    <th scope="col" className="h-9 px-4 font-medium">{t("team.roster.col_member")}</th>
+                    {user?.isPlatformAdmin && <th scope="col" className="h-9 px-4 font-medium">{t("team.roster.col_agency")}</th>}
+                    <th scope="col" className="h-9 px-4 font-medium">{t("team.roster.col_role")}</th>
+                    <th scope="col" className="h-9 px-4 font-medium">{t("team.roster.col_status")}</th>
+                    <th scope="col" className="h-9 px-4 font-medium">{t("team.roster.col_access")}</th>
+                    <th scope="col" className="h-9 px-4 text-right font-medium"><span className="sr-only">{t("team.roster.col_actions")}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line text-[13px]">
@@ -932,7 +882,7 @@ export default function Team({ inSettings = false }) {
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate font-medium text-ink">{memberName}</span>
-                                {isSelf && <span className="text-[11.5px] text-ink-4">(you)</span>}
+                                {isSelf && <span className="text-[11.5px] text-ink-4">{t("team.roster.you")}</span>}
                               </div>
                               <p className="truncate text-[12px] text-ink-3">{m.email}</p>
                             </div>
@@ -941,14 +891,14 @@ export default function Team({ inSettings = false }) {
 
                         {user?.isPlatformAdmin && (
                           <td className="px-4 py-2 text-ink-2">
-                            {agencies.find((ag) => ag.id === m.agency_id)?.name || m.agency_id || "Global"}
+                            {agencies.find((ag) => ag.id === m.agency_id)?.name || m.agency_id || t("team.roster.global")}
                           </td>
                         )}
 
                         <td className="px-4 py-2">
                           {canEditRole && !isSelf ? (
                             <select
-                              aria-label={`Role for ${memberName}`}
+                              aria-label={t("team.roster.role_for_aria", { name: memberName })}
                               value={m.role}
                               disabled={working === m.id}
                               onChange={(e) => updateStatus(m.id, { role: e.target.value })}
@@ -968,15 +918,15 @@ export default function Team({ inSettings = false }) {
                         </td>
 
                         <td className="px-4 py-2">
-                          {m.status === "active" && <StatusPill tone="green">Active</StatusPill>}
-                          {m.status === "pending" && <StatusPill tone="amber">Pending</StatusPill>}
-                          {m.status === "suspended" && <StatusPill tone="red">Suspended</StatusPill>}
+                          {m.status === "active" && <StatusPill tone="green">{t("team.status.active")}</StatusPill>}
+                          {m.status === "pending" && <StatusPill tone="amber">{t("team.status.pending")}</StatusPill>}
+                          {m.status === "suspended" && <StatusPill tone="red">{t("team.status.suspended")}</StatusPill>}
                           <ResetReadiness verification={m.contact_verification} />
                         </td>
 
                         <td className="px-4 py-2">
                           {isMemberAdmin ? (
-                            <span className="text-ink-3">All sub-accounts</span>
+                            <span className="text-ink-3">{t("team.roster.all_sub_accounts")}</span>
                           ) : assignedCount > 0 ? (
                             <div className="flex flex-wrap items-center gap-1.5">
                               {effectiveAssigned.slice(0, 2).map((accId) => (
@@ -990,22 +940,22 @@ export default function Team({ inSettings = false }) {
                               <button
                                 type="button"
                                 onClick={() => openAssignModal(m)}
-                                aria-label={`Edit sub-accounts for ${memberName}`}
+                                aria-label={t("team.roster.edit_subs_aria", { name: memberName })}
                                 className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
                               >
-                                Edit
+                                {t("common:actions.edit")}
                               </button>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <StatusPill tone="amber">None assigned</StatusPill>
+                              <StatusPill tone="amber">{t("team.roster.none_assigned")}</StatusPill>
                               {m.status !== "pending" && (
                                 <button
                                   type="button"
                                   onClick={() => openAssignModal(m)}
                                   className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
                                 >
-                                  Assign
+                                  {t("team.roster.assign")}
                                 </button>
                               )}
                             </div>
@@ -1021,11 +971,11 @@ export default function Team({ inSettings = false }) {
                               className="h-7 px-2 text-[12.5px]"
                             >
                               <Shield className="text-ink-3" aria-hidden="true" />
-                              Permissions
+                              {t("team.roster.permissions")}
                             </Button>
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <Button aria-label={`More actions for ${memberName}`} variant="ghost" size="icon" className="h-7 w-7">
+                                <Button aria-label={t("team.roster.more_aria", { name: memberName })} variant="ghost" size="icon" className="h-7 w-7">
                                   <MoreVertical className="text-ink-3" aria-hidden="true" />
                                 </Button>
                               </DropdownMenuTrigger>
@@ -1034,43 +984,43 @@ export default function Team({ inSettings = false }) {
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem onClick={() => openPermissionsModal(m)} className="cursor-pointer">
                                   <Shield className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
-                                  Edit Permissions
+                                  {t("team.roster.edit_permissions")}
                                 </DropdownMenuItem>
                                 {m.status === "pending" && (
                                   <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "active" })} className="cursor-pointer">
                                     <UserCheck className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
-                                    Approve Member
+                                    {t("team.roster.approve")}
                                   </DropdownMenuItem>
                                 )}
                                 {!isMemberAdmin && m.status !== "pending" && (
                                   <DropdownMenuItem onClick={() => openAssignModal(m)} className="cursor-pointer">
                                     <Building2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
-                                    Assign Sub-Accounts ({assignedCount})
+                                    {t("team.roster.assign_subs", { n: formatNumber(assignedCount) })}
                                   </DropdownMenuItem>
                                 )}
                                 {!isSelf && m.email && m.status !== "pending" && (
                                   <DropdownMenuItem onClick={() => sendResetLink(m.email)} className="cursor-pointer">
                                     <KeyRound className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
-                                    Send Password Reset
+                                    {t("team.roster.send_reset")}
                                   </DropdownMenuItem>
                                 )}
                                 {((m.status === "active" && !isSelf) || m.status === "suspended") && <DropdownMenuSeparator />}
                                 {m.status === "active" && !isSelf && (
                                   <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "suspended" })} className="cursor-pointer text-red-400 focus:bg-red-500/10 focus:text-red-300">
                                     <UserX className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Suspend Member
+                                    {t("team.roster.suspend")}
                                   </DropdownMenuItem>
                                 )}
                                 {m.status === "suspended" && (
                                   <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "active" })} className="cursor-pointer">
                                     <CheckCircle2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
-                                    Reinstate Member
+                                    {t("team.roster.reinstate")}
                                   </DropdownMenuItem>
                                 )}
                                 {!isSelf && m.role !== "platform_admin" && (
                                   <DropdownMenuItem onClick={() => handleDeleteLogin(m, memberName)} className="cursor-pointer text-red-400 focus:bg-red-500/10 focus:text-red-300">
                                     <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Delete Login…
+                                    {t("team.roster.delete_login")}
                                   </DropdownMenuItem>
                                 )}
                               </DropdownMenuContent>
@@ -1091,14 +1041,14 @@ export default function Team({ inSettings = false }) {
       {activeTab === "matrix" && (
         <Section
           flush
-          title="Sub-Account Access"
-          description="Select a cell to grant or remove a member's access to a sub-account. Changes save right away. Admins can open every sub-account."
+          title={t("team.matrix.title")}
+          description={t("team.matrix.desc")}
         >
           {agencySubAccounts.length === 0 ? (
             <EmptyState
               icon={Building2}
-              title="No sub-accounts to assign"
-              body="Create a sub-account first, then come back to choose who can open it."
+              title={t("team.matrix.empty_title")}
+              body={t("team.matrix.empty_body")}
               className="border-t border-line"
             />
           ) : (
@@ -1107,7 +1057,7 @@ export default function Team({ inSettings = false }) {
                 <thead>
                   <tr className="border-b border-line text-[12px] text-ink-3">
                     <th scope="col" className="sticky left-0 z-10 h-9 min-w-[220px] border-r border-line bg-surface-1 px-4 font-medium">
-                      Member
+                      {t("team.matrix.member")}
                     </th>
                     {agencySubAccounts.map((acc) => (
                       <th scope="col" key={acc.id} className="h-9 min-w-[130px] max-w-[180px] truncate px-3 text-center font-medium">
@@ -1125,7 +1075,7 @@ export default function Team({ inSettings = false }) {
                         <th scope="row" className="sticky left-0 z-10 h-11 truncate border-r border-line bg-surface-1 px-4 text-left font-medium text-ink transition-colors group-hover:bg-surface-2">
                           <div className="flex items-center gap-2">
                             <span className="truncate">{memberName}</span>
-                            {isMemberAdmin && <span className="text-[11.5px] font-normal text-ink-4">Admin</span>}
+                            {isMemberAdmin && <span className="text-[11.5px] font-normal text-ink-4">{t("team.matrix.admin")}</span>}
                           </div>
                         </th>
                         {agencySubAccounts.map((acc) => {
@@ -1138,14 +1088,14 @@ export default function Team({ inSettings = false }) {
                           return (
                             <td key={acc.id} className="px-3 text-center">
                               {isMemberAdmin ? (
-                                <span className="text-[12px] text-ink-4">Full access</span>
+                                <span className="text-[12px] text-ink-4">{t("team.matrix.full_access")}</span>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => toggleMatrixAssignment(m, acc.id)}
                                   aria-pressed={isAssigned}
-                                  aria-label={`${isAssigned ? "Remove" : "Grant"} ${memberName} access to ${acc.name}`}
-                                  title={isAssigned ? `Remove access to ${acc.name}` : `Grant access to ${acc.name}`}
+                                  aria-label={t(isAssigned ? "team.matrix.remove_aria" : "team.matrix.grant_aria", { name: memberName, account: acc.name })}
+                                  title={t(isAssigned ? "team.matrix.remove_title" : "team.matrix.grant_title", { account: acc.name })}
                                   className={cn(
                                     "inline-grid h-7 w-7 place-items-center rounded-md border transition-colors",
                                     isAssigned
@@ -1173,21 +1123,21 @@ export default function Team({ inSettings = false }) {
       {activeTab === "roles" && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {ROLE_GUIDE.map((r) => (
-            <section key={r.title} className="panel p-5">
+            <section key={r.id} className="panel p-5">
               <div className="flex items-center gap-2">
                 <r.icon className="h-4 w-4 text-ink-4" aria-hidden="true" />
-                <h3 className="text-[14px] font-semibold text-ink">{r.title}</h3>
+                <h3 className="text-[14px] font-semibold text-ink">{roleLabel(r.id)}</h3>
               </div>
-              <p className="mt-1 text-[12.5px] text-ink-3">{r.summary}</p>
+              <p className="mt-1 text-[12.5px] text-ink-3">{t(`team.guide.${r.id}.summary`)}</p>
               <ul className="mt-4 space-y-2 border-t border-line pt-4 text-[13px]">
-                {r.can.map((t) => (
-                  <li key={t} className="flex items-start gap-2 text-ink-2">
-                    <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-emerald-400" aria-hidden="true" /> {t}
+                {r.can.map((k) => (
+                  <li key={k} className="flex items-start gap-2 text-ink-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-emerald-400" aria-hidden="true" /> {t(`team.guide.${r.id}.can.${k}`)}
                   </li>
                 ))}
-                {r.cannot.map((t) => (
-                  <li key={t} className="flex items-start gap-2 text-ink-3">
-                    <Lock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" /> {t}
+                {r.cannot.map((k) => (
+                  <li key={k} className="flex items-start gap-2 text-ink-3">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" /> {t(`team.guide.${r.id}.cannot.${k}`)}
                   </li>
                 ))}
               </ul>
@@ -1200,16 +1150,16 @@ export default function Team({ inSettings = false }) {
       <Dialog open={inviteModalOpen} onOpenChange={setInviteModalOpen}>
         <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Invite Team Member</DialogTitle>
+            <DialogTitle>{t("team.invite.title")}</DialogTitle>
             <DialogDescription>
-              We create their account and email them how to sign in.
+              {t("team.invite.desc")}
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleCreateTeamMember} className="space-y-5 pt-1">
             {user?.isPlatformAdmin && agencies.length > 0 && (
               <div className="space-y-1.5">
-                <label htmlFor="invite-agency" className={fieldLabel}>Agency</label>
+                <label htmlFor="invite-agency" className={fieldLabel}>{t("team.invite.agency")}</label>
                 <select
                   id="invite-agency"
                   value={inviteAgencyId}
@@ -1225,23 +1175,23 @@ export default function Team({ inSettings = false }) {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="invite-first-name" className={fieldLabel}>First name</label>
+                <label htmlFor="invite-first-name" className={fieldLabel}>{t("team.invite.first_name")}</label>
                 <Input
                   id="invite-first-name"
                   type="text"
                   autoComplete="off"
-                  placeholder="Jane"
+                  placeholder={t("team.invite.first_ph")}
                   value={inviteFirstName}
                   onChange={(e) => setInviteFirstName(e.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="invite-last-name" className={fieldLabel}>Last name</label>
+                <label htmlFor="invite-last-name" className={fieldLabel}>{t("team.invite.last_name")}</label>
                 <Input
                   id="invite-last-name"
                   type="text"
                   autoComplete="off"
-                  placeholder="Doe"
+                  placeholder={t("team.invite.last_ph")}
                   value={inviteLastName}
                   onChange={(e) => setInviteLastName(e.target.value)}
                 />
@@ -1251,13 +1201,13 @@ export default function Team({ inSettings = false }) {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="invite-email" className={fieldLabel}>
-                  Email <span className="text-ink-4">(required)</span>
+                  {t("team.invite.email")} <span className="text-ink-4">{t("team.invite.required")}</span>
                 </label>
                 <Input
                   id="invite-email"
                   required
                   type="email"
-                  placeholder="colleague@company.com"
+                  placeholder={t("team.invite.email_ph")}
                   name="invite-email"
                   autoComplete="off"
                   spellCheck={false}
@@ -1266,16 +1216,16 @@ export default function Team({ inSettings = false }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="invite-phone" className={fieldLabel}>Phone <span className="text-ink-4">(for code sign-in)</span></label>
+                <label htmlFor="invite-phone" className={fieldLabel}>{t("team.invite.phone")} <span className="text-ink-4">{t("team.invite.phone_hint")}</span></label>
                 <div className="flex gap-2">
                   <select
-                    aria-label="Country code"
+                    aria-label={t("team.invite.country_aria")}
                     value={inviteCountryCode}
                     onChange={(e) => setInviteCountryCode(e.target.value)}
                     className={cn(selectCls, "h-9 w-24")}
                   >
                     {COUNTRY_CODES.map((c) => (
-                      <option key={c.label} value={c.code}>{c.flag} +{c.code}</option>
+                      <option key={c.id} value={c.code}>{c.flag} +{c.code}</option>
                     ))}
                   </select>
                   <Input
@@ -1294,7 +1244,7 @@ export default function Team({ inSettings = false }) {
             </div>
 
             <fieldset>
-              <legend className={cn(fieldLabel, "mb-1.5")}>Role</legend>
+              <legend className={cn(fieldLabel, "mb-1.5")}>{t("team.invite.role")}</legend>
               <div className="grid grid-cols-2 gap-2">
                 {ROLE_OPTIONS.map((opt) => {
                   const selected = inviteRole === opt.value;
@@ -1325,7 +1275,7 @@ export default function Team({ inSettings = false }) {
             {subAccounts.length > 0 && (
               <fieldset>
                 <div className="mb-1.5 flex items-center justify-between">
-                  <legend className={fieldLabel}>Sub-account access</legend>
+                  <legend className={fieldLabel}>{t("team.invite.access")}</legend>
                   <button
                     type="button"
                     onClick={() => {
@@ -1337,7 +1287,7 @@ export default function Team({ inSettings = false }) {
                     }}
                     className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300"
                   >
-                    {inviteSubAccounts.length === subAccounts.length ? "Clear All" : "Select All"}
+                    {inviteSubAccounts.length === subAccounts.length ? t("team.invite.clear_all") : t("team.invite.select_all")}
                   </button>
                 </div>
                 <div className="max-h-36 divide-y divide-line overflow-y-auto rounded-lg border border-line">
@@ -1375,22 +1325,22 @@ export default function Team({ inSettings = false }) {
                   onChange={(e) => setAutoGeneratePassword(e.target.checked)}
                   className={checkboxCls}
                 />
-                Generate a temporary password <span className="text-ink-4">(recommended)</span>
+                {t("team.invite.gen_password")} <span className="text-ink-4">{t("team.invite.recommended")}</span>
               </label>
               {!autoGeneratePassword && (
                 <div className="space-y-1.5">
-                  <label htmlFor="invite-password" className={fieldLabel}>Temporary password</label>
+                  <label htmlFor="invite-password" className={fieldLabel}>{t("team.invite.temp_password")}</label>
                   <Input
                     id="invite-password"
                     type="text"
                     autoComplete="new-password"
                     spellCheck={false}
-                    placeholder="At least 6 characters"
+                    placeholder={t("team.invite.password_ph")}
                     value={customPassword}
                     onChange={(e) => setCustomPassword(e.target.value)}
                     aria-describedby="invite-password-hint"
                   />
-                  <p id="invite-password-hint" className="text-[12px] text-ink-3">Use at least 6 characters. They can change it after signing in.</p>
+                  <p id="invite-password-hint" className="text-[12px] text-ink-3">{t("team.invite.password_hint")}</p>
                 </div>
               )}
             </div>
@@ -1403,8 +1353,8 @@ export default function Team({ inSettings = false }) {
                 className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
               >
                 <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-ink">Feature permissions</p>
-                  <p className="truncate text-[12px] text-ink-3">Using the {ROLE_META[inviteRole]?.label || inviteRole} preset. Expand to fine-tune.</p>
+                  <p className="text-[13px] font-medium text-ink">{t("team.invite.perms")}</p>
+                  <p className="truncate text-[12px] text-ink-3">{t("team.invite.perms_preset", { role: ROLE_META[inviteRole]?.label || inviteRole })}</p>
                 </div>
                 {showInvitePerms ? <ChevronUp className="h-4 w-4 flex-shrink-0 text-ink-3" aria-hidden="true" /> : <ChevronDown className="h-4 w-4 flex-shrink-0 text-ink-3" aria-hidden="true" />}
               </button>
@@ -1412,30 +1362,30 @@ export default function Team({ inSettings = false }) {
               {showInvitePerms && (
                 <div className="max-h-72 space-y-3 overflow-y-auto border-t border-line p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[12px] text-ink-3">Apply a preset, then adjust single permissions.</p>
+                    <p className="text-[12px] text-ink-3">{t("team.invite.preset_hint")}</p>
                     <div className="flex items-center gap-1.5">
                       <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => applyPresetToInvite("sub_account_admin")}>
-                        Grant All
+                        {t("team.invite.grant_all")}
                       </Button>
                       <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => applyPresetToInvite("viewer")}>
-                        Read Only
+                        {t("team.invite.read_only")}
                       </Button>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {PERMISSION_CATEGORIES.map((cat) => (
                       <div key={cat.id} className="rounded-lg border border-line bg-surface-2 p-3">
-                        <h4 className="text-[12.5px] font-semibold text-ink">{cat.title}</h4>
+                        <h4 className="text-[12.5px] font-semibold text-ink">{t(`team.perm.${cat.id}.title`)}</h4>
                         <div className="mt-2 space-y-1">
                           {cat.permissions.map((perm) => {
                             const isEnabled = Boolean(invitePermissions?.[cat.id]?.[perm.key]);
                             return (
                               <label
                                 key={perm.key}
-                                title={perm.description}
+                                title={t(`team.perm.${cat.id}.${perm.key}.description`)}
                                 className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-1.5 py-1 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-3"
                               >
-                                {perm.label}
+                                {t(`team.perm.${cat.id}.${perm.key}.label`)}
                                 <input
                                   type="checkbox"
                                   checked={isEnabled}
@@ -1455,21 +1405,21 @@ export default function Team({ inSettings = false }) {
 
             <p className="flex items-start gap-2 text-[12.5px] text-ink-3">
               <Mail className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
-              They get a welcome email with their sign-in email, a password or set-password link, and how to sign in with a code.
+              {t("team.invite.welcome_note")}
             </p>
 
             <DialogFooter className="gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => setInviteModalOpen(false)}>
-                Cancel
+                {t("common:actions.cancel")}
               </Button>
               <Button type="submit" disabled={sendingInvite}>
                 {sendingInvite ? (
                   <>
                     <RefreshCw className="animate-spin" aria-hidden="true" />
-                    Sending Invite…
+                    {t("team.invite.sending")}
                   </>
                 ) : (
-                  "Send Invite"
+                  t("team.invite.send")
                 )}
               </Button>
             </DialogFooter>
@@ -1484,17 +1434,18 @@ export default function Team({ inSettings = false }) {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Member added</DialogTitle>
+            <DialogTitle>{t("team.created.title")}</DialogTitle>
             <DialogDescription asChild>
               <div>
                 {createdMemberResult?.emailSent ? (
                   <p>
-                    We emailed the sign-in details to{" "}
-                    <span className="font-medium text-ink-2">{createdMemberResult?.member?.email}</span>.
+                    <Trans t={t} i18nKey="team.created.emailed" values={{ email: createdMemberResult?.member?.email }} components={{ b: <span className="font-medium text-ink-2" /> }} />
                   </p>
                 ) : (
                   <p className="mt-1 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-left text-[12.5px] text-amber-300">
-                    The account is ready, but the welcome email was not sent{createdMemberResult?.emailError ? ` (${createdMemberResult.emailError.replace(/\.+$/, "")})` : ""}. Share the details below with them.
+                    {createdMemberResult?.emailError
+                      ? t("team.created.not_sent_reason", { reason: createdMemberResult.emailError.replace(/\.+$/, "") })
+                      : t("team.created.not_sent")}
                   </p>
                 )}
               </div>
@@ -1503,41 +1454,44 @@ export default function Team({ inSettings = false }) {
 
           <div className="divide-y divide-line rounded-lg border border-line bg-surface-2">
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[12px] text-ink-3">Role</span>
-              <span className={roleChipCls}>{ROLE_META[createdMemberResult?.member?.role]?.label || createdMemberResult?.member?.role || "Staff"}</span>
+              <span className="text-[12px] text-ink-3">{t("team.created.role")}</span>
+              <span className={roleChipCls}>{ROLE_META[createdMemberResult?.member?.role]?.label || createdMemberResult?.member?.role || roleLabel("staff")}</span>
             </div>
             <CredentialRow
-              label="Sign-in email"
+              label={t("team.created.signin_email")}
+              copyLabel={t("team.copy.email")}
               value={createdMemberResult?.member?.email}
               copied={copiedField === "Email"}
               onCopy={() => copyToClipboard(createdMemberResult?.member?.email, "Email")}
             />
             {createdMemberResult?.tempPassword ? (
               <CredentialRow
-                label="Temporary password"
+                label={t("team.created.temp_password")}
+                copyLabel={t("team.copy.password")}
                 value={createdMemberResult?.tempPassword}
                 copied={copiedField === "Password"}
                 onCopy={() => copyToClipboard(createdMemberResult?.tempPassword, "Password")}
               />
             ) : (
               <p className="px-3 py-2 text-[12.5px] text-ink-3">
-                {createdMemberResult?.isNew ? "We emailed them a link to set their password." : "They already had an account and keep their own password."}
+                {createdMemberResult?.isNew ? t("team.created.set_link") : t("team.created.existing")}
               </p>
             )}
             <CredentialRow
-              label="Sign-in URL"
+              label={t("team.created.signin_url")}
+              copyLabel={t("team.copy.login_url")}
               value={`${window.location.origin}/login`}
               copied={copiedField === "Login URL"}
               onCopy={() => copyToClipboard(`${window.location.origin}/login`, "Login URL")}
             />
           </div>
           <p className="text-[12.5px] text-ink-3">
-            They can sign in now with the password, or with a one-time code sent to their phone or email.
+            {t("team.created.signin_note")}
           </p>
 
           <DialogFooter>
             <Button onClick={() => setCreatedMemberResult(null)} className="w-full sm:w-auto">
-              Done
+              {t("common:actions.done")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1547,9 +1501,9 @@ export default function Team({ inSettings = false }) {
       <Dialog open={Boolean(assignModalUser)} onOpenChange={(isOpen) => !isOpen && setAssignModalUser(null)}>
         <DialogContent className="flex max-h-[85vh] max-w-xl flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="border-b border-line px-5 pb-4 pt-5">
-            <DialogTitle>Assign Sub-Accounts</DialogTitle>
+            <DialogTitle>{t("team.assign.title")}</DialogTitle>
             <DialogDescription>
-              Choose which sub-accounts <span className="font-medium text-ink-2">{assignModalUser?.display_name || assignModalUser?.email}</span> can open.
+              <Trans t={t} i18nKey="team.assign.desc" values={{ name: assignModalUser?.display_name || assignModalUser?.email }} components={{ b: <span className="font-medium text-ink-2" /> }} />
             </DialogDescription>
           </DialogHeader>
 
@@ -1559,15 +1513,15 @@ export default function Team({ inSettings = false }) {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                 <Input
                   type="search"
-                  aria-label="Search sub-accounts"
+                  aria-label={t("team.assign.search_aria")}
                   value={subAccountSearch}
                   onChange={(e) => setSubAccountSearch(e.target.value)}
-                  placeholder="Search sub-accounts…"
+                  placeholder={t("team.assign.search_ph")}
                   className="h-8 pl-9 text-[13px]"
                 />
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={selectAllSubAccounts}>Select All</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={deselectAllSubAccounts}>Clear</Button>
+              <Button type="button" size="sm" variant="outline" onClick={selectAllSubAccounts}>{t("team.assign.select_all")}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={deselectAllSubAccounts}>{t("common:actions.clear")}</Button>
             </div>
 
             <div className="max-h-72 flex-1 divide-y divide-line overflow-y-auto rounded-lg border border-line">
@@ -1603,20 +1557,20 @@ export default function Team({ inSettings = false }) {
                 );
               })}
               {filteredSubAccountsInModal.length === 0 && (
-                <EmptyState compact icon={Search} title="No matching sub-accounts" body={`Nothing matches "${subAccountSearch}". Try another name or city.`} />
+                <EmptyState compact icon={Search} title={t("team.assign.no_match_title")} body={t("team.assign.no_match_body", { q: subAccountSearch })} />
               )}
             </div>
           </div>
 
           <DialogFooter className="flex items-center gap-2 border-t border-line px-5 py-3 sm:justify-between">
             <p className="text-[12.5px] tabular-nums text-ink-3">
-              {selectedSubAccountIds.length} of {subAccounts.length} selected
-              {selectedSubAccountIds.length === 0 && <span className="text-amber-300"> · no access</span>}
+              {t("team.assign.selected", { selected: formatNumber(selectedSubAccountIds.length), total: formatNumber(subAccounts.length) })}
+              {selectedSubAccountIds.length === 0 && <span className="text-amber-300"> · {t("team.assign.no_access")}</span>}
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setAssignModalUser(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" onClick={() => setAssignModalUser(null)}>{t("common:actions.cancel")}</Button>
               <Button size="sm" onClick={handleSaveAssignments} disabled={savingAssignments}>
-                {savingAssignments ? "Saving…" : "Save Access"}
+                {savingAssignments ? t("common:status.saving") : t("team.assign.save")}
               </Button>
             </div>
           </DialogFooter>
@@ -1627,23 +1581,21 @@ export default function Team({ inSettings = false }) {
       <Dialog open={Boolean(permModalUser)} onOpenChange={(isOpen) => !isOpen && setPermModalUser(null)}>
         <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="border-b border-line px-5 pb-4 pt-5">
-            <DialogTitle>Feature Permissions</DialogTitle>
+            <DialogTitle>{t("team.perms.title")}</DialogTitle>
             <DialogDescription>
-              Choose what <span className="font-medium text-ink-2">{permModalUser?.display_name || permModalUser?.email}</span>
-              {" "}({ROLE_META[permModalUser?.role]?.label || permModalUser?.role}) can do in their sub-accounts.
-              {" "}Admins and owners always have full access. Where a sub-account sets this person's permissions in
-              {" "}Settings &gt; My Staff, those settings win for that area.
+              <Trans t={t} i18nKey="team.perms.desc" values={{ name: permModalUser?.display_name || permModalUser?.email, role: ROLE_META[permModalUser?.role]?.label || permModalUser?.role }} components={{ b: <span className="font-medium text-ink-2" /> }} />
+              {" "}{t("team.perms.desc_more")}
             </DialogDescription>
             <div className="flex flex-wrap items-center gap-2 pt-3">
-              <span className="text-[12px] text-ink-3">Apply preset</span>
+              <span className="text-[12px] text-ink-3">{t("team.perms.apply_preset")}</span>
               <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("sub_account_admin")}>
-                Full Access
+                {t("team.perms.full_access")}
               </Button>
               <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("staff")}>
-                Standard Staff
+                {t("team.perms.standard")}
               </Button>
               <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("viewer")}>
-                Read Only
+                {t("team.perms.read_only")}
               </Button>
             </div>
           </DialogHeader>
@@ -1655,8 +1607,8 @@ export default function Team({ inSettings = false }) {
                   <div className="flex items-start gap-2.5 border-b border-line px-4 py-3">
                     <cat.icon className="mt-0.5 h-4 w-4 flex-shrink-0 text-ink-4" aria-hidden="true" />
                     <div>
-                      <h4 className="text-[13px] font-semibold text-ink">{cat.title}</h4>
-                      <p className="text-[12px] text-ink-3">{cat.description}</p>
+                      <h4 className="text-[13px] font-semibold text-ink">{t(`team.perm.${cat.id}.title`)}</h4>
+                      <p className="text-[12px] text-ink-3">{t(`team.perm.${cat.id}.description`)}</p>
                     </div>
                   </div>
                   <div className="p-1.5">
@@ -1673,8 +1625,8 @@ export default function Team({ inSettings = false }) {
                           className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                         >
                           <div className="min-w-0">
-                            <p className={cn("text-[13px] font-medium", isChecked ? "text-ink" : "text-ink-3")}>{perm.label}</p>
-                            <p className="text-[12px] leading-snug text-ink-4">{perm.description}</p>
+                            <p className={cn("text-[13px] font-medium", isChecked ? "text-ink" : "text-ink-3")}>{t(`team.perm.${cat.id}.${perm.key}.label`)}</p>
+                            <p className="text-[12px] leading-snug text-ink-4">{t(`team.perm.${cat.id}.${perm.key}.description`)}</p>
                           </div>
                           <span
                             aria-hidden="true"
@@ -1695,17 +1647,17 @@ export default function Team({ inSettings = false }) {
           </div>
 
           <DialogFooter className="flex items-center gap-2 border-t border-line px-5 py-3 sm:justify-between">
-            <p className="text-[12.5px] text-ink-3">Changes apply as soon as you save.</p>
+            <p className="text-[12.5px] text-ink-3">{t("team.perms.footer")}</p>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPermModalUser(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" onClick={() => setPermModalUser(null)}>{t("common:actions.cancel")}</Button>
               <Button size="sm" onClick={handleSavePermissions} disabled={savingPermissions}>
                 {savingPermissions ? (
                   <>
                     <RefreshCw className="animate-spin" aria-hidden="true" />
-                    Saving…
+                    {t("common:status.saving")}
                   </>
                 ) : (
-                  "Save Permissions"
+                  t("team.perms.save")
                 )}
               </Button>
             </div>
@@ -1716,16 +1668,17 @@ export default function Team({ inSettings = false }) {
   );
 }
 
-function CredentialRow({ label, value, copied, onCopy }) {
+function CredentialRow({ label, copyLabel, value, copied, onCopy }) {
+  const { t } = useTranslation("pages");
   return (
     <div className="flex items-center justify-between gap-2 px-3 py-2">
       <div className="min-w-0">
         <p className="text-[12px] text-ink-3">{label}</p>
         <p className="truncate font-mono text-[12.5px] text-ink">{value}</p>
       </div>
-      <Button type="button" size="sm" variant="ghost" onClick={onCopy} className="h-7 px-2 text-[12px]" aria-label={`Copy ${label.toLowerCase()}`}>
+      <Button type="button" size="sm" variant="ghost" onClick={onCopy} className="h-7 px-2 text-[12px]" aria-label={t("team.copy.aria", { label: copyLabel || label })}>
         {copied ? <Check className="text-emerald-400" aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        {copied ? "Copied" : "Copy"}
+        {copied ? t("team.copy.copied") : t("common:actions.copy")}
       </Button>
     </div>
   );

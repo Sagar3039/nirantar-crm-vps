@@ -1,0 +1,82 @@
+{
+  "verify_failed": "No se pudo enviar el correo de verificación. Inténtalo de nuevo en unos minutos.",
+  "verify_sent_again": "Correo de verificación enviado de nuevo",
+  "too_many_tries": "Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.",
+  "not_verified": "Tu correo aún no está verificado. Abre el enlace del correo que te enviamos e inténtalo de nuevo.",
+  "login_first": "Primero inicia sesión o crea una cuenta",
+  "welcome": "¡Te damos la bienvenida a {{name}}!",
+  "the_sub_account": "la subcuenta",
+  "accept_failed": "No se pudo aceptar la invitación",
+  "accept_link_failed": "No se pudo aceptar el enlace de invitación",
+  "need_credentials": "Escribe tu correo y tu contraseña",
+  "email_in_use": "Ese correo ya tiene una cuenta. Inicia sesión o elige «¿Olvidaste tu contraseña?» para restablecerla con un código.",
+  "auth_failed": "Falló la autenticación",
+  "two_step": "Esta cuenta usa verificación en dos pasos. Inicia sesión con tu código y la invitación se abrirá de nuevo.",
+  "google_failed": "Falló el inicio de sesión con Google",
+  "checking": "Verificando el enlace de invitación…",
+  "reason": {
+    "not_found": {
+      "title": "Invitación no encontrada",
+      "desc": "Este enlace de invitación no es válido o no existe. Revisa la URL o pide una invitación nueva."
+    },
+    "revoked": {
+      "title": "Invitación revocada",
+      "desc": "Un administrador revocó este enlace de invitación. Pide un enlace de invitación nuevo."
+    },
+    "expired": {
+      "title": "Invitación caducada",
+      "desc": "Este enlace de invitación ha caducado. Contacta con el administrador de la subcuenta para pedir una invitación nueva."
+    },
+    "exhausted": {
+      "title": "Se alcanzó el máximo de usos",
+      "desc": "Este enlace de invitación alcanzó su número máximo de usos y no se puede volver a usar."
+    },
+    "error": {
+      "title": "No se pudo cargar la invitación",
+      "desc": "Ocurrió un error inesperado al verificar la invitación. Inténtalo más tarde."
+    },
+    "invalid": {
+      "title": "Invitación no válida",
+      "desc": "Este enlace ya no es válido."
+    }
+  },
+  "go_login": "Ir al inicio de sesión",
+  "invited": "¡Te han invitado!",
+  "join": "Únete a <b>{{name}}</b> en {{brand}}",
+  "sub_account": "Subcuenta",
+  "target": "Subcuenta:",
+  "location": "Ubicación",
+  "role": "Rol asignado:",
+  "invited_by": "Invitado por:",
+  "expires": "Caduca el:",
+  "restricted": "Solo para:",
+  "one_email": "una dirección de correo",
+  "logged_in_as": "Sesión iniciada como:",
+  "verify_title": "Verifica tu correo para unirte",
+  "verify_body": "Esta invitación es solo para una dirección, así que necesitamos confirmar que es tuya.",
+  "verify_sent": "Abre el enlace de verificación que enviamos a <b>{{email}}</b> y vuelve para continuar.",
+  "verify_done": "<b>{{email}}</b> ya está verificado. Elige continuar.",
+  "verify_send_failed": "No pudimos enviar un enlace de verificación a <b>{{email}}</b>. Elige Reenviar correo para intentarlo de nuevo.",
+  "verify_sending": "Enviando un enlace de verificación a <b>{{email}}</b>…",
+  "verified_continue": "Ya lo verifiqué, continuar",
+  "resend": "Reenviar correo",
+  "joining": "Uniéndote a la subcuenta…",
+  "accept": "Aceptar la invitación y unirme",
+  "not_you": "¿No eres tú? Usa otra cuenta",
+  "signup_heading": "Crea una cuenta para unirte",
+  "login_heading": "Inicia sesión para aceptar la invitación",
+  "google": "Continuar con Google",
+  "or": "o",
+  "full_name": "Tu nombre completo",
+  "name_ph": "Juan García",
+  "email": "Correo electrónico",
+  "email_ph": "tu@empresa.com",
+  "email_restricted_ph": "Usa la dirección invitada ({{hint}})",
+  "password": "Contraseña",
+  "forgot": "¿Olvidaste tu contraseña?",
+  "processing": "Procesando…",
+  "signup_join": "Crear cuenta y unirme",
+  "login_join": "Iniciar sesión y unirme",
+  "to_login": "¿Ya tienes una cuenta? Inicia sesión",
+  "to_signup": "¿Necesitas una cuenta? Regístrate"
+}

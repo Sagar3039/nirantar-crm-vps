@@ -1,0 +1,361 @@
+{
+  "title": "Team",
+  "desc_locked": "Manage who can access your agency and its sub-accounts.",
+  "desc": "Manage member roles, feature permissions and which sub-accounts each person can open.",
+  "locked": {
+    "title": "Admin access required",
+    "body": "Only agency admins can view and manage team access. Ask an agency owner to change your role."
+  },
+  "invite_member": "Invite Member",
+  "dismiss": "Dismiss",
+  "tabs": {
+    "members": "Members",
+    "matrix": "Sub-Account Access",
+    "roles": "Roles & Permissions"
+  },
+  "stats": {
+    "members": "Members",
+    "admins_one": "{{count}} admin",
+    "admins_other": "{{count}} admins",
+    "active": "Active",
+    "active_pct": "{{pct}}% of members",
+    "pending": "Pending Approval",
+    "needs_review": "Needs review",
+    "all_approved": "All approved",
+    "sub_accounts": "Sub-Accounts",
+    "available": "Available to assign"
+  },
+  "status": {
+    "active": "Active",
+    "pending": "Pending",
+    "suspended": "Suspended"
+  },
+  "filter": {
+    "all": "All",
+    "active": "Active",
+    "pending": "Pending",
+    "pending_n": "Pending {{n}}",
+    "suspended": "Suspended"
+  },
+  "roles": {
+    "platform_admin": "Platform Admin",
+    "agency_owner": "Agency Owner",
+    "agency_owner_co": "Agency Owner (co-admin)",
+    "sub_account_admin": "Sub-Account Admin",
+    "sub_account_owner": "Sub-Account Owner",
+    "staff": "Staff",
+    "viewer": "Viewer"
+  },
+  "roster": {
+    "search_aria": "Search members",
+    "search_ph": "Search by name, email or role…",
+    "agency_filter_aria": "Filter by agency",
+    "all_agencies": "All agencies ({{n}})",
+    "role_filter_aria": "Filter by role",
+    "all_roles": "All roles",
+    "loading_aria": "Loading members…",
+    "empty_title": "No team members yet",
+    "empty_body": "Invite a colleague to give them access to your agency and its sub-accounts.",
+    "no_match_title": "No members match these filters",
+    "no_match_body": "Change the search or filters to see more members.",
+    "clear_filters": "Clear Filters",
+    "col_member": "Member",
+    "col_agency": "Agency",
+    "col_role": "Role",
+    "col_status": "Status",
+    "col_access": "Sub-Account Access",
+    "col_actions": "Actions",
+    "you": "(you)",
+    "global": "Global",
+    "role_for_aria": "Role for {{name}}",
+    "all_sub_accounts": "All sub-accounts",
+    "edit_subs_aria": "Edit sub-accounts for {{name}}",
+    "none_assigned": "None assigned",
+    "assign": "Assign",
+    "permissions": "Permissions",
+    "more_aria": "More actions for {{name}}",
+    "edit_permissions": "Edit Permissions",
+    "approve": "Approve Member",
+    "assign_subs": "Assign Sub-Accounts ({{n}})",
+    "send_reset": "Send Password Reset",
+    "suspend": "Suspend Member",
+    "reinstate": "Reinstate Member",
+    "delete_login": "Delete Login…"
+  },
+  "matrix": {
+    "title": "Sub-Account Access",
+    "desc": "Select a cell to grant or remove a member's access to a sub-account. Changes save right away. Admins can open every sub-account.",
+    "empty_title": "No sub-accounts to assign",
+    "empty_body": "Create a sub-account first, then come back to choose who can open it.",
+    "member": "Member",
+    "admin": "Admin",
+    "full_access": "Full access",
+    "remove_aria": "Remove {{name}} access to {{account}}",
+    "grant_aria": "Grant {{name}} access to {{account}}",
+    "remove_title": "Remove access to {{account}}",
+    "grant_title": "Grant access to {{account}}"
+  },
+  "guide": {
+    "platform_admin": {
+      "summary": "The whole platform. The only role that crosses agency boundaries.",
+      "can": {
+        "a": "Create, suspend and delete agencies",
+        "b": "Full access to every agency's data",
+        "c": "Manage platform users and roles",
+        "d": "Platform settings and audit logs"
+      }
+    },
+    "agency_owner": {
+      "summary": "Full control of their own agency, never another agency's data.",
+      "can": {
+        "a": "Full access to all sub-accounts in their agency",
+        "b": "Invite members, assign roles, suspend members",
+        "c": "Manage agency billing and settings"
+      },
+      "cannot": {
+        "a": "No access to other agencies"
+      }
+    },
+    "sub_account_admin": {
+      "summary": "Full admin of their assigned sub-accounts only.",
+      "can": {
+        "a": "Invite and remove staff on assigned sub-accounts",
+        "b": "Assign roles and permissions in the sub-account",
+        "c": "Full CRM access on assigned sub-accounts"
+      },
+      "cannot": {
+        "a": "Cannot create sub-accounts or manage the agency"
+      }
+    },
+    "staff": {
+      "summary": "Permission-based access to assigned sub-accounts.",
+      "can": {
+        "a": "Create and edit contacts, conversations, opportunities",
+        "b": "Two-way conversations and the dialer"
+      },
+      "cannot": {
+        "a": "No delete access unless granted",
+        "b": "No team, billing or settings access"
+      }
+    },
+    "viewer": {
+      "summary": "Read-only access to assigned sub-accounts.",
+      "can": {
+        "a": "View dashboard, contacts, conversations, opportunities and reports"
+      },
+      "cannot": {
+        "a": "Cannot create, edit, delete or send",
+        "b": "No staff or settings management"
+      }
+    }
+  },
+  "perm": {
+    "calling": {
+      "title": "Calling & Phone System",
+      "description": "In-browser VoIP calling, incoming ring, and call recordings",
+      "make_calls": {
+        "label": "Make & Receive Calls",
+        "description": "Place browser calls via the dialer and ring this person's browser on incoming calls"
+      },
+      "recordings": {
+        "label": "Access Call Recordings",
+        "description": "Open the Call Recordings page to listen to and download recordings and voicemails (only admins can delete)"
+      }
+    },
+    "conversations": {
+      "title": "Messaging & 2-Way Inbox",
+      "description": "SMS, WhatsApp, and 2-way conversation threads",
+      "view": {
+        "label": "View Conversations",
+        "description": "Access inbox threads and message history"
+      },
+      "send": {
+        "label": "Send SMS & WhatsApp",
+        "description": "Compose and dispatch outbound messages"
+      },
+      "delete": {
+        "label": "Delete Conversations",
+        "description": "Delete messages or conversation threads"
+      }
+    },
+    "contacts": {
+      "title": "Contacts & Leads",
+      "description": "Customer database, contact editing, and CSV export",
+      "view": {
+        "label": "View Contacts",
+        "description": "Browse contacts, smart lists, and contact details"
+      },
+      "create": {
+        "label": "Create Contacts",
+        "description": "Add new contacts manually or through import"
+      },
+      "edit": {
+        "label": "Edit Contacts",
+        "description": "Update names, tags, notes, and custom fields"
+      },
+      "delete": {
+        "label": "Delete Contacts",
+        "description": "Permanently delete contact records"
+      },
+      "export_import": {
+        "label": "Export / Bulk Actions",
+        "description": "Export contacts to CSV and run bulk actions"
+      }
+    },
+    "calendars": {
+      "title": "Calendars & Appointments",
+      "description": "Booking, appointment management, and schedules",
+      "view": {
+        "label": "View Calendars",
+        "description": "View schedule and team booking calendars"
+      },
+      "book": {
+        "label": "Book Appointments",
+        "description": "Schedule appointments with contacts"
+      },
+      "delete": {
+        "label": "Cancel Appointments",
+        "description": "Cancel or remove existing bookings"
+      }
+    },
+    "opportunities": {
+      "title": "Opportunities & Pipelines",
+      "description": "Sales pipelines, deal stages, and revenue tracking",
+      "view": {
+        "label": "View Pipelines",
+        "description": "View opportunity boards and deal stages"
+      },
+      "edit": {
+        "label": "Create & Update Deals",
+        "description": "Move deal stages and change deal values"
+      },
+      "delete": {
+        "label": "Delete Deals",
+        "description": "Remove deals from sales pipelines"
+      }
+    },
+    "marketing": {
+      "title": "Marketing",
+      "description": "Campaigns, email templates, and other marketing tools (workflows are set per sub-account in My Staff)",
+      "view": {
+        "label": "View Marketing",
+        "description": "Open the Marketing pages"
+      },
+      "edit": {
+        "label": "Edit & Send Campaigns",
+        "description": "Create, change and send campaigns"
+      }
+    }
+  },
+  "delete_login": {
+    "title": "Delete the login of {{name}}?",
+    "line1": "They can no longer sign in, and their profile and connected mailbox and calendar are removed.",
+    "line2": "Everything they created or were assigned (contacts, opportunities, tasks, notes, messages, workflows) stays in the sub-accounts exactly as it is.",
+    "line3": "This cannot be undone. To block access but keep the login, use Suspend Member instead.",
+    "line4": "Type their email address to confirm.",
+    "confirm": "Delete Login"
+  },
+  "toasts": {
+    "deleted": "Deleted the login of {{name}}",
+    "deleted_kept": "They are also a member of a course portal, so that sign-in was kept; their team access is gone.",
+    "deleted_records": "Their records were kept.",
+    "delete_failed": "Could not delete the login",
+    "updated": "Team member permissions updated",
+    "update_failed": "Failed to update team member",
+    "load_failed": "Failed to load team data",
+    "matrix_removed": "Removed sub-account for {{name}}",
+    "matrix_assigned": "Assigned sub-account for {{name}}",
+    "matrix_failed": "Failed to update sub-account assignment",
+    "subs_updated": "Sub-accounts updated ({{n}} assigned)",
+    "subs_failed": "Failed to save sub-account assignments",
+    "link_copied": "Registration link copied to clipboard!",
+    "list_loading": "The team list is still loading. Try again in a moment.",
+    "not_on_team": "{{name}} isn't on your team list.",
+    "not_on_team_anon": "This person isn't on your team list.",
+    "preset_applied": "Applied {{role}} permission preset",
+    "perms_updated": "Permissions updated for {{name}}",
+    "perms_failed": "Failed to save permissions",
+    "email_required": "Email is required",
+    "password_short": "Password must be at least 6 characters",
+    "phone_short": "Phone number is too short. Please enter a valid number (at least 7 digits) or leave it blank.",
+    "member_created": "Team member {{email}} created successfully!",
+    "add_failed": "Failed to add member",
+    "add_member_failed": "Failed to add team member",
+    "copied": "{{label}} copied to clipboard!"
+  },
+  "invite": {
+    "title": "Invite Team Member",
+    "desc": "We create their account and email them how to sign in.",
+    "agency": "Agency",
+    "first_name": "First name",
+    "first_ph": "Jane",
+    "last_name": "Last name",
+    "last_ph": "Doe",
+    "email": "Email",
+    "required": "(required)",
+    "email_ph": "colleague@company.com",
+    "phone": "Phone",
+    "phone_hint": "(for code sign-in)",
+    "country_aria": "Country code",
+    "role": "Role",
+    "access": "Sub-account access",
+    "clear_all": "Clear All",
+    "select_all": "Select All",
+    "gen_password": "Generate a temporary password",
+    "recommended": "(recommended)",
+    "temp_password": "Temporary password",
+    "password_ph": "At least 6 characters",
+    "password_hint": "Use at least 6 characters. They can change it after signing in.",
+    "perms": "Feature permissions",
+    "perms_preset": "Using the {{role}} preset. Expand to fine-tune.",
+    "preset_hint": "Apply a preset, then adjust single permissions.",
+    "grant_all": "Grant All",
+    "read_only": "Read Only",
+    "welcome_note": "They get a welcome email with their sign-in email, a password or set-password link, and how to sign in with a code.",
+    "sending": "Sending Invite…",
+    "send": "Send Invite"
+  },
+  "created": {
+    "title": "Member added",
+    "emailed": "We emailed the sign-in details to <b>{{email}}</b>.",
+    "not_sent": "The account is ready, but the welcome email was not sent. Share the details below with them.",
+    "not_sent_reason": "The account is ready, but the welcome email was not sent ({{reason}}). Share the details below with them.",
+    "role": "Role",
+    "signin_email": "Sign-in email",
+    "temp_password": "Temporary password",
+    "set_link": "We emailed them a link to set their password.",
+    "existing": "They already had an account and keep their own password.",
+    "signin_url": "Sign-in URL",
+    "signin_note": "They can sign in now with the password, or with a one-time code sent to their phone or email."
+  },
+  "copy": {
+    "email": "Email",
+    "password": "Password",
+    "login_url": "Login URL",
+    "copied": "Copied",
+    "aria": "Copy {{label}}"
+  },
+  "assign": {
+    "title": "Assign Sub-Accounts",
+    "desc": "Choose which sub-accounts <b>{{name}}</b> can open.",
+    "search_aria": "Search sub-accounts",
+    "search_ph": "Search sub-accounts…",
+    "select_all": "Select All",
+    "no_match_title": "No matching sub-accounts",
+    "no_match_body": "Nothing matches \"{{q}}\". Try another name or city.",
+    "selected": "{{selected}} of {{total}} selected",
+    "no_access": "no access",
+    "save": "Save Access"
+  },
+  "perms": {
+    "title": "Feature Permissions",
+    "desc": "Choose what <b>{{name}}</b> ({{role}}) can do in their sub-accounts.",
+    "desc_more": "Admins and owners always have full access. Where a sub-account sets this person's permissions in Settings > My Staff, those settings win for that area.",
+    "apply_preset": "Apply preset",
+    "full_access": "Full Access",
+    "standard": "Standard Staff",
+    "read_only": "Read Only",
+    "footer": "Changes apply as soon as you save.",
+    "save": "Save Permissions"
+  }
+}
