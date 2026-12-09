@@ -9,7 +9,12 @@ import { switchSubAccountPath } from "@/lib/subAccountSwitchPath";
 import { sectionAccessIn } from "@/lib/subAccountSwitchAccess";
 import { useTranslation } from "@/i18n/react";
 
-export default function SubAccountSwitcher({ collapsed }) {
+/**
+ * `openAccount`: the sub-account whose pages are open (SubAccountLayout already loaded it). Shown as the current one
+ * even when the switcher's list leaves it out (a platform admin's list is the active agency's sub-accounts), so a
+ * sub-account page never reads "Agency View".
+ */
+export default function SubAccountSwitcher({ collapsed, openAccount = null }) {
   const { t } = useTranslation("shell");
   const { user } = useAuth();
   const [accounts, setAccounts] = useState([]);
@@ -62,11 +67,11 @@ export default function SubAccountSwitcher({ collapsed }) {
 
   useEffect(() => {
     if (accountId && accessibleAccounts.length > 0) {
-      setCurrent(accessibleAccounts.find((a) => a.id === accountId) || null);
+      setCurrent(accessibleAccounts.find((a) => a.id === accountId) || (openAccount?.id === accountId ? openAccount : null));
     } else {
-      setCurrent(null);
+      setCurrent(accountId && openAccount?.id === accountId ? openAccount : null);
     }
-  }, [accountId, accessibleAccounts]);
+  }, [accountId, accessibleAccounts, openAccount]);
 
   useEffect(() => {
     const handler = (e) => {

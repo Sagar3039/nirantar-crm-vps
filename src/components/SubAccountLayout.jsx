@@ -283,6 +283,8 @@ export default function SubAccountLayout() {
   // their sub-accounts, because the "checking access" render and the "ready" render ran a different number of hooks.
   // With the account doc, getScopedUser knows whether an agency owner owns THIS sub-account's agency.
   const scopedUser = useMemo(() => getScopedUser(user, accountId, docReady ? account : null), [user, accountId, docReady, account]);
+  // the top bar switcher shows this sub-account even when its own list leaves it out
+  const openAccount = useMemo(() => (docReady && account ? { id: accountId, ...account } : null), [docReady, account, accountId]);
   // Agency-driven shell: white-label, custom menu links, announcements, platform maintenance banner.
   const { agency, branding, platform } = useAgencyShell(docReady ? account?.agency_id : null);
   const customLinks = useMemo(() => subAccountMenuLinks(agency, accountId), [agency, accountId]);
@@ -616,7 +618,7 @@ export default function SubAccountLayout() {
 
         {/* Account Switcher */}
         <div className="flex-shrink-0 px-3 pb-3">
-          <SubAccountSwitcher collapsed={collapsed} />
+          <SubAccountSwitcher collapsed={collapsed} openAccount={openAccount} />
         </div>
 
         {/* Navigation - always the main menu */}

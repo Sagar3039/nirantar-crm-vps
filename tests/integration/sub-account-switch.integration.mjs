@@ -122,6 +122,16 @@ await click(buttons().find((b) => b.getAttribute('aria-haspopup') || /Alpha Clin
 await click(buttons().find((b) => b.getAttribute('aria-label') === 'Open Beta Dental dashboard'), 'open dashboard');
 check('the home icon opens the dashboard', current === '/account/B/dashboard', current);
 
+// A sub-account page whose sub-account is not in the switcher's list (a platform admin looking at another agency's
+// sub-account): the top bar shows its name (SubAccountLayout passes the loaded sub-account), never "Agency View".
+key += 1;
+await act(async () => {
+  root.render(h(MemoryRouter, { key, initialEntries: ['/account/Z/conversations'] },
+    h(Routes, null, h(Route, { path: '/account/:accountId/*', element: h(SubAccountSwitcher, { collapsed: false, openAccount: { id: 'Z', name: 'Zeta Outside', city: 'Goa' } }) }))));
+});
+await settle();
+check('a sub-account outside the list: its name, not Agency View', /Zeta Outside/.test(text()) && !/Agency View/.test(text()), text().slice(0, 200));
+
 // A staff member of A and B without the Payments permission in B: B's dashboard instead of a wall.
 const auth = authMock.useAuth();
 Object.assign(auth.user, {
