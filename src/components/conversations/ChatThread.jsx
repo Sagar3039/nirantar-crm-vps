@@ -40,6 +40,9 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
+import EmailFromPicker from "@/components/conversations/EmailFromPicker";
+import EmailRichEditor from "@/components/conversations/EmailRichEditor";
+import { fromPayload } from "@/lib/emailComposerModel";
 import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 import AiConversationTools from "@/components/ai/AiConversationTools";
 import { toast } from "sonner";
@@ -235,6 +238,10 @@ export default function ChatThread({
   const [threadChannelFilter, setThreadChannelFilter] = useState("all"); // "all" | "sms" | "email" | "whatsapp" | "notes" | "call"
   const [showCcBcc, setShowCcBcc] = useState(false);
   const [emailCc, setEmailCc] = useState("");
+  // Email: the chosen From ({ kind, email, provider?, name }) and the rich-text body (`message` keeps its plain text)
+  const [emailFrom, setEmailFrom] = useState(null);
+  const [emailHtml, setEmailHtml] = useState("");
+  const subjectRef = useRef(null);
   const [emailBcc, setEmailBcc] = useState("");
   const [uploading, setUploading] = useState(0); // files still uploading
   const [isMinimized, setIsMinimized] = useState(false);
@@ -259,7 +266,8 @@ export default function ChatThread({
 
   const handleSend = () => {
     if (channel === "Email") {
-      onSend({ cc: emailCc.trim(), bcc: emailBcc.trim() });
+      // the rich text (the server cleans it and keeps `message` as the plain-text alternative) and the chosen From
+      onSend({ cc: emailCc.trim(), bcc: emailBcc.trim(), ...(emailHtml ? { html: emailHtml } : {}), ...fromPayload(emailFrom) });
     } else if (channel === "Note") {
       onSend({ mentions: mentionedUids(message, staffList) });
     } else {
@@ -658,6 +666,13 @@ export default function ChatThread({
     const end = el && typeof el.selectionEnd === "number" ? el.selectionEnd : cur.length;
     setMessage(`${cur.slice(0, start)}${text}${cur.slice(end)}`);
     if (el) requestAnimationFrame(() => { try { el.focus(); el.setSelectionRange(start + text.length, start + text.length); } catch { /* gone */ } });
+  };
+  const insertInSubject = (text) => {
+    const el = subjectRef.current;
+    const cur = String(emailSubject || "");
+    const start = el && typeof el.selectionStart === "number" ? el.selectionStart : cur.length;
+    const end = el && typeof el.selectionEnd === "number" ? el.selectionEnd : cur.length;
+    setEmailSubject?.(`${cur.slice(0, start)}${text}${cur.slice(end)}`);
   };
   // What each field would say for this contact (empty values show nothing, never the raw tag).
   const mergePreview = { contact: contact || {}, user: currentUser || auth.currentUser || {}, location: { id: accountId } };
@@ -1123,38 +1138,24 @@ export default function ChatThread({
                       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 h-3 w-3 -translate-y-1/2 text-ink-4" />
                     </div>
                   ) : channel === "Email" ? (
-                    mailboxHook.connections.length > 1 ? (
-                      <div className="relative inline-block">
-                        <select
-                          aria-label={t("thread.composer.from_mailbox")}
-                          value={mailboxProvider || mailboxHook.selectedProvider || ""}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            mailboxHook.setSelectedProvider(val);
-                            onMailboxProviderChange?.(val);
-                          }}
-                          className="cursor-pointer appearance-none rounded bg-transparent py-0.5 pr-5 text-[12px] text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                        >
-                          {mailboxHook.connections.map((c) => (
-                            <option key={c.provider} value={c.provider}>
-                              {c.email} ({c.label})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 h-3 w-3 -translate-y-1/2 text-ink-4" />
-                      </div>
-                    ) : mailboxHook.connections.length === 1 ? (
-                      <span className="flex items-center gap-1.5 text-ink-2">
-                        {mailboxHook.connections[0].email}
-                        <span className="text-ink-4">{mailboxHook.connections[0].label}</span>
-                      </span>
-                    ) : (
-                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ink-2">
-                        {t("thread.composer.workspace_email", { defaultValue: "Workspace email" })}
-                        {workspaceEmail?.address && <span className="truncate text-ink-4">{workspaceEmail.address}</span>}
-                        {workspaceEmail?.problem && <span className="text-amber-300">{workspaceEmail.problem}</span>}
-                      </span>
-                    )
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                      {/* Gmail / Outlook, the sub-account's verified senders, or the default; plus the From name */}
+                      <EmailFromPicker
+                        accountId={accountId}
+                        uid={currentUser?.uid || auth.currentUser?.uid || ""}
+                        mailboxes={mailboxHook.connections}
+                        defaultProvider={mailboxProvider || mailboxHook.selectedProvider || null}
+                        value={emailFrom}
+                        onChange={(c) => {
+                          setEmailFrom(c);
+                          if (c?.kind === "mailbox" && c.provider) {
+                            mailboxHook.setSelectedProvider(c.provider);
+                            onMailboxProviderChange?.(c.provider);
+                          }
+                        }}
+                      />
+                      {workspaceEmail?.problem && emailFrom?.kind !== "mailbox" && <span className="text-amber-300">{workspaceEmail.problem}</span>}
+                    </span>
                   ) : (
                     <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || t("thread.composer.default_number")}</span>
                   )}
@@ -1191,12 +1192,14 @@ export default function ChatThread({
               <div className="border-b border-line px-3 py-1.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <input
+                    ref={subjectRef}
                     aria-label={t("thread.composer.subject_label")}
                     value={emailSubject || ""}
                     onChange={(e) => setEmailSubject?.(e.target.value)}
                     placeholder={t("thread.schedule.subject")}
                     className="w-full bg-transparent text-[13px] font-medium text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
+                  <MergeFieldPicker accountId={accountId} onInsert={insertInSubject} label={t("thread.composer.subject_merge")} preview={mergePreview} side="bottom" align="end" />
                   <AiAssistMenu accountId={accountId} value={emailSubject || ""} onChange={(v) => setEmailSubject?.(v)} surface="conversations" channel="email" field="subject" subjectSource={message} resetKey={contact?.id || ""} />
                   <button
                     type="button"
@@ -1254,40 +1257,54 @@ export default function ChatThread({
                     ))}
                   </div>
                 )}
-                <textarea
-                  ref={textareaRef}
-                  aria-label={isNoteChannel ? t("thread.composer.note_label") : t("thread.schedule.message")}
-                  value={message}
-                  onChange={(e) => { setMessage(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
-                  onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? message.length)}
-                  onKeyDown={(e) => {
-                    if (mentionList.length && (e.key === "Enter" || e.key === "Tab")) {
-                      e.preventDefault();
-                      pickMention(mentionList[0]);
-                      return;
+                {channel === "Email" ? (
+                  <EmailRichEditor
+                    value={message}
+                    html={emailHtml}
+                    onChange={({ html, text }) => { setEmailHtml(html); if (text !== message) setMessage(text); }}
+                    accountId={accountId}
+                    contactId={contact?.id}
+                    disabled={missingField}
+                    placeholder={missingField ? missingHint : t("thread.composer.placeholder", { name })}
+                    minHeight={isExpanded ? 150 : 72}
+                    preview={mergePreview}
+                  />
+                ) : (
+                  <textarea
+                    ref={textareaRef}
+                    aria-label={isNoteChannel ? t("thread.composer.note_label") : t("thread.schedule.message")}
+                    value={message}
+                    onChange={(e) => { setMessage(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+                    onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? message.length)}
+                    onKeyDown={(e) => {
+                      if (mentionList.length && (e.key === "Enter" || e.key === "Tab")) {
+                        e.preventDefault();
+                        pickMention(mentionList[0]);
+                        return;
+                      }
+                      if (mentionList.length && e.key === "Escape") {
+                        e.preventDefault();
+                        setMentionClosedAt(mention.start);
+                        return;
+                      }
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (!uploading) handleSend();
+                      }
+                    }}
+                    rows={isExpanded ? 7 : 3}
+                    disabled={missingField}
+                    placeholder={
+                      missingField
+                        ? missingHint
+                        : isNoteChannel
+                          ? t("thread.composer.note_placeholder")
+                          : t("thread.composer.placeholder", { name })
                     }
-                    if (mentionList.length && e.key === "Escape") {
-                      e.preventDefault();
-                      setMentionClosedAt(mention.start);
-                      return;
-                    }
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      if (!uploading) handleSend();
-                    }
-                  }}
-                  rows={isExpanded ? 7 : 3}
-                  disabled={missingField}
-                  placeholder={
-                    missingField
-                      ? missingHint
-                      : isNoteChannel
-                        ? t("thread.composer.note_placeholder")
-                        : t("thread.composer.placeholder", { name })
-                  }
-                  className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"
-                  style={{ minHeight: isExpanded ? "150px" : "64px" }}
-                />
+                    className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"
+                    style={{ minHeight: isExpanded ? "150px" : "64px" }}
+                  />
+                )}
                 {spell.layer}
                 {/* India DLT (sub-accounts that send SMS through MSG91): which approved template this text matches */}
                 {channel === "SMS" && !missingField && <DltAssist accountId={accountId} text={message} onUseTemplate={setMessage} className="mt-1.5" />}

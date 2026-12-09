@@ -25,7 +25,7 @@ import { getContact } from "../repo/contacts.js";
 import { sendRefusal } from "../conversations/access.js";
 import * as repo from "../conversations/repo.js";
 import { activityDoc, cleanAttachments, MAX_ATTACHMENT_BYTES } from "../conversations/model.js";
-import { isValidEmail } from "../email/service.js";
+import { absolutizeFileLinks, isValidEmail } from "../email/service.js";
 import { readBuffer } from "../files/store.js";
 import { replyToForContact } from "../email/inbound.js";
 import { cleanComposerHtml, composerPlainText } from "../email/composerHtml.js";
@@ -129,6 +129,8 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     if (!box && !replyTo && contact && inbound?.domain) replyTo = await replyToForContact(pool, inbound, ctx.accountId, contact.id).catch(() => null);
     let result;
     try {
+      // images uploaded in the composer: signed links a Gmail / Outlook mail can show (the SES path signs them itself)
+      if (box && html && files) html = absolutizeFileLinks(html, files);
       result = box
         ? await mailbox.send(box, { to: [to], subject, text: text || null, html: html || null, replyTo, fromName: senderName || undefined,
           attachments: mailed.map((a) => ({ filename: a.filename, content_type: a.contentType, data: a.content })) })

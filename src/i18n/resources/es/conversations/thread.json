@@ -232,7 +232,8 @@
     "send_now": "Enviar ahora",
     "write_first": "Primero escribe el mensaje y luego elige cuándo enviarlo.",
     "schedule_limited": "Programar envío (SMS, WhatsApp, correo)",
-    "schedule": "Programar envío…"
+    "schedule": "Programar envío…",
+    "subject_merge": "Insertar un valor personalizado en el asunto"
   },
   "snippets": {
     "no_account": "Falta el contexto de la subcuenta",

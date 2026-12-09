@@ -228,7 +228,8 @@
     "send_now": "Send Now",
     "write_first": "Write the message first, then pick when to send it.",
     "schedule_limited": "Schedule Send (SMS, WhatsApp, email)",
-    "schedule": "Schedule Send…"
+    "schedule": "Schedule Send…",
+    "subject_merge": "Insert a custom value in the subject"
   },
   "snippets": {
     "no_account": "Sub-account context missing",

@@ -958,9 +958,13 @@ export default function Conversations() {
           text,
           subAccountId: accountId,
           contactId: targetContact.id,
-          senderName: extraOpts?.fromName || senderLabel(u),
+          senderName: extraOpts?.senderName || extraOpts?.fromName || senderLabel(u),
           senderPhoto: u?.photoURL || "",
-          mailboxProvider: mailboxProvider || undefined,
+          // the From chosen in the composer: a workspace address (verified domain, the server checks) or a mailbox
+          ...(extraOpts?.transport === "workspace" && extraOpts?.from
+            ? { transport: "workspace", from: extraOpts.from }
+            : { mailboxProvider: extraOpts?.mailboxProvider || mailboxProvider || undefined }),
+          ...(extraOpts?.html ? { html: extraOpts.html } : {}),
           ...(files.length ? { attachments: files } : {}),
         });
       } else {
