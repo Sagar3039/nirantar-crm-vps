@@ -234,5 +234,47 @@
       "preparing": "Preparing… {{percent}}%",
       "start_import": "Start Import"
     }
+  },
+  "history": {
+    "tab_new": "New import",
+    "tab_history": "Import history",
+    "title": "Import history",
+    "description": "Every CSV import of this sub-account, newest first.",
+    "load_failed": "Could not load the import history.",
+    "filter_object": "What was imported",
+    "filter_status": "Status",
+    "refresh": "Refresh",
+    "empty_title": "No imports yet",
+    "empty_body": "Imports you run from a CSV file show here with their results.",
+    "running": "Running…",
+    "download_errors": "Errors",
+    "download_errors_for": "Download the errors of {{file}}",
+    "load_more": "Load more",
+    "objects": {
+      "all": "All objects",
+      "contacts": "Contacts",
+      "companies": "Companies",
+      "opportunities": "Opportunities"
+    },
+    "statuses": {
+      "all": "All statuses",
+      "running": "Running",
+      "completed": "Completed",
+      "with_errors": "With errors",
+      "failed": "Failed or cancelled"
+    },
+    "cols": {
+      "file": "File",
+      "object": "Object",
+      "status": "Status",
+      "rows": "Rows",
+      "created": "Created",
+      "updated": "Updated",
+      "failed": "Failed",
+      "by": "Imported by",
+      "started": "Started",
+      "completed": "Completed",
+      "actions": "Actions"
+    }
   }
 }

@@ -187,12 +187,15 @@ export async function findJobAccount(db, id) {
 }
 
 /** Newest first. running: only the ones still going. createdBy: only this person's. */
-export async function listJobs(db, accountId, { limit = 50, running = false, createdBy = null } = {}) {
+export async function listJobs(db, accountId, { limit = 50, running = false, createdBy = null, types = null, before = null } = {}) {
   const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const values = [accountId];
   let where = "sub_account_id = $1";
   if (running) where += ` AND status = ANY ($${values.push(RUNNING)}::text[])`;
   if (createdBy) where += ` AND created_by_uid = $${values.push(createdBy)}`;
+  // Import history: only these job types; "before" pages on (older than that job's time).
+  if (Array.isArray(types) && types.length) where += ` AND type = ANY ($${values.push(types)}::text[])`;
+  if (before) where += ` AND created_at < $${values.push(before)}::timestamptz`;
   const { rows } = await db.query(`SELECT * FROM jobs WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ${size}`, values);
   return rows;
 }

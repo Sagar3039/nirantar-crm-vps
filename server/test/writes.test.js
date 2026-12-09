@@ -300,6 +300,15 @@ describe("bulk jobs", () => {
     assert.equal(one.job.id, list.jobs[0].id);
     assert.equal((await call("GET", `/v1/jobs/${list.jobs[0].id}`, "outsider")).statusCode, 403);
     assert.equal((await call("GET", "/v1/jobs/job_nope")).statusCode, 404);
+    // Import history: only the asked types, paged by time; junk type names are ignored, not sent to SQL.
+    const adds = await ok("GET", "/v1/accounts/S1/jobs?types=contacts_add_tags,contacts_update_field&limit=200");
+    assert.ok(adds.jobs.length > 0 && adds.jobs.every((j) => ["contacts_add_tags", "contacts_update_field"].includes(j.type)));
+    const none = await ok("GET", "/v1/accounts/S1/jobs?types=contacts_import");
+    assert.equal(none.jobs.length, 0);
+    const oldest = adds.jobs[adds.jobs.length - 1].created_at;
+    const older = await ok("GET", `/v1/accounts/S1/jobs?types=contacts_add_tags,contacts_update_field&before=${encodeURIComponent(adds.jobs[0].created_at)}`);
+    assert.ok(older.jobs.every((j) => j.created_at < adds.jobs[0].created_at) && older.jobs.some((j) => j.created_at === oldest || adds.jobs.length === 1));
+    assert.ok((await ok("GET", "/v1/accounts/S1/jobs?types=x';drop table jobs;--")).jobs.length > 0, "a bad type name is dropped");
   });
 
   test("job changes are outbox events (ids only) for the live tray", async () => {
