@@ -29,7 +29,7 @@ describe('email in Conversations', () => {
   it('the composer names the workspace, not a provider', () => {
     const src = read('src/components/conversations/ChatThread.jsx');
     assert.doesNotMatch(src, /sendgrid/i);
-    assert.match(src, /Workspace email/);
+    assert.match(src, /<EmailFromPicker/); // the From picker (own mailbox, verified senders, the workspace default)
     assert.match(src, /useWorkspaceEmail\(accountId/);
   });
 
