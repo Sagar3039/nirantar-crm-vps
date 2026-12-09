@@ -98,6 +98,28 @@ describe('progress maths', () => {
     assert.deepEqual(keys(v2()), ['total', 'succeeded', 'failed', 'skipped']);
     assert.equal(M.statTiles(M.normalizeAction(v2())).find((t) => t.key === 'succeeded').label, 'Deleted');
   });
+  it('a bulk text always shows Undelivered, and every messaging tile its percentage of the right base', () => {
+    const keys = (raw) => M.statTiles(M.normalizeAction(raw)).map((t) => t.key);
+    assert.deepEqual(keys(v2({ type: 'send_sms' })), ['total', 'sent', 'delivered', 'undelivered', 'replied', 'failed', 'skipped']);
+    assert.ok(!keys(v2({ type: 'send_email' })).includes('undelivered'));
+    const tiles = M.statTiles(M.normalizeAction(v2({ type: 'send_sms', total: 1000, stats: { sent: 800, delivered: 600, undelivered: 150, replied: 45, failed: 50, skipped: 150 } })));
+    const by = Object.fromEntries(tiles.map((t) => [t.key, t]));
+    assert.equal(by.total.pct, undefined);
+    assert.deepEqual([by.sent.base, by.sent.pct], ['total', 80]);
+    assert.deepEqual([by.failed.base, by.failed.pct], ['total', 5]);
+    assert.deepEqual([by.skipped.base, by.skipped.pct], ['total', 15]);
+    assert.deepEqual([by.delivered.base, by.delivered.pct], ['sent', 75]);
+    assert.deepEqual([by.undelivered.base, by.undelivered.pct], ['sent', 18.8]);
+    assert.deepEqual([by.replied.base, by.replied.pct], ['delivered', 7.5]);
+    assert.equal(by.replied.baseLabel, 'of delivered');
+    assert.equal(by.sent.baseLabel, 'of total');
+    // Nothing sent yet: no percentage rather than 0 % or NaN.
+    const empty = Object.fromEntries(M.statTiles(M.normalizeAction(v2({ type: 'send_sms', total: 10, stats: {} }))).map((t) => [t.key, t]));
+    assert.equal(empty.delivered.pct, null);
+    assert.equal(empty.sent.pct, 0);
+    assert.equal(M.percentOf(1, 3), 33.3);
+    assert.equal(M.percentOf(5, 0), null);
+  });
   it('durations', () => {
     assert.equal(M.formatDuration(null), '—');
     assert.equal(M.formatDuration(400), 'under 1s');

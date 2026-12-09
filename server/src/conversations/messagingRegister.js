@@ -8,6 +8,7 @@
 import { recordingPublicRoutes, recordingRoutes, audioSecretFrom, startRecordingsWorker } from "../recordings/index.js";
 import { smsPublicRoutes, smsSettingsRoutes } from "../sms/index.js";
 import { bulkJobHandlers, bulkRoutes } from "./bulk.js";
+import { bulkErrorCodeRoutes } from "./bulkErrorCodes.js";
 import { triggerLinkPublicRoutes, triggerLinkRoutes } from "./triggerLinks.js";
 import { inboundHealthRoutes, startInboundHealth } from "./inboundHealth.js";
 import { startStatusRecheck } from "./statusRecheck.js";
@@ -31,6 +32,7 @@ export function registerMessagingApi(api, { pool, HttpError, guard, cx, email = 
   recordingRoutes(api, { pool, HttpError, guard, cx, secret: audioSecretFrom(config.credentialsKey) });
   smsSettingsRoutes(api, { guard, HttpError, cx });
   bulkRoutes(api, { pool, HttpError, guard, cx, config, env: { ...env, ...(config.messagingEnv || {}) } });
+  bulkErrorCodeRoutes(api, { pool, HttpError, guard });
   triggerLinkRoutes(api, { pool, HttpError, guard });
   inboundHealthRoutes(api, { HttpError, guard, cx });
   // media still on Twilio / Meta (copy failed or older messages): copied when the conversation is opened

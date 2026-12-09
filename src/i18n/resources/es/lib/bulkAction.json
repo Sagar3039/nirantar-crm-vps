@@ -111,6 +111,11 @@
       "contacts_restore": "Omitidos (ya restaurados / ya no están en la papelera)",
       "contacts_purge": "Omitidos (ya no están en la papelera)",
       "members_import": "Omitidos (ya son miembros, correos no válidos)"
+    },
+    "pct_of": {
+      "total": "del total",
+      "sent": "de los enviados",
+      "delivered": "de los entregados"
     }
   },
   "summary": {

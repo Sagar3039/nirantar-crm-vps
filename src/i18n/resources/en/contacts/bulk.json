@@ -356,6 +356,22 @@
       "view_audit": "View in Audit Log",
       "restore_deleted": "Restore Deleted Contacts",
       "reference": "Reference for support"
+    },
+    "reasons": {
+      "title": "Undelivered by reason",
+      "none": "Nothing undelivered or failed.",
+      "load_failed": "Could not load the reasons. Try again in a moment.",
+      "code": "Code",
+      "meaning": "Meaning",
+      "count": "Count",
+      "pct_hint": "Share of the undelivered and failed texts",
+      "pct_tooltip": "{{label}}: percentage {{base}}",
+      "numbers_for": "{{code}}: {{meaning}}",
+      "name": "Name",
+      "phone": "Phone",
+      "time": "Time ({{tz}})",
+      "loading": "Loading…",
+      "load_more": "Load More"
     }
   }
 }

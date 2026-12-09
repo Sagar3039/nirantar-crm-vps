@@ -111,6 +111,11 @@
       "contacts_restore": "Skipped (already back / no longer in the bin)",
       "contacts_purge": "Skipped (no longer in the bin)",
       "members_import": "Skipped (already members, invalid emails)"
+    },
+    "pct_of": {
+      "total": "of total",
+      "sent": "of sent",
+      "delivered": "of delivered"
     }
   },
   "summary": {

@@ -9,7 +9,8 @@ import { pgDownloadExport } from "@/lib/contactsApi";
 import { saveBlob } from "@/utils/csvHelper";
 import { vpsDelete } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
-import { controlBulkAction, listBulkRecipients } from "@/lib/bulkMessagingApi";
+import { bulkErrorCodeRecipients, bulkErrorCodes, controlBulkAction, downloadBulkErrorCodeCsv, listBulkRecipients } from "@/lib/bulkMessagingApi";
+import { smsErrorText } from "@/lib/smsErrorCodes";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
 import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCancel, useMyRunningBulkActions } from "@/lib/bulkActions";
@@ -580,6 +581,107 @@ const canRetryFailed = (view, accountId) => Boolean(accountId) && isPgJobId(view
   && ["completed_with_errors", "failed", "paused"].includes(view.status) && Number(view.stats?.failed) > 0;
 
 /** Everything about one run: counters, progress, timing, who, inputs, problems, recipients, audit-log entries. */
+/**
+ * "Undelivered by reason": the job's failed + undelivered texts by provider error code (server bulkErrorCodes.js),
+ * with a plain-language meaning, count and share. A code opens its numbers (100 a page) with a CSV of all of them.
+ */
+function UndeliveredByReason({ view, accountId }) {
+  const { t } = useTranslation("contacts");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [open, setOpen] = useState(undefined); // the code whose numbers are listed (null = no code), undefined = none
+  const [list, setList] = useState({ rows: [], next: null, loading: false });
+  const [downloading, setDownloading] = useState(false);
+  const problems = Number(view.stats?.failed || 0) + Number(view.stats?.undelivered || 0);
+  useEffect(() => {
+    let live = true;
+    bulkErrorCodes(accountId, view.id).then((d) => live && (setData(d), setError(null)), (e) => live && setError(e));
+    return () => { live = false; };
+  }, [accountId, view.id, problems]);
+  const load = async (code, after = "") => {
+    setList((l) => ({ ...(after ? l : { rows: [], next: null }), loading: true }));
+    try {
+      const page = await bulkErrorCodeRecipients(accountId, view.id, code, after);
+      setList((l) => ({ rows: after ? [...l.rows, ...page.recipients] : page.recipients, next: page.next, loading: false }));
+    } catch (err) {
+      setList((l) => ({ ...l, loading: false }));
+      toast.error(err?.message || t("bulk.actions.did_not_work"));
+    }
+  };
+  const pick = (code) => {
+    if (open === code) { setOpen(undefined); return; }
+    setOpen(code);
+    load(code);
+  };
+  const csv = async (code) => {
+    setDownloading(true);
+    try {
+      saveBlob(await downloadBulkErrorCodeCsv(accountId, view.id, code), `undelivered-${code || "no-code"}.csv`);
+    } catch (err) {
+      toast.error(err?.message || t("bulk.actions.drawer.download_failed"));
+    } finally {
+      setDownloading(false);
+    }
+  };
+  if (error) return <p className="text-[12.5px] text-red-300">{t("bulk.actions.reasons.load_failed")}</p>;
+  if (!data) return null;
+  return (
+    <section className="space-y-2" aria-label={t("bulk.actions.reasons.title")}>
+      <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.reasons.title")} {data.problems > 0 && <span className="font-normal tabular-nums text-ink-3">({formatNumber(data.problems)})</span>}</h3>
+      {data.codes.length === 0 ? (
+        <p className="text-[12.5px] text-ink-3">{t("bulk.actions.reasons.none")}</p>
+      ) : (
+        <div className="overflow-hidden rounded-lg border border-line">
+          <table className="w-full border-collapse text-left text-[12.5px]">
+            <thead>
+              <tr className="border-b border-line text-[11.5px] text-ink-3">
+                <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.reasons.code")}</th>
+                <th scope="col" className="px-3 py-1.5 font-medium">{t("bulk.actions.reasons.meaning")}</th>
+                <th scope="col" className="px-3 py-1.5 text-right font-medium">{t("bulk.actions.reasons.count")}</th>
+                <th scope="col" className="px-3 py-1.5 text-right font-medium" title={t("bulk.actions.reasons.pct_hint")}>%</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {data.codes.map((c) => (
+                <tr key={c.code ?? "none"} className={cn(open === c.code && "bg-surface-2")}>
+                  <td className="px-3 py-1.5">
+                    <button type="button" className="font-mono tabular-nums text-blue-300 underline-offset-2 hover:underline" aria-expanded={open === c.code} onClick={() => pick(c.code)}>
+                      {c.code ?? "—"}
+                    </button>
+                  </td>
+                  <td className="px-3 py-1.5 text-ink-2">{smsErrorText(c.code)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-ink">{formatNumber(c.count)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-ink-2">{formatNumber(c.pct, { maximumFractionDigits: 1 })}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open !== undefined && (
+        <div className="space-y-2 rounded-lg border border-line p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12.5px] font-medium text-ink">{t("bulk.actions.reasons.numbers_for", { code: open ?? "—", meaning: smsErrorText(open) })}</p>
+            <Button variant="ghost" size="sm" disabled={downloading} onClick={() => csv(open)}>
+              {downloading ? <Loader2 aria-hidden="true" className="!h-3.5 !w-3.5 animate-spin" /> : <Download aria-hidden="true" className="!h-3.5 !w-3.5" />} {t("bulk.actions.drawer.download_csv")}
+            </Button>
+          </div>
+          <table className="w-full border-collapse text-left text-[12.5px]">
+            <thead><tr className="text-[11.5px] text-ink-3"><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.name")}</th><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.phone")}</th><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.time", { tz: TZ })}</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {list.rows.map((r) => (
+                <tr key={r.id}><td className="py-1 text-ink">{r.contact_name || "—"}</td><td className="py-1 tabular-nums text-ink-2">{r.phone || "—"}</td><td className="py-1 tabular-nums text-ink-3">{when(Date.parse(r.at || r.sent_at || ""))}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          {list.loading && <p className="text-[12px] text-ink-3">{t("bulk.actions.reasons.loading")}</p>}
+          {list.next && !list.loading && <Button variant="outline" size="sm" onClick={() => load(open, list.next)}>{t("bulk.actions.reasons.load_more")}</Button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function BulkActionDrawer({ view, accountId, busy, onClose, onControl, onDownload, onAudit }) {
   const open = Boolean(view);
   return (
@@ -654,9 +756,16 @@ function DrawerBody({ view, accountId, busy, onControl, onDownload, onAudit }) {
             <div key={tile.key} className={cn("rounded-lg border px-3 py-2", TONE[tile.tone] || TONE.neutral)}>
               <p className="text-[11px] font-medium opacity-80">{tile.label}</p>
               <p className="mt-0.5 text-[20px] font-semibold tabular-nums">{formatNumber(Number(tile.value || 0))}</p>
+              {tile.base && (
+                <p className="text-[11px] tabular-nums opacity-80" title={t("bulk.actions.reasons.pct_tooltip", { label: tile.label, base: tile.baseLabel })}>
+                  {tile.pct === null ? "–" : `${formatNumber(tile.pct, { maximumFractionDigits: 1 })}%`} <span className="opacity-70">{tile.baseLabel}</span>
+                </p>
+              )}
             </div>
           ))}
         </section>
+
+        {accountId && isPgJobId(view.id) && (view.raw?.type === "send_sms" || view.raw?.type === "send_whatsapp") && <UndeliveredByReason view={view} accountId={accountId} />}
 
         <section>
           <dl className="grid grid-cols-2 gap-3 text-[12.5px]">

@@ -20,6 +20,15 @@ export async function appsRequest(method, path, body, query) {
   return data;
 }
 
+/** A file from the VPS API (a CSV export) as a Blob to save. */
+export async function appsDownload(path, query) {
+  const user = auth.currentUser;
+  if (!user) throw apiError(401, { error: { message: "You must be signed in." } });
+  const res = await fetch(apiUrl(env.VITE_CRM_API_URL || "", path, query), { headers: { authorization: `Bearer ${await user.getIdToken()}` } });
+  if (!res.ok) throw apiError(res.status, await res.json().catch(() => ({})));
+  return res.blob();
+}
+
 /** A callable on the VPS (POST /v1/callables/<name>); resolves like the SDK: { data }. */
 export async function callVpsCallable(path, payload) {
   return { data: await appsRequest("POST", path, payload || {}) };
