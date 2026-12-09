@@ -372,10 +372,10 @@ export default function TaskDrawer({
         {/* Header */}
         <div className="border-b border-line px-5 py-4 pr-12">
           <SheetTitle className="text-[15px] font-semibold text-ink">
-            {taskToEdit ? t("tasks.drawer.edit_title") : t("tasks.drawer.new_title")}
+            {taskToEdit?.id ? t("tasks.drawer.edit_title") : t("tasks.drawer.new_title")}
           </SheetTitle>
           <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            {taskToEdit ? t("tasks.drawer.edit_description") : t("tasks.drawer.new_description")}
+            {taskToEdit?.id ? t("tasks.drawer.edit_description") : t("tasks.drawer.new_description")}
           </SheetDescription>
         </div>
 
@@ -906,7 +906,7 @@ export default function TaskDrawer({
           >
             {t("common:actions.cancel")}
           </Button>
-          {!taskToEdit && (
+          {!taskToEdit?.id && (
             <Button
               type="button"
               variant="outline"

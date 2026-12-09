@@ -1,0 +1,143 @@
+/**
+ * The frame every Conversations right-rail panel shares (GHL parity: one panel per rail icon, a title, "Add", a
+ * search box, the list): header (title, count, Add, close), optional search, then loading / error / empty / the list
+ * and "Show more". Panels are narrow (about 320 px), so rows wrap instead of using columns.
+ *
+ *   <PanelShell title={t("rail.notes.title")} count={n} onAdd={...} addLabel={...} onClose={onClose}
+ *     search={q} onSearch={setQ} searchPlaceholder={...} loading={..} error={..} onRetry={..}
+ *     empty={!rows.length && <PanelEmpty icon={StickyNote} title=... body=... />} more={hasMore && loadMore}>
+ *     {rows}
+ *   </PanelShell>
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Plus, RefreshCw, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { SearchInput } from "@/components/app/kit";
+import { cn } from "@/lib/utils";
+import { subscribeAccount } from "@/lib/contactsApi";
+import { useTranslation } from "@/i18n/react";
+
+export function PanelShell({
+  title, count = null, onAdd, addLabel, addDisabled = false, onClose, onRefresh, search, onSearch, searchPlaceholder,
+  loading = false, error = "", onRetry, empty = null, more = null, loadingMore = false, toolbar = null, children, className,
+}) {
+  const { t } = useTranslation("conversations");
+  return (
+    <section aria-label={title} className={cn("flex h-full min-h-0 flex-col bg-surface-1", className)}>
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+        <h2 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">
+          {title}
+          {count != null && <span className="ml-1.5 text-[12px] font-normal tabular-nums text-ink-3">({count})</span>}
+        </h2>
+        {onRefresh && (
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.refresh")} title={t("rail.common.refresh")} onClick={onRefresh}>
+            <RefreshCw aria-hidden="true" className="!size-3.5" />
+          </Button>
+        )}
+        {onAdd && (
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={onAdd} disabled={addDisabled}>
+            <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
+          </Button>
+        )}
+        {onClose && (
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.close")} title={t("rail.common.close")} onClick={onClose}>
+            <X aria-hidden="true" className="!size-3.5" />
+          </Button>
+        )}
+      </header>
+      {(onSearch || toolbar) && (
+        <div className="space-y-2 border-b border-line px-3 py-2">
+          {onSearch && <SearchInput value={search} onChange={onSearch} placeholder={searchPlaceholder} className="min-w-0" />}
+          {toolbar}
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+        {loading ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("rail.common.loading")}
+          </div>
+        ) : error ? (
+          <div role="alert" className="space-y-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2.5 text-[12.5px] text-red-300">
+            <p>{error}</p>
+            {onRetry && <Button type="button" size="sm" variant="outline" className="h-7 text-[12px]" onClick={onRetry}>{t("rail.common.retry")}</Button>}
+          </div>
+        ) : empty || (
+          <>
+            {children}
+            {more && (
+              <div className="flex justify-center py-2">
+                <Button type="button" size="sm" variant="ghost" className="h-7 text-[12px]" onClick={more} disabled={loadingMore}>
+                  {loadingMore && <Loader2 aria-hidden="true" className="animate-spin" />} {t("rail.common.more")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The empty state of a panel: an icon, one line, an optional second line. */
+export function PanelEmpty({ icon: Icon, title, body }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-4 py-10 text-center">
+      {Icon && <Icon aria-hidden="true" className="mb-2 h-7 w-7 text-ink-4" />}
+      <p className="text-[13px] font-medium text-ink-2">{title}</p>
+      {body && <p className="mt-1 text-[12px] text-ink-3">{body}</p>}
+    </div>
+  );
+}
+
+/** One row of a panel list. */
+export function PanelRow({ children, className, ...props }) {
+  return <li className={cn("rounded-lg border border-line bg-surface-2/40 px-3 py-2.5", className)} {...props}>{children}</li>;
+}
+
+/**
+ * A contact-scoped list read from the API: load(limit) -> rows. Re-read on "Show more" (limit grows by `page`), on
+ * reload(), when the contact changes and after live updates of `entities` in the sub-account (one read per burst).
+ * -> { rows, loading, error, reload, more, loadingMore, hasMore, setRows }
+ */
+export function usePanelList(load, deps, { page = 50, entities = [], errorText = "" } = {}) {
+  const [state, setState] = useState({ rows: [], loading: true, error: "", limit: page, loadingMore: false });
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const limitRef = useRef(page);
+  const seq = useRef(0);
+  const read = useCallback(async ({ quiet = false, limit = limitRef.current } = {}) => {
+    const my = ++seq.current;
+    limitRef.current = limit;
+    setState((s) => ({ ...s, loading: quiet ? s.loading : true, error: "" }));
+    try {
+      const rows = (await loadRef.current(limit)) || [];
+      if (my === seq.current) setState({ rows, loading: false, error: "", limit, loadingMore: false });
+    } catch (err) {
+      if (my === seq.current) setState((s) => ({ ...s, loading: false, loadingMore: false, error: (err?.code === "permission-denied" && err?.message) || errorText || err?.message || "" }));
+    }
+  }, [errorText]);
+  useEffect(() => {
+    limitRef.current = page;
+    read({ limit: page });
+    if (!entities.length || !deps[0]) return undefined;
+    let timer = null;
+    const off = subscribeAccount(deps[0], (ev) => {
+      if (ev?.type !== "resync" && !entities.includes(ev?.entity_type)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => read({ quiet: true }), 300);
+    });
+    return () => { clearTimeout(timer); off(); };
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  const more = useCallback(() => {
+    setState((s) => ({ ...s, loadingMore: true }));
+    read({ quiet: true, limit: limitRef.current + page });
+  }, [read, page]);
+  const setRows = useCallback((fn) => setState((s) => ({ ...s, rows: typeof fn === "function" ? fn(s.rows) : fn })), []);
+  return { ...state, reload: () => read({ quiet: true }), more, hasMore: state.rows.length >= state.limit, setRows };
+}
+
+/** Case-insensitive "does any of these texts contain q". */
+export const matches = (q, ...texts) => {
+  const s = String(q || "").trim().toLowerCase();
+  return !s || texts.some((x) => String(x || "").toLowerCase().includes(s));
+};
