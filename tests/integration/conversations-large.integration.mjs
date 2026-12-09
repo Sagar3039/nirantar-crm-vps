@@ -188,12 +188,14 @@ await mount();
 await until(() => Boolean(rowOf('Person0110')));
 reads.docs = 0; reads.byColl = {}; reads.largest = 0;
 await click(rowOf('Person0110'));
-const contextTab = (label) => [...document.querySelectorAll('[role="tab"]')].filter((t) => t.textContent.trim().startsWith(label)).at(-1);
-await click(contextTab('Business'), 40);
-await until(() => /Person3000/.test(document.body.textContent));
-check('A the context panel finds the colleagues at the same business on the server', /Person3000/.test(document.body.textContent), document.body.textContent.slice(-300));
-check('A ...reading only them', (reads.byColl.Contact || 0) <= 10, reads.byColl.Contact);
-check('A ...without listing them as conversations', !rowOf('Person3000'));
+// The contact's business is the rail's Associations panel now (GHL "Manage associations": the contact's company,
+// read for this one contact on the server); the old context-panel "Business" tab with its colleagues list is gone.
+const railButton = document.querySelector('button[data-rail="associations"]');
+check('A the right rail offers Associations (the contact\'s business)', Boolean(railButton));
+if (railButton) await click(railButton, 40);
+check('A ...opening it shows the Associations panel', railButton?.getAttribute('aria-pressed') === 'true' && /Associations/.test(document.body.textContent), document.body.textContent.slice(-300));
+check('A ...reading only this contact, not the list', (reads.byColl.Contact || 0) <= 10, reads.byColl.Contact);
+check('A ...colleagues are not listed as conversations', !rowOf('Person3000'));
 await click(pageTab('Business'), 12);
 check('A the Business tab lists the businesses of the inbox\'s contacts and says so', /Acme Ltd/.test(document.body.textContent) && /Search to find any other business/.test(document.body.textContent));
 await click(pageTab('Analytics'), 12);
