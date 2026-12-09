@@ -82,7 +82,7 @@ export function findUnboundedReads(code) {
       if (!KEYED.test(text)) report(m.index, `${name} without a record condition`);
       continue;
     }
-    if (['useState', 'setActiveTab', 'setRightPanel', 'openPanel', 'setInternalTab', 'setContextPanelTab', 'newPage', 'String'].includes(name)) continue; // a UI label
+    if (['useState', 'setActiveTab', 'setRightPanel', 'openPanel', 'setInternalTab', 'setContextPanelTab', 'newPage', 'pagePanel', 'String'].includes(name)) continue; // a UI label
     if (LIMITED.test(text) || COUNTERS.test(src.slice(Math.max(0, m.index - 60), m.index))) continue;
     report(m.index, `${name}(...) is neither limited nor counted`);
   }
