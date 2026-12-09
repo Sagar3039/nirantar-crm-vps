@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 885 | 868 | 489 | 288 | 20179 | 98.6% |
+| 917 | 900 | 510 | 288 | 20601 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 22180 | 22180 | 100% | 253 | 0 | 0 |
+| es | 22872 | 22872 | 100% | 270 | 2 | 0 |
 
 ## Modules
 
@@ -49,13 +49,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
 | account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
-| account:AccountSettings | 1 | 1 | 0 | 67 | 100% |
+| account:AccountSettings | 1 | 1 | 0 | 69 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
-| app-shell | 16 | 16 | 0 | 430 | 100% |
+| app-shell | 17 | 17 | 0 | 448 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
 | auth | 8 | 8 | 0 | 153 | 100% |
 | automation | 35 | 35 | 0 | 1074 | 100% |
@@ -64,24 +64,25 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 6 | 0 | 83 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 42 | 42 | 0 | 2105 | 100% |
-| conversations | 40 | 40 | 0 | 1078 | 100% |
+| contacts | 44 | 44 | 0 | 2071 | 100% |
+| contactWorkspace | 16 | 16 | 0 | 196 | 100% |
+| conversations | 44 | 44 | 0 | 1235 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 232 | 232 | 0 | 813 | 100% |
+| lib | 240 | 240 | 0 | 856 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
-| pipeline | 53 | 53 | 0 | 1094 | 100% |
+| pipeline | 53 | 53 | 0 | 1095 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | portal | 4 | 4 | 0 | 83 | 100% |
 | public | 9 | 9 | 0 | 195 | 100% |
 | recordings | 5 | 5 | 0 | 109 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
-| settings | 72 | 72 | 0 | 3275 | 100% |
+| settings | 73 | 73 | 0 | 3314 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
 | subaccounts | 3 | 3 | 0 | 146 | 100% |
