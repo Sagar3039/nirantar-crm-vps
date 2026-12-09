@@ -7,7 +7,9 @@
 #                                 Staging is down for the copy (~5-10 min for 2.6 GB); production is untouched
 #                                 apart from one pg_dump read of the staging database.
 #   staging-db.sh back            undo `move`: staging uses production's copy again (writes made since `move` stay
-#                                 only in staging-postgres)
+#                                 only in staging-postgres). Only with a staging compose file that still has
+#                                 production's "backend" network: the isolated one (health/staging-isolation) cannot
+#                                 reach production's postgres at all, so revert that first.
 #   staging-db.sh drop-old --yes  after `move` has run for a while: drop the old nirantar_staging in production's
 #                                 cluster (frees ~2.6 GB of disk and its pg_stat_statements entries). Not undoable.
 #   staging-db.sh pause           stop staging (api, worker and, once moved, its postgres): 0 CPU / RAM while unused
@@ -33,6 +35,8 @@ stg() { docker compose -f "$DEPLOY/staging/docker-compose.yml" --profile ownpg "
 PROD_PSQL() { prod exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
 STG_PSQL() { stg exec -T staging-postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
 own() { [ -e "$MARK" ]; }
+# the staging compose file no longer joins production's backend network (docs/vps/STAGING.md "Network isolation")
+isolated() { ! grep -q 'name: nirantar_backend' "$DEPLOY/staging/docker-compose.yml"; }
 
 wait_healthy() { # compose-fn service
   local i id st
@@ -90,6 +94,9 @@ cmd_move() {
   own && die "already moved ($MARK exists); see: staging-db.sh status"
   [ -e "$PAUSED" ] && die "staging is paused; run staging-db.sh resume first"
   check_env postgres
+  if isolated; then
+    docker network inspect nirantar_staging_web >/dev/null 2>&1       || die "network nirantar_staging_web is missing: push the compose files first (deploy/vps/push.sh); nothing changed"
+  fi
   local before after
   local owner=${SDB_DATA_OWNER-999}   # postgres uid in the image; empty in tests
   mkdir -p "$DATA"
@@ -138,6 +145,7 @@ staging still points at production's copy"
 
 cmd_back() {
   own || die "not moved; nothing to undo"
+  isolated && die "staging is isolated from production's network and could not reach production's postgres; deploy a staging compose file with the backend network first (git revert of health/staging-isolation), then run back"
   [ -e "$PAUSED" ] && die "staging is paused; run staging-db.sh resume first"
   PROD_PSQL -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$DB'" | grep -q 1 \
     || die "production's postgres has no $DB any more (drop-old ran); restore it from a backup first"
@@ -168,6 +176,7 @@ cmd_pause() {
 }
 
 cmd_resume() {
+  own || ! isolated || die "staging is isolated but its database is still in production's postgres: run staging-db.sh move"
   if own; then
     stg up -d staging-postgres >/dev/null
     wait_healthy stg staging-postgres || die "staging-postgres not healthy after ${WAIT}s"

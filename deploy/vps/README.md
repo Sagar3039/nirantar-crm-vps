@@ -192,14 +192,19 @@ host sends `X-Robots-Tag: noindex` (it is a technical address, not the public si
 ### Staging
 
 - Compose project `nirantar-staging`, files in `/opt/nirantar/deploy/staging`, services `staging-api`
-  (port 8081 on the `web` network), `staging-worker`, `staging-migrate` (named so they never share the
-  `api` DNS name with production on the shared network).
-- Database `nirantar_staging` on the production Postgres container, roles `nirantar_staging` (owner) /
+  (port 8081), `staging-worker`, `staging-migrate`, `staging-postgres` (own capped PostgreSQL, profile `ownpg`).
+- Networks (docs/vps/STAGING.md section 6): staging is never on production's `backend` / `web`. It uses
+  `stagingdb` (internal, its postgres), `nirantar_staging_web` (internal, made by the production project, shared with
+  Caddy only) and `stagingout` (its own way out to the internet). No staging container can reach production's
+  postgres, api or worker. `server/test/staging-network.test.js` fails if a staging service joins `backend` / `web`;
+  health.sh warns (`staging-net`) if a running one does.
+- Database `nirantar_staging` in `staging-postgres` (after `staging/staging-db.sh move`), roles `nirantar_staging` (owner) /
   `nirantar_staging_api` (runtime), its own `STREAM_SECRET`; `CORS_ORIGINS` also allows
   `http://localhost:5173` so a local `npm run dev` can use `VITE_CRM_API_URL=https://<site>/staging/api`.
 - URL: `https://srv2214325.hstgr.cloud/staging/api/healthz`. No staging web app (the front end has no
   base-path support); test the API from a local dev build.
-- Included in the nightly backup (every non-template database is dumped).
+- Not in the nightly backup once moved (backup.sh dumps production's postgres only): staging is rebuilt from a
+  fresh copy or seed if it is lost.
 
 ### Rolling back
 

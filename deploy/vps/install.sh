@@ -8,7 +8,7 @@ set -euo pipefail
 cd /opt/nirantar/deploy
 find . -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.conf' -o -name 'Caddyfile' -o -name '*.service' -o -name '*.timer' \) -exec sed -i 's/\r$//' {} +
 chown -R root:root .
-chmod 700 ./*.sh postgres/roles.sh; chmod 755 postgres/initdb/*.sh
+chmod 700 ./*.sh postgres/roles.sh staging/*.sh; chmod 755 postgres/initdb/*.sh
 
 ./init-secrets.sh >/dev/null
 install -d -m 700 /srv/nirantar /srv/nirantar/backups
