@@ -96,3 +96,25 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 | C-B1 | The Owner dropdown in the right panel lists "Sagar Karmakar" twice (Unassigned / Sagar Karmakar / Sanatan Jana / Sagar Karmakar). | Conversations › Details › Owner | Med |
 | C-B2 | The merge-field picker previews some fields with the contact's value and others as a raw token ("{{contact.last_na…", "{{contact.email}}") when the value is empty. Empty values should show as empty, not as the token. | Composer › Insert merge field | Low |
 | C-B3 | Our top bar shows "Agency View / All client accounts" while the page is a sub-account's conversations (`/account/nRfdf…/conversations`). | Header switcher | Med |
+
+---
+
+## 2. Conversations: the other tabs
+
+| Area | GHL control | What GHL does | Ours | Sev |
+|---|---|---|---|---|
+| Tabs | Conversations / Manual Actions / Snippets / Trigger Links / Analytics / Settings | | **same, plus "Business"** (our tab is called "Inbox") | - |
+| Manual Actions | Type select "Workflows", "Select Workflow", "Select Assignee" | Filters the queue. | **same** (All Workflows / All Assignees) | - |
+| Manual Actions | Table: Contacts / Workflow / Assigned To / Type / Status / Date Added, row checkboxes, Previous / Next | | **same** (Showing x–y of n, Page n of n) | - |
+| Manual Actions | "Let's Start" | Works through the queue one task at a time (call or SMS, then the next). | **missing**. We have "New Manual Action", which GHL lacks. | Med |
+| Manual Actions | Empty state "Good Work! You have no pending tasks" | | **same** in meaning ("No pending manual actions") | - |
+| Snippets | "New Folder", "New Snippet" ▸ Add Text Snippet / Add Email Snippet | | **same** ("Create Folder", "Create Snippet ▾") | - |
+| Snippets | All Snippets / Folders tabs, Search, table Name / Body / Folder / Type (filter) / Date Updated, Rows per page | | **same** | - |
+| Snippets | Row menu: Move to Folder / Edit Snippet / Duplicate Snippet / Delete Snippet | | **same, plus "Copy Content"** | - |
+| Trigger Links | "New Folder" and the "Folders" tab | Folders for trigger links. | **missing** | Low |
+| Trigger Links | "Add Link" dialog: Name\*, Link URL\* with a **custom-value tag button** (merge fields inside the URL), **Add to Folder** | | **different**: Name\* and Destination URL\* only. No custom values in the URL and no folder. | Med |
+| Trigger Links | Link / Analyze tabs, Search, table Name / Link URL / Link Key / Folder / Date Updated (sortable), Rows per page | | **different**: Links / Analyze tabs and Search. Not compared with rows (the Testing account has no links). There is no rows-per-page select, only pages. | Low |
+| Analytics | "SLA performance › SLA overview" | Response times and SLA met / breached ("Turn on SLA settings" when off). | **different**: volume cards (Messages Sent / Received, Active Conversations, Awaiting Your Reply, Last 7 Days, Total Contacts) and Most Active Contacts. No SLA or response-time view. | Med |
+| Settings | "SLA Settings" toggle › "Set SLA" | **Options:** Common SLA or Channel Specific SLA; targets "SLA Due Soon" and "SLA Overdue" (number + Mins / Hours); whether workflow messages count as a reply (all / none / selected workflows); whether AI agent replies count; who can dismiss an SLA (All users / Admins only); Save. Also drives the SLA filter and sorts in the inbox. | **missing** (ours: Default Sending Number and "Mark conversations as read when I open them") | Med |
+
+Note for the GHL owner: opening "Set SLA" switched GHL's SLA toggle on in the page. It was switched back off at once without pressing Save, and the page again shows "No SLA are set".
