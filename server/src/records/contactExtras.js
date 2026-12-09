@@ -2,7 +2,7 @@
  * The contact page's Payments tab on the VPS (functions/src/wave/crm.js crmListContactPayments, crmModel
  * runListContactPayments): the contact's invoices and the payments made for them / by them.
  *
- *   GET  /accounts/:a/contacts/:id/payments     { invoices, transactions }      sub-account admins (as the callable)
+ *   GET  /accounts/:a/contacts/:id/payments     { invoices, transactions, subscriptions } sub-account admins
  *   GET  /accounts/:a/activity-feed             { activities }                  ?types=a,b&limit= the newest activities of
  *        the sub-account (any type: messages, calls, notes, ...; accountStats.latestActivities)            read access
  *   POST /accounts/:a/contacts/by-keys          { contacts }                    { emails, phones } exact matches
@@ -50,7 +50,16 @@ export function contactExtraRoutes(api, { pool, guard, HttpError }) {
         method: d.method || null, source: d.source || null, source_id: d.source_id || null, created_at: d.created_at || iso(r.created_at),
       };
     });
-    return { invoices, transactions };
+    // subscriptions of this contact (Conversations right rail, Payments panel); by contact id or, like the rest, e-mail
+    const subs = (await pool.query(`SELECT * FROM pay_subscriptions WHERE sub_account_id = $1 AND ${mine} ORDER BY created_at DESC LIMIT 200`, [ctx.accountId, id, email]).catch(() => ({ rows: [] }))).rows;
+    const subscriptions = subs.map((r) => {
+      const d = r.doc || {};
+      return {
+        id: r.id, name: d.product_name || d.name || "Subscription", status: r.status || d.status || "active", price_cents: Number(d.price_cents) || 0, currency: up(d.currency),
+        interval: d.interval || null, interval_count: Number(d.interval_count) || 1, next_billing_at: d.next_billing_at || iso(r.next_billing_at), created_at: d.created_at || iso(r.created_at),
+      };
+    });
+    return { invoices, transactions, subscriptions };
   });
 
   api.get("/accounts/:accountId/activity-feed", async (req) => {

@@ -23,9 +23,11 @@ const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stage
  * deal's currency), "Add Opportunity" (the opportunity window prefilled with this contact) and click-to-open. Saves
  * go through dealWriteFields with the deal's pipeline; staff limited to "only assigned data" see only deals they own
  * or follow.
+ * inlineStage: each open deal gets a stage menu under it (the Conversations right rail, GHL parity); headerExtra: more
+ * buttons after "Add" (the rail panel's close button).
  */
-export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [] }) {
-  const { t } = useTranslation("pipeline");
+export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [], inlineStage = false, headerExtra = null }) {
+  const { t } = useTranslation(inlineStage ? ["pipeline", "conversations"] : "pipeline");
   const access = useDealAccess(accountId);
   const contactId = contact?.id || null;
   const [pipelines, setPipelines] = useState([]);
@@ -174,6 +176,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
               {t("modal.opps.add")}
             </LockedButton>
           )}
+          {headerExtra}
         </div>
       </div>
 
@@ -221,6 +224,17 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
                     <ChevronRight aria-hidden="true" className="h-4 w-4 text-ink-4 group-hover:text-ink-3" />
                   </span>
                 </button>
+                {inlineStage && canEdit && status === "open" && stagesOf(pipe).length > 0 && (
+                  <select
+                    className="mt-1 h-7 w-full rounded-md border border-line-2 bg-surface-1 px-2 text-[12px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    aria-label={t("conversations:rail.opportunities.stage_for", { title: d.title || t("modal.opps.untitled") })}
+                    value={findStage(d, stagesOf(pipe))?.id || ""}
+                    onChange={(e) => { const st = stagesOf(pipe).find((x) => x.id === e.target.value); if (st) handleSave({ id: d.id, pipeline_id: d.pipeline_id, stage_id: st.id, stage: st.name }).catch(() => {}); }}
+                  >
+                    {!findStage(d, stagesOf(pipe)) && <option value="">{stage}</option>}
+                    {stagesOf(pipe).map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+                  </select>
+                )}
               </li>
             );
           })}

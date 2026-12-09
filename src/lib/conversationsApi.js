@@ -139,6 +139,7 @@ export const setStar = (accountId, contactId, starred) => stateCall(accountId, c
 /* ---- notes, scheduled messages, calls ------------------------------------------------------------------------- */
 
 export const addNote = async (accountId, contactId, body, { mentions = [] } = {}) => (await pgRequest("POST", `${acc(accountId)}/conversations/${enc(contactId)}/notes`, { body: { body, ...(mentions.length ? { mentions } : {}) } })).message;
+export const updateNote = async (accountId, noteId, body) => (await pgRequest("PATCH", `${acc(accountId)}/notes/${enc(noteId)}`, { body: { body } })).message;
 export const deleteNote = (accountId, noteId) => pgRequest("DELETE", `${acc(accountId)}/notes/${enc(noteId)}`);
 export const listNotes = async (accountId, contactId) =>
   ((await pgRequest("GET", `${acc(accountId)}/conversations/${enc(contactId)}/messages`, { query: { limit: 200 } })).messages || []).filter((m) => m.type === "note");
