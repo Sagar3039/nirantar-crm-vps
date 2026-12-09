@@ -99,7 +99,21 @@
     "need_email": "This contact has no email. Add one before booking.",
     "need_slot": "Pick a free time.",
     "booked": "Appointment booked",
-    "book_failed": "The appointment could not be booked."
+    "book_failed": "The appointment could not be booked.",
+    "book_how": "How to book",
+    "mode_slot": "Free slot",
+    "mode_custom": "Custom date/time",
+    "no_calendars_custom": "No booking calendar is set up. Use Custom date/time to book.",
+    "custom_title": "Title",
+    "custom_title_ph": "e.g., Consultation",
+    "start": "Start time",
+    "end": "End time",
+    "calendar_optional": "Calendar (optional)",
+    "no_calendar": "No calendar",
+    "assigned_to": "Assigned to",
+    "unassigned": "Unassigned",
+    "custom_missing": "Add a title and a date.",
+    "custom_bad_range": "The end time must be after the start time."
   },
   "documents": {
     "title": "Documents",
@@ -112,7 +126,8 @@
     "load_failed": "The documents could not be loaded.",
     "locked": "Documents are locked",
     "plan_locked": "Your plan doesn't include Documents & Contracts.",
-    "role_locked": "Documents & Contracts are part of the Payments permission, which your role doesn't include."
+    "role_locked": "Documents & Contracts are part of the Payments permission, which your role doesn't include.",
+    "contracts": "Documents & Contracts"
   },
   "payments": {
     "title": "Payments",
@@ -205,5 +220,14 @@
       "email": "email",
       "message": "message"
     }
+  },
+  "files": {
+    "title": "Files",
+    "add_link": "Add link",
+    "link": "Link",
+    "empty": "No files yet",
+    "empty_body": "Upload a file or save a link for this contact.",
+    "load_failed": "The files could not be loaded.",
+    "delete_named": "Delete {{name}}"
   }
 }

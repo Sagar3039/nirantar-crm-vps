@@ -1,7 +1,7 @@
 import { auth } from "@/lib/firebase";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import AiInsightCard from "@/components/ai/AiInsightCard";
-import { calAdd, calDelete, calList, calUpdate } from "@/lib/calendarsApi";
+import { calDelete, calList, calUpdate } from "@/lib/calendarsApi";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -41,7 +41,6 @@ import { RAIL_IDS } from "@/components/contactWorkspace/panelModel";
 import { ACTIVITY_DURATIONS, ACTIVITY_TYPES, activityUsers, filterActivities, firstAttribution } from "@/components/contactWorkspace/activityFilters";
 import ContactConsentHistory from "@/components/contacts/ContactConsentHistory";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
-import { isSignDocument } from "@/components/documents/manage/manageModel";
 import { currencyForAccount } from "@/lib/localeDefaults";
 import { formatMoney as formatMinor, toMinor } from "@/lib/money";
 import { paymentRecordView } from "@/lib/paymentDisplay";
@@ -49,7 +48,8 @@ import { forgetContactCount } from "@/lib/contactsData";
 import { pgGetContact, watchContact, pgListCompanies, pgContactNeighbours, pgListAssignees } from "@/lib/contactsApi";
 import ContactAuditLogDialog from "@/components/contacts/ContactAuditLogDialog";
 import { vpsAdd, vpsDelete, vpsList, vpsRequest, vpsUpdate, vpsWatch } from "@/lib/vpsRecords";
-import { pgUploadFile } from "@/lib/marketingApi";
+import { addContactFile, deleteContactFile, DOC_CATEGORIES, listContactFiles } from "@/lib/contactFiles";
+import { bookCustomAppointment } from "@/lib/contactAppointments";
 import { CONTACT_ACTIVITY_MAX, vpsContactActivities as contactActivities, watchVpsContactActivities as watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
 import { useTranslation } from "@/i18n/react";
@@ -64,8 +64,6 @@ const { deleteContact, updateContact } = vpsContacts;
 const enc = encodeURIComponent;
 
 
-/** Document categories: the value saved on the record (English) and its key under detail.page.documents.categories. */
-const DOC_CATEGORIES = [["Contract", "contract"], ["Proposal", "proposal"], ["Invoice", "invoice"], ["ID Verification", "id_verification"], ["Other", "other"]];
 
 const ACTIVITY_ICONS = {
   call: PhoneCall,
@@ -340,10 +338,9 @@ export default function ContactDetail() {
 
       // 8. Load documents
       try {
-        const docList = await vpsList(accountId, "ContactFile", { contact_id: contactId });
+        const docList = await listContactFiles(accountId, contactId); // lib/contactFiles.js (e-sign documents left out)
         if (stale()) return;
-        // E-signature documents share the collection; they are listed under "Contracts" (ContactContracts).
-        setDocuments((docList || []).filter((d) => !isSignDocument(d)));
+        setDocuments(docList);
       } catch (dErr) {
         setDocuments([]);
       }
@@ -971,28 +968,10 @@ export default function ContactDetail() {
       return;
     }
     try {
-      const payload = {
-        title: apptTitle.trim(),
-        date: apptDate,
-        time: apptTime || "10:00",
-        duration: apptDuration || "30",
-        notes: apptNotes.trim(),
-        status: "scheduled",
-        start_time: new Date(`${apptDate}T${apptTime || "10:00"}`).toISOString(),
-        end_time: new Date(new Date(`${apptDate}T${apptTime || "10:00"}`).getTime() + (Number(apptDuration) || 30) * 60000).toISOString(),
-        agency_id: subAccountData?.agency_id || null,
-        source: "local",
-        contact_id: contactId,
-        contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim() || "Contact",
-        contact_email: form.email || "",
-        contact_phone: form.phone || "",
-        // Owner column on the Calendars page (it has no other owner for this appointment).
-        assigned_to: auth.currentUser?.email || "",
-        sub_account_id: accountId,
-        created_date: new Date().toISOString()
-      };
-      const row = await calAdd(accountId, "Appointment", payload);
-      const created = { ...payload, ...(row || {}), id: row?.id };
+      // lib/contactAppointments.js: shared with the right-rail Appointments panel ("Custom date/time")
+      const created = await bookCustomAppointment(accountId, { title: apptTitle, date: apptDate, start: apptTime || "10:00", duration: apptDuration || "30", notes: apptNotes }, {
+        contact: form, contactId, agencyId: subAccountData?.agency_id || null, fallbackAssigneeEmail: auth.currentUser?.email || "",
+      });
       setAppointments(prev => [created, ...prev]);
 
       // The VPS writes the "Scheduled" activity with the appointment itself.
@@ -1127,65 +1106,15 @@ export default function ContactDetail() {
   // Document Handlers: upload to Firebase Storage or save a link
   const handleAddDocument = async (e) => {
     e?.preventDefault();
-    if (docMode === "file" && !docFile) {
-      toast.error(t("detail.page.documents.choose_file"));
-      return;
-    }
-    if (docMode === "file" && docFile.size > 25 * 1024 * 1024) {
-      toast.error(t("detail.page.documents.too_big"));
-      return;
-    }
-    let link = docUrl.trim();
-    if (docMode === "link") {
-      if (!link) {
-        toast.error(t("detail.page.documents.paste_link"));
-        return;
-      }
-      if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
-      try { new URL(link); } catch { toast.error(t("detail.page.documents.bad_link")); return; }
-    }
-    const title = docTitle.trim() || (docMode === "file" ? docFile.name : "");
-    if (!title) {
-      toast.error(t("detail.page.documents.need_title"));
-      return;
-    }
     setDocUploading(true);
     setDocProgress(0);
     try {
-      let fileMeta = {};
-      if (docMode === "file") {
-        // the VPS file store (server/src/files): accounts/<id>/contacts/<contact>/...
-        const up = await pgUploadFile(accountId, `contacts/${contactId}`, docFile, setDocProgress);
-        link = up.signed_url || up.url;
-        fileMeta = { storage_path: up.path, vps_file: true, file_name: docFile.name, size_bytes: up.size ?? docFile.size, content_type: up.content_type || docFile.type || null };
-      }
-      const payload = {
-        title,
-        category: docCategory,
-        url: link,
-        source: docMode,
-        ...fileMeta,
-        notes: docNotes.trim(),
-        contact_id: contactId,
-        contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim(),
-        sub_account_id: accountId,
-        agency_id: subAccountData?.agency_id || null,
-        uploaded_by: authUser?.email || user?.email || null,
-        created_date: new Date().toISOString()
-      };
-      const created = await vpsAdd(accountId, "ContactFile", payload);
+      // lib/contactFiles.js: shared with the right-rail Documents panel (checks, file store, record, timeline entry)
+      const created = await addContactFile(accountId, contactId, { mode: docMode, file: docFile, url: docUrl, title: docTitle, category: docCategory, notes: docNotes }, {
+        contactName: `${form.first_name || ""} ${form.last_name || ""}`.trim(), agencyId: subAccountData?.agency_id || null,
+        uploadedBy: authUser?.email || user?.email || null, ownerEmail: user?.email || "system", onProgress: setDocProgress,
+      });
       setDocuments(prev => [created, ...prev]);
-
-      await vpsAdd(accountId, "Activity", {
-        type: "document",
-        // saved activity: stays in English whatever the interface language
-        title: `Document Added: ${payload.title}`, // i18n-ignore
-        description: `Category: ${payload.category}.${payload.notes ? ` Notes: ${payload.notes}` : ""}`, // i18n-ignore
-        contact_id: contactId,
-        sub_account_id: accountId,
-        owner_email: user?.email || "system",
-        created_date: new Date().toISOString()
-      }).catch(() => null);
       const acts = await contactActivities(accountId, contactId);
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
@@ -1196,11 +1125,7 @@ export default function ContactDetail() {
       setDocFile(null);
       toast.success(docMode === "file" ? t("detail.page.documents.uploaded") : t("detail.page.documents.link_saved"));
     } catch (err) {
-      console.error("Failed to add document:", err);
-      const code = String(err?.code || "");
-      toast.error(code.includes("unauthorized") || code.includes("permission")
-        ? t("detail.page.documents.no_permission")
-        : code.includes("quota") ? t("detail.page.documents.quota") : t("detail.page.documents.save_failed"));
+      toast.error(t(`detail.page.documents.${err?.reason || "save_failed"}`));
     } finally {
       setDocUploading(false);
     }
@@ -1209,7 +1134,7 @@ export default function ContactDetail() {
   const handleDeleteDoc = async (docId) => {
     if (!(await confirmAction({ title: t("detail.page.documents.confirm_title"), description: t("detail.page.documents.confirm_body"), confirmText: t("detail.page.documents.confirm_button") }))) return;
     try {
-      await vpsDelete(accountId, "ContactFile", docId); // the stored file stays in the VPS file store (no delete route yet)
+      await deleteContactFile(accountId, docId);
       setDocuments(prev => prev.filter(d => d.id !== docId));
       toast.success(t("detail.page.documents.deleted"));
     } catch (err) {

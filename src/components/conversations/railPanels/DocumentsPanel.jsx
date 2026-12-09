@@ -5,6 +5,8 @@
  * Built from the Documents module's own pieces (documentsData hooks, NewDocumentDialog, SendDocumentDialog,
  * DocumentDetailDrawer, the same permission rules as the contact page's Contracts section). Documents are read for this
  * contact only (GET /documents?contact_id=), live.
+ * Below: "Files", the contact's uploaded files and links (ContactFilesSection, shared with the contact page through
+ * lib/contactFiles.js). Files belong to Contacts, so they show even when Documents & Contracts is locked.
  */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -22,6 +24,7 @@ import { DocStatusPill, fmtDate, progressLabel } from "@/components/documents/ma
 import { useTranslation } from "@/i18n/react";
 import { PanelEmpty, PanelShell, matches } from "./PanelShell";
 import useRailContact from "./useRailContact";
+import ContactFilesSection from "./ContactFilesSection";
 
 export default function DocumentsPanel({ accountId, contactId, contact: given = null }) {
   const { t } = useTranslation("conversations");
@@ -53,15 +56,22 @@ export default function DocumentsPanel({ accountId, contactId, contact: given = 
   if (!visible) {
     const planLocked = Boolean(ent?.ready && !ent.hasModule("payments"));
     return (
-      <PanelShell title={t("rail.documents.title")}
-        empty={<PanelEmpty icon={Lock} title={t("rail.documents.locked")} body={planLocked ? t("rail.documents.plan_locked") : t("rail.documents.role_locked")} />} />
+      <div className="h-full min-h-0 overflow-y-auto bg-surface-1" data-testid="rail-documents-panel">
+        <PanelShell title={t("rail.documents.contracts")} heading={t("rail.documents.contracts")} testId="rail-documents-contracts" className="h-auto flex-none"
+          empty={<PanelEmpty icon={Lock} title={t("rail.documents.locked")} body={planLocked ? t("rail.documents.plan_locked") : t("rail.documents.role_locked")} />} />
+        <div className="border-t border-line"><ContactFilesSection accountId={accountId} contactId={contactId} contact={contact} /></div>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="h-full min-h-0 overflow-y-auto bg-surface-1" data-testid="rail-documents-panel">
       <PanelShell
-        title={t("rail.documents.title")}
+        title={t("rail.documents.contracts")}
+        heading={t("rail.documents.contracts")}
+        testId="rail-documents-contracts"
+        addTestId="rail-documents-add"
+        className="h-auto flex-none"
         count={loading ? null : docs.length}
         onAdd={canCreate ? () => setAdding(true) : null}
         addDisabled={!person}
@@ -101,6 +111,7 @@ export default function DocumentsPanel({ accountId, contactId, contact: given = 
           })}
         </ul>
       </PanelShell>
+      <div className="border-t border-line"><ContactFilesSection accountId={accountId} contactId={contactId} contact={contact} /></div>
       {canCreate && adding && (
         <NewDocumentDialog
           open
@@ -136,6 +147,6 @@ export default function DocumentsPanel({ accountId, contactId, contact: given = 
         onCreated={(id) => navigate(`/account/${accountId}/documents/${id}`)}
         onSend={(d) => { setOpenId(null); setSendId(d.id); }}
       />
-    </>
+    </div>
   );
 }
