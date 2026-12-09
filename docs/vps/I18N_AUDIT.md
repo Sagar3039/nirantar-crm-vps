@@ -10,19 +10,19 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 869 | 829 | 455 | 1380 | 18875 | 93.2% |
+| 870 | 850 | 476 | 698 | 19726 | 96.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 20661 | 20661 | 100% | 237 | 0 | 0 |
+| es | 21533 | 21533 | 100% | 247 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| pages | 27 | 3 | 1208 | 105 | 8% |
+| pages | 27 | 23 | 526 | 934 | 64% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -64,14 +64,14 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 6 | 0 | 83 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 42 | 42 | 0 | 2089 | 100% |
+| contacts | 42 | 42 | 0 | 2105 | 100% |
 | conversations | 27 | 27 | 0 | 1027 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 230 | 230 | 0 | 807 | 100% |
+| lib | 231 | 231 | 0 | 813 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
@@ -96,34 +96,14 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 `baseline` = listed in tests/i18n-untranslated.json (not translated yet). A file without the mark is held at zero by CI.
 
-<details><summary>pages: 1208 in 24 files</summary>
+<details><summary>pages: 526 in 4 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/Team.jsx | 247 | 0 | baseline |
 | src/pages/SubAccounts.jsx | 116 | 0 | baseline |
-| src/pages/Reselling.jsx | 107 | 0 | baseline |
 | src/pages/Login.jsx | 98 | 0 | baseline |
-| src/pages/PlatformAgencies.jsx | 92 | 0 | baseline |
-| src/pages/AccountSnapshots.jsx | 83 | 0 | baseline |
-| src/pages/Dashboard.jsx | 74 | 0 | baseline |
 | src/pages/AcceptInvitation.jsx | 65 | 0 | baseline |
-| src/pages/PublicPay.jsx | 64 | 0 | baseline |
-| src/pages/Automations.jsx | 54 | 0 | baseline |
-| src/pages/PublicBooking.jsx | 36 | 0 | baseline |
-| src/pages/AgencyLaunchpad.jsx | 32 | 0 | baseline |
-| src/pages/Notifications.jsx | 25 | 0 | baseline |
-| src/pages/AffiliatePortal.jsx | 22 | 0 | baseline |
-| src/pages/SupportPage.jsx | 19 | 0 | baseline |
-| src/pages/TemplateLibrary.jsx | 18 | 0 | baseline |
-| src/pages/Reports.jsx | 14 | 0 | baseline |
-| src/pages/StatusPage.jsx | 13 | 0 | baseline |
-| src/pages/SubAccountConfig.jsx | 11 | 0 | baseline |
-| src/pages/Pipelines.jsx | 6 | 0 | baseline |
-| src/pages/Campaigns.jsx | 5 | 0 | baseline |
-| src/pages/AddOns.jsx | 4 | 0 | baseline |
-| src/pages/Ideas.jsx | 2 | 0 | baseline |
-| src/pages/LandingPage.jsx | 1 | 0 | baseline |
 
 </details>
 

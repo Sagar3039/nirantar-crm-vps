@@ -163,6 +163,7 @@ const waveFiles = [
   'gst-model.test.js',
   'pwa.test.js',
   'bulk-actions.test.js',
+  'bulk-error-codes.test.js',
   'recycle-bin.test.js',
   // From / caller ID pickers: only the numbers assigned in Phone System, never the shared Twilio account's list.
   'sender-numbers.test.js',
