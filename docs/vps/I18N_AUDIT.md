@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 872 | 855 | 480 | 288 | 20128 | 98.6% |
+| 885 | 868 | 489 | 288 | 20179 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 21999 | 21999 | 100% | 249 | 0 | 0 |
+| es | 22180 | 22180 | 100% | 253 | 0 | 0 |
 
 ## Modules
 
@@ -65,7 +65,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 42 | 42 | 0 | 2105 | 100% |
-| conversations | 27 | 27 | 0 | 1027 | 100% |
+| conversations | 40 | 40 | 0 | 1078 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |

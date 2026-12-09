@@ -112,8 +112,8 @@ describe('Accessible names (found by the 2026-12-06 page audit)', () => {
   });
 
   it('Conversations contact panel: phone field tied to its label, field search named', () => {
-    const src = read('src/components/conversations/ConversationContextPanel.jsx');
-    assert.match(src, /<PhoneInput\s+id=\{fieldId\}/);
-    assert.match(src, /aria-label=\{t\("context\.search_fields"\)\}/);
+    const src = read('src/components/conversations/contactPanel/AllFieldsTab.jsx');
+    assert.match(src, /<PhoneInput\s+id=\{id\}/);
+    assert.match(src, /aria-label=\{t\("panel\.search_fields"\)\}/);
   });
 });

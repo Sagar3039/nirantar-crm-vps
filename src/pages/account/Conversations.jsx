@@ -32,6 +32,8 @@ import { contactFilterChips, countContactFilters, emptyContactFilters, hasContac
 import ChatThread from "@/components/conversations/ChatThread";
 import ConversationRail from "@/components/conversations/ConversationRail";
 import ConversationContextPanel from "@/components/conversations/ConversationContextPanel";
+import RightRail from "@/components/conversations/contactPanel/RightRail";
+import useRailView, { useNarrowLayout } from "@/components/conversations/contactPanel/useRailView";
 import NewConversationModal from "@/components/conversations/NewConversationModal";
 import BulkWorkflowModal from "@/components/conversations/BulkWorkflowModal";
 import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModal";
@@ -389,7 +391,10 @@ export default function Conversations() {
 
   // Context panel (right side)
   const [showContextPanel, setShowContextPanel] = useState(loadContextPanelVisible);
-  const [contextPanelTab, setContextPanelTab] = useState("Contact");
+  // The right rail's open view (?view=contact|associations|opportunities|...), like GHL.
+  const [railView, setRailView] = useRailView();
+  // Below this width the panel opens as a drawer over the thread instead of a column beside it.
+  const narrowLayout = useNarrowLayout();
 
   // Phone layout: which pane is showing ("list" | "thread" | "details"); see usePhoneLayout.
   const phone = usePhoneLayout();
@@ -731,6 +736,14 @@ export default function Conversations() {
       return next;
     });
   }, []);
+
+  // A rail icon: opens the panel on that view; the open view's icon closes the panel. Focus moves into the panel.
+  const pickRailView = useCallback((id) => {
+    if (showContextPanel && id === railView) { toggleContextPanel(); return; }
+    setRailView(id);
+    if (!showContextPanel) toggleContextPanel();
+    setTimeout(() => document.getElementById("conversation-side-panel")?.focus({ preventScroll: true }), 0);
+  }, [showContextPanel, railView, setRailView, toggleContextPanel]);
 
   /* ── Load staff, snippets ──────────── */
 
@@ -1763,7 +1776,7 @@ export default function Conversations() {
           setShowContextPanel(true);
           localStorage.setItem("nirantar_context_panel", "true");
         }
-        setContextPanelTab("Business");
+        setRailView("associations");
       }}
       staffList={staffList}
       currentUser={user || auth.currentUser}
@@ -1775,6 +1788,9 @@ export default function Conversations() {
     <ConversationContextPanel
       contact={activeSelected}
       accountId={accountId}
+      conversationId={activeSelected.id}
+      view={railView}
+      onViewChange={setRailView}
       onContactUpdated={handleContactUpdated}
       onClose={toggleContextPanel}
       visible={showContextPanel}
@@ -1784,10 +1800,8 @@ export default function Conversations() {
       teamMembers={teamMembers}
       currentUser={user || auth.currentUser}
       onDelete={deleteConversation}
-      onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
+      contactHref={`/account/${accountId}/contacts/${activeSelected.id}`}
       onSelectContact={openConversation}
-      activeTab={contextPanelTab}
-      onTabChange={setContextPanelTab}
       onCall={() => {
         if (activeSelected?.phone) requestDialer(activeSelected.phone, true);
         else toast.error(t("thread.send.errors.no_phone_short"));
@@ -1850,7 +1864,7 @@ export default function Conversations() {
                   onBack: phoneBack,
                   showContextPanel: false,
                   onToggleContextPanel: () => goPhonePane("details"),
-                  onOpenBusinessTab: () => { setContextPanelTab("Business"); goPhonePane("details"); },
+                  onOpenBusinessTab: () => { setRailView("associations"); goPhonePane("details"); },
                 })}
               </div>
             ) : (
@@ -1886,33 +1900,37 @@ export default function Conversations() {
               />
 
               {/* Center Resizable Layout (Inbox, Chat Thread, Right Context Panel) */}
+              <div className="flex min-h-0 flex-1 overflow-hidden">
+              {/* The column widths are remembered per user (the right panel's too). */}
               <ResizablePanelGroup
                 direction="horizontal"
-                autoSaveId="conversations-layout"
+                autoSaveId={`conversations-layout:${myUid || "anon"}`}
                 className="flex-1 overflow-hidden min-h-0"
               >
                 {/* Center Inbox List */}
-                <ResizablePanel defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
+                <ResizablePanel id="conv-inbox" order={1} defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
                   {inboxListEl}
                 </ResizablePanel>
 
                 <ResizableHandle withHandle />
 
                 {/* Chat Thread */}
-                <ResizablePanel defaultSize={showContextPanel && activeSelected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
+                <ResizablePanel id="conv-thread" order={2} defaultSize={showContextPanel && activeSelected && !narrowLayout ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
                   {chatThreadEl}
                 </ResizablePanel>
 
                 {/* Right Context Panel (GoHighLevel-style) */}
-                {showContextPanel && activeSelected && (
+                {showContextPanel && activeSelected && !narrowLayout && (
                   <>
                     <ResizableHandle withHandle />
-                    <ResizablePanel defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
+                    <ResizablePanel id="conv-side-panel" order={3} defaultSize={26} minSize={18} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
                       {contextPanelEl}
                     </ResizablePanel>
                   </>
                 )}
               </ResizablePanelGroup>
+              {activeSelected && <RightRail view={railView} open={showContextPanel} onPick={pickRailView} />}
+              </div>
             </>
           ) : currentView === "Business" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
@@ -1965,6 +1983,17 @@ export default function Conversations() {
           )}
         </div>
 
+        {/* Narrow screens (not phones): the right panel opens as a drawer over the thread; the rail stays beside it. */}
+        {!phone && narrowLayout && (
+          <Sheet open={currentView === "Conversations" && showContextPanel && Boolean(contextPanelEl)} onOpenChange={(open) => { if (!open) toggleContextPanel(); }}>
+            <SheetContent side="right" data-pane="details-drawer" className="flex w-[min(420px,92vw)] flex-col gap-0 bg-canvas p-0 sm:max-w-none [&>button.absolute]:hidden">
+              <SheetTitle className="sr-only">{t("inbox.details.title")}</SheetTitle>
+              <SheetDescription className="sr-only">{t("inbox.details.description")}</SheetDescription>
+              {contextPanelEl ? React.cloneElement(contextPanelEl, { showRail: true }) : null}
+            </SheetContent>
+          </Sheet>
+        )}
+
         {/* Phone: the Details panel as a full-height sheet over the conversation (Back / swipe-close returns to it) */}
         {phone && (
           <Sheet open={currentView === "Conversations" && phonePane === "details" && Boolean(contextPanelEl)} onOpenChange={(open) => { if (!open) phoneBack(); }}>
@@ -1974,6 +2003,7 @@ export default function Conversations() {
               {contextPanelEl ? React.cloneElement(contextPanelEl, {
                 onClose: phoneBack,
                 visible: true,
+                showRail: true,
                 onEmail: () => { setChannel("Email"); setComposerFocusKey((k) => k + 1); phoneBack(); },
                 onSms: () => { setChannel("SMS"); setComposerFocusKey((k) => k + 1); phoneBack(); },
                 onReplyOn: (composerChannel) => { setChannel(composerChannel); setComposerFocusKey((k) => k + 1); phoneBack(); },
