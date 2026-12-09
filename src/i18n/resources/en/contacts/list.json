@@ -110,7 +110,8 @@
     "merge_min": "Select at least 2 contacts to merge",
     "merge_max": "Merge at most 11 contacts at a time",
     "whatsapp_sending_one": "Sending WhatsApp to {{count}} contact{{skipped}}. Follow progress under Bulk Actions.",
-    "whatsapp_sending_other": "Sending WhatsApp to {{count}} contacts{{skipped}}. Follow progress under Bulk Actions."
+    "whatsapp_sending_other": "Sending WhatsApp to {{count}} contacts{{skipped}}. Follow progress under Bulk Actions.",
+    "managing_opps": "Updating opportunities of {{count}} contacts in {{pipeline}} in the background. Follow it under Bulk Actions."
   },
   "bulk": {
     "verbs": {
@@ -139,7 +140,7 @@
       "add_to_workflow": "Add to Workflow",
       "request_reviews": "Request Reviews",
       "set_company": "Set Company",
-      "create_opportunities": "Create Opportunities",
+      "create_opportunities": "Manage Opportunities",
       "remove_tags": "Remove Tags",
       "tag_by_field": "Tag by Field Value",
       "merge": "Merge Contacts",
@@ -396,7 +397,31 @@
     "none": "This sub-account has no pipelines yet. <link>Open Opportunities</link> to set one up.",
     "pipeline": "Pipeline",
     "stage": "Stage",
-    "value": "Value ({{currency}})"
+    "value": "Value ({{currency}})",
+    "manage_title": "Manage Opportunities",
+    "mode_label": "What to do",
+    "mode": {
+      "create": "Create new",
+      "update": "Update existing",
+      "upsert": "Create or update"
+    },
+    "mode_help": {
+      "create_one": "Open a new deal in the pipeline for the {{count}} selected contact.",
+      "create_other": "Open a new deal in the pipeline for each of the {{count}} selected contacts.",
+      "update_one": "Change the stage and / or status of the selected contact's deals in this pipeline. Contacts without one are skipped.",
+      "update_other": "Change the stage and / or status of the {{count}} selected contacts' deals in this pipeline. Contacts without one are skipped.",
+      "upsert_one": "Update the selected contact's deals in this pipeline, or open one if there is none.",
+      "upsert_other": "Update the {{count}} selected contacts' deals in this pipeline, and open one for each contact that has none."
+    },
+    "apply": "Apply",
+    "status": "Status",
+    "status_keep": "Keep the current status",
+    "statuses": {
+      "open": "Open",
+      "won": "Won",
+      "lost": "Lost",
+      "abandoned": "Abandoned"
+    }
   },
   "remove_tag": {
     "title": "Remove Tag",

@@ -87,6 +87,8 @@ export const pgDeletePipeline = (accountId, id) => request("DELETE", `${acc(acco
 
 /* jobs: BulkAction-shaped records, followed like the contact jobs (pgGetJob / the Bulk Actions tray) */
 export const pgStartDealsJob = (accountId, body) => request("POST", `${acc(accountId)}/jobs/opportunities`, { body });
+/** Contacts' bulk "Manage opportunities": mode "update" (existing in the pipeline) or "upsert" (and create the missing). */
+export const pgManageContactDeals = (accountId, body) => request("POST", `${acc(accountId)}/jobs/opportunities/manage`, { body });
 export const pgStartPipelineMove = (accountId, body) => request("POST", `${acc(accountId)}/jobs/pipelines`, { body: { op: "move_pipeline", ...body } });
 export const pgStartOpportunityImport = (accountId, body) => request("POST", `${acc(accountId)}/jobs/opportunity-imports`, { body });
 

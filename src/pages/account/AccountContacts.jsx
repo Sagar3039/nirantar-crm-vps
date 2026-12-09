@@ -45,7 +45,7 @@ import { validateContactForm, addTagsCaseInsensitive, withPendingTag } from "@/u
 import TagSuggestInput from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
 import { followBulkAction, useSubAccountTimeZone } from "@/lib/bulkActions";
-import { pgStartDealsJob } from "@/lib/opportunitiesApi";
+import { pgStartDealsJob, pgManageContactDeals } from "@/lib/opportunitiesApi";
 import { dealsJobBody } from "@/lib/opportunitiesApiModel";
 import * as contactsApi from "@/lib/contactsApi";
 import { pgWriter } from "@/lib/contactsWriteModel";
@@ -395,6 +395,9 @@ export default function AccountContacts() {
   const [oppPipelineId, setOppPipelineId] = useState("");
   const [oppStage, setOppStage] = useState("");
   const [oppValue, setOppValue] = useState("");
+  // GoHighLevel "Manage opportunities": create new, update existing (stage / status), or both.
+  const [oppMode, setOppMode] = useState("create");
+  const [oppStatus, setOppStatus] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [showReviewsModal, setShowReviewsModal] = useState(false);
@@ -1299,7 +1302,10 @@ export default function AccountContacts() {
     }
     setBulkBusy(true);
     try {
-      const res = await pgStartDealsJob(accountId, dealsJobBody({
+      const stageId = (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null;
+      const res = oppMode !== "create"
+        ? await pgManageContactDeals(accountId, { mode: oppMode, contactIds: [...selected], params: { pipeline_id: oppPipeline.id, stage_id: stageId, stage: oppStage, status: oppStatus || null, value: Number(oppValue) || 0 } })
+        : await pgStartDealsJob(accountId, dealsJobBody({
         op: "create_opportunities", ids: [...selected],
         params: {
           pipeline_id: oppPipeline.id, stage: oppStage,
@@ -1308,7 +1314,7 @@ export default function AccountContacts() {
       }));
       setShowManageOpportunitiesModal(false);
       setSelected([]);
-      toast.success(t("list.toasts.creating_opps", { count: res?.total ?? selected.length, pipeline: oppPipeline.name }), {
+      toast.success(t(oppMode === "create" ? "list.toasts.creating_opps" : "list.toasts.managing_opps", { count: oppMode === "create" ? res?.total ?? selected.length : selected.length, pipeline: oppPipeline.name }), {
         duration: 6000,
         action: { label: t("list.actions.details"), onClick: () => setActiveTab("Bulk Actions") }
       });
@@ -2804,13 +2810,13 @@ export default function AccountContacts() {
 
       {showManageOpportunitiesModal && (
         <ContactsDialog
-          title={t("list.opps.title")}
-          description={t("list.opps.description", { count: selected.length })}
+          title={t("list.opps.manage_title")}
+          description={t(`list.opps.mode_help.${oppMode}`, { count: selected.length })}
           onClose={() => { if (!bulkBusy) setShowManageOpportunitiesModal(false); }}
           footer={
             <>
               <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)} disabled={bulkBusy}>{t("common:actions.cancel")}</Button>
-              <Button size="sm" onClick={handleSaveOpportunities} disabled={bulkBusy || !oppPipeline || !oppStage}>{bulkBusy ? t("list.opps.creating") : t("list.opps.create")}</Button>
+              <Button size="sm" onClick={handleSaveOpportunities} disabled={bulkBusy || !oppPipeline || !oppStage}>{bulkBusy ? t("list.opps.creating") : oppMode === "create" ? t("list.opps.create") : t("list.opps.apply")}</Button>
             </>
           }
         >
@@ -2820,6 +2826,20 @@ export default function AccountContacts() {
             </p>
           ) : (
             <div className="space-y-3">
+              <div className="flex gap-1" role="radiogroup" aria-label={t("list.opps.mode_label")}>
+                {["create", "update", "upsert"].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={oppMode === m}
+                    onClick={() => setOppMode(m)}
+                    className={cn("h-8 flex-1 rounded-md border px-2 text-[12px] transition-colors", oppMode === m ? "border-primary/60 bg-primary/10 text-ink" : "border-line-2 text-ink-3 hover:text-ink")}
+                  >
+                    {t(`list.opps.mode.${m}`)}
+                  </button>
+                ))}
+              </div>
               <div>
                 <label htmlFor="bulk-pipeline" className={LABEL}>{t("list.opps.pipeline")}</label>
                 <select
@@ -2841,7 +2861,16 @@ export default function AccountContacts() {
                   {oppStages.map(st => <option key={st.name} value={st.name}>{st.name}</option>)}
                 </select>
               </div>
-              <div>
+              {oppMode !== "create" && (
+                <div>
+                  <label htmlFor="bulk-status" className={LABEL}>{t("list.opps.status")}</label>
+                  <select id="bulk-status" value={oppStatus} onChange={e => setOppStatus(e.target.value)} className={FIELD}>
+                    <option value="">{t("list.opps.status_keep")}</option>
+                    {["open", "won", "lost", "abandoned"].map((st) => <option key={st} value={st}>{t(`list.opps.statuses.${st}`)}</option>)}
+                  </select>
+                </div>
+              )}
+              {oppMode !== "update" && <div>
                 <label htmlFor="bulk-value" className={LABEL}>{t("list.opps.value", { currency: accountCurrency })}</label>
                 <input
                   id="bulk-value"
@@ -2853,7 +2882,7 @@ export default function AccountContacts() {
                   onChange={e => setOppValue(e.target.value)}
                   className={cn(FIELD, "tabular-nums")}
                 />
-              </div>
+              </div>}
             </div>
           )}
         </ContactsDialog>

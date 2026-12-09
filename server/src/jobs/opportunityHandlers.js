@@ -75,6 +75,20 @@ export function planBulkUpdate(deal, params) {
       if (deal.pipeline_id === params.pipeline_id && (!params.stage_id || deal.stage_id === params.stage_id)) return null;
       return { pipeline_id: params.pipeline_id, ...(params.stage_id ? { stage_id: params.stage_id } : params.stage ? { stage: params.stage } : {}) };
     }
+    case "stage_status": {
+      // Contacts' "Manage opportunities" (update existing): a stage and / or a status in one pass.
+      const patch = {};
+      if (params.stage_id || params.stage) {
+        const st = planBulkUpdate(deal, { ...params, kind: "stage" });
+        if (st?.skip) return st;
+        if (st) Object.assign(patch, st);
+      }
+      if (params.status) {
+        const sp = planBulkUpdate(deal, { ...params, kind: "status" });
+        if (sp) Object.assign(patch, sp);
+      }
+      return Object.keys(patch).length ? patch : null;
+    }
     case "owner": {
       if ((deal.owner_id || null) === (params.owner_id || null)) return null;
       return { owner_id: params.owner_id || null, owner_name: params.owner_id ? params.owner_name || null : null };

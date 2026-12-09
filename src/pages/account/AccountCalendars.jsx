@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   Calendar as CalendarIcon,
   Plus,
@@ -354,7 +354,7 @@ export default function AccountCalendars() {
   }, [appointments, typeFilter, searchQuery, viewByType, selectedCalendarFilter]);
 
   // Quick Open New Event with prepopulated start time
-  const handleOpenNewEvent = (targetDate = null) => {
+  const handleOpenNewEvent = (targetDate = null, contactId = "") => {
     let startIso = "";
     let endIso = "";
 
@@ -377,7 +377,7 @@ export default function AccountCalendars() {
       id: null,
       title: "",
       description: "",
-      contact_id: "",
+      contact_id: contactId || "",
       start_time: startIso,
       end_time: endIso,
       location: "",
@@ -394,6 +394,15 @@ export default function AccountCalendars() {
     setIsEditMode(false);
     setIsModalOpen(true);
   };
+
+  // "Book appointment" from a Contacts row (?book_for=<contact id>): the new appointment form for that contact, once.
+  const location = useLocation();
+  const bookFor = new URLSearchParams(location.search).get("book_for");
+  useEffect(() => {
+    if (!bookFor || loading) return;
+    handleOpenNewEvent(null, bookFor);
+    navigate({ pathname: location.pathname, search: "" }, { replace: true });
+  }, [bookFor, loading]);
 
   // Open Edit Event
   const handleEditEvent = (event) => {

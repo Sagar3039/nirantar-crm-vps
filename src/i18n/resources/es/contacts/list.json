@@ -111,7 +111,8 @@
     "merge_max": "Combina como máximo 11 contactos a la vez",
     "whatsapp_sending_one": "Enviando WhatsApp a {{count}} contacto{{skipped}}. Sigue el progreso en Acciones masivas.",
     "whatsapp_sending_many": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas.",
-    "whatsapp_sending_other": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas."
+    "whatsapp_sending_other": "Enviando WhatsApp a {{count}} contactos{{skipped}}. Sigue el progreso en Acciones masivas.",
+    "managing_opps": "Actualizando las oportunidades de {{count}} contactos en {{pipeline}} en segundo plano. Síguelo en Acciones masivas."
   },
   "bulk": {
     "verbs": {
@@ -145,7 +146,7 @@
       "add_to_workflow": "Agregar a un flujo de trabajo",
       "request_reviews": "Solicitar reseñas",
       "set_company": "Asignar empresa",
-      "create_opportunities": "Crear oportunidades",
+      "create_opportunities": "Gestionar oportunidades",
       "remove_tags": "Quitar etiquetas",
       "tag_by_field": "Etiquetar por valor de campo",
       "merge": "Combinar contactos",
@@ -409,7 +410,31 @@
     "none": "Esta subcuenta aún no tiene embudos. <link>Abre Oportunidades</link> para configurar uno.",
     "pipeline": "Embudo",
     "stage": "Etapa",
-    "value": "Valor ({{currency}})"
+    "value": "Valor ({{currency}})",
+    "manage_title": "Gestionar oportunidades",
+    "mode_label": "Qué hacer",
+    "mode": {
+      "create": "Crear nuevas",
+      "update": "Actualizar existentes",
+      "upsert": "Crear o actualizar"
+    },
+    "mode_help": {
+      "create_one": "Abre una oportunidad nueva en el embudo para el {{count}} contacto seleccionado.",
+      "create_other": "Abre una oportunidad nueva en el embudo para cada uno de los {{count}} contactos seleccionados.",
+      "update_one": "Cambia la etapa o el estado de las oportunidades del contacto seleccionado en este embudo. Si no tiene ninguna, se omite.",
+      "update_other": "Cambia la etapa o el estado de las oportunidades de los {{count}} contactos seleccionados en este embudo. Los que no tengan ninguna se omiten.",
+      "upsert_one": "Actualiza las oportunidades del contacto seleccionado en este embudo o abre una si no tiene ninguna.",
+      "upsert_other": "Actualiza las oportunidades de los {{count}} contactos seleccionados en este embudo y abre una para cada contacto que no tenga ninguna."
+    },
+    "apply": "Aplicar",
+    "status": "Estado",
+    "status_keep": "Mantener el estado actual",
+    "statuses": {
+      "open": "Abierta",
+      "won": "Ganada",
+      "lost": "Perdida",
+      "abandoned": "Abandonada"
+    }
   },
   "remove_tag": {
     "title": "Quitar etiqueta",
