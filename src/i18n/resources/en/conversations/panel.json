@@ -16,7 +16,11 @@
   "new_tag_placeholder": "Type a tag and press Enter",
   "no_tags": "No tags",
   "tabs_label": "Contact details",
-  "tabs": { "fields": "All fields", "dnd": "DND", "actions": "Actions" },
+  "tabs": {
+    "fields": "All fields",
+    "dnd": "DND",
+    "actions": "Actions"
+  },
   "search_fields": "Search fields and folders",
   "only_filled": "Show only fields with a value",
   "loading_fields": "Loading custom fields…",
@@ -26,7 +30,11 @@
   "empty_folder": "No fields in this folder yet.",
   "yes": "Yes",
   "no": "No",
-  "sections": { "contact": "Contact", "general": "Business and address", "other": "Other fields" },
+  "sections": {
+    "contact": "Contact",
+    "general": "Business and address",
+    "other": "Other fields"
+  },
   "fields": {
     "first_name": "First name",
     "last_name": "Last name",
@@ -47,10 +55,30 @@
     "linkedin": "LinkedIn URL"
   },
   "options": {
-    "source": { "website": "Website", "referral": "Referral", "social_media": "Social media", "cold_outreach": "Cold outreach", "paid_ads": "Paid ads", "event": "Event", "other": "Other" },
-    "status": { "lead": "Lead", "prospect": "Prospect", "customer": "Customer", "churned": "Churned", "unqualified": "Unqualified" }
+    "source": {
+      "website": "Website",
+      "referral": "Referral",
+      "social_media": "Social media",
+      "cold_outreach": "Cold outreach",
+      "paid_ads": "Paid ads",
+      "event": "Event",
+      "other": "Other"
+    },
+    "status": {
+      "lead": "Lead",
+      "prospect": "Prospect",
+      "customer": "Customer",
+      "churned": "Churned",
+      "unqualified": "Unqualified"
+    }
   },
-  "phone_types": { "none": "Type", "mobile": "Mobile", "home": "Home", "work": "Work", "other": "Other" },
+  "phone_types": {
+    "none": "Type",
+    "mobile": "Mobile",
+    "home": "Home",
+    "work": "Work",
+    "other": "Other"
+  },
   "phone_type_of": "Phone type of {{label}}",
   "inline": {
     "edit": "{{label}}: {{value}}. Edit",
@@ -145,7 +173,12 @@
   },
   "portal": {
     "status": "Status",
-    "statuses": { "none": "No access", "invited": "Invited", "active": "Active", "revoked": "Access removed" },
+    "statuses": {
+      "none": "No access",
+      "invited": "Invited",
+      "active": "Active",
+      "revoked": "Access removed"
+    },
     "offers_one": "{{count}} offer",
     "offers_other": "{{count}} offers",
     "last_login": "Last login {{date}}",
@@ -187,5 +220,11 @@
     "payments": "Payments",
     "agent-logs": "Agent logs",
     "coming": "This panel is on its way."
+  },
+  "location_hint": {
+    "state": "From the contact's state",
+    "country": "From the contact's country",
+    "phone": "From the contact's phone number",
+    "sub_account": "Sub-account default"
   }
 }

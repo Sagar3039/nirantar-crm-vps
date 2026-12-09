@@ -17,7 +17,11 @@
   "new_tag_placeholder": "Escribe una etiqueta y pulsa Intro",
   "no_tags": "Sin etiquetas",
   "tabs_label": "Datos del contacto",
-  "tabs": { "fields": "Todos los campos", "dnd": "No molestar", "actions": "Acciones" },
+  "tabs": {
+    "fields": "Todos los campos",
+    "dnd": "No molestar",
+    "actions": "Acciones"
+  },
   "search_fields": "Buscar campos y carpetas",
   "only_filled": "Mostrar solo los campos con valor",
   "loading_fields": "Cargando campos personalizados…",
@@ -27,7 +31,11 @@
   "empty_folder": "Esta carpeta aún no tiene campos.",
   "yes": "Sí",
   "no": "No",
-  "sections": { "contact": "Contacto", "general": "Empresa y dirección", "other": "Otros campos" },
+  "sections": {
+    "contact": "Contacto",
+    "general": "Empresa y dirección",
+    "other": "Otros campos"
+  },
   "fields": {
     "first_name": "Nombre",
     "last_name": "Apellidos",
@@ -48,10 +56,30 @@
     "linkedin": "URL de LinkedIn"
   },
   "options": {
-    "source": { "website": "Sitio web", "referral": "Recomendación", "social_media": "Redes sociales", "cold_outreach": "Contacto en frío", "paid_ads": "Anuncios de pago", "event": "Evento", "other": "Otro" },
-    "status": { "lead": "Lead", "prospect": "Cliente potencial", "customer": "Cliente", "churned": "Cliente perdido", "unqualified": "No cualificado" }
+    "source": {
+      "website": "Sitio web",
+      "referral": "Recomendación",
+      "social_media": "Redes sociales",
+      "cold_outreach": "Contacto en frío",
+      "paid_ads": "Anuncios de pago",
+      "event": "Evento",
+      "other": "Otro"
+    },
+    "status": {
+      "lead": "Lead",
+      "prospect": "Cliente potencial",
+      "customer": "Cliente",
+      "churned": "Cliente perdido",
+      "unqualified": "No cualificado"
+    }
   },
-  "phone_types": { "none": "Tipo", "mobile": "Móvil", "home": "Casa", "work": "Trabajo", "other": "Otro" },
+  "phone_types": {
+    "none": "Tipo",
+    "mobile": "Móvil",
+    "home": "Casa",
+    "work": "Trabajo",
+    "other": "Otro"
+  },
   "phone_type_of": "Tipo de teléfono de {{label}}",
   "inline": {
     "edit": "{{label}}: {{value}}. Editar",
@@ -146,7 +174,12 @@
   },
   "portal": {
     "status": "Estado",
-    "statuses": { "none": "Sin acceso", "invited": "Invitado", "active": "Activo", "revoked": "Acceso retirado" },
+    "statuses": {
+      "none": "Sin acceso",
+      "invited": "Invitado",
+      "active": "Activo",
+      "revoked": "Acceso retirado"
+    },
     "offers_one": "{{count}} oferta",
     "offers_many": "{{count}} ofertas",
     "offers_other": "{{count}} ofertas",
@@ -189,5 +222,11 @@
     "payments": "Pagos",
     "agent-logs": "Registros del agente",
     "coming": "Este panel llegará pronto."
+  },
+  "location_hint": {
+    "state": "Según el estado del contacto",
+    "country": "Según el país del contacto",
+    "phone": "Según el número de teléfono del contacto",
+    "sub_account": "Predeterminado de la subcuenta"
   }
 }
