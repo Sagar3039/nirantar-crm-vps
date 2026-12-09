@@ -144,7 +144,9 @@ step_sshd() {
   sudo -n -l -U "$DEPLOY_USER" 2>/dev/null | grep -q 'NOPASSWD: ALL' \
     || { echo "$DEPLOY_USER has no passwordless sudo: refusing (run the 'user' step first)" >&2; exit 1; }
   if [ "${FORCE:-0}" != 1 ]; then
-    journalctl -u ssh -u sshd --since "-30 days" --no-pager -q 2>/dev/null | grep -q "Accepted publickey for $DEPLOY_USER " \
+    # sshd logs as identifier "sshd-session"; asking journalctl for a missing unit ("sshd") made it print nothing, so the
+    # check refused right after a deploy login (2026-12-09). Search everything and filter by the text.
+    journalctl --since "-30 days" --no-pager -q 2>/dev/null | grep -q "Accepted publickey for $DEPLOY_USER " \
       || { echo "no key login of $DEPLOY_USER in the last 30 days: sign in once as $DEPLOY_USER first (or FORCE=1)" >&2; exit 1; }
   fi
   # 00- sorts first; sshd uses the FIRST value it sees, so this overrides
