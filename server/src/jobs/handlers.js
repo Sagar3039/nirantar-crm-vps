@@ -279,7 +279,9 @@ async function importContacts(tx, job, rows) {
     const { tags, import_lists: lists, ...fields } = patch;
     const body = importBody({ ...fields, last_import_file: fileName || row.import_file || "" });
     if (tags?.length) body.tags = M.uniqueTags([...(target.tags || []), ...tags]);
-    if (lists?.length) body.import_lists = [...new Set([...(target.import_lists || []), ...lists])];
+    // A contact belongs to ONE import smart list: the first import that created it. Updating it from a later file
+    // keeps it in that list and never adds it to the new one (owner, 2026-12-09); a contact with no list yet joins it.
+    if (lists?.length && !(target.import_lists || []).length) body.import_lists = [lists[0]];
     const r = await savepoint(tx, async () => {
       const out = await updateContact(tx, { accountId, id: target.id, actorUid: actorUid(job), source: "import", input: parseContactInput(body) });
       if (!out) throw new Error(MISSING);

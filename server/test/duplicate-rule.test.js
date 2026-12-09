@@ -134,6 +134,25 @@ describe("contact import job", () => {
     assert.deepEqual(reasons, [[3, "Matched existing contact by phone - left unchanged"], [4, "Matched existing contact by phone - left unchanged"]]);
   });
 
+  test("one smart list per contact: an update from a later import keeps the first list and never joins the new one", async () => {
+    const first = await run("create_update", [{ first_name: "Lia", email: "lists@x.test", phone: "9744400101", import_lists: ["import_list_a"], _row: 2 }]);
+    assert.equal(first.stats.created, 1);
+    const second = await run("create_update", [
+      { first_name: "Lia B", email: "LISTS@x.test", phone: "9744400109", import_lists: ["import_list_b"], _row: 2 }, // update
+      { first_name: "New", email: "lists.new@x.test", phone: "9744400102", import_lists: ["import_list_b"], _row: 3 }, // create
+    ]);
+    assert.deepEqual([second.stats.created, second.stats.updated], [1, 1], JSON.stringify(second.stats));
+    const updated = (await db.pool.query("SELECT first_name, import_lists FROM contacts WHERE email_key = 'lists@x.test'")).rows;
+    assert.deepEqual(updated.map((r) => [r.first_name, r.import_lists]), [["Lia B", ["import_list_a"]]], "updated, still only in its first list");
+    const created = (await db.pool.query("SELECT import_lists FROM contacts WHERE email_key = 'lists.new@x.test'")).rows;
+    assert.deepEqual(created.map((r) => r.import_lists), [["import_list_b"]], "a new contact joins the new list");
+    // a contact with no list yet joins the import's list when it is updated
+    await insert("imp_nolist", { email: "nolist@x.test", phone: "9744400103" });
+    await run("create_update", [{ email: "nolist@x.test", phone: "9744400103", city: "Pune", import_lists: ["import_list_c"], _row: 2 }]);
+    const nl = (await db.pool.query("SELECT import_lists FROM contacts WHERE email_key = 'nolist@x.test'")).rows[0];
+    assert.deepEqual(nl.import_lists, ["import_list_c"]);
+  });
+
   test("the rule holds within one file and in the create / update modes", async () => {
     const j = await run("create_update", [
       { first_name: "First", email: "file1@x.test", phone: "9111100001", _row: 2 },
