@@ -11,15 +11,18 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = fs.readFileSync(path.join(ROOT, 'src/pages/AcceptInvitation.jsx'), 'utf8').replace(/\r\n/g, '\n');
+// The page's words live in the "pages" dictionary (invite.*); the labels are t("invite.<key>").
+const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/i18n/resources/en/pages/invite.json'), 'utf8'));
 
 describe('invitation form', () => {
-  for (const [id, label, auto] of [
-    ['invite-name', 'Your Full Name', 'autoComplete="name"'],
-    ['invite-email', 'Email Address', 'autoComplete="email"'],
-    ['invite-password', 'Password', 'autoComplete={authMode === "signup" ? "new-password" : "current-password"}'],
+  for (const [id, label, auto, key] of [
+    ['invite-name', 'Your Full Name', 'autoComplete="name"', 'full_name'],
+    ['invite-email', 'Email Address', 'autoComplete="email"', 'email'],
+    ['invite-password', 'Password', 'autoComplete={authMode === "signup" ? "new-password" : "current-password"}', 'password'],
   ]) {
     it(`"${label}" is the label of its input, which has an autocomplete hint`, () => {
-      assert.match(src, new RegExp(`<label htmlFor="${id}"[^>]*>${label}</label>`));
+      assert.match(src, new RegExp(`<label htmlFor="${id}"[^>]*>\\{t\\("invite\\.${key}"\\)\\}</label>`));
+      assert.equal(en[key], label);
       const input = src.slice(src.indexOf(`id="${id}"`), src.indexOf('/>', src.indexOf(`id="${id}"`)));
       assert.ok(input.includes(auto), `${id}: ${auto}`);
     });

@@ -1,0 +1,362 @@
+{
+  "title": "Equipo",
+  "desc_locked": "Gestiona quién puede acceder a tu agencia y a sus subcuentas.",
+  "desc": "Gestiona los roles de los miembros, los permisos de funciones y qué subcuentas puede abrir cada persona.",
+  "locked": {
+    "title": "Se requiere acceso de administrador",
+    "body": "Solo los administradores de la agencia pueden ver y gestionar el acceso del equipo. Pide a un propietario de la agencia que cambie tu rol."
+  },
+  "invite_member": "Invitar miembro",
+  "dismiss": "Descartar",
+  "tabs": {
+    "members": "Miembros",
+    "matrix": "Acceso a subcuentas",
+    "roles": "Roles y permisos"
+  },
+  "stats": {
+    "members": "Miembros",
+    "admins_one": "{{count}} administrador",
+    "admins_many": "{{count}} administradores",
+    "admins_other": "{{count}} administradores",
+    "active": "Activos",
+    "active_pct": "{{pct}} % de los miembros",
+    "pending": "Pendientes de aprobación",
+    "needs_review": "Requiere revisión",
+    "all_approved": "Todos aprobados",
+    "sub_accounts": "Subcuentas",
+    "available": "Disponibles para asignar"
+  },
+  "status": {
+    "active": "Activo",
+    "pending": "Pendiente",
+    "suspended": "Suspendido"
+  },
+  "filter": {
+    "all": "Todos",
+    "active": "Activos",
+    "pending": "Pendientes",
+    "pending_n": "Pendientes {{n}}",
+    "suspended": "Suspendidos"
+  },
+  "roles": {
+    "platform_admin": "Administrador de la plataforma",
+    "agency_owner": "Propietario de la agencia",
+    "agency_owner_co": "Propietario de la agencia (coadministrador)",
+    "sub_account_admin": "Administrador de subcuenta",
+    "sub_account_owner": "Propietario de subcuenta",
+    "staff": "Personal",
+    "viewer": "Lector"
+  },
+  "roster": {
+    "search_aria": "Buscar miembros",
+    "search_ph": "Buscar por nombre, correo o rol…",
+    "agency_filter_aria": "Filtrar por agencia",
+    "all_agencies": "Todas las agencias ({{n}})",
+    "role_filter_aria": "Filtrar por rol",
+    "all_roles": "Todos los roles",
+    "loading_aria": "Cargando miembros…",
+    "empty_title": "Aún no hay miembros del equipo",
+    "empty_body": "Invita a un colega para darle acceso a tu agencia y a sus subcuentas.",
+    "no_match_title": "Ningún miembro coincide con estos filtros",
+    "no_match_body": "Cambia la búsqueda o los filtros para ver más miembros.",
+    "clear_filters": "Borrar filtros",
+    "col_member": "Miembro",
+    "col_agency": "Agencia",
+    "col_role": "Rol",
+    "col_status": "Estado",
+    "col_access": "Acceso a subcuentas",
+    "col_actions": "Acciones",
+    "you": "(tú)",
+    "global": "Global",
+    "role_for_aria": "Rol de {{name}}",
+    "all_sub_accounts": "Todas las subcuentas",
+    "edit_subs_aria": "Editar las subcuentas de {{name}}",
+    "none_assigned": "Ninguna asignada",
+    "assign": "Asignar",
+    "permissions": "Permisos",
+    "more_aria": "Más acciones para {{name}}",
+    "edit_permissions": "Editar permisos",
+    "approve": "Aprobar miembro",
+    "assign_subs": "Asignar subcuentas ({{n}})",
+    "send_reset": "Enviar restablecimiento de contraseña",
+    "suspend": "Suspender miembro",
+    "reinstate": "Reactivar miembro",
+    "delete_login": "Eliminar acceso…"
+  },
+  "matrix": {
+    "title": "Acceso a subcuentas",
+    "desc": "Selecciona una celda para dar o quitar a un miembro el acceso a una subcuenta. Los cambios se guardan al instante. Los administradores pueden abrir todas las subcuentas.",
+    "empty_title": "No hay subcuentas para asignar",
+    "empty_body": "Primero crea una subcuenta y luego vuelve para elegir quién puede abrirla.",
+    "member": "Miembro",
+    "admin": "Administrador",
+    "full_access": "Acceso completo",
+    "remove_aria": "Quitar a {{name}} el acceso a {{account}}",
+    "grant_aria": "Dar a {{name}} acceso a {{account}}",
+    "remove_title": "Quitar el acceso a {{account}}",
+    "grant_title": "Dar acceso a {{account}}"
+  },
+  "guide": {
+    "platform_admin": {
+      "summary": "Toda la plataforma. El único rol que traspasa los límites entre agencias.",
+      "can": {
+        "a": "Crear, suspender y eliminar agencias",
+        "b": "Acceso completo a los datos de todas las agencias",
+        "c": "Gestionar los usuarios y roles de la plataforma",
+        "d": "Configuración de la plataforma y registros de auditoría"
+      }
+    },
+    "agency_owner": {
+      "summary": "Control total de su propia agencia, nunca de los datos de otra agencia.",
+      "can": {
+        "a": "Acceso completo a todas las subcuentas de su agencia",
+        "b": "Invitar miembros, asignar roles y suspender miembros",
+        "c": "Gestionar la facturación y la configuración de la agencia"
+      },
+      "cannot": {
+        "a": "Sin acceso a otras agencias"
+      }
+    },
+    "sub_account_admin": {
+      "summary": "Administración completa solo de sus subcuentas asignadas.",
+      "can": {
+        "a": "Invitar y quitar miembros del equipo en las subcuentas asignadas",
+        "b": "Asignar roles y permisos en la subcuenta",
+        "c": "Acceso completo al CRM en las subcuentas asignadas"
+      },
+      "cannot": {
+        "a": "No puede crear subcuentas ni gestionar la agencia"
+      }
+    },
+    "staff": {
+      "summary": "Acceso según permisos a las subcuentas asignadas.",
+      "can": {
+        "a": "Crear y editar contactos, conversaciones y oportunidades",
+        "b": "Conversaciones bidireccionales y el marcador"
+      },
+      "cannot": {
+        "a": "No puede eliminar salvo que se le conceda",
+        "b": "Sin acceso al equipo, la facturación ni la configuración"
+      }
+    },
+    "viewer": {
+      "summary": "Acceso de solo lectura a las subcuentas asignadas.",
+      "can": {
+        "a": "Ver el panel, los contactos, las conversaciones, las oportunidades y los informes"
+      },
+      "cannot": {
+        "a": "No puede crear, editar, eliminar ni enviar",
+        "b": "No gestiona el equipo ni la configuración"
+      }
+    }
+  },
+  "perm": {
+    "calling": {
+      "title": "Llamadas y sistema telefónico",
+      "description": "Llamadas VoIP en el navegador, timbre de llamadas entrantes y grabaciones de llamadas",
+      "make_calls": {
+        "label": "Hacer y recibir llamadas",
+        "description": "Llamar desde el navegador con el marcador y hacer sonar el navegador de esta persona con las llamadas entrantes"
+      },
+      "recordings": {
+        "label": "Acceder a las grabaciones de llamadas",
+        "description": "Abrir la página Grabaciones de llamadas para escuchar y descargar grabaciones y mensajes del buzón de voz (solo los administradores pueden eliminarlos)"
+      }
+    },
+    "conversations": {
+      "title": "Mensajería y bandeja de entrada bidireccional",
+      "description": "SMS, WhatsApp y conversaciones bidireccionales",
+      "view": {
+        "label": "Ver conversaciones",
+        "description": "Acceder a las conversaciones de la bandeja de entrada y al historial de mensajes"
+      },
+      "send": {
+        "label": "Enviar SMS y WhatsApp",
+        "description": "Redactar y enviar mensajes salientes"
+      },
+      "delete": {
+        "label": "Eliminar conversaciones",
+        "description": "Eliminar mensajes o conversaciones"
+      }
+    },
+    "contacts": {
+      "title": "Contactos y prospectos",
+      "description": "Base de datos de clientes, edición de contactos y exportación a CSV",
+      "view": {
+        "label": "Ver contactos",
+        "description": "Explorar contactos, listas inteligentes y detalles de contactos"
+      },
+      "create": {
+        "label": "Crear contactos",
+        "description": "Agregar contactos nuevos a mano o por importación"
+      },
+      "edit": {
+        "label": "Editar contactos",
+        "description": "Actualizar nombres, etiquetas, notas y campos personalizados"
+      },
+      "delete": {
+        "label": "Eliminar contactos",
+        "description": "Eliminar registros de contactos de forma permanente"
+      },
+      "export_import": {
+        "label": "Exportar / Acciones masivas",
+        "description": "Exportar contactos a CSV y ejecutar acciones masivas"
+      }
+    },
+    "calendars": {
+      "title": "Calendarios y citas",
+      "description": "Reservas, gestión de citas y horarios",
+      "view": {
+        "label": "Ver calendarios",
+        "description": "Ver la agenda y los calendarios de reservas del equipo"
+      },
+      "book": {
+        "label": "Reservar citas",
+        "description": "Programar citas con contactos"
+      },
+      "delete": {
+        "label": "Cancelar citas",
+        "description": "Cancelar o quitar reservas existentes"
+      }
+    },
+    "opportunities": {
+      "title": "Oportunidades y embudos",
+      "description": "Embudos de ventas, etapas de las oportunidades y seguimiento de ingresos",
+      "view": {
+        "label": "Ver embudos",
+        "description": "Ver los tableros de oportunidades y sus etapas"
+      },
+      "edit": {
+        "label": "Crear y actualizar oportunidades",
+        "description": "Mover oportunidades de etapa y cambiar su valor"
+      },
+      "delete": {
+        "label": "Eliminar oportunidades",
+        "description": "Quitar oportunidades de los embudos de ventas"
+      }
+    },
+    "marketing": {
+      "title": "Marketing",
+      "description": "Campañas, plantillas de correo y otras herramientas de marketing (los flujos de trabajo se configuran por subcuenta en Mi equipo)",
+      "view": {
+        "label": "Ver marketing",
+        "description": "Abrir las páginas de Marketing"
+      },
+      "edit": {
+        "label": "Editar y enviar campañas",
+        "description": "Crear, cambiar y enviar campañas"
+      }
+    }
+  },
+  "delete_login": {
+    "title": "¿Eliminar el acceso de {{name}}?",
+    "line1": "Ya no podrá iniciar sesión, y se quitarán su perfil, su buzón de correo y su calendario conectados.",
+    "line2": "Todo lo que creó o tenía asignado (contactos, oportunidades, tareas, notas, mensajes, flujos de trabajo) se queda en las subcuentas tal como está.",
+    "line3": "Esto no se puede deshacer. Para bloquear el acceso pero conservar el inicio de sesión, usa «Suspender miembro».",
+    "line4": "Escribe su dirección de correo para confirmar.",
+    "confirm": "Eliminar acceso"
+  },
+  "toasts": {
+    "deleted": "Se eliminó el acceso de {{name}}",
+    "deleted_kept": "También es miembro de un portal de cursos, así que se conservó ese inicio de sesión; ya no tiene acceso al equipo.",
+    "deleted_records": "Sus registros se conservaron.",
+    "delete_failed": "No se pudo eliminar el acceso",
+    "updated": "Permisos del miembro del equipo actualizados",
+    "update_failed": "No se pudo actualizar el miembro del equipo",
+    "load_failed": "No se pudieron cargar los datos del equipo",
+    "matrix_removed": "Subcuenta quitada a {{name}}",
+    "matrix_assigned": "Subcuenta asignada a {{name}}",
+    "matrix_failed": "No se pudo actualizar la asignación de la subcuenta",
+    "subs_updated": "Subcuentas actualizadas ({{n}} asignadas)",
+    "subs_failed": "No se pudieron guardar las asignaciones de subcuentas",
+    "link_copied": "¡Enlace de registro copiado al portapapeles!",
+    "list_loading": "La lista del equipo aún se está cargando. Vuelve a intentarlo en un momento.",
+    "not_on_team": "{{name}} no está en la lista de tu equipo.",
+    "not_on_team_anon": "Esta persona no está en la lista de tu equipo.",
+    "preset_applied": "Se aplicó el conjunto de permisos de {{role}}",
+    "perms_updated": "Permisos actualizados para {{name}}",
+    "perms_failed": "No se pudieron guardar los permisos",
+    "email_required": "El correo es obligatorio",
+    "password_short": "La contraseña debe tener al menos 6 caracteres",
+    "phone_short": "El número de teléfono es demasiado corto. Escribe un número válido (al menos 7 dígitos) o déjalo en blanco.",
+    "member_created": "¡Miembro del equipo {{email}} creado correctamente!",
+    "add_failed": "No se pudo agregar el miembro",
+    "add_member_failed": "No se pudo agregar el miembro del equipo",
+    "copied": "¡{{label}} copiado al portapapeles!"
+  },
+  "invite": {
+    "title": "Invitar a un miembro del equipo",
+    "desc": "Creamos su cuenta y le enviamos por correo cómo iniciar sesión.",
+    "agency": "Agencia",
+    "first_name": "Nombre",
+    "first_ph": "Ana",
+    "last_name": "Apellido",
+    "last_ph": "García",
+    "email": "Correo electrónico",
+    "required": "(obligatorio)",
+    "email_ph": "colega@empresa.com",
+    "phone": "Teléfono",
+    "phone_hint": "(para iniciar sesión con código)",
+    "country_aria": "Código de país",
+    "role": "Rol",
+    "access": "Acceso a subcuentas",
+    "clear_all": "Quitar todas",
+    "select_all": "Seleccionar todas",
+    "gen_password": "Generar una contraseña temporal",
+    "recommended": "(recomendado)",
+    "temp_password": "Contraseña temporal",
+    "password_ph": "Al menos 6 caracteres",
+    "password_hint": "Usa al menos 6 caracteres. Podrá cambiarla después de iniciar sesión.",
+    "perms": "Permisos de funciones",
+    "perms_preset": "Con los permisos predefinidos de {{role}}. Despliega para ajustarlos.",
+    "preset_hint": "Aplica un conjunto predefinido y luego ajusta permisos sueltos.",
+    "grant_all": "Conceder todo",
+    "read_only": "Solo lectura",
+    "welcome_note": "Recibirá un correo de bienvenida con su correo de inicio de sesión, una contraseña o un enlace para crearla, y cómo iniciar sesión con un código.",
+    "sending": "Enviando invitación…",
+    "send": "Enviar invitación"
+  },
+  "created": {
+    "title": "Miembro agregado",
+    "emailed": "Enviamos los datos de inicio de sesión a <b>{{email}}</b>.",
+    "not_sent": "La cuenta está lista, pero no se envió el correo de bienvenida. Compártele los datos de abajo.",
+    "not_sent_reason": "La cuenta está lista, pero no se envió el correo de bienvenida ({{reason}}). Compártele los datos de abajo.",
+    "role": "Rol",
+    "signin_email": "Correo de inicio de sesión",
+    "temp_password": "Contraseña temporal",
+    "set_link": "Le enviamos por correo un enlace para crear su contraseña.",
+    "existing": "Ya tenía una cuenta y conserva su propia contraseña.",
+    "signin_url": "URL de inicio de sesión",
+    "signin_note": "Ya puede iniciar sesión con la contraseña o con un código de un solo uso enviado a su teléfono o correo."
+  },
+  "copy": {
+    "email": "Correo",
+    "password": "Contraseña",
+    "login_url": "URL de inicio de sesión",
+    "copied": "Copiado",
+    "aria": "Copiar {{label}}"
+  },
+  "assign": {
+    "title": "Asignar subcuentas",
+    "desc": "Elige qué subcuentas puede abrir <b>{{name}}</b>.",
+    "search_aria": "Buscar subcuentas",
+    "search_ph": "Buscar subcuentas…",
+    "select_all": "Seleccionar todas",
+    "no_match_title": "No hay subcuentas que coincidan",
+    "no_match_body": "Nada coincide con «{{q}}». Prueba con otro nombre o ciudad.",
+    "selected": "{{selected}} de {{total}} seleccionadas",
+    "no_access": "sin acceso",
+    "save": "Guardar acceso"
+  },
+  "perms": {
+    "title": "Permisos de funciones",
+    "desc": "Elige qué puede hacer <b>{{name}}</b> ({{role}}) en sus subcuentas.",
+    "desc_more": "Los administradores y propietarios siempre tienen acceso completo. Si una subcuenta define los permisos de esta persona en Configuración > Mi equipo, esa configuración prevalece en esa área.",
+    "apply_preset": "Aplicar predefinido",
+    "full_access": "Acceso completo",
+    "standard": "Personal estándar",
+    "read_only": "Solo lectura",
+    "footer": "Los cambios se aplican en cuanto guardas.",
+    "save": "Guardar permisos"
+  }
+}

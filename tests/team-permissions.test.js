@@ -98,5 +98,8 @@ test('Settings tabs open by the Account Tools box the rules check', async () => 
 test('Team page: no toggle nobody reads', () => {
   const team = read('src/pages/Team.jsx');
   assert.doesNotMatch(team, /receive_calls/);
-  assert.match(team, /Edit & Send Campaigns/);
+  assert.match(team, /\{ key: "edit" \}/);
+  const en = JSON.parse(read('src/i18n/resources/en/pages/team.json'));
+  assert.equal(en.perm.marketing.edit.label, 'Edit & Send Campaigns');
+  assert.equal(en.perm.calling.receive_calls, undefined);
 });

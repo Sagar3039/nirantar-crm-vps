@@ -26,6 +26,7 @@ import { getCountryFlag } from '@/components/ui/phone-input';
 import { applyHead } from '@/lib/seo';
 import { authHead } from '@/pages/landing/meta';
 import { safeNextPath } from '@/lib/safeNextPath';
+import { Trans, useTranslation } from '@/i18n/react';
 
 const COUNTRY_CODES = COUNTRIES.map((c) => ({
   code: c.dialCode,
@@ -39,6 +40,7 @@ const ALREADY_REGISTERED = /already (registered|associated|belongs)/i;
 const readReferral = () => { try { return localStorage.getItem(REFERRAL_KEY) || undefined; } catch { return undefined; } };
 
 export default function Login({ defaultMode = 'login' }) {
+  const { t } = useTranslation('pages');
   const {
     loginWithGoogle,
     sendOtp,
@@ -136,14 +138,14 @@ export default function Login({ defaultMode = 'login' }) {
       const resolver = getMultiFactorResolver(auth, err);
       const hint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
       if (!hint) {
-        setError('This account uses a second factor that this sign-in page does not support. Contact your administrator.');
+        setError(t("login.err.mfa_unsupported"));
         return true;
       }
       setMfaCode('');
       setMfaError('');
       setMfa({ resolver, hint });
     } catch (e) {
-      setError(e?.message || 'Two-factor sign-in failed. Please try again.');
+      setError(e?.message || t('login.err.mfa_failed'));
     }
     return true;
   };
@@ -151,7 +153,7 @@ export default function Login({ defaultMode = 'login' }) {
   const handleMfaSubmit = async (e) => {
     if (e) e.preventDefault();
     const code = mfaCode.replace(/\D/g, '');
-    if (code.length !== 6) { setMfaError('Enter the 6-digit code from your authenticator app.'); return; }
+    if (code.length !== 6) { setMfaError(t("login.err.mfa_code_length")); return; }
     setMfaBusy(true);
     setMfaError('');
     try {
@@ -160,8 +162,8 @@ export default function Login({ defaultMode = 'login' }) {
       setMfa(null); // onAuthStateChanged takes over from here
     } catch (err) {
       setMfaError(err?.code === 'auth/invalid-verification-code' || err?.code === 'auth/totp-challenge-timeout'
-        ? 'That code is not valid. Check the time on your phone and try the newest code.'
-        : err?.message || 'Could not verify the code.');
+        ? t("login.err.mfa_invalid")
+        : err?.message || t('login.err.mfa_verify'));
     } finally {
       setMfaBusy(false);
     }
@@ -214,8 +216,8 @@ export default function Login({ defaultMode = 'login' }) {
 
   const isSignUp = authMode === 'signup';
   const methods = isSignUp
-    ? [['password', 'Sign up with Password', Lock], smsEnabled && ['otp', 'Sign up with OTP', Phone]].filter(Boolean)
-    : [['password', 'Password', Lock], emailCodeEnabled && ['email', 'Email me a code', Mail], smsEnabled && ['otp', 'Text me a code', Phone]].filter(Boolean);
+    ? [['password', t("login.method.signup_password"), Lock], smsEnabled && ['otp', t("login.method.signup_otp"), Phone]].filter(Boolean)
+    : [['password', t('login.method.password'), Lock], emailCodeEnabled && ['email', t("login.method.email"), Mail], smsEnabled && ['otp', t("login.method.otp"), Phone]].filter(Boolean);
   const method = methods.some(([id]) => id === loginMethod) ? loginMethod : 'password';
   const chooseMethod = (id) => { setLoginMethod(id); setError(null); setOfferReset(false); };
 
@@ -223,12 +225,12 @@ export default function Login({ defaultMode = 'login' }) {
   const handlePasswordSignup = async (e) => {
     if (e) e.preventDefault();
     setError(null);
-    if (signupsClosed) { setError('New sign-ups are closed. Ask an agency to invite you instead.'); return; }
+    if (signupsClosed) { setError(t("login.err.signups_closed")); return; }
     const cleanEmail = email.trim().toLowerCase();
-    if (!firstName.trim()) { setError('Please enter your first name.'); return; }
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Please enter a valid email address.'); return; }
-    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
-    if (password !== confirmPassword) { setError('The two passwords do not match.'); return; }
+    if (!firstName.trim()) { setError(t("login.err.first_name")); return; }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError(t("login.err.email")); return; }
+    if (password.length < 8) { setError(t("login.err.password_length")); return; }
+    if (password !== confirmPassword) { setError(t("login.err.password_match")); return; }
     setLoading(true);
     try {
       setOfferReset(false);
@@ -239,10 +241,10 @@ export default function Login({ defaultMode = 'login' }) {
       const code = err?.code || '';
       setOfferReset(code === 'auth/email-already-in-use');
       setError(
-        code === 'auth/email-already-in-use' ? 'An account with this email already exists. Sign in instead, or reset your password with a code.'
-          : code === 'auth/weak-password' ? 'That password is too weak. Use at least 8 characters with letters and numbers.'
-          : code === 'auth/operation-not-allowed' ? 'Email sign-up is turned off for this app. Ask the administrator to enable Email/Password in Firebase Authentication.'
-          : err?.message || 'Could not create your account.'
+        code === 'auth/email-already-in-use' ? t("login.err.email_in_use")
+          : code === 'auth/weak-password' ? t("login.err.weak_password")
+          : code === 'auth/operation-not-allowed' ? t("login.err.signup_off")
+          : err?.message || t('login.err.create_failed')
       );
     } finally {
       setLoading(false);
@@ -270,15 +272,15 @@ export default function Login({ defaultMode = 'login' }) {
     // Sign Up validations
     if (!isGoogleLinking && isSignUp) {
       if (!firstName.trim()) {
-        setError('Please enter your first name.');
+        setError(t("login.err.first_name"));
         return;
       }
       if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-        setError('Please enter a valid email address.');
+        setError(t("login.err.email"));
         return;
       }
       if (!cleanNumber || cleanNumber.length < 7) {
-        setError('Please enter a valid phone number.');
+        setError(t("login.err.phone"));
         return;
       }
     }
@@ -286,15 +288,15 @@ export default function Login({ defaultMode = 'login' }) {
     // Login validations (either email OR phone is sufficient)
     if (!isGoogleLinking && !isSignUp) {
       if (!targetEmail && (!cleanNumber || cleanNumber.length < 7)) {
-        setError('Please enter your email address or phone number.');
+        setError(t("login.err.email_or_phone"));
         return;
       }
       if (targetEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-        setError('Please enter a valid email address.');
+        setError(t("login.err.email"));
         return;
       }
       if (cleanNumber && cleanNumber.length < 7) {
-        setError('Please enter a valid phone number.');
+        setError(t("login.err.phone"));
         return;
       }
     }
@@ -312,9 +314,9 @@ export default function Login({ defaultMode = 'login' }) {
       setOtp('');
       setCountdown(60);
     } catch (err) {
-      let msg = err.message || 'Failed to send OTP. Please check your phone number or email.';
+      let msg = err.message || t('login.err.send_otp');
       if (msg.includes('SMS authentication service is not configured') || msg.includes('SMS authentication')) {
-        msg = 'SMS authentication is not configured yet. Please sign in using your Password, or contact your administrator to configure SMS.';
+        msg = t("login.err.sms_off");
       }
       setOfferReset(isSignUp && ALREADY_REGISTERED.test(msg));
       setError(msg);
@@ -328,7 +330,7 @@ export default function Login({ defaultMode = 'login' }) {
     setError(null);
     setOfferReset(false);
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Please enter a valid email address.'); return; }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError(t("login.err.email")); return; }
     setLoading(true);
     try {
       const res = await sendEmailCode(cleanEmail);
@@ -337,7 +339,7 @@ export default function Login({ defaultMode = 'login' }) {
       setOtp('');
       setCountdown(res?.resendInSeconds || 30);
     } catch (err) {
-      setError(err.message || 'We could not send a code. Please try again.');
+      setError(err.message || t('login.err.send_code'));
     } finally {
       setLoading(false);
     }
@@ -360,7 +362,7 @@ export default function Login({ defaultMode = 'login' }) {
 
     const cleanOtp = otp.trim().replace(/\D/g, '');
     if (cleanOtp.length !== 6) {
-      setError('Please enter the complete 6-digit verification code.');
+      setError(t("login.err.code_length"));
       return;
     }
 
@@ -395,7 +397,7 @@ export default function Login({ defaultMode = 'login' }) {
     } catch (err) {
       if (handleCodeRefused(err)) return;
       setOfferReset(isSignUp && ALREADY_REGISTERED.test(err.message || ''));
-      setError(err.message || 'Invalid or expired verification code. Please try again.');
+      setError(err.message || t('login.err.code_invalid'));
     } finally {
       setLoading(false);
     }
@@ -415,7 +417,7 @@ export default function Login({ defaultMode = 'login' }) {
       setCountdown(60);
       setOtp('');
     } catch (err) {
-      setError(err.message || 'Failed to resend OTP.');
+      setError(err.message || t('login.err.resend'));
     } finally {
       setLoading(false);
     }
@@ -428,7 +430,7 @@ export default function Login({ defaultMode = 'login' }) {
       await loginWithGoogle();
     } catch (err) {
       if (startSecondFactor(err)) return;
-      setError(err.message || 'Google authentication failed.');
+      setError(err.message || t('login.err.google'));
     } finally {
       setLoading(false);
     }
@@ -440,11 +442,11 @@ export default function Login({ defaultMode = 'login' }) {
     setOfferReset(false);
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
+      setError(t("login.err.email"));
       return;
     }
     if (!password) {
-      setError('Please enter your password.');
+      setError(t("login.err.password"));
       return;
     }
 
@@ -454,15 +456,15 @@ export default function Login({ defaultMode = 'login' }) {
     } catch (err) {
       if (startSecondFactor(err)) return;
       console.error('Password login error:', err);
-      let msg = err.message || 'Failed to sign in. Please check your email and password.';
+      let msg = err.message || t('login.err.sign_in');
       if (
         err.code === 'auth/invalid-credential' ||
         err.code === 'auth/wrong-password' ||
         err.code === 'auth/user-not-found'
       ) {
-        msg = methods.length > 1 ? 'Invalid email or password. Check them, or sign in with a code.' : 'Invalid email or password. Please check your credentials.';
+        msg = methods.length > 1 ? t("login.err.bad_credentials_code") : t("login.err.bad_credentials");
       } else if (err.code === 'auth/too-many-requests') {
-        msg = 'Access temporarily disabled due to many failed login attempts. Please reset your password or try again later.';
+        msg = t("login.err.too_many_tries");
       }
       setError(msg);
     } finally {
@@ -504,23 +506,23 @@ export default function Login({ defaultMode = 'login' }) {
             </div>
             <p className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#b45309]/40 bg-[#b45309]/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#f59e0b]">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{BRAND.tagline}</span>
+              <span>{t("login.tagline", { defaultValue: BRAND.tagline })}</span>
             </p>
             <p className="text-3xl font-semibold tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
               {isGoogleLinking ? (
-                <>Link Your<br />Phone Number</>
+                <>{t('login.hero.link_1')}<br />{t('login.hero.link_2')}</>
               ) : isSignUp ? (
-                <>Get Started<br />with Us</>
+                <>{t('login.hero.signup_1')}<br />{t('login.hero.signup_2')}</>
               ) : (
-                <>Welcome<br />Back to CRM</>
+                <>{t('login.hero.login_1')}<br />{t('login.hero.login_2')}</>
               )}
             </p>
             <p className="mt-3 text-xs font-medium text-[#d0d6e0] leading-relaxed max-w-[300px]">
               {isGoogleLinking
-                ? 'Please verify and link your phone number to secure your account and access your CRM.'
+                ? t("login.hero.link_desc")
                 : isSignUp
-                ? 'Complete these easy steps to register and launch your multi-agency workspace.'
-                : 'Sign in to access your agency and sub-accounts.'}
+                ? t("login.hero.signup_desc")
+                : t("login.hero.login_desc")}
             </p>
           </div>
 
@@ -542,7 +544,7 @@ export default function Login({ defaultMode = 'login' }) {
               <p className={`mt-5 text-[11px] font-bold leading-snug ${
                 step === 'form' ? 'text-[#f7f8f8]' : 'text-[#d0d6e0]'
               }`}>
-                {isGoogleLinking ? 'Google Account' : isSignUp ? 'Sign up account' : 'Enter details'}
+                {isGoogleLinking ? t("login.steps.google") : isSignUp ? t("login.steps.signup") : t("login.steps.details")}
               </p>
             </div>
 
@@ -562,7 +564,7 @@ export default function Login({ defaultMode = 'login' }) {
               <p className={`mt-5 text-[11px] font-semibold leading-snug ${
                 step === 'otp' ? 'text-[#f7f8f8] font-bold' : 'text-[#8a8f98]'
               }`}>
-                {isGoogleLinking ? 'Verify Phone' : step === 'otp' ? 'Verify OTP' : isSignUp ? 'Set up account' : 'Verify code'}
+                {isGoogleLinking ? t("login.steps.verify_phone") : step === 'otp' ? t("login.steps.verify_otp") : isSignUp ? t("login.steps.setup") : t("login.steps.verify_code")}
               </p>
             </div>
 
@@ -574,7 +576,7 @@ export default function Login({ defaultMode = 'login' }) {
                 </div>
               </div>
               <p className="mt-5 text-[11px] font-semibold text-[#8a8f98] leading-snug">
-                Access CRM
+                {t('login.steps.access')}
               </p>
             </div>
           </div>
@@ -587,39 +589,39 @@ export default function Login({ defaultMode = 'login' }) {
           <div className="mb-6">
             <h1 className="text-xl font-bold tracking-tight text-[#f7f8f8] md:text-2xl">
               {step === 'otp'
-                ? 'Enter Verification Code'
+                ? t("login.head.code")
                 : isGoogleLinking
-                ? 'Verify Phone Number'
+                ? t("login.head.phone")
                 : isSignUp
-                ? 'Sign Up Account'
-                : 'Log In to Account'}
+                ? t("login.head.signup")
+                : t("login.head.login")}
             </h1>
             <p className="mt-1 text-xs text-[#8a8f98] font-medium">
               {step === 'otp'
                 ? codeChannel === 'email'
-                  ? `If there is an account for ${email.trim()}, we sent it a 6-digit code. It expires in 10 minutes.`
+                  ? t('login.head.code_email', { email: email.trim() })
                   : formattedPhone
-                  ? `Enter the 6-digit SMS code sent to ${formattedPhone}`
-                  : 'If this email address has an account with a phone number, we texted that number a 6-digit code.'
+                  ? t('login.head.code_sms', { phone: formattedPhone })
+                  : t("login.head.code_unknown")
                 : isGoogleLinking
-                ? `Connected as ${user?.email}. Enter your phone number to complete verification.`
+                ? t('login.head.linking', { email: user?.email })
                 : isSignUp
-                ? 'Enter your details to create your account.'
-                : method === 'otp' ? 'Enter your email or phone and we will text you a code.'
-                : method === 'email' ? 'Enter your email and we will send you a code.'
-                : 'Sign in with your email and password.'}
+                ? t("login.head.signup_desc")
+                : method === 'otp' ? t("login.head.otp_desc")
+                : method === 'email' ? t("login.head.email_desc")
+                : t("login.head.password_desc")}
             </p>
           </div>
 
           {platform?.maintenanceMode && (
             <div role="status" className="mb-4 rounded-[8px] border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <p className="font-semibold">Maintenance in progress</p>
-              <p className="mt-1">{platform.maintenanceMessage || 'The platform is under maintenance. Please try again later.'}</p>
+              <p className="font-semibold">{t('login.maintenance')}</p>
+              <p className="mt-1">{platform.maintenanceMessage || t("login.maintenance_body")}</p>
             </div>
           )}
           {isSignUp && signupsClosed && !isGoogleLinking && (
             <div role="status" className="mb-4 rounded-[8px] border border-[#23252a] bg-white/5 p-3 text-xs text-[#d0d6e0]">
-              New sign-ups are closed. Ask an agency to invite you, or log in if you already have an account.
+              {t('login.signups_closed')}
             </div>
           )}
           {error && (
@@ -634,7 +636,7 @@ export default function Login({ defaultMode = 'login' }) {
                       onClick={() => { chooseMethod('password'); setStep('form'); }}
                       className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
                     >
-                      Sign in with Password instead →
+                      {t('login.use_password')}
                     </button>
                   )}
                   {offerReset && (
@@ -643,7 +645,7 @@ export default function Login({ defaultMode = 'login' }) {
                       onClick={() => openReset(email.trim() || (isSignUp && phoneNumber.trim() ? `+${countryCode}${phoneNumber.trim().replace(/\D/g, '')}` : ''))}
                       className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
                     >
-                      Reset password with a code →
+                      {t('login.reset_with_code')}
                     </button>
                   )}
                 </div>
@@ -655,8 +657,8 @@ export default function Login({ defaultMode = 'login' }) {
             <div className="mb-4 flex items-center gap-3 rounded-[8px] border border-[#2563eb]/30 bg-[#2563eb]/10 p-3 text-xs text-[#7aa2ff]">
               <ShieldCheck className="h-5 w-5 text-[#5b8dff] shrink-0" />
               <div>
-                <p className="font-bold text-[#7aa2ff]">Phone Verification Required</p>
-                <p className="text-[11px] text-[#7aa2ff]">Verify your phone once to protect your agency. We will text you a 6-digit code.</p>
+                <p className="font-bold text-[#7aa2ff]">{t('login.phone_required')}</p>
+                <p className="text-[11px] text-[#7aa2ff]">{t('login.phone_required_body')}</p>
               </div>
             </div>
           )}
@@ -701,7 +703,7 @@ export default function Login({ defaultMode = 'login' }) {
                       <span className="w-full border-t border-[#23252a]" />
                     </div>
                     <div className="relative flex justify-center text-[10px] uppercase font-bold">
-                      <span className="bg-[#0f1011] px-3 text-[#8a8f98]">Or continue with credentials</span>
+                      <span className="bg-[#0f1011] px-3 text-[#8a8f98]">{t('login.or_credentials')}</span>
                     </div>
                   </div>
 
@@ -735,13 +737,13 @@ export default function Login({ defaultMode = 'login' }) {
                 <form onSubmit={handlePasswordLogin} className="space-y-3.5">
                   <div className="space-y-1.5">
                     <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
-                      Email Address
+                      {t('login.email_label')}
                     </Label>
                     <div className="relative">
                       <Input
                         id="email"
                         type="email"
-                        placeholder="colleague@yourcompany.com"
+                        placeholder={t("login.email_ph")}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
@@ -755,21 +757,21 @@ export default function Login({ defaultMode = 'login' }) {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="password" className="text-[11px] font-bold text-[#d0d6e0]">
-                        Password
+                        {t('login.password_label')}
                       </Label>
                       <button
                         type="button"
                         onClick={() => openReset(email.trim())}
                         className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
                       >
-                        Forgot password?
+                        {t('login.forgot')}
                       </button>
                     </div>
                     <div className="relative">
                       <Input
                         id="password"
                         type={showPassword ? "text" : "password"}
-                        placeholder="Enter your password"
+                        placeholder={t("login.password_ph")}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
@@ -780,6 +782,7 @@ export default function Login({ defaultMode = 'login' }) {
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? t('login.hide_password_label') : t('login.show_password_label')}
                         className="absolute right-3 top-2.5 text-[#8a8f98] hover:text-[#d0d6e0] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -795,10 +798,10 @@ export default function Login({ defaultMode = 'login' }) {
                     {loading ? (
                       <span className="flex items-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin text-white" />
-                        Signing in...
+                        {t('login.signing_in')}
                       </span>
                     ) : (
-                      'Sign In with Password'
+                      t("login.sign_in_password")
                     )}
                   </button>
                 </form>
@@ -807,14 +810,14 @@ export default function Login({ defaultMode = 'login' }) {
                 <form onSubmit={handleSendEmailCode} className="space-y-3.5">
                   <div className="space-y-1.5">
                     <Label htmlFor="code-email" className="text-[11px] font-bold text-[#d0d6e0]">
-                      Email Address
+                      {t('login.email_label')}
                     </Label>
                     <div className="relative">
                       <Input
                         id="code-email"
                         type="email"
                         autoComplete="email"
-                        placeholder="colleague@yourcompany.com"
+                        placeholder={t("login.email_ph")}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
@@ -825,7 +828,7 @@ export default function Login({ defaultMode = 'login' }) {
                     </div>
                   </div>
                   <p className="text-[10px] text-[#8a8f98] pt-0.5">
-                    We email a 6-digit code to the address you sign in with. No password needed.
+                    {t('login.email_code_hint')}
                   </p>
                   <button
                     type="submit"
@@ -835,10 +838,10 @@ export default function Login({ defaultMode = 'login' }) {
                     {loading ? (
                       <span className="flex items-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin text-white" />
-                        Sending code...
+                        {t('login.sending_code')}
                       </span>
                     ) : (
-                      'Email me a code'
+                      t("login.method.email")
                     )}
                   </button>
                 </form>
@@ -847,40 +850,40 @@ export default function Login({ defaultMode = 'login' }) {
                 <form onSubmit={handlePasswordSignup} className="space-y-3.5">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-first" className="text-[11px] font-bold text-[#d0d6e0]">First Name *</Label>
-                      <Input id="su-first" type="text" autoComplete="given-name" placeholder="eg. John" value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-first" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.first_req')}</Label>
+                      <Input id="su-first" type="text" autoComplete="given-name" placeholder={t("login.first_ph")} value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-last" className="text-[11px] font-bold text-[#d0d6e0]">Last Name</Label>
-                      <Input id="su-last" type="text" autoComplete="family-name" placeholder="eg. Francisco" value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-last" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.last')}</Label>
+                      <Input id="su-last" type="text" autoComplete="family-name" placeholder={t("login.last_ph")} value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="su-email" className="text-[11px] font-bold text-[#d0d6e0]">Work Email *</Label>
-                    <Input id="su-email" type="email" autoComplete="email" placeholder="eg. john@youragency.com" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    <Label htmlFor="su-email" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.work_email_req')}</Label>
+                    <Input id="su-email" type="email" autoComplete="email" placeholder={t("login.work_email_ph")} value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-pass" className="text-[11px] font-bold text-[#d0d6e0]">Password *</Label>
-                      <Input id="su-pass" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="At least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-pass" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.password_req')}</Label>
+                      <Input id="su-pass" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder={t("login.password_new_ph")} value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-pass2" className="text-[11px] font-bold text-[#d0d6e0]">Confirm Password *</Label>
-                      <Input id="su-pass2" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Repeat it" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-pass2" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.confirm_req')}</Label>
+                      <Input id="su-pass2" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder={t("login.confirm_ph")} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                   </div>
                   <label className="flex items-center gap-2 text-[11px] text-[#8a8f98] cursor-pointer">
-                    <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} /> Show password
+                    <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} /> {t('login.show_password')}
                   </label>
-                  <p className="text-[10px] text-[#8a8f98]">You'll pick a plan and start your 14-day free trial next. Nothing is charged today.</p>
+                  <p className="text-[10px] text-[#8a8f98]">{t('login.trial_note')}</p>
                   <button
                     type="submit"
                     disabled={loading || !firstName.trim() || !email.trim() || !password || !confirmPassword}
                     className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
-                      <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-white" />Creating your account…</span>
-                    ) : 'Create Account'}
+                      <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-white" />{t('login.creating')}</span>
+                    ) : t("login.create")}
                   </button>
                 </form>
               ) : (
@@ -891,12 +894,12 @@ export default function Login({ defaultMode = 'login' }) {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="firstName" className="text-[11px] font-bold text-[#d0d6e0]">
-                        First Name
+                        {t('login.first')}
                       </Label>
                       <Input
                         id="firstName"
                         type="text"
-                        placeholder="eg. John"
+                        placeholder={t("login.first_ph")}
                         value={firstName}
                         onChange={(e) => setFirstName(e.target.value)}
                         disabled={loading}
@@ -905,12 +908,12 @@ export default function Login({ defaultMode = 'login' }) {
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="lastName" className="text-[11px] font-bold text-[#d0d6e0]">
-                        Last Name
+                        {t('login.last')}
                       </Label>
                       <Input
                         id="lastName"
                         type="text"
-                        placeholder="eg. Francisco"
+                        placeholder={t("login.last_ph")}
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
                         disabled={loading}
@@ -924,12 +927,12 @@ export default function Login({ defaultMode = 'login' }) {
                 {!isGoogleLinking && (
                   <div className="space-y-1.5">
                     <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
-                      {isSignUp ? 'Email Address *' : 'Email Address'}
+                      {isSignUp ? t("login.email_label_req") : t('login.email_label')}
                     </Label>
                     <Input
                       id="email"
                       type="email"
-                      placeholder={isSignUp ? 'eg. johnfrans@gmail.com' : 'eg. alex@company.com (or enter phone below)'}
+                      placeholder={isSignUp ? t("login.signup_email_ph") : t("login.login_email_ph")}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required={isSignUp}
@@ -942,14 +945,14 @@ export default function Login({ defaultMode = 'login' }) {
                 {/* Phone Number Field (with Country Selector) */}
                 <div className="space-y-1.5">
                   <Label htmlFor="phone" className="text-[11px] font-bold text-[#d0d6e0]">
-                    {isSignUp || isGoogleLinking ? 'Phone Number *' : 'Phone Number'}
+                    {isSignUp || isGoogleLinking ? t("login.phone_label_req") : t('login.phone_label')}
                   </Label>
                   <div className="flex items-center gap-2">
                     <select
                       value={countryCode}
                       onChange={(e) => setCountryCode(e.target.value)}
                       disabled={loading}
-                      aria-label="Country Code"
+                      aria-label={t('login.country_code')}
                       className="h-10 w-32 rounded-[8px] border border-[#23252a] bg-[#141516] px-2 text-xs font-bold text-[#f7f8f8] focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
                     >
                       {COUNTRY_CODES.map((item) => (
@@ -963,7 +966,7 @@ export default function Login({ defaultMode = 'login' }) {
                       id="phone"
                       type="tel"
                       inputMode="numeric"
-                      placeholder={isSignUp || isGoogleLinking ? 'eg. 9876543210' : 'eg. 9876543210 (or enter email above)'}
+                      placeholder={isSignUp || isGoogleLinking ? t("login.phone_ph") : t("login.login_phone_ph")}
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       required={isSignUp || isGoogleLinking}
@@ -974,7 +977,7 @@ export default function Login({ defaultMode = 'login' }) {
                 </div>
 
                 <p className="text-[10px] text-[#8a8f98] pt-0.5">
-                  A 6-digit SMS verification OTP code will be sent to your registered phone.
+                  {t('login.sms_hint')}
                 </p>
 
                 {/* Submit Button */}
@@ -993,14 +996,14 @@ export default function Login({ defaultMode = 'login' }) {
                   {loading ? (
                     <span className="flex items-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin text-white" />
-                      Sending OTP...
+                      {t('login.sending_otp')}
                     </span>
                   ) : isGoogleLinking ? (
-                    'Send Verification OTP'
+                    t("login.send_verification")
                   ) : isSignUp ? (
-                    'Sign Up with OTP'
+                    t("login.signup_otp")
                   ) : (
-                    'Log In with OTP'
+                    t("login.login_otp")
                   )}
                 </button>
 
@@ -1011,7 +1014,7 @@ export default function Login({ defaultMode = 'login' }) {
                     className="mt-2 flex items-center justify-center gap-1.5 w-full text-xs text-[#8a8f98] hover:text-white py-1"
                   >
                     <LogOut className="h-3 w-3" />
-                    Sign out / use another account
+                    {t('login.switch_account')}
                   </button>
                 )}
               </form>
@@ -1031,13 +1034,13 @@ export default function Login({ defaultMode = 'login' }) {
                   disabled={loading}
                   className="text-xs font-bold text-[#5b8dff] hover:text-[#9cbaff] underline disabled:opacity-50 cursor-pointer"
                 >
-                  Edit
+                  {t('login.edit')}
                 </button>
               </div>
 
               <div className="space-y-2 text-center py-2">
                 <Label htmlFor="otp-input" className="text-xs font-bold text-[#d0d6e0] block">
-                  Enter 6-digit verification code
+                  {t('login.code_label')}
                 </Label>
                 <div className="flex justify-center pt-2">
                   <InputOTP
@@ -1071,21 +1074,21 @@ export default function Login({ defaultMode = 'login' }) {
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin text-white" />
-                    Checking code...
+                    {t('login.checking')}
                   </span>
                 ) : (
-                  'Verify & Continue'
+                  t("login.verify_continue")
                 )}
               </button>
 
               <div className="flex flex-col items-center gap-2 pt-2 border-t border-[#23252a]">
                 {countdown > 0 ? (
                   <p className="text-xs text-[#8a8f98] font-medium">
-                    Resend code in <span className="font-bold text-[#5b8dff]">{countdown}s</span>
+                    <Trans t={t} i18nKey="login.resend_in" values={{ n: countdown }} components={{ b: <span className="font-bold text-[#5b8dff]" /> }} />
                   </p>
                 ) : (
                   <div className="flex items-center gap-1.5 text-xs text-[#d0d6e0]">
-                    <span>Didn't receive the code?</span>
+                    <span>{t('login.not_received')}</span>
                     <button
                       type="button"
                       onClick={handleResendOtp}
@@ -1093,7 +1096,7 @@ export default function Login({ defaultMode = 'login' }) {
                       className="font-bold text-[#5b8dff] hover:text-[#9cbaff] underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                     >
                       <RotateCw className="h-3 w-3" />
-                      Resend code
+                      {t('login.resend')}
                     </button>
                   </div>
                 )}
@@ -1105,7 +1108,7 @@ export default function Login({ defaultMode = 'login' }) {
                   className="text-xs text-[#8a8f98] hover:text-white flex items-center gap-1 mt-1 disabled:opacity-50 cursor-pointer"
                 >
                   <ArrowLeft className="h-3 w-3" />
-                  {codeChannel === 'email' ? 'Use a different email' : 'Change phone number'}
+                  {codeChannel === 'email' ? t("login.other_email") : t("login.change_phone")}
                 </button>
               </div>
             </form>
@@ -1116,24 +1119,24 @@ export default function Login({ defaultMode = 'login' }) {
             <div className="mt-6 text-center">
               {isSignUp ? (
                 <p className="text-[11px] text-[#8a8f98] font-medium">
-                  Already have an account?{' '}
+                  {t('login.have_account')}{' '}
                   <button
                     type="button"
                     onClick={() => toggleAuthMode('login')}
                     className="font-bold text-[#f7f8f8] hover:text-[#9cbaff] hover:underline cursor-pointer transition-colors"
                   >
-                    Log in
+                    {t('login.log_in')}
                   </button>
                 </p>
               ) : signupsClosed ? null : (
                 <p className="text-[11px] text-[#8a8f98] font-medium">
-                  Don't have an account?{' '}
+                  {t('login.no_account')}{' '}
                   <button
                     type="button"
                     onClick={() => toggleAuthMode('signup')}
                     className="font-bold text-[#f7f8f8] hover:text-[#9cbaff] hover:underline cursor-pointer transition-colors"
                   >
-                    Sign up
+                    {t('login.sign_up')}
                   </button>
                 </p>
               )}
@@ -1150,14 +1153,14 @@ export default function Login({ defaultMode = 'login' }) {
             <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-blue-500/10">
               <ShieldCheck className="h-6 w-6 text-blue-500" aria-hidden="true" />
             </div>
-            <DialogTitle className="text-lg font-bold text-[#f7f8f8]">Two-step verification</DialogTitle>
+            <DialogTitle className="text-lg font-bold text-[#f7f8f8]">{t('login.mfa_title')}</DialogTitle>
             <DialogDescription className="text-xs text-[#8a8f98]">
-              Enter the 6-digit code from your authenticator app{mfa?.hint?.displayName ? ` (${mfa.hint.displayName})` : ''}.
+              {mfa?.hint?.displayName ? t('login.mfa_desc_named', { name: mfa.hint.displayName }) : t('login.mfa_desc')}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleMfaSubmit} className="space-y-4 pt-2">
             <div className="space-y-1.5">
-              <Label htmlFor="mfa-code" className="text-xs font-semibold text-[#d0d6e0]">Authentication code</Label>
+              <Label htmlFor="mfa-code" className="text-xs font-semibold text-[#d0d6e0]">{t('login.mfa_label')}</Label>
               <Input
                 id="mfa-code"
                 inputMode="numeric"
@@ -1174,10 +1177,10 @@ export default function Login({ defaultMode = 'login' }) {
               {mfaError && <p id="mfa-error" className="text-xs text-red-400">{mfaError}</p>}
             </div>
             <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setMfa(null)} disabled={mfaBusy}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => setMfa(null)} disabled={mfaBusy}>{t('common:actions.cancel')}</Button>
               <Button type="submit" disabled={mfaBusy || mfaCode.length !== 6}>
                 {mfaBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                Verify
+                {t('login.verify')}
               </Button>
             </DialogFooter>
           </form>

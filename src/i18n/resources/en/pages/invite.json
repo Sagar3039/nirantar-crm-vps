@@ -1,0 +1,82 @@
+{
+  "verify_failed": "Could not send the verification email. Try again in a few minutes.",
+  "verify_sent_again": "Verification email sent again",
+  "too_many_tries": "Too many requests. Wait a minute and try again.",
+  "not_verified": "Your email is not verified yet. Open the link in the email we sent, then try again.",
+  "login_first": "Please log in or create an account first",
+  "welcome": "Welcome to {{name}}!",
+  "the_sub_account": "the sub-account",
+  "accept_failed": "Failed to accept invitation",
+  "accept_link_failed": "Could not accept invitation link",
+  "need_credentials": "Please enter email and password",
+  "email_in_use": "That email already has an account. Sign in, or choose «Forgot password?» to reset it with a code.",
+  "auth_failed": "Authentication failed",
+  "two_step": "This account uses two-step verification. Sign in with your code, then the invitation opens again.",
+  "google_failed": "Google sign-in failed",
+  "checking": "Verifying invitation link…",
+  "reason": {
+    "not_found": {
+      "title": "Invitation Not Found",
+      "desc": "This invitation link is invalid or does not exist. Please double-check the URL or request a new invite."
+    },
+    "revoked": {
+      "title": "Invitation Revoked",
+      "desc": "An administrator has revoked this invitation link. Please request a new invite link."
+    },
+    "expired": {
+      "title": "Invitation Expired",
+      "desc": "This invitation link has expired. Please contact the sub-account administrator for a new invite."
+    },
+    "exhausted": {
+      "title": "Maximum Uses Reached",
+      "desc": "This invitation link has reached its maximum allowed number of uses and cannot be reused."
+    },
+    "error": {
+      "title": "Unable to Load Invitation",
+      "desc": "An unexpected error occurred while verifying the invitation. Please try again later."
+    },
+    "invalid": {
+      "title": "Invalid Invitation",
+      "desc": "This link is no longer valid."
+    }
+  },
+  "go_login": "Go to Login",
+  "invited": "You're Invited!",
+  "join": "Join <b>{{name}}</b> on {{brand}}",
+  "sub_account": "Sub-Account",
+  "target": "Target Sub-Account:",
+  "location": "Location",
+  "role": "Assigned Role:",
+  "invited_by": "Invited By:",
+  "expires": "Expires On:",
+  "restricted": "Restricted to:",
+  "one_email": "one email address",
+  "logged_in_as": "Currently logged in as:",
+  "verify_title": "Verify your email to join",
+  "verify_body": "This invitation is restricted to one address, so we need to confirm it is yours.",
+  "verify_sent": "Open the verification link we emailed to <b>{{email}}</b>, then come back and continue.",
+  "verify_done": "<b>{{email}}</b> is already verified. Choose continue.",
+  "verify_send_failed": "We couldn't email a verification link to <b>{{email}}</b>. Choose Resend email to try again.",
+  "verify_sending": "Sending a verification link to <b>{{email}}</b>…",
+  "verified_continue": "I've verified - continue",
+  "resend": "Resend email",
+  "joining": "Joining Sub-Account…",
+  "accept": "Accept Invitation & Join",
+  "not_you": "Not you? Use a different account",
+  "signup_heading": "Create an account to join",
+  "login_heading": "Sign in to accept invite",
+  "google": "Continue with Google",
+  "or": "or",
+  "full_name": "Your Full Name",
+  "name_ph": "John Doe",
+  "email": "Email Address",
+  "email_ph": "you@company.com",
+  "email_restricted_ph": "Use the invited address ({{hint}})",
+  "password": "Password",
+  "forgot": "Forgot password?",
+  "processing": "Processing…",
+  "signup_join": "Create Account & Join",
+  "login_join": "Sign In & Join",
+  "to_login": "Already have an account? Sign In",
+  "to_signup": "Need an account? Sign Up"
+}

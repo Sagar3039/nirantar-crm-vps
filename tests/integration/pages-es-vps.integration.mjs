@@ -6,7 +6,8 @@
  * Covered so far (grows with each i18n/pages-* batch):
  *   Automations, Agency Launchpad, Notifications, Affiliate Portal, Support, Template Library, Reports, Status,
  *   Sub-account Config, Pipelines (picker), Campaigns, Add-Ons, Ideas, Dashboard, Reselling, Platform Agencies,
- *   Account Snapshots, Public Pay, Public Booking (public pages: in the visitor's browser language)
+ *   Account Snapshots, Public Pay, Public Booking (public pages: in the visitor's browser language),
+ *   Team (members, sub-account access, roles, the invite and permissions dialogs)
  * Run: node tests/integration/pages-es-vps.integration.mjs   (also part of `npm run test:pages`)
  */
 import { startVpsPage } from './vps-harness.mjs';
@@ -124,6 +125,25 @@ noEnglish('Reselling plans tab');
 await t.click(tab('Clientes'));
 has('Reselling clients tab', ['Ciclo de vida del cliente', 'Aún no hay clientes']);
 noEnglish('Reselling clients tab');
+
+/* ---- Team ---- */
+await show(await load('/src/pages/Team.jsx'));
+await waitFor(() => text().includes('Equipo') && !document.querySelector('[aria-busy="true"]'));
+has('Team', ['Equipo', 'Miembros', 'Propietario de la agencia']);
+noEnglish('Team');
+const teamTab = (label) => [...document.querySelectorAll('[role="tab"], button')].find((b) => b.textContent.replace(/\d+$/, '').trim() === label);
+await t.click(teamTab('Acceso a subcuentas'));
+has('Team access tab', ['Test Account']);
+noEnglish('Team access tab', document.body, ['Test Account']);
+await t.click(teamTab('Roles y permisos'));
+has('Team roles tab', ['Administrador de la plataforma', 'Lector']);
+noEnglish('Team roles tab');
+await t.click(teamTab('Miembros'));
+await t.click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Invitar miembro'));
+await waitFor(() => Boolean(document.querySelector('[role="dialog"]')));
+await t.click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.includes('Permisos de funciones')));
+noEnglish('Team invite dialog', document.querySelector('[role="dialog"]'));
+await unmount();
 
 /* ---- Dashboard ---- */
 await show(await load('/src/pages/Dashboard.jsx'));

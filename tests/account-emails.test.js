@@ -133,14 +133,18 @@ describe('pages (source)', () => {
     assert.match(login, /const emailCodeEnabled = authConfig\?\.emailCodeEnabled === true;/);
     const [signUp, signIn] = login.match(/const methods = isSignUp\n\s*\? (.*)\n\s*: (.*);/).slice(1);
     assert.ok(!signUp.includes("'email'"));
-    assert.match(signIn, /emailCodeEnabled && \['email', 'Email me a code', Mail\], smsEnabled && \['otp'/);
+    assert.match(signIn, /emailCodeEnabled && \['email', t\("login\.method\.email"\), Mail\], smsEnabled && \['otp'/);
+    const loginEn = JSON.parse(read('src/i18n/resources/en/pages/login.json'));
+    assert.equal(loginEn.method.email, 'Email me a code');
     assert.match(login, /err\?\.reason !== 'two_factor_required' && err\?\.reason !== 'email_not_confirmed'/);
-    assert.match(login, /If there is an account for \$\{email\.trim\(\)\}, we sent it a 6-digit code/);
+    assert.match(login, /t\('login\.head\.code_email', \{ email: email\.trim\(\) \}\)/);
+    assert.match(loginEn.head.code_email, /^If there is an account for \{\{email\}\}, we sent it a 6-digit code/);
   });
 
   it('nothing promises a link before it was sent', () => {
     const invite = read('src/pages/AcceptInvitation.jsx');
-    assert.match(invite, /verifyMail === "sent" \? \(\n\s*<>Open the verification link we emailed/);
+    assert.match(invite, /verifyMail === "sent" \? \(\n\s*<Trans t=\{t\} i18nKey="invite\.verify_sent"/);
+    assert.match(JSON.parse(read('src/i18n/resources/en/pages/invite.json')).verify_sent, /^Open the verification link we emailed/);
     assert.match(invite, /if \(!sent && !alreadyVerified\) throw new Error/);
     // "Forgot password?" (sign-in and invite pages) and the admins' "Send Password Reset" (Team, Platform Users, staff).
     assert.match(read('src/components/auth/ResetPasswordDialog.jsx'), /if \(!sent\) \{ setError\(t\("reset\.errors\.reset_email_failed"\)\)/);
