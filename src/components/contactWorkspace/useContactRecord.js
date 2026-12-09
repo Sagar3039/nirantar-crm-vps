@@ -39,6 +39,9 @@ export function loadSchema(accountId) {
 /** Forget the cached schema (a field or folder was added in Settings meanwhile). */
 export const forgetSchema = (accountId) => schemaCache.delete(accountId);
 
+/** Forget the cached sub-account (its country / time zone defaults or deduplication settings changed meanwhile). */
+export const forgetSubAccount = (accountId) => accountCache.delete(accountId);
+
 function loadSubAccount(accountId) {
   if (!accountCache.has(accountId)) {
     accountCache.set(accountId, vpsRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}`)

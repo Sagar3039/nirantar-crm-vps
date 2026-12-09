@@ -254,8 +254,9 @@ await setValue(document.querySelector('input[placeholder="e.g. Call back about t
 await click(btn('Save Task'));
 await until(async () => (await TASK()).length === 1);
 check('tasks: a task is saved for the contact', (await TASK()).length === 1, text().slice(-400));
-await until(() => btn('Mark Send the quote as done'));
-await click(btn('Mark Send the quote as done'));
+const doneBox = () => document.querySelector('input[type="checkbox"][aria-label="Mark Send the quote as done"]');
+await until(() => doneBox());
+await click(doneBox());
 await until(async () => (await TASK())[0]?.status === 'completed');
 check('tasks: completing it is saved', (await TASK())[0]?.status === 'completed', JSON.stringify(await TASK()));
 await click([...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent.trim() === 'All'));
@@ -297,8 +298,8 @@ check('appointments: booking from the contact page saves an appointment for the 
 await until(() => text().includes('Site visit'));
 check('appointments: and lists it', text().includes('Site visit'));
 
-// Opportunities and payments panels list the contact's records
-await click(rail('associations'));
+// Opportunities and payments panels list the contact's records (railPanels/OpportunitiesPanel, PaymentsPanel)
+await click(rail('opportunities'));
 await until(() => text().includes('Bala renovation'));
 check('opportunities: the contact\'s deal is listed', text().includes('Bala renovation'), text().slice(-500));
 await click(rail('payments'));
@@ -425,6 +426,8 @@ await unmount();
 // A US sub-account; the viewer's browser says India. A contact with no country / time zone saved shows the
 // sub-account's (never the viewer's): United States / America/New_York. Its additional values sit under the primary.
 await q("UPDATE sub_accounts SET timezone = 'America/New_York', country = 'United States' WHERE id = 'S1'");
+// the contact panel keeps each sub-account once per page load: this one changed after the first contact opened
+(await server.ssrLoadModule('/src/components/contactWorkspace/useContactRecord.js')).forgetSubAccount('S1');
 await q(`INSERT INTO contacts (id, sub_account_id, first_name, last_name, email, phone, additional_emails, additional_phones, address)
          VALUES ('locBlankContact00001', 'S1', 'Gina', 'Blank', 'gina@good.test', '4075550100', '{gina.work@good.test}', '{+14075550111,+447700900123}', '{}')`);
 const realResolved = w.Intl.DateTimeFormat.prototype.resolvedOptions;

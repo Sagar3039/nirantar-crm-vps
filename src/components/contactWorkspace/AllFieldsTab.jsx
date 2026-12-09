@@ -127,11 +127,11 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
     }
     if (field.type === "country") {
       const from = inherited("country", value);
-      return <InlineField key={field.key} {...common} editor="select" display={from?.display ?? optionLabel(field, value)} hint={from?.hint} options={withValue(CONTACT_COUNTRY_OPTIONS, value)} />;
+      return <InlineField key={field.key} {...common} editor="select" display={from?.display ?? optionLabel(field, value)} hint={from?.hint} options={withValue(CONTACT_COUNTRY_OPTIONS, value).map((v) => ({ value: v, label: v }))} />;
     }
     if (field.type === "timezone") {
       const from = inherited("timezone", value);
-      return <InlineField key={field.key} {...common} editor="select" display={from?.display} hint={from?.hint} options={withValue(CONTACT_TIMEZONE_OPTIONS, value)} />;
+      return <InlineField key={field.key} {...common} editor="select" display={from?.display} hint={from?.hint} options={withValue(CONTACT_TIMEZONE_OPTIONS, value).map((v) => ({ value: v, label: v }))} />;
     }
     if (field.type === "date") {
       return <InlineField key={field.key} {...common} editor="date" display={value ? formatDate(value, { dateStyle: "medium", timeZone: "UTC" }) : ""} />;
