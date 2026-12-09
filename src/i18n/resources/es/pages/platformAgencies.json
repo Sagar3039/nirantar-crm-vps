@@ -1,0 +1,129 @@
+{
+  "title": "Agencias",
+  "description": "Crea, abre, suspende y elimina agencias de la plataforma.",
+  "create": "Crear agencia",
+  "stats": {
+    "agencies": "Agencias",
+    "active_one": "{{count}} activa",
+    "active_many": "{{count}} activas",
+    "active_other": "{{count}} activas",
+    "sub_accounts": "Subcuentas",
+    "sub_accounts_hint": "En todas las agencias",
+    "members": "Miembros",
+    "members_hint": "Propietarios, administradores y personal"
+  },
+  "scope": {
+    "current": "Ámbito actual",
+    "all": "Todas las agencias",
+    "reset": "Volver a todas las agencias",
+    "viewing_all": "Viendo todas las agencias"
+  },
+  "empty": {
+    "title": "Aún no hay agencias",
+    "body": "Crea la primera agencia y luego invita a su propietario."
+  },
+  "status": {
+    "active": "activa",
+    "suspended": "suspendida"
+  },
+  "row": {
+    "sub_accounts_one": "{{count}} subcuenta",
+    "sub_accounts_many": "{{count}} subcuentas",
+    "sub_accounts_other": "{{count}} subcuentas",
+    "members_one": "{{count}} miembro",
+    "members_many": "{{count}} miembros",
+    "members_other": "{{count}} miembros",
+    "open_dashboard": "Abrir panel",
+    "manage": "Administrar agencia",
+    "edit_aria": "Editar {{name}}",
+    "edit_title": "Editar agencia",
+    "adjust_aria": "Ajustar saldo de {{name}}",
+    "adjust_title": "Ajustar saldo",
+    "reactivate_aria": "Reactivar {{name}}",
+    "reactivate_title": "Reactivar agencia",
+    "suspend_aria": "Suspender {{name}}",
+    "suspend_title": "Suspender agencia",
+    "delete_aria": "Eliminar {{name}}",
+    "delete_title": "Eliminar agencia"
+  },
+  "toast": {
+    "load_failed": "No se pudieron cargar las agencias",
+    "created": "Agencia creada correctamente",
+    "create_failed": "No se pudo crear la agencia",
+    "updated": "Agencia actualizada correctamente",
+    "update_failed": "No se pudo actualizar la agencia",
+    "switched": "Contexto activo cambiado a: {{name}}",
+    "view_all": "Cambiaste a la vista general de todas las agencias",
+    "suspended": "Agencia suspendida",
+    "reactivated": "Agencia reactivada",
+    "deleted": "Agencia eliminada",
+    "delete_failed": "No se pudo eliminar la agencia"
+  },
+  "suspend": {
+    "title": "¿Suspender \"{{name}}\"?",
+    "this_agency": "esta agencia",
+    "desc": "Nadie de esta agencia podrá entrar hasta que la reactives. No se elimina nada.",
+    "desc_subs_one": "Nadie de esta agencia ni de su {{count}} subcuenta podrá entrar hasta que la reactives. No se elimina nada.",
+    "desc_subs_many": "Nadie de esta agencia ni de sus {{count}} subcuentas podrá entrar hasta que la reactives. No se elimina nada.",
+    "desc_subs_other": "Nadie de esta agencia ni de sus {{count}} subcuentas podrá entrar hasta que la reactives. No se elimina nada.",
+    "confirm": "Suspender agencia"
+  },
+  "delete": {
+    "title": "¿Eliminar \"{{name}}\"?",
+    "desc": "La agencia se elimina de forma permanente. Solo funciona si ya no le quedan subcuentas.",
+    "confirm": "Eliminar agencia"
+  },
+  "form": {
+    "create_desc": "Cada agencia es un espacio de trabajo independiente con sus propias subcuentas y su equipo.",
+    "name": "Nombre de la agencia *",
+    "name_ph": "p. ej., Apex Digital Media",
+    "owner": "Correo electrónico del propietario (opcional)",
+    "owner_ph": "p. ej., owner@apexdigital.com",
+    "creating": "Creando…",
+    "edit_title": "Editar agencia",
+    "edit_desc": "Cambia el nombre o el estado de la agencia.",
+    "status": "Estado",
+    "status_active": "Activa",
+    "status_suspended": "Suspendida"
+  },
+  "adjust": {
+    "title": "Ajustar saldo",
+    "desc": "Agrega o quita saldo de la billetera o crédito de la cuenta de {{name}}.",
+    "kind": {
+      "wallet": "Saldo de la billetera",
+      "credit": "Crédito de la cuenta"
+    },
+    "kind_short": {
+      "wallet": "Billetera",
+      "credit": "Crédito"
+    },
+    "direction": {
+      "add": "Agregar",
+      "remove": "Quitar"
+    },
+    "balances_failed": "No se pudieron cargar los saldos actuales.",
+    "balances_loading": "Cargando los saldos actuales…",
+    "loading_balances": "Cargando saldos…",
+    "toast_duplicate": "Ya registrado: {{what}} {{amount}}. No se aplicó dos veces.",
+    "toast_done": "{{what}} ajustado: {{amount}}",
+    "save_failed": "No se pudo guardar el ajuste. Inténtalo de nuevo.",
+    "submit": "Aplicar ajuste",
+    "submit_add": "Agregar {{amount}} a {{target}}",
+    "submit_remove": "Quitar {{amount}} de {{target}}",
+    "field_kind": "Ajustar",
+    "field_kind_aria": "Qué ajustar",
+    "field_direction": "Dirección",
+    "field_direction_aria": "Agregar o quitar",
+    "amount": "Importe ({{symbol}})",
+    "reason": "Motivo",
+    "reason_ph": "p. ej., Crédito de cortesía por la caída de SMS del 18 de nov.",
+    "reason_hint": "De 3 a {{max}} caracteres · {{length}}/{{max}}",
+    "notice": "Cada ajuste queda registrado en el libro contable y en el registro de auditoría de la agencia con tu nombre.",
+    "history_title": "Ajustes recientes",
+    "history_empty": "Aún no hay ajustes.",
+    "by": "Por {{who}}",
+    "by_after": "Por {{who}} · {{what}} después: {{amount}}",
+    "by_fallback": "un administrador de la plataforma",
+    "balance_fallback": "Saldo"
+  }
+}

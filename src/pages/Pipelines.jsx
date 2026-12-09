@@ -3,12 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import PipelineBoard from "@/components/pipeline/PipelineBoard";
 import { NativeSelect } from "@/components/app/kit";
 import { listScoped } from "@/lib/tenantScope";
+import { useTranslation } from "@/i18n/react";
 
 /**
  * Agency-level pipelines. Opportunities and pipelines always belong to one sub-account, so the
  * agency view asks which sub-account to open (kept in ?account=) instead of writing tenant-less data.
  */
 export default function Pipelines() {
+  const { t } = useTranslation("pages");
   const [searchParams, setSearchParams] = useSearchParams();
   const [subAccounts, setSubAccounts] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -33,16 +35,16 @@ export default function Pipelines() {
 
   const picker = (
     <label className="inline-flex items-center gap-2 text-[12.5px] text-ink-3">
-      <span className="sr-only sm:not-sr-only">Sub-account</span>
+      <span className="sr-only sm:not-sr-only">{t("agency.pipelines.account")}</span>
       <NativeSelect
         size="sm"
         className="w-56"
-        aria-label="Sub-account"
+        aria-label={t("agency.pipelines.account")}
         value={selected}
         onChange={(e) => setSearchParams(e.target.value ? { account: e.target.value } : {})}
         disabled={!loaded}
       >
-        <option value="">{loaded ? (subAccounts.length ? "Choose a sub-account" : "No sub-accounts") : "Loading…"}</option>
+        <option value="">{loaded ? (subAccounts.length ? t("agency.pipelines.choose") : t("agency.pipelines.none")) : t("common:status.loading")}</option>
         {subAccounts.map((s) => (
           <option key={s.id} value={s.id}>{s.name || s.business_name || s.id}</option>
         ))}
@@ -54,7 +56,7 @@ export default function Pipelines() {
     <PipelineBoard
       key={selected || "none"}
       accountId={selected || null}
-      title="Sales Pipelines"
+      title={t("agency.pipelines.title")}
       accountPicker={picker}
     />
   );

@@ -7,6 +7,7 @@ import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
 import { initCalculators } from "./landing/calculator";
+import { t as tr } from "@/i18n";
 
 /**
  * Public marketing pages (home, product pages, pricing, FAQ, legal), built with the Taste Skill kit (public/taste/assets) in a Linear-style dark
@@ -161,7 +162,7 @@ export function MarketingPage({ path = "/" }) {
   }, [navigate, ready]);
 
   if (!ready) {
-    return <div style={{ position: "fixed", inset: 0, background: "#08090a" }} aria-busy="true" aria-label="Loading" />;
+    return <div style={{ position: "fixed", inset: 0, background: "#08090a" }} aria-busy="true" aria-label={tr("common:status.loading_plain")} />;
   }
   return <div ref={hostRef} className="taste-page" dangerouslySetInnerHTML={{ __html: pageBody(path, page.html) }} />;
 }

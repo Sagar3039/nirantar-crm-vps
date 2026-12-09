@@ -1,0 +1,44 @@
+{
+  "support": {
+    "mine": "My requests",
+    "mine_desc": "Only you and the {{brand}} support team can read them.",
+    "loading": "Loading your requests…",
+    "load_failed": "Could not load your requests",
+    "try_again": "Try Again",
+    "none": "You have not sent a request yet",
+    "none_body": "Messages you send us, and our answers, show up here.",
+    "send": "Send a Message",
+    "request_ref": "Request {{ref}}",
+    "messages_one": "{{count}} message",
+    "messages_other": "{{count}} messages",
+    "load_more": "Load More",
+    "title": "Customer Support",
+    "desc": "Ask a question, report a problem, or pick up where you left off.",
+    "tab_new": "Send a Message",
+    "tab_mine": "My Requests",
+    "contact_details": "Contact details",
+    "contact_failed": "Contact details could not be loaded."
+  },
+  "status": {
+    "head_title": "System status | {{brand}}",
+    "checking": "Checking",
+    "check_again": "Check again",
+    "eyebrow": "System status",
+    "checking_app": "Checking the app",
+    "checking_body": "Asking the app servers and the database if they are up. This takes a few seconds.",
+    "what": "What was checked",
+    "row_website": "Website",
+    "row_functions": "App servers",
+    "row_firestore": "Database",
+    "last_checked": "Last checked at <time>{{time}}</time>.",
+    "every_minute": "This page checks again every minute while it is open.",
+    "other_pages": "Other pages",
+    "home": "Home page",
+    "sign_in": "Sign in",
+    "pill": {
+      "ok": "Working",
+      "problem": "Not working",
+      "unknown": "Not checked"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "loading": "Loading calendar…",
+  "minutes": "{{minutes}} min",
+  "back_to_times": "Back to Times",
+  "time_title": "Select a Date & Time",
+  "not_found": {
+    "title": "Calendar not found",
+    "body": "This booking link doesn't exist or isn't taking bookings right now. Ask the business for an up-to-date link.",
+    "home": "Go to Home"
+  },
+  "group": {
+    "choose": "Choose what to book"
+  },
+  "meta": {
+    "google_meet": "Google Meet (link sent after booking)",
+    "teams": "Microsoft Teams (link sent after booking)",
+    "phone": "Phone call",
+    "online": "Online",
+    "group_session_one": "Group session, up to {{count}} people",
+    "group_session_other": "Group session, up to {{count}} people"
+  },
+  "head": {
+    "title": "Book a time",
+    "description_named": "Book a time with {{business}}.",
+    "description": "Pick a time that suits you."
+  },
+  "errors": {
+    "unavailable": "This booking link isn't available right now.",
+    "name": "Enter your name.",
+    "email": "Enter a valid email address.",
+    "required": "This question is required.",
+    "consent": "Accept this to book.",
+    "book_failed": "We couldn't complete your booking. Please try again."
+  },
+  "form": {
+    "title": "Enter Your Details",
+    "choose": "Choose…",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "phone_hint": "With country code. For reminders by text, if the business sends them.",
+    "notes": "Anything we should know?",
+    "guests": "Guests",
+    "guests_hint": "Email addresses, separated by commas.",
+    "booking": "Booking…",
+    "confirm": "Confirm Booking"
+  },
+  "done": {
+    "title": "You're booked",
+    "not_emailed": "We couldn't email your confirmation, so keep these details or add the event to your calendar below.",
+    "emailed": "A confirmation was sent to {{email}}.",
+    "what": "What",
+    "when": "When",
+    "with": "With",
+    "join": "Join",
+    "where": "Where",
+    "add_google": "Add to Google Calendar",
+    "add_outlook": "Add to Outlook",
+    "download_ics": "Download .ics",
+    "change": "Need to change it?",
+    "manage": "Reschedule or cancel"
+  },
+  "event": {
+    "with": "With {{business}}",
+    "join": "Join: {{url}}",
+    "manage": "Reschedule or cancel: {{url}}"
+  }
+}

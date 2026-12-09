@@ -1,0 +1,108 @@
+{
+  "loading": "Loading",
+  "invalid_link": "Check the link you were sent, or contact the business that sent it.",
+  "test_mode": "Test mode",
+  "respond": "Respond",
+  "checkout_canceled": "Payment was canceled. You have not been charged.",
+  "clear_checkout": "Clear checkout status",
+  "errors": {
+    "not_test_card": "Test mode only accepts Stripe test cards, for example 4242 4242 4242 4242. Never enter a real card here."
+  },
+  "done": {
+    "confirming": "Confirming your payment…",
+    "confirming_body": "This takes a few seconds. You can close this page; your receipt comes from Stripe.",
+    "title": "Payment Received",
+    "paid_to": "<amount>{{amount}}</amount> paid to {{business}}.",
+    "reference": "Reference",
+    "test_mode": "Test mode: no real money moved.",
+    "download_receipt": "Download Receipt PDF"
+  },
+  "doc": {
+    "estimate": "Estimate",
+    "invoice": "Invoice",
+    "payment": "Payment",
+    "due": "Due {{date}}",
+    "valid_until": "Valid until {{date}}",
+    "prepared_for": "Prepared for",
+    "billed_to": "Billed to"
+  },
+  "gst": {
+    "seller_gstin": "GSTIN of {{business}}:",
+    "your_gstin": "Your GSTIN:",
+    "place_of_supply": "Place of supply:",
+    "tax": "Tax:",
+    "zero_rated": "Zero-rated export",
+    "no_gst": "No GST"
+  },
+  "totals": {
+    "discount": "Discount",
+    "taxable_value": "Taxable value",
+    "tax": "Tax",
+    "total": "Total",
+    "credit_notes": "Credit notes",
+    "paid_so_far": "Paid so far",
+    "balance_due": "Balance due"
+  },
+  "recurring": {
+    "notice": "This purchase starts a subscription: {{items}}. Cancel any time by contacting {{business}}.",
+    "day_one": "per day",
+    "day_other": "every {{count}} days",
+    "week_one": "per week",
+    "week_other": "every {{count}} weeks",
+    "month_one": "per month",
+    "month_other": "every {{count}} months",
+    "year_one": "per year",
+    "year_other": "every {{count}} years",
+    "trial_one": "after a {{count}}-day trial",
+    "trial_other": "after a {{count}}-day trial"
+  },
+  "banner": {
+    "accepted": "Accepted. Thank you!",
+    "accepted_by": "Accepted by {{name}}. Thank you!",
+    "accepted_on": "Accepted on {{date}}. Thank you!",
+    "accepted_by_on": "Accepted by {{name}} on {{date}}. Thank you!",
+    "estimate_declined": "You declined this estimate.",
+    "estimate_expired": "This estimate has expired. Ask the business for a new one.",
+    "estimate_void": "This estimate was withdrawn.",
+    "estimate_draft": "This estimate has not been sent yet.",
+    "invoice_paid": "This invoice has been paid. Thank you!",
+    "invoice_void": "This invoice was voided.",
+    "invoice_refunded": "This invoice was refunded.",
+    "invoice_draft": "This invoice has not been sent yet.",
+    "link_inactive": "This payment link is no longer active.",
+    "on_hold": "This invoice is being reviewed by the business. Please contact them before paying again.",
+    "not_ready": "This business has not finished setting up online payments yet."
+  },
+  "estimate": {
+    "decline_title": "Decline Estimate",
+    "reason": "Reason (optional)",
+    "back": "Back",
+    "accept_title": "Accept Estimate",
+    "accept_body": "Type your full name to accept. {{business}} will then send you an invoice.",
+    "full_name": "Full name",
+    "accept": "Accept {{amount}}",
+    "decline": "Decline"
+  },
+  "form": {
+    "title_test": "Pay by Card (Test Mode)",
+    "title": "Pay Securely",
+    "email": "Email",
+    "name": "Name",
+    "phone": "Phone",
+    "coupon": "Coupon code",
+    "coupon_applied": "<code>{{code}}</code> applied",
+    "remove": "Remove",
+    "apply": "Apply",
+    "name_on_card": "Name on card",
+    "test_card_number": "Test card number",
+    "expiry": "Expiry",
+    "expiry_placeholder": "MM / YY",
+    "processing": "Processing…",
+    "opening_stripe": "Opening Stripe…",
+    "pay": "Pay {{amount}}",
+    "pay_stripe": "Pay {{amount}} with Stripe",
+    "test_notice": "Test mode: no real money moves and real cards are refused.",
+    "test_any_expiry": "Any future expiry date and any CVC.",
+    "stripe_notice": "You will finish paying on Stripe's secure checkout page. {{business}} never sees your card details."
+  }
+}

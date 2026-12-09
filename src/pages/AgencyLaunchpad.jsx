@@ -10,8 +10,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { _getDoc, _listDocs } from "@/lib/firestoreCrud";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
+import { useTranslation } from "@/i18n/react";
 
 export default function AgencyLaunchpad() {
+  const { t } = useTranslation("pages");
   const { user } = useAuth();
   const [tab, setTab] = useState("foundational");
   const [loading, setLoading] = useState(true);
@@ -55,40 +57,40 @@ export default function AgencyLaunchpad() {
   const foundationalSteps = [
     {
       id: "phone",
-      title: "Set up Phone Services",
-      desc: "Connect your Twilio integration to enable inbound/outbound calling, SMS and WhatsApp across all sub-accounts.",
+      title: t("launchpad.steps.phone.title"),
+      desc: t("launchpad.steps.phone.desc"),
       done: hasPhone,
       link: "/settings?tab=phone",
-      action: "Configure Phone",
+      action: t("launchpad.steps.phone.action"),
       icon: Phone
     },
     {
       id: "logo",
-      title: "Add your Brand Logo",
-      desc: "Upload light and dark logos to brand the CRM sidebar, login page, and client portals.",
+      title: t("launchpad.steps.logo.title"),
+      desc: t("launchpad.steps.logo.desc"),
       done: hasLogo,
       link: "/settings?tab=company",
-      action: "Upload Logo",
+      action: t("launchpad.steps.logo.action"),
       icon: Sparkles
     },
     {
       id: "email",
-      title: mail.ready ? "Check your Email Services" : "Set up Email Services",
+      title: mail.ready ? t("launchpad.steps.email.title_ready") : t("launchpad.steps.email.title"),
       desc: mail.ready
-        ? `Emails go out from ${mail.from}.${mail.tone !== "green" ? ` ${mail.detail}` : mail.carrier === "Platform email" ? " Add your own domain so your clients see your address." : ""}`
-        : mail.known ? mail.detail : "See where your agency's emails come from, or add your own domain so your clients see your address.",
+        ? `${t("launchpad.steps.email.from", { from: mail.from })}${mail.tone !== "green" ? ` ${mail.detail}` : mail.carrier === "Platform email" ? ` ${t("launchpad.steps.email.own_domain")}` : ""}` // i18n-ignore: "Platform email" is the model's value
+        : mail.known ? mail.detail : t("launchpad.steps.email.desc"),
       done: mail.tone === "green",
       link: "/settings?tab=email-services",
-      action: "Open Email Services",
+      action: t("launchpad.steps.email.action"),
       icon: Mail
     },
     {
       id: "subaccount",
-      title: "Create your first Sub-Account",
-      desc: "Create an isolated workspace for a client or vertical with dedicated contacts, calendars, and pipelines.",
+      title: t("launchpad.steps.subaccount.title"),
+      desc: t("launchpad.steps.subaccount.desc"),
       done: hasSubAccount,
       link: "/sub-accounts",
-      action: "Add Sub-Account",
+      action: t("launchpad.steps.subaccount.action"),
       icon: Building2
     }
   ];
@@ -96,29 +98,29 @@ export default function AgencyLaunchpad() {
   const brandSteps = [
     {
       id: "domain",
-      title: "Set up White-Label Domain",
-      desc: "Point a CNAME record so your clients access the CRM on your custom domain (e.g. app.youragency.com).",
+      title: t("launchpad.steps.domain.title"),
+      desc: t("launchpad.steps.domain.desc"),
       done: hasWhiteLabelDomain,
       link: "/settings?tab=company",
-      action: "Set Custom Domain",
+      action: t("launchpad.steps.domain.action"),
       icon: Globe
     },
     {
       id: "api_domain",
-      title: "Set up API & Branded Link Domain",
-      desc: "Use your own branded domain for public forms, surveys, and calendar scheduling URLs.",
+      title: t("launchpad.steps.api_domain.title"),
+      desc: t("launchpad.steps.api_domain.desc"),
       done: hasApiDomain,
       link: "/settings?tab=company",
-      action: "Set API Domain",
+      action: t("launchpad.steps.api_domain.action"),
       icon: ShieldCheck
     },
     {
       id: "billing",
-      title: "Connect Billing & Payments",
-      desc: "Configure your payment provider to automate subscription charging, SaaS rebilling, and client wallets.",
+      title: t("launchpad.steps.billing.title"),
+      desc: t("launchpad.steps.billing.desc"),
       done: hasBillingGateway,
       link: "/reselling",
-      action: "Setup Payments",
+      action: t("launchpad.steps.billing.action"),
       icon: CreditCard
     }
   ];
@@ -126,20 +128,20 @@ export default function AgencyLaunchpad() {
   const leadSteps = [
     {
       id: "snapshots",
-      title: "Create an Account Snapshot",
-      desc: "Bundle workflows, funnels, calendars and custom fields into reusable vertical templates for 1-click client deployments.",
+      title: t("launchpad.steps.snapshots.title"),
+      desc: t("launchpad.steps.snapshots.desc"),
       done: hasSnapshot,
       link: "/snapshots",
-      action: "Manage Snapshots",
+      action: t("launchpad.steps.snapshots.action"),
       icon: Camera
     },
     {
       id: "subaccount_prospecting",
-      title: "Prospect for New Business",
-      desc: "Use local business search and automated audit reports to generate client leads.",
+      title: t("launchpad.steps.subaccount_prospecting.title"),
+      desc: t("launchpad.steps.subaccount_prospecting.desc"),
       done: false,
       link: subAccounts[0] ? `/account/${subAccounts[0].id}/marketing` : "/sub-accounts",
-      action: "Open Marketing",
+      action: t("launchpad.steps.subaccount_prospecting.action"),
       icon: Rocket
     }
   ];
@@ -151,16 +153,16 @@ export default function AgencyLaunchpad() {
   return (
     <Page>
       <PageHeader
-        title="Agency Launchpad"
-        description={`Hey ${user?.name || "there"}, here's your personalized setup guide with everything you need to get your agency running.`}
+        title={t("launchpad.title")}
+        description={t("launchpad.desc", { name: user?.name || t("launchpad.there") })}
       >
         <Segmented
           value={tab}
           onChange={setTab}
           items={[
-            { key: "foundational", label: "Foundational Setup" },
-            { key: "brand", label: "Brand & Billing" },
-            { key: "lead", label: "Lead Generation" }
+            { key: "foundational", label: t("launchpad.tabs.foundational") },
+            { key: "brand", label: t("launchpad.tabs.brand") },
+            { key: "lead", label: t("launchpad.tabs.lead") }
           ]}
         />
       </PageHeader>
@@ -171,10 +173,10 @@ export default function AgencyLaunchpad() {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-[14px] font-semibold text-ink">
-                {tab === "foundational" ? "Foundational Setup Progress" : tab === "brand" ? "Brand & Billing Progress" : "Lead Generation Progress"}
+                {t(`launchpad.progress.${tab}`)}
               </h3>
               <p className="text-[12.5px] text-ink-3">
-                {doneCount} of {currentList.length} steps completed
+                {t("launchpad.done_of", { n: doneCount, total: currentList.length })}
               </p>
             </div>
             <span className="text-[18px] font-bold text-primary tabular-nums">{pct}%</span>
@@ -206,11 +208,11 @@ export default function AgencyLaunchpad() {
                       <h4 className="text-[14px] font-semibold text-ink">{step.title}</h4>
                       {step.done ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                          <CheckCircle2 className="w-3 h-3" /> Done
+                          <CheckCircle2 className="w-3 h-3" /> {t("launchpad.done")}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-4 bg-surface-3 px-2 py-0.5 rounded-full">
-                          <Circle className="w-3 h-3" /> To Do
+                          <Circle className="w-3 h-3" /> {t("launchpad.todo")}
                         </span>
                       )}
                     </div>

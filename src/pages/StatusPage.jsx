@@ -10,6 +10,8 @@ import { fetchHealth, interpretHealth, RECHECK_EVERY_MS } from "@/lib/statusMode
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
 import { BrandMark } from "@/components/brand/BrandMark";
+import { Trans, useTranslation } from "@/i18n/react";
+import { formatTime } from "@/i18n/format";
 
 const OVERALL = {
   ok: { Icon: CheckCircle2, tone: "text-emerald-400", ring: "border-emerald-500/25 bg-emerald-500/10" },
@@ -18,17 +20,14 @@ const OVERALL = {
   offline: { Icon: WifiOff, tone: "text-ink-3", ring: "border-line-2 bg-surface-3" },
 };
 
-const ROW_PILL = {
-  ok: { tone: "green", text: "Working" },
-  problem: { tone: "red", text: "Not working" },
-  unknown: { tone: "neutral", text: "Not checked" },
-};
+const ROW_TONE = { ok: "green", problem: "red", unknown: "neutral" };
 
-const clock = (date) => date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const clock = (date) => formatTime(date, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 /** Public page (no sign-in): is the app up right now? Asks the healthz endpoint and re-checks every minute. */
 export default function StatusPage() {
-  usePageHead({ title: `System status | ${BRAND.name}`, description: "", path: "/status", robots: NOINDEX, canonical: false, image: "" }, "/status");
+  const { t } = useTranslation("pages");
+  usePageHead({ title: t("misc.status.head_title", { brand: BRAND.name }), description: "", path: "/status", robots: NOINDEX, canonical: false, image: "" }, "/status");
 
   const [view, setView] = useState(null);
   const [checkedAt, setCheckedAt] = useState(null);
@@ -74,12 +73,12 @@ export default function StatusPage() {
           </Link>
           <Button variant="outline" size="sm" onClick={check} disabled={checking}>
             {checking ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}
-            {checking ? "Checking" : "Check again"}
+            {checking ? t("misc.status.checking") : t("misc.status.check_again")}
           </Button>
         </header>
 
         <section className="panel p-5 sm:p-6" aria-labelledby="status-title">
-          <p className="eyebrow">System status</p>
+          <p className="eyebrow">{t("misc.status.eyebrow")}</p>
           <div className="mt-3 flex items-start gap-3" role="status" aria-live="polite">
             <div className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-lg border", overall ? overall.ring : "border-line bg-surface-2")}>
               {overall
@@ -88,16 +87,16 @@ export default function StatusPage() {
             </div>
             <div className="min-w-0">
               <h1 id="status-title" className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">
-                {view ? view.headline : "Checking the app"}
+                {view ? view.headline : t("misc.status.checking_app")}
               </h1>
               <p className="mt-1 text-[13.5px] leading-5 text-ink-3">
-                {view ? view.detail : "Asking the app servers and the database if they are up. This takes a few seconds."}
+                {view ? view.detail : t("misc.status.checking_body")}
               </p>
             </div>
           </div>
         </section>
 
-        <section className="panel mt-3" aria-label="What was checked">
+        <section className="panel mt-3" aria-label={t("misc.status.what")}>
           <ul className="divide-y divide-line">
             {(view ? view.rows : []).map((r) => (
               <li key={r.key} className="flex items-center justify-between gap-4 px-5 py-3.5">
@@ -106,26 +105,26 @@ export default function StatusPage() {
                   <p className="mt-0.5 text-[12.5px] text-ink-3">{r.description}</p>
                   {r.note ? <p className="mt-0.5 text-[12.5px] tabular-nums text-ink-3">{r.note}</p> : null}
                 </div>
-                <StatusPill tone={ROW_PILL[r.state].tone} className="shrink-0">{ROW_PILL[r.state].text}</StatusPill>
+                <StatusPill tone={ROW_TONE[r.state]} className="shrink-0">{t(`misc.status.pill.${r.state}`)}</StatusPill>
               </li>
             ))}
-            {!view && ["Website", "App servers", "Database"].map((label) => (
-              <li key={label} className="flex items-center justify-between gap-4 px-5 py-3.5">
-                <p className="text-[13.5px] font-medium text-ink">{label}</p>
-                <StatusPill tone="neutral" dot={false} className="shrink-0">Checking</StatusPill>
+            {!view && ["website", "functions", "firestore"].map((key) => (
+              <li key={key} className="flex items-center justify-between gap-4 px-5 py-3.5">
+                <p className="text-[13.5px] font-medium text-ink">{t(`misc.status.row_${key}`)}</p>
+                <StatusPill tone="neutral" dot={false} className="shrink-0">{t("misc.status.checking")}</StatusPill>
               </li>
             ))}
           </ul>
         </section>
 
         <p className="mt-4 text-center text-[12.5px] text-ink-3">
-          {checkedAt ? <>Last checked at <span className="tabular-nums text-ink-2">{clock(checkedAt)}</span>. </> : null}
-          This page checks again every minute while it is open.
+          {checkedAt ? <Trans t={t} i18nKey="misc.status.last_checked" values={{ time: clock(checkedAt) }} components={{ time: <span className="tabular-nums text-ink-2" /> }} /> : null}{checkedAt ? " " : null}
+          {t("misc.status.every_minute")}
         </p>
 
-        <nav aria-label="Other pages" className="mt-6 flex items-center justify-center gap-2">
-          <Button variant="outline" size="sm" asChild><Link to="/">Home page</Link></Button>
-          <Button variant="outline" size="sm" asChild><Link to="/login">Sign in</Link></Button>
+        <nav aria-label={t("misc.status.other_pages")} className="mt-6 flex items-center justify-center gap-2">
+          <Button variant="outline" size="sm" asChild><Link to="/">{t("misc.status.home")}</Link></Button>
+          <Button variant="outline" size="sm" asChild><Link to="/login">{t("misc.status.sign_in")}</Link></Button>
         </nav>
       </div>
     </main>

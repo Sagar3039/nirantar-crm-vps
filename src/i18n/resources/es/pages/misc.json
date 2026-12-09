@@ -1,0 +1,45 @@
+{
+  "support": {
+    "mine": "Mis solicitudes",
+    "mine_desc": "Solo tú y el equipo de soporte de {{brand}} pueden leerlas.",
+    "loading": "Cargando tus solicitudes…",
+    "load_failed": "No se pudieron cargar tus solicitudes",
+    "try_again": "Reintentar",
+    "none": "Aún no has enviado ninguna solicitud",
+    "none_body": "Aquí aparecen los mensajes que nos envías y nuestras respuestas.",
+    "send": "Enviar un mensaje",
+    "request_ref": "Solicitud {{ref}}",
+    "messages_one": "{{count}} mensaje",
+    "messages_many": "{{count}} mensajes",
+    "messages_other": "{{count}} mensajes",
+    "load_more": "Cargar más",
+    "title": "Atención al cliente",
+    "desc": "Haz una pregunta, informa de un problema o continúa donde lo dejaste.",
+    "tab_new": "Enviar un mensaje",
+    "tab_mine": "Mis solicitudes",
+    "contact_details": "Datos de contacto",
+    "contact_failed": "No se pudieron cargar los datos de contacto."
+  },
+  "status": {
+    "head_title": "Estado del sistema | {{brand}}",
+    "checking": "Comprobando",
+    "check_again": "Comprobar de nuevo",
+    "eyebrow": "Estado del sistema",
+    "checking_app": "Comprobando la aplicación",
+    "checking_body": "Estamos preguntando a los servidores de la aplicación y a la base de datos si funcionan. Tarda unos segundos.",
+    "what": "Qué se comprobó",
+    "row_website": "Sitio web",
+    "row_functions": "Servidores de la aplicación",
+    "row_firestore": "Base de datos",
+    "last_checked": "Última comprobación a las <time>{{time}}</time>.",
+    "every_minute": "Esta página vuelve a comprobar cada minuto mientras está abierta.",
+    "other_pages": "Otras páginas",
+    "home": "Página de inicio",
+    "sign_in": "Iniciar sesión",
+    "pill": {
+      "ok": "Funciona",
+      "problem": "No funciona",
+      "unknown": "Sin comprobar"
+    }
+  }
+}

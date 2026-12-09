@@ -1,0 +1,69 @@
+{
+  "loading": "Cargando calendario…",
+  "minutes": "{{minutes}} min",
+  "back_to_times": "Volver a los horarios",
+  "time_title": "Selecciona fecha y hora",
+  "not_found": {
+    "title": "No encontramos el calendario",
+    "body": "Este enlace de reserva no existe o no está aceptando reservas en este momento. Pide al negocio un enlace actualizado.",
+    "home": "Ir al inicio"
+  },
+  "group": {
+    "choose": "Elige qué reservar"
+  },
+  "meta": {
+    "google_meet": "Google Meet (el enlace se envía después de reservar)",
+    "teams": "Microsoft Teams (el enlace se envía después de reservar)",
+    "phone": "Llamada telefónica",
+    "online": "En línea",
+    "group_session_one": "Sesión grupal, hasta {{count}} persona",
+    "group_session_many": "Sesión grupal, hasta {{count}} personas",
+    "group_session_other": "Sesión grupal, hasta {{count}} personas"
+  },
+  "head": {
+    "title": "Reserva un horario",
+    "description_named": "Reserva un horario con {{business}}.",
+    "description": "Elige el horario que mejor te quede."
+  },
+  "errors": {
+    "unavailable": "Este enlace de reserva no está disponible en este momento.",
+    "name": "Ingresa tu nombre.",
+    "email": "Ingresa un correo electrónico válido.",
+    "required": "Esta pregunta es obligatoria.",
+    "consent": "Acepta esto para reservar.",
+    "book_failed": "No pudimos completar tu reserva. Inténtalo de nuevo."
+  },
+  "form": {
+    "title": "Ingresa tus datos",
+    "choose": "Elige…",
+    "name": "Nombre",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "phone_hint": "Con código de país. Para recordatorios por SMS, si el negocio los envía.",
+    "notes": "¿Hay algo que debamos saber?",
+    "guests": "Invitados",
+    "guests_hint": "Correos electrónicos separados por comas.",
+    "booking": "Reservando…",
+    "confirm": "Confirmar reserva"
+  },
+  "done": {
+    "title": "Tu reserva está confirmada",
+    "not_emailed": "No pudimos enviarte la confirmación por correo, así que guarda estos datos o agrega el evento a tu calendario abajo.",
+    "emailed": "Enviamos una confirmación a {{email}}.",
+    "what": "Qué",
+    "when": "Cuándo",
+    "with": "Con",
+    "join": "Unirte",
+    "where": "Dónde",
+    "add_google": "Agregar a Google Calendar",
+    "add_outlook": "Agregar a Outlook",
+    "download_ics": "Descargar .ics",
+    "change": "¿Necesitas cambiarla?",
+    "manage": "Reprogramar o cancelar"
+  },
+  "event": {
+    "with": "Con {{business}}",
+    "join": "Unirte: {{url}}",
+    "manage": "Reprogramar o cancelar: {{url}}"
+  }
+}

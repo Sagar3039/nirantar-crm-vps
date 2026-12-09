@@ -1,0 +1,125 @@
+{
+  "title": "Agencies",
+  "description": "Create, open, suspend and remove agencies on the platform.",
+  "create": "Create Agency",
+  "stats": {
+    "agencies": "Agencies",
+    "active_one": "{{count}} active",
+    "active_other": "{{count}} active",
+    "sub_accounts": "Sub-Accounts",
+    "sub_accounts_hint": "Across all agencies",
+    "members": "Members",
+    "members_hint": "Owners, admins and staff"
+  },
+  "scope": {
+    "current": "Current Scope",
+    "all": "All Agencies",
+    "reset": "Reset to All Agencies",
+    "viewing_all": "Viewing every agency"
+  },
+  "empty": {
+    "title": "No agencies yet",
+    "body": "Create the first agency, then invite its owner."
+  },
+  "status": {
+    "active": "active",
+    "suspended": "suspended"
+  },
+  "row": {
+    "sub_accounts_one": "{{count}} sub-accounts",
+    "sub_accounts_other": "{{count}} sub-accounts",
+    "members_one": "{{count}} members",
+    "members_other": "{{count}} members",
+    "open_dashboard": "Open Dashboard",
+    "manage": "Manage Agency",
+    "edit_aria": "Edit {{name}}",
+    "edit_title": "Edit agency",
+    "adjust_aria": "Adjust balance for {{name}}",
+    "adjust_title": "Adjust balance",
+    "reactivate_aria": "Reactivate {{name}}",
+    "reactivate_title": "Reactivate agency",
+    "suspend_aria": "Suspend {{name}}",
+    "suspend_title": "Suspend agency",
+    "delete_aria": "Delete {{name}}",
+    "delete_title": "Delete agency"
+  },
+  "toast": {
+    "load_failed": "Failed to load agencies",
+    "created": "Agency created successfully",
+    "create_failed": "Failed to create agency",
+    "updated": "Agency updated successfully",
+    "update_failed": "Failed to update agency",
+    "switched": "Switched active context to: {{name}}",
+    "view_all": "Switched to Global Multi-Agency Overview",
+    "suspended": "Agency suspended",
+    "reactivated": "Agency reactivated",
+    "deleted": "Agency deleted",
+    "delete_failed": "Failed to delete agency"
+  },
+  "suspend": {
+    "title": "Suspend \"{{name}}\"?",
+    "this_agency": "this agency",
+    "desc": "Everyone in this agency is locked out until you reactivate it. Nothing is deleted.",
+    "desc_subs_one": "Everyone in this agency and its {{count}} sub-account is locked out until you reactivate it. Nothing is deleted.",
+    "desc_subs_other": "Everyone in this agency and its {{count}} sub-accounts is locked out until you reactivate it. Nothing is deleted.",
+    "confirm": "Suspend Agency"
+  },
+  "delete": {
+    "title": "Delete \"{{name}}\"?",
+    "desc": "The agency is permanently deleted. This only works if it has no sub-accounts left.",
+    "confirm": "Delete Agency"
+  },
+  "form": {
+    "create_desc": "Each agency is a separate workspace with its own sub-accounts and team.",
+    "name": "Agency name *",
+    "name_ph": "e.g. Apex Digital Media",
+    "owner": "Owner email (optional)",
+    "owner_ph": "e.g. owner@apexdigital.com",
+    "creating": "Creating…",
+    "edit_title": "Edit Agency",
+    "edit_desc": "Change the agency name or status.",
+    "status": "Status",
+    "status_active": "Active",
+    "status_suspended": "Suspended"
+  },
+  "adjust": {
+    "title": "Adjust Balance",
+    "desc": "Add or remove wallet balance or account credit for {{name}}.",
+    "kind": {
+      "wallet": "Wallet balance",
+      "credit": "Account credit"
+    },
+    "kind_short": {
+      "wallet": "Wallet",
+      "credit": "Credit"
+    },
+    "direction": {
+      "add": "Add",
+      "remove": "Remove"
+    },
+    "balances_failed": "The current balances couldn't be loaded.",
+    "balances_loading": "Loading the current balances…",
+    "loading_balances": "Loading balances…",
+    "toast_duplicate": "Already recorded: {{what}} {{amount}}. It was not applied twice.",
+    "toast_done": "{{what}} adjusted: {{amount}}",
+    "save_failed": "The adjustment couldn't be saved. Try again.",
+    "submit": "Apply Adjustment",
+    "submit_add": "Add {{amount}} to {{target}}",
+    "submit_remove": "Remove {{amount}} from {{target}}",
+    "field_kind": "Adjust",
+    "field_kind_aria": "What to adjust",
+    "field_direction": "Direction",
+    "field_direction_aria": "Add or remove",
+    "amount": "Amount ({{symbol}})",
+    "reason": "Reason",
+    "reason_ph": "e.g. Goodwill credit for the SMS outage on 18 Nov",
+    "reason_hint": "3 to {{max}} characters · {{length}}/{{max}}",
+    "notice": "Every adjustment is recorded in the agency’s ledger and audit log with your name.",
+    "history_title": "Recent Adjustments",
+    "history_empty": "No adjustments yet.",
+    "by": "By {{who}}",
+    "by_after": "By {{who}} · {{what}} after: {{amount}}",
+    "by_fallback": "a platform admin",
+    "balance_fallback": "Balance"
+  }
+}

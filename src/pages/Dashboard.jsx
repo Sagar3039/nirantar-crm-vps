@@ -26,6 +26,8 @@ import { loadScopedContacts, newestScopedActivities } from "@/lib/scopedContacts
 import { loadVpsAgencyDashboard } from "@/lib/agencyVps";
 import { dashboardTotals } from "@/lib/agencyScopeModel";
 import { totalLabel } from "@/lib/accountStatsModel";
+import { useTranslation } from "@/i18n/react";
+import { formatDate, formatNumber } from "@/i18n/format";
 
 /** Activity types shown under "Calls & SMS" in the activity stream (every messaging channel; "message" is legacy). */
 const MESSAGE_ACTIVITY_TYPES = new Set([...CONVERSATION_ACTIVITY_TYPES.filter((t) => t !== "call"), "message"]);
@@ -48,6 +50,7 @@ const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) -
 const DAY = 24 * 60 * 60 * 1000;
 
 export default function Dashboard() {
+  const { t } = useTranslation("pages");
   const navigate = useNavigate();
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
   const [contactNumbers, setContactNumbers] = useState(NO_CONTACTS);
@@ -86,7 +89,7 @@ export default function Dashboard() {
         const res = await loadDealsForAccounts(user, ids);
         dealRes = { rows: res.rows, error: res.error, failed: res.failedIds.length };
       }
-      setDealsError(dealRes.failed ? `${dealLoadMessage(dealRes.error)} Some opportunity figures may be missing.` : "");
+      setDealsError(dealRes.failed ? t("dashboard.deals_partial", { message: dealLoadMessage(dealRes.error) }) : "");
       let dealsList = dealRes.rows;
       let activitiesList = Array.isArray(a) ? a : [];
       let pipelinesList = Array.isArray(p) ? p : [];
@@ -158,15 +161,15 @@ export default function Dashboard() {
     const abandonedDeals = deals.filter(d => statusOf(d) === "abandoned");
 
     // Exact server-side totals when the aggregation succeeded; otherwise the loaded records.
-    const t = serverTotals?.deals || null;
-    const wonDealsCount = t ? t.wonCount : wonDeals.length;
-    const lostDealsCount = t ? t.lostCount : lostDeals.length;
-    const abandonedDealsCount = t ? t.abandonedCount : abandonedDeals.length;
-    const totalDealsCount = t ? t.dealCount : deals.length;
-    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
-    const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
-    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue - t.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
-    const totalContacts = serverTotals ? serverTotals.contactCount.toLocaleString() : totalLabel(contactNumbers);
+    const srv = serverTotals?.deals || null;
+    const wonDealsCount = srv ? srv.wonCount : wonDeals.length;
+    const lostDealsCount = srv ? srv.lostCount : lostDeals.length;
+    const abandonedDealsCount = srv ? srv.abandonedCount : abandonedDeals.length;
+    const totalDealsCount = srv ? srv.dealCount : deals.length;
+    const openDealsCount = srv ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
+    const revenueWon = srv ? srv.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
+    const pipelineValue = srv ? Math.max(0, srv.dealValue - srv.wonValue - srv.lostValue - srv.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
+    const totalContacts = serverTotals ? formatNumber(serverTotals.contactCount) : totalLabel(contactNumbers);
 
     // Win rate = won / (won + lost); abandoned opportunities are left out (shown on their own).
     const closedCount = wonDealsCount + lostDealsCount;
@@ -206,8 +209,8 @@ export default function Dashboard() {
     if (timeframe === "7d") {
       return Array.from({ length: 7 }).map((_, i) => {
         const targetDay = subDays(now, 6 - i);
-        const dayStr = format(targetDay, "EEE");
-        const dateStr = format(targetDay, "MMM d");
+        const dayStr = formatDate(targetDay, { weekday: "short" });
+        const dateStr = formatDate(targetDay, { month: "short", day: "numeric" });
         const matchingDeals = wonDeals.filter(d => {
           const dDate = getDealDate(d);
           return dDate && format(dDate, "yyyy-MM-dd") === format(targetDay, "yyyy-MM-dd");
@@ -222,7 +225,7 @@ export default function Dashboard() {
       return Array.from({ length: 6 }).map((_, i) => {
         const endDay = subDays(now, (5 - i) * 5);
         const startDay = subDays(endDay, 4);
-        const label = `${format(startDay, "MMM d")} - ${format(endDay, "d")}`;
+        const label = `${formatDate(startDay, { month: "short", day: "numeric" })} - ${formatDate(endDay, { day: "numeric" })}`;
         const matchingDeals = wonDeals.filter(d => {
           const dDate = getDealDate(d);
           return dDate && dDate >= startDay && dDate <= endDay;
@@ -235,8 +238,8 @@ export default function Dashboard() {
     if (timeframe === "6m") {
       return Array.from({ length: 6 }).map((_, i) => {
         const targetMonth = subMonths(now, 5 - i);
-        const monthStr = format(targetMonth, "MMM yyyy");
-        const label = format(targetMonth, "MMM");
+        const monthStr = formatDate(targetMonth, { month: "short", year: "numeric" });
+        const label = formatDate(targetMonth, { month: "short" });
         const matchingDeals = wonDeals.filter(d => {
           const dDate = getDealDate(d);
           return dDate && dDate.getMonth() === targetMonth.getMonth() && dDate.getFullYear() === targetMonth.getFullYear();
@@ -249,8 +252,8 @@ export default function Dashboard() {
     // 12m default
     return Array.from({ length: 12 }).map((_, i) => {
       const targetMonth = subMonths(now, 11 - i);
-      const monthStr = format(targetMonth, "MMM yyyy");
-      const label = format(targetMonth, "MMM");
+      const monthStr = formatDate(targetMonth, { month: "short", year: "numeric" });
+      const label = formatDate(targetMonth, { month: "short" });
       const matchingDeals = wonDeals.filter(d => {
         const dDate = getDealDate(d);
         return dDate && dDate.getMonth() === targetMonth.getMonth() && dDate.getFullYear() === targetMonth.getFullYear();
@@ -269,7 +272,7 @@ export default function Dashboard() {
       pipesBySub.get(p.sub_account_id).push({ ...p, stages: prepareStages(p.stages) });
     }
     const since = { from: new Date(Date.now() - 30 * DAY), to: new Date() };
-    const rows = new Map(subAccounts.map((sa) => [sa.id, { id: sa.id, name: sa.name || "Untitled", currency: currencyOf(sa), open: 0, openValue: 0, weighted: 0, wonValue: 0, won: 0 }]));
+    const rows = new Map(subAccounts.map((sa) => [sa.id, { id: sa.id, name: sa.name || "Untitled", currency: currencyOf(sa), open: 0, openValue: 0, weighted: 0, wonValue: 0, won: 0 }])); // i18n-ignore: fallback name (data)
     for (const d of deals) {
       const row = rows.get(d.sub_account_id);
       if (!row) continue;
@@ -317,8 +320,8 @@ export default function Dashboard() {
 
       stream.push({
         id: `act-${act.id}`,
-        title: act.title || `${act.type?.toUpperCase() || "Activity"} logged`,
-        subtitle: act.contact_name ? `Contact: ${act.contact_name}` : (act.description || "Activity record"),
+        title: act.title || t("dashboard.act_logged", { type: act.type?.toUpperCase() || t("dashboard.act_activity") }),
+        subtitle: act.contact_name ? t("dashboard.act_contact", { name: act.contact_name }) : (act.description || t("dashboard.act_record")),
         timestamp: isoOf(act, CREATED_FIELDS) || act.due_date || "",
         icon,
         badge: act.type || "task",
@@ -333,11 +336,11 @@ export default function Dashboard() {
       const isLost = d.status === "lost";
       stream.push({
         id: `deal-${d.id}`,
-        title: isWon ? `Won ${d.title}` : isLost ? `Lost ${d.title}` : `${d.title} moved to ${d.stage || "a new stage"}`,
-        subtitle: `${d.stage || "Opportunity"} • ${dealMoney(d)} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
+        title: isWon ? t("dashboard.deal_won", { title: d.title }) : isLost ? t("dashboard.deal_lost", { title: d.title }) : t("dashboard.deal_moved", { title: d.title, stage: d.stage || t("dashboard.new_stage") }),
+        subtitle: `${d.stage || t("dashboard.opportunity")} • ${dealMoney(d)} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
         timestamp: isoOf(d, ["updated_at", "updated_date", ...CREATED_FIELDS]),
         icon: GitBranch,
-        badge: isWon ? "Won" : d.status || "Open",
+        badge: isWon ? "Won" : d.status || "Open", // i18n-ignore: internal value, translated where shown
         badgeClass: isWon
           ? "bg-emerald-500/10 text-emerald-300 dark:bg-emerald-900/30 dark:text-emerald-300"
           : isLost
@@ -349,11 +352,11 @@ export default function Dashboard() {
 
     // 3. Contact additions
     contacts.slice(0, 15).forEach(c => {
-      const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "New Contact";
+      const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || t("dashboard.new_contact");
       stream.push({
         id: `contact-${c.id}`,
-        title: `Added ${name}`,
-        subtitle: c.company || c.email || "No company",
+        title: t("dashboard.added", { name }),
+        subtitle: c.company || c.email || t("dashboard.no_company"),
         timestamp: isoOf(c, CREATED_FIELDS),
         icon: Users,
         badge: c.status || "lead",
@@ -368,24 +371,24 @@ export default function Dashboard() {
     // Filter by tab
     if (activityFilter === "all") return stream.slice(0, 12);
     return stream.filter(s => s.category === activityFilter).slice(0, 12);
-  }, [activities, deals, contacts, activityFilter, currencyBySub, agencyCurrency]);
+  }, [activities, deals, contacts, activityFilter, currencyBySub, agencyCurrency, t]);
 
   const formatRelativeTime = (isoString) => {
     if (!isoString) return "—";
     try {
       const d = new Date(isoString);
-      if (isNaN(d.getTime())) return "Recently";
+      if (isNaN(d.getTime())) return t("dashboard.recently");
       const now = new Date();
       const diffMinutes = Math.floor((now - d) / (1000 * 60));
-      if (diffMinutes < 1) return "Just now";
-      if (diffMinutes < 60) return `${diffMinutes}m ago`;
+      if (diffMinutes < 1) return t("dashboard.just_now");
+      if (diffMinutes < 60) return t("dashboard.min_ago", { n: diffMinutes });
       const diffHours = Math.floor(diffMinutes / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
+      if (diffHours < 24) return t("dashboard.hours_ago", { n: diffHours });
       const diffDays = Math.floor(diffHours / 24);
-      if (diffDays < 7) return `${diffDays}d ago`;
-      return format(d, "MMM d");
+      if (diffDays < 7) return t("dashboard.days_ago", { n: diffDays });
+      return formatDate(d, { month: "short", day: "numeric" });
     } catch {
-      return "Recently";
+      return t("dashboard.recently");
     }
   };
 
@@ -438,15 +441,15 @@ export default function Dashboard() {
   // Agency totals: in the sub-accounts' shared currency; a plain number when they use different currencies.
   const formatCurrency = (val) => (agencyCurrency
     ? formatMoney(val, agencyCurrency, { compact: true })
-    : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(Number(val) || 0));
-  const mixedNote = agencyCurrency ? "" : " · mixed currencies";
+    : formatNumber(Number(val) || 0, { notation: "compact", maximumFractionDigits: 1 }));
+  const mixedNote = agencyCurrency ? "" : t("dashboard.mixed");
 
   const isOwner = user?.role === 'agency_owner' || user?.isAgencyOwner;
 
   if (loading) {
     return (
       <Page width="full">
-        <PageHeader title="Dashboard" description="Loading your agency numbers…" />
+        <PageHeader title={t("dashboard.title")} description={t("dashboard.loading")} />
         <StatGrid>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="panel h-[106px] animate-pulse" />
@@ -461,9 +464,9 @@ export default function Dashboard() {
   }
 
   const progressData = [
-    { name: "Won", value: metrics.wonDealsCount },
-    { name: "Open", value: metrics.openOpportunitiesCount },
-    { name: "Other", value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount) },
+    { name: t("dashboard.pie_won"), value: metrics.wonDealsCount },
+    { name: t("dashboard.pie_open"), value: metrics.openOpportunitiesCount },
+    { name: t("dashboard.pie_rest"), value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount) },
   ];
   const progressColors = ["#2563EB", "#60A5FA", "hsl(var(--line))"];
 
@@ -488,27 +491,29 @@ export default function Dashboard() {
   };
 
   const activityFilters = [
-    { key: "all", label: "All" },
-    { key: "deals", label: "Deals" },
-    { key: "contacts", label: "Contacts" },
-    { key: "calls_sms", label: "Calls & SMS" },
-    { key: "tasks", label: "Tasks" },
+    { key: "all", label: t("dashboard.filter_all") },
+    { key: "deals", label: t("dashboard.filter_deals") },
+    { key: "contacts", label: t("dashboard.filter_contacts") },
+    { key: "calls_sms", label: t("dashboard.filter_calls_sms") },
+    { key: "tasks", label: t("dashboard.filter_tasks") },
   ];
+
+  const badgeText = (badge) => t(`dashboard.badge.${String(badge).toLowerCase().replace(/[\s_]+/g, "_")}`, { defaultValue: badge });
 
   const rowCls = "flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2";
 
   return (
     <Page width="full">
       <PageHeader
-        title="Dashboard"
-        description="Pipeline, revenue and recent activity across your sub-accounts."
+        title={t("dashboard.title")}
+        description={t("dashboard.desc")}
         actions={
           <>
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Refresh data"
-              title="Refresh data"
+              aria-label={t("dashboard.refresh")}
+              title={t("dashboard.refresh")}
               onClick={loadData}
               className="h-8 w-8 text-ink-3"
             >
@@ -517,12 +522,12 @@ export default function Dashboard() {
             {isOwner && (
               <Button variant="outline" size="sm" onClick={() => setShowOnboardingModal(true)}>
                 <ListChecks aria-hidden="true" />
-                Quick Setup
+                {t("dashboard.quick_setup")}
               </Button>
             )}
             <Button size="sm" onClick={() => navigate("/pipelines")}>
               <Plus aria-hidden="true" />
-              Add Deal
+              {t("dashboard.add_deal")}
             </Button>
           </>
         }
@@ -540,31 +545,31 @@ export default function Dashboard() {
 
       <StatGrid>
         <StatCard
-          label="Open Pipeline"
+          label={t("dashboard.open_pipeline")}
           value={formatCurrency(metrics.pipelineValue)}
-          hint={`${metrics.openDealsCount} open ${metrics.openDealsCount === 1 ? "deal" : "deals"}${mixedNote}`}
+          hint={`${t("dashboard.open_deals", { count: metrics.openDealsCount })}${mixedNote}`}
           icon={GitBranch}
           to="/pipelines"
         />
         <StatCard
-          label="Revenue Won"
+          label={t("dashboard.revenue_won")}
           value={formatCurrency(metrics.revenueWon)}
-          hint={`${metrics.wonDealsCount} won · ${metrics.lostDealsCount} lost${metrics.abandonedDealsCount ? ` · ${metrics.abandonedDealsCount} abandoned` : ""}${mixedNote}`}
+          hint={`${t("dashboard.won_lost", { won: metrics.wonDealsCount, lost: metrics.lostDealsCount })}${metrics.abandonedDealsCount ? t("dashboard.abandoned", { n: metrics.abandonedDealsCount }) : ""}${mixedNote}`}
           icon={TrendingUp}
           to="/reports"
         />
         <StatCard
-          label="Contacts"
+          label={t("dashboard.contacts")}
           value={metrics.totalContacts}
           trend={metrics.contactsTrend || undefined}
-          hint={metrics.contactsTrend ? "new vs. previous 30 days" : "Added across all accounts"}
+          hint={metrics.contactsTrend ? t("dashboard.contacts_trend") : t("dashboard.contacts_all")}
           icon={Users}
           to="/contacts"
         />
         <StatCard
-          label="Sub-Accounts"
+          label={t("dashboard.sub_accounts")}
           value={subAccounts.length}
-          hint="Client accounts you manage"
+          hint={t("dashboard.sub_accounts_hint")}
           icon={Building2}
           to="/sub-accounts"
         />
@@ -573,8 +578,8 @@ export default function Dashboard() {
       <div className="grid gap-3 lg:grid-cols-3">
         {/* Revenue chart */}
         <Section
-          title="Revenue"
-          description="Won deal value over time"
+          title={t("dashboard.revenue")}
+          description={t("dashboard.revenue_desc")}
           className="lg:col-span-2"
           actions={
             <Segmented
@@ -613,7 +618,7 @@ export default function Dashboard() {
                           <p className="mt-0.5 font-semibold tabular-nums text-ink">
                             {formatCurrency(data.revenue)}
                           </p>
-                          <p className="text-ink-3">{data.deals} {data.deals === 1 ? "deal" : "deals"} closed</p>
+                          <p className="text-ink-3">{t("dashboard.deals_closed", { count: data.deals })}</p>
                         </div>
                       );
                     }
@@ -636,7 +641,7 @@ export default function Dashboard() {
         </Section>
 
         {/* Deal outcome */}
-        <Section title="Deal Progress" description={metrics.abandonedDealsCount ? `Won of won + lost · ${metrics.abandonedDealsCount} abandoned not counted` : "Won of won + lost"}>
+        <Section title={t("dashboard.progress")} description={metrics.abandonedDealsCount ? t("dashboard.progress_desc_abandoned", { n: metrics.abandonedDealsCount }) : t("dashboard.progress_desc")}>
           <div className="relative h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -672,7 +677,7 @@ export default function Dashboard() {
             </ResponsiveContainer>
             <div className="absolute inset-x-0 bottom-1 text-center">
               <p className="stat-value text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">{metrics.winRate}%</p>
-              <p className="text-[12px] text-ink-3">Win rate</p>
+              <p className="text-[12px] text-ink-3">{t("dashboard.win_rate")}</p>
             </div>
           </div>
           <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-line pt-4">
@@ -691,36 +696,36 @@ export default function Dashboard() {
 
       {/* Pipeline per sub-account */}
       <Section
-        title="Pipeline by Sub-account"
-        description="Open opportunities, their weighted value and what was won in the last 30 days, in each sub-account's currency"
+        title={t("dashboard.by_account")}
+        description={t("dashboard.by_account_desc")}
         flush
       >
         {dealsError && <div className="px-5 pb-3"><WidgetNote>{dealsError}</WidgetNote></div>}
         <DataTable
           columns={[
-            { key: "name", label: "Sub-account" },
-            { key: "open", label: "Open", num: true },
-            { key: "openValue", label: "Open value", num: true, format: (v, r) => formatMoney(v, r.currency) },
-            { key: "weighted", label: "Weighted", num: true, format: (v, r) => formatMoney(v, r.currency) },
-            { key: "wonValue", label: "Won (30 days)", num: true, format: (v, r) => formatMoney(v, r.currency) },
+            { key: "name", label: t("dashboard.col_name") },
+            { key: "open", label: t("dashboard.col_open"), num: true },
+            { key: "openValue", label: t("dashboard.col_open_value"), num: true, format: (v, r) => formatMoney(v, r.currency) },
+            { key: "weighted", label: t("dashboard.col_weighted"), num: true, format: (v, r) => formatMoney(v, r.currency) },
+            { key: "wonValue", label: t("dashboard.col_won"), num: true, format: (v, r) => formatMoney(v, r.currency) },
           ]}
           rows={pipelineBySubAccount.slice(0, 10)}
-          empty={<EmptyState compact icon={GitBranch} title="No open opportunities" body="Opportunities your sub-accounts add to their pipelines show up here." />}
+          empty={<EmptyState compact icon={GitBranch} title={t("dashboard.no_open")} body={t("dashboard.no_open_body")} />}
         />
         {pipelineBySubAccount.length > 10 && (
-          <p className="border-t border-line px-5 py-2 text-[12px] text-ink-4">Showing the 10 sub-accounts with the most open value. See Reports for all of them.</p>
+          <p className="border-t border-line px-5 py-2 text-[12px] text-ink-4">{t("dashboard.top_ten")}</p>
         )}
       </Section>
 
       <div className="grid gap-3 lg:grid-cols-3">
         {/* Active deals */}
         <Section
-          title="Active Deals"
+          title={t("dashboard.active_deals")}
           flush
           actions={
             <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" onClick={() => navigate("/pipelines")}>
               <Plus aria-hidden="true" />
-              New Deal
+              {t("dashboard.new_deal")}
             </Button>
           }
         >
@@ -728,9 +733,9 @@ export default function Dashboard() {
             <EmptyState
               compact
               icon={GitBranch}
-              title="No deals yet"
-              body="Add a deal to a pipeline to start tracking value here."
-              action={<Button variant="outline" size="sm" onClick={() => navigate("/pipelines")}>Open Pipelines</Button>}
+              title={t("dashboard.no_deals")}
+              body={t("dashboard.no_deals_body")}
+              action={<Button variant="outline" size="sm" onClick={() => navigate("/pipelines")}>{t("dashboard.open_pipelines")}</Button>}
             />
           ) : (
             <ul className="divide-y divide-line border-t border-line pb-1">
@@ -741,8 +746,8 @@ export default function Dashboard() {
                       {(d.title || "D")[0].toUpperCase()}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-medium text-ink">{d.title || "Untitled Deal"}</span>
-                      <span className="block truncate text-[12px] text-ink-3">{d.stage || "Opportunity"}</span>
+                      <span className="block truncate text-[13.5px] font-medium text-ink">{d.title || t("dashboard.untitled_deal")}</span>
+                      <span className="block truncate text-[12px] text-ink-3">{d.stage || t("dashboard.opportunity")}</span>
                     </span>
                     <span className="text-[13px] font-medium tabular-nums text-ink-2">{dealMoney(d)}</span>
                   </button>
@@ -754,12 +759,12 @@ export default function Dashboard() {
 
         {/* Recent contacts */}
         <Section
-          title="Recent Contacts"
+          title={t("dashboard.recent_contacts")}
           flush
           actions={
             <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" onClick={() => navigate("/contacts")}>
               <Plus aria-hidden="true" />
-              Add Contact
+              {t("dashboard.add_contact")}
             </Button>
           }
         >
@@ -767,15 +772,15 @@ export default function Dashboard() {
             <EmptyState
               compact
               icon={Users}
-              title="No contacts yet"
-              body="Add or import contacts and the newest will show here."
-              action={<Button variant="outline" size="sm" onClick={() => navigate("/contacts")}>Open Contacts</Button>}
+              title={t("dashboard.no_contacts")}
+              body={t("dashboard.no_contacts_body")}
+              action={<Button variant="outline" size="sm" onClick={() => navigate("/contacts")}>{t("dashboard.open_contacts")}</Button>}
             />
           ) : (
             <ul className="divide-y divide-line border-t border-line pb-1">
               {contacts.slice(0, 5).map((c) => {
-                const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "Contact";
-                const statusLabel = String(c.status || "lead").replace(/_/g, " ");
+                const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || t("dashboard.contact");
+                const statusLabel = badgeText(String(c.status || "lead").replace(/_/g, " "));
                 return (
                   <li key={c.id}>
                     <button type="button" onClick={() => navigate("/contacts")} className={rowCls}>
@@ -784,7 +789,7 @@ export default function Dashboard() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13.5px] font-medium text-ink">{name}</span>
-                        <span className="block truncate text-[12px] text-ink-3">{c.company || c.email || "No company"}</span>
+                        <span className="block truncate text-[12px] text-ink-3">{c.company || c.email || t("dashboard.no_company")}</span>
                       </span>
                       <StatusPill tone={contactTone(c.status)} className="capitalize">{statusLabel}</StatusPill>
                     </button>
@@ -799,22 +804,22 @@ export default function Dashboard() {
         <div className="flex flex-col gap-3">
           {/* No meeting is stored anywhere: the card used to show a made-up "Today, 2:00 – 4:00 PM" slot. */}
           <Section
-            title="Pipeline Review"
-            description="Open opportunities across your sub-accounts"
+            title={t("dashboard.review")}
+            description={t("dashboard.review_desc")}
           >
             <p className="text-[13px] text-ink-2">
-              Review {metrics.openOpportunitiesCount} open {metrics.openOpportunitiesCount === 1 ? "deal" : "deals"} across {subAccounts.length || 1} {subAccounts.length === 1 ? "account" : "accounts"}.
+              {t("dashboard.review_deals", { count: metrics.openOpportunitiesCount })} {t("dashboard.review_accounts", { count: subAccounts.length || 1 })}
             </p>
             <Button variant="outline" size="sm" className="mt-4 w-full" onClick={() => navigate("/settings?tab=team")}>
               <Phone aria-hidden="true" />
-              Start Team Review
+              {t("dashboard.start_review")}
             </Button>
           </Section>
 
           <Section
-            title="Time Tracker"
+            title={t("dashboard.timer")}
             actions={
-              <StatusPill tone={timerIsRunning ? "green" : "neutral"}>{timerIsRunning ? "Running" : "Paused"}</StatusPill>
+              <StatusPill tone={timerIsRunning ? "green" : "neutral"}>{timerIsRunning ? t("dashboard.running") : t("dashboard.paused")}</StatusPill>
             }
             className="flex-1"
           >
@@ -822,13 +827,13 @@ export default function Dashboard() {
               {formatTimer(timerSeconds)}
             </p>
             <div className="mt-4 flex items-center gap-2">
-              <Button size="sm" variant={timerIsRunning ? "outline" : "default"} onClick={handleToggleTimer} title={timerIsRunning ? "Pause timer" : "Start timer"}>
+              <Button size="sm" variant={timerIsRunning ? "outline" : "default"} onClick={handleToggleTimer} title={timerIsRunning ? t("dashboard.pause_timer") : t("dashboard.start_timer")}>
                 {timerIsRunning ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                {timerIsRunning ? "Pause" : "Start"}
+                {timerIsRunning ? t("dashboard.pause") : t("dashboard.start")}
               </Button>
-              <Button size="sm" variant="ghost" onClick={handleResetTimer} title="Reset timer">
+              <Button size="sm" variant="ghost" onClick={handleResetTimer} title={t("dashboard.reset_timer")}>
                 <RotateCcw aria-hidden="true" />
-                Reset
+                {t("dashboard.reset")}
               </Button>
             </div>
           </Section>
@@ -837,7 +842,7 @@ export default function Dashboard() {
 
       {/* Activity feed */}
       <Section
-        title="Recent Activity"
+        title={t("dashboard.recent_activity")}
         flush
         actions={
           <Segmented className="hidden md:inline-flex" items={activityFilters} value={activityFilter} onChange={setActivityFilter} />
@@ -847,7 +852,7 @@ export default function Dashboard() {
           <Segmented className="[&>button]:whitespace-nowrap" items={activityFilters} value={activityFilter} onChange={setActivityFilter} />
         </div>
         {activityStream.length === 0 ? (
-          <EmptyState compact icon={FileText} title="No activity yet" body="Calls, messages, deals and new contacts will appear here as they happen." />
+          <EmptyState compact icon={FileText} title={t("dashboard.no_activity")} body={t("dashboard.no_activity_body")} />
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {activityStream.slice(0, 8).map((item) => (
@@ -857,7 +862,7 @@ export default function Dashboard() {
                   <span className="block truncate text-[13.5px] text-ink">{item.title}</span>
                   <span className="block truncate text-[12px] text-ink-3">{item.subtitle}</span>
                 </span>
-                <StatusPill tone={activityTone(item)} className="hidden capitalize sm:inline-flex">{item.badge}</StatusPill>
+                <StatusPill tone={activityTone(item)} className="hidden capitalize sm:inline-flex">{badgeText(item.badge)}</StatusPill>
                 <span className="w-16 flex-shrink-0 text-right text-[12px] tabular-nums text-ink-3">{formatRelativeTime(item.timestamp)}</span>
               </li>
             ))}
