@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 870 | 853 | 479 | 288 | 20113 | 98.6% |
+| 872 | 855 | 480 | 288 | 20128 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 21976 | 21976 | 100% | 249 | 0 | 0 |
+| es | 21999 | 21999 | 100% | 249 | 0 | 0 |
 
 ## Modules
 
@@ -53,7 +53,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
-| ai | 8 | 8 | 0 | 99 | 100% |
+| ai | 9 | 9 | 0 | 114 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 16 | 16 | 0 | 430 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
@@ -71,7 +71,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 231 | 231 | 0 | 813 | 100% |
+| lib | 232 | 232 | 0 | 813 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
