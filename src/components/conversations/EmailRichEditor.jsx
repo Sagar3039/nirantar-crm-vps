@@ -12,6 +12,9 @@ import { absoluteUrl, linkHref, textToHtml, FONT_SIZES, TEXT_COLORS } from "@/li
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 
+/** The text a person sees in the box (innerText; textContent where the browser has no layout). */
+const visibleText = (el) => el.innerText || el.textContent || "";
+
 /**
  * The Conversations email body as rich text (GoHighLevel's "Formatting options"): bold, italic, underline,
  * strikethrough, lists, alignment, font size, colour, links, images (upload or Media Storage), merge fields and
@@ -49,7 +52,7 @@ export default function EmailRichEditor({
     if (lastText.current === null) {
       // the rich text kept from before (switching channels and back) only while it still holds this text
       el.innerHTML = html || "";
-      if (!html || (el.innerText || "").replace(/ /g, " ").trim() !== String(value || "").trim()) el.innerHTML = textToHtml(value);
+      if (!html || visibleText(el).replace(/\u00a0/g, " ").trim() !== String(value || "").trim()) el.innerHTML = textToHtml(value);
       lastText.current = value;
       setEmpty(!value);
       return;
@@ -65,7 +68,7 @@ export default function EmailRichEditor({
   const emit = () => {
     const el = ref.current;
     if (!el) return;
-    const text = (el.innerText || "").replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").replace(/\n$/, "");
+    const text = visibleText(el).replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").replace(/\n$/, "");
     const hasImage = Boolean(el.querySelector("img"));
     lastText.current = text;
     setEmpty(!text.trim() && !hasImage);
@@ -86,6 +89,7 @@ export default function EmailRichEditor({
   const exec = (command, arg = null) => {
     if (disabled) return;
     restoreSelection();
+    if (typeof document.execCommand !== "function") return;
     try { document.execCommand("styleWithCSS", false, false); } catch { /* old browsers */ }
     document.execCommand(command, false, arg);
     keepSelection();

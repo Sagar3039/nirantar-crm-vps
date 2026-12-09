@@ -271,15 +271,15 @@ export function createEmailService({ pool, transport, files = null, env = proces
     return { own: false, defaultFrom: emailKey(defaultFrom) || null, saved, domains, name: info?.senderName || null };
   }
 
-  /** null when `from` may be used for this sub-account (fromChoices), else why not. */
+  /** null when `from` may be used for this sub-account (fromChoices), else why not: "invalid" | "unverified". */
   async function fromRefusal(accountId, from) {
     const want = emailKey(from);
     if (!want) return null;
-    if (!isValidEmail(want)) return "Enter a valid From address.";
+    if (!isValidEmail(want)) return "invalid";
     const c = await fromChoices(accountId);
     if (want === c.defaultFrom || want === c.saved) return null;
     if (c.domains.includes(want.split("@")[1])) return null;
-    return "This From address is not on a verified domain of this sub-account. Pick one from the list.";
+    return "unverified";
   }
 
   return {

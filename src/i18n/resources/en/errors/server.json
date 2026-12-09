@@ -603,6 +603,7 @@
   "there_s_no_import_continue_for": "There's no import to continue for this form. Start one first.",
   "this_api_key_was_revoked": "This API key was revoked.",
   "this_auth_token_does_not_belong": "This Auth Token does not belong to that Twilio Account SID.",
+  "this_from_address_not_on_verified": "This From address is not on a verified domain of this sub-account. Pick one from the list.",
   "this_sla_was_not_breached": "This SLA was not breached.",
   "this_account_paused_or_locked_so": "This account is paused or locked, so nothing can be changed right now.",
   "this_account_scheduled_for_deletion_undo": "This account is scheduled for deletion. Undo the deletion first, then place the hold: a recording on legal hold has to stay reachable.",

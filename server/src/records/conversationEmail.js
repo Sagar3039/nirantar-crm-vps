@@ -84,7 +84,8 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     if (!box && !email) fail(503, "unavailable", "E-mail sending isn't set up on the server yet.");
     if (!box && b.from && email?.fromRefusal) {
       const no = await email.fromRefusal(ctx.accountId, clean(b.from, 320));
-      if (no) fail(400, "invalid-argument", no);
+      if (no === "invalid") fail(400, "invalid-argument", "Enter a valid From address.");
+      if (no) throw new HttpError(400, "invalid-argument", "This From address is not on a verified domain of this sub-account. Pick one from the list.");
     }
     const to = clean(Array.isArray(b.to) ? b.to[0] : b.to, 320).trim();
     if (!isValidEmail(to)) fail(400, "invalid-argument", "Enter a valid email address.");
