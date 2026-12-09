@@ -20,9 +20,11 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 
 ---
 
-## 1. Conversations: inbox, thread and composer
+## Conversations
 
-### 1a. Inbox panel (left rail and views)
+### 1. Conversations: inbox, thread and composer
+
+#### 1a. Inbox panel (left rail and views)
 
 | Area | GHL control | What GHL does | Ours | Sev |
 |---|---|---|---|---|
@@ -37,7 +39,7 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 | Rail | "Internal chat" | Teammate-to-teammate chat with Unread / All tabs, "All Caught Up!" and "View All Internal chat Conversations". | **missing** | Med |
 | Rail | Views › "Create view" | A side panel with the view name ("New View"), the same Filter Type / Is / Value rows with AND / OR, and Clear / Cancel / "Create view". Saved views are listed under Views. | **missing** (no saved inbox views) | Med |
 
-### 1b. List header, tabs, rows and bulk actions
+#### 1b. List header, tabs, rows and bulk actions
 
 | Area | GHL control | What GHL does | Ours | Sev |
 |---|---|---|---|---|
@@ -49,7 +51,7 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 | Rows | "Select all", row checkbox, "Star Conversation" | | **same**. We also have "Mark All as Read". | - |
 | Bulk | "Actions" menu (shows after ticking a row) | Mark as read, Mark as unread, Add star, Remove star, Delete conversations. | **same, plus more**: Mark as Read, Mark as Unread, Send SMS, Send Email, Add to Workflow, Add Tag, Assign Staff, Star Selected, Export CSV, Delete Threads. There is no "Remove star". | Low |
 
-### 1c. Thread header and messages
+#### 1c. Thread header and messages
 
 | Area | GHL control | What GHL does | Ours | Sev |
 |---|---|---|---|---|
@@ -63,7 +65,7 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 | Message | "Message menu" (⋮) | Details | **same, plus more**: Message Info, Copy Text, Reply, View in Activity | - |
 | Thread | Date separators ("Feb 13, 2025", "Mar 10, 2025") | | **different**: "Session 01: Dec 3, 2026". It still reads as sessions, not plain dates. | Low |
 
-### 1d. Composer
+#### 1d. Composer
 
 | Area | GHL control | What GHL does | Ours | Sev |
 |---|---|---|---|---|
@@ -89,7 +91,7 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 | Email | "Discard draft and close composer" (trash) | | **missing** (only Clear) | Low |
 | Internal | "Internal Comment" | Yellow box: "@ to tag users, Internal comment - visible only to your team." Emoji and Clear only. | **same** (Internal Note, "Type @ to mention a teammate", "Add Note"). Our note mode still shows the attach, payment-link, merge and snippet buttons, which a note does not need. | Low |
 
-### 1e. Bugs seen while auditing
+#### 1e. Bugs seen while auditing
 
 | # | Bug | Where | Sev |
 |---|---|---|---|
@@ -99,7 +101,7 @@ One slip to know about: closing GHL's emoji picker with Escape put one emoji int
 
 ---
 
-## 2. Conversations: the other tabs
+### 2. Conversations: the other tabs
 
 | Area | GHL control | What GHL does | Ours | Sev |
 |---|---|---|---|---|
@@ -121,7 +123,11 @@ Note for the GHL owner: opening "Set SLA" switched GHL's SLA toggle on in the pa
 
 ---
 
-## 3. Contacts: list, smart lists, toolbar and bulk actions
+## Contacts (verified)
+
+These sections settle the rows marked "Check" in the lead's Contacts file: sort by any field, unsaved changes, columns, bulk Manage opportunities, the Bulk Actions log, Tasks quick tabs, email verification status and Activity filters. The Add Contact form and the Companies CSV import were not checked.
+
+### 3. Contacts: list, smart lists, toolbar and bulk actions
 
 GHL: "Best Franchise Options" (4,475 contacts). Ours: "Testing" (62 contacts).
 
@@ -147,7 +153,7 @@ GHL: "Best Franchise Options" (4,475 contacts). Ours: "Testing" (62 contacts).
 
 ---
 
-## 4. Contacts: Bulk Actions, Tasks, Companies, Restore and the contact detail page
+### 4. Contacts: Bulk Actions, Tasks, Companies, Restore and the contact detail page
 
 The right-rail panels (Associations, Opportunities, Tasks, Notes, Appointments, Documents, Payments, Agent logs) are excluded: two agents are already building them.
 
