@@ -6,7 +6,7 @@
 import { pgCancelJob } from "@/lib/contactsApi";
 import { isPgJobId } from "@/lib/contactsWriteModel";
 import { ensureFilesSession, pgControlBulkEmail, pgSendBulkTestEmail, pgStartBulkEmail, pgUploadFile } from "@/lib/marketingApi";
-import { appsRequest } from "@/lib/appsApi";
+import { appsDownload, appsRequest } from "@/lib/appsApi";
 
 const acc = (accountId) => `/v1/accounts/${encodeURIComponent(accountId)}`;
 const OPS = ["pause", "resume", "run_now", "cancel", "retry_failed", "update_schedule"];
@@ -65,6 +65,18 @@ export function listBulkRecipients(accountId, view, { status = "", after = "" } 
   const kind = view.type === "send_email" ? "email" : "messaging";
   return appsRequest("GET", `${acc(accountId)}/${kind}/bulk/${encodeURIComponent(view.id)}/recipients`, undefined, { status, after });
 }
+
+/**
+ * "Undelivered by reason" (server/src/conversations/bulkErrorCodes.js): the job's failed + undelivered recipients by
+ * error code, the numbers of one code (100 a page, `after` = the last id) and their CSV. code null = "none" (no code).
+ */
+const codeSeg = (code) => encodeURIComponent(code === null || code === undefined || code === "" ? "none" : String(code));
+export const bulkErrorCodes = (accountId, jobId) => appsRequest("GET", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(jobId)}/error-codes`);
+export const bulkErrorCodeRecipients = (accountId, jobId, code, after = "") =>
+  appsRequest("GET", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(jobId)}/error-codes/${codeSeg(code)}/recipients`, undefined, after ? { after } : undefined);
+export const downloadBulkErrorCodeCsv = (accountId, jobId, code) => appsDownload(`${acc(accountId)}/messaging/bulk/${encodeURIComponent(jobId)}/error-codes/${codeSeg(code)}/export.csv`);
+/** The sub-account's failed + undelivered texts of the last `days` days by error code (the delivery dashboard). */
+export const deliveryErrorCodes = (accountId, { days = 30, channel = "sms" } = {}) => appsRequest("GET", `${acc(accountId)}/messaging/delivery/error-codes`, undefined, { days, channel });
 
 /** Drip batches of a bulk message (BulkActionBatch rows). */
 export const listBulkBatches = (accountId, actionId) => appsRequest("GET", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/batches`).then((r) => r.batches || []);

@@ -367,6 +367,22 @@
       "view_audit": "Ver en el registro de auditoría",
       "restore_deleted": "Restaurar contactos eliminados",
       "reference": "Referencia para soporte"
+    },
+    "reasons": {
+      "title": "No entregados por motivo",
+      "none": "No hay mensajes sin entregar ni fallidos.",
+      "load_failed": "No se pudieron cargar los motivos. Inténtalo de nuevo en un momento.",
+      "code": "Código",
+      "meaning": "Significado",
+      "count": "Cantidad",
+      "pct_hint": "Proporción de los mensajes no entregados y fallidos",
+      "pct_tooltip": "{{label}}: porcentaje {{base}}",
+      "numbers_for": "{{code}}: {{meaning}}",
+      "name": "Nombre",
+      "phone": "Teléfono",
+      "time": "Hora ({{tz}})",
+      "loading": "Cargando…",
+      "load_more": "Cargar más"
     }
   }
 }

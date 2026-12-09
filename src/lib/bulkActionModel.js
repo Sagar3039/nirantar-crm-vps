@@ -280,6 +280,23 @@ export function progressOf(view) {
  * The numbers worth showing for this type, in order: [{ key, label, value, tone }].
  * tone: neutral | green | red | amber | blue.
  */
+/**
+ * The base of each messaging tile's percentage: Sent, Failed, Skipped of Total; Delivered, Undelivered of Sent;
+ * Replied (and e-mail Opened, Clicked, Unsubscribed) of Delivered.
+ */
+export const TILE_BASES = Object.freeze({ sent: "total", failed: "total", skipped: "total", delivered: "sent", undelivered: "sent", replied: "delivered", opened: "delivered", clicked: "delivered", unsubscribed: "delivered" });
+/** n of base in % with one decimal; null when the base is 0 (nothing to compare with yet). */
+export const percentOf = (n, base) => (num(base) > 0 ? Math.round((num(n) / num(base)) * 1000) / 10 : null);
+function withPercentages(tiles) {
+  const value = Object.fromEntries(tiles.map((x) => [x.key, x.value]));
+  const baseLabel = { total: () => lt("bulkAction.tiles.pct_of.total", {}, "of total"), sent: () => lt("bulkAction.tiles.pct_of.sent", {}, "of sent"), delivered: () => lt("bulkAction.tiles.pct_of.delivered", {}, "of delivered") };
+  return tiles.map((x) => {
+    const base = TILE_BASES[x.key];
+    if (!base) return x;
+    return { ...x, base, pct: percentOf(x.value, value[base]), baseLabel: baseLabel[base]() };
+  });
+}
+
 export function statTiles(view) {
   const s = view?.stats || {};
   const t = view?.type || "";
@@ -305,7 +322,8 @@ export function statTiles(view) {
       { key: "sent", label: lt("bulkAction.tiles.sent", {}, "Sent"), value: num(s.sent), tone: "green" },
       { key: "delivered", label: lt("bulkAction.tiles.delivered", {}, "Delivered"), value: num(s.delivered), tone: "green" },
     );
-    if (num(s.undelivered)) tiles.push({ key: "undelivered", label: lt("bulkAction.tiles.undelivered", {}, "Undelivered"), value: num(s.undelivered), tone: "red" });
+    // Texts always show Undelivered (the owner reads it next to Delivered); e-mail only when there is any.
+    if (num(s.undelivered) || t !== "send_email") tiles.push({ key: "undelivered", label: lt("bulkAction.tiles.undelivered", {}, "Undelivered"), value: num(s.undelivered), tone: "red" });
     if (t === "send_email") {
       tiles.push(
         { key: "opened", label: lt("bulkAction.tiles.opened", {}, "Opened"), value: num(s.opened), tone: "blue" },
@@ -319,7 +337,7 @@ export function statTiles(view) {
       { key: "failed", label: lt("bulkAction.tiles.failed", {}, "Failed"), value: num(s.failed), tone: "red" },
       { key: "skipped", label: lt("bulkAction.tiles.skipped_messages", {}, "Skipped (DND, no address, duplicates)"), value: num(s.skipped), tone: "amber" },
     );
-    return tiles;
+    return withPercentages(tiles);
   }
   const doneLabel = {
     contacts_delete: "Deleted", opportunities_delete: "Deleted", contacts_add_to_workflow: "Added to workflow", opportunities_create: "Created",

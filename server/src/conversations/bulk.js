@@ -12,6 +12,7 @@
  *   POST /accounts/:a/messaging/bulk/:id/control  { op: pause | resume | run_now | cancel | retry_failed }
  *   GET  /accounts/:a/messaging/bulk/:id/batches  BulkActionBatch rows (drip)
  *   GET  /accounts/:a/messaging/bulk/:id/recipients?status&after   500 CampaignRecipient rows a page, + counts
+ *   GET  /accounts/:a/messaging/bulk/:id/error-codes[...]           undelivered / failed by error code (bulkErrorCodes.js)
  *
  * "Select all N" of a filtered Contacts list sends `filters` (the list's query) instead of ids: the recipients are
  * worked out inside PostgreSQL (bulkAudience.js), at most MAX_BULK_RECIPIENTS, never loaded into memory.
