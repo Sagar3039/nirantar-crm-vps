@@ -8,6 +8,7 @@
 import { decodeCursor, encodeCursor } from "../lib/cursor.js";
 import { InputError } from "../lib/contactModel.js";
 import { tagKey } from "../lib/tags.js";
+import { slaSqlCondition } from "./sla.js";
 import { newId } from "../lib/ids.js";
 import { subAccountDialCode } from "../lib/phoneDefault.js";
 import { activityDoc, activityRowFromDoc, digitsOf, INBOX_MESSAGE_TYPES, nextRecordingStatus, tailOf } from "./model.js";
@@ -397,7 +398,19 @@ const UNREAD = (uidParam) => `(
  * empty contact fields, exactly like the browser's matchesContactFilters (src/lib/conversationContactFilters.js).
  * `add(value)` -> "$n".
  */
-export function filterConditionSql(filters, add) {
+/**
+ * The inbox list's orders (keyset, each with an index): latest / oldest = all messages, manual_latest / manual_oldest =
+ * "Latest / Oldest - Manual Messages" (the newest message a person wrote; conversations with only automated messages
+ * sort as 1970, conversations_manual index).
+ */
+export const LIST_SORTS = {
+  latest: { col: "c.last_message_at", key: "last_message_at", dir: "desc", cursor: "conversations" },
+  oldest: { col: "c.last_message_at", key: "last_message_at", dir: "asc", cursor: "conversations" },
+  manual_latest: { col: "c.last_manual_at", key: "last_manual_at", dir: "desc", cursor: "conversations_manual" },
+  manual_oldest: { col: "c.last_manual_at", key: "last_manual_at", dir: "asc", cursor: "conversations_manual" },
+};
+
+export function filterConditionSql(filters, add, { sla = null } = {}) {
   if (!filters?.conditions?.length) return null;
   const DND_ON = "(coalesce(ct.dnd, false) OR EXISTS (SELECT 1 FROM jsonb_each(coalesce(ct.dnd_settings, '{}'::jsonb)) e WHERE e.value = 'true'::jsonb))";
   const parts = filters.conditions.map((c) => {
@@ -414,6 +427,11 @@ export function filterConditionSql(filters, add) {
       case "direction": expr = `c.last_direction = ${add(c.value)}`; break;
       case "last_message": return `coalesce(c.last_message_at ${c.op === "after" ? ">=" : "<"} ${add(c.value)}::timestamptz, false)`;
       case "created": return `coalesce(ct.created_at ${c.op === "after" ? ">=" : "<"} ${add(c.value)}::timestamptz, false)`;
+      // A teammate follows the contact (contacts.extra.followers, GIN index contacts_followers).
+      case "follower": expr = `(ct.extra -> 'followers') ? ${add(c.value)}`; break;
+      case "outbound_type": expr = `c.last_outbound_kind = ${add(c.value)}`; break;
+      // SLA status: the sub-account's settings decide which clock and which targets (server/src/conversations/sla.js).
+      case "sla": expr = slaSqlCondition(c.value, sla, add, "now()"); break;
       default: throw new InputError("Unknown filter type.");
     }
     return c.op === "is_not" ? `NOT coalesce(${expr}, false)` : `coalesce(${expr}, false)`;
@@ -425,7 +443,7 @@ export function filterConditionSql(filters, add) {
  * filter: all | unread | starred | inbound ("customer wrote last") | unassigned (no contact).
  * filters: the inbox's Filters drawer (contact fields, last message), see filterConditionSql.
  */
-export async function listConversations(db, accountId, { uid, filter = "all", cursor = null, limit = 50, contactIds = null, filters = null } = {}) {
+export async function listConversations(db, accountId, { uid, filter = "all", cursor = null, limit = 50, contactIds = null, filters = null, sla = null, sort = "latest" } = {}) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), MAX_CONVERSATIONS_PAGE);
   const p = [accountId, uid || ""];
   const where = ["c.sub_account_id = $1"];
@@ -438,13 +456,15 @@ export async function listConversations(db, accountId, { uid, filter = "all", cu
     p.push(contactIds);
     where.push(`c.conv_key = ANY ($${p.length}::text[])`);
   }
-  const fsql = filterConditionSql(filters, (v) => { p.push(v); return `$${p.length}`; });
+  const fsql = filterConditionSql(filters, (v) => { p.push(v); return `$${p.length}`; }, { sla });
   if (fsql) where.push(fsql);
-  const cur = decodeCursor(cursor, "conversations", "desc");
+  const order = LIST_SORTS[sort];
+  if (!order) throw new InputError(`sort must be ${Object.keys(LIST_SORTS).join(", ")}.`);
+  const cur = decodeCursor(cursor, order.cursor, order.dir);
   if (cur?.error) throw new InputError(cur.error);
   if (cur) {
     p.push(cur.value, cur.id);
-    where.push(`(c.last_message_at, c.conv_key) < ($${p.length - 1}::timestamptz, $${p.length})`);
+    where.push(`(${order.col}, c.conv_key) ${order.dir === "desc" ? "<" : ">"} ($${p.length - 1}::timestamptz, $${p.length})`);
   }
   const { rows } = await db.query(
     `SELECT c.*, s.read_by, s.last_read_at, s.last_read_by, s.manual_unread_at, s.starred_by, ${UNREAD("$2")} AS unread,
@@ -454,13 +474,13 @@ export async function listConversations(db, accountId, { uid, filter = "all", cu
        LEFT JOIN conversation_states s ON s.sub_account_id = c.sub_account_id AND s.contact_id = c.conv_key
        LEFT JOIN contacts ct ON ct.sub_account_id = c.sub_account_id AND ct.id = c.contact_id
       WHERE ${where.join(" AND ")}
-      ORDER BY c.last_message_at DESC, c.conv_key DESC LIMIT ${n + 1}`,
+      ORDER BY ${order.col} ${order.dir.toUpperCase()}, c.conv_key ${order.dir.toUpperCase()} LIMIT ${n + 1}`,
     p,
   );
   const more = rows.length > n;
   const page = more ? rows.slice(0, n) : rows;
   const last = page[page.length - 1];
-  return { rows: page, nextCursor: more ? encodeCursor("conversations", "desc", last.last_message_at.toISOString(), last.conv_key) : null };
+  return { rows: page, nextCursor: more ? encodeCursor(order.cursor, order.dir, last[order.key].toISOString(), last.conv_key) : null };
 }
 
 export async function unreadCount(db, accountId, uid) {
@@ -486,6 +506,10 @@ export function conversationDoc(r) {
     last_message_at: iso(r.last_message_at),
     last_inbound_at: iso(r.last_inbound_at),
     last_reply_at: iso(r.last_reply_at),
+    last_manual_at: r.last_manual_at && r.last_manual_at.getTime?.() > 0 ? iso(r.last_manual_at) : null,
+    last_outbound_kind: r.last_outbound_kind || null,
+    sla_since: { h: iso(r.sla_since_h), hw: iso(r.sla_since_hw), ha: iso(r.sla_since_ha), hwa: iso(r.sla_since_hwa) },
+    sla_dismissed_at: iso(r.sla_dismissed_at),
     unread: Boolean(r.unread),
     starred_by: r.starred_by || [],
     state: { read_by: r.read_by || {}, last_read_at: Number(r.last_read_at) || 0, last_read_by: r.last_read_by || null, manual_unread_at: r.manual_unread_at ? Number(r.manual_unread_at) : null },

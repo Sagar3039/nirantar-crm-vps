@@ -28,6 +28,7 @@ import * as jobs from "../repo/jobs.js";
 import { canAccessRecordings, canDeleteMessages, sendRefusal } from "./access.js";
 import * as repo from "./repo.js";
 import * as M from "./model.js";
+import { loadSlaConfig, withSla } from "./inbox.js";
 import { performSmsSend, SendError } from "./send.js";
 import { callControl, voiceToken } from "./voice.js";
 import { auditPlayback } from "../recordings/index.js";
@@ -55,8 +56,10 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
   api.get("/accounts/:accountId/conversations", async (req) => {
     const ctx = await guard(req, req.params.accountId, VIEW);
     const q = req.query || {};
-    const r = await repo.listConversations(pool, ctx.accountId, { uid: ctx.uid, filter: q.filter || "all", cursor: q.cursor || null, limit: q.limit, contactIds: q.keys ? arr(q.keys).slice(0, 500) : null, filters: M.parseConversationFilters(q.filters) });
-    return { conversations: r.rows.map(repo.conversationDoc), nextCursor: r.nextCursor };
+    const filters = M.parseConversationFilters(q.filters);
+    const sla = await loadSlaConfig(pool, ctx.accountId);
+    const r = await repo.listConversations(pool, ctx.accountId, { uid: ctx.uid, filter: q.filter || "all", cursor: q.cursor || null, limit: q.limit, contactIds: q.keys ? arr(q.keys).slice(0, 500) : null, filters, sla, sort: q.sort || "latest" });
+    return { conversations: r.rows.map((row) => withSla(repo.conversationDoc(row), sla)), nextCursor: r.nextCursor };
   });
 
   api.get("/accounts/:accountId/conversations/unread-count", async (req) => {

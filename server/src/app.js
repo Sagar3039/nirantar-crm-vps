@@ -26,6 +26,7 @@ import { cleanTags, tagKey } from "./lib/tags.js";
 import { cleanRow } from "./lib/importModel.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { conversationsRoutes } from "./conversations/routes.js";
+import { inboxRoutes } from "./conversations/inbox.js";
 import { registerMessagingApi, registerMessagingPublic } from "./conversations/messagingRegister.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
 import { phoneWebhookRoutes } from "./phone/voiceWebhooks.js";
@@ -360,6 +361,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
 
     /* conversations, SMS, voice (src/conversations/routes.js) */
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
+    inboxRoutes(api, { pool, HttpError, guard }); // SLA, saved inbox views, response analytics, thread activities
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
