@@ -25,10 +25,9 @@ const noEnglish = (name) => { const left = englishLeft(document.body, { allow: D
 const notesOf = async (id) => (await db.pool.query("SELECT body, data FROM activities WHERE sub_account_id = $1 AND contact_id = $2 AND type = 'note'", [ACCOUNT, id])).rows;
 
 await act(async () => { await i18n.setLanguage('es'); });
-let closed = 0;
-await mount(h(t.React.Fragment, null, h('div', { style: { height: '600px' } }, h(NotesPanel, { accountId: ACCOUNT, contactId: jane.id, conversationId: jane.id, onClose: () => { closed++; } })), h(ConfirmHost)));
+await mount(h(t.React.Fragment, null, h('div', { style: { height: '600px' } }, h(NotesPanel, { accountId: ACCOUNT, contactId: jane.id, conversationId: jane.id, onClose: () => {} })), h(ConfirmHost)));
 await waitFor(() => text().includes('Aún no hay notas'));
-check('empty: "Aún no hay notas", title and Add', ['Notas', 'Aún no hay notas', 'Agregar'].every((s) => text().includes(s)), text().slice(0, 300));
+check('empty: "Aún no hay notas", title and Add', ['Aún no hay notas', 'Agregar'].every((s) => text().includes(s)), text().slice(0, 300));
 check('empty: the other contact\'s note is not shown', !text().includes('Note of someone else'));
 noEnglish('empty panel');
 
@@ -41,7 +40,7 @@ await waitFor(() => text().includes('Call back after the implant review') && !do
 const stored = await notesOf(jane.id);
 check('add: stored in PostgreSQL for this contact', stored.length === 1 && (stored[0].body || stored[0].data?.description) === 'Call back after the implant review', JSON.stringify(stored));
 check('add: listed with the author and toast "Nota guardada"', text().includes('Test Owner') && toasts.list.some((x) => x.message === 'Nota guardada'), JSON.stringify(toasts.list.slice(-2)) + text().slice(0, 300));
-check('add: count shows (1)', text().includes('(1)'), text().slice(0, 200));
+check('add: count shows "1 elemento"', text().includes('1 elemento'), text().slice(0, 200));
 noEnglish('panel with a note');
 
 const search = document.querySelector('input[type="search"]');
@@ -68,7 +67,6 @@ await click(confirmBtn);
 await waitFor(async () => (await notesOf(jane.id)).length === 0);
 check('delete: removed from PostgreSQL and the list', (await notesOf(jane.id)).length === 0 && !text().includes('(edited)'), text().slice(0, 300));
 
-await click(btn('Cerrar panel'));
-check('close: onClose called', closed === 1);
+check('body only: the rail shell draws the title and close button', !btn('Cerrar panel'));
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();

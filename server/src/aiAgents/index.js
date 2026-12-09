@@ -15,7 +15,7 @@
  *
  * Routes (callable payloads, like Firebase): POST /v1/callables/aiAgentStatus | aiAgentSave | aiAgentDelete |
  * aiAgentRefreshKnowledge | aiAgentTest | aiSuggestionSend | aiSuggestionDismiss; reads GET /v1/accounts/:a/ai-agents,
- * /ai-suggestions?status=, /ai-usage. Workflow step ai_generate (actions/ai.js).
+ * /ai-suggestions?status=&contact_id=, /ai-usage. Workflow step ai_generate (actions/ai.js).
  */
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
@@ -319,7 +319,13 @@ export function aiRoutes(api, { pool, guard, HttpError, config = {} }) {
     return { items: rows.map((r) => ({ id: r.id, ...r.doc })) };
   });
   list("ai-agents", "app_ai_agents", { module: "settings", action: "view" });
-  list("ai-suggestions", "app_ai_suggestions", { module: "conversations", action: "view" }, (req) => (req.query?.status ? { where: "AND doc @> $2::jsonb", params: [JSON.stringify({ status: String(req.query.status) })] } : { where: "", params: [] }));
+  // ?status= and / or ?contact_id= (the Conversations right rail's Agent logs panel: one contact's suggestions)
+  list("ai-suggestions", "app_ai_suggestions", { module: "conversations", action: "view" }, (req) => {
+    const match = {};
+    if (req.query?.status) match.status = String(req.query.status);
+    if (req.query?.contact_id && isId(String(req.query.contact_id))) match.contact_id = String(req.query.contact_id);
+    return Object.keys(match).length ? { where: "AND doc @> $2::jsonb", params: [JSON.stringify(match)] } : { where: "", params: [] };
+  });
   list("ai-usage", "app_ai_usage", { module: "settings", action: "view" });
 }
 

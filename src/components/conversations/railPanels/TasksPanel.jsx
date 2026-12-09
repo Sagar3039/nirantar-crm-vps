@@ -29,7 +29,7 @@ export async function listContactTasks(accountId, contactId, { status = "pending
   return r.tasks;
 }
 
-export default function TasksPanel({ accountId, contactId, contact = null, onClose }) {
+export default function TasksPanel({ accountId, contactId, contact = null }) {
   const { t } = useTranslation("conversations");
   const { user } = useAuth();
   const [q, setQ] = useState("");
@@ -103,7 +103,6 @@ export default function TasksPanel({ accountId, contactId, contact = null, onClo
         title={t("rail.tasks.title")}
         count={list.loading ? null : list.rows.length}
         onAdd={() => setDrawer({ task: { contact_id: contactId, contact_name: contactName } })}
-        onClose={onClose}
         search={q}
         onSearch={setQ}
         searchPlaceholder={t("rail.tasks.search")}

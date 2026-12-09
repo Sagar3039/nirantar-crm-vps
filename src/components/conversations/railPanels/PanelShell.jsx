@@ -1,52 +1,60 @@
 /**
- * The frame every Conversations right-rail panel shares (GHL parity: one panel per rail icon, a title, "Add", a
- * search box, the list): header (title, count, Add, close), optional search, then loading / error / empty / the list
- * and "Show more". Panels are narrow (about 320 px), so rows wrap instead of using columns.
+ * The body every right-rail panel shares (GHL parity: one panel per rail icon). The rail shell (Conversations and the
+ * contact page) draws the panel's title and close button; this draws the rest: a row with the count ("3 items"),
+ * Refresh and Add, optional search, then loading / error / empty / the list and "Show more". Works from about 320 px
+ * wide (rows wrap) to full width. `title` only names the region for screen readers.
  *
- *   <PanelShell title={t("rail.notes.title")} count={n} onAdd={...} addLabel={...} onClose={onClose}
+ *   <PanelShell title={t("rail.notes.title")} count={n} onAdd={...} addLabel={...}
  *     search={q} onSearch={setQ} searchPlaceholder={...} loading={..} error={..} onRetry={..}
  *     empty={!rows.length && <PanelEmpty icon={StickyNote} title=... body=... />} more={hasMore && loadMore}>
  *     {rows}
  *   </PanelShell>
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, RefreshCw, X } from "lucide-react";
+import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/app/kit";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { subscribeAccount } from "@/lib/contactsApi";
 import { useTranslation } from "@/i18n/react";
 
 export function PanelShell({
-  title, count = null, onAdd, addLabel, addDisabled = false, onClose, onRefresh, search, onSearch, searchPlaceholder,
+  title, count = null, onAdd, addMenu = null, addLabel, addDisabled = false, onRefresh, search, onSearch, searchPlaceholder,
   loading = false, error = "", onRetry, empty = null, more = null, loadingMore = false, toolbar = null, children, className,
 }) {
   const { t } = useTranslation("conversations");
   return (
     <section aria-label={title} className={cn("flex h-full min-h-0 flex-col bg-surface-1", className)}>
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
-        <h2 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">
-          {title}
-          {count != null && <span className="ml-1.5 text-[12px] font-normal tabular-nums text-ink-3">({count})</span>}
-        </h2>
-        {onRefresh && (
-          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.refresh")} title={t("rail.common.refresh")} onClick={onRefresh}>
-            <RefreshCw aria-hidden="true" className="!size-3.5" />
-          </Button>
-        )}
-        {onAdd && (
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={onAdd} disabled={addDisabled}>
-            <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
-          </Button>
-        )}
-        {onClose && (
-          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.close")} title={t("rail.common.close")} onClick={onClose}>
-            <X aria-hidden="true" className="!size-3.5" />
-          </Button>
-        )}
-      </header>
+      {(count != null || onRefresh || onAdd || addMenu) && (
+        <div className="flex items-center gap-2 px-3 pt-2.5">
+          <p className="min-w-0 flex-1 truncate text-[12px] tabular-nums text-ink-3" aria-live="polite">{count != null ? t("rail.common.count", { count }) : ""}</p>
+          {onRefresh && (
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={t("rail.common.refresh")} title={t("rail.common.refresh")} onClick={onRefresh}>
+              <RefreshCw aria-hidden="true" className="!size-3.5" />
+            </Button>
+          )}
+          {addMenu && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" disabled={addDisabled}>
+                  <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {addMenu.map((m) => <DropdownMenuItem key={m.label} onSelect={m.onSelect}>{m.label}</DropdownMenuItem>)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {onAdd && !addMenu && (
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[12px]" onClick={onAdd} disabled={addDisabled}>
+              <Plus aria-hidden="true" className="!size-3.5" /> {addLabel || t("rail.common.add")}
+            </Button>
+          )}
+        </div>
+      )}
       {(onSearch || toolbar) && (
-        <div className="space-y-2 border-b border-line px-3 py-2">
+        <div className="space-y-2 border-b border-line px-3 pb-2 pt-2">
           {onSearch && <SearchInput value={search} onChange={onSearch} placeholder={searchPlaceholder} className="min-w-0" />}
           {toolbar}
         </div>

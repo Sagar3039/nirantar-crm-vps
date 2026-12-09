@@ -29,8 +29,7 @@ const noEnglish = (name) => { const left = englishLeft(document.body, { allow: D
 const dealsOf = async (id) => (await db.pool.query('SELECT id, title, stage_id, pipeline_id FROM deals WHERE sub_account_id = $1 AND contact_id = $2', [ACCOUNT, id])).rows;
 
 await act(async () => { await i18n.setLanguage('es'); });
-let closed = 0;
-await mount(h(t.React.Fragment, null, h(MemoryRouter, null, h(OpportunitiesPanel, { accountId: ACCOUNT, contactId: jane.id, onClose: () => { closed++; } })), h(ConfirmHost)));
+await mount(h(t.React.Fragment, null, h(MemoryRouter, null, h(OpportunitiesPanel, { accountId: ACCOUNT, contactId: jane.id, onClose: () => {} })), h(ConfirmHost)));
 await waitFor(() => text().includes('Aún no hay oportunidades'));
 check('empty: heading, Add and "Aún no hay oportunidades"', ['Oportunidades', 'Agregar oportunidad', 'Aún no hay oportunidades'].every((s) => text().includes(s)), text().slice(0, 300));
 check('empty: the other contact\'s deal is not shown', !text().includes('Deal of someone else'));
@@ -61,7 +60,6 @@ check('stage: moved in PostgreSQL', deals[0]?.stage_id === P.stages[1].id, JSON.
 await waitFor(() => toasts.list.some((x) => x.message === 'Oportunidad actualizada'));
 check('stage: toast "Oportunidad actualizada"', toasts.list.some((x) => x.message === 'Oportunidad actualizada'), JSON.stringify(toasts.list.slice(-2)));
 
-await click(btn('Cerrar panel'));
-check('close: onClose called', closed === 1);
+check('body only: the rail shell draws the title and close button', !btn('Cerrar panel'));
 await act(async () => { await i18n.setLanguage('en'); });
 await finish();

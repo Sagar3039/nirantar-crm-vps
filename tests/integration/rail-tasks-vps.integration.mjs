@@ -27,7 +27,7 @@ const tasksOf = async (id) => (await db.pool.query("SELECT id, title, status, da
 await act(async () => { await i18n.setLanguage('es'); });
 await mount(h(t.React.Fragment, null, h(TasksPanel, { accountId: ACCOUNT, contactId: jane.id, contact: jane, onClose: () => {} }), h(ConfirmHost)));
 await waitFor(() => text().includes('No hay tareas'));
-check('empty: title, filters, search and "No hay tareas"', ['Tareas', 'Abiertas', 'Hechas', 'Todas', 'No hay tareas', 'Agregar'].every((s) => text().includes(s)), text().slice(0, 300));
+check('empty: title, filters, search and "No hay tareas"', ['Abiertas', 'Hechas', 'Todas', 'No hay tareas', 'Agregar'].every((s) => text().includes(s)), text().slice(0, 300));
 check('empty: search box "Buscar por título"', document.querySelector('input[type="search"]')?.getAttribute('placeholder') === 'Buscar por título');
 check('empty: the other contact\'s task is not shown', !text().includes('Task of someone else'));
 noEnglish('empty panel');

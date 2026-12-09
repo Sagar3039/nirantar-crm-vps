@@ -11,7 +11,8 @@ import { fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
 import { auth } from "@/lib/firebase";
-import { vpsAdd, vpsDelete, vpsRequest, vpsUpdate } from "@/lib/vpsRecords";
+import { vpsRequest, vpsUpdate } from "@/lib/vpsRecords";
+import { addNote as pgAddNote, deleteNote as pgDeleteNote, updateNote as pgUpdateNote } from "@/lib/conversationsApi";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
@@ -25,7 +26,7 @@ export async function listContactNotes(accountId, contactId, limit = 50) {
   return (r.activities || []).sort((a, b) => Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned)));
 }
 
-export default function NotesPanel({ accountId, contactId, onClose }) {
+export default function NotesPanel({ accountId, contactId }) {
   const { t } = useTranslation("conversations");
   const { user } = useAuth();
   const list = usePanelList((limit) => listContactNotes(accountId, contactId, limit), [accountId, contactId], { entities: ["activity"], errorText: t("rail.notes.load_failed") });
@@ -45,13 +46,9 @@ export default function NotesPanel({ accountId, contactId, onClose }) {
     const me = user || auth.currentUser || {};
     setSaving(true);
     try {
-      const saved = await vpsAdd(accountId, "Activity", {
-        type: "note", title: "Note", // i18n-ignore (saved activity)
-        description: text, contact_id: contactId, sub_account_id: accountId, is_pinned: false,
-        owner_email: me.email || "", owner_uid: me.uid || "", owner_name: me.full_name || me.displayName || me.email || "",
-        visibility: "public", created_date: new Date().toISOString(),
-      });
-      list.setRows((r) => [{ ...saved, description: text, owner_name: me.full_name || me.displayName || me.email || "", created_date: new Date().toISOString() }, ...r.filter((x) => x.id !== saved?.id)]);
+      // The same API as the Conversations composer: the server records the author and who may edit or delete it.
+      const saved = await pgAddNote(accountId, contactId, text);
+      list.setRows((r) => [{ ...saved, description: text, body: text, owner_name: me.full_name || me.displayName || me.email || "", created_date: new Date().toISOString() }, ...r.filter((x) => x.id !== saved?.id)]);
       setDraft("");
       setAdding(false);
       toast.success(t("rail.notes.saved"));
@@ -67,8 +64,8 @@ export default function NotesPanel({ accountId, contactId, onClose }) {
     const text = editText.trim();
     if (!text) return;
     try {
-      await vpsUpdate(accountId, "Activity", note.id, { description: text });
-      list.setRows((r) => r.map((n) => (n.id === note.id ? { ...n, description: text } : n)));
+      await pgUpdateNote(accountId, note.id, text);
+      list.setRows((r) => r.map((n) => (n.id === note.id ? { ...n, description: text, body: text } : n)));
       setEditId(null);
       toast.success(t("rail.notes.updated"));
     } catch (err) {
@@ -88,7 +85,7 @@ export default function NotesPanel({ accountId, contactId, onClose }) {
   const remove = async (note) => {
     if (!(await confirmAction({ title: t("rail.notes.delete_title"), description: t("rail.notes.delete_body"), confirmText: t("rail.notes.delete"), danger: true }))) return;
     try {
-      await vpsDelete(accountId, "Activity", note.id);
+      await pgDeleteNote(accountId, note.id);
       list.setRows((r) => r.filter((n) => n.id !== note.id));
       toast.success(t("rail.notes.deleted"));
     } catch (err) {
@@ -101,7 +98,6 @@ export default function NotesPanel({ accountId, contactId, onClose }) {
       title={t("rail.notes.title")}
       count={list.loading ? null : list.rows.length}
       onAdd={() => setAdding(true)}
-      onClose={onClose}
       search={q}
       onSearch={setQ}
       searchPlaceholder={t("rail.notes.search")}

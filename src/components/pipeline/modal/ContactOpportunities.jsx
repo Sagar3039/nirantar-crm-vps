@@ -27,7 +27,7 @@ const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stage
  * buttons after "Add" (the rail panel's close button).
  */
 export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [], inlineStage = false, headerExtra = null }) {
-  const { t } = useTranslation("pipeline");
+  const { t } = useTranslation(inlineStage ? ["pipeline", "conversations"] : "pipeline");
   const access = useDealAccess(accountId);
   const contactId = contact?.id || null;
   const [pipelines, setPipelines] = useState([]);
