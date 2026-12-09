@@ -287,7 +287,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
                 placeholder={format === "html" ? t("bulk.email.body_placeholder_html", { tag: "{{first_name}}" }) : t("bulk.email.body_placeholder", { tag: "{{first_name}}" })}
               />
               <MessageToolbar
-                targetRef={bodyRef} value={body} onChange={setBody} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks} disabled={sending}
+                targetRef={bodyRef} value={body} onChange={setBody} accountId={accountId} customValues={customValues} triggerLinks={triggerLinks} disabled={sending} spellcheck={format !== "html"}
                 onPickMedia={openImagePicker} mediaLabel={t("bulk.email.insert_image")} mediaTitle={format === "html" ? t("bulk.email.insert_picture") : t("bulk.email.pictures_need_html_short")}
                 onAttach={() => setPicker("attach")}
               />

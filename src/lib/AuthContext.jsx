@@ -157,6 +157,8 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
     ui_theme: data.ui_theme || null,
     // Interface language picked on any device (src/components/i18n/LanguageHost.jsx).
     preferred_language: typeof data.preferred_language === 'string' ? data.preferred_language : null,
+    // The CRM's AI spell check in message boxes (src/components/ai/AiSpellcheck.jsx); false = the browser's own.
+    ai_spellcheck: data.ai_spellcheck !== false,
   };
 }
 

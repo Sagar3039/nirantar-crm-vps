@@ -40,6 +40,7 @@ import { insertMention, memberName, mentionQuery, mentionSuggestions, mentionedU
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
+import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 import AiConversationTools from "@/components/ai/AiConversationTools";
 import { toast } from "sonner";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
@@ -610,6 +611,10 @@ export default function ChatThread({
     const segments = len === 0 ? 0 : (len <= 160 ? 1 : Math.ceil(len / 153));
     return { len, segments };
   }, [message]);
+
+  // The CRM's AI spell check in the reply box (underlines + its button beside the AI menu); the browser's when off.
+  // Before the early return below (a hook); a box with nothing to send to (no phone / email) has no text to check.
+  const spell = useAiSpellcheck({ accountId, targetRef: textareaRef, value: message || "", onChange: setMessage, disabled: !contact });
 
   if (!contact) {
     return (
@@ -1272,6 +1277,7 @@ export default function ChatThread({
                   className="w-full resize-none bg-transparent p-0 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-4 focus-visible:outline-none disabled:cursor-not-allowed"
                   style={{ minHeight: isExpanded ? "150px" : "64px" }}
                 />
+                {spell.layer}
                 {/* India DLT (sub-accounts that send SMS through MSG91): which approved template this text matches */}
                 {channel === "SMS" && !missingField && <DltAssist accountId={accountId} text={message} onUseTemplate={setMessage} className="mt-1.5" />}
               </div>
@@ -1334,6 +1340,7 @@ export default function ChatThread({
                   align="start"
                   resetKey={`${contact?.id || ""}|${channel}`}
                 />
+                {spell.control}
                 <button aria-label={t("thread.composer.snippet")} type="button" onClick={handleOpenSnippetModal} className={composerIcon} title={t("thread.composer.snippet")}>
                   <FileText aria-hidden="true" className="h-4 w-4" />
                 </button>

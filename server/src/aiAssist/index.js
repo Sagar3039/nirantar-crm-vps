@@ -193,7 +193,7 @@ function needOf(action, surface) {
  * The checks every AI call makes before the model is called (shared with the workflow AI draft): the server key, the
  * sub-account switch, the plan and the per-user / per-account rate limits. -> { apiKey, settings }
  */
-export async function aiGate(pool, ctx, config = {}, env = process.env) {
+export async function aiGate(pool, ctx, config = {}, env = process.env, { limits = null } = {}) {
   const apiKey = await aiApiKey(pool, config);
   if (!apiKey) throw new AssistError(503, "ai-not-configured", "AI is not set up on this server yet. Ask the platform admin to add the Anthropic API key.");
   const settings = await loadSettings(pool, ctx.accountId);
@@ -203,11 +203,12 @@ export async function aiGate(pool, ctx, config = {}, env = process.env) {
   } catch (err) {
     throw new AssistError(err?.code === "failed-precondition" ? 409 : 403, err?.code === "failed-precondition" ? "failed-precondition" : "plan-required", err?.message || "AI is not included in this plan.");
   }
-  const perUser = Number(env.AI_ASSIST_PER_USER_PER_MIN) || 20;
-  const perAccount = Number(env.AI_ASSIST_PER_ACCOUNT_PER_MIN) || 120;
-  const u = await hit(pool, "ai_assist_user", `${ctx.accountId}:${ctx.uid}`, perUser);
+  // `limits` (the spell checker, which runs as people type): its own buckets instead of the assist ones.
+  const perUser = limits?.perUser || Number(env.AI_ASSIST_PER_USER_PER_MIN) || 20;
+  const perAccount = limits?.perAccount || Number(env.AI_ASSIST_PER_ACCOUNT_PER_MIN) || 120;
+  const u = await hit(pool, limits?.userBucket || "ai_assist_user", `${ctx.accountId}:${ctx.uid}`, perUser);
   if (!u.ok) throw new AssistError(429, "resource-exhausted", `You are using the AI very quickly. Wait ${u.retryAfter} seconds and try again.`);
-  const a = await hit(pool, "ai_assist_account", ctx.accountId, perAccount);
+  const a = await hit(pool, limits?.accountBucket || "ai_assist_account", ctx.accountId, perAccount);
   if (!a.ok) throw new AssistError(429, "resource-exhausted", `This sub-account is using the AI very quickly. Wait ${a.retryAfter} seconds and try again.`);
   return { apiKey, settings };
 }
@@ -298,6 +299,7 @@ async function finish(pool, p, req, { status, usage = {}, message = null, ms = 0
   } catch (err) {
     console.warn("[ai-assist] usage row not written:", err?.message);
   }
+  if (p.audit === false) return; // the spell checker runs as people type: the usage row is enough
   await writeAudit(pool, {
     subAccountId: p.ctx.accountId, agencyId: p.ctx.subAccount?.agency_id || null,
     actor: { uid: p.ctx.uid, profile: p.ctx.profile, token: p.ctx.token },
