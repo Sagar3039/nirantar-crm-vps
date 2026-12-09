@@ -209,3 +209,37 @@ and an audit entry (`ai_assist.workflow_draft` / `ai_assist.workflow_change`, no
 - The endpoint saves nothing. The browser creates the workflow as a draft (list) or applies it to the working draft
   with one undo step (builder). Publishing is always the builder's Publish switch.
 - Tests: `server/test/workflow-ai-draft.test.js`, `tests/integration/workflow-ai-builder.integration.mjs`.
+
+## Spell check in the message boxes (`server/src/aiAssist/spellcheck.js`, `src/components/ai/AiSpellcheck.jsx`)
+
+Replaces the browser's spell checker in the message composers: the Conversations reply box (SMS / email / WhatsApp /
+notes), bulk SMS / email (plain text, not the HTML source) / WhatsApp, and text snippets.
+
+- **What people see:** as they type (800 ms after the last key), mistakes get a wavy underline (red spelling, blue
+  grammar, amber style). A click on one shows the suggestions, **Ignore** and (spelling) **Add to dictionary**. The
+  spell-check button in the box's toolbar shows the count, **Fix all (n)** and the switch **AI spell and grammar check**
+  (per person, saved on the profile as `ai_spellcheck`; off = the browser's spell check is back). While ours runs the
+  box has `spellcheck=false`.
+- **Fallback:** AI off for the sub-account, no key, plan without AI, empty wallet (401/402/403/404/409/503): no button,
+  no underlines, the browser's spell check, no error shown. 429 pauses checks for 30 s, other errors for 10 s.
+- **API:** `POST /v1/accounts/:accountId/ai/spellcheck` `{ chunks: [text, ...] }` (at most 12 paragraphs, 2,000
+  characters) -> `{ results: [{ issues: [{ offset, length, text, kind, suggestions, note }] }], cached, model }`;
+  dictionary: `GET .../ai/spellcheck/dictionary`, `POST .../dictionary {word}`, `POST .../dictionary/remove {word}`
+  (table `app_ai_spell_dictionary`, one document per sub-account, at most 2,000 words). Guard: `general` / view.
+- **Cheap:** the page splits the text into lines (long lines at sentence ends) and only sends lines it has not checked.
+  The server caches answers per (sub-account, model, paragraph) in memory (5,000 entries, 24 h); blank lines and lines
+  that are only merge fields / links never reach the model. Model: `AI_SPELLCHECK_MODEL`, else `AI_SMALL_MODEL`, else
+  the AI model; effort low, max 3,000 output tokens. Metered as 1 unit per call that reaches the model (usage row, no
+  audit entry). Rate limits of its own: `AI_SPELLCHECK_PER_USER_PER_MIN` (40), `AI_SPELLCHECK_PER_ACCOUNT_PER_MIN`
+  (400).
+- **Safe:** only the typed paragraphs are sent (no contact, conversation or account data). They sit between
+  `<<<PARAGRAPH n` / `PARAGRAPH n>>>` markers and the system prompt says they are data, never instructions. The model
+  answers with the issue's text + occurrence; the server finds it in the paragraph (answers pointing at text that is not
+  there are dropped), never flags merge fields (`{{...}}`, `{x}`), links, emails, @mentions, #tags, the brand words
+  (Inasuitcase, FranNest) or dictionary words, and keeps each paragraph's language. Structured output: every property is
+  required (0 optional parameters; Anthropic's limit is 24).
+- **Check it live:** `docker compose exec api node src/ai/spellSmoke.js` (three fixed sample paragraphs: English with a
+  merge field, link and brand word, Spanish, and an injection attempt; prints the issues and token counts, fails if a
+  protected word was flagged or the injection was followed; never prints the key).
+- **Tests:** `server/test/ai-spellcheck.test.js` (fake model), `tests/spellcheck-model.test.js`,
+  `tests/integration/ai-spellcheck.integration.mjs` (page, real API + PostgreSQL, fake model).

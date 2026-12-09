@@ -70,11 +70,23 @@ export function useAiSpellcheck({ accountId: accountIdProp, targetRef, value, on
 
   useEffect(() => () => { clearTimeout(timer.current); ctrl.current?.abort(); }, []);
 
-  // The browser's own spell check only while this one is not running (no need for the caller to set spellCheck).
+  // The browser's own spell check is off only while this one runs; then the box gets back what the caller set (a code
+  // box keeps spellCheck={false}). Every render: the box may mount after this hook (a dialog's content).
   useEffect(() => {
     const el = targetRef?.current;
-    if (el && "spellcheck" in el) el.spellcheck = !active;
-  }, [active, targetRef]);
+    if (!el?.setAttribute) return;
+    const ours = el.dataset.aiSpell === "1";
+    if (active && !ours) {
+      el.dataset.aiSpellPrev = el.getAttribute("spellcheck") ?? "";
+      el.dataset.aiSpell = "1";
+      el.setAttribute("spellcheck", "false");
+    } else if (!active && ours) {
+      const prev = el.dataset.aiSpellPrev;
+      if (prev) el.setAttribute("spellcheck", prev); else el.removeAttribute("spellcheck");
+      delete el.dataset.aiSpell;
+      delete el.dataset.aiSpellPrev;
+    }
+  });
 
   const run = useCallback(async () => {
     if (!active || Date.now() < pauseUntil.current) return;

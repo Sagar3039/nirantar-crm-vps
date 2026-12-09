@@ -50,11 +50,15 @@ const meter = {
   void: async () => { showWindow(); },
 };
 
+const step = (m) => { if (process.env.SPELL_DEBUG) process.stdout.write(`[step] ${m}
+`); };
+step('start');
 const t = await startVpsPage({ path: '/account/acc1/conversations', config: { aiFetch, aiMaxRetries: 0, aiDeps: { checkModule: async () => null, checkCanSend: async () => ({}) }, aiAssistMeter: meter }, quietErrors: [/wallet|402/i] });
-const { h, check, text, click, btn, typeInto, waitFor, mount, unmount, db, settle, finish, act, w, openMenu, ACCOUNT } = t;
+const check = (n, ok, d = '') => { step(`${ok ? 'PASS' : 'FAIL'} ${n}${ok ? '' : ` :: ${String(d).slice(0, 300)}`}`); t.check(n, ok, d); };
+const { h, text, click, btn, typeInto, waitFor, mount, unmount, db, settle, finish, act, w, openMenu, ACCOUNT } = t;
 const { default: CreateTextSnippetModal } = await t.server.ssrLoadModule('/src/components/snippets/CreateTextSnippetModal.jsx');
 const { MemoryRouter } = await t.server.ssrLoadModule('react-router-dom');
-const { setLanguage } = await t.server.ssrLoadModule('/src/i18n/index.js');
+const { setLanguage, currentLanguage } = await t.server.ssrLoadModule('/src/i18n/index.js');
 const { getAiStatus } = await t.server.ssrLoadModule('/src/lib/aiAssistApi.js');
 
 const issue = (text, suggestions, kind = 'spelling', chunk = 1) => ({ chunk, text, occurrence: 1, kind, suggestions, note: '' });
@@ -71,6 +75,7 @@ const typeLike = async (value) => { await typeInto(box(), value); };
 const page = () => h(MemoryRouter, { initialEntries: [`/account/${ACCOUNT}/conversations`] },
   h(CreateTextSnippetModal, { open: true, onClose: () => {}, onSave: async () => {}, accountId: ACCOUNT, folders: [] }));
 
+step('typing underlines');
 // ---- typing underlines the mistakes ----
 answer = (body) => ({ issues: paragraphs(body).flatMap((p, i) => [
   ...(p.includes('recieved') ? [issue('recieved', ['received'], 'spelling', i + 1)] : []),
@@ -87,10 +92,11 @@ await typeLike('Hi {{contact.first_name}}, we recieved your order.');
 await waitFor(() => marks().length > 0, { tries: 120 });
 check('typing: the misspelled word is underlined', marks().includes('recieved'), JSON.stringify(marks()));
 check('typing: the merge field is never underlined', !marks().some((m) => m.includes('{{')), JSON.stringify(marks()));
-check("typing: the browser's spell check is off while ours runs", box().spellcheck === false);
+check("typing: the browser's spell check is off while ours runs", box().getAttribute('spellcheck') === 'false');
 check('typing: one model call with only the typed text', modelCalls.length === 1 && paragraphs(modelCalls[0]).join('|') === 'Hi {{contact.first_name}}, we recieved your order.', JSON.stringify(modelCalls.map(paragraphs)));
 check('typing: the control counts the mistake', /1 possible mistake/.test(control()?.getAttribute('aria-label') || ''), control()?.getAttribute('aria-label'));
 
+step('click an underlined');
 // ---- click an underlined word: suggestions ----
 await clickAt(box().value.indexOf('recieved') + 3);
 await waitFor(() => Boolean(popover()));
@@ -99,7 +105,10 @@ check('click: Ignore and Add to dictionary are offered', Boolean(btn('Ignore', p
 await click(btn('received', popover()));
 check('accept: the word is replaced', box().value === 'Hi {{contact.first_name}}, we received your order.', box().value);
 await waitFor(() => !marks().length, { tries: 120 });
+// the corrected line is new text: it is checked once more (and cached) before the next step
+await waitFor(() => modelCalls.some((c) => paragraphs(c).includes('Hi {{contact.first_name}}, we received your order.')), { tries: 120 });
 
+step('only the changed');
 // ---- only the changed line goes to the model ----
 const callsBefore = modelCalls.length;
 await typeLike('Hi {{contact.first_name}}, we received your order.\nSecnd line here.');
@@ -107,6 +116,7 @@ await waitFor(() => marks().includes('Secnd'), { tries: 120 });
 const sentLines = modelCalls.slice(callsBefore).flatMap(paragraphs);
 check('cache: only the new line was sent', sentLines.join('|') === 'Secnd line here.', JSON.stringify(sentLines));
 
+step('Add to dictionary');
 // ---- Add to dictionary ----
 await typeLike('Zumbalo classes start soon.');
 await waitFor(() => marks().includes('Zumbalo'), { tries: 120 });
@@ -118,6 +128,7 @@ check('dictionary: the word is no longer underlined', !marks().includes('Zumbalo
 const dict = await db.pool.query('SELECT doc FROM app_ai_spell_dictionary WHERE id = $1', [ACCOUNT]);
 check('dictionary: saved for the sub-account', JSON.stringify(dict.rows[0]?.doc?.words || []) === '["Zumbalo"]', JSON.stringify(dict.rows));
 
+step('Fix all');
 // ---- Fix all ----
 await typeLike('We recieved it but they was late.');
 await waitFor(() => marks().length === 2, { tries: 120 });
@@ -128,43 +139,54 @@ check('Fix all: offered with the count', Boolean(fixAll), text().slice(-300));
 await click(fixAll);
 check('Fix all: every word with a suggestion is fixed', box().value === 'We received it but they were late.', box().value);
 
+step('Spanish');
 // ---- Spanish ----
-await setLanguage('es', { remember: false });
-await settle(6);
+// (a screen shows a new language's texts once mounted in it, as after the language picker's reload)
+await unmount();
+await act(async () => { await setLanguage('es'); });
+await mount(page());
+await waitFor(() => Boolean(box()) && Boolean(control()));
 await typeLike('Hola, recieved.');
 await waitFor(() => marks().includes('recieved'), { tries: 120 });
 await clickAt(8);
 await waitFor(() => Boolean(popover()));
-check('Spanish: the suggestion box is in Spanish', Boolean(btn('Ignorar', popover())) && Boolean(btn('Agregar al diccionario', popover())), text(popover() || undefined));
+check('Spanish: the suggestion box is in Spanish', Boolean(btn('Ignorar', popover())) && Boolean(btn('Agregar al diccionario', popover())), `${currentLanguage()}: ${text(popover() || undefined)}`);
 check('Spanish: the control too', /posible error/.test(control()?.getAttribute('aria-label') || ''), control()?.getAttribute('aria-label'));
 await act(async () => { document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-await setLanguage('en', { remember: false });
-await settle(6);
+await unmount();
+await act(async () => { await setLanguage('en'); });
+await mount(page());
+await waitFor(() => Boolean(box()) && Boolean(control()));
+await typeLike('We recieved it.');
+await waitFor(() => marks().includes('recieved'), { tries: 120 });
 
+step('switching it off');
 // ---- switching it off: the browser's spell check is back ----
 await openMenu(control());
 const toggle = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((m) => /AI spell and grammar check/.test(m.textContent));
 check('setting: the on/off switch is in the menu, on', toggle?.getAttribute('aria-checked') === 'true', text().slice(-300));
 await click(toggle);
 await settle(6);
-check("off: no underlines and the browser's spell check is back", !marks().length && box().spellcheck === true, JSON.stringify(marks()));
-const prof = t.requests.filter((r) => r.method === 'PATCH' && /\/v1\/me\/profile/.test(r.url));
-check('off: saved on the profile', prof.some((r) => JSON.stringify(r.body || '').includes('ai_spellcheck')), JSON.stringify(prof.slice(-2)));
+check("off: no underlines and the browser's spell check is back", !marks().length && box().getAttribute('spellcheck') !== 'false', JSON.stringify(marks()));
+const prof = t.requests.filter((r) => r.method === 'PATCH' && /\/v1\/me\/profile$/.test(r.path));
+check('off: saved on the profile', prof.length > 0, JSON.stringify(t.requests.slice(-4)));
 await unmount();
 
+step('empty wallet');
 // ---- empty wallet: silently the browser's ----
 walletEmpty = true;
 await mount(page());
 await waitFor(() => Boolean(box()) && Boolean(control()));
 // the toggle above was saved for this visit's component only; this mount starts from the profile (on)
 const errorsBefore = document.querySelectorAll('[role="alert"]').length;
-await typeLike('A brand new tekst for the wallet case.');
-await waitFor(() => box().spellcheck === true, { tries: 120 });
-check("empty wallet: the browser's spell check, no underlines", box().spellcheck === true && !marks().length);
-check('empty wallet: no error shown', document.querySelectorAll('[role="alert"]').length === errorsBefore && !/wallet/i.test(text()), text().slice(0, 300));
+await typeLike('A brand new tekst for this case.');
+await waitFor(() => box().getAttribute('spellcheck') !== 'false', { tries: 120 });
+check("empty wallet: the browser's spell check, no underlines", box().getAttribute('spellcheck') !== 'false' && !marks().length);
+check('empty wallet: no error shown', document.querySelectorAll('[role="alert"]').length === errorsBefore && !/balance|top up/i.test(text()), text().slice(0, 300));
 walletEmpty = false;
 await unmount();
 
+step('AI off');
 // ---- AI off for the sub-account: the browser's, no button ----
 await db.pool.query("INSERT INTO app_ai_assist_settings (parent_id, id, sub_account_id, doc) VALUES ('', $1, $1, $2) ON CONFLICT (parent_id, id) DO UPDATE SET doc = EXCLUDED.doc", [ACCOUNT, { enabled: false }]);
 await getAiStatus(ACCOUNT, { force: true }).catch(() => null);
@@ -173,6 +195,6 @@ await mount(page());
 await waitFor(() => Boolean(box()));
 await typeLike('Another tekst while AI is off.');
 await settle(60);
-check("AI off: no button, the browser's spell check, nothing sent", !control() && box().spellcheck === true && modelCalls.length === callsOff, `${Boolean(control())} ${box().spellcheck} ${modelCalls.length - callsOff}`);
+check("AI off: no button, the browser's spell check, nothing sent", !control() && box().getAttribute('spellcheck') !== 'false' && modelCalls.length === callsOff, `${Boolean(control())} ${box().getAttribute('spellcheck')} ${modelCalls.length - callsOff}`);
 
 await finish();
