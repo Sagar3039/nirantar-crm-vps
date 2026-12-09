@@ -38,8 +38,10 @@ check('page: open dates are offered', openDays().length > 0, text().slice(0, 500
 const closedPast = [...document.querySelectorAll('[role="gridcell"]')].filter((b) => b.disabled);
 check('page: dates without times cannot be picked', closedPast.every((b) => /no times/.test(b.getAttribute('aria-label') || '')));
 
-// pick the first open date and its first time
-const day = openDays()[0];
+// pick the first open date with at least two free times (late at night today may have only one left, and booking
+// it would rightly take the day off the list) and its first time
+const timesOn = (d) => Number(/(\d+) times? available/.exec(d.getAttribute('aria-label') || '')?.[1] || 0);
+const day = openDays().find((d) => timesOn(d) >= 2) || openDays()[0];
 await click(day);
 await waitFor(() => timeButtons().length > 0);
 const firstTime = timeButtons()[0];
