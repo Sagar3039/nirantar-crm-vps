@@ -10,7 +10,8 @@
  *        create or update through repo/contacts.js, so the outbox trigger fires contact.created / contact.updated.
  *        Matched by EMAIL (or the lead's own id): non-empty mapped fields overwrite, a different phone replaces the
  *        contact's phone (the old one is kept in additional_phones), custom fields set, tags merged (existing spelling
- *        kept), attribution only when it has none (first touch). status / source / assigned_to are never changed.
+ *        kept), attribution: the first touch only when it has none, the latest always (last_attribution, lib/attribution.cjs).
+ *        status / source / assigned_to are never changed.
  *        Matched by PHONE only: the contact stays exactly as it is (nothing written; { matchedBy: "phone" }).
  *        New contact: status "lead", the given source / created_source.
  */
@@ -18,6 +19,9 @@ import { contactDoc, parseContactInput } from "../lib/contactModel.js";
 import { mergeTags } from "../lib/formModel.js";
 import { normalizePhoneWithDefault, hasOwnCountryCode } from "../lib/phoneDefault.js";
 import { insertContact, updateContact, subAccountDialCodeFor } from "./contacts.js";
+import attributionLib from "../lib/attribution.cjs";
+
+const { attributionPatch } = attributionLib;
 import { applyEmailMatchPhone, findMatchingContact } from "./contactMatch.js";
 
 /** How findIntakeContact found a row: "id" | "email" | "phone" (a symbol: never part of the row's data). */
@@ -177,7 +181,7 @@ export async function saveIntakeContact(db, { accountId, agencyId = null, actorU
       const merged = mergeTags(cur.tags || [], tags);
       if (merged.length !== (cur.tags || []).length) body.tags = merged;
     }
-    if (attribution && !cur.extra?.attribution) body.attribution = attribution;
+    if (attribution) Object.assign(body, attributionPatch(cur.extra, attribution));
     const by = matchedBy(cur) || "id";
     if (!Object.keys(body).length) return { row: cur, created: false, matchedBy: by };
     const row = await updateContact(db, { accountId, id: cur.id, actorUid, source, input: parseContactInput(body) });
@@ -192,7 +196,7 @@ export async function saveIntakeContact(db, { accountId, agencyId = null, actorU
     tags,
     status: "lead",
     ...createDefaults,
-    ...(attribution ? { attribution } : {}),
+    ...(attribution ? { attribution, last_attribution: attribution } : {}),
   };
   if (Object.keys(custom).length) body.custom_fields = custom;
   const row = await insertContact(db, { accountId, agencyId, actorUid, source, input: parseContactInput(body) });

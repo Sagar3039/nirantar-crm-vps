@@ -3,7 +3,10 @@
     "info": "Información del contacto",
     "dnd": "No molestar (DND)",
     "activity": "Actividad del contacto",
-    "custom": "Campos personalizados"
+    "custom": "Campos personalizados",
+    "opportunity": "Información de la oportunidad",
+    "portal": "Portal de clientes",
+    "attribution": "Atribución"
   },
   "fields": {
     "first_name": "Nombre",
@@ -180,6 +183,7 @@
     "choose_member": "Elige un miembro del equipo…",
     "value": "Valor",
     "choose": "Elegir…",
-    "date": "Fecha"
+    "date": "Fecha",
+    "wildcard_example": "p. ej., jo* o sm?th"
   }
 }

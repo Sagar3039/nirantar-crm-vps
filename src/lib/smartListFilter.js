@@ -20,9 +20,28 @@ import { lt } from "./libText.js";
  * The keys are the server's (server/src/lib/contactFilterSql.js FIELDS: tests/contact-filters.test.js keeps them in
  * step). `type` picks the operators (OPERATORS) and the value editor.
  */
-export const FIELD_SECTIONS = ["Contact information", "DND", "Contact activity"];
+export const FIELD_SECTIONS = ["Contact information", "DND", "Contact activity", "Opportunity information", "Client portal", "Attribution"];
 const INFO = "Contact information";
 const ACT = "Contact activity";
+const OPP = "Opportunity information";
+const PORTAL = "Client portal";
+const ATTR = "Attribution";
+
+/** Attribution keys (server/src/lib/attribution.cjs ATTRIBUTION_KEYS) and their English labels. */
+export const ATTRIBUTION_KEYS = ["source", "medium", "utm_source", "utm_medium", "utm_campaign", "campaign_id", "utm_content", "utm_keyword", "utm_term", "utm_matchtype", "adgroup_id", "ad_id", "fbclid", "gclid"];
+const ATTRIBUTION_LABELS = {
+  source: "Source", medium: "Medium", utm_source: "UTM Source", utm_medium: "UTM Medium", utm_campaign: "UTM Campaign", campaign_id: "Campaign ID",
+  utm_content: "UTM Content", utm_keyword: "UTM Keyword", utm_term: "UTM Term", utm_matchtype: "UTM Match Type", adgroup_id: "Ad Group ID", ad_id: "Ad ID",
+  fbclid: "Facebook Click ID", gclid: "Google Click ID",
+};
+const attributionFields = () => ATTRIBUTION_KEYS.flatMap((k) => ["first", "last"].map((touch) => ({
+  key: `attr_${touch}_${k}`,
+  get label() {
+    const name = lt(`smartListFilter.attribution.${k}`, {}, ATTRIBUTION_LABELS[k]);
+    return touch === "first" ? lt("smartListFilter.attribution.first", { name }, "{{name}} (first attribution)") : lt("smartListFilter.attribution.last", { name }, "{{name}} (last attribution)");
+  },
+  type: "text", section: ATTR, serverOnly: true,
+})));
 export const STANDARD_FIELDS = [
   { key: "first_name", get label() { return lt("smartListFilter.fields.first_name", {}, "First Name"); }, type: "text", section: INFO },
   { key: "last_name", get label() { return lt("smartListFilter.fields.last_name", {}, "Last Name"); }, type: "text", section: INFO },
@@ -57,6 +76,33 @@ export const STANDARD_FIELDS = [
   { key: "last_activity", get label() { return lt("smartListFilter.fields.last_activity", {}, "Last Activity"); }, type: "date", section: ACT },
   { key: "last_activity_type", get label() { return lt("smartListFilter.fields.last_activity_type", {}, "Last Activity Type"); }, type: "text", section: ACT },
   { key: "updated", get label() { return lt("smartListFilter.fields.updated", {}, "Updated"); }, type: "date", section: ACT },
+  // GoHighLevel list parity (server/src/lib/contactFilterSql.js). serverOnly: needs other tables / server data, so a
+  // list using one is always worked out on the server, even for a small sub-account.
+  { key: "age", get label() { return lt("smartListFilter.fields.age", {}, "Age"); }, type: "number", section: INFO },
+  { key: "email_status", get label() { return lt("smartListFilter.fields.email_status", {}, "Email Status"); }, type: "select", options: ["valid", "risky", "invalid", "unknown"], optionKey: "email_status", section: INFO },
+  { key: "facebook_id", get label() { return lt("smartListFilter.fields.facebook_id", {}, "Facebook ID"); }, type: "text", section: INFO },
+  { key: "google_id", get label() { return lt("smartListFilter.fields.google_id", {}, "Google ID"); }, type: "text", section: INFO },
+  { key: "instagram_id", get label() { return lt("smartListFilter.fields.instagram_id", {}, "Instagram ID"); }, type: "text", section: INFO },
+  { key: "tiktok_lead_id", get label() { return lt("smartListFilter.fields.tiktok_lead_id", {}, "TikTok Lead ID"); }, type: "text", section: INFO },
+  { key: "followers", get label() { return lt("smartListFilter.fields.followers", {}, "Followers"); }, type: "multi", followers: true, section: INFO },
+  { key: "primary_company", get label() { return lt("smartListFilter.fields.primary_company", {}, "Primary Company"); }, type: "text", section: INFO, serverOnly: true },
+  { key: "wildcard_name", get label() { return lt("smartListFilter.fields.wildcard_name", {}, "Wildcard Name"); }, type: "wildcard", section: INFO },
+  { key: "whatsapp_status", get label() { return lt("smartListFilter.fields.whatsapp_status", {}, "WhatsApp Status"); }, type: "select", options: ["valid", "invalid"], optionKey: "whatsapp_status", section: INFO, serverOnly: true },
+  { key: "dnd_facebook", get label() { return lt("smartListFilter.fields.dnd_facebook", {}, "Facebook Messenger DND"); }, type: "boolean", section: "DND" },
+  { key: "dnd_instagram", get label() { return lt("smartListFilter.fields.dnd_instagram", {}, "Instagram DND"); }, type: "boolean", section: "DND" },
+  { key: "dnd_gmb", get label() { return lt("smartListFilter.fields.dnd_gmb", {}, "GMB Messenger DND"); }, type: "boolean", section: "DND" },
+  { key: "dnd_inbound", get label() { return lt("smartListFilter.fields.dnd_inbound", {}, "Inbound Calls and SMS DND"); }, type: "boolean", section: "DND" },
+  { key: "last_appointment", get label() { return lt("smartListFilter.fields.last_appointment", {}, "Last Appointment"); }, type: "date", section: ACT, serverOnly: true },
+  { key: "last_email_opened", get label() { return lt("smartListFilter.fields.last_email_opened", {}, "Last Email Opened Date"); }, type: "date", section: ACT, serverOnly: true },
+  { key: "last_email_clicked", get label() { return lt("smartListFilter.fields.last_email_clicked", {}, "Last Email Clicked Date"); }, type: "date", section: ACT, serverOnly: true },
+  { key: "workflow_active", get label() { return lt("smartListFilter.fields.workflow_active", {}, "Workflow (Active)"); }, type: "select", lookup: "workflows", section: ACT, serverOnly: true },
+  { key: "workflow_finished", get label() { return lt("smartListFilter.fields.workflow_finished", {}, "Workflow (Finished)"); }, type: "select", lookup: "workflows", section: ACT, serverOnly: true },
+  { key: "opportunity_pipeline", get label() { return lt("smartListFilter.fields.opportunity_pipeline", {}, "Pipeline"); }, type: "select", lookup: "pipelines", section: OPP, serverOnly: true },
+  { key: "opportunity_stage", get label() { return lt("smartListFilter.fields.opportunity_stage", {}, "Pipeline Stage"); }, type: "select", lookup: "stages", section: OPP, serverOnly: true },
+  { key: "opportunity_status", get label() { return lt("smartListFilter.fields.opportunity_status", {}, "Opportunity Status"); }, type: "select", options: ["open", "won", "lost", "abandoned"], optionKey: "opportunity_status", section: OPP, serverOnly: true },
+  { key: "portal_offer", get label() { return lt("smartListFilter.fields.portal_offer", {}, "Offer"); }, type: "select", lookup: "offers", section: PORTAL, serverOnly: true },
+  { key: "portal_product", get label() { return lt("smartListFilter.fields.portal_product", {}, "Product"); }, type: "select", lookup: "courses", section: PORTAL, serverOnly: true },
+  ...attributionFields(),
 ];
 
 const DATE_PRESETS = [
@@ -118,6 +164,14 @@ export const OPERATORS = {
     { key: "has_none", get label() { return lt("smartListFilter.operators.tags.has_none", {}, "has none of"); } },
     { key: "is_empty", get label() { return lt("smartListFilter.operators.tags.is_empty", {}, "has no tags"); }, noValue: true },
     { key: "is_not_empty", get label() { return lt("smartListFilter.operators.tags.is_not_empty", {}, "has any tag"); }, noValue: true },
+    // GoHighLevel's Tag operators: Is / Is not / Is any of.
+    { key: "is", get label() { return lt("smartListFilter.operators.tags.is", {}, "is"); } },
+    { key: "is_not", get label() { return lt("smartListFilter.operators.tags.is_not", {}, "is not"); } },
+    { key: "is_any_of", get label() { return lt("smartListFilter.operators.tags.is_any_of", {}, "is any of"); } },
+  ],
+  wildcard: [
+    { key: "is", get label() { return lt("smartListFilter.operators.wildcard.is", {}, "matches"); } },
+    { key: "is_not", get label() { return lt("smartListFilter.operators.wildcard.is_not", {}, "does not match"); } },
   ],
   date: [
     { key: "before", get label() { return lt("smartListFilter.operators.date.before", {}, "is before"); } },
@@ -166,7 +220,21 @@ const DAY = 86400000;
  * Field catalogue: standard fields plus the sub-account's contact custom fields.
  * `members` (the team list: [{ id, name, email }]) lets `assigned_to` conditions resolve owners.
  */
-export function buildFieldCatalog(customFields = [], { members = [] } = {}) {
+/**
+ * lookups: { pipelines: [{ id, name, stages: [{ id, name }] }], workflows: [{ id, name }], offers: [{ id, name }],
+ * courses: [{ id, title }] }: the choices of the fields that filter by another record (stored by id, shown by name).
+ */
+function lookupOptions(kind, lookups = {}) {
+  const named = (rows, label = (r) => r.name) => (Array.isArray(rows) ? rows : []).filter((r) => r?.id).map((r) => [String(r.id), String(label(r) || r.id)]);
+  if (kind === "stages") {
+    return (Array.isArray(lookups.pipelines) ? lookups.pipelines : []).flatMap((p) => (Array.isArray(p.stages) ? p.stages : [])
+      .filter((st) => st?.id).map((st) => [String(st.id), `${p.name || ""} › ${st.name || st.id}`]));
+  }
+  if (kind === "courses") return named(lookups.courses, (r) => r.title || r.name);
+  return named(lookups[kind]);
+}
+
+export function buildFieldCatalog(customFields = [], { members = [], lookups = {} } = {}) {
   const custom = (customFields || []).map((cf) => {
     const type = customFieldFilterType(cf);
     const options = Array.isArray(cf.options) ? cf.options.map(optionText).filter(Boolean) : [];
@@ -176,7 +244,20 @@ export function buildFieldCatalog(customFields = [], { members = [] } = {}) {
     };
   });
   const team = Array.isArray(members) ? members : [];
-  const standard = STANDARD_FIELDS.map((f) => (f.assignee ? { ...f, members: team } : f));
+  const OPTION_EN = { valid: "Valid", risky: "Risky", invalid: "Invalid", unknown: "Unknown", open: "Open", won: "Won", lost: "Lost", abandoned: "Abandoned" };
+  const standard = STANDARD_FIELDS.map((f) => {
+    if (f.assignee) return { ...f, members: team };
+    if (f.followers) {
+      const people = team.filter((m) => m?.id || m?.uid);
+      return { ...f, members: team, options: people.map((m) => String(m.id || m.uid)), optionLabels: Object.fromEntries(people.map((m) => [String(m.id || m.uid), m.name || m.full_name || m.email || String(m.id || m.uid)])) };
+    }
+    if (f.optionKey) return { ...f, optionLabels: Object.fromEntries(f.options.map((o) => [o, lt(`smartListFilter.options.${f.optionKey}.${o}`, {}, OPTION_EN[o] || o)])) };
+    if (f.lookup) {
+      const pairs = lookupOptions(f.lookup, lookups);
+      return { ...f, options: pairs.map(([id]) => id), optionLabels: Object.fromEntries(pairs) };
+    }
+    return f;
+  });
   return [...standard, ...custom];
 }
 
@@ -216,8 +297,28 @@ const toTime = (v) => {
 };
 
 /** Raw value of a field on a contact. */
+const SERVER_ONLY = new Set(STANDARD_FIELDS.filter((f) => f.serverOnly).map((f) => f.key));
+
+/** Does a filter use a field only the server can check (so the list must come from the server)? */
+export function needsServer(filters) {
+  return (filters?.groups || []).some((g) => (g?.conditions || []).some((c) => c && SERVER_ONLY.has(c.field)));
+}
+
+/** Whole years since a YYYY-MM-DD (or ISO) date of birth, or null. */
+export function ageOf(dob, now = Date.now()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dob || ""));
+  if (!m) return null;
+  const d = new Date(now);
+  let age = d.getFullYear() - Number(m[1]);
+  if (d.getMonth() + 1 < Number(m[2]) || (d.getMonth() + 1 === Number(m[2]) && d.getDate() < Number(m[3]))) age -= 1;
+  return age >= 0 && age < 200 ? age : null;
+}
+
 export function contactValue(contact, key, catalog = STANDARD_FIELDS) {
   const c = contact || {};
+  if (key === "age") return ageOf(c.date_of_birth ?? c.dob);
+  if (key === "email_status") return c.email_verification?.status || null;
+  if (key === "followers") return Array.isArray(c.followers) ? c.followers : [];
   if (key === "full_name") return `${c.first_name || ""} ${c.last_name || ""}`.trim();
   if (key === "created") return c.created_date || c.created_at || c.createdAt || null;
   if (key === "last_activity") return lastActivityOf(c);
@@ -278,6 +379,8 @@ function evaluateAssignee(raw, cond, members) {
 export function evaluateCondition(contact, cond, catalog = STANDARD_FIELDS, now = Date.now()) {
   if (!cond || !cond.field || !cond.operator) return true;
   const def = fieldDef(catalog, cond.field);
+  // Other tables (opportunities, workflows, appointments, ...): only the server knows (needsServer sends it there).
+  if (SERVER_ONLY.has(cond.field)) return true;
   const raw = contactValue(contact, cond.field, catalog);
   const op = cond.operator;
   if (op === "is_empty") return isBlank(raw);
@@ -294,10 +397,17 @@ export function evaluateCondition(contact, cond, catalog = STANDARD_FIELDS, now 
   if (def.type === "tags" || def.type === "multi") {
     const have = new Set(asList(raw));
     const want = asList(cond.value);
-    if (op === "has_any") return want.some((t) => have.has(t));
-    if (op === "has_all") return want.every((t) => have.has(t));
-    if (op === "has_none") return !want.some((t) => have.has(t));
+    if (op === "has_any" || op === "is_any_of") return want.some((t) => have.has(t));
+    if (op === "has_all" || op === "is") return want.every((t) => have.has(t));
+    if (op === "has_none" || op === "is_not") return !want.some((t) => have.has(t));
     return true;
+  }
+  if (def.type === "wildcard") {
+    const v = lower(cond.value);
+    const re = new RegExp(`^${v.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "s");
+    const c = contact || {};
+    const hit = [c.first_name, c.last_name, `${c.first_name || ""} ${c.last_name || ""}`].some((n) => re.test(lower(n)));
+    return op === "is" ? hit : !hit;
   }
   if (def.type === "date") return evaluateDate(raw, op, cond.value, now);
   if (def.type === "number") {
@@ -489,6 +599,11 @@ export function describeCondition(cond, catalog = STANDARD_FIELDS) {
   if (op.noValue) return `${label} ${op.label}`;
   let v = valueText(cond.value);
   if (def.assignee && v) v = resolveAssignee(v, def.members || [])?.name || v;
+  // Ids (pipelines, workflows, offers, followers, ...) and option keys read as their names.
+  if (def.optionLabels && cond.value !== undefined && cond.value !== null && cond.value !== "") {
+    const parts = Array.isArray(cond.value) ? cond.value : String(cond.value).split(",").map((x) => x.trim()).filter(Boolean);
+    v = parts.map((x) => def.optionLabels[x] ?? x).join(", ");
+  }
   if (op.days) return `${label} ${op.chip.replace("{n}", v || "…")}`;
   return `${label} ${op.label} ${v || "…"}`;
 }

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useParams } from "react-router-dom";
+import { useFilterLookups } from "@/components/contacts/useFilterLookups";
 import {
   X, Pencil, SlidersHorizontal, ArrowUpDown, LayoutGrid,
   Copy, Download, Trash2, ChevronDown, ChevronRight, Check
@@ -59,7 +60,8 @@ export default function AddSmartListPanel({
     return () => { cancelled = true; };
   }, [teamMembers, accountId]);
   const members = teamMembers !== undefined ? teamMembers || [] : loadedMembers;
-  const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
+  const lookups = useFilterLookups(accountId);
+  const catalog = useMemo(() => buildFieldCatalog(customFields, { members, lookups }), [customFields, members, lookups]);
 
   // Lists saved before Last Activity had one field name use the key last_contacted: read as last_activity_at.
   const [visibility, setVisibility] = useState(initialData?.visibility || "everyone");

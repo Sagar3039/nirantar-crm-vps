@@ -5,6 +5,9 @@
  */
 export const FIELD_TYPES = ["text", "email", "phone", "textarea", "number", "date", "dropdown", "radio", "checkboxes", "consent", "hidden"];
 export const STANDARD_MAP = ["full_name", "first_name", "last_name", "email", "phone", "company", "job_title", "website", "address", "city", "state", "postal_code", "country", "date_of_birth"];
+import attributionLib from "./attribution.cjs";
+
+const { CAPTURE_PARAMS } = attributionLib;
 export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"];
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,7 +186,8 @@ export function formatValue(v) {
 export function sanitizeUtm(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
-  for (const k of UTM_KEYS) {
+  // The report / CSV keys, then every other ad parameter a landing page may carry (lib/attribution.cjs).
+  for (const k of [...new Set([...UTM_KEYS, ...CAPTURE_PARAMS])]) {
     const v = cleanStr(raw[k], 200);
     if (v) out[k] = v;
   }

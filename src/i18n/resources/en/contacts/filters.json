@@ -3,7 +3,10 @@
     "info": "Contact information",
     "dnd": "DND",
     "activity": "Contact activity",
-    "custom": "Custom fields"
+    "custom": "Custom fields",
+    "opportunity": "Opportunity information",
+    "portal": "Client portal",
+    "attribution": "Attribution"
   },
   "fields": {
     "first_name": "First Name",
@@ -180,6 +183,7 @@
     "choose_member": "Choose a team member…",
     "value": "Value",
     "choose": "Choose…",
-    "date": "Date"
+    "date": "Date",
+    "wildcard_example": "e.g. jo* or sm?th"
   }
 }

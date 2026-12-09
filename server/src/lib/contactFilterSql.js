@@ -22,6 +22,9 @@
  */
 import { tagKey } from "./tags.js";
 import { InputError } from "./contactModel.js";
+import attributionLib from "./attribution.cjs";
+
+const { ATTRIBUTION_KEYS } = attributionLib;
 
 export const LIMITS = Object.freeze({ groups: 20, conditions: 60, text: 500, list: 100, days: 36500 });
 
@@ -34,11 +37,12 @@ export const OPERATORS = Object.freeze({
   text: ["is", "is_not", "contains", "not_contains", "starts_with", "ends_with", "is_any_of", "is_none_of", "is_empty", "is_not_empty"],
   select: ["is", "is_not", "is_any_of", "is_none_of", "is_empty", "is_not_empty"],
   multi: ["has_any", "has_all", "has_none", "is_empty", "is_not_empty"],
-  tags: ["has_any", "has_all", "has_none", "is_empty", "is_not_empty"],
+  tags: ["has_any", "has_all", "has_none", "is", "is_not", "is_any_of", "is_empty", "is_not_empty"],
   number: ["eq", "neq", "gt", "gte", "lt", "lte", "between", "is_empty", "is_not_empty"],
   date: DATE_OPS,
   boolean: ["is_true", "is_false"],
   presence: ["is_empty", "is_not_empty"],
+  wildcard: ["is", "is_not"],
 });
 
 /** Operators that take no value. */
@@ -47,6 +51,28 @@ export const NO_VALUE = new Set(["is_empty", "is_not_empty", "is_true", "is_fals
 
 const addr = (...keys) => `nullif(btrim(coalesce(${keys.map((k) => `c.address->>'${k}'`).join(", ")})), '')`;
 const dndKey = (k) => `(lower(coalesce(c.dnd_settings->>'${k}', '')) = 'true')`;
+
+const extraText = (k) => `nullif(btrim(c.extra->>'${k}'), '')`;
+const WA_DELIVERED = "EXISTS (SELECT 1 FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'whatsapp' AND r.delivery_status = 'delivered')";
+const WA_INVALID = "EXISTS (SELECT 1 FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'whatsapp' AND r.delivery_error_code IN ('63003', '63024', '131026'))";
+const WHATSAPP_STATUS = `(CASE WHEN ${WA_DELIVERED} THEN 'valid' WHEN ${WA_INVALID} THEN 'invalid' END)`;
+const dealExists = (match) => `EXISTS (SELECT 1 FROM deals d WHERE d.sub_account_id = c.sub_account_id AND ${match} AND (d.contact_id = c.id
+  OR d.id IN (SELECT dc.deal_id FROM deal_contacts dc WHERE dc.sub_account_id = c.sub_account_id AND dc.contact_id = c.id)))`;
+const memberExists = (match) => `EXISTS (SELECT 1 FROM members m JOIN member_access ma ON ma.member_id = m.id AND ma.sub_account_id = m.sub_account_id
+  WHERE m.sub_account_id = c.sub_account_id AND m.contact_id = c.id AND m.status = 'active' AND ma.status = 'active' AND ${match})`;
+
+/**
+ * Attribution (lib/attribution.cjs): attr_first_<key> = extra.attribution (first touch), attr_last_<key> = the
+ * latest touch (extra.last_attribution, else the first). Narrowed by crm_extra_tokens for "is" / "is any of".
+ */
+export const ATTRIBUTION_FIELDS = Object.freeze(Object.fromEntries(ATTRIBUTION_KEYS.flatMap((k) => [
+  [`attr_first_${k}`, { type: "text", sql: `nullif(btrim(c.extra->'attribution'->>'${k}'), '')`, token: `attr_first_${k}` }],
+  [`attr_last_${k}`, {
+    type: "text",
+    sql: `nullif(btrim(CASE WHEN jsonb_typeof(c.extra->'last_attribution') = 'object' THEN c.extra->'last_attribution'->>'${k}' ELSE c.extra->'attribution'->>'${k}' END), '')`,
+    token: `attr_last_${k}`,
+  }],
+])));
 
 /**
  * Standard fields: key -> { type, sql } (sql = a fixed expression of `c`). `kind` "ts" = a timestamptz column;
@@ -86,6 +112,50 @@ export const FIELDS = Object.freeze({
   dnd_email: { type: "boolean", sql: dndKey("email") },
   dnd_calls: { type: "boolean", sql: dndKey("calls") },
   dnd_whatsapp: { type: "boolean", sql: dndKey("whatsapp") },
+  dnd_facebook: { type: "boolean", sql: dndKey("facebook") },
+  dnd_instagram: { type: "boolean", sql: dndKey("instagram") },
+  dnd_gmb: { type: "boolean", sql: dndKey("gmb") },
+  dnd_inbound: { type: "boolean", sql: dndKey("inbound") },
+
+  /* ---- GoHighLevel list parity (migration 999zzy_contact_list_parity.sql) ---- */
+  // Whole years since the date of birth.
+  age: { type: "number", sql: `(extract(year FROM age(current_date, crm_try_date(coalesce(c.extra->>'date_of_birth', c.extra->>'dob')))))::text` },
+  // "Verify email addresses" (jobs/contactParityHandlers.js): valid | risky | invalid | unknown; empty = never checked.
+  email_status: { type: "select", sql: "nullif(btrim(c.extra->'email_verification'->>'status'), '')", exact: "nullif(btrim(c.extra->'email_verification'->>'status'), '')", token: "email_status" },
+  facebook_id: { type: "text", sql: extraText("facebook_id"), token: "facebook_id" },
+  google_id: { type: "text", sql: extraText("google_id"), token: "google_id" },
+  instagram_id: { type: "text", sql: extraText("instagram_id"), token: "instagram_id" },
+  tiktok_lead_id: { type: "text", sql: extraText("tiktok_lead_id"), token: "tiktok_lead_id" },
+  // Team members following the contact (extra.followers: uids), like Owner.
+  followers: { type: "multi", followers: true },
+  // The company record the contact belongs to (Companies tab), not the free-text Business Name.
+  primary_company: { type: "text", sql: "(SELECT co.name FROM companies co WHERE co.sub_account_id = c.sub_account_id AND co.id = c.company_id)" },
+  // First / last name / full name with * (any characters) and ? (one character): "jo*", "*smith", "an?a".
+  wildcard_name: { type: "wildcard" },
+  // valid: a WhatsApp message was delivered; invalid: one bounced as "not on WhatsApp" (Twilio 63003 / 63024, Meta 131026).
+  whatsapp_status: {
+    type: "select",
+    sql: WHATSAPP_STATUS,
+    exact: WHATSAPP_STATUS,
+  },
+
+  // Contact activity
+  last_appointment: { type: "date", kind: "ts", sql: "(SELECT max(a.start_time) FROM appointments a WHERE a.sub_account_id = c.sub_account_id AND a.contact_id = c.id AND lower(a.status) NOT IN ('cancelled', 'canceled'))" },
+  last_email_opened: { type: "date", kind: "ts", sql: "(SELECT max(coalesce(r.last_opened_at, r.opened_at)) FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'email')" },
+  last_email_clicked: { type: "date", kind: "ts", sql: "(SELECT max(coalesce(r.last_clicked_at, r.clicked_at)) FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'email')" },
+  workflow_active: { type: "select", rel: (m) => `EXISTS (SELECT 1 FROM automation_runs ar WHERE ar.sub_account_id = c.sub_account_id AND ar.contact_id = c.id AND NOT ar.is_test AND ar.status IN ('running', 'waiting') AND ${m("ar.automation_id")})` },
+  workflow_finished: { type: "select", rel: (m) => `EXISTS (SELECT 1 FROM automation_runs ar WHERE ar.sub_account_id = c.sub_account_id AND ar.contact_id = c.id AND NOT ar.is_test AND ar.status NOT IN ('running', 'waiting') AND ${m("ar.automation_id")})` },
+
+  // Opportunity information: any of the contact's opportunities (its own, or one it is an extra contact of).
+  opportunity_pipeline: { type: "select", rel: (m) => dealExists(m("d.pipeline_id")) },
+  opportunity_stage: { type: "select", rel: (m) => dealExists(m("d.stage_id")) },
+  opportunity_status: { type: "select", lower: true, rel: (m) => dealExists(m("d.status")) },
+
+  // Client portal (memberships): an active member with active access.
+  portal_offer: { type: "select", rel: (m) => memberExists(m("ma.offer_id")) },
+  portal_product: { type: "select", rel: (m) => memberExists(m("ma.course_ids", true)) },
+
+  ...ATTRIBUTION_FIELDS,
 });
 
 /**
@@ -185,8 +255,20 @@ export function customTokens(keys, values) {
   return keys.flatMap((k) => values.map((v) => `${k}\u001f${Array.from(v).slice(0, 64).join("")}`));
 }
 
-function textCond(expr, op, value, p, { phone = false, email = false, aliases = [], cfKeys = null } = {}) {
+function textCond(expr, op, value, p, { phone = false, email = false, aliases = [], cfKeys = null, extraToken = null } = {}) {
   const e = `lower(btrim(coalesce(${expr}, '')))`;
+  if (extraToken) {
+    // A field of `extra` listed by crm_extra_tokens (migration 999zzy): the same narrowing as custom fields.
+    const narrowX = (vals, sql) => `(crm_extra_tokens(c.extra) && ${p.add(customTokens([extraToken], vals))}::text[] AND coalesce(${sql}, false))`;
+    if (op === "is_any_of") {
+      const vals = list(value).map((v) => v.toLowerCase());
+      return vals.length ? narrowX(vals, `${e} = ANY (${p.add(vals)}::text[])`) : null;
+    }
+    if (op === "is") {
+      const v = text(value).toLowerCase();
+      return v ? narrowX([v], `${e} = ${p.add(v)}`) : null;
+    }
+  }
   // A custom field "is" / "is any of": narrow with the token index (contacts_cf_tokens) first; the comparison decides.
   // coalesce(..., false) is for the planner only (the comparison is never null): a plain "expression = value" is
   // guessed at 0.5% of the rows on top of the token estimate, so a common value ("status is Won", a third of the
@@ -311,10 +393,47 @@ function tagsCond(op, value, p) {
   const keys = [...new Set(list(value).map(tagKey).filter(Boolean))];
   if (!keys.length) return null;
   const k = `${p.add(keys)}::text[]`;
-  if (op === "has_any") return `c.tag_keys && ${k}`;
-  if (op === "has_all") return `c.tag_keys @> ${k}`;
-  if (op === "has_none") return `NOT (c.tag_keys && ${k})`;
+  if (op === "has_any" || op === "is_any_of") return `c.tag_keys && ${k}`;
+  if (op === "has_all" || op === "is") return `c.tag_keys @> ${k}`;
+  if (op === "has_none" || op === "is_not") return `NOT (c.tag_keys && ${k})`;
   return null;
+}
+
+/** Followers (extra.followers, uids; any case): narrowed by crm_extra_tokens. */
+function followersCond(op, value, p) {
+  const have = "crm_jsonb_texts(c.extra->'followers')";
+  if (op === "is_empty") return `cardinality(${have}) = 0`;
+  if (op === "is_not_empty") return `cardinality(${have}) > 0`;
+  const vals = list(value).map((v) => v.toLowerCase());
+  if (!vals.length) return null;
+  const k = `${p.add(vals)}::text[]`;
+  const any = `(crm_extra_tokens(c.extra) && ${p.add(customTokens(["followers"], vals))}::text[] AND ${have} && ${k})`;
+  if (op === "has_any") return any;
+  if (op === "has_all") return `(${any} AND ${have} @> ${k})`;
+  if (op === "has_none") return `NOT ${any}`;
+  return null;
+}
+
+/** "jo*n", "an?a": * any characters, ? one; on the first, last or full name (case-insensitive). */
+function wildcardCond(op, value, p) {
+  const v = text(value).toLowerCase();
+  if (!v) return null;
+  const pattern = p.add(likeEscape(v).replace(/\*/g, "%").replace(/\?/g, "_"));
+  const name = (x) => `lower(btrim(coalesce(${x}, ''))) LIKE ${pattern}`;
+  const any = `(${name("c.first_name")} OR ${name("c.last_name")} OR ${name("coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')")})`;
+  return op === "is" ? any : `NOT ${any}`;
+}
+
+/** A field of related rows (opportunities, workflows, memberships): f.rel(match) is an EXISTS over them. */
+function relCond(f, op, value, p) {
+  if (op === "is_empty") return `NOT ${f.rel(() => "TRUE")}`;
+  if (op === "is_not_empty") return f.rel(() => "TRUE");
+  let vals = op === "is" || op === "is_not" ? [text(value)].filter(Boolean) : list(value);
+  if (f.lower) vals = vals.map((v) => v.toLowerCase());
+  if (!vals.length) return null;
+  const ref = `${p.add(vals)}::text[]`;
+  const sql = f.rel((col, array = false) => (array ? `${col} && ${ref}` : `${col} = ANY (${ref})`));
+  return op === "is" || op === "is_any_of" ? sql : `NOT ${sql}`;
 }
 
 /** A text[] column (import_lists): exact values. */
@@ -386,9 +505,11 @@ export function conditionSql(cond, p, ctx = {}) {
   const f = Object.hasOwn(FIELDS, field) ? FIELDS[field] : null;
   if (!f) throw new InputError(`Contacts can't be filtered by "${field.slice(0, 60)}".`);
   if (!OPERATORS[f.type].includes(op)) throw new InputError(`"${op.slice(0, 40)}" can't be used with ${field}.`);
+  if (f.rel) return relCond(f, op, cond.value, p);
   switch (f.type) {
     case "tags": return tagsCond(op, cond.value, p);
-    case "multi": return arrayCond(f.array, op, cond.value, p);
+    case "wildcard": return wildcardCond(op, cond.value, p);
+    case "multi": return f.followers ? followersCond(op, cond.value, p) : arrayCond(f.array, op, cond.value, p);
     case "number": return numberCond(`crm_try_num(${f.sql})`, op, cond.value, p);
     case "date": return dateCond(f.sql, f.kind, op, cond.value, p, c);
     case "boolean": return op === "is_true" ? f.sql : `NOT ${f.sql}`;
@@ -397,12 +518,13 @@ export function conditionSql(cond, p, ctx = {}) {
       const vals = op === "is" || op === "is_not" ? [text(cond.value)].filter(Boolean) : list(cond.value);
       if (!vals.length) return null;
       // Exact spellings first (contacts_status index), any case after.
-      const eq = `(${f.exact} = ANY (${p.add([...new Set(vals.flatMap(optionForms))])}::text[]) OR lower(${f.exact}) = ANY (${p.add(vals.map((v) => v.toLowerCase()))}::text[]))`;
+      let eq = `(${f.exact} = ANY (${p.add([...new Set(vals.flatMap(optionForms))])}::text[]) OR lower(${f.exact}) = ANY (${p.add(vals.map((v) => v.toLowerCase()))}::text[]))`;
+      if (f.token && (op === "is" || op === "is_any_of")) eq = `(crm_extra_tokens(c.extra) && ${p.add(customTokens([f.token], vals.map((v) => v.toLowerCase())))}::text[] AND coalesce(${eq}, false))`;
       return op === "is" || op === "is_any_of" ? eq : `NOT coalesce(${eq}, false)`;
     }
     default: {
       const aliases = f.owner && Array.isArray(cond.aliases) ? cond.aliases.slice(0, 10) : [];
-      return textCond(f.sql, op, cond.value, p, { phone: f.phone, email: f.email, aliases });
+      return textCond(f.sql, op, cond.value, p, { phone: f.phone, email: f.email, aliases, extraToken: f.token || null });
     }
   }
 }

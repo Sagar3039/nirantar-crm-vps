@@ -4,6 +4,15 @@
  */
 import { UTM_KEYS } from "./formModel.js";
 
+/**
+ * Ad parameters a landing page may carry (server/src/lib/attribution.cjs PARAM_KEYS): kept for the session and sent
+ * with the form, so the contact's Attribution filters (UTM campaign id, keyword, match type, ad group, ad, click ids)
+ * have their values.
+ */
+export const CAPTURE_PARAMS = [...new Set([...UTM_KEYS, "utm_id", "campaign_id", "campaignid", "utm_campaign_id", "utm_keyword", "keyword",
+  "utm_matchtype", "matchtype", "match_type", "adgroup_id", "adgroupid", "utm_adgroup", "ad_group_id", "ad_id", "adid", "utm_ad_id", "creative",
+  "gbraid", "wbraid"])];
+
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
 
 /**
@@ -104,7 +113,7 @@ export function captureUtm(search = typeof window !== "undefined" ? window.locat
     try { return parent ? new URL(parent).searchParams : null; } catch { return null; }
   })();
   const found = {};
-  for (const k of UTM_KEYS) {
+  for (const k of CAPTURE_PARAMS) {
     const v = params.get(k) || fromParent?.get(k);
     if (v) found[k] = v.slice(0, 200);
   }

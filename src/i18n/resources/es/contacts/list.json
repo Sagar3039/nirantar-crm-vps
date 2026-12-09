@@ -226,7 +226,12 @@
     "recent_activity": "Actividad reciente",
     "least_recent_activity": "Actividad menos reciente",
     "custom": "Personalizado",
-    "label": "Ordenar:"
+    "label": "Ordenar:",
+    "any_field": "Ordenar por cualquier campo",
+    "direction": "Dirección del orden",
+    "ascending": "Ascendente",
+    "descending": "Descendente",
+    "clear": "Quitar orden"
   },
   "page": {
     "title": "Contactos",

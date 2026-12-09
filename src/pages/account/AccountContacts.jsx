@@ -55,7 +55,8 @@ import { vpsList, vpsRequest, vpsWatch } from "@/lib/vpsRecords";
 import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
-import { buildFieldCatalog, canSeeSmartList, countConditions, removeCondition } from "@/lib/smartListFilter";
+import { buildFieldCatalog, canSeeSmartList, countConditions, filtersOf, needsServer, removeCondition } from "@/lib/smartListFilter";
+import { useFilterLookups } from "@/components/contacts/useFilterLookups";
 import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
@@ -74,7 +75,7 @@ import { forgetContactCount } from "@/lib/contactsData";
 import { filterContacts, sortContacts } from "@/lib/contactListLocal";
 import { serverSpec } from "@/lib/contactListQuery";
 import { queryContactIds } from "@/lib/contactsServer";
-import { browserTimeZoneName } from "@/lib/contactsApiModel";
+import { browserTimeZoneName, isApiSort } from "@/lib/contactsApiModel";
 import { MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import { useLargeContacts } from "@/components/contacts/useLargeContacts";
 import { CONTACT_MATCHED, jobFiltersFor, pgAccountTags, pgCountContacts, pgDownloadExport, pgListAssignees, pgStartContactsJob } from "@/lib/contactsApi";
@@ -580,7 +581,9 @@ export default function AccountContacts() {
   const companyFieldDefs = useMemo(() => customFields.filter(cf => customFieldObject(cf) === "Business"), [customFields]);
   const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
   // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
-  const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
+  // Pipelines, workflows, offers and courses for the filters that pick one (loaded when filters are first used).
+  const filterLookups = useFilterLookups(accountId, showAdvancedFilters || showAddSmartListModal || countConditions(advancedConditions) > 0);
+  const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers, lookups: filterLookups }), [contactFieldDefs, teamMembers, filterLookups]);
   const duplicateCount = useMemo(() => (large ? 0 : findDuplicateGroups(contacts).length), [contacts, large]);
   // Tags to filter by: from the contacts themselves, or (large sub-account) counted on the server when filters open.
   const [serverTags, setServerTags] = useState(null);
@@ -643,31 +646,34 @@ export default function AccountContacts() {
     };
   }, [search, activeSmartList, customSmartLists, filters, advancedConditions, sortField, sortDirection]);
 
+  // Filters on other records (opportunities, workflows, appointments, attribution ...) and sorts the browser can't do
+  // are worked out on the server even for a small sub-account: the list then pages like a large one.
+  const serverList = large || needsServer(advancedConditions) || needsServer(listSpec.list ? filtersOf(listSpec.list) : null);
   // Small sub-account: filtered and sorted here.
-  const filteredContacts = useMemo(() => (large ? [] : filterContacts(contacts, listSpec, fieldCatalog)), [large, contacts, listSpec, fieldCatalog]);
-  const sortedContacts = useMemo(() => (large ? [] : sortContacts(filteredContacts, { sortField, sortDirection }, teamMembers)), [large, filteredContacts, sortField, sortDirection, teamMembers]);
+  const filteredContacts = useMemo(() => (serverList ? [] : filterContacts(contacts, listSpec, fieldCatalog)), [serverList, contacts, listSpec, fieldCatalog]);
+  const sortedContacts = useMemo(() => (serverList ? [] : sortContacts(filteredContacts, { sortField, sortDirection }, teamMembers)), [serverList, filteredContacts, sortField, sortDirection, teamMembers]);
   // Large sub-account: one page at a time.
-  const largeList = useLargeContacts({ accountId, enabled: large && activeTab === "Contacts", spec: listSpec, page, pageSize, version: listVersion });
+  const largeList = useLargeContacts({ accountId, enabled: serverList && activeTab === "Contacts", spec: listSpec, page, pageSize, version: listVersion });
 
   // Rows shown stay known, so a selection made over several pages can be used.
   useEffect(() => {
-    if (!large || !largeList.rows.length) return;
+    if (!serverList || !largeList.rows.length) return;
     setContacts(prev => {
       const by = new Map(prev.map(c => [c.id, c]));
       largeList.rows.forEach(c => by.set(c.id, c));
       return Array.from(by.values()).slice(-5000);
     });
-  }, [large, largeList.rows]);
+  }, [serverList, largeList.rows]);
 
   // Pagination Slice
-  const listTotal = large ? (largeList.total ?? 0) : sortedContacts.length;
-  const listLoading = loading || (large && largeList.loading && !largeList.quick);
+  const listTotal = serverList ? (largeList.total ?? 0) : sortedContacts.length;
+  const listLoading = loading || (serverList && largeList.loading && !largeList.quick);
   const totalPages = Math.max(1, Math.ceil(listTotal / pageSize));
   const paginatedContacts = useMemo(() => {
-    if (large) return largeList.rows;
+    if (serverList) return largeList.rows;
     const start = (page - 1) * pageSize;
     return sortedContacts.slice(start, start + pageSize);
-  }, [large, largeList.rows, sortedContacts, page, pageSize]);
+  }, [serverList, largeList.rows, sortedContacts, page, pageSize]);
 
   // The list's filters and sort go to the contact page too: on the VPS its previous / next and "12 / 4,475" come from
   // the server for the whole list, across pages.
@@ -675,15 +681,15 @@ export default function AccountContacts() {
 
   // The contact page's previous / next follow this list's order (a large list: the page on screen).
   const listIds = useMemo(() => {
-    if (large) return paginatedContacts.map(c => c.id);
+    if (serverList) return paginatedContacts.map(c => c.id);
     const start = Math.max(0, (page - 1) * pageSize - 200);
     return sortedContacts.slice(start, start + 500).map(c => c.id);
-  }, [large, paginatedContacts, sortedContacts, page, pageSize]);
+  }, [serverList, paginatedContacts, sortedContacts, page, pageSize]);
 
   // Contacts were deleted and this page no longer exists.
   useEffect(() => {
-    if (large && largeList.total !== null && !largeList.loading && page > totalPages) setPage(totalPages);
-  }, [large, largeList.total, largeList.loading, page, totalPages]);
+    if (serverList && largeList.total !== null && !largeList.loading && page > totalPages) setPage(totalPages);
+  }, [serverList, largeList.total, largeList.loading, page, totalPages]);
 
   // Column Sort Handler
   const handleSort = (field) => {
@@ -738,7 +744,7 @@ export default function AccountContacts() {
   };
 
   const handleSelectAllAcrossPages = async () => {
-    if (!large) {
+    if (!serverList) {
       setSelected(sortedContacts.map(c => c.id));
       setSelectAllAcrossPages(true);
       return;
@@ -1498,9 +1504,14 @@ export default function AccountContacts() {
     { id: "recent_activity", field: "last_activity_at", dir: "desc" },
     { id: "least_recent_activity", field: "last_activity_at", dir: "asc" }
   ].map((o) => ({ ...o, text: t(`list.sort.${o.id}`) }));
-  const sortColumn = ALL_52_COLUMNS.find(c => c.key === sortField);
+  // Every field the list can be sorted by: its columns and the contact custom fields (a large list: what the server sorts).
+  const sortableFields = [
+    ...ALL_52_COLUMNS.filter((c) => !serverList || c.key === "created_date" || isApiSort(c.key)).map((c) => ({ key: c.key, label: colLabel(c) })),
+    ...contactFieldDefs.map((cf) => ({ key: `custom.${cf.id}`, label: cf.field_name || cf.name || cf.label || cf.id })),
+  ].filter((f, i, all) => all.findIndex((x) => x.key === f.key) === i);
+  const sortColumn = ALL_52_COLUMNS.find(c => c.key === sortField) || sortableFields.find((f) => f.key === sortField);
   const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.text
-    || (sortColumn ? colLabel(sortColumn) : t("list.sort.custom"));
+    || (sortColumn ? `${sortColumn.key.startsWith("custom.") ? sortColumn.label : colLabel(sortColumn)} ${sortDirection === "asc" ? "↑" : "↓"}` : t("list.sort.custom"));
   const rangeStart = listTotal === 0 ? 0 : (page - 1) * pageSize + 1;
   const rangeEnd = Math.min(page * pageSize, listTotal);
   const pageAllSelected = paginatedContacts.length > 0 && paginatedContacts.every(c => selectedSet.has(c.id));
@@ -1786,6 +1797,41 @@ export default function AccountContacts() {
                         </button>
                       );
                     })}
+                    {/* Any field + direction + Clear (GoHighLevel). A large list sorts on the server: only its sortable fields. */}
+                    <div className={MENU_SEP} />
+                    <div className="space-y-1.5 px-2.5 py-1.5" role="group" aria-label={t("list.sort.any_field")}>
+                      <label htmlFor="sort-any-field" className="block text-[11.5px] font-medium text-ink-3">{t("list.sort.any_field")}</label>
+                      <select
+                        id="sort-any-field"
+                        className={cn(FIELD, "h-8 text-[12.5px]")}
+                        value={sortField}
+                        onChange={(e) => { setSortField(e.target.value); setPage(1); }}
+                      >
+                        {sortableFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                      </select>
+                      <div className="flex items-center gap-1" role="radiogroup" aria-label={t("list.sort.direction")}>
+                        {["asc", "desc"].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            role="radio"
+                            aria-checked={sortDirection === d}
+                            onClick={() => { setSortDirection(d); setPage(1); }}
+                            className={cn("h-7 flex-1 rounded-md border text-[12px] transition-colors", sortDirection === d ? "border-primary/60 bg-primary/10 text-ink" : "border-line-2 text-ink-3 hover:text-ink")}
+                          >
+                            {d === "asc" ? t("list.sort.ascending") : t("list.sort.descending")}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="text-[12px] text-blue-300 hover:underline disabled:opacity-50 disabled:no-underline"
+                        disabled={sortField === "created_date" && sortDirection === "desc"}
+                        onClick={() => { setSortField("created_date"); setSortDirection("desc"); setPage(1); setShowSortDropdown(false); }}
+                      >
+                        {t("list.sort.clear")}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1799,16 +1845,16 @@ export default function AccountContacts() {
               )}
 
               <div className="ml-auto flex items-center gap-2">
-                {large && (largeList.quick || largeList.slow) && (
+                {serverList && (largeList.quick || largeList.slow) && (
                   <span className="text-[12.5px] text-ink-3" role="status">
                     {largeList.quick ? t("list.large.quick") : t("list.large.looking", { total: formatNumber(accountTotal) })}
                   </span>
                 )}
-                {large && largeList.error && largeList.rows.length > 0 && (
+                {serverList && largeList.error && largeList.rows.length > 0 && (
                   <span className="text-[12.5px] text-amber-300" role="status">{t("list.large.missing")}</span>
                 )}
                 <span className="hidden text-[12.5px] tabular-nums text-ink-3 sm:inline">
-                  {large && largeList.total === null ? t("list.large.counting") : t("list.count", { count: listTotal, formatted: formatNumber(listTotal) })}
+                  {serverList && largeList.total === null ? t("list.large.counting") : t("list.count", { count: listTotal, formatted: formatNumber(listTotal) })}
                 </span>
                 <div className="relative" ref={columnPickerRef}>
                   <Button
@@ -2075,7 +2121,7 @@ export default function AccountContacts() {
                   ) : paginatedContacts.length === 0 ? (
                     <tr>
                       <td colSpan={visibleColumns.length + 1}>
-                        {large && largeList.error ? (
+                        {serverList && largeList.error ? (
                           <EmptyState
                             icon={Search}
                             title={t("list.empty.error_title")}
@@ -2259,7 +2305,7 @@ export default function AccountContacts() {
             {/* Pagination */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
               <p className="tabular-nums">
-                {large && largeList.total === null && paginatedContacts.length > 0
+                {serverList && largeList.total === null && paginatedContacts.length > 0
                   ? <Trans t={t} i18nKey="list.pager.first_matches" values={{ count: paginatedContacts.length }} components={{ b: <span className="text-ink-2" /> }} />
                   : listTotal === 0
                   ? t("list.pager.none")
@@ -2315,7 +2361,7 @@ export default function AccountContacts() {
                     type="button"
                     aria-label={t("list.pager.next")}
                     onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                    disabled={page >= totalPages || (large && largeList.loading)}
+                    disabled={page >= totalPages || (serverList && largeList.loading)}
                     className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
                   >
                     <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />

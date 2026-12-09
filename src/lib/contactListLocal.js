@@ -44,8 +44,11 @@ export function filterContacts(contacts, spec, fieldCatalog) {
 export function sortContacts(contacts, { sortField, sortDirection }, members) {
   return [...contacts].sort((a, b) => {
     if (sortField === "last_activity_at") return compareByLastActivity(a, b, sortDirection);
-    let valA = a[sortField] ?? "";
-    let valB = b[sortField] ?? "";
+    const custom = typeof sortField === "string" && sortField.startsWith("custom.") ? sortField.slice(7) : null;
+    let valA = (custom ? a.custom_fields?.[custom] : a[sortField]) ?? "";
+    let valB = (custom ? b.custom_fields?.[custom] : b[sortField]) ?? "";
+    if (Array.isArray(valA)) valA = valA.join(", ");
+    if (Array.isArray(valB)) valB = valB.join(", ");
     if (sortField === "lead_score") {
       // The scoring backend writes `score`; older / manual records use `lead_score`.
       valA = Number(a.lead_score ?? a.score ?? 0) || 0;

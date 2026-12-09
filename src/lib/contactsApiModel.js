@@ -20,7 +20,13 @@ export function contactsBackendFor(accountId, env = {}) {
 }
 
 /** Sorts the API can do (others fall back to newest first). */
-export const API_SORTS = new Set(["created_date", "updated_at", "last_activity_at", "first_name", "last_name", "email", "company", "phone", "status", "source", "job_title"]);
+export const API_SORTS = new Set(["created_date", "updated_at", "last_activity_at", "first_name", "last_name", "email", "company", "phone", "status", "source", "job_title",
+  // server/src/repo/contacts.js SORTS: any column of the list (GoHighLevel "sort by any field").
+  "name", "city", "state", "country", "postal_code", "address", "timezone", "website", "assigned_to", "created_source", "last_activity_type", "date_of_birth", "lead_score", "tags",
+  "middle_name", "suffix", "prefix", "nickname", "industry", "company_size", "annual_revenue", "linkedin_url", "twitter", "facebook", "secondary_phone",
+  "secondary_email", "fax", "contact_method", "follow_up_date"]);
+/** A sort the server knows: a column above, or a custom field ("custom.<id>"). */
+export const isApiSort = (sort) => API_SORTS.has(sort) || /^custom\.[A-Za-z0-9_-]{1,128}$/.test(String(sort || ""));
 
 const has = (v) => v !== undefined && v !== null && v !== "" && v !== "all";
 const hasConditions = (f) => Boolean(f) && Array.isArray(f.groups) && f.groups.some((g) => (g?.conditions || []).some((c) => c?.field));
@@ -75,7 +81,7 @@ export function specToQuery(spec = {}, { importListKey = null, tz = null } = {})
   if (hasConditions(spec.conditions)) query.conditions = spec.conditions;
   if (query.conditions || query.list_conditions || query.list_id) query.tz = tz || browserTimeZoneName();
   const sort = spec.sortField || "created_date";
-  if (API_SORTS.has(sort)) query.sort = sort;
+  if (isApiSort(sort)) query.sort = sort;
   else {
     query.sort = "created_date";
     unsupported.push(`sorting by ${sort}`);

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { createSmartList, deleteSmartList, listSmartLists, updateSmartList } from "@/lib/smartListsApi";
+import { useFilterLookups } from "@/components/contacts/useFilterLookups";
 import {
   Trash2, ListFilter, Plus, Search, Edit2, Copy, ExternalLink
 } from "lucide-react";
@@ -62,7 +63,8 @@ export default function SmartListsView({
     return () => { cancelled = true; };
   }, [teamMembers, accountId]);
   const members = teamMembers !== undefined ? teamMembers || [] : loadedMembers;
-  const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
+  const lookups = useFilterLookups(accountId);
+  const catalog = useMemo(() => buildFieldCatalog(customFields, { members, lookups }), [customFields, members, lookups]);
   const [internalLists, setInternalLists] = useState([]);
   const [internalLoading, setInternalLoading] = useState(false);
   const [search, setSearch] = useState("");

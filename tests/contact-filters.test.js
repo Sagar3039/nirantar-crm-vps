@@ -119,7 +119,7 @@ describe('the filter drawer model', () => {
 
   it('fields come in GoHighLevel sections, custom fields by folder, and the search narrows them', () => {
     const sections = S.catalogSections(catalog);
-    assert.deepEqual(sections.map((s) => s.section), ['Contact information', 'DND', 'Contact activity', 'General Info', 'Custom fields']);
+    assert.deepEqual(sections.map((s) => s.section), ['Contact information', 'DND', 'Contact activity', 'Opportunity information', 'Client portal', 'Attribution', 'General Info', 'Custom fields']);
     assert.ok(sections[0].fields.some((f) => f.label === 'Owner'));
     const labels = sections[0].fields.map((f) => f.label);
     assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b)), 'alphabetical in a section');
@@ -205,5 +205,47 @@ describe('custom field types', () => {
     assert.equal(customAnswer({ field_type: 'monetary' }, '1,500'), 1500);
     assert.equal(customAnswer({ field_type: 'text' }, ['a', 'b']), 'a, b');
     assert.equal(customAnswer(undefined, 'x'), 'x');
+  });
+});
+
+describe('GoHighLevel list parity filters', () => {
+  it('new fields: age, wildcard name, tag is / is not / is any of, email status, followers', () => {
+    const c = { first_name: 'John', last_name: 'Smith', date_of_birth: '1990-06-20', tags: ['VIP'], email_verification: { status: 'valid' }, followers: ['u1'] };
+    const ev = (field, operator, value) => S.evaluateCondition(c, { field, operator, value }, S.STANDARD_FIELDS, Date.parse('2026-06-15T12:00:00Z'));
+    assert.equal(S.ageOf('1990-06-20', Date.parse('2026-06-15T12:00:00Z')), 35);
+    assert.equal(S.ageOf('nope'), null);
+    assert.equal(ev('wildcard_name', 'is', 'jo*'), true);
+    assert.equal(ev('wildcard_name', 'is', 'sm?th'), true);
+    assert.equal(ev('wildcard_name', 'is', 'j.hn'), false, 'a dot is a plain character');
+    assert.equal(ev('wildcard_name', 'is_not', '*smith'), false);
+    assert.equal(ev('tags', 'is', 'vip'), true);
+    assert.equal(ev('tags', 'is_not', 'vip'), false);
+    assert.equal(ev('tags', 'is_any_of', ['cold', 'VIP']), true);
+    assert.equal(ev('email_status', 'is', 'valid'), true);
+    assert.equal(ev('followers', 'has_any', ['u1']), true);
+  });
+
+  it('filters on other records send the list to the server, others do not', () => {
+    const one = (field) => ({ match: 'any', groups: [{ match: 'all', conditions: [{ field, operator: 'is_not_empty' }] }] });
+    for (const f of ['opportunity_pipeline', 'workflow_active', 'last_appointment', 'last_email_opened', 'portal_offer', 'attr_last_utm_source', 'primary_company', 'whatsapp_status']) assert.equal(S.needsServer(one(f)), true, f);
+    for (const f of ['first_name', 'tags', 'age', 'email_status', 'dnd_gmb', 'wildcard_name']) assert.equal(S.needsServer(one(f)), false, f);
+    assert.equal(S.needsServer(null), false);
+  });
+
+  it('pipelines, stages, workflows, offers and courses become named choices', () => {
+    const cat = S.buildFieldCatalog([], {
+      members: [{ id: 'u1', name: 'Priya' }],
+      lookups: { pipelines: [{ id: 'pl1', name: 'Sales', stages: [{ id: 'st1', name: 'New' }] }], workflows: [{ id: 'wf1', name: 'Welcome' }], offers: [{ id: 'of1', name: 'Gold' }], courses: [{ id: 'c1', title: 'Basics' }] },
+    });
+    const def = (k) => cat.find((f) => f.key === k);
+    assert.deepEqual(def('opportunity_pipeline').optionLabels, { pl1: 'Sales' });
+    assert.deepEqual(def('opportunity_stage').optionLabels, { st1: 'Sales › New' });
+    assert.deepEqual(def('workflow_finished').options, ['wf1']);
+    assert.deepEqual(def('portal_product').optionLabels, { c1: 'Basics' });
+    assert.deepEqual(def('followers').optionLabels, { u1: 'Priya' });
+    assert.equal(def('opportunity_status').optionLabels.won, 'Won');
+    assert.equal(S.describeCondition({ field: 'workflow_active', operator: 'is_any_of', value: ['wf1'] }, cat), 'Workflow (Active) is any of Welcome');
+    assert.equal(cat.filter((f) => f.section === 'Attribution').length, 28);
+    assert.equal(def('attr_first_utm_source').label, 'UTM Source (first attribution)');
   });
 });
