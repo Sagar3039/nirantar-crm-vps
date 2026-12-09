@@ -307,7 +307,8 @@
       "email": "Correo",
       "whatsapp": "WhatsApp",
       "notes": "Notas",
-      "call": "Llamadas"
+      "call": "Llamadas",
+      "activities": "Actividades"
     },
     "hide_notes": "Ocultar notas",
     "show_notes": "Mostrar notas"
@@ -315,5 +316,45 @@
   "load_older": "Cargar mensajes anteriores",
   "loading": "Cargando mensajes…",
   "no_messages_title": "Aún no hay mensajes",
-  "no_messages_body": "Escribe un mensaje abajo para iniciar la conversación con {{name}}."
+  "no_messages_body": "Escribe un mensaje abajo para iniciar la conversación con {{name}}.",
+  "activities": {
+    "kind_label": "Tipo de actividad",
+    "kinds": {
+      "all": "Todas las actividades",
+      "appointment": "Citas",
+      "opportunity": "Oportunidades",
+      "payment": "Pagos",
+      "invoice": "Facturas",
+      "ai_log": "Registros de acciones de IA"
+    },
+    "appointment": "Cita “{{title}}” · {{status}}",
+    "opportunity": "Oportunidad “{{title}}” · {{stage}}",
+    "payment": "Pago {{amount}} · {{status}}",
+    "invoice": "Factura {{number}} · {{amount}} · {{status}}",
+    "ai_log": "El agente de IA respondió por {{channel}}: {{preview}}",
+    "untitled": "Sin título",
+    "statuses": {
+      "scheduled": "Programada",
+      "confirmed": "Confirmada",
+      "rescheduled": "Reprogramada",
+      "cancelled": "Cancelada",
+      "completed": "Completada",
+      "no_show": "No asistió",
+      "open": "Abierta",
+      "won": "Ganada",
+      "lost": "Perdida",
+      "abandoned": "Abandonada",
+      "succeeded": "Pagado",
+      "pending": "Pendiente",
+      "failed": "Fallido",
+      "refunded": "Reembolsado",
+      "partially_refunded": "Reembolsado en parte",
+      "draft": "Borrador",
+      "sent": "Enviada",
+      "partially_paid": "Pagada en parte",
+      "paid": "Pagada",
+      "void": "Anulada",
+      "recurring": "Recurrente"
+    }
+  }
 }

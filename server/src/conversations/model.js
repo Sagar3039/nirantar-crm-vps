@@ -394,8 +394,10 @@ const IS_OPS = ["is", "is_not"];
 const WHEN_OPS = ["after", "before"];
 export const CONVERSATION_FILTER_TYPES = {
   assigned: IS_OPS, mention: ["is"], tag: IS_OPS, channel: IS_OPS, direction: IS_OPS, status: IS_OPS, source: IS_OPS, dnd: ["is"],
-  last_message: WHEN_OPS, created: WHEN_OPS,
+  last_message: WHEN_OPS, created: WHEN_OPS, follower: IS_OPS, outbound_type: IS_OPS, sla: IS_OPS,
 };
+export const OUTBOUND_KINDS = ["manual", "workflow", "bulk", "ai"];
+export const SLA_FILTER_VALUES = ["overdue", "due_soon", "on_track", "any"];
 const FILTER_CHANNEL_TYPES = ["sms", "whatsapp", "email", "call", "live_chat", "facebook", "instagram"];
 export const MAX_FILTER_CONDITIONS = 12;
 
@@ -420,6 +422,8 @@ export function parseConversationFilters(raw) {
     if (c.type === "channel" && !FILTER_CHANNEL_TYPES.includes(value)) throw new InputError("Unknown channel.");
     if (c.type === "direction" && !["inbound", "outbound"].includes(value)) throw new InputError("Direction is inbound or outbound.");
     if (c.type === "dnd" && !["on", "off"].includes(value)) throw new InputError("DND is on or off.");
+    if (c.type === "outbound_type" && !OUTBOUND_KINDS.includes(value)) throw new InputError("Last outbound message type is manual, workflow, bulk or ai.");
+    if (c.type === "sla" && !SLA_FILTER_VALUES.includes(value)) throw new InputError("SLA is overdue, due_soon, on_track or any.");
     if ((c.type === "last_message" || c.type === "created") && !Number.isFinite(Date.parse(value))) throw new InputError("A date filter needs a date.");
     return { type: c.type, op: c.op, value };
   });

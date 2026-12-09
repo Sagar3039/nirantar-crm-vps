@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from "react";
+import { ACTIVITY_KINDS, ThreadActivityRow, mergeThreadActivities, useThreadActivities } from "@/components/conversations/ThreadActivities";
 import {
   MessageSquare,
   Phone,
@@ -235,7 +236,8 @@ export default function ChatThread({
   const [isSeedingSnippets, setIsSeedingSnippets] = useState(false);
   const [internalSnippets, setInternalSnippets] = useState([]);
   const [showNoteFilter, setShowNoteFilter] = useState(true);
-  const [threadChannelFilter, setThreadChannelFilter] = useState("all"); // "all" | "sms" | "email" | "whatsapp" | "notes" | "call"
+  const [threadChannelFilter, setThreadChannelFilter] = useState("all"); // "all" | "sms" | "email" | "whatsapp" | "notes" | "call" | "activities"
+  const [threadActivityKind, setThreadActivityKind] = useState("all"); // with "activities": all | appointment | opportunity | payment | invoice | ai_log
   const [showCcBcc, setShowCcBcc] = useState(false);
   const [emailCc, setEmailCc] = useState("");
   // Email: the chosen From ({ kind, email, provider?, name }) and the rich-text body (`message` keeps its plain text)
@@ -566,9 +568,12 @@ export default function ChatThread({
     }
   };
 
+  // Appointments, opportunities, payments, invoices and AI replies of the contact, inline (src/components/conversations/ThreadActivities.jsx).
+  const threadActivities = useThreadActivities(accountId, contact?.id);
   // Filter messages: optionally hide internal notes or filter by channel
   const displayMessages = useMemo(() => {
-    return messages.filter((m) => {
+    if (threadChannelFilter === "activities") return mergeThreadActivities([], threadActivities, threadActivityKind);
+    const shown = messages.filter((m) => {
       if (!showNoteFilter && m.type === "note") return false;
       if (threadChannelFilter === "all") return true;
       if (threadChannelFilter === "notes") return m.type === "note";
@@ -578,7 +583,8 @@ export default function ChatThread({
       if (threadChannelFilter === "call") return m.type === "call" || Boolean(m.call_status);
       return true;
     });
-  }, [messages, showNoteFilter, threadChannelFilter]);
+    return threadChannelFilter === "all" ? mergeThreadActivities(shown, threadActivities) : shown;
+  }, [messages, showNoteFilter, threadChannelFilter, threadActivities, threadActivityKind]);
 
   // Build session / day groups matching screenshot ("Session 03: Feb 14, 2025")
   const groupedMessages = useMemo(() => {
@@ -910,7 +916,7 @@ export default function ChatThread({
         <div className={cn("flex items-center justify-between border-b border-line bg-surface-1 py-1 text-[12px]", compact ? "px-3" : "px-4")}>
           <div className="flex items-center gap-1 overflow-x-auto py-0.5" role="group" aria-label={t("thread.filter.label")}>
             <span className="text-[11.5px] font-medium text-ink-4 mr-1">{t("thread.filter.prefix")}</span>
-            {["all", "sms", "email", "whatsapp", "notes", "call"].map((id) => ({ id, label: t(`thread.filter.options.${id}`) })).map((f) => (
+            {["all", "sms", "email", "whatsapp", "notes", "call", "activities"].map((id) => ({ id, label: t(`thread.filter.options.${id}`) })).map((f) => (
               <button
                 key={f.id}
                 type="button"
@@ -925,6 +931,17 @@ export default function ChatThread({
                 {f.label}
               </button>
             ))}
+            {threadChannelFilter === "activities" && (
+              <select
+                aria-label={t("thread.activities.kind_label")}
+                value={threadActivityKind}
+                onChange={(e) => setThreadActivityKind(e.target.value)}
+                className="ml-1 h-6 rounded border border-line-2 bg-surface-2 px-1 text-[11.5px] text-ink-2"
+              >
+                <option value="all">{t("thread.activities.kinds.all")}</option>
+                {ACTIVITY_KINDS.map((k) => <option key={k} value={k}>{t(`thread.activities.kinds.${k}`)}</option>)}
+              </select>
+            )}
           </div>
 
           {messages.some((m) => m.type === "note") && (
@@ -975,6 +992,7 @@ export default function ChatThread({
                 );
               }
 
+              if (item.data?._activity) return <ThreadActivityRow key={item.key} activity={item.data._activity} />;
               const m = item.data;
               const isIncoming = m.direction === "inbound" || m.from === "contact" || m.isIncoming === true;
               const retry = retryActionFor(m);

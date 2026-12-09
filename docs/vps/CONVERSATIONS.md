@@ -222,6 +222,29 @@ the "Reply STOP to opt out." line on bulk SMS, the 30-day STOP-rate warning): `s
 - The DND toggles never write a history row: a later non-stop row would unblock a number Twilio still blocks.
 - Tests: `server/test/contact-consent-history.test.js`, `tests/consent-history.test.js`.
 
+## 5c. SLA, views and filters (GoHighLevel parity)
+
+Migration `999zzy_inbox_sla_parity.sql`, code `server/src/conversations/sla.js` (pure rules, mirrored in
+`src/lib/inboxSla.js`) and `server/src/conversations/inbox.js`.
+
+- **SLA clocks.** The activities triggers keep four "waiting since" times on `conversations`, one per way of counting a
+  reply: `sla_since_h` (people only), `_hw` (+ workflow / bulk), `_ha` (+ AI agent), `_hwa` (any). The clock starts
+  at the customer's first message after the last counted reply and stops at the next counted reply. The sub-account's
+  Settings > Set SLA (`inbox_sla_settings`) picks the column and the Due Soon / Overdue targets (common or per channel).
+  Waits that began before SLA was switched on are not tracked. Dismiss sets `sla_dismissed_at` (all users or admins).
+- **List.** `GET /conversations` returns `sla { status, since, due_soon_at, overdue_at }`, `last_manual_at`,
+  `last_outbound_kind`; `?sort=latest|oldest|manual_latest|manual_oldest` (keyset); filter types `sla`, `follower`
+  (`contacts.extra.followers`, GIN index), `outbound_type` (manual / workflow / bulk / ai).
+- **Saved views** (`inbox_views`, personal, at most 30): name + rail, tab, channel, sort, filters. "Followed by me" is
+  built in (Follower is me).
+- **Analytics** `GET /conversations/response-stats?from&to` (at most 92 days): waits, first / average response,
+  overdue, by user and channel, plus open SLAs now.
+- **Thread Activities** `GET /conversations/:key/activities`: the contact's appointments, opportunities, payments,
+  invoices and AI agent replies (at most 50 each), shown inline in the thread.
+- **Trigger links**: merge tags after the host are filled in for the clicking contact (URL-encoded; never in the
+  host); folders (`trigger_link_folders`, `trigger_links.folder_id`).
+- Not done: "selected workflows only" for the SLA reply rule (all workflows count, or none).
+
 ## 6. Gaps vs the Firebase version (not ported yet)
 
 - Billing hooks: wallet prepay / usage records / refunds of failed messages, call `timeLimit` (whoPays). Platform-paid

@@ -91,7 +91,10 @@
       "source": "Origen",
       "dnd": "No molestar (DND)",
       "last_message": "Fecha del último mensaje",
-      "created": "Contacto creado"
+      "created": "Contacto creado",
+      "follower": "Seguidor",
+      "outbound_type": "Tipo del último mensaje saliente",
+      "sla": "SLA"
     },
     "ops": {
       "is": "Es",
@@ -128,6 +131,18 @@
       "dnd": {
         "on": "Activado (cualquier canal)",
         "off": "Desactivado"
+      },
+      "outbound_type": {
+        "manual": "Manual",
+        "workflow": "Flujo de trabajo",
+        "bulk": "Acción masiva",
+        "ai": "Agente de IA"
+      },
+      "sla": {
+        "overdue": "Vencido",
+        "due_soon": "Vence pronto",
+        "on_track": "A tiempo",
+        "any": "En curso (cualquiera)"
       }
     }
   },
@@ -165,7 +180,11 @@
     "sort": {
       "latest": "Más recientes",
       "oldest": "Más antiguas",
-      "unread_first": "No leídos"
+      "unread_first": "No leídos",
+      "manual_latest": "Más recientes – Mensajes manuales",
+      "manual_oldest": "Más antiguos – Mensajes manuales",
+      "sla_overdue": "SLA vencido hace más tiempo",
+      "sla_next": "Próximo objetivo de SLA"
     },
     "remove_chip": "Quitar filtro: {{label}}",
     "finding_matches": "Buscando conversaciones que coincidan",
@@ -234,7 +253,20 @@
     "snippets": "Fragmentos",
     "trigger_links": "Enlaces de seguimiento",
     "analytics": "Analíticas",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "title": "Vistas",
+    "current": "Vista: {{name}}",
+    "all": "Todas las conversaciones",
+    "followed": "Seguidas por mí",
+    "delete": "Eliminar la vista {{name}}",
+    "create": "Crear vista",
+    "create_hint": "Guarda los filtros, el orden, el canal y la pestaña actuales.",
+    "save": "Guardar vista",
+    "name": "Nombre de la vista",
+    "saved": "Vista “{{name}}” guardada",
+    "save_failed": "No se pudo guardar la vista.",
+    "deleted": "Vista “{{name}}” eliminada",
+    "delete_failed": "No se pudo eliminar la vista."
   },
   "details": {
     "title": "Detalles",
@@ -342,5 +374,13 @@
     "select_one": "Seleccionar {{count}} contacto",
     "select_many": "Seleccionar {{count}} contactos",
     "select_other": "Seleccionar {{count}} contactos"
+  },
+  "sla": {
+    "overdue_by": "Vencido {{time}}",
+    "due_soon": "Vence pronto",
+    "on_track": "A tiempo",
+    "waiting": "Esperando respuesta desde hace {{time}}",
+    "dismiss": "Descartar SLA",
+    "dismiss_failed": "No se pudo descartar el SLA."
   }
 }

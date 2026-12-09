@@ -83,7 +83,10 @@
       "source": "Source",
       "dnd": "DND",
       "last_message": "Last Message Date",
-      "created": "Contact Created"
+      "created": "Contact Created",
+      "follower": "Follower",
+      "outbound_type": "Last Outbound Message Type",
+      "sla": "SLA"
     },
     "ops": {
       "is": "Is",
@@ -120,6 +123,18 @@
       "dnd": {
         "on": "On (any channel)",
         "off": "Off"
+      },
+      "outbound_type": {
+        "manual": "Manual",
+        "workflow": "Workflow",
+        "bulk": "Bulk action",
+        "ai": "AI agent"
+      },
+      "sla": {
+        "overdue": "Overdue",
+        "due_soon": "Due soon",
+        "on_track": "On track",
+        "any": "Running (any)"
       }
     }
   },
@@ -156,7 +171,11 @@
     "sort": {
       "latest": "Latest",
       "oldest": "Oldest",
-      "unread_first": "Unread"
+      "unread_first": "Unread",
+      "manual_latest": "Latest – Manual Messages",
+      "manual_oldest": "Oldest – Manual Messages",
+      "sla_overdue": "Longest SLA Overdue",
+      "sla_next": "Next SLA Target"
     },
     "remove_chip": "Remove filter: {{label}}",
     "finding_matches": "Finding matching conversations",
@@ -222,7 +241,20 @@
     "snippets": "Snippets",
     "trigger_links": "Trigger Links",
     "analytics": "Analytics",
-    "settings": "Settings"
+    "settings": "Settings",
+    "title": "Views",
+    "current": "View: {{name}}",
+    "all": "All conversations",
+    "followed": "Followed by me",
+    "delete": "Delete view {{name}}",
+    "create": "Create view",
+    "create_hint": "Saves the filters, sort, channel and tab you have now.",
+    "save": "Save view",
+    "name": "View name",
+    "saved": "View “{{name}}” saved",
+    "save_failed": "The view could not be saved.",
+    "deleted": "View “{{name}}” deleted",
+    "delete_failed": "The view could not be deleted."
   },
   "details": {
     "title": "Details",
@@ -315,5 +347,13 @@
     "contacts_other": "{{count}} contacts",
     "select_one": "Select {{count}} Contacts",
     "select_other": "Select {{count}} Contacts"
+  },
+  "sla": {
+    "overdue_by": "Overdue {{time}}",
+    "due_soon": "Due soon",
+    "on_track": "On track",
+    "waiting": "Waiting for a reply for {{time}}",
+    "dismiss": "Dismiss SLA",
+    "dismiss_failed": "The SLA could not be dismissed."
   }
 }

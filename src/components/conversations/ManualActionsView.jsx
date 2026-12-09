@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Check, Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
+import { Check, Trash2, Plus, CheckCircle2, Loader2, Play } from "lucide-react";
+import ManualActionsQueue from "@/components/conversations/ManualActionsQueue";
 import { toast } from "sonner";
 import { _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
 import { vpsList } from "@/lib/vpsRecords";
@@ -155,7 +156,7 @@ const workflowOf = (t) => t.automation_name || (t.automation_id ? "Untitled work
 // "SMS" / "Call" / "Task": a value the screen compares; shown through typeLabel.
 const typeOf = (t) => (t.task_type === "sms" ? "SMS" : t.task_type === "call" ? "Call" : /\bcall\b/i.test(t.title || "") ? "Call" : /\bsms\b|\btext\b/i.test(t.title || "") ? "SMS" : "Task");
 
-export default function ManualActionsView({ accountId }) {
+export default function ManualActionsView({ accountId, onOpenContact }) {
   const { t: tr } = useTranslation("conversations"); // `t` is a task throughout this screen
   const workflowLabel = (w) => (w === "Manual" ? tr("tools.manual.added_manually") : w === "Untitled workflow" ? tr("tools.manual.untitled_workflow") : w);
   const typeLabel = (type) => (type === "SMS" ? "SMS" : type === "Call" ? tr("tools.manual.type_call") : tr("tools.manual.type_task"));
@@ -163,6 +164,7 @@ export default function ManualActionsView({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [showNew, setShowNew] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false); // "Let's Start": one task at a time
   const [more, setMore] = useState({ after: null, loading: false }); // after: the last task read when there are others
   const [total, setTotal] = useState(null); // every pending task of the sub-account, counted when not all are loaded
   const [contacts, setContacts] = useState(() => new Map()); // the contacts of the tasks on screen (null: gone)
@@ -278,9 +280,14 @@ export default function ManualActionsView({ accountId }) {
         title={tr("tools.manual.title")}
         description={tr("tools.manual.description")}
         actions={
-          <Button type="button" onClick={() => setShowNew(true)}>
-            <Plus aria-hidden="true" /> {tr("tools.manual.new_title")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" disabled={!filtered.length} onClick={() => setQueueOpen(true)} data-lets-start="">
+              <Play aria-hidden="true" /> {tr("tools.manual.queue.start")}
+            </Button>
+            <Button type="button" onClick={() => setShowNew(true)}>
+              <Plus aria-hidden="true" /> {tr("tools.manual.new_title")}
+            </Button>
+          </div>
         }
       />
 
@@ -375,6 +382,20 @@ export default function ManualActionsView({ accountId }) {
         )}
       </Section>
 
+      <ManualActionsQueue
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        tasks={filtered}
+        describe={(t) => ({
+          name: contactNameOf(t),
+          type: typeLabel(typeOf(t)),
+          assignee: assigneeOf(t)?.name || "",
+          notes: t.description || "",
+          due: t.due_date ? formatDate(t.due_date, { month: "short", day: "numeric", year: "numeric" }) : "",
+        })}
+        onComplete={complete}
+        onOpenContact={onOpenContact ? (id) => { setQueueOpen(false); onOpenContact(id); } : undefined}
+      />
       <NewManualActionDialog
         open={showNew}
         onOpenChange={setShowNew}

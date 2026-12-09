@@ -5,6 +5,7 @@ import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 import { getTwilioStatus, setDefaultTwilioNumber } from "@/lib/twilioCredentialsService";
 import { useTranslation } from "@/i18n/react";
+import SlaSettingsSection from "@/components/conversations/SlaSettingsSection";
 
 /**
  * markReadOnOpen / onMarkReadOnOpenChange: the person's own "Mark conversations as read when I open them"
@@ -80,6 +81,8 @@ export default function ConversationSettingsView({ accountId, numbers = [], mark
           </div>
         </div>
       </Section>
+
+      <SlaSettingsSection accountId={accountId} />
 
       {onMarkReadOnOpenChange && (
         <Section title={t("tools.settings.reading")} description={t("tools.settings.reading_hint")}>

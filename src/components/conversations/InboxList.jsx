@@ -28,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import { unreadBadge } from "@/lib/conversationReadModel";
 import { INBOX_CHANNEL_FILTERS, channelLabel } from "@/lib/conversationChannels";
+import { SlaBadge } from "@/components/conversations/InboxSla";
 import { Segmented, EmptyState } from "@/components/app/kit";
 import {
   Tooltip,
@@ -146,6 +147,13 @@ export default function InboxList({
   filterSearching = false, // the server is still looking for matching conversations
   filterHasMore = false,
   onLoadMoreMatches,
+  // SLA (src/components/conversations/InboxSla.jsx): slaOf(id) -> live SLA or null; onDismissSla(id) when allowed.
+  slaOf,
+  slaNow,
+  onDismissSla,
+  slaSorts = false, // offer "Longest SLA Overdue" / "Next SLA Target"
+  manualSorts = false, // offer "Latest / Oldest - Manual Messages" (VPS sub-accounts)
+  viewsMenu = null, // the "Views" menu, next to the title
   className,
 }) {
   const { t } = useTranslation("conversations");
@@ -202,6 +210,7 @@ export default function InboxList({
                   <TooltipContent className="text-xs">{t("inbox.filters.title")}</TooltipContent>
                 </Tooltip>
               )}
+              {viewsMenu}
             </div>
             {onOpenGroups && (
               <button
@@ -290,6 +299,10 @@ export default function InboxList({
                   <option value="latest">{t("inbox.list.sort.latest")}</option>
                   <option value="oldest">{t("inbox.list.sort.oldest")}</option>
                   <option value="unread_first">{t("inbox.list.sort.unread_first")}</option>
+                  {manualSorts && <option value="manual_latest">{t("inbox.list.sort.manual_latest")}</option>}
+                  {manualSorts && <option value="manual_oldest">{t("inbox.list.sort.manual_oldest")}</option>}
+                  {slaSorts && <option value="sla_overdue">{t("inbox.list.sort.sla_overdue")}</option>}
+                  {slaSorts && <option value="sla_next">{t("inbox.list.sort.sla_next")}</option>}
                 </select>
                 <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
               </div>
@@ -494,6 +507,11 @@ export default function InboxList({
                         {last?.text || (last?.attachments?.length ? t("inbox.row.attachment", { name: last.attachments[0].name || t("inbox.row.file") }) : "") || c.phone || t("inbox.row.no_messages")}
                       </p>
                     </div>
+                    {slaOf?.(c.id) && (
+                      <div className="mt-1 flex">
+                        <SlaBadge sla={slaOf(c.id)} now={slaNow} onDismiss={onDismissSla ? () => onDismissSla(c.id) : undefined} />
+                      </div>
+                    )}
                   </div>
 
                   {/* Fixed right column: the time, and under it the unread count (or the hover actions / star). */}

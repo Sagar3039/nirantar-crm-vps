@@ -302,7 +302,8 @@
       "email": "Email",
       "whatsapp": "WhatsApp",
       "notes": "Notes",
-      "call": "Calls"
+      "call": "Calls",
+      "activities": "Activities"
     },
     "hide_notes": "Hide Notes",
     "show_notes": "Show Notes"
@@ -310,5 +311,45 @@
   "load_older": "Load older messages",
   "loading": "Loading messages…",
   "no_messages_title": "No Messages Yet",
-  "no_messages_body": "Write a message below to start the conversation with {{name}}."
+  "no_messages_body": "Write a message below to start the conversation with {{name}}.",
+  "activities": {
+    "kind_label": "Activity type",
+    "kinds": {
+      "all": "All activities",
+      "appointment": "Appointments",
+      "opportunity": "Opportunities",
+      "payment": "Payments",
+      "invoice": "Invoices",
+      "ai_log": "AI action logs"
+    },
+    "appointment": "Appointment “{{title}}” · {{status}}",
+    "opportunity": "Opportunity “{{title}}” · {{stage}}",
+    "payment": "Payment {{amount}} · {{status}}",
+    "invoice": "Invoice {{number}} · {{amount}} · {{status}}",
+    "ai_log": "AI agent replied by {{channel}}: {{preview}}",
+    "untitled": "Untitled",
+    "statuses": {
+      "scheduled": "Scheduled",
+      "confirmed": "Confirmed",
+      "rescheduled": "Rescheduled",
+      "cancelled": "Cancelled",
+      "completed": "Completed",
+      "no_show": "No-show",
+      "open": "Open",
+      "won": "Won",
+      "lost": "Lost",
+      "abandoned": "Abandoned",
+      "succeeded": "Paid",
+      "pending": "Pending",
+      "failed": "Failed",
+      "refunded": "Refunded",
+      "partially_refunded": "Partly refunded",
+      "draft": "Draft",
+      "sent": "Sent",
+      "partially_paid": "Partly paid",
+      "paid": "Paid",
+      "void": "Void",
+      "recurring": "Recurring"
+    }
+  }
 }

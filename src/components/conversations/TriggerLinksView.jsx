@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Search, Trash2, Copy, ExternalLink, Pencil, Loader2, MousePointerClick, Link2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Search, Trash2, Copy, ExternalLink, Pencil, Loader2, MousePointerClick, Link2, Folder } from "lucide-react";
+import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
+import { vpsList } from "@/lib/vpsRecords";
+import { checkTriggerTargetUrl } from "@/lib/triggerLinkUrl";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { normalizeTargetUrl, triggerLinkUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Page, PageHeader, PageTabs, Section, Toolbar, SearchInput, EmptyState, Pagination, StatGrid, StatCard, Field, FormDialog,
+  Page, PageHeader, PageTabs, Section, Toolbar, SearchInput, EmptyState, Pagination, StatGrid, StatCard, Field, FormDialog, NativeSelect,
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { localDayKey } from "@/lib/localeDefaults";
@@ -17,6 +20,7 @@ import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 const PAGE_SIZE = 20;
 // The links live on the VPS (server/src/conversations/triggerLinks.js).
 const pgPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/trigger-links${rest}`;
+const folderPath = (accountId, rest = "") => `/v1/accounts/${encodeURIComponent(accountId)}/trigger-link-folders${rest}`;
 // absolute (the build's API base may be "/api" on the app's own host)
 const linkUrlFor = (accountId, key) => triggerLinkUrl(key, null, accountId);
 
@@ -38,13 +42,25 @@ export default function TriggerLinksView({ accountId }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null); // { mode: "add" } | { mode: "edit", link }
-  const [form, setForm] = useState({ name: "", target_url: "" });
+  const [form, setForm] = useState({ name: "", target_url: "", folder_id: "" });
   const [saving, setSaving] = useState(false);
+  // Folders ("New Folder", "Add to Folder"); folderFilter: "all" | "none" | a folder id
+  const [folders, setFolders] = useState([]);
+  const [folderFilter, setFolderFilter] = useState("all");
+  const [folderModal, setFolderModal] = useState(null); // { folder? } add / rename
+  const [folderName, setFolderName] = useState("");
+  const [customValues, setCustomValues] = useState([]);
+  const urlRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [l, c] = await Promise.all([pgRequest("GET", pgPath(accountId)).then((r) => r.links || []), pgRequest("GET", pgPath(accountId, "/clicks")).then((r) => r.clicks || [])]);
+      const [l, c, f] = await Promise.all([
+        pgRequest("GET", pgPath(accountId)).then((r) => r.links || []),
+        pgRequest("GET", pgPath(accountId, "/clicks")).then((r) => r.clicks || []),
+        pgRequest("GET", folderPath(accountId)).then((r) => r.folders || []).catch(() => []),
+      ]);
+      setFolders(f);
       setLinks(l.sort((a, b) => String(b.created_date).localeCompare(String(a.created_date))));
       setClicks(c.sort((a, b) => String(b.clicked_at).localeCompare(String(a.clicked_at))));
       setLoadError(false);
@@ -59,24 +75,68 @@ export default function TriggerLinksView({ accountId }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return links.filter((l) => !q || `${l.name} ${l.target_url} ${l.key}`.toLowerCase().includes(q));
-  }, [links, search]);
+    return links.filter((l) => {
+      if (folderFilter === "none" && l.folder_id) return false;
+      if (folderFilter !== "all" && folderFilter !== "none" && l.folder_id !== folderFilter) return false;
+      return !q || `${l.name} ${l.target_url} ${l.key}`.toLowerCase().includes(q);
+    });
+  }, [links, search, folderFilter]);
+  const folderNameOf = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f.name])), [folders]);
+
+  // The custom values the URL can use (the "Custom values" button), read once the dialog opens.
+  useEffect(() => {
+    if (!modal || customValues.length) return;
+    vpsList(accountId, "CustomValue").then(setCustomValues).catch(() => {});
+  }, [modal, accountId, customValues.length]);
+  const insertTag = (tag) => {
+    const el = urlRef.current;
+    setForm((p) => {
+      const at = el && typeof el.selectionStart === "number" ? el.selectionStart : p.target_url.length;
+      return { ...p, target_url: p.target_url.slice(0, at) + tag + p.target_url.slice(at) };
+    });
+  };
+
+  const saveFolder = async () => {
+    const name = folderName.trim();
+    if (!name) return;
+    try {
+      if (folderModal?.folder) await pgRequest("PATCH", folderPath(accountId, `/${encodeURIComponent(folderModal.folder.id)}`), { body: { name } });
+      else await pgRequest("POST", folderPath(accountId), { body: { name } });
+      toast.success(folderModal?.folder ? t("tools.trigger.folder_renamed") : t("tools.trigger.folder_created"));
+      setFolderModal(null);
+      await load();
+    } catch (err) {
+      toast.error(err?.status === 409 ? t("tools.trigger.folder_exists") : t("tools.trigger.folder_save_failed"));
+    }
+  };
+  const removeFolder = async (f) => {
+    const ok = await confirmAction({ title: t("tools.trigger.folder_delete_title", { name: f.name }), description: t("tools.trigger.folder_delete_description"), confirmText: t("tools.trigger.delete_confirm"), tone: "danger" });
+    if (!ok) return;
+    try {
+      await pgRequest("DELETE", folderPath(accountId, `/${encodeURIComponent(f.id)}`));
+      if (folderFilter === f.id) setFolderFilter("all");
+      await load();
+    } catch {
+      toast.error(t("tools.trigger.folder_save_failed"));
+    }
+  };
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openModal = (mode, link) => {
-    setForm(link ? { name: link.name || "", target_url: link.target_url || "" } : { name: "", target_url: "" });
+    setForm(link ? { name: link.name || "", target_url: link.target_url || "", folder_id: link.folder_id || "" } : { name: "", target_url: "", folder_id: folderFilter !== "all" && folderFilter !== "none" ? folderFilter : "" });
     setModal({ mode, link });
   };
 
   const save = async () => {
     const name = form.name.trim();
     if (!name) return toast.error(t("tools.trigger.name_required"));
-    const { url, error } = normalizeTargetUrl(form.target_url);
-    if (error) return toast.error(error);
+    const { url, error } = checkTriggerTargetUrl(form.target_url, normalizeTargetUrl);
+    if (error) return toast.error(error === "tag_in_host" ? t("tools.trigger.tag_in_host") : error);
     setSaving(true);
+    const body = { name, target_url: url, folder_id: form.folder_id || null };
     try {
-      if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body: { name, target_url: url } });
-      else await pgRequest("POST", pgPath(accountId), { body: { name, target_url: url } });
+      if (modal.mode === "edit") await pgRequest("PATCH", pgPath(accountId, `/${encodeURIComponent(modal.link.id)}`), { body });
+      else await pgRequest("POST", pgPath(accountId), { body });
       toast.success(modal.mode === "edit" ? t("tools.trigger.updated") : t("tools.trigger.created"));
       setModal(null);
       await load();
@@ -112,14 +172,19 @@ export default function TriggerLinksView({ accountId }) {
         title={t("tools.trigger.title")}
         description={t("tools.trigger.description")}
         actions={
-          <Button type="button" onClick={() => openModal("add")}>
-            <Plus aria-hidden="true" /> {t("tools.trigger.add")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => { setFolderName(""); setFolderModal({}); }}>
+              <Folder aria-hidden="true" /> {t("tools.trigger.new_folder")}
+            </Button>
+            <Button type="button" onClick={() => openModal("add")}>
+              <Plus aria-hidden="true" /> {t("tools.trigger.add")}
+            </Button>
+          </div>
         }
       >
         <PageTabs
           size="sm"
-          items={[{ key: "link", label: t("tools.trigger.tab_links") }, { key: "analyze", label: t("tools.trigger.tab_analyze") }]}
+          items={[{ key: "link", label: t("tools.trigger.tab_links") }, { key: "folders", label: t("tools.trigger.tab_folders") }, { key: "analyze", label: t("tools.trigger.tab_analyze") }]}
           value={tab}
           onChange={setTab}
         />
@@ -141,6 +206,13 @@ export default function TriggerLinksView({ accountId }) {
               placeholder={t("tools.trigger.search_placeholder")}
               className="w-72"
             />
+            {folders.length > 0 && (
+              <NativeSelect size="sm" aria-label={t("tools.trigger.folder_filter")} value={folderFilter} onChange={(e) => { setFolderFilter(e.target.value); setPage(1); }} className="min-w-[160px]">
+                <option value="all">{t("tools.trigger.all_folders")}</option>
+                <option value="none">{t("tools.trigger.no_folder")}</option>
+                {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </NativeSelect>
+            )}
           </Toolbar>
 
           {loading ? (
@@ -180,7 +252,12 @@ export default function TriggerLinksView({ accountId }) {
                 <tbody className="divide-y divide-line">
                   {paginated.map((l) => (
                     <tr key={l.id} className="transition-colors hover:bg-surface-2">
-                      <td className={cn(td, "font-medium text-ink")}>{l.name}</td>
+                      <td className={cn(td, "font-medium text-ink")}>
+                        {l.name}
+                        {l.folder_id && folderNameOf[l.folder_id] && (
+                          <span className="ml-2 inline-flex items-center gap-1 rounded border border-line bg-surface-3 px-1.5 text-[11px] font-normal text-ink-3"><Folder aria-hidden="true" className="h-3 w-3" />{folderNameOf[l.folder_id]}</span>
+                        )}
+                      </td>
                       <td className={cn(td, "max-w-[240px]")}>
                         <a href={l.target_url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-blue-300 hover:text-blue-400 hover:underline" title={l.target_url}>
                           <span className="truncate">{l.target_url}</span> <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
@@ -222,9 +299,49 @@ export default function TriggerLinksView({ accountId }) {
           </p>
           <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </Section>
+      ) : tab === "folders" ? (
+        <Section flush>
+          {folders.length === 0 ? (
+            <EmptyState
+              icon={Folder}
+              title={t("tools.trigger.folders_empty_title")}
+              body={t("tools.trigger.folders_empty_body")}
+              action={<Button type="button" onClick={() => { setFolderName(""); setFolderModal({}); }}><Plus aria-hidden="true" /> {t("tools.trigger.new_folder")}</Button>}
+            />
+          ) : (
+            <ul className="divide-y divide-line" data-trigger-folders="">
+              {folders.map((f) => (
+                <li key={f.id} className="flex h-12 items-center gap-3 px-5 text-[13px]">
+                  <Folder aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                  <button type="button" className="min-w-0 flex-1 truncate text-left font-medium text-ink hover:underline" onClick={() => { setFolderFilter(f.id); setTab("link"); setPage(1); }}>{f.name}</button>
+                  <span className="text-ink-3 tabular-nums">{t("tools.trigger.folder_links", { count: links.filter((l) => l.folder_id === f.id).length })}</span>
+                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink" aria-label={t("tools.trigger.folder_rename", { name: f.name })} onClick={() => { setFolderName(f.name); setFolderModal({ folder: f }); }}>
+                    <Pencil aria-hidden="true" className="!size-3.5" />
+                  </Button>
+                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-red-400" aria-label={t("tools.trigger.folder_delete", { name: f.name })} onClick={() => removeFolder(f)}>
+                    <Trash2 aria-hidden="true" className="!size-3.5" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
       ) : (
         <Analyze links={links} clicks={clicks} loading={loading} />
       )}
+
+      <FormDialog
+        open={!!folderModal}
+        onOpenChange={(o) => { if (!o) setFolderModal(null); }}
+        title={folderModal?.folder ? t("tools.trigger.rename_folder") : t("tools.trigger.new_folder")}
+        onSubmit={saveFolder}
+        submitDisabled={!folderName.trim()}
+        size="sm"
+      >
+        <Field label={t("tools.trigger.folder_name")} required>
+          <Input autoFocus value={folderName} maxLength={80} onChange={(e) => setFolderName(e.target.value)} />
+        </Field>
+      </FormDialog>
 
       <FormDialog
         open={!!modal}
@@ -252,6 +369,7 @@ export default function TriggerLinksView({ accountId }) {
             hint={modal?.mode === "edit" ? <Trans t={t} i18nKey="tools.trigger.key_never_changes" values={{ key: modal.link.key }} components={{ code: <code className="font-mono text-ink-2" /> }} /> : undefined}
           >
             <Input
+              ref={urlRef}
               type="text"
               inputMode="url"
               autoComplete="url"
@@ -260,6 +378,16 @@ export default function TriggerLinksView({ accountId }) {
               onChange={(e) => setForm((p) => ({ ...p, target_url: e.target.value }))}
               placeholder="https://example.com/offer"
             />
+            <div className="mt-1.5 flex items-center gap-2">
+              <MergeFieldPicker onInsert={insertTag} accountId={accountId} customValues={customValues} side="bottom" />
+              <span className="text-[11.5px] text-ink-4">{t("tools.trigger.custom_values_hint")}</span>
+            </div>
+          </Field>
+          <Field label={t("tools.trigger.add_to_folder")} hint={t("common:status.optional")}>
+            <NativeSelect value={form.folder_id} onChange={(e) => setForm((p) => ({ ...p, folder_id: e.target.value }))}>
+              <option value="">{t("tools.trigger.no_folder")}</option>
+              {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </NativeSelect>
           </Field>
         </div>
       </FormDialog>
