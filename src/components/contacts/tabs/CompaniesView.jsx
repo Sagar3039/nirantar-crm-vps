@@ -42,10 +42,14 @@ import { importCompaniesOnServer } from "@/lib/companyImport";
 import { topIndustry } from "@/lib/contactListModel";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import { CompanyFilters, CompanySort, CompanyColumns } from "@/components/contacts/companies/CompanyListControls";
+import { COMPANY_COLUMNS, applyCompanyFilters, activeRuleCount, sortCompanies, nextSort, normalizeColumns, companyKey, companyValue } from "@/lib/companyListModel";
 
 /** At most this many contacts in a pick list; the rest are found by typing. */
 const PICK_MAX = 100;
 const PAGE_SIZES = [25, 50, 100];
+/** Optional columns shown as plain text (the first six have their own cells). */
+const PLAIN_COLUMNS = ["industry", "address", "city", "state", "country", "postal_code", "description", "created_at"];
 
 const contactText = (c) => `${c.first_name || ""} ${c.last_name || ""} ${c.email || ""} ${c.phone || ""} ${c.company || ""}`.toLowerCase();
 
@@ -92,6 +96,21 @@ export default function CompaniesView({
   const [linkSearch, setLinkSearch] = useState("");
   const [search, setSearch] = useState("");
   const [industryFilter, setIndustryFilter] = useState("all");
+  // Filters (rules matched all / any), sort by any column, the column chooser and row selection.
+  const [rules, setRules] = useState([]);
+  const [ruleMatch, setRuleMatch] = useState("all");
+  const [sort, setSort] = useState(null);
+  const columnsKey = `companies.columns.${accountId || "default"}`;
+  const [columns, setColumnsState] = useState(() => {
+    try { return normalizeColumns(JSON.parse(localStorage.getItem(columnsKey) || "null")); } catch { return normalizeColumns(null); }
+  });
+  const setColumns = (next) => {
+    const list = normalizeColumns(next);
+    setColumnsState(list);
+    try { localStorage.setItem(columnsKey, JSON.stringify(list)); } catch { /* private mode */ }
+  };
+  const show = (key) => columns.includes(key);
+  const [selected, setSelected] = useState(() => new Set());
   const [viewMode, setViewMode] = useState("table"); // 'table' | 'cards'
   const [selectedCompanyDrawer, setSelectedCompanyDrawer] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -222,7 +241,7 @@ export default function CompaniesView({
 
   // Filter businesses by search & industry
   const filteredBusinesses = useMemo(() => {
-    return businessList.filter((b) => {
+    const searched = businessList.filter((b) => {
       if (industryFilter !== "all" && b.industry?.toLowerCase() !== industryFilter.toLowerCase()) {
         return false;
       }
@@ -237,9 +256,20 @@ export default function CompaniesView({
       }
       return false;
     });
-  }, [businessList, search, industryFilter]);
+    return sortCompanies(applyCompanyFilters(searched, rules, ruleMatch), sort);
+  }, [businessList, search, industryFilter, rules, ruleMatch, sort]);
+  const filtering = Boolean(search.trim()) || industryFilter !== "all" || activeRuleCount(rules) > 0;
 
-  useEffect(() => { setPage(1); }, [search, industryFilter, pageSize]);
+  useEffect(() => { setPage(1); }, [search, industryFilter, pageSize, rules, ruleMatch, sort]);
+  // Selection keeps only companies still in the filtered list.
+  useEffect(() => {
+    setSelected((prev) => {
+      if (!prev.size) return prev;
+      const keep = new Set(filteredBusinesses.map(companyKey));
+      const next = new Set([...prev].filter((k) => keep.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filteredBusinesses]);
   const pagedBusinesses = filteredBusinesses.slice((page - 1) * pageSize, page * pageSize);
 
   // Metrics
@@ -560,6 +590,48 @@ export default function CompaniesView({
     }
   };
 
+  // Bulk actions on the ticked companies
+  const selectedBusinesses = useMemo(() => filteredBusinesses.filter((b) => selected.has(companyKey(b))), [filteredBusinesses, selected]);
+  const pageKeys = pagedBusinesses.map(companyKey);
+  const pageAllSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
+  const toggleOne = (b) => setSelected((prev) => {
+    const next = new Set(prev);
+    const k = companyKey(b);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
+  const togglePage = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (pageAllSelected) pageKeys.forEach((k) => next.delete(k)); else pageKeys.forEach((k) => next.add(k));
+    return next;
+  });
+  const handleExportSelected = () => {
+    if (!selectedBusinesses.length) return;
+    downloadCsvFile(exportCompaniesToCsv(selectedBusinesses), `companies_${new Date().toISOString().split("T")[0]}.csv`);
+    toast.success(t("companies.export.done", { count: selectedBusinesses.length }));
+  };
+  const handleDeleteSelected = async () => {
+    const list = selectedBusinesses;
+    if (!list.length) return;
+    if (!(await confirmAction({ title: t("companies.list.bulk_delete_title", { count: list.length }), description: t("companies.delete.description"), confirmText: t("companies.delete.confirm") }))) return;
+    toast.loading(t("companies.list.bulk_deleting", { count: list.length }), { id: "del-companies" });
+    const names = new Set(list.map(companyKey));
+    const ids = [...new Set([
+      ...list.map((b) => b.id).filter(Boolean),
+      ...dbCompanies.filter((c) => c.id && names.has(String(c.name || c.company || "").trim().toLowerCase())).map((c) => c.id),
+    ])];
+    let failed = 0;
+    for (const id of ids) {
+      try { await deleteCompany(accountId, id); } catch (err) { failed += 1; console.error("Failed to delete company:", err); }
+    }
+    await fetchDbCompanies();
+    setSelected(new Set());
+    if (selectedCompanyDrawer && names.has(companyKey(selectedCompanyDrawer))) setSelectedCompanyDrawer(null);
+    if (failed) toast.error(t("companies.list.bulk_delete_partial", { count: failed }), { id: "del-companies" });
+    else toast.success(t("companies.list.bulk_deleted", { count: list.length }), { id: "del-companies" });
+    onRefresh?.();
+  };
+
   // CSV Export
   const handleExportCsv = () => {
     const listToExport = filteredBusinesses.length > 0 ? filteredBusinesses : businessList;
@@ -675,11 +747,15 @@ export default function CompaniesView({
             </label>
           )}
 
+          <CompanyFilters rules={rules} match={ruleMatch} onChange={(next, m) => { setRules(next); setRuleMatch(m); }} />
+          <CompanySort sort={sort} onChange={setSort} />
+
           <span className="text-[12.5px] tabular-nums text-ink-3">
             {t("companies.view.count", { count: filteredBusinesses.length })}
           </span>
 
           <div className="ml-auto flex items-center gap-2">
+            {viewMode === "table" && <CompanyColumns columns={columns} onChange={setColumns} />}
             <Segmented
               items={[
                 { key: "table", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="h-3.5 w-3.5" />{t("companies.view.mode.table")}</span> },
@@ -715,12 +791,12 @@ export default function CompaniesView({
         </Section>
       ) : filteredBusinesses.length === 0 ? (
         <Section flush>
-          {search || industryFilter !== "all" ? (
+          {filtering ? (
             <EmptyState
               icon={Search}
               title={t("companies.view.no_match_title")}
               body={t("companies.view.no_match_body")}
-              action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setIndustryFilter("all"); }}>{t("companies.view.clear_search_button")}</Button>}
+              action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setIndustryFilter("all"); setRules([]); setRuleMatch("all"); }}>{t("companies.view.clear_search_button")}</Button>}
             />
           ) : (
             <EmptyState
@@ -742,28 +818,56 @@ export default function CompaniesView({
         </Section>
       ) : viewMode === "table" ? (
         <Section flush className="overflow-hidden">
+          {selected.size > 0 && (
+            <div role="toolbar" aria-label={t("companies.list.bulk_toolbar")} className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-3 py-2 text-[12.5px]">
+              <span className="font-medium text-ink">{t("companies.list.selected", { count: selected.size })}</span>
+              {selected.size < filteredBusinesses.length && (
+                <button type="button" className="text-primary hover:underline" onClick={() => setSelected(new Set(filteredBusinesses.map(companyKey)))}>
+                  {t("companies.list.select_all", { count: filteredBusinesses.length })}
+                </button>
+              )}
+              <button type="button" className="text-ink-3 hover:text-ink hover:underline" onClick={() => setSelected(new Set())}>{t("companies.list.clear_selection")}</button>
+              <div className="ml-auto flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleExportSelected}>
+                  <Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("common:actions.export")}
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleDeleteSelected} className="text-red-300 hover:text-red-200">
+                  <Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("companies.list.delete_selected")}
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full border-separate border-spacing-0 text-left">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>{t("companies.view.cols.company")}</th>
-                  <th scope="col" className={TH}>{t("companies.fields.phone")}</th>
-                  <th scope="col" className={TH}>{t("companies.fields.email")}</th>
-                  <th scope="col" className={TH}>{t("companies.fields.website")}</th>
-                  <th scope="col" className={TH}>{t("companies.fields.location")}</th>
-                  <th scope="col" className={TH}>{t("companies.view.cols.contacts")}</th>
+                  <th scope="col" className={`${TH} w-8`}>
+                    <input type="checkbox" aria-label={t("companies.list.select_page")} checked={pageAllSelected} onChange={togglePage} className="h-3.5 w-3.5 cursor-pointer accent-primary" />
+                  </th>
+                  {COMPANY_COLUMNS.filter((c) => show(c.key)).map((c) => (
+                    <th key={c.key} scope="col" className={TH} aria-sort={sort?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+                      <button type="button" onClick={() => setSort(nextSort(sort, c.key))} className="inline-flex items-center gap-1 hover:text-ink">
+                        {t(c.labelKey)}
+                        {sort?.key === c.key && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
+                      </button>
+                    </th>
+                  ))}
                   <th scope="col" className={TH}><span className="sr-only">{t("companies.view.cols.row_actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {pagedBusinesses.map((b) => {
                   const initials = b.name.slice(0, 2).toUpperCase();
+                  const isSelected = selected.has(companyKey(b));
                   return (
                     <tr
                       key={b.name}
                       onClick={() => setSelectedCompanyDrawer(b)}
-                      className="group cursor-pointer transition-colors hover:bg-surface-2"
+                      className={`group cursor-pointer transition-colors hover:bg-surface-2 ${isSelected ? "bg-primary/5" : ""}`}
                     >
+                      <td className={`${TD} w-8`} onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" aria-label={t("companies.list.select_name", { name: b.name })} checked={isSelected} onChange={() => toggleOne(b)} className="h-3.5 w-3.5 cursor-pointer accent-primary" />
+                      </td>
                       <td className={TD}>
                         <div className="flex items-center gap-2.5">
                           <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line bg-surface-3 text-[10.5px] font-medium text-ink-2">
@@ -783,7 +887,7 @@ export default function CompaniesView({
                           )}
                         </div>
                       </td>
-                      <td className={TD} onClick={(e) => e.stopPropagation()}>
+                      {show("phone") && <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.phone ? (
                           <button
                             type="button"
@@ -797,8 +901,8 @@ export default function CompaniesView({
                         ) : (
                           <span className="text-ink-4">—</span>
                         )}
-                      </td>
-                      <td className={TD} onClick={(e) => e.stopPropagation()}>
+                      </td>}
+                      {show("email") && <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.email ? (
                           <a href={`mailto:${b.email}`} className="block max-w-[180px] truncate hover:text-ink hover:underline hover:underline-offset-4">
                             {b.email}
@@ -806,8 +910,8 @@ export default function CompaniesView({
                         ) : (
                           <span className="text-ink-4">—</span>
                         )}
-                      </td>
-                      <td className={TD} onClick={(e) => e.stopPropagation()}>
+                      </td>}
+                      {show("website") && <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.website ? (
                           <a
                             href={b.website.startsWith("http") ? b.website : `https://${b.website}`}
@@ -821,11 +925,11 @@ export default function CompaniesView({
                         ) : (
                           <span className="text-ink-4">—</span>
                         )}
-                      </td>
-                      <td className={`${TD} text-ink-3`}>
+                      </td>}
+                      {show("location") && <td className={`${TD} text-ink-3`}>
                         {[b.city, b.state].filter(Boolean).join(", ") || <span className="text-ink-4">—</span>}
-                      </td>
-                      <td className={TD} onClick={(e) => e.stopPropagation()}>
+                      </td>}
+                      {show("contacts") && <td className={TD} onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
@@ -843,7 +947,15 @@ export default function CompaniesView({
                             <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                      </td>
+                      </td>}
+                      {PLAIN_COLUMNS.filter(show).map((key) => {
+                        const v = key === "created_at" ? (b.created_at ? new Date(b.created_at).toLocaleDateString() : "") : companyValue(b, key);
+                        return (
+                          <td key={key} className={`${TD} text-ink-3`}>
+                            {v ? <span className="block max-w-[220px] truncate" title={String(v)}>{v}</span> : <span className="text-ink-4">—</span>}
+                          </td>
+                        );
+                      })}
                       <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                           <button aria-label={t("companies.view.open_name", { name: b.name })} type="button" onClick={() => setSelectedCompanyDrawer(b)} className={ICON_BTN} title={t("companies.view.open_company")}>
