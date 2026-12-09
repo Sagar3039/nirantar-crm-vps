@@ -287,14 +287,34 @@ await confirmDialog();
 await until(async () => (await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id]))[0]?.status === 'stopped');
 check('workflows: Remove from workflow stops the run on the server', (await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id]))[0]?.status === 'stopped', JSON.stringify(await q('SELECT status FROM automation_runs WHERE contact_id = $1', [c2.id])));
 
-// Appointments: book from the contact page
+// Appointments: book from the contact page (railPanels/AppointmentsPanel: "Custom date/time", for a sub-account
+// without a booking calendar), saved for the contact at the time picked
 await click(rail('appointments'));
-await click(btnStarting('Book Appointment'));
-await setValue(document.querySelector('input[placeholder="Appointment title (e.g. Discovery Call)…"]'), 'Site visit');
-await setValue(document.querySelector('form input[type="date"]'), '2027-01-15');
-await click(btn('Save Appointment'));
-await until(async () => (await q("SELECT 1 FROM appointments WHERE contact_id = $1 AND title = 'Site visit'", [c2.id])).length === 1);
-check('appointments: booking from the contact page saves an appointment for the contact', (await q("SELECT 1 FROM appointments WHERE contact_id = $1 AND title = 'Site visit'", [c2.id])).length === 1, text().slice(-400));
+await until(() => btn('Add'));
+await click(btn('Add'));
+await until(() => document.querySelector('[data-testid="rail-appointment-dialog"]'));
+const customMode = [...document.querySelectorAll('[data-testid="rail-appointment-dialog"] [role="radio"], [data-testid="rail-appointment-dialog"] button')].find((b) => b.textContent.trim() === 'Custom date/time');
+await click(customMode);
+await until(() => document.querySelector('[data-testid="rail-appointment-title"]'));
+await setValue(document.querySelector('[data-testid="rail-appointment-title"]'), 'Site visit');
+await setValue(document.querySelector('[data-testid="rail-appointment-date"]'), '2027-01-15');
+await setValue(document.querySelector('[data-testid="rail-appointment-start"]'), '14:30');
+await setValue(document.querySelector('[data-testid="rail-appointment-end"]'), '15:15');
+await click(btn('Book'));
+const APPT = () => q("SELECT * FROM appointments WHERE contact_id = $1 AND title = 'Site visit'", [c2.id]);
+await until(async () => (await APPT()).length === 1);
+check('appointments: booking from the contact page saves an appointment for the contact', (await APPT()).length === 1, text().slice(-400));
+{
+  const a = (await APPT())[0] || {};
+  // 14:30-15:15 on 15 Jan 2027 in the browser's own time zone (the zone the dialog books in)
+  const wantStart = new Date('2027-01-15T14:30').toISOString();
+  const wantEnd = new Date('2027-01-15T15:15').toISOString();
+  const gotStart = a.start_time ? new Date(a.start_time).toISOString() : null;
+  const gotEnd = a.end_time ? new Date(a.end_time).toISOString() : null;
+  check('appointments: saved on the day and at the time picked, 45 minutes long',
+    gotStart === wantStart && gotEnd === wantEnd && a.extra?.date === '2027-01-15' && a.extra?.time === '14:30',
+    JSON.stringify({ start: gotStart, end: gotEnd, wantStart, wantEnd, date: a.extra?.date, time: a.extra?.time }));
+}
 await until(() => text().includes('Site visit'));
 check('appointments: and lists it', text().includes('Site visit'));
 
@@ -306,21 +326,32 @@ await click(rail('payments'));
 await until(() => text().includes('INV-77') || text().includes('Design fee'));
 check('payments: the contact\'s invoice is listed', text().includes('INV-77') || text().includes('Design fee'), text().slice(-500));
 
-// Documents: add a link, delete it
+// Documents: the Files section of railPanels/DocumentsPanel (ContactFilesSection): add a link, list it, delete it
+const FILES = () => q("SELECT doc FROM account_records WHERE collection = 'ContactFile' AND doc ->> 'contact_id' = $1", [c2.id]);
 await click(rail('documents'));
-await click(btnStarting('Add Document'));
-await click(btn('Link'));
-const urlIn = document.querySelector('input[placeholder="https://drive.google.com/…"]');
-if (urlIn) await setValue(urlIn, 'https://example.com/quote.pdf');
-const nameIn = document.querySelector('input[placeholder="e.g. Signed Agreement"]');
-if (nameIn) await setValue(nameIn, 'Quote PDF');
+await until(() => document.querySelector('section[aria-label="Files"]'));
+const filesSection = document.querySelector('section[aria-label="Files"]');
+{ // Radix opens its menu on pointerdown (or Enter), not on click
+  const trigger = btn('Add', filesSection);
+  await act(async () => { trigger?.dispatchEvent(new (w.PointerEvent || w.MouseEvent)('pointerdown', { bubbles: true, button: 0, ctrlKey: false, pointerType: 'mouse' })); }); await settle(10);
+  if (![...document.querySelectorAll('[role="menuitem"]')].length) { await act(async () => { trigger?.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await settle(10); }
+}
+await until(() => [...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent.trim() === 'Add link'));
+{ const addLink = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.trim() === 'Add link');
+  await act(async () => { addLink?.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }); await settle(10); }
+await until(() => document.querySelector('[data-testid="rail-file-url"]'));
+await setValue(document.querySelector('[data-testid="rail-file-url"]'), 'https://example.com/quote.pdf');
+await setValue(document.querySelector('[data-testid="rail-file-title"]'), 'Quote PDF');
 await click(btn('Save Link'));
-await until(async () => (await q("SELECT 1 FROM account_records WHERE collection = 'ContactFile' AND doc ->> 'contact_id' = $1", [c2.id])).length === 1);
-check('documents: a link is saved as the contact\'s file', (await q("SELECT 1 FROM account_records WHERE collection = 'ContactFile' AND doc ->> 'contact_id' = $1", [c2.id])).length === 1, text().slice(-400));
-await click(btn('Delete document'));
+await until(async () => (await FILES()).length === 1);
+const savedFile = (await FILES())[0]?.doc || {};
+check('documents: a link is saved as the contact\'s file', (await FILES()).length === 1 && /example\.com\/quote\.pdf/.test(JSON.stringify(savedFile)), JSON.stringify(savedFile).slice(0, 300) + ' ' + text().slice(-300));
+await until(() => document.querySelector('[data-testid="rail-file-row"]')?.textContent.includes('Quote PDF'));
+check('documents: and listed under Files', Boolean(document.querySelector('[data-testid="rail-file-row"]')?.textContent.includes('Quote PDF')), document.querySelector('section[aria-label="Files"]')?.textContent.slice(0, 300));
+await click(document.querySelector('[data-testid="rail-file-delete"]'));
 await confirmDialog();
-await until(async () => (await q("SELECT 1 FROM account_records WHERE collection = 'ContactFile' AND doc ->> 'contact_id' = $1", [c2.id])).length === 0);
-check('documents: delete removes it', (await q("SELECT 1 FROM account_records WHERE collection = 'ContactFile' AND doc ->> 'contact_id' = $1", [c2.id])).length === 0);
+await until(async () => (await FILES()).length === 0);
+check('documents: delete removes it', (await FILES()).length === 0);
 
 // Audit logs
 await act(async () => { const wk = createWorker({ pool: pgdb.pool, handlers: [auditEntriesHandler] }); while ((await wk.runOnce()) > 0); });
