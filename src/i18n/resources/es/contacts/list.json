@@ -145,7 +145,7 @@
       "add_tags": "Agregar etiquetas",
       "add_to_workflow": "Agregar a un flujo de trabajo",
       "request_reviews": "Solicitar reseñas",
-      "set_company": "Asignar empresa",
+      "set_company": "Gestionar empresa",
       "create_opportunities": "Gestionar oportunidades",
       "remove_tags": "Quitar etiquetas",
       "tag_by_field": "Etiquetar por valor de campo",
@@ -258,7 +258,16 @@
     "churned": "Perdidos",
     "edit": "Editar la lista inteligente {{name}}",
     "new": "Nueva lista",
-    "manage": "Gestionar listas"
+    "manage": "Gestionar listas",
+    "menu": "Opciones de la lista {{name}}",
+    "edit_item": "Editar",
+    "clone": "Clonar",
+    "mark_default": "Marcar como predeterminada",
+    "unmark_default": "Quitar como predeterminada",
+    "export": "Exportar esta lista",
+    "delete": "Eliminar lista inteligente",
+    "default_set": "Contactos se abrirá en {{name}} para ti.",
+    "default_cleared": "Contactos se abrirá en Todos los contactos para ti."
   },
   "table": {
     "label": "Tabla de contactos",
@@ -408,12 +417,22 @@
     "other": "Otro"
   },
   "company": {
-    "title": "Asignar empresa",
-    "description_one": "Asigna el nombre de la empresa a {{count}} contacto seleccionado.",
-    "description_many": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
-    "description_other": "Asigna el nombre de la empresa a {{count}} contactos seleccionados.",
+    "title": "Gestionar empresa",
+    "description_one": "Reemplaza o quita la empresa del {{count}} contacto seleccionado.",
+    "description_many": "Reemplaza o quita la empresa de los {{count}} contactos seleccionados.",
+    "description_other": "Reemplaza o quita la empresa de los {{count}} contactos seleccionados.",
     "update": "Actualizar empresa",
-    "placeholder": "Talleres Cinco Estrellas"
+    "placeholder": "Talleres Cinco Estrellas",
+    "mode_label": "Qué hacer",
+    "mode": {
+      "replace": "Reemplazar",
+      "remove": "Quitar"
+    },
+    "remove_action": "Quitar empresa",
+    "remove_help_one": "El contacto seleccionado se quedará sin nombre de empresa y sin vínculo con una empresa.",
+    "remove_help_many": "Los {{count}} contactos seleccionados se quedarán sin nombre de empresa y sin vínculo con una empresa.",
+    "remove_help_other": "Los {{count}} contactos seleccionados se quedarán sin nombre de empresa y sin vínculo con una empresa.",
+    "replace_help": "Reemplaza la empresa actual. Si en Empresas hay una con este nombre, los contactos quedan vinculados a ella."
   },
   "opps": {
     "title": "Crear oportunidades",

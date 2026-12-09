@@ -182,6 +182,27 @@ describe("bulk jobs", () => {
     assert.equal((await call("POST", "/v1/accounts/S1/jobs/contacts", "agencyOwner", { op: "add_tags", ids: ["x"], params: { tags: ["a"] }, schedule: { mode: "drip" } })).statusCode, 400);
   });
 
+  test("bulk Set Company: replace links the company of that name; remove clears name and link", async () => {
+    const ids = [];
+    for (let i = 0; i < 2; i++) ids.push((await make({ first_name: `Co${i}`, status: "cojob" })).id);
+    await db.pool.query("INSERT INTO companies (sub_account_id, id, name) VALUES ('S1', 'coAcme', 'Acme Ltd') ON CONFLICT DO NOTHING");
+    await db.pool.query("UPDATE contacts SET company_id = 'coAcme', company_name = 'Acme Ltd' WHERE id = $1", [ids[1]]);
+    const rep = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids, params: { field: "company", value: "acme ltd" } }, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(rep.actionId)).status, "completed");
+    let rows = (await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = ANY ($1) ORDER BY first_name", [ids])).rows;
+    assert.deepEqual(rows.map((r) => r.company_id), ["coAcme", "coAcme"]);
+    const other = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids: [ids[0]], params: { field: "company", value: "Nowhere Inc" } }, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(other.actionId)).status, "completed");
+    assert.deepEqual((await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = $1", [ids[0]])).rows[0], { company_name: "Nowhere Inc", company_id: null }, "replacing never keeps the old company link");
+    const rm = await ok("POST", "/v1/accounts/S1/jobs/contacts", { op: "set_field", ids, params: { field: "company_remove" } }, "agencyOwner", 201);
+    assert.equal(rm.title, "Remove company (2 contacts)");
+    await drain();
+    rows = (await db.pool.query("SELECT company_name, company_id FROM contacts WHERE id = ANY ($1)", [ids])).rows;
+    assert.ok(rows.every((r) => r.company_name === null && r.company_id === null));
+  });
+
   test("scheduled job waits for its time", async () => {
     const c = await make({ first_name: "Later" });
     const at = new Date(Date.now() + 3600e3).toISOString();

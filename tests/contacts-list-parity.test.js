@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isApiSort, API_SORTS } from '../src/lib/contactsApiModel.js';
 import { sortContacts } from '../src/lib/contactListLocal.js';
-import { dndSettingsFromForm, smartListChanges, smartListUpdate, ADD_DND_CHANNELS } from '../src/lib/contactListModel.js';
+import { dndSettingsFromForm, smartListChanges, smartListUpdate, ADD_DND_CHANNELS, pickDefaultList, defaultListStorageKey } from '../src/lib/contactListModel.js';
 
 const page = readFileSync(new URL('../src/pages/account/AccountContacts.jsx', import.meta.url), 'utf8');
 
@@ -58,5 +58,22 @@ describe('Add Contact DND', () => {
     assert.equal(dndSettingsFromForm({}), null);
     assert.equal(dndSettingsFromForm(null), null);
     assert.ok(ADD_DND_CHANNELS.includes('inbound'));
+  });
+});
+
+describe('smart list tab menu', () => {
+  it('mark as default: per person and sub-account, only a list that still exists', () => {
+    assert.notEqual(defaultListStorageKey('u1', 'S1'), defaultListStorageKey('u2', 'S1'));
+    assert.equal(pickDefaultList('Leads', ['All', 'Leads'], []), 'Leads');
+    assert.equal(pickDefaultList('VIP', ['All'], [{ name: 'VIP' }]), 'VIP');
+    assert.equal(pickDefaultList('Gone', ['All'], [{ name: 'VIP' }]), null);
+    assert.equal(pickDefaultList(null, ['All'], []), null);
+  });
+  it('export this list exports the whole list, not the ticked rows', () => {
+    assert.match(page, /exportOnServer\(\{ wholeList: true \}\)/);
+    assert.match(page, /const selected = wholeList \? \[\] : selectedRef\.current;/);
+  });
+  it('bulk company: replace or remove', () => {
+    assert.match(page, /field: "company_remove"/);
   });
 });

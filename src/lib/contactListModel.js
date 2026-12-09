@@ -235,3 +235,12 @@ export function dndSettingsFromForm(form) {
   for (const ch of ADD_DND_CHANNELS) if (form[ch]) out[ch] = true;
   return Object.keys(out).length ? out : null;
 }
+
+/** "Mark as default" (smart list tab menu): the list a person opens Contacts on, kept per person and sub-account. */
+export const defaultListStorageKey = (uid, accountId) => `contacts.defaultList.${uid || "anon"}.${accountId || ""}`;
+/** The remembered default list name, if that list still exists (built-in names always do). */
+export function pickDefaultList(stored, builtIn = [], custom = []) {
+  const name = typeof stored === "string" ? stored.trim() : "";
+  if (!name) return null;
+  return builtIn.includes(name) || custom.some((sl) => sl?.name === name) ? name : null;
+}

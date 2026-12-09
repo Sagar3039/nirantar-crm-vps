@@ -11,7 +11,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronDown,
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
-  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Check, Pencil, RefreshCw,
+  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Copy, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
@@ -62,7 +62,7 @@ import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
 import { customFieldObject } from "@/lib/customFieldValues";
-import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, dndSettingsFromForm, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
+import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListStorageKey, dndSettingsFromForm, pickDefaultList, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
@@ -406,6 +406,8 @@ export default function AccountContacts() {
   const [oppValue, setOppValue] = useState("");
   // GoHighLevel "Manage opportunities": create new, update existing (stage / status), or both.
   const [oppMode, setOppMode] = useState("create");
+  // Bulk "Set Company" (GoHighLevel "Manage companies"): replace the company, or remove it.
+  const [companyMode, setCompanyMode] = useState("replace");
   const [oppStatus, setOppStatus] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -880,14 +882,16 @@ export default function AccountContacts() {
     return exportOnServer();
   };
 
-  const exportFileName = () => (selected.length > 0
-    ? `selected-contacts-${selected.length}.csv`
+  const exportFileName = (picked = selected) => (picked.length > 0
+    ? `selected-contacts-${picked.length}.csv`
     : `contacts-${activeSmartList.toLowerCase().replace(/\s+/g, "-")}.csv`);
 
   // VPS sub-account: a server job builds the CSV (every contact custom field included) and the file is downloaded when
   // it is done; it keeps going if this tab is closed and can be downloaded again from Bulk Actions.
-  const exportOnServer = async () => {
+  // wholeList: "Export this list" (smart list tab menu) - every contact in the list, whatever is ticked.
+  const exportOnServer = async ({ wholeList = false } = {}) => {
     if (exportingRef.current) return;
+    const selected = wholeList ? [] : selectedRef.current;
     const filters = selected.length > 0 ? null : jobFiltersFor(listSpec);
     // A hand-picked list (saved contact ids) is exported by its ids.
     const listIds = selected.length === 0 && !filters ? (await queryContactIds(accountId, serverSpec(listSpec))).ids || [] : null;
@@ -909,7 +913,7 @@ export default function AccountContacts() {
         toast.error(final?.last_error || t("list.toasts.export_failed"), { id });
         return;
       }
-      saveBlob(await pgDownloadExport(accountId, res.actionId), exportFileName());
+      saveBlob(await pgDownloadExport(accountId, res.actionId), exportFileName(selected));
       toast.success(t("list.toasts.exported", { total: formatNumber(Number(final.stats?.exported ?? res.total)) }), { id });
     } catch (err) {
       console.error("Export failed:", err);
@@ -920,6 +924,33 @@ export default function AccountContacts() {
   };
 
   const exportingRef = useRef(false);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // "Mark as default": the list this person opens Contacts on (unless a link names one).
+  const defaultListKey = defaultListStorageKey(authUser?.uid, accountId);
+  const [defaultList, setDefaultList] = useState(null);
+  const defaultAppliedRef = useRef(null);
+  useEffect(() => {
+    let stored = null;
+    try { stored = window.localStorage.getItem(defaultListKey); } catch { stored = null; }
+    setDefaultList(stored);
+    if (defaultAppliedRef.current === defaultListKey || !authUser?.uid) return;
+    if (new URLSearchParams(window.location.search).get("smartList")) { defaultAppliedRef.current = defaultListKey; return; }
+    const name = pickDefaultList(stored, DEFAULT_SMART_LISTS, customSmartLists);
+    if (name) { setActiveSmartList(name); defaultAppliedRef.current = defaultListKey; }
+    else if (!stored || DEFAULT_SMART_LISTS.includes(stored) || customSmartLists.length) defaultAppliedRef.current = defaultListKey;
+  }, [defaultListKey, authUser?.uid, customSmartLists]);
+  const toggleDefaultList = (name) => {
+    const next = defaultList === name ? null : name;
+    try {
+      if (next) window.localStorage.setItem(defaultListKey, next);
+      else window.localStorage.removeItem(defaultListKey);
+    } catch { /* private window: not remembered */ }
+    setDefaultList(next);
+    toast.success(next ? t("list.views.default_set", { name: listLabel(name) }) : t("list.views.default_cleared"));
+  };
+  const listLabel = (name) => (DEFAULT_SMART_LISTS.includes(name) ? t(`list.views.${name.toLowerCase()}`) : name);
 
   // CSV Import Handlers
   const handleImportCsv = async (e) => {
@@ -1324,6 +1355,13 @@ export default function AccountContacts() {
   // Bulk Manage Companies
   const handleSaveCompanies = async () => {
     if (!selected.length) return;
+    if (companyMode === "remove") {
+      if (await startBulkJob("set_field", [...selected], { field: "company_remove" })) {
+        setShowManageCompaniesModal(false);
+        setSelected([]);
+      }
+      return;
+    }
     if (!newCompanyName.trim()) {
       toast.error(t("list.toasts.company_required"));
       return;
@@ -1758,20 +1796,38 @@ export default function AccountContacts() {
                   >
                     {isCustom ? tab.name : t(`list.views.${tab.name.toLowerCase()}`)}
                   </button>
-                  {isCustom && isCurrent && (
-                    <button
-                      aria-label={t("list.views.edit", { name: tab.name })}
-                      type="button"
-                      onClick={() => {
-                        const sl = customSmartLists.find(s => s.name === tab.name);
-                        setEditingSmartList(sl || { name: tab.name });
-                        setShowAddSmartListModal(true);
-                      }}
-                      className="ml-0.5 grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
-                    >
-                      <Pencil aria-hidden="true" className="h-3 w-3" />
-                    </button>
-                  )}
+                  {isCurrent && (() => {
+                    const sl = isCustom ? customSmartLists.find(s => s.name === tab.name) : null;
+                    return (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            aria-label={t("list.views.menu", { name: listLabel(tab.name) })}
+                            type="button"
+                            className="ml-0.5 grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+                          >
+                            <MoreVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          {isCustom && (
+                            <DropdownMenuItem onSelect={() => { setEditingSmartList(sl || { name: tab.name }); setShowAddSmartListModal(true); }}>
+                              <Pencil aria-hidden="true" /> {t("list.views.edit_item")}
+                            </DropdownMenuItem>
+                          )}
+                          {isCustom && sl && <DropdownMenuItem onSelect={() => handleDuplicateSmartList(sl)}><Copy aria-hidden="true" /> {t("list.views.clone")}</DropdownMenuItem>}
+                          <DropdownMenuItem onSelect={() => toggleDefaultList(tab.name)}>
+                            <Star aria-hidden="true" /> {defaultList === tab.name ? t("list.views.unmark_default") : t("list.views.mark_default")}
+                          </DropdownMenuItem>
+                          {canExport && <DropdownMenuItem onSelect={() => exportOnServer({ wholeList: true })}><Download aria-hidden="true" /> {t("list.views.export")}</DropdownMenuItem>}
+                          {isCustom && sl && <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => handleDeleteSmartList(sl)} className="text-red-300 focus:text-red-300"><Trash2 aria-hidden="true" /> {t("list.views.delete")}</DropdownMenuItem>
+                          </>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -2888,20 +2944,41 @@ export default function AccountContacts() {
           footer={
             <>
               <Button variant="outline" size="sm" onClick={() => setShowManageCompaniesModal(false)}>{t("common:actions.cancel")}</Button>
-              <Button size="sm" onClick={handleSaveCompanies}>{t("list.company.update")}</Button>
+              <Button size="sm" onClick={handleSaveCompanies}>{companyMode === "remove" ? t("list.company.remove_action") : t("list.company.update")}</Button>
             </>
           }
         >
-          <label htmlFor="bulk-company" className={LABEL}>{t("list.add.fields.company")}</label>
-          <input
-            id="bulk-company"
-            type="text"
-            autoComplete="organization"
-            placeholder={t("list.company.placeholder")}
-            value={newCompanyName}
-            onChange={e => setNewCompanyName(e.target.value)}
-            className={FIELD}
-          />
+          <div className="mb-3 flex gap-1" role="radiogroup" aria-label={t("list.company.mode_label")}>
+            {["replace", "remove"].map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={companyMode === m}
+                onClick={() => setCompanyMode(m)}
+                className={cn("h-8 flex-1 rounded-md border px-2 text-[12px] transition-colors", companyMode === m ? "border-primary/60 bg-primary/10 text-ink" : "border-line-2 text-ink-3 hover:text-ink")}
+              >
+                {t(`list.company.mode.${m}`)}
+              </button>
+            ))}
+          </div>
+          {companyMode === "remove" ? (
+            <p className="text-[13px] text-ink-3">{t("list.company.remove_help", { count: selected.length })}</p>
+          ) : (
+            <>
+              <label htmlFor="bulk-company" className={LABEL}>{t("list.add.fields.company")}</label>
+              <input
+                id="bulk-company"
+                type="text"
+                autoComplete="organization"
+                placeholder={t("list.company.placeholder")}
+                value={newCompanyName}
+                onChange={e => setNewCompanyName(e.target.value)}
+                className={FIELD}
+              />
+              <p className="mt-1 text-[12px] text-ink-4">{t("list.company.replace_help")}</p>
+            </>
+          )}
         </ContactsDialog>
       )}
 

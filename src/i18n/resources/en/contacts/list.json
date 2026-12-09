@@ -139,7 +139,7 @@
       "add_tags": "Add Tags",
       "add_to_workflow": "Add to Workflow",
       "request_reviews": "Request Reviews",
-      "set_company": "Set Company",
+      "set_company": "Manage Company",
       "create_opportunities": "Manage Opportunities",
       "remove_tags": "Remove Tags",
       "tag_by_field": "Tag by Field Value",
@@ -248,7 +248,16 @@
     "churned": "Churned",
     "edit": "Edit smart list {{name}}",
     "new": "New List",
-    "manage": "Manage Lists"
+    "manage": "Manage Lists",
+    "menu": "Options for the list {{name}}",
+    "edit_item": "Edit",
+    "clone": "Clone",
+    "mark_default": "Mark as default",
+    "unmark_default": "Remove as default",
+    "export": "Export this list",
+    "delete": "Delete smart list",
+    "default_set": "Contacts will open on {{name}} for you.",
+    "default_cleared": "Contacts will open on All Contacts for you."
   },
   "table": {
     "label": "Contacts table",
@@ -397,11 +406,20 @@
     "other": "Other"
   },
   "company": {
-    "title": "Set Company",
-    "description_one": "Set the business name on {{count}} selected contact.",
-    "description_other": "Set the business name on {{count}} selected contacts.",
+    "title": "Manage Company",
+    "description_one": "Replace or remove the company of {{count}} selected contact.",
+    "description_other": "Replace or remove the company of {{count}} selected contacts.",
     "update": "Update Company",
-    "placeholder": "Five Star Mechanical"
+    "placeholder": "Five Star Mechanical",
+    "mode_label": "What to do",
+    "mode": {
+      "replace": "Replace",
+      "remove": "Remove"
+    },
+    "remove_action": "Remove Company",
+    "remove_help_one": "The selected contact will have no company name and no company link.",
+    "remove_help_other": "The {{count}} selected contacts will have no company name and no company link.",
+    "replace_help": "Replaces any current company. If a company with this name exists under Companies, the contacts are linked to it."
   },
   "opps": {
     "title": "Create Opportunities",
