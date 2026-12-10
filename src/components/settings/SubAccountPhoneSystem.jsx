@@ -21,6 +21,7 @@ import {
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { receivingBadge } from "@/lib/phoneSystemModel";
+import CallTrackingSection from "@/components/settings/CallTrackingSection";
 import { BuyNumberDialog, CallHandlingSection, ConnectTwilioSection, ReleaseNumberDialog, TwilioChangesNote } from "@/components/settings/PhoneSystemVps";
 import { Trans, useTranslation } from "@/i18n/react";
 import { formatRegion, isEnglish } from "@/i18n/format";
@@ -557,7 +558,7 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
         </Section>
       )}
 
-      {vps ? <CallHandlingSection accountId={accountId} canEdit={canEdit} /> : (
+      {vps ? <><CallTrackingSection accountId={accountId} canEdit={canEdit} reloadKey={status} /><CallHandlingSection accountId={accountId} canEdit={canEdit} /></> : (
       <Section title={t("phone.sub.voice.title")} description={t("phone.sub.voice.description")}>
         <div className="space-y-4 pt-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -1134,5 +1134,14 @@
   "only_person_who_started_or_sub_3": "Solo la persona que la inició o un administrador de la subcuenta puede ver sus filas.",
   "there_nothing_left_revert_none_contacts": "No queda nada que revertir: ninguno de los contactos que creó esta importación sigue en tu lista.",
   "this_import_already_being_reverted": "Esta importación ya se está revirtiendo.",
-  "wait_for_import_finish_or_cancel": "Espera a que termine la importación o cancélala primero."
+  "wait_for_import_finish_or_cancel": "Espera a que termine la importación o cancélala primero.",
+  "number_pool_can_only_use_this": "Un grupo de números solo puede usar los números de esta subcuenta.",
+  "add_at_least_one_website_for": "Añade al menos un sitio web, por ejemplo example.com.",
+  "give_number_pool_name": "Ponle un nombre al grupo de números.",
+  "one_these_numbers_already_in_another": "Uno de estos números ya está en otro grupo.",
+  "that_number_not_one_this_sub": "Ese número no es de esta subcuenta.",
+  "that_number_pool_no_longer_exists": "Ese grupo de números ya no existe.",
+  "number_on_website_ca_not_also": "El número de tu sitio web no puede estar también en el grupo.",
+  "type_phone_number_that_written_on": "Escribe el número de teléfono que aparece en tu sitio web.",
+  "sub_account_can_have_up_max": "Una subcuenta puede tener hasta {{MAX_POOLS}} grupos de números."
 }

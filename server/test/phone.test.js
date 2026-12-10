@@ -540,7 +540,7 @@ describe("call handling (TwiML)", () => {
     const { r, xml } = await inboundCall();
     assert.equal(r.statusCode, 200);
     assert.match(xml, /<Dial timeout="30" action="https:\/\/crm\.test\/webhooks\/voicemail-greeting\?/);
-    assert.match(xml, /<Number>\+15552220002<\/Number><Number>\+15557770001<\/Number>/);
+    assert.match(xml, /<Number [^>]*>\+15552220002<\/Number><Number [^>]*>\+15557770001<\/Number>/);
     assert.match(xml, /<Identity>ringA<\/Identity>/);
     assert.match(xml, /<Identity>ringB<\/Identity>/);
     assert.doesNotMatch(xml, /<Identity>agencyOwner<\/Identity>/);
@@ -555,7 +555,7 @@ describe("call handling (TwiML)", () => {
     const next = await hook(qs("/webhooks/voice-route-next", { accountId: "S1", callSid: sid, step: 1 }), { AccountSid: AC, CallSid: sid, DialCallStatus: "no-answer" });
     assert.equal(next.statusCode, 200);
     assert.match(next.body, /<Identity>ringB<\/Identity>/);
-    assert.match(next.body, /<Number>\+15552220002<\/Number>/);
+    assert.match(next.body, /<Number [^>]*>\+15552220002<\/Number>/);
     assert.match(next.body, /action="https:\/\/crm\.test\/webhooks\/voicemail-greeting/, "last step -> voicemail");
     const done = await hook(qs("/webhooks/voice-route-next", { accountId: "S1", callSid: sid, step: 1 }), { AccountSid: AC, CallSid: sid, DialCallStatus: "completed", DialCallDuration: "42" });
     assert.equal(done.body, '<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
@@ -623,6 +623,26 @@ describe("call handling (TwiML)", () => {
     assert.equal(unsigned.statusCode, 200);
     assert.doesNotMatch(unsigned.body, /Wendy/);
     await setCall({ call_routing: { whisper: { enabled: false } } });
+  });
+
+  test("who picked up is kept on the call, once, from signed requests", async () => {
+    await setCall({ call_routing: { mode: "simultaneous", users: ["ringA", "ringB"] } });
+    await db.pool.query("INSERT INTO phone_number_labels (sub_account_id, digits, phone_number, source, campaign) VALUES ('S1', $1, $2, 'Google Ads', 'Spring')", [N_MAIN.slice(-10), N_MAIN]);
+    const { sid, xml } = await inboundCall({ From: "+15558880055" });
+    assert.match(xml, /<Client statusCallbackEvent="answered" statusCallback="https:\/\/crm\.test\/webhooks\/call-answered\?accountId=S1&amp;callSid=/);
+    const row = async () => (await db.pool.query("SELECT a.data, c.source FROM activities a LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.id = $1", [`call_${sid}`])).rows[0];
+    assert.equal((await row()).data.tracking.campaign, "Spring");
+    assert.equal((await row()).source, "Google Ads", "a new contact gets the number's source");
+    const path = qs("/webhooks/call-answered", { accountId: "S1", callSid: sid });
+    const post = (to, o) => hook(path, { AccountSid: AC, CallSid: callSid(), CallStatus: "in-progress", To: to }, o);
+    assert.equal((await post("client:ringA", { sig: "bad" })).statusCode, 403);
+    assert.equal((await row()).data.answered_by, undefined);
+    assert.equal((await post("client:outsider")).statusCode, 204);
+    assert.equal((await row()).data.answered_by, undefined, "only people who take calls here");
+    await post("client:ringB");
+    await post("client:ringA");
+    assert.equal((await row()).data.answered_by, "ringB");
+    await db.pool.query("DELETE FROM phone_number_labels");
   });
 
   test("voicemail greeting (spoken / recorded / off) and missed-call text-back once per call", async () => {

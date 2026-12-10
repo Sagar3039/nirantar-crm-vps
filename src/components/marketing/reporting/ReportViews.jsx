@@ -1,19 +1,16 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from "recharts";
 import {
   Users, GitBranch, DollarSign, LineChart as LineChartIcon, Megaphone, Download, CalendarCheck, Phone, Mail,
-  Target, PhoneMissed, Clock, Percent, MessageSquare, XCircle, Trophy, Timer, PhoneIncoming, PhoneOutgoing,
+  Target, PhoneMissed, Clock, Percent, MessageSquare, XCircle, Trophy, Timer,
 } from "lucide-react";
-import { loadOfType } from "@/lib/accountStats";
-import { cn } from "@/lib/utils";
-import { formatCallDuration } from "@/lib/callUtils";
 import { Button } from "@/components/ui/button";
 import { Section, StatCard, StatGrid, EmptyState, NativeSelect, fieldClass } from "@/components/app/kit";
 import { RANGE_PRESETS, resolveRange, toCsv, downloadCsv, formatDuration, fmtCurrency, fmtCents } from "./reportData";
 import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
-import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
+import { formatNumber } from "@/i18n/format";
 
 /** Tab labels are read when drawn, so they follow the chosen language. */
 const reportTab = (key) => ({ key, get label() { return tr(`marketing:reports.tabs.${key}`); } });
@@ -26,6 +23,8 @@ export const REPORT_TABS = [
   reportTab("messaging"),
   reportTab("sales"),
 ];
+/** A sub-account's tabs: the agency's, and what each person did. */
+export const ACCOUNT_REPORT_TABS = [...REPORT_TABS.slice(0, 4), reportTab("agents"), ...REPORT_TABS.slice(4)];
 
 const STATUS_COLORS = { lead: "#2563eb", prospect: "hsl(var(--chart-pale))", customer: "#10b981", churned: "#ef4444", unqualified: "#94a3b8" };
 export const tick = { fill: "hsl(var(--ink-3))", fontSize: 11 };
@@ -37,9 +36,9 @@ export const tooltipProps = {
 };
 
 /** Tab + date range live in the URL (?tab=&range=&from=&to=) so a report can be bookmarked or shared. */
-export function useReportState() {
+export function useReportState(tabs = REPORT_TABS) {
   const [params, setParams] = useSearchParams();
-  const tab = REPORT_TABS.some((rt) => rt.key === params.get("tab")) ? params.get("tab") : "overview";
+  const tab = tabs.some((rt) => rt.key === params.get("tab")) ? params.get("tab") : "overview";
   const preset = RANGE_PRESETS.some((p) => p.key === params.get("range")) ? params.get("range") : "30d";
   const from = params.get("from") || "";
   const to = params.get("to") || "";
@@ -204,7 +203,6 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
         <Section title={t("reports.calls.summary")} description={t("reports.calls.summaryBody")} flush actions={<ExportButton filename={file("calls")} rows={rows} columns={cols} />}>
           {r.total ? <DataTable columns={cols} rows={rows} /> : <EmptyState compact icon={Phone} title={t("reports.empty.calls")} body={t("reports.empty.callsBody")} />}
         </Section>
-        <CallLogSection accountId={report.accountId || (linkBase.startsWith("/account/") ? linkBase.split("/")[2] : null)} />
       </>
     );
   }
@@ -385,171 +383,6 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
         </Section>
       </div>
     </>
-  );
-}
-
-function CallLogSection({ accountId }) {
-  const { t } = useTranslation("marketing");
-  const [calls, setCalls] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("all"); // "all" | "inbound" | "outbound" | "missed"
-  const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    if (!accountId) return;
-    setLoading(true);
-    loadOfType(accountId, "call", { max: 300 })
-      .then(({ items }) => {
-        const list = items
-          .sort((a, b) => new Date(b.created_date || b.created_at || b.timestamp || 0) - new Date(a.created_date || a.created_at || a.timestamp || 0))
-          .slice(0, 100);
-        setCalls(list);
-      })
-      .catch((e) => {
-        console.warn("Failed to load call activity:", e);
-        setCalls([]);
-      })
-      .finally(() => setLoading(false));
-  }, [accountId]);
-
-  const filtered = useMemo(() => {
-    return calls.filter((c) => {
-      const isInbound = c.direction === "inbound" || c.call_direction === "inbound";
-      const isMissed = c.call_status === "no-answer" || c.call_status === "busy" || c.call_status === "failed" || c.call_status === "canceled" || c.status === "missed";
-      if (filter === "inbound" && !isInbound) return false;
-      if (filter === "outbound" && isInbound) return false;
-      if (filter === "missed" && !isMissed) return false;
-      if (search.trim()) {
-        const queryStr = search.toLowerCase();
-        const corpus = `${c.contact_name || ""} ${c.from_number || ""} ${c.to_number || ""} ${c.title || ""}`.toLowerCase();
-        if (!corpus.includes(queryStr)) return false;
-      }
-      return true;
-    });
-  }, [calls, filter, search]);
-
-  const exportRows = filtered.map((c) => ({
-    date: formatDateTime(c.created_date || c.created_at || c.timestamp || Date.now()),
-    direction: c.direction || c.call_direction || "outbound",
-    contact: c.contact_name || "Unknown",
-    from: c.from_number || "—",
-    to: c.to_number || "—",
-    status: c.call_status || c.status || "completed",
-    duration: c.duration ? `${c.duration}s` : "0s"
-  }));
-  const exportCols = [
-    { key: "date", label: t("reports.log.date") },
-    { key: "direction", label: t("reports.log.direction") },
-    { key: "contact", label: t("reports.log.contact") },
-    { key: "from", label: t("reports.range.from") },
-    { key: "to", label: t("reports.range.toLabel") },
-    { key: "status", label: t("reports.log.status") },
-    { key: "duration", label: t("reports.log.duration") }
-  ];
-
-  return (
-    <Section
-      flush
-      title={t("reports.log.title")}
-      description={t("reports.log.body")}
-      actions={<ExportButton filename="call-logs.csv" rows={exportRows} columns={exportCols} />}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-2.5">
-        <div className="flex items-center gap-1">
-          {["all", "inbound", "outbound", "missed"].map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setFilter(k)}
-              className={cn(
-                "rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors",
-                filter === k ? "bg-surface-4 text-ink font-semibold" : "text-ink-3 hover:bg-surface-2 hover:text-ink"
-              )}
-            >
-              {t(`reports.log.filter.${k}`)}
-            </button>
-          ))}
-        </div>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t("reports.log.filterPlaceholder")}
-          className="h-7 w-48 rounded border border-line-2 bg-surface-2 px-2 text-xs text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
-        />
-      </div>
-
-      {loading ? (
-        <p className="py-8 text-center text-xs text-ink-3">{t("reports.log.loading")}</p>
-      ) : filtered.length === 0 ? (
-        <EmptyState compact icon={Phone} title={t("reports.log.none")} body={t("reports.log.noneBody")} />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-line bg-surface-2/40 text-ink-3">
-                <th className="px-4 py-2 font-medium">{t("reports.log.date")}</th>
-                <th className="px-4 py-2 font-medium">{t("reports.log.direction")}</th>
-                <th className="px-4 py-2 font-medium">{t("reports.log.contact")}</th>
-                <th className="px-4 py-2 font-medium">{t("reports.log.number")}</th>
-                <th className="px-4 py-2 font-medium">{t("reports.log.status")}</th>
-                <th className="px-4 py-2 font-medium">{t("reports.log.duration")}</th>
-                <th className="px-4 py-2 font-medium text-right">{t("reports.log.recording")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {filtered.map((c) => {
-                const isInbound = c.direction === "inbound" || c.call_direction === "inbound";
-                const isMissed = c.call_status === "no-answer" || c.call_status === "busy" || c.call_status === "failed";
-                const audioUrl = c.recording_url || c.media_url || null;
-                return (
-                  <tr key={c.id} className="hover:bg-surface-2/60 transition-colors">
-                    <td className="px-4 py-2.5 text-ink-2 tabular-nums whitespace-nowrap">
-                      {formatDate(c.created_date || c.created_at || c.timestamp || Date.now(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className={cn(
-                        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
-                        isInbound ? "bg-emerald-500/10 text-emerald-300" : "bg-blue-500/10 text-blue-300"
-                      )}>
-                        {isInbound ? <PhoneIncoming className="w-3 h-3" /> : <PhoneOutgoing className="w-3 h-3" />}
-                        {isInbound ? t("reports.calls.inbound") : t("reports.calls.outbound")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 font-medium text-ink">
-                      {c.contact_name || t("reports.log.unknown")}
-                    </td>
-                    <td className="px-4 py-2.5 text-ink-3 font-mono text-[11.5px]">
-                      {isInbound ? (c.from_number || "—") : (c.to_number || "—")}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className={cn(
-                        "rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
-                        isMissed ? "bg-red-500/10 text-red-300" : "bg-surface-3 text-ink-2"
-                      )}>
-                        {c.call_status || c.status || t("reports.calls.completed")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 tabular-nums text-ink-2">
-                      {c.duration ? formatCallDuration(Number(c.duration)) : "00:00"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      {audioUrl ? (
-                        <audio controls className="h-6 w-44 inline-block" src={audioUrl}>
-                          {t("reports.log.noAudioSupport")}
-                        </audio>
-                      ) : (
-                        <span className="text-ink-4">{t("reports.log.noAudio")}</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
   );
 }
 

@@ -5,7 +5,8 @@
     "appointments": "Appointments",
     "calls": "Calls",
     "messaging": "Email & SMS",
-    "sales": "Opportunities & Sales"
+    "sales": "Opportunities & Sales",
+    "agents": "Agents"
   },
   "range": {
     "label": "Date range",
@@ -171,29 +172,5 @@
     "growthBody": "Add contacts or opportunities, or pick a wider date range.",
     "statuses": "No contact statuses yet",
     "statusesBody": "Set a status on contacts to see the split here."
-  },
-  "log": {
-    "date": "Date & Time",
-    "direction": "Direction",
-    "contact": "Contact",
-    "status": "Status",
-    "duration": "Duration",
-    "number": "Number",
-    "recording": "Recording",
-    "title": "Call Logs",
-    "body": "Recent calls placed and received with audio recordings",
-    "filter": {
-      "all": "all",
-      "inbound": "inbound",
-      "outbound": "outbound",
-      "missed": "missed"
-    },
-    "filterPlaceholder": "Filter calls…",
-    "loading": "Loading call logs…",
-    "none": "No call logs found",
-    "noneBody": "Call activity will appear here once calls are initiated or received.",
-    "unknown": "Unknown Contact",
-    "noAudioSupport": "Your browser does not support audio playback.",
-    "noAudio": "No audio"
   }
 }

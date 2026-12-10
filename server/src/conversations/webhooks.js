@@ -27,6 +27,7 @@ import { insertContact, updateContact } from "../repo/contacts.js";
 import * as tenancy from "../repo/tenancy.js";
 import { checkActiveUser, checkAccountAccess, isSuspendedInSubAccount } from "../auth/permissions.js";
 import * as repo from "./repo.js";
+import { trackingFor } from "../phone/callTracking.js";
 import * as M from "./model.js";
 import { storeActivityMedia, twilioMediaRef } from "./inboundMedia.js";
 import { handleGroupEvent, saveGroupTextFromNumber } from "./groupSms.js";
@@ -314,6 +315,8 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
       const willRing = clients.length > 0 || numbers.length > 0 || routing.forward_numbers.length > 0;
       const announce = Boolean(M.shouldAnnounce(rec) && willRing);
       let contact = null;
+      // The number's source, or the website visit it was shown to (src/phone/callTracking.js).
+      const tracking = await trackingFor(cx.pool, accountId, b.To).catch(() => null);
       if (callSid) {
         try {
           contact = await withTx(cx.pool, SYSTEM, async (db) => {
@@ -322,12 +325,12 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
             let c = await repo.findContactByPhone(db, accountId, from);
             if (!c && tail.length >= 7 && !/^client:/i.test(from)) {
               c = await insertContact(db, { accountId, agencyId: sub?.agency_id || null, actorUid: "system", source: "webhook",
-                input: parseContactInput({ first_name: from, last_name: "", phone: from, source: "Phone call" }) });
+                input: parseContactInput({ first_name: from, last_name: "", phone: from, source: tracking?.source || "Phone call" }) });
             }
             const inserted = await repo.insertActivity(db, {
               id: `call_${callSid}`, sub_account_id: accountId, agency_id: sub?.agency_id || null, contact_id: c?.id || null, type: "call", direction: "inbound",
               status: "ringing", title: `Inbound call from ${from || "Unknown"}`, body: "", from_number: from || null, to_number: b.To || null, provider_sid: callSid,
-              data: { contact_name: contactName(c, from || "Unknown"), owner_email: "", recording_notice: announce },
+              data: { contact_name: contactName(c, from || "Unknown"), owner_email: "", recording_notice: announce, ...(tracking ? { tracking } : {}) },
             }, { onConflict: "nothing" });
             if (inserted && c && b.To) {
               const value = M.conversationNumberValue({ ...(c.extra || {}) }, { cred, number: b.To, source: "inbound_call" });

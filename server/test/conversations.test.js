@@ -707,8 +707,8 @@ describe("voice webhooks", () => {
     const r = await hook("/webhooks/voice-inbound", { AccountSid: AC_SHARED, CallSid: sid, From: "+15551233000", To: S1_MAIN });
     assert.equal(r.statusCode, 200);
     assert.match(r.body, /<Dial timeout="20" action="https:\/\/crm\.test\/webhooks\/voicemail-greeting\?accountId=S1&amp;from=%2B15551233000&amp;callSid=CA\w+">/);
-    assert.match(r.body, /<Client><Identity>convStaff<\/Identity><Parameter name="accountId" value="S1"\/>/);
-    assert.match(r.body, /<Number>\+15557770000<\/Number>/, "forwarded to their own phone");
+    assert.match(r.body, /<Client statusCallbackEvent="answered" statusCallback="[^"]+"><Identity>convStaff<\/Identity><Parameter name="accountId" value="S1"\/>/);
+    assert.match(r.body, /<Number statusCallbackEvent="answered" statusCallback="[^"]+">\+15557770000<\/Number>/, "forwarded to their own phone");
     assert.ok(!/<Identity>noCalls</.test(r.body), "not people without Make calls");
     assert.ok(!/<Identity>viewer</.test(r.body) && !/<Identity>suspended</.test(r.body));
     assert.ok(!/<Identity>phoneStaff</.test(r.body), "my_phone only: not the browser");

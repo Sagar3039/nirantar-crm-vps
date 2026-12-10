@@ -5,6 +5,7 @@
  *   POST /webhooks/voice-route-next?accountId&callSid&step   <Dial action> of one ring step (sequential / round robin):
  *                                                           answered -> done; else the next person / number, then voicemail
  *   POST /webhooks/voice-ivr?accountId&callSid&from[&attempt] <Gather action> of the phone menu: the pressed key's option
+ *   POST /webhooks/call-answered   ?accountId&callSid         <Client> / <Number> statusCallback "answered": who picked up
  *   POST /webhooks/call-whisper    ?accountId&callSid         <Number url> / <Client url>: what the person who answers hears
  */
 import { withTx } from "../db/tx.js";
@@ -13,7 +14,7 @@ import * as repo from "../conversations/repo.js";
 import * as M from "../conversations/model.js";
 import { el, response, validTwilioSignature } from "../conversations/twilio.js";
 import { parseForm } from "../conversations/webhooks.js";
-import { ringLegTwiml, ringTwiml } from "./callRouting.js";
+import { callTakers, ringLegTwiml, ringTwiml } from "./callRouting.js";
 import { callSettings, ivrOption } from "./routingModel.js";
 
 const SYSTEM = { type: "system", id: "twilio", name: "Twilio", source: "webhook" };
@@ -109,6 +110,20 @@ export function phoneWebhookRoutes(app, { cx, log = () => {} }) {
       }
       // ring (an option's people, or everyone when no key / an unknown key twice)
       return xml(reply, await ringTwiml(cx, { ...call, sayFirst: notice }, settings, opt ? { users: opt.users, numbers: [], routeKey: `ivr_${opt.digit}` } : {}));
+    });
+
+    hooks.post("/webhooks/call-answered", async (req, reply) => {
+      const v = await verify(req);
+      if (!v) return forbidden(reply);
+      if (!v.scope) return forbidden(reply, "Invalid account scope");
+      const to = String(v.body.To || v.body.Called || "");
+      if (v.act && to && !v.act.data?.answered_by && ["in-progress", "answered"].includes(v.body.CallStatus)) {
+        const client = /^client:([A-Za-z0-9_-]{1,128})$/.exec(to)?.[1];
+        const sub = await tenancy.getSubAccountDoc(cx.pool, v.accountId);
+        const person = (await callTakers(cx, v.accountId, sub)).find((p) => (client ? p.uid === client : M.tailOf(p.data?.phone_number || p.data?.phone) === M.tailOf(to)));
+        if (person) await withTx(cx.pool, SYSTEM, (db) => repo.patchActivity(db, v.accountId, `call_${v.callSid}`, { data: { answered_by: person.uid } }));
+      }
+      return reply.code(204).send();
     });
 
     const whisper = async (req, reply) => {

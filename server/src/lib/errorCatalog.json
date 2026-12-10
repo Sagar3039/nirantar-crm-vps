@@ -29,6 +29,7 @@
     "A new document must be a draft without signatures.": "new_document_must_draft_without_signatures",
     "A note needs text (at most 20,000 characters).": "note_needs_text_at_most_20",
     "A number of days must be a whole number from 0.": "number_days_must_whole_number_from",
+    "A number pool can only use this sub-account's own numbers.": "number_pool_can_only_use_this",
     "A page's sections must be a list.": "page_s_sections_must_list",
     "A paid invoice cannot be voided. Record a refund instead.": "paid_invoice_cannot_voided_record_refund",
     "A path is not a file path.": "path_not_file_path",
@@ -54,6 +55,7 @@
     "Add 1 to 50 lines.": "add_1_50_lines",
     "Add a card to start your free trial first (Settings → Billing).": "add_card_start_free_trial_first",
     "Add at least one item.": "add_at_least_one_item",
+    "Add at least one website, for example example.com.": "add_at_least_one_website_for",
     "Add up to 20 tax rates.": "add_up_20_tax_rates",
     "Add your Anthropic API key (ANTHROPIC_API_KEY) to use AI agents.": "add_anthropic_api_key_anthropic_api",
     "Add your MSG91 auth key first.": "add_msg91_auth_key_first",
@@ -257,6 +259,7 @@
     "Give the folder a name.": "give_folder_name",
     "Give the link a name.": "give_link_name",
     "Give the macro a name.": "give_macro_name",
+    "Give the number pool a name.": "give_number_pool_name",
     "Give the pipeline a name.": "give_pipeline_name",
     "Give the section a name.": "give_section_name",
     "Give the site a URL slug before publishing.": "give_site_url_slug_before_publishing",
@@ -341,6 +344,7 @@
     "Offer not found in this account.": "offer_not_found_in_this_account",
     "One of the contacts no longer exists. Refresh and try again.": "one_contacts_no_longer_exists_refresh",
     "One of the custom fields you picked no longer exists. Pick it again.": "one_custom_fields_picked_no_longer",
+    "One of these numbers is already in another pool.": "one_these_numbers_already_in_another",
     "Online payment of payment links needs the Razorpay connection (not connected yet).": "online_payment_payment_links_needs_razorpay",
     "Online payments are not connected yet. Pay by bank transfer / UPI; the platform records the payment and your wallet or invoice is updated.": "online_payments_not_connected_yet_pay",
     "Only Platform Admins and Agency Owners can add new team members.": "only_platform_admins_and_agency_owners",
@@ -526,6 +530,8 @@
     "That link opens a web page, not a file. Open the picture or file itself and copy its address.": "that_link_opens_web_page_not",
     "That number is not assigned to this sub-account.": "that_number_not_assigned_this_sub",
     "That number is not assigned to this sub-account. Pick one of its numbers.": "that_number_not_assigned_this_sub_2",
+    "That number is not one of this sub-account's numbers.": "that_number_not_one_this_sub",
+    "That number pool no longer exists.": "that_number_pool_no_longer_exists",
     "That person is a platform admin and already has access to every sub-account.": "that_person_platform_admin_and_already",
     "That person is already on this sub-account's team.": "that_person_already_on_this_sub",
     "That person is disabled in this sub-account.": "that_person_disabled_in_this_sub",
@@ -597,6 +603,7 @@
     "The missed-call text can be at most 640 characters.": "missed_call_text_can_at_most",
     "The new name is the same as the old one.": "new_name_same_as_old",
     "The notification names a bucket or file that isn't ours.": "notification_names_bucket_or_file_that",
+    "The number on your website can't also be in the pool.": "number_on_website_ca_not_also",
     "The number this group uses is no longer assigned to this sub-account.": "number_this_group_uses_no_longer",
     "The opportunity must be an object.": "opportunity_must_object",
     "The override must be Free, Gold or Platinum.": "override_must_free_gold_or_platinum",
@@ -813,6 +820,7 @@
     "Type the name of the agency exactly as it is shown to confirm.": "type_name_agency_exactly_as_shown",
     "Type the name of the workspace exactly as it is shown to confirm.": "type_name_workspace_exactly_as_shown",
     "Type the number again to confirm: releasing gives it back to Twilio and it cannot be undone.": "type_number_again_confirm_releasing_gives",
+    "Type the phone number that is written on your website.": "type_phone_number_that_written_on",
     "Unexpected token algorithm.": "unexpected_token_algorithm",
     "Unknown AI action.": "unknown_ai_action",
     "Unknown SaaS action.": "unknown_saas_action",
@@ -1641,6 +1649,14 @@
       "regex": "^([\\s\\S]+?) rejected this key\\. Check it and try again\\.$",
       "params": [
         "label"
+      ]
+    },
+    {
+      "key": "sub_account_can_have_up_max",
+      "english": "A sub-account can have up to {{MAX_POOLS}} number pools.",
+      "regex": "^A sub-account can have up to ([\\s\\S]+?) number pools\\.$",
+      "params": [
+        "MAX_POOLS"
       ]
     },
     {

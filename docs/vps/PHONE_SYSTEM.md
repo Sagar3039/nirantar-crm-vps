@@ -169,3 +169,9 @@ Settings live in `sub_accounts.settings` (the Firebase page's keys `incoming_cal
   there).
 - WhatsApp sender inbound URL is not part of repoint (Twilio WhatsApp senders are configured per sender in the
   console).
+
+## Call reports and call tracking
+
+- Reporting > Calls / Appointments / Agents: `server/src/admin/callReports.js` (figures), `src/components/reports/` (screens). People limited to their own data see only themselves on the Agents tab.
+- Who picked up an incoming call: `<Client>` / `<Number>` send "answered" to `/webhooks/call-answered` (Twilio signature), kept as `data.answered_by` on the call. Calls from before this release have no name.
+- Phone System > Call tracking (`server/src/phone/callTracking.js`): name, source and campaign per number; number pools for websites (the snippet shows each visitor one pool number, free again after 30 minutes, matched to calls for 24 hours). Nothing is bought here.

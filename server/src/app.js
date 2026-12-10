@@ -33,6 +33,7 @@ import { groupSmsRoutes } from "./conversations/groupSms.js";
 import { registerMessagingApi, registerMessagingPublic } from "./conversations/messagingRegister.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
 import { phoneWebhookRoutes } from "./phone/voiceWebhooks.js";
+import { callTrackingPublic, callTrackingRoutes } from "./phone/callTracking.js";
 import { phoneRoutes } from "./phone/routes.js";
 import { agencyPhoneRoutes } from "./phone/agencyRoutes.js";
 import { createWorkflowSmsService } from "./conversations/workflowSms.js";
@@ -309,6 +310,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
   /* ---- public Twilio webhooks (signature-checked, no sign-in): src/conversations/webhooks.js ------------------- */
   const conversationsCx = createConversationsContext({ pool, config });
   webhookRoutes(app, { cx: conversationsCx, identity, log: (m) => app.log.warn(m) });
+  callTrackingPublic(app, { pool, publicBase: conversationsCx.publicBase }); // website snippet of call tracking
   phoneWebhookRoutes(app, { cx: conversationsCx, log: (m) => app.log.warn(m) }); // call routing: ring steps, phone menu, whisper
   const calendars = createCalendars({ pool, config, log: (m) => app.log.warn(m) });
   calendarPublicRoutes(app, { calendars }); // booking pages + /appointment/:token links (src/calendars/routes.js)
@@ -370,6 +372,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     groupSmsRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // group texts with customers (off by default)
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });
+    callTrackingRoutes(api, { pool, HttpError, guard, publicBase: conversationsCx.publicBase });
     phoneRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // Phone System: Twilio connection, numbers, call handling
     agencyPhoneRoutes(api, { pool, HttpError, cx: conversationsCx }); // agency default Twilio + listTwilioStatuses (src/phone/agencyRoutes.js)
     quickNoteRoutes(api, { pool, HttpError }); // the caller's own Quick Notes (src/records/quickNotes.js)

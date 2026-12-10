@@ -66,11 +66,13 @@ export function ringLegTwiml(cx, call, legs, index, settings, { simultaneous = f
   if (!leg) return response([el("Redirect", {}, voicemailUrl)]);
   const action = simultaneous || last ? voicemailUrl : cx.webhookUrl("/webhooks/voice-route-next", { accountId, callSid, step: index + 1 });
   const whisper = settings.routing.whisper.enabled ? cx.webhookUrl("/webhooks/call-whisper", { accountId, callSid }) : null;
+  // Who picked up, for the call and agent reports.
+  const answered = callSid ? { statusCallbackEvent: "answered", statusCallback: cx.webhookUrl("/webhooks/call-answered", { accountId, callSid }) } : {};
   const dialAttrs = { timeout: simultaneous ? settings.timeout : settings.routing.ring_seconds_each, action, ...recordAttrs(cx, accountId, call.autoRecord) };
   const name = call.contactName ? String(call.contactName).slice(0, 80) : null;
   const targets = [
-    ...leg.numbers.map((n) => el("Number", whisper ? { url: whisper } : {}, n)),
-    ...leg.clients.map((uid) => el("Client", whisper ? { url: whisper } : {}, [
+    ...leg.numbers.map((n) => el("Number", { ...(whisper ? { url: whisper } : {}), ...answered }, n)),
+    ...leg.clients.map((uid) => el("Client", { ...(whisper ? { url: whisper } : {}), ...answered }, [
       el("Identity", {}, uid),
       el("Parameter", { name: "accountId", value: accountId }),
       ...(call.contactId ? [el("Parameter", { name: "contactId", value: call.contactId })] : []),

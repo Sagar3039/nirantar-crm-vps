@@ -5,7 +5,8 @@
     "appointments": "Citas",
     "calls": "Llamadas",
     "messaging": "Correo y SMS",
-    "sales": "Oportunidades y ventas"
+    "sales": "Oportunidades y ventas",
+    "agents": "Agentes"
   },
   "range": {
     "label": "Rango de fechas",
@@ -177,29 +178,5 @@
     "growthBody": "Agrega contactos u oportunidades, o elige un rango de fechas más amplio.",
     "statuses": "Aún no hay estados de contacto",
     "statusesBody": "Pon un estado a los contactos para ver aquí la distribución."
-  },
-  "log": {
-    "date": "Fecha y hora",
-    "direction": "Dirección",
-    "contact": "Contacto",
-    "status": "Estado",
-    "duration": "Duración",
-    "number": "Número",
-    "recording": "Grabación",
-    "title": "Registro de llamadas",
-    "body": "Llamadas recientes hechas y recibidas con grabaciones de audio",
-    "filter": {
-      "all": "todas",
-      "inbound": "entrantes",
-      "outbound": "salientes",
-      "missed": "perdidas"
-    },
-    "filterPlaceholder": "Filtrar llamadas…",
-    "loading": "Cargando el registro de llamadas…",
-    "none": "No se encontraron llamadas",
-    "noneBody": "La actividad de llamadas aparecerá aquí cuando se hagan o reciban llamadas.",
-    "unknown": "Contacto desconocido",
-    "noAudioSupport": "Tu navegador no admite la reproducción de audio.",
-    "noAudio": "Sin audio"
   }
 }

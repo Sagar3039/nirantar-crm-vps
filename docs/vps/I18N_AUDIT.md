@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 950 | 933 | 530 | 288 | 21193 | 98.7% |
+| 957 | 940 | 535 | 288 | 21347 | 98.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 23534 | 23534 | 100% | 275 | 0 | 1 |
+| es | 23656 | 23656 | 100% | 275 | 0 | 0 |
 
 ## Modules
 
@@ -75,7 +75,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
 | lib | 251 | 251 | 0 | 857 | 100% |
-| marketing | 51 | 51 | 0 | 1928 | 100% |
+| marketing | 51 | 51 | 0 | 1901 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
 | payments | 5 | 5 | 0 | 120 | 100% |
@@ -84,8 +84,9 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | portal | 4 | 4 | 0 | 83 | 100% |
 | public | 9 | 9 | 0 | 195 | 100% |
 | recordings | 5 | 5 | 0 | 109 | 100% |
+| reports | 6 | 6 | 0 | 141 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
-| settings | 74 | 74 | 0 | 3375 | 100% |
+| settings | 75 | 75 | 0 | 3415 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
 | subaccounts | 3 | 3 | 0 | 146 | 100% |

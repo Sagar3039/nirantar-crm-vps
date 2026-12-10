@@ -36,6 +36,7 @@ import { CallableError } from "./people.js";
 import { createTeam } from "./team.js";
 import { createAccounts } from "./accounts.js";
 import { createReports, rollupHandler, rebuildStaleRollups } from "./reports.js";
+import { callReportRoutes } from "./callReports.js";
 import { createAuditLogs } from "./auditLogs.js";
 import { auditEntriesHandler, pruneExpired } from "./audit.js";
 import { notificationRoutes } from "./notifications.js";
@@ -160,6 +161,7 @@ export function registerAdminApi(api, { pool, HttpError, identity, config, backe
   api.get("/platform/settings", run((req) => accounts.getPlatformSettings(req)));
   api.put("/platform/settings", run((req, b) => accounts.savePlatformSettings(req, b)));
   api.get("/accounts/:accountId/dashboard", run((req) => reports.dashboard(req, acc(req))));
+  callReportRoutes(api, { pool, run, acc }); // /accounts/:a/reports/calls | appointments | agents
   api.get("/agencies/:agencyId/dashboard", run((req) => reports.agencyDashboard(req, req.params.agencyId, req.query?.accounts)));
   api.get("/accounts/:accountId/custom-values", run((req) => accounts.listCustomValues(req, acc(req))));
   api.post("/accounts/:accountId/custom-values", run((req, b) => accounts.saveCustomValue(req, acc(req), null, b)));
