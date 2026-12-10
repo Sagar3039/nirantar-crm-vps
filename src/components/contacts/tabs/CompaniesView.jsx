@@ -165,6 +165,17 @@ export default function CompaniesView({
     selectedContactIds: [],
   });
   const [saving, setSaving] = useState(false);
+  // Escape closes the form, else the company panel (unless something on top, a menu or a confirmation, took the key).
+  useEffect(() => {
+    if (!showAddModal && !selectedCompanyDrawer) return undefined;
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (showAddModal) setShowAddModal(false);
+      else setSelectedCompanyDrawer(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showAddModal, selectedCompanyDrawer]);
   // A custom field that repeats one of the form's own inputs ("Business Website") shows only when it holds something.
   const formCompanyFields = companyFields.filter((cf) => !repeatsCompanyField(cf) || String(editingBusiness?.custom_fields?.[cf.id] ?? "") !== "");
 

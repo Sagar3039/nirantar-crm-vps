@@ -67,7 +67,7 @@ import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListSto
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
 import SmartListSettings from "@/components/contacts/SmartListSettings";
-import { ROW_HEIGHT_CLASS, lastListKey, listPrefsKey, normalizeListPrefs, sortByPosition } from "@/lib/contactListPrefs";
+import { contactTabFromParam, ROW_HEIGHT_CLASS, lastListKey, listPrefsKey, normalizeListPrefs, sortByPosition } from "@/lib/contactListPrefs";
 import { CONTACT_TIMEZONE_OPTIONS } from "@/lib/contactLocationOptions";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
@@ -475,15 +475,7 @@ export default function AccountContacts() {
   const [addDnd, setAddDnd] = useState({});
 
   // UI Tabs & Navigation
-  const [activeTab, setActiveTab] = useState(() => {
-    const tabParam = new URLSearchParams(window.location.search).get("tab");
-    if (tabParam === "Business" || tabParam === "Companies") return "Companies";
-    if (tabParam === "smart-lists" || tabParam === "Smart Lists") return "Smart Lists";
-    if (tabParam === "bulk-actions") return "Bulk Actions";
-    if (tabParam === "recycle-bin") return "Recycle Bin";
-    if (tabParam) return tabParam;
-    return "Contacts";
-  });
+  const [activeTab, setActiveTab] = useState(() => contactTabFromParam(new URLSearchParams(window.location.search).get("tab")) || "Contacts");
 
   const fileInputRef = useRef(null);
   const sortDropdownRef = useRef(null);
@@ -582,14 +574,7 @@ export default function AccountContacts() {
       setActiveTab("Contacts");
     }
     const tabParam = params.get("tab");
-    if (tabParam) {
-      if (tabParam === "Business" || tabParam === "Companies") setActiveTab("Companies");
-      else if (tabParam === "smart-lists" || tabParam === "Smart Lists") setActiveTab("Smart Lists");
-      else if (tabParam === "bulk-actions") setActiveTab("Bulk Actions");
-      else if (tabParam === "recycle-bin") setActiveTab("Recycle Bin");
-      else if (tabParam === "Contacts" || tabParam === "contacts") setActiveTab("Contacts");
-      else setActiveTab(tabParam);
-    }
+    if (tabParam) setActiveTab(contactTabFromParam(tabParam) || "Contacts");
   }, [location.search]);
 
   useEffect(() => {

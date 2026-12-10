@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LIST_PREFS, moveList, normalizeListPrefs, sortByPosition } from '../src/lib/contactListPrefs.js';
+import { contactTabFromParam, DEFAULT_LIST_PREFS, moveList, normalizeListPrefs, sortByPosition } from '../src/lib/contactListPrefs.js';
 import { companyListChanged, repeatsCompanyField } from '../src/lib/companyListModel.js';
 import { runBy } from '../src/lib/bulkActionModel.js';
 import { findDuplicateGroups } from '../src/lib/crmModel.js';
@@ -20,6 +20,12 @@ describe('smart list settings', () => {
     assert.equal(ids(moveList(lists, 'x', 'a')), 'abc');
     assert.equal(ids(sortByPosition([{ id: 'n' }, { id: 'b', position: 1 }, { id: 'a', position: 0 }])), 'abn');
   });
+});
+
+it('opens the Contacts tab named in the address, however it is written', () => {
+  for (const [param, tab] of [['tasks', 'Tasks'], ['bulk-actions', 'Bulk Actions'], ['Bulk Actions', 'Bulk Actions'], ['Business', 'Companies'], ['recycle-bin', 'Recycle Bin'], ['nope', null], [null, null]]) {
+    assert.equal(contactTabFromParam(param), tab);
+  }
 });
 
 describe('company lists', () => {

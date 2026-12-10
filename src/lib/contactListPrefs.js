@@ -36,3 +36,11 @@ export function moveList(lists, id, ontoId) {
   out.splice(to, 0, out.splice(from, 1)[0]);
   return out;
 }
+
+const CONTACT_TABS = ["Contacts", "Smart Lists", "Duplicates", "Bulk Actions", "Custom Fields", "Tasks", "Companies", "Recycle Bin"];
+/** `?tab=` of the Contacts page in any spelling ("tasks", "bulk-actions", "Bulk Actions") -> the tab, or null. */
+export function contactTabFromParam(value) {
+  const key = String(value || "").trim().toLowerCase().replace(/[\s_+-]+/g, " ");
+  if (key === "business") return "Companies";
+  return CONTACT_TABS.find((tab) => tab.toLowerCase() === key) || null;
+}
