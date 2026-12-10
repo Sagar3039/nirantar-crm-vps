@@ -17,7 +17,7 @@ import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCa
 import { useAuth } from "@/lib/AuthContext";
 import {
   CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, formatInZone, isMessaging,
-  problemRank, progressOf, runningProgressLine, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
+  problemRank, progressOf, runBy, runningProgressLine, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ export function BulkStatusPill({ view }) {
  * filters, a details drawer (all counters, problems with a CSV download, who / when, the audit-log entries) and Cancel.
  * module: "contacts" (Contacts > Bulk Actions) or "opportunities" (Opportunities > Bulk Actions).
  */
-export default function BulkActionsView({ accountId: accountIdProp, contacts = [], module = "contacts" }) {
+export default function BulkActionsView({ accountId: accountIdProp, contacts = [], members = [], module = "contacts" }) {
   const { t } = useTranslation("contacts");
   const params = useParams();
   const navigate = useNavigate();
@@ -293,8 +293,8 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                       </td>
                       <td className="border-b border-line px-4">
                         <div className="flex items-center gap-2">
-                          <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line bg-surface-3 text-[10.5px] font-medium text-ink-2">{initials(v.createdBy.name)}</span>
-                          <span className="max-w-[130px] truncate text-[13px] text-ink-2" title={v.createdBy.email || v.createdBy.name}>{v.createdBy.name}</span>
+                          <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line bg-surface-3 text-[10.5px] font-medium text-ink-2">{initials(runBy(v.createdBy, members).name)}</span>
+                          <span className="max-w-[130px] truncate text-[13px] text-ink-2" title={v.createdBy.email || v.createdBy.name}>{runBy(v.createdBy, members).name}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap border-b border-line px-4 text-[12.5px] tabular-nums text-ink-3">{when(v.startedAt || v.createdAt)}</td>

@@ -2,11 +2,11 @@ import { useState, useEffect, useMemo } from "react";
 import { createSmartList, deleteSmartList, listSmartLists, updateSmartList } from "@/lib/smartListsApi";
 import { useFilterLookups } from "@/components/contacts/useFilterLookups";
 import {
-  Trash2, ListFilter, Plus, Search, Edit2, Copy, ExternalLink
+  Trash2, ListFilter, Plus, Search, Edit2, Copy, ExternalLink, GripVertical, Share2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Section, EmptyState, Toolbar } from "@/components/app/kit";
+import { Section, EmptyState, Segmented, Toolbar } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 
 const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
@@ -16,6 +16,7 @@ import { queryListCounts } from "@/lib/contactsServer";
 import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeLabel } from "@/lib/assignees";
+import { moveList } from "@/lib/contactListPrefs";
 import { useTranslation } from "@/i18n/react";
 import { formatDate, formatNumber } from "@/i18n/format";
 import { filterLabels } from "@/components/contacts/filterLabels";
@@ -50,6 +51,11 @@ export default function SmartListsView({
   // The sub-account has too many contacts for the browser: the server counts each list.
   large = false,
   accountTotal = 0,
+  view = "lists", // lists | settings
+  onView,
+  settings = null,
+  onReorder, // (lists in their new order)
+  onChanged, // a list was saved here: the owner of `lists` reads them again
 }) {
   const { t } = useTranslation("contacts");
   const labels = useMemo(() => filterLabels(t), [t]);
@@ -75,7 +81,7 @@ export default function SmartListsView({
   const loading = propLists !== undefined ? loadingLists : internalLoading;
 
   const load = async () => {
-    if (propLists !== undefined) return;
+    if (propLists !== undefined) { await onChanged?.(); return; }
     setInternalLoading(true);
     try {
       const data = await listSmartLists(accountId);
@@ -87,7 +93,7 @@ export default function SmartListsView({
     }
   };
 
-  useEffect(() => { load(); }, [accountId, propLists]);
+  useEffect(() => { if (propLists === undefined) load(); }, [accountId, propLists]);
 
   const [serverCounts, setServerCounts] = useState(null); // { listId: n }, null while counting
   const listKey = large ? (lists || []).map((l) => `${l.id}:${JSON.stringify(l.filters || null)}:${(l.contact_ids || []).length}`).join("|") : "";
@@ -151,8 +157,9 @@ export default function SmartListsView({
   const handleDuplicate = async (l) => {
     try {
       const copyName = `${l.name} (Copy)`;
+      const { position: _p, ...copy } = l;
       const payload = {
-        ...l,
+        ...copy,
         name: copyName,
         sub_account_id: accountId || l.sub_account_id || null,
         created_at: new Date().toISOString()
@@ -188,10 +195,28 @@ export default function SmartListsView({
     return lists.filter(l => l.name?.toLowerCase().includes(q) || l.tag?.toLowerCase().includes(q) || l.status?.toLowerCase().includes(q));
   }, [lists, search]);
 
+  // Drag a row (or use the arrow keys on its handle) to set the order of the tabs.
+  const [dragId, setDragId] = useState(null);
+  const canReorder = Boolean(onReorder) && !search.trim() && lists.length > 1;
+  const nudge = (l, step) => {
+    const other = lists[lists.findIndex((x) => x.id === l.id) + step];
+    if (other) onReorder(moveList(lists, l.id, other.id));
+  };
+
   const criteriaChip = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2";
 
   return (
     <div className="flex flex-col gap-3">
+      {settings && (
+        <Segmented
+          aria-label={t("smartLists.settings.title")}
+          className="self-start"
+          value={view}
+          onChange={onView}
+          items={[{ key: "lists", label: t("smartLists.settings.your_lists") }, { key: "settings", label: t("smartLists.settings.title") }]}
+        />
+      )}
+      {settings && view === "settings" ? settings : <>
       <Toolbar>
         <div className="relative w-full sm:w-64">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
@@ -254,8 +279,28 @@ export default function SmartListsView({
               </thead>
               <tbody>
                 {filteredLists.map(l => (
-                  <tr key={l.id} className="group transition-colors hover:bg-surface-2">
+                  <tr
+                    key={l.id}
+                    className={cn("group transition-colors hover:bg-surface-2", dragId === l.id && "opacity-50")}
+                    onDragOver={(e) => { if (dragId) e.preventDefault(); }}
+                    onDrop={(e) => { e.preventDefault(); if (dragId && dragId !== l.id) onReorder(moveList(lists, dragId, l.id)); setDragId(null); }}
+                  >
                     <td className="h-11 border-b border-line px-4">
+                      <div className="flex items-center gap-1.5">
+                      {canReorder && (
+                        <button
+                          type="button"
+                          draggable
+                          aria-label={t("smartLists.row.move", { name: l.name })}
+                          title={t("smartLists.row.move_title")}
+                          onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", l.id); setDragId(l.id); }}
+                          onDragEnd={() => setDragId(null)}
+                          onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); nudge(l, e.key === "ArrowUp" ? -1 : 1); } }}
+                          className="grid h-6 w-5 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        >
+                          <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenList ? onOpenList(l.name) : handleOpenEdit(l)}
@@ -264,6 +309,7 @@ export default function SmartListsView({
                         <ListFilter aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                         {l.name}
                       </button>
+                      </div>
                     </td>
 
                     <td className="h-11 border-b border-line px-4">
@@ -300,6 +346,9 @@ export default function SmartListsView({
                         <button aria-label={t("smartLists.row.edit", { name: l.name })} title={t("smartLists.row.edit_title")} type="button" onClick={() => handleOpenEdit(l)} className={ICON_BTN}>
                           <Edit2 aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
+                        <button aria-label={t("smartLists.row.share", { name: l.name })} title={t("smartLists.row.share_title")} type="button" onClick={() => handleOpenEdit(l)} className={ICON_BTN}>
+                          <Share2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
                         <button aria-label={t("smartLists.row.duplicate", { name: l.name })} title={t("smartLists.row.duplicate_title")} type="button" onClick={() => handleDuplicate(l)} className={ICON_BTN}>
                           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
@@ -315,6 +364,8 @@ export default function SmartListsView({
           </div>
         )}
       </Section>
+
+      </>}
 
       {/* Slide-over panel for Creating / Editing Smart List */}
       {panelOpen && (

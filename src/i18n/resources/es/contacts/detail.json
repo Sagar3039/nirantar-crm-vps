@@ -522,7 +522,8 @@
       "show_panel": "Mostrar panel de detalles",
       "email": "Correo",
       "text": "Texto",
-      "call": "Llamar"
+      "call": "Llamar",
+      "open_conversations": "Abrir en Conversaciones"
     },
     "statuses": {
       "lead": "prospecto",

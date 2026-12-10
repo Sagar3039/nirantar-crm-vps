@@ -444,7 +444,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
      *   page   { spec, page, pageSize }       -> { total, page, contacts }
      *   counts { lists: [id], specs: [spec] } -> { total, lists, specs }
      *   facets                                -> { total, tags, sources }
- *   duplicates { limit }                  -> { total, groups: [{ key, reason, size, contacts }] }
+ *   duplicates { limit, by: any | email | phone | name }                  -> { total, groups: [{ key, reason, size, contacts }] }
      *   warm                                  -> { ready, total }
      */
     const COMPACT = ["first_name", "last_name", "name", "full_name", "email", "phone", "company", "business_name", "job_title", "status", "source", "tags", "dnd", "dnd_settings", "assigned_to", "website", "city", "state", "country", "created_date", "sub_account_id"];
@@ -516,7 +516,14 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
           const onlySql = only ? " AND assigned_to = $2" : "";
           const args = only ? [ctx.accountId, only] : [ctx.accountId];
           const live = `sub_account_id = $1 AND deleted_at IS NULL${onlySql}`;
-          const { rows: keyed } = await pool.query(
+          const by = ["email", "phone", "name"].includes(d.by) ? d.by : "any";
+          const nameSql = "lower(regexp_replace(btrim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), '\\s+', ' ', 'g'))";
+          const { rows: keyed } = await pool.query(by === "name"
+            ? `WITH n AS (SELECT ${nameSql} AS name_key FROM contacts WHERE ${live} GROUP BY 1 HAVING count(*) > 1)
+               SELECT id, email_key, phone_tail, created_at, ${nameSql} AS name_key FROM contacts
+                WHERE ${live} AND ${nameSql} <> '' AND ${nameSql} IN (SELECT name_key FROM n)
+                ORDER BY created_at, id LIMIT 200000`
+            :
             `WITH e AS (SELECT email_key FROM contacts WHERE ${live} AND coalesce(email_key, '') <> '' GROUP BY email_key HAVING count(*) > 1),
                   p AS (SELECT phone_tail FROM contacts WHERE ${live} AND length(coalesce(phone_tail, '')) >= 7 GROUP BY phone_tail HAVING count(*) > 1)
              SELECT id, email_key, phone_tail, created_at FROM contacts
@@ -524,7 +531,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
               ORDER BY created_at, id LIMIT 200000`,
             args,
           );
-          const all = groupDuplicates(keyed.map((r) => ({ id: r.id, email: r.email_key, phone: r.phone_tail, created: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || "") })));
+          const all = groupDuplicates(keyed.map((r) => ({ id: r.id, email: r.email_key, phone: r.phone_tail, name: r.name_key, created: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || "") })), by);
           const shown = all.slice(0, intIn(d.limit, 1, 200, 100));
           const wanted = shown.flatMap((g) => g.ids.slice(0, 20));
           const docs = new Map((wanted.length ? await contacts.queryContacts(pool, ctx.accountId, { filters: { ids: wanted }, sort: "created_date", direction: "asc", limit: wanted.length, onlyAssignedUid: only }) : []).map((r) => [r.id, contactDoc(r)]));

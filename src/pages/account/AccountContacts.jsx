@@ -11,7 +11,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronDown,
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
-  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, CalendarPlus, Copy, GripVertical, Check, Pencil, RefreshCw,
+  GitMerge, MessageCircle, MoreHorizontal, MoreVertical, RotateCcw, CalendarPlus, Copy, GripVertical, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
@@ -66,6 +66,9 @@ import { addFormLayout, addFormRules, missingRequired } from "@/lib/addContactFo
 import { ADD_DND_CHANNELS, columnsStorageKey, contactDndChannels, defaultListStorageKey, dndSettingsFromForm, listColumnsKey, moveColumn, pickDefaultList, contactDndLabel, isTrackedContactColumn, restoreColumns, smartListChanges, smartListUpdate } from "@/lib/contactListModel";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
+import SmartListSettings from "@/components/contacts/SmartListSettings";
+import { ROW_HEIGHT_CLASS, lastListKey, listPrefsKey, normalizeListPrefs, sortByPosition } from "@/lib/contactListPrefs";
+import { CONTACT_TIMEZONE_OPTIONS } from "@/lib/contactLocationOptions";
 import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 import RecycleBinView from "@/components/contacts/tabs/RecycleBinView";
 import LastActivityCell from "@/components/contacts/LastActivityCell";
@@ -509,8 +512,11 @@ export default function AccountContacts() {
         setShowTopMenuDropdown(false);
       }
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    // pointerdown: the menus built on Radix cancel mousedown, which left "More" open under them.
+    const onEscape = (e) => { if (e.key === "Escape") { setShowSortDropdown(false); setShowColumnPicker(false); setShowMoreDropdown(false); setShowTopMenuDropdown(false); } };
+    document.addEventListener("keydown", onEscape);
+    document.addEventListener("pointerdown", handleClickOutside);
+    return () => { document.removeEventListener("pointerdown", handleClickOutside); document.removeEventListener("keydown", onEscape); };
   }, []);
 
   // Contacts live on the VPS: the list is always read page by page from the API (useLargeContacts), whatever the size
@@ -538,7 +544,7 @@ export default function AccountContacts() {
       const res = await listSmartLists(accountId);
       // Lists kept private or shared with others are shown to their creator and the people they're shared with.
       const uid = authUser?.uid || auth.currentUser?.uid || null;
-      setCustomSmartLists((res || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin })));
+      setCustomSmartLists(sortByPosition((res || []).filter(sl => canSeeSmartList(sl, uid, { admin: isAccountAdmin }))));
     } catch (err) {
       console.warn("Could not load smart lists:", err);
     }
@@ -945,16 +951,57 @@ export default function AccountContacts() {
   const defaultListKey = defaultListStorageKey(authUser?.uid, accountId);
   const [defaultList, setDefaultList] = useState(null);
   const defaultAppliedRef = useRef(null);
+  const [listPrefs, setListPrefs] = useState(() => normalizeListPrefs(null)); // Smart Lists > Settings
   useEffect(() => {
     let stored = null;
-    try { stored = window.localStorage.getItem(defaultListKey); } catch { stored = null; }
+    let prefs = normalizeListPrefs(null);
+    try {
+      stored = window.localStorage.getItem(defaultListKey);
+      prefs = normalizeListPrefs(window.localStorage.getItem(listPrefsKey(authUser?.uid, accountId)));
+    } catch { stored = null; }
     setDefaultList(stored);
+    setListPrefs(prefs);
+    if (prefs.open === "last") { try { stored = window.localStorage.getItem(lastListKey(authUser?.uid, accountId)); } catch { stored = null; } }
     if (defaultAppliedRef.current === defaultListKey || !authUser?.uid) return;
     if (new URLSearchParams(window.location.search).get("smartList")) { defaultAppliedRef.current = defaultListKey; return; }
     const name = pickDefaultList(stored, DEFAULT_SMART_LISTS, customSmartLists);
     if (name) { setActiveSmartList(name); defaultAppliedRef.current = defaultListKey; }
     else if (!stored || DEFAULT_SMART_LISTS.includes(stored) || customSmartLists.length) defaultAppliedRef.current = defaultListKey;
   }, [defaultListKey, authUser?.uid, customSmartLists]);
+  // "Last opened list": remembered whenever the person changes list.
+  const seenListRef = useRef({ key: null, name: null });
+  useEffect(() => {
+    if (!authUser?.uid) return;
+    const key = lastListKey(authUser.uid, accountId);
+    const seen = seenListRef.current;
+    if (seen.key === key && seen.name !== activeSmartList) { try { window.localStorage.setItem(key, activeSmartList); } catch { /* private window */ } }
+    seenListRef.current = { key, name: activeSmartList };
+  }, [activeSmartList, authUser?.uid, accountId]);
+  const applyListSettings = ({ defaultList: name, open, rowStyle, rowHeight }) => {
+    const prefs = normalizeListPrefs({ open, rowStyle, rowHeight });
+    const chosen = name && name !== "All" ? name : null;
+    try {
+      window.localStorage.setItem(listPrefsKey(authUser?.uid, accountId), JSON.stringify(prefs));
+      if (chosen) window.localStorage.setItem(defaultListKey, chosen);
+      else window.localStorage.removeItem(defaultListKey);
+    } catch { /* private window: this visit only */ }
+    setListPrefs(prefs);
+    setDefaultList(chosen);
+    toast.success(t("smartLists.settings.saved"));
+  };
+  const reorderLists = async (next) => {
+    const before = customSmartLists;
+    const placed = next.map((l, i) => ({ ...l, position: i }));
+    setCustomSmartLists(placed);
+    const old = new Map(before.map((l) => [l.id, l.position]));
+    try {
+      await Promise.all(placed.filter((l) => l.id && old.get(l.id) !== l.position).map((l) => updateSmartList(accountId, l.id, { position: l.position })));
+    } catch (err) {
+      setCustomSmartLists(before);
+      toast.error(t("list.smart.save_failed"));
+    }
+  };
+  const [smartListsView, setSmartListsView] = useState("lists"); // Smart Lists tab: lists | settings
   const toggleDefaultList = (name) => {
     const next = defaultList === name ? null : name;
     try {
@@ -1110,6 +1157,7 @@ export default function AccountContacts() {
         secondary_email: addForm.additional_emails?.[0] || "",
         secondary_phone: addForm.additional_phones?.[0] || "",
         company: (addForm.company || "").trim(),
+        timezone: addForm.timezone || undefined,
         custom_fields: addCustomValues,
         ...(dndSettingsFromForm(addDnd) ? { dnd_settings: dndSettingsFromForm(addDnd) } : {}),
         // No last activity: creating a contact is not an interaction (the server sets it on the first one).
@@ -1681,6 +1729,17 @@ export default function AccountContacts() {
                     </button>
                   ) : lockedMenuItem("upload-csv", Download, t("list.menu.upload_csv"), t("list.lock.import"))}
                   <div className={MENU_SEP} />
+                  {[
+                    canDeleteContacts && ["restore", RotateCcw, () => setActiveTab("Recycle Bin")],
+                    ["manage_lists", SlidersHorizontal, () => { setSmartListsView("lists"); setActiveTab("Smart Lists"); }],
+                    ["manage_duplicates", Copy, () => setActiveTab("Duplicates")],
+                    ["list_settings", Columns3, () => { setSmartListsView("settings"); setActiveTab("Smart Lists"); }],
+                    ["contact_settings", Users, () => navigate(`/account/${accountId}/settings?tab=contacts`)],
+                  ].filter(Boolean).map(([key, Icon, go]) => (
+                    <button key={key} role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); go(); }}>
+                      <Icon aria-hidden="true" /> {t(`list.menu.${key}`)}
+                    </button>
+                  ))}
                   <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); setActiveTab("Custom Fields"); }}>
                     <Settings2 aria-hidden="true" /> {t("list.menu.manage_fields")}
                   </button>
@@ -1711,6 +1770,18 @@ export default function AccountContacts() {
       {/* Alternate tabs */}
       {activeTab === "Smart Lists" && (
         <SmartListsView
+          view={smartListsView}
+          onView={setSmartListsView}
+          onReorder={reorderLists}
+          onChanged={loadSmartLists}
+          settings={
+            <SmartListSettings
+              prefs={listPrefs}
+              defaultList={defaultList}
+              lists={allSmartListTabs.map((l) => ({ name: l.name, label: listLabel(l.name) }))}
+              onApply={applyListSettings}
+            />
+          }
           accountId={accountId}
           contacts={large ? [] : contacts}
           large={large}
@@ -1752,7 +1823,7 @@ export default function AccountContacts() {
       )}
 
       {activeTab === "Bulk Actions" && (
-        <BulkActionsView key={location.search} accountId={accountId} contacts={contacts} module="contacts" />
+        <BulkActionsView key={location.search} accountId={accountId} contacts={contacts} members={teamMembers} module="contacts" />
       )}
 
       {activeTab === "Recycle Bin" && canDeleteContacts && (
@@ -2339,7 +2410,8 @@ export default function AccountContacts() {
                       const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || t("list.table.unnamed");
                       const isSelected = selectedSet.has(c.id);
                       const detailPath = `/account/${accountId}/contacts/${c.id}`;
-                      const cell = "h-11 whitespace-nowrap border-b border-line px-3 text-[13px] text-ink-2";
+                      const rowHeight = ROW_HEIGHT_CLASS[listPrefs.rowHeight];
+                      const cell = cn(rowHeight, "whitespace-nowrap border-b border-line px-3 text-[13px] text-ink-2");
 
                       return (
                         <tr
@@ -2348,10 +2420,10 @@ export default function AccountContacts() {
                           aria-selected={isSelected}
                           className={cn(
                             "group cursor-pointer transition-colors",
-                            isSelected ? "bg-primary/[0.07] hover:bg-primary/10" : "hover:bg-surface-2"
+                            isSelected ? "bg-primary/[0.07] hover:bg-primary/10" : cn("hover:bg-surface-2", listPrefs.rowStyle === "striped" && "even:bg-surface-2/60")
                           )}
                         >
-                          <td className="h-11 w-10 border-b border-line pl-4 pr-1" onClick={e => e.stopPropagation()}>
+                          <td className={cn(rowHeight, "w-10 border-b border-line pl-4 pr-1")} onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               aria-label={t("list.table.select", { name: fullName })}
@@ -2579,7 +2651,10 @@ export default function AccountContacts() {
             <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
               <div>
                 <h2 id="add-contact-title" className="text-[15px] font-semibold text-ink">{t("list.add.title")}</h2>
-                <p className="mt-0.5 text-[12.5px] text-ink-3">{t("list.add.hint")}</p>
+                <p className="mt-0.5 text-[12.5px] text-ink-3">
+                  {t("list.add.hint")}{" "}
+                  <button type="button" onClick={() => navigate(`/account/${accountId}/settings?tab=contacts`)} className="font-medium text-ink-2 underline underline-offset-2 hover:text-ink">{t("list.add.customize")}</button>
+                </p>
               </div>
               <button
                 aria-label={t("common:actions.close")}
@@ -2786,6 +2861,15 @@ export default function AccountContacts() {
                 </div>}
                 </div>
               </fieldset>}
+
+              {addRules.shown("timezone") && <div>
+                <label htmlFor="add-timezone" className={LABEL}>{t("list.add.fields.timezone")}{reqMark("timezone")}</label>
+                <select id="add-timezone" value={addForm.timezone || ""} onChange={e => handleAddFormChange("timezone", e.target.value)} className={cn(FIELD, addFormErrors.timezone && "border-red-500/60")}>
+                  <option value="">{t("list.add.timezone_none")}</option>
+                  {CONTACT_TIMEZONE_OPTIONS.map((z) => <option key={z} value={z}>{z}</option>)}
+                </select>
+                {addFormErrors.timezone && <p className="mt-1 text-[12px] text-red-400">{addFormErrors.timezone}</p>}
+              </div>}
 
               {(addRules.shown("company") || addRules.shown("job_title")) && <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.work")}</legend>

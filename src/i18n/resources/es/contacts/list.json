@@ -243,7 +243,12 @@
     "export_all": "Exportar todos los contactos",
     "upload_csv": "Subir CSV directamente",
     "manage_fields": "Gestionar campos personalizados",
-    "refresh": "Actualizar lista"
+    "refresh": "Actualizar lista",
+    "restore": "Restaurar contactos",
+    "manage_lists": "Administrar listas inteligentes",
+    "manage_duplicates": "Administrar duplicados",
+    "list_settings": "Configuración de listas inteligentes",
+    "contact_settings": "Configuración de contactos"
   },
   "recycle": {
     "ask_title": "Pide acceso a un administrador",
@@ -366,7 +371,8 @@
       "job_title": "Cargo",
       "status": "Tipo de contacto",
       "source": "Origen",
-      "tags": "Etiquetas"
+      "tags": "Etiquetas",
+      "timezone": "Zona horaria"
     },
     "placeholders": {
       "first_name": "Jordán",
@@ -403,7 +409,9 @@
         "inbound": "Llamadas y SMS entrantes"
       }
     },
-    "required_field": "Este campo es obligatorio."
+    "required_field": "Este campo es obligatorio.",
+    "timezone_none": "Sin definir",
+    "customize": "Personalizar formulario"
   },
   "contact_types": {
     "lead": "Prospecto",

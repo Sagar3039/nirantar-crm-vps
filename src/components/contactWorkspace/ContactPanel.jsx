@@ -129,7 +129,7 @@ export default function ContactPanel({
           </div>
         )}
         <div className="flex items-center justify-between gap-2 text-[12px] text-ink-3" data-testid="panel-footer">
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 break-words">
             {t("panel.footer.created_by")} <span className="text-ink-2">{createdBy}</span>
             {createdOn && <> · {t("panel.footer.created_on")} <span className="text-ink-2">{createdOn}</span></>}
           </span>

@@ -358,7 +358,13 @@ describe("filters on PostgreSQL", () => {
     assert.ok(sets.includes("d1,d3,k1"), JSON.stringify(sets)); // k1-d1 by email, k1-d3 by phone
     assert.ok(sets.includes("d2,k2"), JSON.stringify(sets));
     assert.equal(r.groups.find((g) => g.contacts.some((c) => c.id === "d3")).reason, "Same email and phone");
-    await db.pool.query("UPDATE contacts SET deleted_at = now() WHERE id IN ('d1', 'd2', 'd3')");
+    // one rule only: email, phone or name
+    await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name, last_name, email, created_at) VALUES ('d4', 'S1', 'Quinn', 'Doe', 'q1@x.test', '2026-06-18'), ('d5', 'S1', ' quinn', 'DOE ', 'q2@x.test', '2026-06-19')");
+    const by = async (rule) => (await ok("POST", "/v1/accounts/S1/contacts/query", { action: "duplicates", limit: 10, by: rule })).groups.map((g) => g.contacts.map((c) => c.id).sort().join(","));
+    assert.ok((await by("email")).includes("d1,k1"));
+    assert.ok((await by("phone")).includes("d3,k1"));
+    assert.ok((await by("name")).includes("d4,d5"));
+    await db.pool.query("UPDATE contacts SET deleted_at = now() WHERE id IN ('d1', 'd2', 'd3', 'd4', 'd5')");
   });
 
   test("bulk jobs take a filtered selection (conditions, smart list)", async () => {

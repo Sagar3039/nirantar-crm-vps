@@ -54,6 +54,25 @@ export function decideMatch({ email, phone } = {}, lookup, order = DEFAULT_MATCH
 
 export const DEFAULT_MATCH_ORDER = Object.freeze(["email", "phone"]);
 
+/** Trimmed lower-case "first last" with single spaces, or "". */
+export const matchNameKey = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+const DUPLICATE_RULES = { email: ["Same email", matchEmailKey], phone: ["Same phone", matchPhoneKey], name: ["Same name", matchNameKey] };
+
+/** "Find duplicates by" one thing only (email, phone or name): every contact with the same value, oldest first. */
+function groupByKey(contacts, by) {
+  const [reason, keyOf] = DUPLICATE_RULES[by];
+  const list = contacts.filter((c) => c && c.id).sort((a, b) => String(a.created ?? "").localeCompare(String(b.created ?? "")) || String(a.id).localeCompare(String(b.id)));
+  const groups = new Map();
+  for (const c of list) {
+    const key = keyOf(c[by]);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c.id);
+  }
+  return [...groups.values()].filter((ids) => ids.length > 1).map((ids) => ({ key: ids[0], reason, ids })).sort((a, b) => b.ids.length - a.ids.length);
+}
+
 /**
  * The sub-account's "Prevent duplicate contacts" choice (deduplication_settings, Settings > Contacts / Business
  * details): primary_preference "Email" | "Phone" | "Email or Phone", secondary_preference "Phone" | "Email" | "None".
@@ -96,7 +115,8 @@ export function phoneChangePatch(existing, incomingPhone) {
  * oldest first), largest first. `contacts`: [{ id, email, phone, created }] in any order (`created` sortable: ISO
  * text or ms).
  */
-export function groupDuplicates(contacts = []) {
+export function groupDuplicates(contacts = [], by = "any") {
+  if (by === "email" || by === "phone" || by === "name") return groupByKey(contacts, by);
   const list = [...contacts].filter((c) => c && c.id).sort((a, b) => {
     const x = String(a.created ?? "");
     const y = String(b.created ?? "");

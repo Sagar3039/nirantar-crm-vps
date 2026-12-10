@@ -52,6 +52,7 @@ import { addContactFile, deleteContactFile, DOC_CATEGORIES, listContactFiles } f
 import { bookCustomAppointment } from "@/lib/contactAppointments";
 import { CONTACT_ACTIVITY_MAX, vpsContactActivities as contactActivities, watchVpsContactActivities as watchContactActivities } from "@/lib/accountStats";
 import { neighboursInList } from "@/lib/accountStatsModel";
+import { startConversationDeleteJob } from "@/lib/bulkActions";
 import { useTranslation } from "@/i18n/react";
 import { formatDate, formatDateTime, formatNumber } from "@/i18n/format";
 
@@ -91,7 +92,7 @@ const CONTACT_RAIL_VIEWS = RAIL_IDS.filter((v) => v !== "contact");
 const RAIL_OF_TAB = { Tasks: "tasks", Notes: "notes", Appointments: "appointments", Documents: "documents", Payments: "payments", Associations: "associations", Opportunities: "opportunities" };
 
 export default function ContactDetail() {
-  const { t } = useTranslation("contacts");
+  const { t } = useTranslation(["contacts", "conversations"]);
   const { accountId, contactId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -560,6 +561,20 @@ export default function ContactDetail() {
       navigate(`/account/${accountId}/contacts`);
     } catch (err) {
       toast.error(t("detail.page.toasts.delete_failed"));
+    }
+  };
+
+  // The thread's bin deletes the conversation (as in Conversations); the contact stays. The page header deletes the contact.
+  const handleDeleteConversation = async () => {
+    if (!contact?.id || !(await confirmAction({ title: t("conversations:inbox.delete.confirm_title_single"), description: t("conversations:inbox.delete.confirm_body_single"), confirmText: t("conversations:inbox.delete.confirm_single") }))) return;
+    try {
+      const c = mergedContact || contact;
+      const ids = [...new Set([contact.id, ...(c._allIds || [])])];
+      const numbers = [...new Set([c.phone, ...(Array.isArray(c.additional_phones) ? c.additional_phones : [])].filter(Boolean))];
+      await startConversationDeleteJob({ accountId, conversations: [{ contactIds: ids, numbers }] });
+      toast.message(t("conversations:inbox.delete.deleting_single"), { description: t("conversations:inbox.delete.runs_on_server") });
+    } catch (err) {
+      toast.error(err?.message ? t("conversations:inbox.delete.failed_single_reason", { reason: err.message }) : t("conversations:inbox.delete.failed_single"));
     }
   };
 
@@ -1296,13 +1311,14 @@ export default function ContactDetail() {
           staffList={teamMembers}
           starred={starred}
           onToggleStar={handleToggleStar}
-          onDelete={handleDeleteContact}
+          onDelete={handleDeleteConversation}
           onOpenBusinessTab={() => {
             openPanel("Associations");
           }}
           showContextPanel={false}
           snippets={snippets}
           accountId={accountId}
+          openContactLabel={t("detail.page.header.open_conversations")}
           onOpenContact={() => navigate(`/account/${accountId}/conversations?contactId=${contact?.id}`)}
           isUnread={conversationRead.isUnread}
           onToggleRead={conversationRead.toggle}

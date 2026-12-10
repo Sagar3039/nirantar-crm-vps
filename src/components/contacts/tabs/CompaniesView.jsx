@@ -1,6 +1,9 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
+import CompanyLists from "@/components/contacts/companies/CompanyLists";
+import { CONTACT_COUNTRY_OPTIONS, withValue } from "@/lib/contactLocationOptions";
+import { repeatsCompanyField } from "@/lib/companyListModel";
 import {
   Building2,
   Search,
@@ -162,6 +165,8 @@ export default function CompaniesView({
     selectedContactIds: [],
   });
   const [saving, setSaving] = useState(false);
+  // A custom field that repeats one of the form's own inputs ("Business Website") shows only when it holds something.
+  const formCompanyFields = companyFields.filter((cf) => !repeatsCompanyField(cf) || String(editingBusiness?.custom_fields?.[cf.id] ?? "") !== "");
 
   // Group contacts by Business / Company + Firestore Company collection
   const businessList = useMemo(() => {
@@ -186,7 +191,9 @@ export default function CompaniesView({
         postal_code: comp.postal_code || "",
         industry: comp.industry || "",
         description: comp.description || "",
-        created_at: comp.created_at || "",
+        domain: comp.domain || "",
+        custom_fields: comp.custom_fields || {},
+        created_at: comp.created_at || comp.created_date || "",
         isFromDb: true,
       });
     });
@@ -318,6 +325,8 @@ export default function CompaniesView({
       state: "",
       postal_code: "",
       country: "",
+      description: "",
+      domain: "",
       custom_fields: defaultCustomValues(companyFields),
       selectedContactIds: [],
     });
@@ -339,6 +348,8 @@ export default function CompaniesView({
       state: b.state || "",
       postal_code: b.postal_code || "",
       country: b.country || "",
+      description: b.description || "",
+      domain: b.domain || "",
       custom_fields: { ...(b.custom_fields || {}) },
       selectedContactIds: b.contacts.map((c) => c.id),
     });
@@ -346,7 +357,7 @@ export default function CompaniesView({
   };
 
   // Save Add/Edit Business
-  const handleSaveBusiness = async (e) => {
+  const handleSaveBusiness = async (e, { another = false } = {}) => {
     e?.preventDefault();
     const bName = bForm.name.trim();
     if (!bName) {
@@ -369,6 +380,8 @@ export default function CompaniesView({
         state: bForm.state.trim(),
         postal_code: bForm.postal_code.trim(),
         country: bForm.country.trim(),
+        description: (bForm.description || "").trim(),
+        domain: (bForm.domain || "").trim(),
         updated_at: now,
       };
 
@@ -394,6 +407,7 @@ export default function CompaniesView({
         }
       } catch (companyErr) {
         console.warn("Company collection write:", companyErr);
+        throw companyErr; // never "added" when it was not saved
       }
 
       // Company details only fill empty contact fields; the company link is always written.
@@ -423,7 +437,8 @@ export default function CompaniesView({
 
       await fetchDbCompanies();
       toast.success(editingBusiness ? t("companies.view.updated") : t("companies.view.added", { name: bName }));
-      setShowAddModal(false);
+      if (another) handleOpenAddModal();
+      else setShowAddModal(false);
       onRefresh?.();
     } catch (err) {
       console.error("Failed to save business:", err);
@@ -688,7 +703,7 @@ export default function CompaniesView({
 
   const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
   const TH = "h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3";
-  const TD = "h-11 border-b border-line px-4 text-[13px] text-ink-2";
+  const TD = "h-11 whitespace-nowrap border-b border-line px-4 text-[13px] text-ink-2";
 
   return (
     <div className="flex flex-col gap-6">
@@ -712,6 +727,11 @@ export default function CompaniesView({
       </StatGrid>
 
       <div className="flex flex-col gap-3">
+        <CompanyLists
+          accountId={accountId}
+          view={{ rules, match: ruleMatch, sort, columns }}
+          onApply={(v) => { setRules(v?.rules || []); setRuleMatch(v?.match || "all"); setSort(v?.sort || null); if (v) setColumns(v.columns); }}
+        />
         <Toolbar>
           <div className="relative w-full sm:w-64">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
@@ -1493,10 +1513,28 @@ export default function CompaniesView({
                 </div>
               </div>
 
-              {companyFields.length > 0 && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="biz-country" className="text-xs font-semibold text-ink mb-1 block">{t("companies.list.cols.country")}</label>
+                  <select id="biz-country" value={bForm.country} onChange={(e) => setBForm((prev) => ({ ...prev, country: e.target.value }))} className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink">
+                    <option value="">{t("companies.view.form.country_none")}</option>
+                    {withValue(CONTACT_COUNTRY_OPTIONS, bForm.country).map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="biz-domain" className="text-xs font-semibold text-ink mb-1 block">{t("companies.view.form.domain")}</label>
+                  <input id="biz-domain" value={bForm.domain || ""} onChange={(e) => setBForm((prev) => ({ ...prev, domain: e.target.value }))} placeholder="acme.com" className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink" />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="biz-description" className="text-xs font-semibold text-ink mb-1 block">{t("companies.list.cols.description")}</label>
+                <textarea id="biz-description" rows={3} value={bForm.description || ""} onChange={(e) => setBForm((prev) => ({ ...prev, description: e.target.value }))} className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink" />
+              </div>
+
+              {formCompanyFields.length > 0 && (
                 <fieldset className="space-y-3">
                   <legend className="text-xs font-semibold text-ink mb-1.5">{t("companies.view.form.custom_fields")}</legend>
-                  {companyFields.map((cf) => (
+                  {formCompanyFields.map((cf) => (
                     <div key={cf.id}>
                       <label htmlFor={`biz-cf-${cf.id}`} className="text-xs font-semibold text-ink mb-1 block">{cf.field_name || cf.name}</label>
                       <CustomFieldControl
@@ -1576,6 +1614,16 @@ export default function CompaniesView({
                 >
                   {t("common:actions.cancel")}
                 </button>
+                {!editingBusiness && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={(e) => handleSaveBusiness(e, { another: true })}
+                    className="px-4 py-2 border border-line rounded-xl text-xs font-medium hover:bg-surface-3 text-ink disabled:opacity-60"
+                  >
+                    {t("companies.view.form.save_another")}
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={saving}

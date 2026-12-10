@@ -126,7 +126,8 @@ const matchPhoneKey = (v) => {
  * it join the first older one with its phone. A contact matched by email is never pulled into another group by its
  * phone. Returns [{ key, reason, contacts }] with 2+ contacts each (oldest first), largest first.
  */
-export function findDuplicateGroups(contacts = []) {
+export function findDuplicateGroups(contacts = [], by = "any") {
+  if (by === "email" || by === "phone" || by === "name") return duplicatesByKey(contacts, by);
   const created = (c) => String(c.created_date || c.created_at || "");
   const list = contacts.filter((c) => c && c.id).slice().sort((a, b) => {
     const x = created(a);
@@ -166,6 +167,25 @@ export function findDuplicateGroups(contacts = []) {
       return { key: root, reason, contacts: members };
     })
     .sort((a, b) => b.contacts.length - a.contacts.length);
+}
+
+/** "Find duplicates by" one thing only; the same groups as the server's groupDuplicates(contacts, by). */
+function duplicatesByKey(contacts, by) {
+  const keyOf = {
+    email: (c) => normalizeEmail(c.email),
+    phone: (c) => matchPhoneKey(c.phone),
+    name: (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim().toLowerCase().replace(/\s+/g, " "),
+  }[by];
+  const created = (c) => String(c.created_date || c.created_at || "");
+  const groups = new Map();
+  for (const c of contacts.filter((x) => x && x.id).sort((a, b) => created(a).localeCompare(created(b)) || String(a.id).localeCompare(String(b.id)))) {
+    const key = keyOf(c);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const reason = { email: "Same email", phone: "Same phone", name: "Same name" }[by];
+  return [...groups.values()].filter((m) => m.length > 1).map((m) => ({ key: m[0].id, reason, contacts: m })).sort((a, b) => b.contacts.length - a.contacts.length);
 }
 
 export const MERGE_FIELD_LABELS = [

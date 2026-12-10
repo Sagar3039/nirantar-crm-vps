@@ -7,7 +7,7 @@
  */
 
 /** The Add Contact drawer's own fields, in their default order. */
-export const STANDARD_ADD_FIELDS = ["first_name", "last_name", "email", "phone", "additional_emails", "additional_phones", "company", "job_title", "dnd", "status", "source", "tags"];
+export const STANDARD_ADD_FIELDS = ["first_name", "last_name", "email", "phone", "additional_emails", "additional_phones", "timezone", "company", "job_title", "dnd", "status", "source", "tags"];
 export const LOCKED_ADD_FIELDS = new Set(["first_name"]);
 /** Fields whose "required" means a non-empty list. */
 const LIST_FIELDS = new Set(["additional_emails", "additional_phones", "tags"]);

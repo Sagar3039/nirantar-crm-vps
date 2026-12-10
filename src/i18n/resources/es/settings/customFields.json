@@ -61,7 +61,10 @@
     "all": "Todos",
     "today": "Hoy",
     "last_7": "Últimos 7 días",
-    "last_30": "Últimos 30 días"
+    "last_30": "Últimos 30 días",
+    "source": "Origen",
+    "source_system": "Sistema",
+    "source_custom": "Personalizado"
   },
   "columns": {
     "toggle": "Mostrar u ocultar columnas",

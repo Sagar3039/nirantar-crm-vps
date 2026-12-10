@@ -49,6 +49,7 @@
     "dnd": "No molestar",
     "status": "Tipo de contacto",
     "source": "Origen",
-    "tags": "Etiquetas"
+    "tags": "Etiquetas",
+    "timezone": "Zona horaria"
   }
 }

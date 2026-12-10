@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, GitMerge, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Section, EmptyState, StatusPill, Pagination } from "@/components/app/kit";
+import { Section, EmptyState, Segmented, StatusPill, Pagination } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { findDuplicateGroups, defaultFieldChoices } from "@/lib/crmModel";
 import { mergeContacts } from "@/lib/contactsWrite";
@@ -21,18 +21,19 @@ const SHORT_DATE = { year: "numeric", month: "numeric", day: "numeric" };
  */
 export default function DuplicatesView({ accountId, contacts = [], onReview, onMerged, large = false, version = 0 }) {
   const { t } = useTranslation("contacts");
-  const local = useMemo(() => (large ? [] : findDuplicateGroups(contacts)), [large, contacts]);
+  const [by, setBy] = useState("any"); // what makes two contacts the same: any (email or phone) | email | phone | name
+  const local = useMemo(() => (large ? [] : findDuplicateGroups(contacts, by)), [large, contacts, by]);
   const [remote, setRemote] = useState({ groups: [], total: 0, loading: large, error: "" });
   const [reload, setReload] = useState(0);
   useEffect(() => {
     if (!large || !accountId) return undefined;
     let alive = true;
-    setRemote((p) => ({ ...p, loading: true, error: "" }));
-    queryDuplicates(accountId, { limit: 200, fresh: reload > 0 })
+    setRemote((p) => ({ ...p, groups: [], loading: true, error: "" }));
+    queryDuplicates(accountId, { limit: 200, fresh: reload > 0, by })
       .then((r) => { if (alive) setRemote({ groups: r.groups || [], total: r.total || 0, loading: false, error: "" }); })
       .catch((err) => { if (alive) setRemote((p) => ({ ...p, loading: false, error: err?.message || t("duplicates.lookup_failed") })); });
     return () => { alive = false; };
-  }, [large, accountId, version, reload]);
+  }, [large, accountId, version, reload, by]);
   const groups = large ? remote.groups : local;
   const [busyKey, setBusyKey] = useState("");
   const [page, setPage] = useState(1);
@@ -77,6 +78,14 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
         ? t("duplicates.description_large", { shown: formatNumber(groups.length), total: formatNumber(remote.total) })
         : t("duplicates.description")}
     >
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-2.5">
+        <span className="text-[12.5px] text-ink-3">{t("duplicates.find_by")}</span>
+        <Segmented
+          value={by}
+          onChange={(v) => { setBy(v); setPage(1); }}
+          items={["any", "email", "phone", "name"].map((key) => ({ key, label: t(`duplicates.by.${key}`) }))}
+        />
+      </div>
       {large && remote.error ? (
         <div className="border-t border-line">
           <EmptyState icon={Copy} title={t("duplicates.error_title")} body={remote.error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>{t("duplicates.try_again")}</Button>} />
@@ -87,7 +96,7 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
         </p>
       ) : groups.length === 0 ? (
         <div className="border-t border-line">
-          <EmptyState icon={Copy} title={t("duplicates.empty.title")} body={t("duplicates.empty.body")} />
+          <EmptyState icon={Copy} title={t("duplicates.empty.title")} body={t(`duplicates.empty.${by === "any" ? "body" : `body_${by}`}`)} />
         </div>
       ) : (
         <>

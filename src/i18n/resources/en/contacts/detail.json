@@ -521,7 +521,8 @@
       "show_panel": "Show details panel",
       "email": "Email",
       "text": "Text",
-      "call": "Call"
+      "call": "Call",
+      "open_conversations": "Open in Conversations"
     },
     "statuses": {
       "lead": "lead",

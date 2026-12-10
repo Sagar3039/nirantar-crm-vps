@@ -145,6 +145,15 @@ function personOf(a) {
   return { uid: a.created_by_uid || a.user_uid || null, name: text || email || "Team member", email };
 }
 
+/** Who ran it, with the team member's name when the record only kept an email. */
+export function runBy(person, members = []) {
+  if (!/@/.test(person?.name || "")) return person;
+  const mail = String(person.email || person.name).trim().toLowerCase();
+  const m = members.find((x) => (person.uid && (x.id === person.uid || x.uid === person.uid)) || String(x.email || "").trim().toLowerCase() === mail);
+  const name = String(m?.name || m?.full_name || "").trim();
+  return name ? { ...person, name } : person;
+}
+
 function timeOf(v) {
   if (!v) return null;
   if (typeof v?.toMillis === "function") return v.toMillis();

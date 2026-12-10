@@ -12,7 +12,7 @@
 
 /** Same list as server/src/records/routes.js COLLECTIONS (tests/vps-records.test.js keeps them equal). */
 export const RECORD_COLLECTIONS = Object.freeze([
-  "SmartList", "SmsTemplate", "Snippet", "SnippetFolder", "Folder", "Task", "CountdownTimer", "AdCampaign", "Affiliate", "VersionSnapshot", "ContactFile", "BulkAction", "Payment",
+  "SmartList", "CompanyList", "SmsTemplate", "Snippet", "SnippetFolder", "Folder", "Task", "CountdownTimer", "AdCampaign", "Affiliate", "VersionSnapshot", "ContactFile", "BulkAction", "Payment",
 ]);
 
 /** Activity types the browser creates itself (server/src/records/activities.js BROWSER_TYPES). */

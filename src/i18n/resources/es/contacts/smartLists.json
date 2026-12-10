@@ -33,7 +33,11 @@
     "duplicate": "Duplicar {{name}}",
     "duplicate_title": "Duplicar lista",
     "delete": "Eliminar {{name}}",
-    "delete_title": "Eliminar lista"
+    "delete_title": "Eliminar lista",
+    "move": "Mover {{name}}",
+    "move_title": "Arrastra para reordenar",
+    "share": "Compartir {{name}}",
+    "share_title": "Compartir lista"
   },
   "sort_fields": {
     "name": "Nombre del contacto",
@@ -94,5 +98,27 @@
     "duplicate": "Duplicar esta lista",
     "delete": "Eliminar lista inteligente",
     "create": "Crear lista inteligente"
+  },
+  "settings": {
+    "your_lists": "Tus listas inteligentes",
+    "title": "Configuración de listas inteligentes",
+    "description": "Cómo se abren y se ven tus listas de contactos, para ti en este dispositivo.",
+    "open_on": "Abrir Contactos en",
+    "open_chosen": "Esta lista",
+    "open_last": "La última lista que abrí",
+    "row_style": "Estilo de fila",
+    "styles": {
+      "basic": "Básico",
+      "striped": "Rayado"
+    },
+    "row_height": "Altura de fila",
+    "heights": {
+      "compact": "Compacta",
+      "comfortable": "Cómoda",
+      "spacious": "Amplia"
+    },
+    "reset": "Restablecer valores",
+    "apply": "Aplicar",
+    "saved": "Configuración de listas guardada"
   }
 }

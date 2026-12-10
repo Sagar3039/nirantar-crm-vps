@@ -22,7 +22,10 @@
   "comparing": "Comparando todos los contactos…",
   "empty": {
     "title": "No se encontraron duplicados",
-    "body": "No hay dos contactos en esta subcuenta que compartan correo electrónico o número de teléfono."
+    "body": "No hay dos contactos en esta subcuenta que compartan correo electrónico o número de teléfono.",
+    "body_email": "No hay contactos con el mismo correo electrónico.",
+    "body_phone": "No hay contactos con el mismo teléfono.",
+    "body_name": "No hay contactos con el mismo nombre."
   },
   "group_size_one": "{{formatted}} contacto",
   "group_size_many": "{{formatted}} contactos",
@@ -31,5 +34,12 @@
   "added": "Agregado el {{date}}",
   "review": "Revisar",
   "merging": "Combinando…",
-  "merge": "Combinar"
+  "merge": "Combinar",
+  "find_by": "Buscar duplicados por",
+  "by": {
+    "any": "Correo o teléfono",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "name": "Nombre"
+  }
 }

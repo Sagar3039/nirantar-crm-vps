@@ -13,7 +13,7 @@ export const queryContactsPage = (accountId, spec, page, pageSize, { fresh = fal
 export const queryContactIds = (accountId, spec, { fresh = true } = {}) => call({ action: "ids", accountId, spec, fresh });
 export const queryListCounts = (accountId, { lists = [], specs = [] } = {}) => call({ action: "counts", accountId, lists, specs });
 export const queryContactFacets = (accountId) => call({ action: "facets", accountId });
-export const queryDuplicates = (accountId, { limit = 100, fresh = false } = {}) => call({ action: "duplicates", accountId, limit, fresh });
+export const queryDuplicates = (accountId, { limit = 100, fresh = false, by = "any" } = {}) => call({ action: "duplicates", accountId, limit, fresh, by });
 /** Starts reading the contacts on the server, so the first search or filter answers quickly. Never throws. */
 export const warmContacts = (accountId) => call({ action: "warm", accountId }).catch(() => null);
 

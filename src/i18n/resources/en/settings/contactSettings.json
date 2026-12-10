@@ -49,6 +49,7 @@
     "dnd": "Do not disturb",
     "status": "Contact type",
     "source": "Source",
-    "tags": "Tags"
+    "tags": "Tags",
+    "timezone": "Time zone"
   }
 }

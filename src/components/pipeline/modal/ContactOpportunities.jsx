@@ -26,7 +26,7 @@ const stagesOf = (pipeline) => (Array.isArray(pipeline?.stages) ? pipeline.stage
  * inlineStage: each open deal gets a stage menu under it (the Conversations right rail, GHL parity); headerExtra: more
  * buttons after "Add" (the rail panel's close button).
  */
-export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [], inlineStage = false, headerExtra = null }) {
+export default function ContactOpportunities({ accountId, contact, subAccount = null, assignees = [], inlineStage = false, headerExtra = null, hideHeading = false }) {
   const { t } = useTranslation(inlineStage ? ["pipeline", "conversations"] : "pipeline");
   const access = useDealAccess(accountId);
   const contactId = contact?.id || null;
@@ -158,15 +158,15 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
 
   return (
     <section aria-labelledby="contact-opps-heading" className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id="contact-opps-heading" className="text-[13px] font-semibold text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <h3 id="contact-opps-heading" className={hideHeading ? "sr-only" : "whitespace-nowrap text-[13px] font-semibold text-ink"}>
           {t("modal.opps.heading")}{deals ? <span className="ml-1 font-normal text-ink-3 tabular-nums">({count})</span> : null}
         </h3>
-        <div className="flex items-center gap-1.5">
-          <Link to={`/account/${accountId}/opportunities`} className="rounded px-1 text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Link to={`/account/${accountId}/opportunities`} className="whitespace-nowrap rounded px-1 text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
             {t("modal.opps.view_pipeline")}
           </Link>
-          {canCreate ? (
+          {canCreate && deals?.length === 0 && !error ? null : canCreate ? (
             <Button type="button" size="sm" variant="outline" onClick={openNew} disabled={!deals}>
               <Plus aria-hidden="true" />
               {t("modal.opps.add")}

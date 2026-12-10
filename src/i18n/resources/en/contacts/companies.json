@@ -222,13 +222,13 @@
     "no_city": "City / State not specified",
     "view_in_list": "View Contacts in List",
     "edit_business": "Edit Business: {{name}}",
-    "add_business": "Add New Business",
+    "add_business": "Add New Company",
     "form": {
-      "name": "Business Name",
+      "name": "Company Name",
       "name_placeholder": "e.g. Acme Corporation",
       "industry_placeholder": "e.g. Technology, Healthcare",
-      "phone": "Business Phone",
-      "email": "Business Email",
+      "phone": "Company Phone",
+      "email": "Company Email",
       "street": "Street Address",
       "street_placeholder": "123 Market St, Suite 100",
       "city": "City",
@@ -236,14 +236,17 @@
       "state": "State",
       "postal": "Postal Code",
       "custom_fields": "Custom Fields",
-      "assign": "Assign Contacts to this Business",
+      "assign": "Assign Contacts to this Company",
       "selected": "{{count}} selected",
       "search_assign_aria": "Search contacts to assign",
       "search_n": "Search {{n}} contacts",
       "search": "Search contacts",
       "no_contacts": "No contacts in account",
       "unassigned": "Unassigned",
-      "save": "Save Business"
+      "save": "Save Company",
+      "save_another": "Save and add another",
+      "domain": "Domain name",
+      "country_none": "Select a country"
     },
     "link_modal": {
       "title": "Link Contact to {{name}}",
@@ -310,5 +313,23 @@
     "bulk_deleted_other": "Deleted {{count}} companies",
     "bulk_delete_partial_one": "{{count}} company could not be deleted. Try again.",
     "bulk_delete_partial_other": "{{count}} companies could not be deleted. Try again."
+  },
+  "lists": {
+    "label": "Company lists",
+    "all": "All",
+    "new": "List",
+    "name": "List name",
+    "save": "Save",
+    "cancel": "Cancel",
+    "save_changes": "Save changes to list",
+    "menu": "Options for the list {{name}}",
+    "rename": "Rename",
+    "duplicate": "Duplicate",
+    "copy_name": "{{name}} (copy)",
+    "delete": "Delete list",
+    "delete_title": "Delete the list {{name}}?",
+    "delete_body": "Only the saved list is deleted. The companies stay.",
+    "exists": "A list with this name already exists",
+    "failed": "The list could not be saved."
   }
 }

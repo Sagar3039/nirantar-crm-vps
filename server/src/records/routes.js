@@ -20,6 +20,7 @@ import { isId, newId } from "../lib/ids.js";
 /** Collection -> { module, write?: action for every write, admin?: writes need a sub-account admin, check?(doc) }. */
 export const COLLECTIONS = Object.freeze({
   SmartList: { module: "contacts" },
+  CompanyList: { module: "contacts" }, // saved lists of Contacts > Companies (filters, sort, columns)
   SmsTemplate: { module: "marketing" },
   Snippet: { module: "conversations" },
   SnippetFolder: { module: "conversations" },

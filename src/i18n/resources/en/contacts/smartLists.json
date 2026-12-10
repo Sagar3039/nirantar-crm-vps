@@ -32,7 +32,11 @@
     "duplicate": "Duplicate {{name}}",
     "duplicate_title": "Duplicate list",
     "delete": "Delete {{name}}",
-    "delete_title": "Delete list"
+    "delete_title": "Delete list",
+    "move": "Move {{name}}",
+    "move_title": "Drag to reorder",
+    "share": "Share {{name}}",
+    "share_title": "Share list"
   },
   "sort_fields": {
     "name": "Contact Name",
@@ -93,5 +97,27 @@
     "duplicate": "Duplicate this list",
     "delete": "Delete smart list",
     "create": "Create Smart List"
+  },
+  "settings": {
+    "your_lists": "Your smart lists",
+    "title": "Smart list settings",
+    "description": "How your contact lists open and look, for you on this device.",
+    "open_on": "Open Contacts on",
+    "open_chosen": "This list",
+    "open_last": "The last list I opened",
+    "row_style": "Row style",
+    "styles": {
+      "basic": "Basic",
+      "striped": "Striped"
+    },
+    "row_height": "Row height",
+    "heights": {
+      "compact": "Compact",
+      "comfortable": "Comfortable",
+      "spacious": "Spacious"
+    },
+    "reset": "Reset to default",
+    "apply": "Apply",
+    "saved": "Smart list settings saved"
   }
 }

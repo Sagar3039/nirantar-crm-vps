@@ -233,7 +233,12 @@
     "export_all": "Export All Contacts",
     "upload_csv": "Upload CSV Directly",
     "manage_fields": "Manage Custom Fields",
-    "refresh": "Refresh List"
+    "refresh": "Refresh List",
+    "restore": "Restore contacts",
+    "manage_lists": "Manage smart lists",
+    "manage_duplicates": "Manage duplicates",
+    "list_settings": "Smart list settings",
+    "contact_settings": "Contact settings"
   },
   "recycle": {
     "ask_title": "Ask an Admin for Access",
@@ -355,7 +360,8 @@
       "job_title": "Job Title",
       "status": "Contact Type",
       "source": "Source",
-      "tags": "Tags"
+      "tags": "Tags",
+      "timezone": "Time zone"
     },
     "placeholders": {
       "first_name": "Jordan",
@@ -392,7 +398,9 @@
         "inbound": "Inbound calls and SMS"
       }
     },
-    "required_field": "This field is required."
+    "required_field": "This field is required.",
+    "timezone_none": "Not set",
+    "customize": "Customize form"
   },
   "contact_types": {
     "lead": "Lead",

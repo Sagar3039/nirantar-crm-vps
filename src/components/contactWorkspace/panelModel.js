@@ -126,8 +126,22 @@ const byOrderThenName = (name) => (a, b) => orderOf(a) - orderOf(b) || name(a).l
  * listed, empty ones too (GHL shows them); a field whose folder is not in the list gets that folder anyway; fields with
  * no folder come last as { id: "", name: "" } (the panel titles it "Other fields").
  */
-export function folderSections(fields = [], folders = []) {
-  const contactFields = (fields || []).filter(isContactField).sort(byOrderThenName(fieldNameOf));
+const BUILT_IN_NAMES = new Set([
+  "first_name", "last_name", "email", "phone", "date_of_birth", "contact_source", "source", "contact_type", "status", "business_name", "company",
+  "job_title", "address", "street_address", "city", "state", "country", "postal_code", "website", "time_zone", "timezone",
+]);
+/** A custom field named like a built-in one: the panel shows the built-in, so an empty copy is left out. */
+export const repeatsBuiltIn = (cf) => BUILT_IN_NAMES.has(fieldNameOf(cf).trim().toLowerCase().replace(/\s+/g, "_"));
+
+/** contact: given, empty custom fields that repeat a built-in field are hidden (and a folder with only those). */
+export function folderSections(fields = [], folders = [], contact = null) {
+  const hidden = (cf) => {
+    if (!contact || !repeatsBuiltIn(cf)) return false;
+    const v = customValueOf(contact, cf);
+    return v === "" || v === null || (Array.isArray(v) && !v.length);
+  };
+  const hiddenFolders = new Set((fields || []).filter((f) => isContactField(f) && hidden(f)).map((f) => String(f.folder || "").trim().toLowerCase()));
+  const contactFields = (fields || []).filter((f) => isContactField(f) && !hidden(f)).sort(byOrderThenName(fieldNameOf));
   const sections = new Map();
   for (const f of [...(folders || [])].filter(isContactFolder).sort(byOrderThenName((x) => String(x?.name || "")))) {
     const name = String(f.name || "").trim();
@@ -142,7 +156,7 @@ export function folderSections(fields = [], folders = []) {
     if (!sections.has(key)) sections.set(key, { id: folder, name: folder, fields: [] });
     sections.get(key).fields.push(cf);
   }
-  const out = [...sections.values()];
+  const out = [...sections.entries()].filter(([key, s]) => s.fields.length || !hiddenFolders.has(key)).map(([, s]) => s);
   if (loose.length) out.push({ id: "", name: "", fields: loose });
   return out;
 }

@@ -139,3 +139,27 @@ export function nextSort(current, key) {
 
 /** Selection key of a company row (the grouping key: its name, case-insensitive). */
 export const companyKey = (b) => norm(b?.name);
+
+/** A saved company list (or the screen) -> what a list keeps: { rules, match, sort, columns }. */
+export function companyListView(l) {
+  return {
+    rules: Array.isArray(l?.rules) ? l.rules : [],
+    match: l?.match === "any" ? "any" : "all",
+    sort: l?.sort ? { key: l.sort.key, dir: l.sort.dir } : null,
+    columns: normalizeColumns(l?.columns),
+  };
+}
+
+// Key order differs after a trip through the database (jsonb), so rules are compared field by field.
+const viewText = (l) => {
+  const v = companyListView(l);
+  return JSON.stringify([v.rules.map((r) => [r?.field, r?.op, r?.value ?? ""]), v.match, v.sort && [v.sort.key, v.sort.dir], v.columns]);
+};
+/** True when the screen no longer shows the saved list as it was saved. */
+export const companyListChanged = (saved, view) => viewText(saved) !== viewText(view);
+
+const REPEATED_COMPANY_FIELDS = new Set(["name", "website", "industry", "description", "domain", "postal_code", "email", "phone", "address", "street_address", "city", "state", "country"]);
+/** A custom field named like one of the company form's own inputs ("Business Website"). */
+export const repeatsCompanyField = (cf) => REPEATED_COMPANY_FIELDS.has(
+  String(cf?.field_name || cf?.name || "").trim().toLowerCase().replace(/^(business|company)\s+/, "").replace(/\s+/g, "_"),
+);

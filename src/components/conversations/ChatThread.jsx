@@ -174,6 +174,7 @@ export default function ChatThread({
   isUnread = false,
   onToggleRead,
   onOpenContact,
+  openContactLabel = "",
   onCall,
   onDelete,
   channel = "SMS",
@@ -794,7 +795,7 @@ export default function ChatThread({
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem className="min-h-10" onSelect={onOpenContact}>
-                    <ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />{t("thread.header.open_contact")}
+                    <ExternalLink aria-hidden="true" className="mr-2 h-4 w-4" />{openContactLabel || t("thread.header.open_contact")}
                   </DropdownMenuItem>
                   <DropdownMenuItem className="min-h-10 text-red-300 focus:text-red-200" onSelect={onDelete}>
                     <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />{t("thread.header.delete")}
@@ -861,7 +862,7 @@ export default function ChatThread({
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  aria-label={t("thread.header.open_contact")}
+                  aria-label={openContactLabel || t("thread.header.open_contact")}
                   type="button"
                   onClick={onOpenContact}
                   className="grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink"
@@ -869,7 +870,7 @@ export default function ChatThread({
                   <ExternalLink aria-hidden="true" className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="text-xs">{t("thread.header.open_contact_tip")}</TooltipContent>
+              <TooltipContent className="text-xs">{openContactLabel || t("thread.header.open_contact_tip")}</TooltipContent>
             </Tooltip>
 
             <Tooltip>
@@ -883,7 +884,7 @@ export default function ChatThread({
                   <Trash2 aria-hidden="true" className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="text-xs">{t("inbox.delete.confirm_single")}</TooltipContent>
+              <TooltipContent className="text-xs">{t("thread.header.delete")}</TooltipContent>
             </Tooltip>
 
             {onToggleContextPanel && (

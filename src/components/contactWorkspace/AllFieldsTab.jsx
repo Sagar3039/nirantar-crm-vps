@@ -65,7 +65,7 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
   const [newExtra, setNewExtra] = useState(null); // "email" | "phone": an empty additional row being typed
   const phoneCountry = subAccountPhoneCountry(subAccount) || undefined;
 
-  const folders = useMemo(() => folderSections(schema.fields, schema.folders), [schema.fields, schema.folders]);
+  const folders = useMemo(() => folderSections(schema.fields, schema.folders, contact), [schema.fields, schema.folders, contact]);
   // A contact with no country / time zone shows the one it is treated as (its state, its phone, else the
   // SUB-ACCOUNT's, never the viewer's browser) with where it comes from. Shown only: nothing is saved until picked.
   const location = useMemo(() => (subAccount ? effectiveContactLocation(contact, subAccount) : null), [contact, subAccount]);

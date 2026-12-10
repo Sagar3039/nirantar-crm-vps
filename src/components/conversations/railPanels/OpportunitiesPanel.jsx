@@ -17,7 +17,7 @@ export default function OpportunitiesPanel({ accountId, contactId, contact: give
   }
   return (
     <section aria-label={t("rail.opportunities.title")} className="h-full min-h-0 overflow-y-auto bg-surface-1 px-3 py-2.5">
-      <ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccount} inlineStage />
+      <ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccount} inlineStage hideHeading />
     </section>
   );
 }

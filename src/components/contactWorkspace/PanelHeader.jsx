@@ -14,7 +14,13 @@ import { addTagsCaseInsensitive } from "@/utils/validation";
 import { useTranslation } from "@/i18n/react";
 
 export const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
-const memberName = (m) => m?.full_name || m?.name || m?.email || "";
+const plainName = (m) => m?.full_name || m?.name || m?.email || "";
+/** A member's name; two people with the same name also show their email. */
+export function memberName(m, members = []) {
+  const name = plainName(m);
+  const shared = members.some((x) => x !== m && memberKey(x) !== memberKey(m) && plainName(x).trim().toLowerCase() === name.trim().toLowerCase());
+  return shared && m?.email && m.email !== name ? `${name} (${m.email})` : name;
+}
 
 export function contactName(contact, fallback = "") {
   const c = contact || {};
@@ -36,7 +42,7 @@ export default function PanelHeader({ accountId, record, members = [], contactHr
   const followers = Array.isArray(contact?.followers) ? contact.followers : [];
 
   const ownerOptions = useMemo(() => {
-    const opts = members.map((u) => ({ value: memberKey(u), label: memberName(u) }));
+    const opts = members.map((u) => ({ value: memberKey(u), label: memberName(u, members) }));
     const owner = contact?.assigned_to;
     if (owner && !resolveAssignee(owner, members)) opts.push({ value: owner, label: owner });
     return opts;
@@ -146,7 +152,7 @@ export default function PanelHeader({ accountId, record, members = [], contactHr
                   return (
                     <label key={uid} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink">
                       <input type="checkbox" checked={checked} onChange={(e) => setFollower(uid, e.target.checked)} className="h-3.5 w-3.5 cursor-pointer rounded accent-[#2563eb]" />
-                      <span className="truncate">{memberName(u)}</span>
+                      <span className="truncate" title={memberName(u, members)}>{memberName(u, members)}</span>
                     </label>
                   );
                 })}

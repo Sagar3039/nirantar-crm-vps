@@ -88,6 +88,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const [filterFieldType, setFilterFieldType] = useState("all");
   const [filterCreated, setFilterCreated] = useState("all");
   const [filterFolder, setFilterFolder] = useState("all");
+  const [filterSource, setFilterSource] = useState("all"); // all | system | custom
 
   const [sortField, setSortField] = useState("created_date");
   const [sortDir, setSortDir] = useState("desc");
@@ -213,6 +214,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     return fields.filter(f => {
       if (objectTab !== "All" && objectOf(f) !== objectTab) return false;
       if (filterFieldType !== "all" && (f.field_type || "text") !== filterFieldType) return false;
+      if (filterSource !== "all" && (filterSource === "system") !== SYSTEM_FIELDS.has(f.field_name)) return false;
       if (filterFolder !== "all" && (f.folder || "") !== filterFolder) return false;
       if (filterCreated !== "all") {
         const d = new Date(f.created_date || f.created_at);
@@ -229,7 +231,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       }
       return true;
     });
-  }, [fields, objectTab, filterFieldType, filterFolder, filterCreated, search]);
+  }, [fields, objectTab, filterFieldType, filterFolder, filterCreated, filterSource, search]);
 
   const sortedFields = useMemo(() => {
     return [...filteredFields].sort((a, b) => {
@@ -260,7 +262,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   const paginatedFolders = filteredFolders.slice((page - 1) * pageSize, page * pageSize);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); setSelected([]); }, [objectTab, viewMode, search, filterFieldType, filterFolder, filterCreated, pageSize]);
+  useEffect(() => { setPage(1); setSelected([]); }, [objectTab, viewMode, search, filterFieldType, filterFolder, filterCreated, filterSource, pageSize]);
 
   const toggleAll = () => {
     if (selected.length === paginatedFields.length) setSelected([]);
@@ -536,8 +538,8 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             value={viewMode}
             onChange={setViewMode}
             items={[
-              { key: "fields", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.fields")} <span className="tabular-nums text-ink-3">{counts.All}</span></span> },
-              { key: "folders", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.folders")} <span className="tabular-nums text-ink-3">{folderCounts.All}</span></span> },
+              { key: "fields", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.fields")} <span className="tabular-nums text-ink-3">{counts[objectTab] ?? counts.All}</span></span> },
+              { key: "folders", label: <span className="inline-flex items-center gap-1.5">{t("customFields.view.folders")} <span className="tabular-nums text-ink-3">{folderCounts[objectTab] ?? folderCounts.All}</span></span> },
             ]}
           />
           <div className="flex items-center flex-wrap gap-2">
@@ -585,6 +587,10 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 <FilterSelect
                   label={t("customFields.filters.folder")} value={filterFolder} onChange={setFilterFolder}
                   options={[{ value: "all", label: t("customFields.filters.all") }, ...folderOptions.map(f => ({ value: f, label: f }))]}
+                />
+                <FilterSelect
+                  label={t("customFields.filters.source")} value={filterSource} onChange={setFilterSource}
+                  options={[{ value: "all", label: t("customFields.filters.all") }, { value: "system", label: t("customFields.filters.source_system") }, { value: "custom", label: t("customFields.filters.source_custom") }]}
                 />
               </>
             ) : (

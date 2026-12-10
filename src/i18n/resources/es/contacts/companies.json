@@ -255,7 +255,10 @@
       "search": "Buscar contactos",
       "no_contacts": "No hay contactos en la cuenta",
       "unassigned": "Sin asignar",
-      "save": "Guardar empresa"
+      "save": "Guardar empresa",
+      "save_another": "Guardar y agregar otra",
+      "domain": "Nombre de dominio",
+      "country_none": "Selecciona un país"
     },
     "link_modal": {
       "title": "Vincular contacto a {{name}}",
@@ -328,5 +331,23 @@
     "bulk_delete_partial_one": "No se pudo eliminar {{count}} empresa. Inténtalo de nuevo.",
     "bulk_delete_partial_other": "No se pudieron eliminar {{count}} empresas. Inténtalo de nuevo.",
     "bulk_delete_partial_many": "No se pudieron eliminar {{count}} empresas. Inténtalo de nuevo."
+  },
+  "lists": {
+    "label": "Listas de empresas",
+    "all": "Todas",
+    "new": "Lista",
+    "name": "Nombre de la lista",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "save_changes": "Guardar cambios en la lista",
+    "menu": "Opciones de la lista {{name}}",
+    "rename": "Cambiar nombre",
+    "duplicate": "Duplicar",
+    "copy_name": "{{name}} (copia)",
+    "delete": "Eliminar lista",
+    "delete_title": "¿Eliminar la lista {{name}}?",
+    "delete_body": "Solo se elimina la lista guardada. Las empresas se conservan.",
+    "exists": "Ya existe una lista con este nombre",
+    "failed": "No se pudo guardar la lista."
   }
 }

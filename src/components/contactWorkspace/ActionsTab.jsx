@@ -267,7 +267,7 @@ export default function ActionsTab({ accountId, record, members = [] }) {
   return (
     <div className="space-y-3" data-testid="panel-actions">
       <PanelSection id="opportunities" title={t("panel.actions.opportunities")} open={!closed.opportunities} onToggle={() => toggle("opportunities")}>
-        <ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccount} assignees={members} />
+        <ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccount} assignees={members} hideHeading />
       </PanelSection>
       <PanelSection id="workflows" title={t("panel.actions.workflows")} open={!closed.workflows} onToggle={() => toggle("workflows")}>
         <WorkflowsBlock accountId={accountId} contactId={contact.id} />
