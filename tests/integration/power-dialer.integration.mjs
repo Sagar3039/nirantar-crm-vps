@@ -20,7 +20,9 @@ const t = await startVpsPage({
     { find: /^@\/lib\/twilioTokenGenerator$/, replacement: mockFile('token.js') },
   ],
 });
-const { h, w, act, check, settle, text, click, btn, typeInto, waitFor, mount, unmount, api, db, toasts, finish, ACCOUNT, UID } = t;
+const { h, w, act, check, settle, text, click: clickNow, btn, typeInto, waitFor, mount, unmount, api, db, toasts, finish, ACCOUNT, UID } = t;
+// A person waits for a button to become usable (it is off while the page saves).
+const click = async (el) => { await waitFor(() => !el?.disabled); await clickNow(el); };
 globalThis.AbortController = w.AbortController;
 globalThis.AbortSignal = w.AbortSignal;
 const tone = () => ({ connect() {}, start() {}, stop() {}, disconnect() {}, frequency: {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } });
@@ -46,7 +48,7 @@ const status = () => text(document.querySelector('[role="status"]'));
 const contact = async (first, phone, extra = {}) => (await api('POST', `/v1/accounts/${ACCOUNT}/contacts`, { first_name: first, phone, tags: ['vip'], ...extra }));
 const newSession = async (extra = {}) => (await api('POST', A, { spec: { tag: 'vip' }, settings: { hours_from: '00:00', hours_to: '23:59', countdown: 3, recent_hours: 0 }, ...extra })).session;
 const radio = (label) => [...document.querySelectorAll('input[type="radio"]')].find((r) => r.parentElement.textContent.trim() === label);
-const pick = async (label) => { await act(async () => { radio(label).click(); }); await settle(2); };
+const pick = async (label) => { await waitFor(() => radio(label)); await act(async () => { radio(label).click(); }); await settle(2); };
 const note = () => [...document.querySelectorAll('textarea')].find((x) => x.maxLength === 20000);
 const fire = async (call, ev, arg) => { await act(async () => { call.emit(ev, arg); }); await settle(4); };
 const last = () => calls[calls.length - 1];
@@ -136,7 +138,7 @@ await mount(page(`${base}?session=${s2.id}`));
 await waitFor(() => btn('Start calling'));
 await click(btn('Start calling'));
 check('outside the hours: asks, does not call', await waitFor(() => text(document.querySelector('[role="alert"]')).includes('outside your calling hours of 08:00 to 09:00')) && calls.length === 4, text().slice(0, 600));
-await click(btn('Skip', document.querySelector('[role="alert"]')));
+await click(btn('Skip', document.querySelector('[role="alert"]') || undefined));
 check('skipped; automatic calling is off, so it waits', await waitFor(() => text().includes('1 of 3 done') && Boolean(btn('Continue calling'))), status());
 await click(btn('Continue calling'));
 await waitFor(() => document.querySelector('[role="alert"]'));
@@ -160,7 +162,8 @@ check('Use it here takes it over, without calling', await waitFor(() => Boolean(
 await click(btn('End session'));
 const dialog = () => document.querySelector('[role="alertdialog"]');
 check('End asks first', await waitFor(() => text(dialog()).includes('End this session?')));
-await click(btn('End session', dialog()));
+await waitFor(() => dialog());
+await click(dialog() ? btn('End session', dialog()) : null);
 check('ended, can be continued later', await waitFor(() => text().includes('1 contact was not called')) && Boolean(btn('Continue calling')), text().slice(0, 500));
 await click(btn('All sessions'));
 check('both sessions are listed', await waitFor(() => document.querySelectorAll('ul li button').length === 2), text().slice(0, 500));

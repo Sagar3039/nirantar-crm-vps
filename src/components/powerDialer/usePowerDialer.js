@@ -16,10 +16,10 @@ export function usePowerDialer(accountId, id) {
   const [data, setData] = useState(null); // { session, current, items }
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [ask, setAsk] = useState(null); // { reason: hours | recent, ... }: call anyway?
+  const [asked, setAsk] = useState(null); // { item, reason: hours | recent, ... }: call anyway?
   const [count, setCount] = useState(null); // seconds until the next call
   const working = useRef(false);
-  const confirmed = useRef([]); // what the person agreed to for the contact in hand
+  const confirmed = useRef({ item: null, list: [] }); // what the person agreed to for the contact in hand
   const alive = useRef(true);
   const tab = dialerTabId();
 
@@ -41,7 +41,9 @@ export function usePowerDialer(accountId, id) {
   const session = data?.session || null;
   const current = data?.current || null;
   const currentId = current?.id || null;
-  useEffect(() => { setAsk(null); confirmed.current = []; }, [currentId]);
+  // Both belong to one contact: for another one they count as not asked / not agreed (no effect clears them late).
+  const ask = asked && asked.item === currentId ? asked : null;
+  const agreed = (itemId) => (confirmed.current.item === itemId ? confirmed.current.list : []);
 
   const mine = Boolean(current && current.tab === tab);
   const live = Boolean(current && phone.phase !== "idle" && phone.ref && phone.ref.startsWith(`${current.id}:`));
@@ -78,7 +80,7 @@ export function usePowerDialer(accountId, id) {
   /** Calls the contact in hand, after the server's last check. Never twice: the server counts the attempts. */
   const place = async (item) => {
     if (!phoneReady()) return;
-    const r = show(await dialDialerContact(accountId, id, item.id, { tab, attempt: item.attempts, confirm: confirmed.current }));
+    const r = show(await dialDialerContact(accountId, id, item.id, { tab, attempt: item.attempts, confirm: agreed(item.id) }));
     if (r.ok) {
       if (alive.current) setAsk(null);
       // left the page while the server answered: nothing is called from a page nobody sees
@@ -91,7 +93,7 @@ export function usePowerDialer(accountId, id) {
       await take();
       return;
     }
-    if (alive.current) setAsk({ reason: r.reason, local_time: r.local_time, timezone: r.timezone, called_at: r.called_at });
+    if (alive.current) setAsk({ item: item.id, reason: r.reason, local_time: r.local_time, timezone: r.timezone, called_at: r.called_at });
   };
   /** The next contact, and the call. */
   const take = async (takeOver = false) => {
@@ -114,7 +116,7 @@ export function usePowerDialer(accountId, id) {
     await take(true);
   });
   const call = (agreeTo = null) => run(async () => {
-    if (agreeTo && !confirmed.current.includes(agreeTo)) confirmed.current = [...confirmed.current, agreeTo];
+    if (agreeTo) confirmed.current = { item: current.id, list: [...new Set([...agreed(current.id), agreeTo])] };
     await activate();
     await place(current);
   });

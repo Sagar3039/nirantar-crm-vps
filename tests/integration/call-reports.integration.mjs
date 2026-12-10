@@ -26,6 +26,7 @@ const page = (tab) => h(MemoryRouter, { key: tab, initialEntries: [`/account/${A
 const rows = () => [...document.querySelectorAll('tbody tr')].map((r) => r.textContent);
 const button = (name) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name || b.getAttribute('aria-label') === name);
 
+await t.unmount();
 await mount(page('calls'));
 await waitFor(() => rows().some((r) => r.includes('Asha Rao')));
 check('calls: the list shows the caller, the real length and the status', rows().some((r) => r.includes('Asha Rao') && r.includes('2m 5s') && r.includes('Answered')), rows().join(' | '));
@@ -37,14 +38,17 @@ await click([...radios().querySelectorAll('button')].find((b) => b.textContent =
 await waitFor(() => !rows().some((r) => r.includes('Asha Rao')));
 check('calls: the outgoing list leaves incoming calls out', rows().some((r) => r.includes('+15558880009')) && !rows().some((r) => r.includes('Asha Rao')), rows().join(' | '));
 
+await t.unmount();
 await mount(page('appointments'));
 await waitFor(() => rows().some((r) => r.includes('Roof check')));
 check('appointments: the list, the show rate and the outcome', rows().some((r) => r.includes('Roof check') && r.includes('Showed')) && text().includes('100%'), rows().join(' | '));
 
+await t.unmount();
 await mount(page('agents'));
 await waitFor(() => rows().length > 0);
 check('agents: every person has a row', text().includes('Calls answered') && rows().length >= 1, text().slice(0, 300));
 
+await t.unmount();
 await mount(h(MemoryRouter, { key: 'trk' }, h(CallTrackingSection, { accountId: ACCOUNT, canEdit: true })));
 await waitFor(() => text().includes('Number pools'));
 check('tracking: the numbers are listed', text().includes(OURS) && text().includes('No source'));
@@ -61,6 +65,7 @@ await waitFor(() => !document.querySelector('[role=dialog]'));
 await settle(4);
 const saved = (await q('SELECT * FROM call_number_pools WHERE sub_account_id = $1', [ACCOUNT])).rows[0];
 check('tracking: the pool is saved with its site and number', saved?.name === 'Website' && saved.domains[0] === 'example.com' && text().includes('Website'), JSON.stringify(saved));
+await t.unmount();
 await mount(h(MemoryRouter, { key: 'ro' }, h(CallTrackingSection, { accountId: ACCOUNT, canEdit: false })));
 await waitFor(() => text().includes('Number pools'));
 check('tracking: people who cannot change settings get no buttons to change', !button('New number pool') && !button('Delete Website'));
