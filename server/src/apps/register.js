@@ -6,6 +6,8 @@ import { appStore } from "./store.js";
 import { documentsRoutes, documentsPublicRoutes, documentPaymentHandler, startDocumentsWorker, registerDocumentsWorkflow, loadDocumentRecord } from "../documents/index.js";
 import { registerRecordLoader } from "../workflows/sources.js";
 import { aiRoutes, registerAiWorkflow, configureAi, aiInboundHandler, startAiWorker } from "../aiAgents/index.js";
+import { startAiCampaignWorker } from "../aiCampaigns/engine.js";
+import { aiCampaignEventHandler } from "../aiCampaigns/inbound.js";
 import { aiAssistRoutes } from "../aiAssist/index.js";
 import { workflowAiDraftRoutes } from "../workflows/aiDraft.js";
 import { aiSpellcheckRoutes } from "../aiAssist/spellcheck.js";
@@ -56,10 +58,11 @@ export function startAppsWorker(pool, { config = {}, log = () => {} } = {}) {
   registerAppsWorkflow(pool, config);
   const documents = startDocumentsWorker(pool, { config, log });
   const ai = startAiWorker(pool, { config, log });
+  const aiCampaigns = startAiCampaignWorker(pool, { config, log });
   const meta = startMetaWorker(pool, { config, log });
   const social = startSocialWorker(pool, { config, log });
   return {
-    handlers: [documentPaymentHandler(), aiInboundHandler()],
-    stop() { documents.stop(); ai.stop(); meta.stop(); social.stop(); },
+    handlers: [documentPaymentHandler(), aiInboundHandler(), aiCampaignEventHandler()],
+    stop() { documents.stop(); ai.stop(); aiCampaigns.stop(); meta.stop(); social.stop(); },
   };
 }

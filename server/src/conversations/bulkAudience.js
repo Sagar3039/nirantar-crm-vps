@@ -142,6 +142,13 @@ export async function audienceCounts(db, accountId, selection, channel, opts = {
   return { total, eligible, skippedBy };
 }
 
+/** The first `limit` contacts of a selection, in send order, who can get it (an AI campaign's preview). -> ids */
+export async function sampleEligible(db, accountId, selection, channel, { limit = 3, ...opts } = {}) {
+  const { sql, values } = classifiedSql(accountId, selection, channel, opts);
+  const { rows } = await db.query(`WITH ${sql} SELECT contact_id FROM e WHERE why IS NULL ORDER BY rank LIMIT ${Number(limit) || 3}`, values);
+  return rows.map((r) => r.contact_id);
+}
+
 const contactNameSql = "coalesce(nullif(btrim(concat_ws(' ', e.first_name, e.last_name)), ''), e.email, e.phone, '')";
 const recipientIdSql = (p) => `'r' || substr(md5(${p} || '|' || e.contact_id), 1, 24)`;
 

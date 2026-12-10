@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 923 | 906 | 513 | 288 | 20714 | 98.6% |
+| 927 | 910 | 515 | 288 | 20816 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 22976 | 22976 | 100% | 270 | 0 | 0 |
+| es | 23141 | 23141 | 100% | 271 | 0 | 0 |
 
 ## Modules
 
@@ -39,7 +39,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
-| account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
+| account:AccountAIAgents | 1 | 1 | 0 | 89 | 100% |
 | account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
 | account:AccountCalendars | 1 | 1 | 0 | 234 | 100% |
 | account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
@@ -54,6 +54,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
+| aiCampaigns | 2 | 2 | 0 | 95 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 17 | 17 | 0 | 448 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
@@ -64,7 +65,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 6 | 0 | 83 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 46 | 46 | 0 | 2122 | 100% |
+| contacts | 46 | 46 | 0 | 2128 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
 | conversations | 45 | 45 | 0 | 1292 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
@@ -72,7 +73,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 243 | 243 | 0 | 856 | 100% |
+| lib | 245 | 245 | 0 | 856 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |

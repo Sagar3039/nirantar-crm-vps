@@ -12,7 +12,7 @@ import {
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
   GitMerge, MessageCircle, MoreHorizontal, MoreVertical, RotateCcw, CalendarPlus, Copy, GripVertical, Check, Pencil, RefreshCw,
-  ChevronLeft, ChevronRight, Users, Lock
+  ChevronLeft, ChevronRight, Users, Lock, Bot
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import ContactDetailDrawer from "@/components/ContactDetailDrawer";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
+import AiCampaignWizard from "@/components/aiCampaigns/AiCampaignWizard";
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import BulkWhatsAppModal from "@/components/whatsapp/BulkWhatsAppModal";
@@ -401,6 +402,7 @@ export default function AccountContacts() {
 
   // Bulk Modals
   const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
+  const [showAiCampaign, setShowAiCampaign] = useState(false);
   const [showBulkSmsModal, setShowBulkSmsModal] = useState(false);
   const [showBulkTagModal, setShowBulkTagModal] = useState(false);
   const [showTagByFieldModal, setShowTagByFieldModal] = useState(false);
@@ -1718,6 +1720,7 @@ export default function AccountContacts() {
                     canDeleteContacts && ["restore", RotateCcw, () => setActiveTab("Recycle Bin")],
                     ["manage_lists", SlidersHorizontal, () => { setSmartListsView("lists"); setActiveTab("Smart Lists"); }],
                     ["manage_duplicates", Copy, () => setActiveTab("Duplicates")],
+                    ["ai_campaigns", Bot, () => navigate(`/account/${accountId}/ai-agents?tab=campaigns`)],
                     ["list_settings", Columns3, () => { setSmartListsView("settings"); setActiveTab("Smart Lists"); }],
                     ["contact_settings", Users, () => navigate(`/account/${accountId}/settings?tab=contacts`)],
                   ].filter(Boolean).map(([key, Icon, go]) => (
@@ -2242,6 +2245,11 @@ export default function AccountContacts() {
                 ) : (
                   <LockedButton variant="ghost" size="sm" icon={Mail} label={t("list.lock.bulk")} requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>{t("list.bulk.menu.send_email")}</LockedButton>
                 )}
+                {canBulk ? (
+                  <Button variant="ghost" size="sm" onClick={() => setShowAiCampaign(true)}><Bot aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.start_ai_campaign")}</Button>
+                ) : (
+                  <LockedButton variant="ghost" size="sm" icon={Bot} label={t("list.lock.bulk")} requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>{t("list.bulk.menu.start_ai_campaign")}</LockedButton>
+                )}
                 <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_tags")}</Button>
                 <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_to_workflow")}</Button>
                 {canExport ? (
@@ -2264,6 +2272,7 @@ export default function AccountContacts() {
                       {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> {t("list.bulk.menu.send_sms")}</button> : lockedMenuItem("bulk-sms", MessageSquare, t("list.bulk.menu.send_sms"), t("list.lock.bulk"))}
                       {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> {t("list.bulk.menu.send_email")}</button> : lockedMenuItem("bulk-email", Mail, t("list.bulk.menu.send_email"), t("list.lock.bulk"))}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); loadSelectedContacts(MAX_RECIPIENTS, "A bulk WhatsApp message").then((rows) => { if (rows) setShowWhatsAppModal(true); }); }}><MessageCircle aria-hidden="true" /> {t("list.bulk.menu.send_whatsapp")}</button>
+                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowAiCampaign(true); }}><Bot aria-hidden="true" /> {t("list.bulk.menu.start_ai_campaign")}</button> : lockedMenuItem("ai-campaign", Bot, t("list.bulk.menu.start_ai_campaign"), t("list.lock.bulk"))}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> {t("list.bulk.menu.request_reviews")}</button>
                       <div className={MENU_SEP} />
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}><Building2 aria-hidden="true" /> {t("list.bulk.menu.set_company")}</button>
@@ -3334,6 +3343,14 @@ export default function AccountContacts() {
         importing={csvImporting}
         onConfirm={confirmCsvImport}
         onCancel={() => { if (!csvImporting) setCsvPreview(null); }}
+      />
+
+      <AiCampaignWizard
+        open={showAiCampaign}
+        onOpenChange={setShowAiCampaign}
+        accountId={accountId}
+        selection={bulkSelection}
+        onStarted={(c) => navigate(`/account/${accountId}/ai-agents?tab=campaigns&campaign=${c.id}`)}
       />
 
       <BulkSmsModal

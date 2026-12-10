@@ -48,6 +48,7 @@ import * as M from "./model.js";
 import { sendRefusal } from "./access.js";
 import { deliverSms, renderMessage, SendError } from "./send.js";
 import { OPT_OUT_FOOTER, SKIP_LINE_TYPES, STOP_RATE_WARN, footerMode, lineTypeFor, lineTypeFromError, recordLineType, stopRate30d, withOptOutFooter } from "./smsHygiene.js";
+import { campaignGate } from "../aiCampaigns/gate.js";
 import { MAX_BULK_RECIPIENTS, SelectionError, audienceCounts, describeSkips, insertSmsAudience, readSelection, replanPending, skippedSample } from "./bulkAudience.js";
 
 export const MAX_RECIPIENTS = MAX_BULK_RECIPIENTS;
@@ -66,6 +67,8 @@ export const SKIP_LABELS = Object.freeze({
   duplicate_address: "Same phone number as another contact in the list", contact_not_found: "Contact no longer exists",
   landline: "Landline (can't receive texts)", invalid_number: "Not a working mobile number (carrier lookup)",
   opted_out_whatsapp: "Replied STOP on WhatsApp (WhatsApp opt-out)",
+  // AI campaigns (src/aiCampaigns)
+  in_other_campaign: "Already in another AI campaign", already_talking: "Already in a conversation", replied: "Replied before this message", campaign_ended: "The AI campaign ended for this contact", ai_failed: "The AI could not write this message",
 });
 
 const contactName = (c) => (c ? `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "" : "");
@@ -147,8 +150,8 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
     return key;
   }
 
-  async function sendOne(job, row, contact, creator, mergeCache) {
-    const content = job.params?.content || {};
+  async function sendOne(job, row, contact, creator, mergeCache, text = null) {
+    const content = { ...(job.params?.content || {}), ...(text ? { message: text } : {}) };
     const channel = job.params?.channel;
     if (channel === "whatsapp" && content.wa_template) {
       const waSend = await metaApi(cx.pool, config);
@@ -238,6 +241,16 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
       }
       const due = new Date(row.send_after).getTime();
       if (due > t + 1000) return { counts, problems, consumed, deferMs: due - t };
+      // an AI campaign's text: only while the campaign runs and this contact still waits for it (src/aiCampaigns/gate.js)
+      const gate = job.params?.ai_campaign ? await campaignGate(cx.pool, job, row) : null;
+      if (gate?.deferMs) return { counts, problems, consumed, deferMs: gate.deferMs };
+      if (gate?.skip) {
+        await markRow(row.id, { status: "skipped", error: gate.skip });
+        await batchBump(job, row, "skipped");
+        counts.skipped += 1; counts.processed += 1;
+        consumed += 1;
+        continue;
+      }
       const limit = await hit(cx.pool, "bulk_sms", job.sub_account_id, SMS_PER_MINUTE, { now: t });
       if (!limit.ok) return { counts, problems, consumed, deferMs: (limit.retryAfter || 60) * 1000 };
       const from = await senderKey(job, mergeCache);
@@ -270,7 +283,7 @@ export function bulkJobHandlers(cx, { config = {}, log = () => {}, now = () => D
       if (!claimed.rowCount) { consumed += 1; continue; }
       const attempts = claimed.rows[0].attempts;
       try {
-        const r = await sendOne(job, row, contact, creator, mergeCache);
+        const r = await sendOne(job, row, contact, creator, mergeCache, gate?.text || null);
         await markRow(row.id, { status: "sent", sent_at: new Date(t).toISOString(), provider: r.provider, provider_message_id: r.sid, error: null });
         await batchBump(job, row, "sent");
         counts.sent += 1; counts.succeeded += 1; counts.processed += 1;
@@ -360,9 +373,56 @@ export async function rescheduleJob(db, { ctx, job, raw, HttpError }) {
   )).rows[0];
 }
 
+/* ---- starting and controlling a job (the routes below, and AI campaigns: src/aiCampaigns) ------------------------- */
+
+/** A bulk job with its recipients and job items, in the caller's transaction. -> { row, counted, plan } */
+export async function createBulkJob(db, { ctx, channel, name, content, sched, selection, selectionDoc, HttpError, id = `job_${newId()}`, extraParams = {} }) {
+  const need = (cond, status, code, message) => { if (!cond) throw new HttpError(status, code, message); };
+  const counted = await audienceCounts(db, ctx.accountId, selection, channel, { onlyAssignedUid: ctx.onlyAssignedUid });
+  need(counted.total, 400, "invalid-argument", "No contacts match this list.");
+  need(counted.total <= MAX_RECIPIENTS, 400, "invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS.toLocaleString("en-US")} contacts (this list has ${counted.total.toLocaleString("en-US")}). Filter the list.`);
+  need(counted.eligible, 412, "failed-precondition", `None of the selected contacts can receive this message (${describeSkips(counted.skippedBy, SKIP_LABELS)}).`);
+  const plan = schedule.planBatches(sched, counted.eligible, { max: MAX_RECIPIENTS });
+  const firstAt = plan.runs[0] || Date.now();
+  const waiting = sched.mode !== "now" && firstAt > Date.now() + 5000;
+  const skipped = counted.total - counted.eligible;
+  const actor = { uid: ctx.uid, name: ctx.profile?.display_name || ctx.profile?.full_name || ctx.profile?.name || null, email: ctx.token?.email || ctx.profile?.email || null };
+  const params = {
+    channel, mode: sched.mode, schedule: schedule.describeSchedule(sched), schedule_raw: sched, content, action_name: name,
+    consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: new Date().toISOString() }, skip_reasons: counted.skippedBy,
+    batch_progress: { current: 0, total: plan.batches, size: sched.batch_size || null },
+    selection: selectionDoc, ...extraParams,
+  };
+  const stats = { total: counted.total, eligible: counted.eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
+  await assertJobQuota(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id || null, type: channel === "whatsapp" ? "send_whatsapp" : "send_sms" });
+  const { rows } = await db.query(
+    `INSERT INTO jobs (id, sub_account_id, agency_id, type, title, status, params, total, stats, errors, error_count, created_by, created_by_uid, run_after, started_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, $12, $13, CASE WHEN $6 = 'in_progress' THEN now() END) RETURNING *`,
+    [id, ctx.accountId, ctx.subAccount?.agency_id || null, channel === "whatsapp" ? "send_whatsapp" : "send_sms", name.slice(0, 200), waiting ? "scheduled" : "queued", params,
+      counted.total, stats, skipped, actor, ctx.uid, new Date(firstAt).toISOString()],
+  );
+  // recipients (pending with their batch / time, or skipped) and the job items in send order, all in SQL
+  await insertSmsAudience(db, { jobId: id, accountId: ctx.accountId, selection, channel, plan, sched, onlyAssignedUid: ctx.onlyAssignedUid });
+  if (skipped) await db.query("UPDATE jobs SET errors = $2 WHERE id = $1", [id, JSON.stringify(await skippedSample(db, id, SKIP_LABELS))]);
+  await db.query("SELECT pg_notify('crm_jobs', $1)", [id]);
+  return { row: rows[0], counted, plan };
+}
+
+/** Cancels job row `j` (locked by the caller): its waiting recipients are never sent. -> the job row */
+export async function cancelBulkJob(db, j) {
+  await db.query("UPDATE campaign_recipients SET status = 'cancelled', updated_at = now() WHERE campaign_id = $1 AND status = 'pending'", [j.id]);
+  // a worker is sending a chunk right now (it holds the lease): it stops after it; a drip waiting for its next
+  // batch holds no lease and is cancelled at once (not hours later at its next slot)
+  const working = j.status === "in_progress" && j.lease_owner && new Date(j.lease_until).getTime() > Date.now();
+  if (working) return (await db.query("UPDATE jobs SET cancel_requested_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [j.id])).rows[0];
+  await db.query("DELETE FROM job_items WHERE job_id = $1", [j.id]);
+  return (await db.query("UPDATE jobs SET status = 'cancelled', cancel_requested_at = now(), completed_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [j.id])).rows[0];
+}
+
 /* ---- routes ---------------------------------------------------------------------------------------------------- */
 
-export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env = process.env }) {
+/** What the bulk routes (and the AI campaign routes) check before anything is sent: access, audience, content, schedule. */
+export function bulkTools({ pool, HttpError, guard, cx, config = {} }) {
   const need = (cond, status, code, message) => { if (!cond) throw new HttpError(status, code, message); };
   const bulkNeed = { module: "contacts", action: "edit", boxes: [["contacts", "bulk_actions", "run bulk actions"]] };
   const channelOf = (d) => (d.channel === "whatsapp" ? "whatsapp" : d.channel === "sms" ? "sms" : null);
@@ -459,6 +519,12 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     }
   }
 
+  return { need, channelOf, selectionOf, senderGuard, contentFor, scheduleOf };
+}
+
+export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env = process.env }) {
+  const { need, channelOf, selectionOf, senderGuard, contentFor, scheduleOf } = bulkTools({ pool, HttpError, guard, cx, config });
+
   api.post("/accounts/:accountId/messaging/bulk", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
     const d = req.body || {};
     const channel = channelOf(d);
@@ -474,37 +540,8 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     let sched = scheduleOf(ctx, d);
     if (content.dlt && content.dlt.category === "promotional") sched = { ...sched, dlt_window: { ...schedule.DLT_WINDOW } };
 
-    const job = await withTx(pool, ctx.actor, async (db) => {
-      const counted = await audienceCounts(db, ctx.accountId, selection, channel, { onlyAssignedUid: ctx.onlyAssignedUid });
-      need(counted.total, 400, "invalid-argument", "No contacts match this list.");
-      need(counted.total <= MAX_RECIPIENTS, 400, "invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS.toLocaleString("en-US")} contacts (this list has ${counted.total.toLocaleString("en-US")}). Filter the list.`);
-      need(counted.eligible, 412, "failed-precondition", `None of the selected contacts can receive this message (${describeSkips(counted.skippedBy, SKIP_LABELS)}).`);
-      const plan = schedule.planBatches(sched, counted.eligible, { max: MAX_RECIPIENTS });
-      const firstAt = plan.runs[0] || Date.now();
-      const waiting = sched.mode !== "now" && firstAt > Date.now() + 5000;
-      const skipped = counted.total - counted.eligible;
-      const actor = { uid: ctx.uid, name: ctx.profile?.display_name || ctx.profile?.full_name || ctx.profile?.name || null, email: ctx.token?.email || ctx.profile?.email || null };
-      const id = `job_${newId()}`;
-      const params = {
-        channel, mode: sched.mode, schedule: schedule.describeSchedule(sched), schedule_raw: sched, content, action_name: name,
-        consent: { confirmed: true, statement: CONSENT_STATEMENT, by: actor, at: new Date().toISOString() }, skip_reasons: counted.skippedBy,
-        batch_progress: { current: 0, total: plan.batches, size: sched.batch_size || null },
-        selection: selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length },
-      };
-      const stats = { total: counted.total, eligible: counted.eligible, processed: skipped, succeeded: 0, sent: 0, delivered: 0, failed: 0, skipped, undelivered: 0, opened: 0, clicked: 0, replied: 0, unsubscribed: 0 };
-      await assertJobQuota(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id || null, type: channel === "whatsapp" ? "send_whatsapp" : "send_sms" });
-      const { rows } = await db.query(
-        `INSERT INTO jobs (id, sub_account_id, agency_id, type, title, status, params, total, stats, errors, error_count, created_by, created_by_uid, run_after, started_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, $12, $13, CASE WHEN $6 = 'in_progress' THEN now() END) RETURNING *`,
-        [id, ctx.accountId, ctx.subAccount?.agency_id || null, channel === "whatsapp" ? "send_whatsapp" : "send_sms", name.slice(0, 200), waiting ? "scheduled" : "queued", params,
-          counted.total, stats, skipped, actor, ctx.uid, new Date(firstAt).toISOString()],
-      );
-      // recipients (pending with their batch / time, or skipped) and the job items in send order, all in SQL
-      await insertSmsAudience(db, { jobId: id, accountId: ctx.accountId, selection, channel, plan, sched, onlyAssignedUid: ctx.onlyAssignedUid });
-      if (skipped) await db.query("UPDATE jobs SET errors = $2 WHERE id = $1", [id, JSON.stringify(await skippedSample(db, id, SKIP_LABELS))]);
-      await db.query("SELECT pg_notify('crm_jobs', $1)", [id]);
-      return { row: rows[0], counted, plan };
-    });
+    const selectionDoc = selection.kind === "filters" ? { kind: "filters", ...(d.spec ? { spec: d.spec } : { filters: d.filters }) } : { kind: "ids", count: selection.ids.length };
+    const job = await withTx(pool, ctx.actor, (db) => createBulkJob(db, { ctx, channel, name, content, sched, selection, selectionDoc, HttpError }));
     return reply.code(201).send({
       success: true, actionId: job.row.id, total: job.counted.total, eligible: job.counted.eligible, skipped: job.counted.total - job.counted.eligible, skippedBy: job.counted.skippedBy,
       status: job.row.status, next_run_at: iso(job.row.run_after), batches: job.plan.batches, timezone: sched.tz, job: jobDoc(job.row),
@@ -581,13 +618,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
       }
       if (op === "cancel") {
         need(["queued", "scheduled", "in_progress", "paused"].includes(j.status), 409, "failed-precondition", `A ${j.status} action cannot be cancelled.`);
-        await db.query("UPDATE campaign_recipients SET status = 'cancelled', updated_at = now() WHERE campaign_id = $1 AND status = 'pending'", [j.id]);
-        // a worker is sending a chunk right now (it holds the lease): it stops after it; a drip waiting for its next
-        // batch holds no lease and is cancelled at once (not hours later at its next slot)
-        const working = j.status === "in_progress" && j.lease_owner && new Date(j.lease_until).getTime() > Date.now();
-        if (working) return (await db.query("UPDATE jobs SET cancel_requested_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [j.id])).rows[0];
-        await db.query("DELETE FROM job_items WHERE job_id = $1", [j.id]);
-        return (await db.query("UPDATE jobs SET status = 'cancelled', cancel_requested_at = now(), completed_at = now(), updated_at = now() WHERE id = $1 RETURNING *", [j.id])).rows[0];
+        return cancelBulkJob(db, j);
       }
       if (op === "retry_failed") {
         // GoHighLevel "Retry failed": the recipients that failed go in line again. A send that was interrupted or timed
