@@ -32,7 +32,7 @@ const APPOINTMENT_STATUS = `CASE lower(coalesce(nullif(p.status, ''), 'scheduled
 const CALL_STATUS = `CASE WHEN a.status = 'completed' THEN 'answered' WHEN a.status IN ('missed', 'no-answer', 'no_answer') THEN 'missed' WHEN a.status = 'busy' THEN 'busy'
   WHEN a.status = 'voicemail' THEN 'voicemail' WHEN a.status IN ('failed', 'canceled', 'cancelled') THEN 'failed' ELSE 'other' END`;
 /** Who made the call / sent the message. */
-const ACTOR = "coalesce(nullif(a.sender_id, ''), nullif(a.data ->> 'agent_uid', ''))";
+const ACTOR = "coalesce(nullif(a.sender_id, ''), nullif(a.data ->> 'answered_by', ''), nullif(a.data ->> 'agent_uid', ''))";
 const TASK_ASSIGNEE = "lower(coalesce(nullif(a.data ->> 'assignee_id', ''), nullif(a.data ->> 'assigned_to', ''), nullif(a.data ->> 'owner_email', '')))";
 /** What was kept of a payment: the amount less its refunds, in the currency's main unit. */
 const PAID_AMOUNT = "(amount_cents - CASE WHEN doc ->> 'refunded_cents' ~ '^[0-9]{1,15}$' THEN (doc ->> 'refunded_cents')::bigint ELSE 0 END) / 100.0";
