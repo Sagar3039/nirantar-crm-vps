@@ -78,6 +78,12 @@ export const downloadBulkErrorCodeCsv = (accountId, jobId, code) => appsDownload
 /** The sub-account's failed + undelivered texts of the last `days` days by error code (the delivery dashboard). */
 export const deliveryErrorCodes = (accountId, { days = 30, channel = "sms" } = {}) => appsRequest("GET", `${acc(accountId)}/messaging/delivery/error-codes`, undefined, { days, channel });
 
+/** What each row of a file import became (server/src/jobs/importResults.js): { rows, next, counts }. */
+export const listImportRows = (accountId, jobId, { status = "", after = "", limit = 500 } = {}) =>
+  appsRequest("GET", `${acc(accountId)}/jobs/${encodeURIComponent(jobId)}/rows`, undefined, { status, after, limit });
+/** "Revert": the contacts an import created go to the Recycle Bin (a bulk delete of its own). -> { actionId, total } */
+export const revertImport = (accountId, jobId) => appsRequest("POST", `${acc(accountId)}/jobs/${encodeURIComponent(jobId)}/revert`, {});
+
 /** Drip batches of a bulk message (BulkActionBatch rows). */
 export const listBulkBatches = (accountId, actionId) => appsRequest("GET", `${acc(accountId)}/messaging/bulk/${encodeURIComponent(actionId)}/batches`).then((r) => r.batches || []);
 

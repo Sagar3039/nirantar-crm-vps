@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-  Ban, CalendarClock, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, RotateCcw, ScrollText, Trash2,
+  BarChart3, Ban, CalendarClock, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Layers, Loader2, MoreHorizontal, Pause, Play, RotateCcw, ScrollText, Trash2, Undo2, Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { canUndoBulkDelete, recycleBinPath } from "@/lib/recycleBinModel";
@@ -9,7 +9,8 @@ import { pgDownloadExport } from "@/lib/contactsApi";
 import { saveBlob } from "@/utils/csvHelper";
 import { vpsDelete } from "@/lib/vpsRecords";
 import { isPgJobId } from "@/lib/pgJobs";
-import { bulkErrorCodeRecipients, bulkErrorCodes, controlBulkAction, downloadBulkErrorCodeCsv, listBulkRecipients } from "@/lib/bulkMessagingApi";
+import { bulkErrorCodeRecipients, bulkErrorCodes, controlBulkAction, downloadBulkErrorCodeCsv, listBulkRecipients, revertImport } from "@/lib/bulkMessagingApi";
+import { canRevertImport, canShowImported } from "@/lib/bulkStatsModel";
 import { smsErrorText } from "@/lib/smsErrorCodes";
 import { canEditSchedule, canPause, canResume, canRunNow, describeDelivery } from "@/lib/bulkMessagingModel";
 import { buildSchedulePayload, describeSchedule, scheduleToForm, validateScheduleForm } from "@/lib/bulkScheduleModel";
@@ -17,13 +18,14 @@ import { useBulkActions, useBulkActionBatches, isLocalBulkAction, requestLocalCa
 import { useAuth } from "@/lib/AuthContext";
 import {
   CATEGORY_FILTERS, STATUS_FILTERS, auditLogUrl, canCancel, csvFileName, failuresCsv, filterActions, formatDuration, formatInZone, isMessaging,
-  problemRank, progressOf, runBy, runningProgressLine, scheduleLine, statTiles, statusMeta, summaryLine, usersOf,
+  problemRank, progressOf, runBy, runningProgressLine, scheduleLine, statTiles, statusMeta, summaryLine, typeFilters, usersOf,
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, FormDialog, NativeSelect, SearchInput, Section, StatusPill, Toolbar, fieldClass } from "@/components/app/kit";
+import BulkStatsDialog from "@/components/bulk/BulkStatsDialog";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { confirmAction } from "@/components/app/confirm";
 import { browserTimeZone, timeZoneAbbr } from "@/lib/localeDefaults";
@@ -98,6 +100,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("bulkAction"));
+  const [statsId, setStatsId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [editing, setEditing] = useState(null); // the paused action whose schedule is being changed
   const [, setTick] = useState(0);
@@ -116,6 +119,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const shown = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const dirty = category !== "all" || status !== "all" || user !== "all" || from || to || search;
+  const statsView = statsId ? items.find((v) => v.id === statsId) || null : null;
   const selected = selectedId ? items.find((v) => v.id === selectedId) || null : null;
 
   useEffect(() => setPage(1), [category, status, user, from, to, search]);
@@ -179,6 +183,24 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
     }
   };
 
+  const revert = async (view) => {
+    const ok = await confirmAction({
+      title: t("bulk.actions.revert_title", { title: view.fileName || view.title }),
+      description: t("bulk.actions.revert_body", { count: Number(view.stats?.created) || 0, n: formatNumber(Number(view.stats?.created) || 0) }),
+      confirmText: t("bulk.actions.revert_confirm"),
+    });
+    if (!ok) return;
+    setBusyId(view.id);
+    try {
+      await revertImport(accountId, view.id);
+      toast.success(t("bulk.actions.reverting"));
+    } catch (err) {
+      toast.error(err?.message || t("bulk.actions.did_not_work"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const downloadProblems = (view) => {
     if (!view.errors.length) {
       toast.info(t("bulk.actions.nothing_to_download"));
@@ -208,7 +230,13 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
       <Toolbar>
         <SearchInput value={search} onChange={setSearch} placeholder={t("bulk.actions.search_placeholder")} className="w-full sm:w-64" />
         <NativeSelect size="sm" className="w-44" aria-label={t("bulk.actions.filter_type")} value={category} onChange={(e) => setCategory(e.target.value)}>
-          {CATEGORY_FILTERS.filter((c) => module === "contacts" || ["all", "import", "update", "delete", "workflow"].includes(c.value)).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          <option value="all">{CATEGORY_FILTERS[0].label}</option>
+          <optgroup label={t("bulk.actions.filter_kinds")}>
+            {CATEGORY_FILTERS.slice(1).filter((c) => module === "contacts" || ["import", "update", "delete", "workflow"].includes(c.value)).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </optgroup>
+          <optgroup label={t("bulk.actions.filter_one_action")}>
+            {typeFilters(module).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </optgroup>
         </NativeSelect>
         <NativeSelect size="sm" className="w-44" aria-label={t("bulk.actions.filter_status")} value={status} onChange={(e) => setStatus(e.target.value)}>
           {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -236,11 +264,12 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
             <thead>
               <tr>
                 <th scope="col" className={cn(TH, "min-w-[260px]")}>{t("bulk.actions.col.action")}</th>
-                <th scope="col" className={cn(TH, "min-w-[130px]")}>{t("bulk.actions.col.status")}</th>
-                <th scope="col" className={cn(TH, "min-w-[180px]")}>{t("bulk.actions.col.progress")}</th>
+                <th scope="col" className={cn(TH, "min-w-[130px]")}>{t("bulk.actions.col.operation")}</th>
+                <th scope="col" className={cn(TH, "min-w-[170px]")}>{t("bulk.actions.col.status")}</th>
                 <th scope="col" className={cn(TH, "min-w-[150px]")}>{t("bulk.actions.col.run_by")}</th>
-                <th scope="col" className={cn(TH, "min-w-[160px]")}>{t("bulk.actions.col.started", { tz: TZ })}</th>
-                <th scope="col" className={cn(TH, "min-w-[90px]")}>{t("bulk.actions.col.duration")}</th>
+                <th scope="col" className={cn(TH, "min-w-[160px]")}>{t("bulk.actions.col.created", { tz: TZ })}</th>
+                <th scope="col" className={cn(TH, "min-w-[160px]")}>{t("bulk.actions.col.completed", { tz: TZ })}</th>
+                <th scope="col" className={cn(TH, "w-px text-center")}>{t("bulk.actions.col.statistics")}</th>
                 <th scope="col" className={cn(TH, "w-px")}><span className="sr-only">{t("bulk.actions.col.row_actions")}</span></th>
               </tr>
             </thead>
@@ -248,14 +277,14 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
               {loading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <tr key={`sk-${i}`} aria-hidden="true">
-                    {Array.from({ length: 7 }).map((__, j) => (
-                      <td key={j} className="h-12 border-b border-line px-4">{j < 6 && <span className={cn("block h-2.5 animate-pulse rounded bg-surface-3", j === 0 ? "w-40" : "w-16")} />}</td>
+                    {Array.from({ length: 8 }).map((__, j) => (
+                      <td key={j} className="h-12 border-b border-line px-4">{j < 7 && <span className={cn("block h-2.5 animate-pulse rounded bg-surface-3", j === 0 ? "w-40" : "w-16")} />}</td>
                     ))}
                   </tr>
                 ))
               ) : shown.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <EmptyState
                       icon={Layers}
                       title={error ? t("bulk.actions.empty.error_title") : dirty ? t("bulk.actions.empty.filtered_title") : t("bulk.actions.empty.title")}
@@ -273,7 +302,6 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
               ) : (
                 shown.map((v) => {
                   const p = progressOf(v);
-                  const elapsed = v.running ? Date.now() - (v.startedAt || v.createdAt || Date.now()) : v.durationMs;
                   const cancelable = canCancel(v, { local: isLocalBulkAction(v.id) });
                   return (
                     <tr key={v.id} className="group cursor-pointer transition-colors hover:bg-surface-2" onClick={() => setSelectedId(v.id)}>
@@ -281,14 +309,17 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                         <button type="button" onClick={(e) => { e.stopPropagation(); setSelectedId(v.id); }} className="block max-w-[340px] truncate text-left text-[13px] font-medium text-ink hover:underline hover:underline-offset-4" title={v.title}>
                           {v.title}
                         </button>
-                        <p className="max-w-[340px] truncate text-[12px] text-ink-3">{v.typeLabel}{v.legacy ? "" : ` · ${summaryLine(v)}`}</p>
+                        <p className="max-w-[340px] truncate text-[12px] text-ink-3">{summaryLine(v)}{v.params?.reverted_by_job ? ` · ${t("bulk.actions.reverted")}` : ""}</p>
                       </td>
-                      <td className="border-b border-line px-4"><BulkStatusPill view={v} /></td>
-                      <td className="border-b border-line px-4">
-                        <BulkProgressBar view={v} className="w-36" />
-                        <p className="mt-1 text-[11.5px] tabular-nums text-ink-3">
-                          {v.running ? t("bulk.actions.running_progress", { done: formatNumber(p.done), total: formatNumber(v.total), percent: p.percent }) : summaryLine(v)}
-                        </p>
+                      <td className="whitespace-nowrap border-b border-line px-4 text-[13px] text-ink-2">{v.typeLabel}</td>
+                      <td className="border-b border-line px-4 py-2">
+                        <BulkStatusPill view={v} />
+                        {v.running && (
+                          <>
+                            <BulkProgressBar view={v} className="mt-1.5 w-36" />
+                            <p className="mt-1 text-[11.5px] tabular-nums text-ink-3">{t("bulk.actions.running_progress", { done: formatNumber(p.done), total: formatNumber(v.total), percent: p.percent })}</p>
+                          </>
+                        )}
                         {v.running && scheduleLine(v) && <p className={cn("text-[11.5px] tabular-nums", v.pausedReason === "wallet" ? "text-amber-300" : "text-blue-300")}>{scheduleLine(v)}</p>}
                       </td>
                       <td className="border-b border-line px-4">
@@ -297,8 +328,13 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                           <span className="max-w-[130px] truncate text-[13px] text-ink-2" title={v.createdBy.email || v.createdBy.name}>{runBy(v.createdBy, members).name}</span>
                         </div>
                       </td>
-                      <td className="whitespace-nowrap border-b border-line px-4 text-[12.5px] tabular-nums text-ink-3">{when(v.startedAt || v.createdAt)}</td>
-                      <td className="whitespace-nowrap border-b border-line px-4 text-[12.5px] tabular-nums text-ink-3">{v.status === "scheduled" ? "—" : formatDuration(elapsed)}</td>
+                      <td className="whitespace-nowrap border-b border-line px-4 text-[12.5px] tabular-nums text-ink-3">{when(v.createdAt)}</td>
+                      <td className="whitespace-nowrap border-b border-line px-4 text-[12.5px] tabular-nums text-ink-3">{v.final ? when(v.completedAt) : "—"}</td>
+                      <td className="border-b border-line px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" aria-label={t("bulk.actions.statistics_for", { title: v.title })} title={t("bulk.actions.col.statistics")} onClick={() => setStatsId(v.id)} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
+                          <BarChart3 aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                      </td>
                       <td className="border-b border-line px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -308,6 +344,9 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-52">
                             <DropdownMenuItem onSelect={() => setSelectedId(v.id)}><FileText aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.view_details")}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setStatsId(v.id)}><BarChart3 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.col.statistics")}</DropdownMenuItem>
+                            {accountId && canShowImported(v) && <DropdownMenuItem onSelect={() => navigate(`/account/${accountId}/contacts?importJob=${encodeURIComponent(v.id)}`)}><Users aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.show_imported")}</DropdownMenuItem>}
+                            {canRevertImport(v) && <DropdownMenuItem className="text-red-300" onSelect={() => revert(v)}><Undo2 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.revert")}</DropdownMenuItem>}
                             {v.errors.length > 0 && <DropdownMenuItem onSelect={() => downloadProblems(v)}><Download aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.download_problems")}</DropdownMenuItem>}
                             {canRunNow(v.raw) && <DropdownMenuItem onSelect={() => control(v, "run_now")}><Play aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.run_now")}</DropdownMenuItem>}
                             {canPause(v.raw) && <DropdownMenuItem onSelect={() => control(v, "pause")}><Pause aria-hidden="true" className="mr-2 h-3.5 w-3.5" />{t("bulk.actions.menu.pause")}</DropdownMenuItem>}
@@ -358,6 +397,8 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
         onDownload={downloadProblems}
         onAudit={(v) => navigate(auditLogUrl(accountId, v.id))}
       />
+
+      {statsView && <BulkStatsDialog key={statsView.id} view={statsView} accountId={accountId} onClose={() => setStatsId(null)} />}
 
       {editing && <EditScheduleDialog view={editing} accountId={accountId} onClose={() => setEditing(null)} />}
     </div>

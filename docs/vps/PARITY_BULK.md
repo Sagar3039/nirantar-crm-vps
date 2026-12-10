@@ -135,3 +135,10 @@ Still using Firebase outside Auth (not in this area; left for their owners):
 - `src/lib/smsProviderApi.js` (`smsSettings`, used by the SMS dialog for MSG91 / DLT): a callable name, but the callable
   router already sends it to the VPS (`/v1/callables/smsSettings`).
 - `src/components/contacts/ContactsTab.jsx` (agency-level Contacts page) opens the same dialogs with the rows it holds.
+
+## The Bulk Actions page itself, side by side with GoHighLevel (2026-12-10)
+
+Added: Operation, Created, Completed and Statistics columns; a filter for one action and for queued / scheduled /
+paused; the Statistics popup (messages: pending / sent / delivered / error / skipped, imports: every row with what it
+became, 20 a page, CSV); import rows kept in `job_row_results`; **Show Imported** (the contact filter "Imported File")
+and **Revert** (the contacts an import created go to the Recycle Bin; updated ones keep their new values).

@@ -223,7 +223,11 @@
       "run_by": "Run By",
       "started": "Started ({{tz}})",
       "duration": "Duration",
-      "row_actions": "Row actions"
+      "row_actions": "Row actions",
+      "operation": "Operation",
+      "created": "Created ({{tz}})",
+      "completed": "Completed ({{tz}})",
+      "statistics": "Statistics"
     },
     "empty": {
       "error_title": "Bulk actions could not be loaded",
@@ -244,7 +248,9 @@
       "pause": "Pause",
       "resume": "Resume",
       "edit_schedule": "Edit Schedule",
-      "remove_from_log": "Remove from Log"
+      "remove_from_log": "Remove from Log",
+      "show_imported": "Show Imported",
+      "revert": "Revert"
     },
     "runs_page_one": "{{formatted}} run · Page {{page}} of {{pages}}",
     "runs_page_other": "{{formatted}} runs · Page {{page}} of {{pages}}",
@@ -372,6 +378,69 @@
       "time": "Time ({{tz}})",
       "loading": "Loading…",
       "load_more": "Load More"
-    }
+    },
+    "filter_kinds": "Kinds of action",
+    "filter_one_action": "One action",
+    "statistics_for": "Statistics of {{title}}",
+    "revert_title": "Revert the import \"{{title}}\"?",
+    "revert_confirm": "Revert Import",
+    "reverting": "The contacts are being moved to the Recycle Bin.",
+    "reverted": "Reverted",
+    "stats": {
+      "title": "{{operation}}: statistics",
+      "tabs": {
+        "all": "All",
+        "pending": "Pending",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "failed": "Error",
+        "skipped": "Skipped",
+        "success": "Success",
+        "error": "Error",
+        "warning": "Warning"
+      },
+      "col": {
+        "identifier": "Identifier",
+        "phone": "Phone",
+        "email": "Email",
+        "status": "Status",
+        "date": "Date",
+        "line": "Line",
+        "object": "Object",
+        "type": "Type",
+        "reason": "Reason"
+      },
+      "objects": {
+        "contact": "Contact",
+        "company": "Company",
+        "opportunity": "Opportunity"
+      },
+      "line_n": "Line {{n}}",
+      "deleted": "(deleted)",
+      "download": "Download",
+      "load_failed": "The statistics could not be loaded.",
+      "none": "Nothing here.",
+      "none_items": "No problems to list.",
+      "none_problems": "No problems to list. Imports run before this update don't list every row.",
+      "statuses": {
+        "pending": "Pending",
+        "sending": "Sending",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "failed": "Error",
+        "undelivered": "Undelivered",
+        "skipped": "Skipped",
+        "cancelled": "Cancelled",
+        "bounced": "Bounced",
+        "spam": "Marked as spam",
+        "created": "Created",
+        "updated": "Updated",
+        "warning": "Warning",
+        "queued": "Queued",
+        "read": "Read"
+      }
+    },
+    "revert_body_one": "The {{n}} contact it created moves to the Recycle Bin, where you can restore it for 30 days. Contacts it only updated keep their new values.",
+    "revert_body_other": "The {{n}} contacts it created move to the Recycle Bin, where you can restore them for 30 days. Contacts it only updated keep their new values."
   }
 }

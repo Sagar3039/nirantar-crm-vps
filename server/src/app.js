@@ -20,6 +20,7 @@ import { parseConditions, resolveFilters, specFilters } from "./repo/contactQuer
 import { tenancyRoutes } from "./routes/tenancy.js";
 import { workflowRoutes, workflowHookRoutes } from "./workflows/routes.js";
 import * as jobs from "./repo/jobs.js";
+import { ROW_STATUS, importObject, readRowResults, saveRowResults } from "./jobs/importResults.js";
 import { mergeContacts } from "./repo/merge.js";
 import { SET_FIELDS } from "./jobs/handlers.js";
 import { cleanTags, tagKey } from "./lib/tags.js";
@@ -1090,12 +1091,16 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const invalidCount = Math.max(Number(b.invalidCount) || 0, invalid.length);
       const skipped = Math.max(0, Number(b.decided?.skipped) || 0);
       const extraStats = b.kind === "contacts" ? { created: 0, updated: 0, duplicates: 0, no_match: 0, warnings: 0 } : { created: 0, updated: 0, duplicates: skipped };
-      const job = await jobTx(ctx, (db) => jobs.createJob(db, {
+      const job = await jobTx(ctx, async (db) => {
+       const j = await jobs.createJob(db, {
         accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type, title: `${b.kind === "contacts" ? "Import contacts" : "Import companies"}: ${fileName}`,
         params, createdBy: creator(ctx), fileName, items: null, totalExtra: invalidCount + skipped,
         stats: { processed: invalidCount + skipped, failed: invalidCount, skipped, ...extraStats },
         errors: invalid.map((e) => ({ ...e, outcome: "failed" })), errorCount: invalidCount,
-      }));
+       });
+       await saveRowResults(db, j, importObject(type), invalid.map(jobs.cleanProblem).map((e) => ({ line: e.row, outcome: "failed", label: e.label, reason: e.reason })));
+       return j;
+      });
       return created(reply, job);
     });
 
@@ -1160,6 +1165,47 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const job = await jobs.getJob(pool, ctx.accountId, req.params.jobId);
       if (!job) throw new HttpError(404, "not-found", "Bulk action not found.");
       return { job: jobs.jobDoc(job) };
+    });
+
+    /** Bulk Actions > Statistics of a file import: what each row became, up to 5,000 a page (after = the last id). */
+    api.get("/accounts/:accountId/jobs/:jobId/rows", async (req) => {
+      const ctx = await jobCtx(req);
+      const job = await jobs.getJob(pool, ctx.accountId, req.params.jobId);
+      if (!job || !importObject(job.type)) throw new HttpError(404, "not-found", "Import not found.");
+      if (ctx.onlyAssignedUid && job.created_by_uid !== ctx.uid) throw new HttpError(403, "permission-denied", "Only the person who started it or a sub-account admin can see its rows.");
+      if (importObject(job.type) === "opportunity") await guard(req, ctx.accountId, { module: "opportunities", action: "view" });
+      const status = String(req.query?.status || "");
+      if (status && !ROW_STATUS[status]) throw new InputError(`status must be one of: ${Object.keys(ROW_STATUS).join(", ")}.`);
+      return readRowResults(pool, job, {
+        status, after: Math.max(Math.floor(Number(req.query?.after)) || 0, 0), limit: Math.min(Math.max(Math.floor(Number(req.query?.limit)) || 500, 1), 5000),
+      });
+    });
+
+    /**
+     * "Revert" a contact import: the contacts it created go to the Recycle Bin (30 days), as a bulk delete of its own.
+     * Contacts it only updated keep their new values. -> the delete job
+     */
+    api.post("/accounts/:accountId/jobs/:jobId/revert", async (req, reply) => {
+      const ctx = await jobCtx(req, { module: "contacts", action: "delete", boxes: [["contacts", "bulk_actions", "run bulk actions"]] });
+      const job = await jobTx(ctx, async (db) => {
+        const j = await jobs.getJob(db, ctx.accountId, req.params.jobId, { forUpdate: true });
+        if (!j || j.type !== "contacts_import") throw new HttpError(404, "not-found", "Import not found.");
+        if (j.created_by_uid !== ctx.uid && !isAdminOf(ctx.profile, ctx.uid, ctx.accountId, ctx.subAccount)) throw new HttpError(403, "permission-denied", "Only the person who started it or a sub-account admin can revert it.");
+        if (!jobs.FINAL.includes(j.status)) throw new HttpError(400, "failed-precondition", "Wait for the import to finish, or cancel it first.");
+        const before = j.params?.reverted_by_job ? await jobs.getJob(db, ctx.accountId, j.params.reverted_by_job) : null;
+        if (before && !jobs.FINAL.includes(before.status)) throw new HttpError(409, "failed-precondition", "This import is already being reverted.");
+        const values = [ctx.accountId, j.id];
+        const only = ctx.onlyAssignedUid ? ` AND c.assigned_to = $${values.push(ctx.onlyAssignedUid)}` : "";
+        const made = await jobs.createJob(db, {
+          accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, type: "contacts_delete", title: `Revert import: ${j.file_name || j.title}`, createdBy: creator(ctx),
+          params: { op: "delete", reverts_job: j.id, ...(ctx.onlyAssignedUid ? { only_assigned_uid: ctx.onlyAssignedUid } : {}) },
+          items: { sql: `SELECT c.id FROM contacts c WHERE c.sub_account_id = $1 AND c.deleted_at IS NULL AND c.extra ->> 'created_bulk_action_id' = $2${only}`, values },
+        });
+        if (!made.total) throw new HttpError(400, "failed-precondition", "There is nothing left to revert: none of the contacts this import created are still in your list.");
+        await db.query("UPDATE jobs SET params = params || jsonb_build_object('reverted_by_job', $2::text), updated_at = now() WHERE id = $1", [j.id, made.id]);
+        return made;
+      });
+      return created(reply, job);
     });
 
     /** A job by id alone (the tray follows ids): its sub-account is looked up, then access is checked on it. */

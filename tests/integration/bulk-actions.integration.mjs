@@ -129,6 +129,22 @@ await act(async () => { statusSelect.value = 'running'; statusSelect.dispatchEve
 check('tab: status filter "Running"', Boolean(rowOf('Delete 100 contacts')) && !rowOf('Import leads.csv'), text());
 await act(async () => { statusSelect.value = 'all'; statusSelect.dispatchEvent(new w.Event('change', { bubbles: true })); }); await settle(4);
 
+// Statistics (GoHighLevel "Bulk SMS stats"): the totals, a tab per result, the people behind it
+check('tab: columns Operation, Created, Completed, Statistics', ['Operation', 'Created', 'Completed', 'Statistics'].every((x) => text(document.querySelector('thead')).includes(x)), text(document.querySelector('thead')));
+for (let i = 0; i < 25; i++) store.set(`CampaignRecipient/r${String(i).padStart(2, '0')}`, { campaign_id: 'job_other1', sub_account_id: 'acc1', contact_id: `c${i}`, contact_name: `Person ${i}.`, phone: `+1555000${100 + i}`, channel: 'sms', status: i < 20 ? 'sent' : 'failed', error: i < 20 ? null : 'Landline' });
+const stats = () => document.querySelector('[role="dialog"]');
+await click(btn('Statistics of Bulk SMS - Nov 22'));
+check('statistics: totals with their share', /All\s*25/.test(text(stats())) && /Sent\s*20\s*80%/.test(text(stats())) && /Error\s*5\s*20%/.test(text(stats())), text(stats() || document.body));
+check('statistics: 20 a page', stats().querySelectorAll('tbody tr').length === 20 && text(stats()).includes('Person 0.'), text(stats()));
+await click(btn('Next page', stats()) || [...stats().querySelectorAll('button[aria-label]')].find((b) => /next/i.test(b.getAttribute('aria-label'))));
+check('statistics: the next page', stats().querySelectorAll('tbody tr').length === 5, text(stats()));
+await click([...stats().querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === 'Error'));
+check('statistics: a tab lists only its people, with the reason', stats().querySelectorAll('tbody tr').length === 5 && text(stats()).includes('Landline') && !text(stats()).includes('Person 0.'), text(stats()));
+await click(btn('Close', stats()));
+await click(btn('Statistics of Import leads.csv'));
+check('statistics: an import without kept rows shows its problems', text(stats()).includes('Line 8') && /Success\s*7/.test(text(stats())), text(stats()));
+await click(btn('Close', stats()));
+
 await click([...rowOf('Import leads.csv').querySelectorAll('button')].find((b) => b.textContent.includes('Import leads.csv')));
 const drawer = () => document.querySelector('[role="dialog"]');
 check('drawer: opens with the run', Boolean(drawer()) && text(drawer()).includes('Import leads.csv'), text());

@@ -34,6 +34,7 @@ import BulkTagModal from "@/components/contacts/BulkTagModal";
 import TagByFieldModal from "@/components/contacts/TagByFieldModal";
 import BulkDeleteModal from "@/components/contacts/BulkDeleteModal";
 import SmartListsView from "@/components/contacts/tabs/SmartListsView";
+import { importConditions } from "@/lib/bulkStatsModel";
 import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
 import TasksView from "@/components/contacts/tabs/TasksView";
 import CompaniesView from "@/components/contacts/tabs/CompaniesView";
@@ -59,7 +60,7 @@ import { confirmAction } from "@/components/app/confirm";
 import { assigneeLabel } from "@/lib/assignees";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { buildFieldCatalog, canSeeSmartList, countConditions, filtersOf, needsServer, removeCondition } from "@/lib/smartListFilter";
-import { useFilterLookups } from "@/components/contacts/useFilterLookups";
+import { forgetFilterLookups, useFilterLookups } from "@/components/contacts/useFilterLookups";
 import FilterDrawer from "@/components/contacts/FilterDrawer";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { defaultCustomValues } from "@/lib/customFieldTypes";
@@ -558,9 +559,17 @@ export default function AccountContacts() {
       setActiveSmartList(slParam);
       setActiveTab("Contacts");
     }
+    // "Show imported" (Bulk Actions): the contacts of one import
+    const importJob = params.get("importJob");
+    if (importJob) {
+      forgetFilterLookups(accountId);
+      setActiveSmartList("All");
+      setAdvancedConditions(importConditions(importJob));
+      setActiveTab("Contacts");
+    }
     const tabParam = params.get("tab");
     if (tabParam) setActiveTab(contactTabFromParam(tabParam) || "Contacts");
-  }, [location.search]);
+  }, [location.search, accountId]);
 
   useEffect(() => {
     loadData();
@@ -933,7 +942,7 @@ export default function AccountContacts() {
     setListPrefs(prefs);
     if (prefs.open === "last") { try { stored = window.localStorage.getItem(lastListKey(authUser?.uid, accountId)); } catch { stored = null; } }
     if (defaultAppliedRef.current === defaultListKey || !authUser?.uid) return;
-    if (new URLSearchParams(window.location.search).get("smartList")) { defaultAppliedRef.current = defaultListKey; return; }
+    if (["smartList", "importJob"].some((k) => new URLSearchParams(window.location.search).get(k))) { defaultAppliedRef.current = defaultListKey; return; }
     const name = pickDefaultList(stored, DEFAULT_SMART_LISTS, customSmartLists);
     if (name) { setActiveSmartList(name); defaultAppliedRef.current = defaultListKey; }
     else if (!stored || DEFAULT_SMART_LISTS.includes(stored) || customSmartLists.length) defaultAppliedRef.current = defaultListKey;

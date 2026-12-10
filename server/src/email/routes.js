@@ -253,7 +253,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     need(c, 404, "not-found", "Campaign not found.");
     const { rows } = await pool.query(
       `SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'sent')::int AS sent, count(*) FILTER (WHERE delivered)::int AS delivered,
-              count(*) FILTER (WHERE opened)::int AS opened, count(*) FILTER (WHERE clicked)::int AS clicked, count(*) FILTER (WHERE bounced)::int AS bounced,
+              count(*) FILTER (WHERE delivered)::int AS delivered, count(*) FILTER (WHERE opened)::int AS opened, count(*) FILTER (WHERE clicked)::int AS clicked, count(*) FILTER (WHERE bounced)::int AS bounced,
               count(*) FILTER (WHERE unsubscribed)::int AS unsubscribed, count(*) FILTER (WHERE status = 'failed')::int AS failed,
               count(*) FILTER (WHERE status = 'skipped')::int AS skipped, count(*) FILTER (WHERE spam_reported)::int AS spam,
               count(*) FILTER (WHERE status = 'held_for_winner')::int AS held, count(*) FILTER (WHERE status IN ('pending', 'sending'))::int AS queued
@@ -522,6 +522,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
   const RECIPIENT_FILTERS = {
     failed: "AND (r.status = 'failed' OR r.bounced OR r.spam_reported)",
     sent: "AND r.status = 'sent'",
+    delivered: "AND r.delivered",
     skipped: "AND r.status = 'skipped'",
     pending: "AND r.status IN ('pending', 'sending')",
     cancelled: "AND r.status = 'cancelled'",
@@ -531,7 +532,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     const job = (await pool.query("SELECT id FROM jobs WHERE sub_account_id = $1 AND id = $2 AND type = 'send_email'", [ctx.accountId, req.params.id])).rows[0];
     need(job, 404, "not-found", "Bulk action not found.");
     const status = String(req.query?.status || "");
-    need(!status || RECIPIENT_FILTERS[status], 400, "invalid-argument", "status must be sent, failed, skipped, pending or cancelled.");
+    need(!status || RECIPIENT_FILTERS[status], 400, "invalid-argument", "status must be sent, delivered, failed, skipped, pending or cancelled.");
     const only = ctx.onlyAssignedUid ? "AND (r.contact_id IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = r.contact_id AND c.sub_account_id = r.sub_account_id AND c.assigned_to = $3))" : "";
     const values = ctx.onlyAssignedUid ? [ctx.accountId, job.id, ctx.onlyAssignedUid] : [ctx.accountId, job.id];
     const after = req.query?.after ? String(req.query.after).slice(0, 100) : null;

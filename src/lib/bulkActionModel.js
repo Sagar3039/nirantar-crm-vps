@@ -74,6 +74,7 @@ export const CATEGORY_FILTERS = [
 export const STATUS_FILTERS = [
   { value: "all", get label() { return lt("bulkAction.status_filters.all", {}, "Any status"); } },
   { value: "running", get label() { return lt("bulkAction.status_filters.running", {}, "Running"); } },
+  ...["queued", "scheduled", "paused"].map((value) => ({ value, get label() { return STATUS_META[value].label; } })),
   { value: "completed", get label() { return lt("bulkAction.status_filters.completed", {}, "Completed"); } },
   { value: "completed_with_errors", get label() { return lt("bulkAction.status_filters.completed_with_errors", {}, "Completed with errors"); } },
   { value: "failed", get label() { return lt("bulkAction.status_filters.failed", {}, "Failed"); } },
@@ -424,7 +425,7 @@ export function filterActions(views, f = {}) {
   const to = f.to ? new Date(`${f.to}T23:59:59.999`).getTime() : null;
   const q = String(f.search || "").trim().toLowerCase();
   return (views || []).filter((v) => {
-    if (f.category && f.category !== "all" && v.category !== f.category) return false;
+    if (f.category && f.category !== "all" && (f.category.startsWith("type:") ? v.type !== f.category.slice(5) : v.category !== f.category)) return false;
     if (f.status && f.status !== "all") {
       if (f.status === "running" ? !v.running : v.status !== f.status) return false;
     }
@@ -435,6 +436,10 @@ export function filterActions(views, f = {}) {
     return true;
   });
 }
+
+/** The "one action" filters of a Bulk Actions tab: every type of the module, by name ([{ value: "type:<type>", label }]). */
+export const typeFilters = (module) => Object.entries(TYPES).filter(([, d]) => d.module === module)
+  .map(([id, d]) => ({ value: `type:${id}`, label: d.label })).sort((a, b) => a.label.localeCompare(b.label));
 
 export const userKey = (p) => p?.uid || p?.email || p?.name || "unknown";
 
@@ -498,7 +503,7 @@ export function canCancel(view, { local = false, now = Date.now() } = {}) {
 
 export const isMessaging = (view) => /^send_/.test(view?.type || "");
 
-const csvCell = (v) => {
+export const csvCell = (v) => {
   const s = v === null || v === undefined ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };

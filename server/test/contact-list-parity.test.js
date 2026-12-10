@@ -76,7 +76,7 @@ async function where(field, operator, value) {
 describe("new contact filters", () => {
   test("every new field builds SQL for each of its operators", () => {
     const keys = ["age", "email_status", "facebook_id", "google_id", "instagram_id", "tiktok_lead_id", "followers", "primary_company", "wildcard_name", "whatsapp_status",
-      "dnd_facebook", "dnd_instagram", "dnd_gmb", "dnd_inbound", "last_appointment", "last_email_opened", "last_email_clicked", "workflow_active", "workflow_finished",
+      "dnd_facebook", "dnd_instagram", "dnd_gmb", "dnd_inbound", "last_appointment", "last_email_opened", "last_email_clicked", "workflow_active", "workflow_finished", "import_job",
       "opportunity_pipeline", "opportunity_stage", "opportunity_status", "portal_offer", "portal_product",
       ...ATTRIBUTION_KEYS.flatMap((k) => [`attr_first_${k}`, `attr_last_${k}`])];
     for (const key of keys) {

@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 948 | 931 | 529 | 288 | 21173 | 98.7% |
+| 950 | 933 | 530 | 288 | 21193 | 98.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 23470 | 23470 | 100% | 272 | 2 | 0 |
+| es | 23534 | 23534 | 100% | 275 | 0 | 1 |
 
 ## Modules
 
@@ -63,10 +63,10 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | automation | 35 | 35 | 0 | 1074 | 100% |
 | billing | 13 | 13 | 0 | 655 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
-| bulk | 6 | 6 | 0 | 83 | 100% |
+| bulk | 7 | 7 | 0 | 88 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 47 | 47 | 0 | 2142 | 100% |
+| contacts | 47 | 47 | 0 | 2156 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
 | conversations | 52 | 52 | 0 | 1425 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
@@ -74,7 +74,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 250 | 250 | 0 | 856 | 100% |
+| lib | 251 | 251 | 0 | 857 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |

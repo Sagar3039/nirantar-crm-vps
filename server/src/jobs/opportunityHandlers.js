@@ -10,6 +10,7 @@ import { parseDealInput } from "../lib/dealModel.js";
 import { cleanTags, tagKey } from "../lib/tags.js";
 import { insertContact } from "../repo/contacts.js";
 import * as deals from "../repo/deals.js";
+import { recordRows } from "./importResults.js";
 
 const GONE = "Opportunity no longer exists";
 const NOT_YOURS = "Not assigned to you (only assigned data)";
@@ -295,7 +296,7 @@ export async function importRows(tx, job, items, { onSaved = null } = {}) {
         if (!cur.contact_id && contactId) Object.assign(patch, { contact_id: contactId, ...Object.fromEntries(Object.entries(copies).filter(([k]) => !cur[k])) });
         const parsed = parseDealInput(patch);
         await deals.updateDeal(tx, { accountId: job.sub_account_id, prev: cur, input: { ...parsed, merges }, pipeline: await pipelineOf(cur.pipeline_id), actorUid: actorUid(job), currency: p.currency });
-        onSaved?.(item, cur.id);
+        onSaved?.(item, cur.id, "updated");
         return "updated";
       }
       const parsed = parseDealInput({ ...raw, ...(contactId ? { contact_id: contactId, ...copies, ...pickKeys(raw, ["contact_name", "contact_email", "contact_phone", "contact_company"]) } : {}), source: raw.source || "CSV import" });
@@ -309,7 +310,7 @@ export async function importRows(tx, job, items, { onSaved = null } = {}) {
         accountId: job.sub_account_id, agencyId: job.agency_id, actorUid: actorUid(job), pipeline, input: parsed, currency: p.currency,
         meta: { id: hashId("io", job.id, "row", String(line ?? item?.title ?? "")), createdBy: job.created_by_uid, createdVia: "import", importBatchId: p.import_batch_id, skipAutomation: p.skip_automation === true },
       });
-      if (row) onSaved?.(item, row.id);
+      if (row) onSaved?.(item, row.id, "created");
       return row ? "created" : "already";
     });
     if (r.ok) {
@@ -329,5 +330,5 @@ export const OPPORTUNITY_JOB_HANDLERS = {
   opportunities_delete: { run: bulkDelete, chunk: 200 },
   opportunities_create: { run: createFromContacts, chunk: 200 },
   opportunities_stage_move: { run: stageMove, chunk: 200, finish: afterStageMove },
-  opportunities_import: { run: importRows, chunk: 100 },
+  opportunities_import: { run: recordRows("opportunity", importRows), chunk: 100 },
 };

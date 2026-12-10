@@ -56,7 +56,8 @@
     "opportunity_stage": "Pipeline Stage",
     "opportunity_status": "Opportunity Status",
     "portal_offer": "Offer",
-    "portal_product": "Product"
+    "portal_product": "Product",
+    "import_job": "Imported File"
   },
   "operators": {
     "date": {

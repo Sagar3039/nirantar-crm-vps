@@ -233,7 +233,11 @@
       "run_by": "Ejecutado por",
       "started": "Inicio ({{tz}})",
       "duration": "Duración",
-      "row_actions": "Acciones de la fila"
+      "row_actions": "Acciones de la fila",
+      "operation": "Operación",
+      "created": "Creada ({{tz}})",
+      "completed": "Completada ({{tz}})",
+      "statistics": "Estadísticas"
     },
     "empty": {
       "error_title": "No se pudieron cargar las acciones masivas",
@@ -254,7 +258,9 @@
       "pause": "Pausar",
       "resume": "Reanudar",
       "edit_schedule": "Editar programación",
-      "remove_from_log": "Quitar del registro"
+      "remove_from_log": "Quitar del registro",
+      "show_imported": "Ver importados",
+      "revert": "Revertir"
     },
     "runs_page_one": "{{formatted}} ejecución · Página {{page}} de {{pages}}",
     "runs_page_many": "{{formatted}} ejecuciones · Página {{page}} de {{pages}}",
@@ -383,6 +389,70 @@
       "time": "Hora ({{tz}})",
       "loading": "Cargando…",
       "load_more": "Cargar más"
-    }
+    },
+    "filter_kinds": "Tipos de acción",
+    "filter_one_action": "Una acción",
+    "statistics_for": "Estadísticas de {{title}}",
+    "revert_title": "¿Revertir la importación \"{{title}}\"?",
+    "revert_confirm": "Revertir importación",
+    "reverting": "Los contactos se están moviendo a la papelera.",
+    "reverted": "Revertida",
+    "stats": {
+      "title": "{{operation}}: estadísticas",
+      "tabs": {
+        "all": "Todos",
+        "pending": "Pendientes",
+        "sent": "Enviados",
+        "delivered": "Entregados",
+        "failed": "Error",
+        "skipped": "Omitidos",
+        "success": "Correctos",
+        "error": "Error",
+        "warning": "Advertencia"
+      },
+      "col": {
+        "identifier": "Identificador",
+        "phone": "Teléfono",
+        "email": "Correo electrónico",
+        "status": "Estado",
+        "date": "Fecha",
+        "line": "Línea",
+        "object": "Objeto",
+        "type": "Tipo",
+        "reason": "Motivo"
+      },
+      "objects": {
+        "contact": "Contacto",
+        "company": "Empresa",
+        "opportunity": "Oportunidad"
+      },
+      "line_n": "Línea {{n}}",
+      "deleted": "(eliminado)",
+      "download": "Descargar",
+      "load_failed": "No se pudieron cargar las estadísticas.",
+      "none": "No hay nada aquí.",
+      "none_items": "No hay problemas que mostrar.",
+      "none_problems": "No hay problemas que mostrar. Las importaciones anteriores a esta actualización no muestran cada fila.",
+      "statuses": {
+        "pending": "Pendiente",
+        "sending": "Enviando",
+        "sent": "Enviado",
+        "delivered": "Entregado",
+        "failed": "Error",
+        "undelivered": "No entregado",
+        "skipped": "Omitido",
+        "cancelled": "Cancelado",
+        "bounced": "Rebotado",
+        "spam": "Marcado como spam",
+        "created": "Creado",
+        "updated": "Actualizado",
+        "warning": "Advertencia",
+        "queued": "En cola",
+        "read": "Leído"
+      }
+    },
+    "revert_body_one": "{{n}} contacto que creó pasa a la papelera, donde puedes restaurarlo durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos.",
+    "revert_body_other": "Los {{n}} contactos que creó pasan a la papelera, donde puedes restaurarlos durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos.",
+    "revert_body_many": "Los {{n}} contactos que creó pasan a la papelera, donde puedes restaurarlos durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos."
   }
 }

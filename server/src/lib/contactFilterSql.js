@@ -143,6 +143,9 @@ export const FIELDS = Object.freeze({
   last_appointment: { type: "date", kind: "ts", sql: "(SELECT max(a.start_time) FROM appointments a WHERE a.sub_account_id = c.sub_account_id AND a.contact_id = c.id AND lower(a.status) NOT IN ('cancelled', 'canceled'))" },
   last_email_opened: { type: "date", kind: "ts", sql: "(SELECT max(coalesce(r.last_opened_at, r.opened_at)) FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'email')" },
   last_email_clicked: { type: "date", kind: "ts", sql: "(SELECT max(coalesce(r.last_clicked_at, r.clicked_at)) FROM campaign_recipients r WHERE r.sub_account_id = c.sub_account_id AND r.contact_id = c.id AND r.channel = 'email')" },
+  // The file import a contact came from or was updated by (src/jobs/importResults.js; older imports: the ones it made).
+  import_job: { type: "select", rel: (m) => `(EXISTS (SELECT 1 FROM job_row_results jr WHERE jr.record_id = c.id AND jr.sub_account_id = c.sub_account_id AND jr.object = 'contact' AND jr.outcome IN ('created', 'updated') AND ${m("jr.job_id")})
+    OR (c.extra ->> 'created_bulk_action_id' IS NOT NULL AND ${m("(c.extra ->> 'created_bulk_action_id')")}))` },
   workflow_active: { type: "select", rel: (m) => `EXISTS (SELECT 1 FROM automation_runs ar WHERE ar.sub_account_id = c.sub_account_id AND ar.contact_id = c.id AND NOT ar.is_test AND ar.status IN ('running', 'waiting') AND ${m("ar.automation_id")})` },
   workflow_finished: { type: "select", rel: (m) => `EXISTS (SELECT 1 FROM automation_runs ar WHERE ar.sub_account_id = c.sub_account_id AND ar.contact_id = c.id AND NOT ar.is_test AND ar.status NOT IN ('running', 'waiting') AND ${m("ar.automation_id")})` },
 

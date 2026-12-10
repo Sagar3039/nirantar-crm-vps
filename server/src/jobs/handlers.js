@@ -19,6 +19,7 @@ import { OPPORTUNITY_JOB_HANDLERS } from "./opportunityHandlers.js";
 import { RESCORE_JOB_HANDLERS } from "../scoring/index.js";
 import { CONTACT_PARITY_JOB_HANDLERS } from "./contactParityHandlers.js";
 import { tagFromFieldChunk } from "./tagFieldHandlers.js";
+import { recordRows } from "./importResults.js";
 
 const MISSING = "Contact no longer exists (deleted, or not in this sub-account)";
 const NOT_IN_BIN = "No longer in the Recycle Bin";
@@ -393,7 +394,7 @@ export async function importCompanies(tx, job, rows, { onSaved = null } = {}) {
       counts.skipped++;
       counts.duplicates++;
       problems.push({ row: _row, label: c.name, reason: "A company with this name already exists", outcome: "skipped" });
-      onSaved?.(row, existing.id);
+      onSaved?.(row, existing.id, "duplicate");
       continue;
     }
     const r = await savepoint(tx, async () => {
@@ -424,7 +425,7 @@ export async function importCompanies(tx, job, rows, { onSaved = null } = {}) {
     });
     if (r.ok) {
       counts[r.out.how]++;
-      onSaved?.(row, r.out.id);
+      onSaved?.(row, r.out.id, r.out.how);
     } else {
       counts.failed++;
       problems.push({ row: _row, label: c.name, reason: rowError(r.err), outcome: "failed" });
@@ -461,8 +462,8 @@ export const JOB_HANDLERS = {
       await tx.query("DELETE FROM account_tags WHERE sub_account_id = $1 AND tag_key = ANY ($2::text[])", [job.sub_account_id, cleanTags(job.params.tags).map(tagKey)]);
     },
   },
-  contacts_import: { run: importContacts, chunk: 250 },
-  companies_import: { run: importCompanies, chunk: 250 },
+  contacts_import: { run: recordRows("contact", importContacts), chunk: 250 },
+  companies_import: { run: recordRows("company", importCompanies), chunk: 250 },
   ...OPPORTUNITY_JOB_HANDLERS,
   ...RESCORE_JOB_HANDLERS, // contacts_rescore: "Recompute scores" (src/scoring/index.js)
   ...CONTACT_PARITY_JOB_HANDLERS, // export, add to / remove from workflow, verify emails (./contactParityHandlers.js)

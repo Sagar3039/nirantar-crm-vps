@@ -669,6 +669,7 @@ export function bulkRoutes(api, { pool, HttpError, guard, cx, config = {}, env =
     sent: "AND status = 'sent'",
     failed: "AND (status = 'failed' OR delivery_status = 'undelivered')",
     skipped: "AND status = 'skipped'",
+    delivered: "AND delivery_status = 'delivered'",
     pending: "AND status IN ('pending', 'sending')",
     cancelled: "AND status = 'cancelled'",
     delivered: "AND delivery_status = 'delivered'",

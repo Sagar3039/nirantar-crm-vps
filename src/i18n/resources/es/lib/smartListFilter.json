@@ -56,7 +56,8 @@
     "opportunity_stage": "Etapa del embudo",
     "opportunity_status": "Estado de la oportunidad",
     "portal_offer": "Oferta",
-    "portal_product": "Producto"
+    "portal_product": "Producto",
+    "import_job": "Archivo importado"
   },
   "operators": {
     "date": {

@@ -387,6 +387,44 @@ describe("imports", () => {
     assert.equal(f[0].job_title, "CEO");
   });
 
+  test("every row's result is kept; Show imported lists them; Revert moves what it created to the Recycle Bin", async () => {
+    const old = await make({ first_name: "Old", email: "old@rev.test" });
+    const s = await start({ kind: "contacts", fileName: "rev.csv", invalid: [{ row: 9, label: "bad", reason: "No email or phone" }], params: { mode: "create_update" } });
+    await send(s.actionId, 0, [
+      { first_name: "Rev1", email: "r1@rev.test", _row: 2, _warnings: ["Birthday left out"] },
+      { first_name: "Older", email: "old@rev.test", _row: 3 },
+      { first_name: "Rev2", email: "r2@rev.test", _row: 4 },
+    ]);
+    const url = `/v1/accounts/S1/jobs/${s.actionId}`;
+    assert.equal((await call("POST", `${url}/revert`)).statusCode, 400, "not while it waits");
+    await ok("POST", `${url}/commit`, { parts: 1 });
+    await drain();
+    const r = await ok("GET", `${url}/rows`);
+    assert.deepEqual(r.counts, { total: 4, success: 3, created: 2, updated: 1, skipped: 0, error: 1, warning: 1 });
+    assert.deepEqual(r.rows.map((x) => [x.line, x.identifier, x.outcome]), [[9, "bad", "failed"], [2, "r1@rev.test", "created"], [3, "old@rev.test", "updated"], [4, "r2@rev.test", "created"]]);
+    assert.deepEqual((await ok("GET", `${url}/rows?status=warning`)).rows.map((x) => x.warning), ["Birthday left out"]);
+    const p1 = await ok("GET", `${url}/rows?limit=2`);
+    assert.equal(p1.rows.length, 2);
+    assert.equal((await ok("GET", `${url}/rows?limit=2&after=${p1.next}`)).next, null);
+    assert.equal((await call("GET", `${url}/rows?status=nope`)).statusCode, 400);
+    assert.equal((await call("GET", `/v1/accounts/S2/jobs/${s.actionId}/rows`)).statusCode, 403, "another sub-account's import");
+    const conditions = { match: "all", groups: [{ match: "all", conditions: [{ field: "import_job", operator: "is", value: s.actionId }] }] };
+    const list = await ok("POST", "/v1/accounts/S1/contacts/query", { conditions });
+    assert.deepEqual((list.contacts || list.rows).map((c) => c.email).sort(), ["old@rev.test", "r1@rev.test", "r2@rev.test"]);
+
+    assert.equal((await call("POST", `${url}/revert`, "viewer")).statusCode, 403);
+    const del = await ok("POST", `${url}/revert`, {}, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(del.actionId)).stats.deleted, 2);
+    assert.equal((await get(old.id)).deleted_at, null, "an updated contact stays");
+    assert.equal((await job(s.actionId)).params.reverted_by_job, del.actionId);
+    assert.ok((await ok("GET", `${url}/rows?status=created`)).rows.every((x) => x.deleted));
+    assert.equal((await call("POST", `${url}/revert`)).statusCode, 400, "nothing left");
+    const undo = await ok("POST", "/v1/accounts/S1/jobs/recycle-bin", { op: "restore_bulk_action", bulkActionId: del.actionId }, "agencyOwner", 201);
+    await drain();
+    assert.equal((await job(undo.actionId)).stats.restored, 2);
+  });
+
   test("contacts: permissions, other people's imports, cancel while sending, stale uploads", async () => {
     assert.equal((await call("POST", "/v1/accounts/S1/jobs/imports", "staffNoImport", { kind: "contacts" })).statusCode, 403);
     assert.equal((await call("POST", "/v1/accounts/S1/jobs/imports", "agencyOwner", { kind: "deals" })).statusCode, 400);

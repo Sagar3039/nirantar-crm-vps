@@ -95,6 +95,7 @@ export const STANDARD_FIELDS = [
   { key: "last_appointment", get label() { return lt("smartListFilter.fields.last_appointment", {}, "Last Appointment"); }, type: "date", section: ACT, serverOnly: true },
   { key: "last_email_opened", get label() { return lt("smartListFilter.fields.last_email_opened", {}, "Last Email Opened Date"); }, type: "date", section: ACT, serverOnly: true },
   { key: "last_email_clicked", get label() { return lt("smartListFilter.fields.last_email_clicked", {}, "Last Email Clicked Date"); }, type: "date", section: ACT, serverOnly: true },
+  { key: "import_job", get label() { return lt("smartListFilter.fields.import_job", {}, "Imported File"); }, type: "select", lookup: "imports", section: ACT, serverOnly: true },
   { key: "workflow_active", get label() { return lt("smartListFilter.fields.workflow_active", {}, "Workflow (Active)"); }, type: "select", lookup: "workflows", section: ACT, serverOnly: true },
   { key: "workflow_finished", get label() { return lt("smartListFilter.fields.workflow_finished", {}, "Workflow (Finished)"); }, type: "select", lookup: "workflows", section: ACT, serverOnly: true },
   { key: "opportunity_pipeline", get label() { return lt("smartListFilter.fields.opportunity_pipeline", {}, "Pipeline"); }, type: "select", lookup: "pipelines", section: OPP, serverOnly: true },
@@ -230,6 +231,7 @@ function lookupOptions(kind, lookups = {}) {
     return (Array.isArray(lookups.pipelines) ? lookups.pipelines : []).flatMap((p) => (Array.isArray(p.stages) ? p.stages : [])
       .filter((st) => st?.id).map((st) => [String(st.id), `${p.name || ""} › ${st.name || st.id}`]));
   }
+  if (kind === "imports") return named(lookups.imports, (r) => r.file_name || r.title);
   if (kind === "courses") return named(lookups.courses, (r) => r.title || r.name);
   return named(lookups[kind]);
 }
