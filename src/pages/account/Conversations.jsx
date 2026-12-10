@@ -10,7 +10,8 @@ import {
   Users,
   X,
   Plus,
-  Building2
+  Building2,
+  PhoneCall
 } from "lucide-react";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import useConversationSender from "@/hooks/useConversationSender";
@@ -260,6 +261,7 @@ const horizontalNavItems = [
   { key: "Group Messages", id: "group_messages", icon: Users },
   { key: "Business", id: "business", icon: Building2 },
   { key: "Manual Actions", id: "manual_actions", icon: Zap },
+  { key: "Power Dialer", id: "power_dialer", icon: PhoneCall }, // a page of its own
   { key: "Snippets", id: "snippets", icon: FileText },
   { key: "Trigger Links", id: "trigger_links", icon: Link2 },
   { key: "Analytics", id: "analytics", icon: BarChart3 },
@@ -1909,7 +1911,7 @@ export default function Conversations() {
               size="sm"
               className="min-w-0 border-b-0"
               value={currentView}
-              onChange={setCurrentView}
+              onChange={(key) => (key === "Power Dialer" ? navigate(`/account/${accountId}/power-dialer`) : setCurrentView(key))}
               items={horizontalNavItems.filter(({ key }) => key !== "Group Messages" || groups.enabled || groups.threads.length > 0 || currentView === key).map(({ key, id }) => ({
                 key,
                 label: t(`inbox.views.${id}`),

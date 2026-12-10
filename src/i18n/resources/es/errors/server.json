@@ -1156,5 +1156,16 @@
   "this_pipeline_does_not_exist_any": "Este embudo ya no existe.",
   "this_widget_cannot_shown_that_way": "Este widget no se puede mostrar de esa forma.",
   "this_widget_does_not_exist": "Este widget no existe.",
-  "can_have_at_most_50_dashboards": "Puedes tener 50 paneles como máximo. Elimina uno primero."
+  "can_have_at_most_50_dashboards": "Puedes tener 50 paneles como máximo. Elimina uno primero.",
+  "none_these_contacts_can_called": "No se puede llamar a ninguno de estos contactos.",
+  "only_person_who_made_this_calling": "Solo la persona que creó esta sesión de llamadas puede usarla.",
+  "pick_how_call_went": "Elige cómo fue la llamada.",
+  "pick_contacts_call_first": "Primero elige los contactos a los que vas a llamar.",
+  "start_calling_session_first": "Primero inicia la sesión de llamadas.",
+  "call_back_time_not_valid": "La hora para volver a llamar no es válida.",
+  "calling_hours_not_valid": "El horario de llamadas no es válido.",
+  "this_calling_session_does_not_exist": "Esta sesión de llamadas no existe.",
+  "this_calling_session_open_in_another": "Esta sesión de llamadas está abierta en otra pestaña.",
+  "this_contact_already_done_in_this": "Este contacto ya está listo en esta sesión de llamadas.",
+  "in_middle_call_in_another_calling": "Estás en medio de una llamada en otra sesión de llamadas. Termina esa primero."
 }

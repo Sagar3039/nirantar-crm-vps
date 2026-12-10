@@ -40,6 +40,7 @@ const SubAccountConfig = lazyWithRetry(() => import('./pages/SubAccountConfig'))
 const Settings = lazyWithRetry(() => import('./pages/Settings'));
 const Launchpad = lazyWithRetry(() => import('./pages/account/Launchpad'));
 const AccountDashboard = lazyWithRetry(() => import('./pages/account/AccountDashboard'));
+const PowerDialer = lazyWithRetry(() => import('./pages/account/PowerDialer'));
 const Conversations = lazyWithRetry(() => import('./pages/account/Conversations'));
 const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCalendars'));
 const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'));
@@ -286,6 +287,7 @@ const AuthenticatedApp = () => {
         <Route path="launchpad" element={<Launchpad />} />
         <Route path="dashboard" element={<AccountDashboard />} />
         <Route path="conversations" element={<Conversations />} />
+        <Route path="power-dialer" element={<PowerDialer />} />
         <Route path="calendars" element={<AccountCalendars />} />
         <Route path="contacts" element={<AccountContacts />} />
         <Route path="contacts/import" element={<ContactsImportPage />} />

@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ACCOUNT = 'acc1';
 export const UID = 'u1';
 
-export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [], config: extraConfig = {}, realAuth = false } = {}) {
+export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, quietErrors = [], config: extraConfig = {}, realAuth = false, aliases = [] } = {}) {
   const API = 'http://api.test';
   process.env.VITE_CRM_API_URL = API;
   process.env.VITE_PG_ACCOUNTS = ACCOUNT;
@@ -114,6 +114,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
     optimizeDeps: { noDiscovery: true, include: [] },
     define: { 'import.meta.env.VITE_CRM_API_URL': JSON.stringify(API), 'import.meta.env.VITE_PG_ACCOUNTS': JSON.stringify(ACCOUNT) },
     resolve: { alias: [
+      ...aliases, // a test's own stand-ins: [{ find, replacement }]
       // realAuth: the real AuthContext over a fake firebase/auth that really signs in (firebase-auth-fake.js)
       ...(realAuth ? [{ find: /^firebase\/auth$/, replacement: here('./firebase-auth-fake.js') }] : []),
       ...['app', 'auth', 'firestore', 'functions', 'storage'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: FIREBASE })),

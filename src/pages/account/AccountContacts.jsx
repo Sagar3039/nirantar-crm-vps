@@ -14,6 +14,7 @@ import {
   GitMerge, MessageCircle, MoreHorizontal, MoreVertical, RotateCcw, CalendarPlus, Copy, GripVertical, Check, Pencil, RefreshCw,
   ChevronLeft, ChevronRight, Users, Lock, Bot
 } from "lucide-react";
+import NewSessionDialog from "@/components/powerDialer/NewSessionDialog";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -250,6 +251,8 @@ export default function AccountContacts() {
   const canImport = hasSubPermission(scopedUser, "contacts", "import_contacts");
   const canExport = hasSubPermission(scopedUser, "contacts", "export_contacts");
   const canBulk = hasSubPermission(scopedUser, "contacts", "bulk_actions");
+  const canCall = hasSubPermission(scopedUser, "conversations", "make_calls");
+  const [showPowerDialer, setShowPowerDialer] = useState(false);
   // Recycle Bin: whoever may delete contacts may see and restore them; only admins here delete them forever
   // (SubAccountLayout says who is an admin; functions/src/recycleBin checks both again).
   const isAccountAdmin = Boolean(useOutletContext()?.subAccountAccess?.isAdmin || authUser?.isPlatformAdmin || scopedUser?.isSubAccountAdmin);
@@ -2252,6 +2255,7 @@ export default function AccountContacts() {
                 ) : (
                   <LockedButton variant="ghost" size="sm" icon={Bot} label={t("list.lock.bulk")} requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>{t("list.bulk.menu.start_ai_campaign")}</LockedButton>
                 )}
+                {canCall && <Button variant="ghost" size="sm" onClick={() => setShowPowerDialer(true)}><Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.power_dialer")}</Button>}
                 <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_tags")}</Button>
                 <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> {t("list.bulk.menu.add_to_workflow")}</Button>
                 {canExport ? (
@@ -3304,6 +3308,10 @@ export default function AccountContacts() {
           loadData();
         }}
       />
+
+      {showPowerDialer && bulkSelection && (
+        <NewSessionDialog accountId={accountId} open onOpenChange={setShowPowerDialer} selection={bulkSelection} onCreated={(s) => navigate(`/account/${accountId}/power-dialer?session=${s.id}`)} />
+      )}
 
       {showWhatsAppModal && (
         <BulkWhatsAppModal accountId={accountId} contactIds={selected} contacts={bulkContacts} selection={bulkSelection} timeZone={bulkTimeZone} onClose={() => setShowWhatsAppModal(false)} onStarted={onWhatsAppStarted} />

@@ -1,0 +1,200 @@
+{
+  "title": "Marcador automático",
+  "untitled": "Sesión de llamadas",
+  "back": "Todas las sesiones",
+  "denied": {
+    "title": "No puedes hacer llamadas aquí",
+    "body": "Pide a tu administrador el permiso para hacer llamadas."
+  },
+  "home": {
+    "description": "Llama a una lista de contactos uno tras otro, una llamada a la vez.",
+    "new": "Nueva sesión",
+    "open": "Abrir",
+    "open_label": "Abrir {{name}}",
+    "show": "Mostrar sesiones de",
+    "mine": "Mías",
+    "everyone": "Todos",
+    "empty_title": "Aún no hay sesiones de llamadas",
+    "empty_body": "Inicia una aquí con una etiqueta o una lista inteligente, o selecciona contactos en la página Contactos."
+  },
+  "session_status": {
+    "active": "En curso",
+    "paused": "En pausa",
+    "finished": "Terminada"
+  },
+  "new": {
+    "title": "Nueva sesión de llamadas",
+    "description": "Pulsas Iniciar y se llama a los contactos uno tras otro desde este navegador.",
+    "create": "Crear sesión",
+    "default_name": "Llamadas {{date}}",
+    "selected_one": "{{total}} contacto seleccionado",
+    "selected_many": "{{total}} contactos seleccionados",
+    "selected_other": "{{total}} contactos seleccionados",
+    "who": "A quién llamar",
+    "by_tag": "Etiqueta",
+    "by_list": "Lista inteligente",
+    "tag_placeholder": "Escribe una etiqueta",
+    "choose_list": "Elige una lista",
+    "no_lists": "Aún no hay listas inteligentes",
+    "pick_tag": "Primero elige una etiqueta.",
+    "pick_list": "Primero elige una lista inteligente.",
+    "rules": "Hasta {{max}} contactos. Se dejan fuera los que no tienen teléfono, tienen No molestar para llamadas o repiten un número.",
+    "name": "Nombre de la sesión",
+    "script": "Guion",
+    "script_hint": "Qué decir. {{tag}} se cambia por el nombre del contacto.",
+    "auto_next": "Llamar al siguiente contacto automáticamente",
+    "countdown": "Segundos antes de la siguiente llamada",
+    "hours_from": "Llamar desde",
+    "hours_to": "Llamar hasta",
+    "hours_hint": "En la zona horaria del contacto cuando la conocemos.",
+    "recent": "Avisar si se llamó en las últimas horas",
+    "recent_hint": "0 = sin aviso",
+    "made_one": "{{count}} contacto para llamar.",
+    "made_many": "{{count}} contactos para llamar.",
+    "made_other": "{{count}} contactos para llamar.",
+    "left_out": "Se dejaron fuera: {{list}}.",
+    "more": "Solo se agregaron los primeros {{max}}."
+  },
+  "left_out": {
+    "no_phone_one": "{{count}} sin teléfono",
+    "no_phone_many": "{{count}} sin teléfono",
+    "no_phone_other": "{{count}} sin teléfono",
+    "dnd_one": "{{count}} con No molestar",
+    "dnd_many": "{{count}} con No molestar",
+    "dnd_other": "{{count}} con No molestar",
+    "duplicate_one": "{{count}} con número repetido",
+    "duplicate_many": "{{count}} con número repetido",
+    "duplicate_other": "{{count}} con número repetido",
+    "deleted_one": "{{count}} eliminado",
+    "deleted_many": "{{count}} eliminados",
+    "deleted_other": "{{count}} eliminados",
+    "not_visible_one": "{{count}} no asignado a ti",
+    "not_visible_many": "{{count}} no asignados a ti",
+    "not_visible_other": "{{count}} no asignados a ti"
+  },
+  "status": {
+    "ready": "Listo para empezar",
+    "paused": "En pausa",
+    "finished": "Sesión terminada",
+    "calling": "Llamando a {{name}}",
+    "connected": "En llamada con {{name}}",
+    "outcome": "Elige el resultado",
+    "countdown_one": "Siguiente llamada en {{count}} segundo",
+    "countdown_many": "Siguiente llamada en {{count}} segundos",
+    "countdown_other": "Siguiente llamada en {{count}} segundos"
+  },
+  "run": {
+    "start": "Empezar a llamar",
+    "resume": "Seguir llamando",
+    "pause": "Pausar",
+    "end": "Terminar sesión",
+    "call": "Llamar",
+    "call_again": "Llamar otra vez",
+    "call_now": "Llamar ahora",
+    "wait": "Esperar",
+    "skip": "Omitir",
+    "hang_up": "Colgar",
+    "mute": "Silenciar",
+    "unmute": "Activar micrófono",
+    "open_phone": "Abrir teléfono",
+    "progress": "{{done}} de {{total}} listos",
+    "progress_label": "Progreso de la sesión",
+    "next_up": "Siguiente: {{name}}",
+    "ready": "Cuando quieras",
+    "ready_again": "Listo para la siguiente llamada",
+    "ready_body": "No se llama a nadie hasta que pulses el botón.",
+    "all_done": "Ya terminaste con toda la lista.",
+    "some_left_one": "No se llamó a {{count}} contacto.",
+    "some_left_many": "No se llamó a {{count}} contactos.",
+    "some_left_other": "No se llamó a {{count}} contactos.",
+    "contact_hidden": "Contacto no disponible",
+    "owned_by": "Sesión de {{name}}.",
+    "reloaded": "Ya se llamó a este contacto. Elige el resultado o llama otra vez."
+  },
+  "other_tab": {
+    "title": "Esta sesión está abierta en otra pestaña",
+    "body": "Solo una pestaña puede llamar a la vez.",
+    "use_here": "Usar aquí"
+  },
+  "ask": {
+    "hours": "Para este contacto son las {{time}} ({{zone}}), fuera de tu horario de llamadas de {{from}} a {{to}}.",
+    "recent": "Ya se llamó a este contacto el {{when}}.",
+    "call_anyway": "Llamar de todos modos"
+  },
+  "skipped": {
+    "dnd": "Omitido: el contacto tiene No molestar activado.",
+    "deleted": "Omitido: el contacto se eliminó.",
+    "no_phone": "Omitido: el contacto no tiene teléfono.",
+    "not_visible": "Omitido: el contacto no está asignado a ti."
+  },
+  "skip_reasons": {
+    "dnd": "No molestar",
+    "deleted": "Eliminado",
+    "no_phone": "Sin teléfono",
+    "not_visible": "No asignado a ti",
+    "agent": "Omitido"
+  },
+  "outcome": {
+    "legend": "Resultado",
+    "note": "Nota",
+    "callback": "Volver a llamar el",
+    "callback_hint": "Crea una tarea para ti.",
+    "save": "Guardar",
+    "save_next": "Guardar y seguir"
+  },
+  "outcomes": {
+    "interested": "Interesado",
+    "not_interested": "No interesado",
+    "no_answer": "Sin respuesta",
+    "left_voicemail": "Dejé mensaje de voz",
+    "wrong_number": "Número equivocado",
+    "busy": "Ocupado",
+    "call_back": "Volver a llamar"
+  },
+  "card": {
+    "email": "Correo",
+    "company": "Empresa",
+    "place": "Lugar",
+    "local_time": "Hora local",
+    "tags": "Etiquetas",
+    "notes": "Notas",
+    "open": "Abrir contacto"
+  },
+  "script": {
+    "title": "Guion",
+    "add": "Agregar guion",
+    "empty": "Esta sesión no tiene guion."
+  },
+  "queue": {
+    "title": "Contactos",
+    "no_outcome": "Sin resultado guardado",
+    "status": {
+      "pending": "En espera",
+      "calling": "Ahora",
+      "done": "Listo",
+      "skipped": "Omitido"
+    }
+  },
+  "summary": {
+    "title": "Resumen",
+    "called": "Llamados",
+    "skipped": "Omitidos",
+    "waiting": "Sin llamar",
+    "total": "Contactos",
+    "outcomes": "Resultados"
+  },
+  "end": {
+    "title": "¿Terminar esta sesión?",
+    "confirm": "Terminar sesión",
+    "body_one": "Aún queda {{count}} contacto en espera. Puedes seguir más tarde.",
+    "body_many": "Aún quedan {{count}} contactos en espera. Puedes seguir más tarde.",
+    "body_other": "Aún quedan {{count}} contactos en espera. Puedes seguir más tarde."
+  },
+  "errors": {
+    "failed": "Algo salió mal. Inténtalo de nuevo.",
+    "busy": "Tu teléfono está ocupado. Termina primero la otra llamada.",
+    "no_phone": "El teléfono aún no está listo. Espera un momento e inténtalo de nuevo.",
+    "no_number": "Esta subcuenta no tiene un número para llamar.",
+    "call_failed": "No se pudo hacer la llamada."
+  }
+}

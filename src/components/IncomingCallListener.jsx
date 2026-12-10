@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getTwilioVoiceToken } from "@/lib/twilioTokenGenerator";
 import CallRecordingControl from "@/components/recordings/CallRecordingControl";
+import { setIncomingCall } from "@/lib/dialerStore";
 import { useTranslation } from "@/i18n/react";
 import { t as i18nT } from "@/i18n";
 
@@ -97,6 +98,12 @@ export default function IncomingCallListener({ accountId }) {
       clear();
     };
   }, [accountId, clear]);
+
+  // the power dialer waits while a call comes in
+  useEffect(() => {
+    setIncomingCall(Boolean(incoming || active));
+    return () => setIncomingCall(false);
+  }, [incoming, active]);
 
   useEffect(() => {
     if (!active) return undefined;
