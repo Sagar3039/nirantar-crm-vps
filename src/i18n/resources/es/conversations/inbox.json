@@ -248,6 +248,7 @@
   "page_title": "Conversaciones",
   "views": {
     "inbox": "Bandeja de entrada",
+    "team_chat": "Chat del equipo",
     "business": "Empresas",
     "manual_actions": "Acciones manuales",
     "snippets": "Fragmentos",

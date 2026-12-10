@@ -11,7 +11,7 @@
  *   POST /v1/files/sign      { paths[], ttl? }   -> { urls: { path: signed url } } (at most 15 min unless ttl is shorter)
  *   POST /v1/me/uploads?name=                    raw body: an image (<= 5 MB) of the caller's own profile, stored under
  *                                                users/<uid>/ (public link, like storage.rules users/{uid})  -> { path, name, content_type, size, url }
- *   POST /v1/accounts/:a/uploads?area=&name=     raw body: conversations[/<folder>] | contacts/<id> | documents | branding | staff
+ *   POST /v1/accounts/:a/uploads?area=&name=     raw body: conversations[/<folder>] | contacts/<id> | teamchat/<chat> | documents | branding | staff
  *                                                | sites[/<folder>]  -> { path, name, content_type, size, url, signed_url? }
  *                                                (branding / staff / sites are public links; the others need sign-in or a signature)
  *   Media Storage (MediaFile / MediaFolder documents, same fields as Firestore):
@@ -34,6 +34,7 @@ import { getUserDoc } from "../repo/tenancy.js";
 import { isPlatformAdmin } from "../auth/permissions.js";
 import { withTx } from "../db/tx.js";
 import { activeCaller } from "../admin/people.js";
+import { isChatMember } from "../conversations/teamChat.js";
 import * as S from "./store.js";
 
 const VIEW = { module: "contacts", action: "view" };
@@ -49,6 +50,7 @@ const AREAS = {
   staff: { max: 5 * S.MB, types: (t) => t.startsWith("image/") },
   sites: { max: 5 * S.MB, types: (t) => t.startsWith("image/"), sub: "optional" },
   contacts: { max: 25 * S.MB, types: () => true, sub: "id" },
+  teamchat: { max: 25 * S.MB, types: S.isMediaType, sub: "id" }, // teamchat/<chat id>: the chat's members only
 };
 const SUB_FOLDER = /^[A-Za-z0-9_-]{1,64}$/;
 const badSub = (area, sub) => (area.sub === "id" ? !isId(sub) : area.sub === "optional" ? sub !== undefined && !SUB_FOLDER.test(sub) : sub !== undefined);
@@ -107,6 +109,9 @@ async function rememberFile(db, { path, accountId, contentType, size, sha256, ui
 async function checkRead({ pool, guard, HttpError }, req, c, uid, token) {
   if (c.accountId) {
     await guard(req, c.accountId, c.path.startsWith("exports/") ? { ...VIEW, admin: true } : VIEW, uid, token || { uid });
+    // Team chat files: being in the sub-account is not enough, only the chat's members (src/conversations/teamChat.js).
+    const [, , area, chatId] = c.path.split("/");
+    if (area === "teamchat" && !(await isChatMember(pool, c.accountId, chatId, uid))) throw new HttpError(403, "permission-denied", "You do not have access to this file.");
     return;
   }
   const p = await getUserDoc(pool, uid);
@@ -436,8 +441,9 @@ export function fileApiRoutes(api, { pool, guard, HttpError, cfg }) {
       const parts = String(q.area || "").split("/");
       const [areaName, sub] = parts;
       const area = Object.hasOwn(AREAS, areaName) ? AREAS[areaName] : null;
-      if (!area || parts.length > 2 || badSub(area, sub)) throw new HttpError(400, "invalid-argument", "area must be conversations[/<folder>], documents, branding, staff, sites[/<folder>] or contacts/<contact id>.");
-      const ctx = await guard(req, req.params.accountId, areaName === "branding" ? { ...VIEW, admin: true, action: "edit", module: "general" } : WRITE("create"));
+      if (!area || parts.length > 2 || badSub(area, sub)) throw new HttpError(400, "invalid-argument", "area must be conversations[/<folder>], documents, branding, staff, sites[/<folder>], contacts/<contact id> or teamchat/<chat id>.");
+      const ctx = await guard(req, req.params.accountId, areaName === "branding" ? { ...VIEW, admin: true, action: "edit", module: "general" } : areaName === "teamchat" ? { module: "conversations", action: "edit" } : WRITE("create"));
+      if (areaName === "teamchat" && !(await isChatMember(pool, ctx.accountId, sub, ctx.uid))) throw new HttpError(404, "not-found", "This chat does not exist or you are not in it.");
       const name = cleanName(q.name || "file");
       const type = typeOf(req, name);
       if (!area.types(type)) throw new HttpError(400, "invalid-argument", "This type of file can't be uploaded here.");

@@ -236,6 +236,7 @@
   "page_title": "Conversations",
   "views": {
     "inbox": "Inbox",
+    "team_chat": "Team Chat",
     "business": "Business",
     "manual_actions": "Manual Actions",
     "snippets": "Snippets",

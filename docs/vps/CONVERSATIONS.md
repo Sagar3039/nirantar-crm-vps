@@ -80,6 +80,9 @@ uses the configured WhatsApp sender. The status callback of every VPS send is `P
   "Company · Job title"; no phone or email. Each line truncates on its own; on a phone both lines are one 40px target.
   Inbox rows show the name only (GHL).
 - **@mentions** (`src/lib/noteMentions.js`): "@" in an internal comment lists the team; the note stores `mentions`.
+- **Team Chat** (`server/src/conversations/teamChat.js`, `src/components/conversations/chat/`): direct messages and
+  channels between the sub-account's people. Only members read or post (an admin too must be a member); the live event
+  carries the chat id only. Files: upload area `teamchat/<chat id>`, readable by its members.
 
 ## 3. Webhooks (public, signature-checked)
 
