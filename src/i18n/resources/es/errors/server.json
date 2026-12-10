@@ -1143,5 +1143,18 @@
   "that_number_pool_no_longer_exists": "Ese grupo de números ya no existe.",
   "number_on_website_ca_not_also": "El número de tu sitio web no puede estar también en el grupo.",
   "type_phone_number_that_written_on": "Escribe el número de teléfono que aparece en tu sitio web.",
-  "sub_account_can_have_up_max": "Una subcuenta puede tener hasta {{MAX_POOLS}} grupos de números."
+  "sub_account_can_have_up_max": "Una subcuenta puede tener hasta {{MAX_POOLS}} grupos de números.",
+  "dashboard_can_shared_with_at_most": "Un panel se puede compartir con 100 personas como máximo.",
+  "dashboard_can_have_at_most_30": "Un panel puede tener 30 widgets como máximo.",
+  "dashboard_needs_name_at_most_80": "Un panel necesita un nombre de 80 caracteres como máximo.",
+  "widget_setting_not_valid": "Un ajuste del widget no es válido.",
+  "only_person_who_made_this_dashboard": "Solo la persona que creó este panel puede hacerlo privado.",
+  "only_person_who_made_this_dashboard_2": "Solo la persona que creó este panel o un administrador puede cambiarlo.",
+  "share_this_dashboard_with_everyone_before": "Comparte este panel con todos antes de hacerlo el predeterminado.",
+  "someone_else_changed_this_dashboard_load": "Otra persona cambió este panel. Cárgalo de nuevo y repite tu cambio.",
+  "there_no_pipeline_yet": "Aún no hay ningún embudo.",
+  "this_pipeline_does_not_exist_any": "Este embudo ya no existe.",
+  "this_widget_cannot_shown_that_way": "Este widget no se puede mostrar de esa forma.",
+  "this_widget_does_not_exist": "Este widget no existe.",
+  "can_have_at_most_50_dashboards": "Puedes tener 50 paneles como máximo. Elimina uno primero."
 }

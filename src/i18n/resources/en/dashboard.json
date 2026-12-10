@@ -169,5 +169,241 @@
     "nextAppts": "Next appointments",
     "appointment": "Appointment",
     "noAppts": "No upcoming appointments."
+  },
+  "custom": {
+    "overview": "Overview",
+    "new": "New Dashboard",
+    "more": "More actions",
+    "made_by": "Made by {{name}}",
+    "is_default": "Opens first for everyone",
+    "saved": "Dashboard saved",
+    "copied": "Dashboard copied",
+    "copy_name": "{{name}} (copy)",
+    "default_set": "This dashboard now opens first for everyone",
+    "default_cleared": "The Overview now opens first",
+    "deleted": "Dashboard deleted",
+    "save_failed": "The dashboard could not be saved. Try again.",
+    "load_failed": "The dashboard could not be loaded",
+    "widget_failed": "These numbers could not be loaded. Press Refresh to try again.",
+    "no_access": "You do not have permission to see this.",
+    "no_pipeline": "There is no pipeline to show. Pick another one in this widget's settings.",
+    "no_text": "No text yet.",
+    "no_value": "None yet",
+    "nothing": "Nothing in this period.",
+    "nothing_now": "Nothing right now.",
+    "right_now": "Right now, not the dates above",
+    "total": "Total: {{value}}",
+    "left_out": "Only payments in {{currency}}. Not shown: {{others}}",
+    "chart_label": "{{title}}. Total: {{value}}",
+    "pick_dates": "Pick the first and the last day.",
+    "picker": {
+      "label": "Dashboard: {{name}}",
+      "choose": "Choose a dashboard",
+      "default": "Default"
+    },
+    "gone": {
+      "title": "This dashboard is not here",
+      "body": "It was deleted, or it is not shared with you.",
+      "action": "Go to Overview"
+    },
+    "conflict": {
+      "body": "Someone else changed this dashboard while you were editing. Load the newest version, then make your changes again.",
+      "action": "Load Newest Version"
+    },
+    "discard": {
+      "title": "Leave without saving?",
+      "body": "The changes you made to this dashboard will be lost.",
+      "confirm": "Discard Changes"
+    },
+    "delete": {
+      "title": "Delete “{{name}}”?",
+      "body": "Everyone it is shared with loses it too. Your contacts, opportunities and other records stay.",
+      "confirm": "Delete Dashboard"
+    },
+    "empty": {
+      "title": "No widgets yet",
+      "body": "Add the numbers and charts you want to see here.",
+      "body_viewer": "The person who made this dashboard has not added anything yet."
+    },
+    "edit": {
+      "start": "Edit Dashboard",
+      "add": "Add Widget",
+      "drag": "Drag to move",
+      "earlier": "Move {{title}} earlier",
+      "later": "Move {{title}} later",
+      "narrower": "Make {{title}} narrower",
+      "wider": "Make {{title}} wider",
+      "height": "Height of {{title}}",
+      "settings": "Settings of {{title}}",
+      "remove": "Remove {{title}}",
+      "moved": "{{title}} is now number {{place}} of {{total}}"
+    },
+    "menu": {
+      "sharing": "Rename and share",
+      "duplicate": "Duplicate",
+      "set_default": "Open first for everyone",
+      "set_default_not_yet": "Open first (share with everyone)",
+      "clear_default": "Stop opening first",
+      "delete": "Delete"
+    },
+    "dialog": {
+      "new_title": "New dashboard",
+      "edit_title": "Rename and share",
+      "create": "Create Dashboard",
+      "name": "Name",
+      "name_example": "For example: Sales this month",
+      "visibility": "Who can see it",
+      "people": "People who can see it",
+      "no_people": "There is nobody else in this sub-account.",
+      "starter": "Start with a few common widgets"
+    },
+    "visibility": {
+      "private": "Only me",
+      "people": "Chosen people",
+      "everyone": "Everyone"
+    },
+    "visibility_hint": {
+      "private": "Nobody else sees this dashboard.",
+      "people": "The people you pick and the admins of this sub-account see it. Each sees only the numbers they may see.",
+      "everyone": "Everyone in this sub-account sees it. Each sees only the numbers they may see."
+    },
+    "widget": {
+      "add_title": "Add a widget",
+      "edit_title": "Widget settings",
+      "add": "Add Widget",
+      "apply": "Apply",
+      "metric": "What to show",
+      "chart": "Show it as",
+      "text": "Text",
+      "measure": "Count",
+      "pipeline": "Pipeline",
+      "default_pipeline": "Default pipeline",
+      "all_pipelines": "All pipelines",
+      "unknown_pipeline": "A deleted pipeline",
+      "owner": "Team member",
+      "everyone": "Everyone",
+      "unknown_person": "Someone who left",
+      "title": "Title",
+      "title_hint": "Leave it empty to use the usual name.",
+      "width": "Width",
+      "height": "Height"
+    },
+    "group": {
+      "contacts": "Contacts",
+      "opportunities": "Opportunities",
+      "work": "Team and messages",
+      "other": "Other"
+    },
+    "metric": {
+      "contacts_new": "New contacts",
+      "contacts_status": "New contacts by status",
+      "lead_sources": "Lead sources",
+      "opportunities_new": "New opportunities",
+      "opportunity_status": "Opportunity status",
+      "opportunity_value": "Opportunity value",
+      "opportunities_won": "Won opportunities",
+      "conversion_rate": "Conversion rate",
+      "funnel": "Funnel",
+      "stage_distribution": "Stage distribution",
+      "opportunity_sources": "Opportunities by source",
+      "tasks": "Open tasks",
+      "appointments": "Appointments",
+      "calls": "Calls",
+      "messages": "Messages",
+      "agent_performance": "Team performance",
+      "payments": "Payments collected",
+      "text": "Text"
+    },
+    "about": {
+      "contacts_new": "Contacts added in the chosen dates.",
+      "contacts_status": "Contacts added in the chosen dates, by their status now.",
+      "lead_sources": "Where the contacts added in the chosen dates came from.",
+      "opportunities_new": "Opportunities created in the chosen dates.",
+      "opportunity_status": "Opportunities created in the chosen dates: open, won, lost or abandoned.",
+      "opportunity_value": "How much the opportunities created in the chosen dates are worth.",
+      "opportunities_won": "Opportunities won in the chosen dates.",
+      "conversion_rate": "Of the opportunities won or lost in the chosen dates, how many were won.",
+      "funnel": "How far the opportunities created in the chosen dates got. A lost one counts up to the stage it was in.",
+      "stage_distribution": "Open opportunities in each stage right now.",
+      "opportunity_sources": "Where the opportunities created in the chosen dates came from, and how many were won.",
+      "tasks": "Tasks that are not done, by when they are due.",
+      "appointments": "Appointments that take place in the chosen dates.",
+      "calls": "Calls in the chosen dates, by how they ended.",
+      "messages": "Messages received and sent in the chosen dates, by channel.",
+      "agent_performance": "For each team member: opportunities won, calls made, messages sent and appointments in the chosen dates.",
+      "payments": "Money received in the chosen dates, less refunds. Only people who may see payments see it.",
+      "text": "Your own words: a note, a goal, a heading."
+    },
+    "chart": {
+      "number": "Number",
+      "line": "Line chart",
+      "bar": "Bar chart",
+      "donut": "Donut chart",
+      "table": "Table",
+      "funnel": "Funnel",
+      "text": "Text"
+    },
+    "measure": {
+      "count": "How many",
+      "value": "Their value"
+    },
+    "width": {
+      "3": "Quarter",
+      "4": "Third",
+      "6": "Half",
+      "8": "Two thirds",
+      "12": "Full"
+    },
+    "height": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "column": {
+      "name": "Name",
+      "count": "Total",
+      "amount": "Value",
+      "won": "Won",
+      "calls": "Calls",
+      "messages": "Messages",
+      "appointments": "Appointments",
+      "inbound": "Received",
+      "outbound": "Sent"
+    },
+    "hint": {
+      "won_of": "{{won}} won of {{n}} won or lost",
+      "payments": "Payments: {{n}}",
+      "opportunities": "Opportunities: {{n}}"
+    },
+    "rows": {
+      "lead": "Leads",
+      "prospect": "Prospects",
+      "customer": "Customers",
+      "churned": "Churned",
+      "unqualified": "Unqualified",
+      "open": "Open",
+      "won": "Won",
+      "lost": "Lost",
+      "abandoned": "Abandoned",
+      "overdue": "Overdue",
+      "today": "Due today",
+      "upcoming": "Upcoming",
+      "undated": "No date",
+      "answered": "Answered",
+      "missed": "Missed",
+      "voicemail": "Voicemail",
+      "busy": "Busy",
+      "failed": "Failed",
+      "other": "Not finished",
+      "sms": "SMS",
+      "whatsapp": "WhatsApp",
+      "email": "Email",
+      "live_chat": "Website chat",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "no_stage": "Not in a stage",
+      "unknown": "Unknown",
+      "rest": "All others"
+    }
   }
 }
