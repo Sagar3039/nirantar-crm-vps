@@ -4,6 +4,7 @@
  *
  *   POST /webhooks/sms-inbound            number "A message comes in" (SMS, MMS, WhatsApp)       smsWebhooks.smsInbound
  *   POST /webhooks/sms-status             delivery status callback (alias /webhooks/message-status) smsStatusCallback
+ *   POST /webhooks/group-sms              a group text's events (Twilio Conversations)           groupSms.js
  *   POST /webhooks/voice-inbound          number "A call comes in"                               voiceWebhooks.voiceInbound
  *   POST /webhooks/voice-outbound         the dialer's TwiML App voice URL                        voiceOutbound
  *   POST /webhooks/outbound-call-status   <Dial action> of a dialer call                          outboundCallStatus
@@ -28,6 +29,7 @@ import { checkActiveUser, checkAccountAccess, isSuspendedInSubAccount } from "..
 import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { storeActivityMedia, twilioMediaRef } from "./inboundMedia.js";
+import { handleGroupEvent, saveGroupTextFromNumber } from "./groupSms.js";
 import { recordSmsOptEvent, recordSmsUnsubscribed, smsOptOutOf } from "./optOut.js";
 import { noteDelivery } from "./smsHygiene.js";
 import { el, response, twimlMessage, validTwilioSignature } from "./twilio.js";
@@ -98,6 +100,8 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         return xml(reply, twimlMessage(null));
       }
       try {
+        // a text of one of our groups stays out of the 1:1 threads (groupSms.js)
+        if (await saveGroupTextFromNumber(cx, cred, b, log)) return xml(reply, twimlMessage(null));
         const attachments = M.twilioMediaAttachments(b);
         const messageSid = b.MessageSid || b.SmsSid || null;
         const text = typeof b.Body === "string" ? b.Body : "";
@@ -111,6 +115,20 @@ export function webhookRoutes(app, { cx, identity, log = () => {} }) {
         log(`[sms-inbound] could not save ${b.MessageSid} for ${cred.sub_account_id}: ${err.message}`);
         // 500: Twilio's debugger shows the failure; the hourly recovery (src/conversations/inboundHealth.js) re-fetches it.
         return xml(reply, twimlMessage(null), 500);
+      }
+    });
+
+    /* ---- group texts (Twilio Conversations; groupSms.js sets this URL on every group it makes) ------------------- */
+
+    hooks.post("/webhooks/group-sms", async (req, reply) => {
+      const v = await verify(req);
+      if (!v) return forbidden(reply);
+      try {
+        await handleGroupEvent(cx, v, log);
+        return reply.code(200).send({});
+      } catch (err) {
+        log(`[group-sms] ${v.body.EventType} of ${v.body.ConversationSid}: ${err.message}`);
+        return reply.code(500).send({});
       }
     });
 

@@ -5,6 +5,7 @@ import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 import { getTwilioStatus, setDefaultTwilioNumber } from "@/lib/twilioCredentialsService";
 import { useTranslation } from "@/i18n/react";
+import GroupSmsSettingsSection from "@/components/conversations/chat/GroupSmsSettingsSection";
 import SlaSettingsSection from "@/components/conversations/SlaSettingsSection";
 
 /**
@@ -83,6 +84,8 @@ export default function ConversationSettingsView({ accountId, numbers = [], mark
       </Section>
 
       <SlaSettingsSection accountId={accountId} />
+
+      <GroupSmsSettingsSection accountId={accountId} />
 
       {onMarkReadOnOpenChange && (
         <Section title={t("tools.settings.reading")} description={t("tools.settings.reading_hint")}>

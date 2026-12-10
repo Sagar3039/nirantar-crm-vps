@@ -237,6 +237,7 @@
   "views": {
     "inbox": "Inbox",
     "team_chat": "Team Chat",
+    "group_messages": "Group Messages",
     "business": "Business",
     "manual_actions": "Manual Actions",
     "snippets": "Snippets",

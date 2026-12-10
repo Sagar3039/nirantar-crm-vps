@@ -6,6 +6,7 @@
     "A channel needs a name of at most 80 characters.": "channel_needs_name_at_most_80",
     "A chat can have at most 100 people.": "chat_can_have_at_most_100",
     "A contact with this email or phone already exists and is assigned to someone else.": "contact_with_this_email_or_phone",
+    "A contact you picked was not found.": "contact_picked_was_not_found",
     "A credentials document needs sub_account_id.": "credentials_document_needs_sub_account_id",
     "A custom value needs a name.": "custom_value_needs_name",
     "A date filter needs a date.": "date_filter_needs_date",
@@ -16,6 +17,9 @@
     "A filter value must be text.": "filter_value_must_text",
     "A folder cannot go inside itself.": "folder_cannot_go_inside_itself",
     "A folder with this name already exists.": "folder_with_this_name_already_exists",
+    "A group name can have at most 80 characters.": "group_name_can_have_at_most",
+    "A group needs at least two contacts. Close the group instead.": "group_needs_at_least_two_contacts",
+    "A group needs between 2 and 9 contacts.": "group_needs_between_2_and_9",
     "A macro needs a reply text, a status or a severity.": "macro_needs_reply_text_status_or",
     "A markup needs the Agency Pro plan. Unlimited rebills at cost.": "markup_needs_agency_pro_plan_unlimited",
     "A message can have at most 10 files.": "message_can_have_at_most_10",
@@ -250,6 +254,10 @@
     "Give the site a URL slug before publishing.": "give_site_url_slug_before_publishing",
     "Give the view a name.": "give_view_name",
     "Grace days must be 0-90.": "grace_days_must_0_90",
+    "Group messages are turned off for this sub-account. An admin can turn them on in Conversations → Settings.": "group_messages_turned_off_for_this",
+    "Group messages cannot be set up: the server has no public address for Twilio.": "group_messages_cannot_set_up_server",
+    "Group messages need Twilio; this sub-account sends SMS through MSG91.": "group_messages_need_twilio_this_sub",
+    "Group not found.": "group_not_found",
     "Import not found.": "import_not_found",
     "Incoming call timeout must be between 5 and 120 seconds.": "incoming_call_timeout_must_between_5",
     "Interval must be monthly or yearly.": "interval_must_monthly_or_yearly",
@@ -282,6 +290,7 @@
     "Max uses is invalid.": "max_uses_invalid",
     "Member not found.": "member_not_found",
     "Memberships are not included in this account's plan.": "memberships_not_included_in_this_account",
+    "Merge fields cannot be used in a group message: everyone gets the same text.": "merge_fields_cannot_used_in_group",
     "Message is too long (max 1600 characters).": "message_too_long_max_1600_characters",
     "Messages can be scheduled up to a year ahead.": "messages_can_scheduled_up_year_ahead",
     "Missing authorization code.": "missing_authorization_code",
@@ -322,6 +331,7 @@
     "Only a platform admin can create a sub-account in another agency.": "only_platform_admin_can_create_sub",
     "Only a scheduled broadcast (or a maintenance notice that hasn't ended) can be cancelled.": "only_scheduled_broadcast_or_maintenance_notice",
     "Only a sub-account admin can change the SLA settings.": "only_sub_account_admin_can_change",
+    "Only a sub-account admin can change this setting.": "only_sub_account_admin_can_change_2",
     "Only a subscription set to cancel at period end can be resumed.": "only_subscription_set_cancel_at_period",
     "Only a workflow that shipped with the platform can be restored.": "only_workflow_that_shipped_with_platform",
     "Only account admins can change coupons.": "only_account_admins_can_change_coupons",
@@ -383,6 +393,7 @@
     "Pick at least one duplicate to merge.": "pick_at_least_one_duplicate_merge",
     "Pick at least one person to add.": "pick_at_least_one_person_add",
     "Pick at least one tag.": "pick_at_least_one_tag",
+    "Pick one of this sub-account's United States or Canada numbers to send from.": "pick_one_this_sub_account_s",
     "Pick the date the first invoice goes out.": "pick_date_first_invoice_goes_out",
     "Pick the number after-hours calls are forwarded to.": "pick_number_after_hours_calls_forwarded",
     "Pick the person to message.": "pick_person_message",
@@ -562,6 +573,7 @@
     "The missed-call text can be at most 640 characters.": "missed_call_text_can_at_most",
     "The new name is the same as the old one.": "new_name_same_as_old",
     "The notification names a bucket or file that isn't ours.": "notification_names_bucket_or_file_that",
+    "The number this group uses is no longer assigned to this sub-account.": "number_this_group_uses_no_longer",
     "The opportunity must be an object.": "opportunity_must_object",
     "The override must be Free, Gold or Platinum.": "override_must_free_gold_or_platinum",
     "The owner is the sub-account's main email. Change the main email first (a code goes to the current one).": "owner_sub_account_s_main_email",
@@ -589,6 +601,7 @@
     "The voicemail greeting can be at most 500 characters.": "voicemail_greeting_can_at_most_500",
     "The voicemail recording must be an https:// address of an audio file (mp3 or wav).": "voicemail_recording_must_https_address_audio",
     "There are no files to download there.": "there_no_files_download_there",
+    "There is already a group with these people.": "there_already_group_with_these_people",
     "There is nothing to change.": "there_nothing_change",
     "There's no import to continue for this form. Start one first.": "there_s_no_import_continue_for",
     "This API key was revoked.": "this_api_key_was_revoked",
@@ -649,6 +662,8 @@
     "This export is not ready yet.": "this_export_not_ready_yet",
     "This folder no longer exists. Refresh the page.": "this_folder_no_longer_exists_refresh",
     "This form is too large to save.": "this_form_too_large_save",
+    "This group is closed.": "this_group_closed",
+    "This group was made with another Twilio account. Start a new group.": "this_group_was_made_with_another",
     "This import is no longer taking rows.": "this_import_no_longer_taking_rows",
     "This import was already started or stopped.": "this_import_was_already_started_or",
     "This invitation link has been revoked by an administrator.": "this_invitation_link_has_revoked_by",
@@ -674,6 +689,7 @@
     "This payment does not belong to this invoice.": "this_payment_does_not_belong_this",
     "This payment page does not exist.": "this_payment_page_does_not_exist",
     "This person also works in other workspaces. Ask the agency owner to delete their login.": "this_person_also_works_in",
+    "This person is not in the group.": "this_person_not_in_group",
     "This phone number already belongs to another login. Sign in the way you signed in before, or ask your administrator to add this login.": "this_phone_number_already_belongs_another",
     "This phone number is already linked to another account. Please use a different phone number.": "this_phone_number_already_linked_another",
     "This plan has subscribers. Deactivate it instead of deleting it.": "this_plan_has_subscribers_deactivate_instead",
@@ -1040,6 +1056,14 @@
       ]
     },
     {
+      "key": "not_sent_blocked_opted_out_or",
+      "english": "Not sent: {{blocked}} opted out or has Do Not Disturb on. Take them out of the group first.",
+      "regex": "^Not sent: ([\\s\\S]+?) opted out or has Do Not Disturb on\\. Take them out of the group first\\.$",
+      "params": [
+        "blocked"
+      ]
+    },
+    {
       "key": "that_total_gb_download_at_most",
       "english": "That is {{total}} GB. Download at most 2 GB at a time: choose fewer files or folders.",
       "regex": "^That is ([\\s\\S]+?) GB\\. Download at most 2 GB at a time: choose fewer files or folders\\.$",
@@ -1235,6 +1259,14 @@
       "params": [
         "parts",
         "parts_"
+      ]
+    },
+    {
+      "key": "label_has_same_phone_number_as",
+      "english": "{{label}} has the same phone number as someone else in the group.",
+      "regex": "^([\\s\\S]+?) has the same phone number as someone else in the group\\.$",
+      "params": [
+        "label"
       ]
     },
     {
@@ -1449,6 +1481,14 @@
       "regex": "^These fields can only be changed by an admin: ([\\s\\S]+?)\\.$",
       "params": [
         "bad"
+      ]
+    },
+    {
+      "key": "label_has_no_united_states_or",
+      "english": "{{label}} has no United States or Canada mobile number.",
+      "regex": "^([\\s\\S]+?) has no United States or Canada mobile number\\.$",
+      "params": [
+        "label"
       ]
     },
     {

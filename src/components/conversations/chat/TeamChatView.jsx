@@ -2,19 +2,19 @@
  * Conversations > Team Chat: direct messages and channels between the people of the sub-account, like GoHighLevel's
  * internal chat. Data: src/lib/teamChatApi.js; `team` is useTeamChats() of the page (it also feeds the tab's badge).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Hash, LogOut, MessagesSquare, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Field, FormDialog, Segmented, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { subscribeAccount } from "@/lib/contactsApi";
 import { mentionedUids } from "@/lib/noteMentions";
 import * as Api from "@/lib/teamChatApi";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { Avatar, ChatComposer, ChatLayout, ChatListItem, ChatMessage, MessageScroller, PickList, ThreadHeader } from "./ChatParts";
+import useThread from "./useThread";
 
 const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 const iconBtn = "grid h-7 w-7 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink";
@@ -94,51 +94,11 @@ export default function TeamChatView({ accountId, myUid, members = [], team, ope
 
 function TeamThread({ accountId, myUid, chat, title, people, onChanged, onClose, onBack }) {
   const { t } = useTranslation("conversations");
-  const [shown, setShown] = useState({ messages: [], hasMore: false, loaded: false, failed: false });
-  const [loadingMore, setLoadingMore] = useState(false);
   const [editing, setEditing] = useState(null); // { id, text }
   const [details, setDetails] = useState(false);
-  const readUpTo = useRef(chat.last_read_seq);
-
-  const load = useCallback(async () => {
-    try {
-      const page = await Api.listTeamMessages(accountId, chat.id);
-      setShown((s) => ({ ...Api.mergeNewest(s, page), loaded: true, failed: false }));
-    } catch (err) {
-      console.warn("Team chat:", err?.message || err);
-      setShown((s) => ({ ...s, loaded: true, failed: !s.messages.length }));
-    }
-  }, [accountId, chat.id]);
-  useEffect(() => {
-    load();
-    return subscribeAccount(accountId, (ev) => { if (ev?.type === "resync" || (ev?.entity_type === "team_chat" && ev.entity_id === chat.id)) load(); });
-  }, [accountId, chat.id, load]);
-
-  // Read: what is on screen while the window is in front.
-  const lastSeq = shown.messages[shown.messages.length - 1]?.seq || 0;
-  useEffect(() => {
-    const mark = () => {
-      if (document.visibilityState === "hidden" || lastSeq <= readUpTo.current) return;
-      readUpTo.current = lastSeq;
-      Api.markTeamChatRead(accountId, chat.id, lastSeq).then(onChanged).catch((err) => console.warn("Team chat read mark:", err?.message || err));
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
-  }, [accountId, chat.id, lastSeq, onChanged]);
-
-  const older = async () => {
-    setLoadingMore(true);
-    try {
-      const page = await Api.listTeamMessages(accountId, chat.id, { before: shown.messages[0]?.seq });
-      setShown((s) => ({ ...s, messages: [...page.messages, ...s.messages], hasMore: page.hasMore }));
-    } catch (err) {
-      toast.error(err?.message || t("teamChat.errors.load"));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-  const put = (m) => setShown((s) => ({ ...s, messages: s.messages.some((x) => x.id === m.id) ? s.messages.map((x) => (x.id === m.id ? m : x)) : [...s.messages, m].sort((a, b) => a.seq - b.seq) }));
+  const { shown, loadingMore, load, older, put, readUpTo } = useThread({
+    accountId, id: chat.id, entity: "team_chat", lastRead: chat.last_read_seq, list: Api.listTeamMessages, markRead: Api.markTeamChatRead, onRead: onChanged,
+  });
   const send = async (payload) => {
     const m = await Api.sendTeamMessage(accountId, chat.id, payload);
     readUpTo.current = Math.max(readUpTo.current, m.seq);

@@ -34,16 +34,3 @@ export async function uploadTeamFile(accountId, chatId, file) {
   const up = await pgUploadFile(accountId, `teamchat/${chatId}`, file);
   return { path: up.path, name: file.name || up.name, content_type: up.content_type, size: up.size };
 }
-
-/**
- * The newest page read again, put behind the older messages already on screen. A gap (more new messages than one page)
- * drops the older ones: they load again by scrolling. -> { messages, hasMore }
- */
-export function mergeNewest(shown, page) {
-  const first = page.messages[0]?.seq;
-  if (first === undefined) return { messages: [], hasMore: false };
-  const older = shown.messages.filter((m) => m.seq < first);
-  if (!older.length) return page;
-  if (older[older.length - 1].seq < first - 1) return page;
-  return { messages: [...older, ...page.messages], hasMore: shown.hasMore };
-}

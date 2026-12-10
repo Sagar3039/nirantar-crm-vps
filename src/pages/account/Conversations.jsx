@@ -52,6 +52,8 @@ import ConversationsAnalyticsView from "@/components/conversations/Conversations
 import ConversationSettingsView from "@/components/conversations/ConversationSettingsView";
 import ConversationsBusinessView from "@/components/conversations/ConversationsBusinessView";
 import TeamChatView from "@/components/conversations/chat/TeamChatView";
+import GroupMessagesView from "@/components/conversations/chat/GroupMessagesView";
+import useGroupSms from "@/components/conversations/chat/useGroupSms";
 import useTeamChats from "@/components/conversations/chat/useTeamChats";
 import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { requestDialer } from "@/lib/dialerStore";
@@ -255,6 +257,7 @@ function sanitizeContact(c) {
 const horizontalNavItems = [
   { key: "Conversations", id: "inbox", icon: MessageSquare },
   { key: "Team Chat", id: "team_chat", icon: Users },
+  { key: "Group Messages", id: "group_messages", icon: Users },
   { key: "Business", id: "business", icon: Building2 },
   { key: "Manual Actions", id: "manual_actions", icon: Zap },
   { key: "Snippets", id: "snippets", icon: FileText },
@@ -363,6 +366,17 @@ export default function Conversations() {
   const team = useTeamChats(accountId);
   const [teamChatId, setTeamChatId] = useState("");
   useEffect(() => { setTeamChatId(""); }, [accountId]);
+  // Group texts with customers: only where an admin turned them on; a bell entry links with ?group=<id>.
+  const groups = useGroupSms(accountId);
+  const [groupId, setGroupId] = useState("");
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  useEffect(() => { setGroupId(""); }, [accountId]);
+  const linkedGroup = useMemo(() => new URLSearchParams(location.search).get("group") || "", [location.search]);
+  useEffect(() => {
+    if (!linkedGroup) return;
+    setGroupId(linkedGroup);
+    setCurrentView("Group Messages");
+  }, [linkedGroup, location.key]);
   const linkedTeamChat = useMemo(() => new URLSearchParams(location.search).get("teamChat") || "", [location.search]);
   useEffect(() => {
     if (!linkedTeamChat) return;
@@ -1896,10 +1910,10 @@ export default function Conversations() {
               className="min-w-0 border-b-0"
               value={currentView}
               onChange={setCurrentView}
-              items={horizontalNavItems.map(({ key, id }) => ({
+              items={horizontalNavItems.filter(({ key }) => key !== "Group Messages" || groups.enabled || groups.threads.length > 0 || currentView === key).map(({ key, id }) => ({
                 key,
                 label: t(`inbox.views.${id}`),
-                count: key === "Conversations" && unreadCount > 0 ? unreadCount : key === "Team Chat" && team.unread > 0 ? team.unread : null,
+                count: key === "Conversations" && unreadCount > 0 ? unreadCount : key === "Team Chat" && team.unread > 0 ? team.unread : key === "Group Messages" && groups.unread > 0 ? groups.unread : null,
               }))}
             />
           </div>
@@ -1996,6 +2010,8 @@ export default function Conversations() {
             </>
           ) : currentView === "Team Chat" ? (
             <TeamChatView accountId={accountId} myUid={myUid} members={assignees} team={team} openId={teamChatId} onOpen={setTeamChatId} phone={phone} />
+          ) : currentView === "Group Messages" ? (
+            <GroupMessagesView accountId={accountId} myUid={myUid} groups={groups} openId={groupId} onOpen={setGroupId} phone={phone} contacts={largeList ? book.recent : canonicalContacts} adding={showNewGroup} onAdding={setShowNewGroup} />
           ) : currentView === "Business" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <ConversationsBusinessView
@@ -2093,6 +2109,7 @@ export default function Conversations() {
             contacts={largeList ? book.recent : canonicalContacts}
             contactsComplete={!largeList}
             onPick={openConversation}
+            onNewGroup={groups.enabled ? () => { setShowNew(false); setCurrentView("Group Messages"); setShowNewGroup(true); } : null}
             onClose={() => setShowNew(false)}
           />
         )}
