@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 933 | 916 | 521 | 288 | 20859 | 98.6% |
+| 948 | 931 | 529 | 288 | 21173 | 98.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 23074 | 23074 | 100% | 270 | 2 | 0 |
+| es | 23470 | 23470 | 100% | 272 | 2 | 0 |
 
 ## Modules
 
@@ -33,13 +33,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | customFields | 1 | 0 | 13 | 0 | 0% |
 | platformMessages | 3 | 1 | 8 | 0 | 0% |
 | hooks | 11 | 10 | 5 | 0 | 0% |
-| import | 2 | 1 | 3 | 0 | 0% |
+| import | 3 | 2 | 3 | 64 | 95.5% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
 | pwa | 1 | 0 | 2 | 0 | 0% |
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
-| account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
+| account:AccountAIAgents | 1 | 1 | 0 | 89 | 100% |
 | account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
 | account:AccountCalendars | 1 | 1 | 0 | 234 | 100% |
 | account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
@@ -55,6 +55,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:InvoiceEditorPage | 1 | 1 | 0 | 94 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
+| aiCampaigns | 2 | 2 | 0 | 95 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
 | app-shell | 17 | 17 | 0 | 451 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
@@ -65,15 +66,15 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 6 | 0 | 83 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 47 | 47 | 0 | 2133 | 100% |
+| contacts | 47 | 47 | 0 | 2142 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
-| conversations | 45 | 45 | 0 | 1280 | 100% |
+| conversations | 52 | 52 | 0 | 1425 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 245 | 245 | 0 | 856 | 100% |
+| lib | 250 | 250 | 0 | 856 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |

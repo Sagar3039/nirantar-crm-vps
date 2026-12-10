@@ -29,7 +29,8 @@
     "down": "Bajar el artículo {{n}}",
     "add_product": "Agregar un producto…",
     "full_one": "Hasta {{count}} artículo.",
-    "full_other": "Hasta {{count}} artículos."
+    "full_other": "Hasta {{count}} artículos.",
+    "full_many": "Hasta {{count}} artículos."
   },
   "problems": {
     "customer": "Escribe el nombre del cliente.",
@@ -74,6 +75,7 @@
     "none_body": "Guarda una factura o un presupuesto como plantilla para volver a usarlo.",
     "delete": "Eliminar plantilla",
     "delete_body": "Los documentos creados con ella no cambian.",
-    "failed": "No funcionó. Inténtalo de nuevo."
+    "failed": "No funcionó. Inténtalo de nuevo.",
+    "summary_many": "{{count}} artículos · {{amount}}"
   }
 }
