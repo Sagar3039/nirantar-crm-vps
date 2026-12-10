@@ -183,5 +183,241 @@
     "nextAppts": "Próximas citas",
     "appointment": "Cita",
     "noAppts": "No hay citas próximas."
+  },
+  "custom": {
+    "overview": "Resumen",
+    "new": "Nuevo panel",
+    "more": "Más acciones",
+    "made_by": "Creado por {{name}}",
+    "is_default": "Se abre primero para todos",
+    "saved": "Panel guardado",
+    "copied": "Panel copiado",
+    "copy_name": "{{name}} (copia)",
+    "default_set": "Este panel ahora se abre primero para todos",
+    "default_cleared": "El Resumen ahora se abre primero",
+    "deleted": "Panel eliminado",
+    "save_failed": "No se pudo guardar el panel. Inténtalo de nuevo.",
+    "load_failed": "No se pudo cargar el panel",
+    "widget_failed": "No se pudieron cargar estos números. Pulsa Actualizar para intentarlo de nuevo.",
+    "no_access": "No tienes permiso para ver esto.",
+    "no_pipeline": "No hay ningún embudo que mostrar. Elige otro en los ajustes de este widget.",
+    "no_text": "Aún no hay texto.",
+    "no_value": "Aún no hay",
+    "nothing": "No hay nada en este período.",
+    "nothing_now": "No hay nada por ahora.",
+    "right_now": "Ahora mismo, no las fechas de arriba",
+    "total": "Total: {{value}}",
+    "left_out": "Solo pagos en {{currency}}. No se muestran: {{others}}",
+    "chart_label": "{{title}}. Total: {{value}}",
+    "pick_dates": "Elige el primer día y el último.",
+    "picker": {
+      "label": "Panel: {{name}}",
+      "choose": "Elegir un panel",
+      "default": "Predeterminado"
+    },
+    "gone": {
+      "title": "Este panel no está aquí",
+      "body": "Se eliminó o no está compartido contigo.",
+      "action": "Ir al Resumen"
+    },
+    "conflict": {
+      "body": "Otra persona cambió este panel mientras lo editabas. Carga la versión más reciente y vuelve a hacer tus cambios.",
+      "action": "Cargar la versión más reciente"
+    },
+    "discard": {
+      "title": "¿Salir sin guardar?",
+      "body": "Se perderán los cambios que hiciste en este panel.",
+      "confirm": "Descartar cambios"
+    },
+    "delete": {
+      "title": "¿Eliminar “{{name}}”?",
+      "body": "También lo pierden las personas con quienes está compartido. Tus contactos, oportunidades y demás registros se conservan.",
+      "confirm": "Eliminar panel"
+    },
+    "empty": {
+      "title": "Aún no hay widgets",
+      "body": "Agrega los números y gráficos que quieras ver aquí.",
+      "body_viewer": "La persona que creó este panel aún no ha agregado nada."
+    },
+    "edit": {
+      "start": "Editar panel",
+      "add": "Agregar widget",
+      "drag": "Arrastra para mover",
+      "earlier": "Mover {{title}} antes",
+      "later": "Mover {{title}} después",
+      "narrower": "Hacer {{title}} más estrecho",
+      "wider": "Hacer {{title}} más ancho",
+      "height": "Altura de {{title}}",
+      "settings": "Ajustes de {{title}}",
+      "remove": "Quitar {{title}}",
+      "moved": "{{title}} es ahora el número {{place}} de {{total}}"
+    },
+    "menu": {
+      "sharing": "Cambiar nombre y compartir",
+      "duplicate": "Duplicar",
+      "set_default": "Abrir primero para todos",
+      "set_default_not_yet": "Abrir primero (comparte con todos)",
+      "clear_default": "Dejar de abrir primero",
+      "delete": "Eliminar"
+    },
+    "dialog": {
+      "new_title": "Nuevo panel",
+      "edit_title": "Cambiar nombre y compartir",
+      "create": "Crear panel",
+      "name": "Nombre",
+      "name_example": "Por ejemplo: Ventas de este mes",
+      "visibility": "Quién puede verlo",
+      "people": "Personas que pueden verlo",
+      "no_people": "No hay nadie más en esta subcuenta.",
+      "starter": "Empezar con algunos widgets comunes"
+    },
+    "visibility": {
+      "private": "Solo yo",
+      "people": "Personas elegidas",
+      "everyone": "Todos"
+    },
+    "visibility_hint": {
+      "private": "Nadie más ve este panel.",
+      "people": "Lo ven las personas que elijas y los administradores de esta subcuenta. Cada una ve solo los números que puede ver.",
+      "everyone": "Lo ven todos en esta subcuenta. Cada persona ve solo los números que puede ver."
+    },
+    "widget": {
+      "add_title": "Agregar un widget",
+      "edit_title": "Ajustes del widget",
+      "add": "Agregar widget",
+      "apply": "Aplicar",
+      "metric": "Qué mostrar",
+      "chart": "Mostrar como",
+      "text": "Texto",
+      "measure": "Contar",
+      "pipeline": "Embudo",
+      "default_pipeline": "Embudo predeterminado",
+      "all_pipelines": "Todos los embudos",
+      "unknown_pipeline": "Un embudo eliminado",
+      "owner": "Miembro del equipo",
+      "everyone": "Todos",
+      "unknown_person": "Alguien que ya no está",
+      "title": "Título",
+      "title_hint": "Déjalo vacío para usar el nombre habitual.",
+      "width": "Ancho",
+      "height": "Altura"
+    },
+    "group": {
+      "contacts": "Contactos",
+      "opportunities": "Oportunidades",
+      "work": "Equipo y mensajes",
+      "other": "Otros"
+    },
+    "metric": {
+      "contacts_new": "Contactos nuevos",
+      "contacts_status": "Contactos nuevos por estado",
+      "lead_sources": "Fuentes de contactos",
+      "opportunities_new": "Oportunidades nuevas",
+      "opportunity_status": "Estado de las oportunidades",
+      "opportunity_value": "Valor de las oportunidades",
+      "opportunities_won": "Oportunidades ganadas",
+      "conversion_rate": "Tasa de conversión",
+      "funnel": "Embudo de conversión",
+      "stage_distribution": "Distribución por etapa",
+      "opportunity_sources": "Oportunidades por fuente",
+      "tasks": "Tareas abiertas",
+      "appointments": "Citas",
+      "calls": "Llamadas",
+      "messages": "Mensajes",
+      "agent_performance": "Rendimiento del equipo",
+      "payments": "Pagos cobrados",
+      "text": "Texto"
+    },
+    "about": {
+      "contacts_new": "Contactos agregados en las fechas elegidas.",
+      "contacts_status": "Contactos agregados en las fechas elegidas, según su estado actual.",
+      "lead_sources": "De dónde vinieron los contactos agregados en las fechas elegidas.",
+      "opportunities_new": "Oportunidades creadas en las fechas elegidas.",
+      "opportunity_status": "Oportunidades creadas en las fechas elegidas: abiertas, ganadas, perdidas o abandonadas.",
+      "opportunity_value": "Cuánto valen las oportunidades creadas en las fechas elegidas.",
+      "opportunities_won": "Oportunidades ganadas en las fechas elegidas.",
+      "conversion_rate": "De las oportunidades ganadas o perdidas en las fechas elegidas, cuántas se ganaron.",
+      "funnel": "Hasta dónde llegaron las oportunidades creadas en las fechas elegidas. Una perdida cuenta hasta la etapa en que estaba.",
+      "stage_distribution": "Oportunidades abiertas en cada etapa ahora mismo.",
+      "opportunity_sources": "De dónde vinieron las oportunidades creadas en las fechas elegidas y cuántas se ganaron.",
+      "tasks": "Tareas sin terminar, según su vencimiento.",
+      "appointments": "Citas que tienen lugar en las fechas elegidas.",
+      "calls": "Llamadas en las fechas elegidas, según cómo terminaron.",
+      "messages": "Mensajes recibidos y enviados en las fechas elegidas, por canal.",
+      "agent_performance": "Por cada miembro del equipo: oportunidades ganadas, llamadas hechas, mensajes enviados y citas en las fechas elegidas.",
+      "payments": "Dinero recibido en las fechas elegidas, menos reembolsos. Solo lo ven quienes pueden ver los pagos.",
+      "text": "Tus propias palabras: una nota, una meta, un título."
+    },
+    "chart": {
+      "number": "Número",
+      "line": "Gráfico de líneas",
+      "bar": "Gráfico de barras",
+      "donut": "Gráfico de anillo",
+      "table": "Tabla",
+      "funnel": "Embudo",
+      "text": "Texto"
+    },
+    "measure": {
+      "count": "Cuántas",
+      "value": "Su valor"
+    },
+    "width": {
+      "3": "Un cuarto",
+      "4": "Un tercio",
+      "6": "La mitad",
+      "8": "Dos tercios",
+      "12": "Completo"
+    },
+    "height": {
+      "small": "Pequeña",
+      "medium": "Mediana",
+      "large": "Grande"
+    },
+    "column": {
+      "name": "Nombre",
+      "count": "Total",
+      "amount": "Valor",
+      "won": "Ganadas",
+      "calls": "Llamadas",
+      "messages": "Mensajes",
+      "appointments": "Citas",
+      "inbound": "Recibidos",
+      "outbound": "Enviados"
+    },
+    "hint": {
+      "won_of": "{{won}} ganadas de {{n}} ganadas o perdidas",
+      "payments": "Pagos: {{n}}",
+      "opportunities": "Oportunidades: {{n}}"
+    },
+    "rows": {
+      "lead": "Prospectos",
+      "prospect": "Posibles clientes",
+      "customer": "Clientes",
+      "churned": "Perdidos",
+      "unqualified": "No calificados",
+      "open": "Abiertas",
+      "won": "Ganadas",
+      "lost": "Perdidas",
+      "abandoned": "Abandonadas",
+      "overdue": "Vencidas",
+      "today": "Vencen hoy",
+      "upcoming": "Próximas",
+      "undated": "Sin fecha",
+      "answered": "Contestadas",
+      "missed": "Perdidas",
+      "voicemail": "Buzón de voz",
+      "busy": "Ocupado",
+      "failed": "Fallidas",
+      "other": "Sin terminar",
+      "sms": "SMS",
+      "whatsapp": "WhatsApp",
+      "email": "Correo",
+      "live_chat": "Chat del sitio web",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "no_stage": "Sin etapa",
+      "unknown": "Desconocida",
+      "rest": "Las demás"
+    }
   }
 }

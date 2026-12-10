@@ -29,6 +29,7 @@ import { pgListPipelines } from "@/lib/opportunitiesApi";
 import { pgListCampaigns } from "@/lib/marketingApi";
 import { vpsReadSubAccount } from "@/lib/crmVpsApi";
 import RangeWidgets from "@/components/dashboard/RangeWidgets";
+import DashboardHome from "@/components/dashboard/custom/DashboardHome";
 import { useTranslation } from "@/i18n/react";
 import { formatDate, formatNumber } from "@/i18n/format";
 
@@ -74,7 +75,14 @@ const DONUT_COLORS = {
   unqualified: "hsl(var(--chart-quiet))"
 };
 
+/** The sub-account's Dashboard page: the Overview below, or a custom dashboard (components/dashboard/custom). */
 export default function AccountDashboard() {
+  const { accountId } = useParams();
+  return <DashboardHome key={accountId} accountId={accountId} overview={(picker) => <OverviewDashboard picker={picker} />} />;
+}
+
+/** The built-in dashboard. `picker`: the dashboard picker and "New Dashboard", shown in the header. */
+function OverviewDashboard({ picker }) {
   const { t } = useTranslation("dashboard");
   const { accountId } = useParams();
   const navigate = useNavigate();
@@ -399,7 +407,7 @@ export default function AccountDashboard() {
   if (loading) {
     return (
       <Page width="full">
-        <PageHeader title={t("header.title")} description={t("common:status.loading")} />
+        <PageHeader title={t("header.title")} description={t("common:status.loading")} actions={picker} />
         <StatGrid className="xl:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="panel h-[104px] animate-pulse" />
@@ -425,6 +433,7 @@ export default function AccountDashboard() {
         description={subtitle}
         actions={
           <>
+            {picker}
             <Button variant="outline" size="sm" onClick={loadAccountData}>
               <RefreshCw aria-hidden="true" />
               {t("common:actions.refresh")}
