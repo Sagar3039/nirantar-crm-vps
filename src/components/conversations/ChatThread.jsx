@@ -1115,11 +1115,11 @@ export default function ChatThread({
                   <Minus aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
                 <button
-                  aria-label={isExpanded ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
+                  aria-label={isExpanded && !isMinimized ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
                   type="button"
-                  onClick={() => setIsExpanded((p) => !p)}
+                  onClick={() => { if (isMinimized) { setIsMinimized(false); setIsExpanded(true); } else setIsExpanded((p) => !p); }}
                   className="grid h-6 w-6 place-items-center rounded-md hover:bg-surface-3 hover:text-ink"
-                  title={isExpanded ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
+                  title={isExpanded && !isMinimized ? t("thread.composer.collapse_height") : t("thread.composer.maximize_height")}
                 >
                   <Expand aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
