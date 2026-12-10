@@ -69,6 +69,7 @@ export const PUBLIC = {
   "POST /v1/public/client-errors": "browser error reports: logged only, 30/min per IP, 32 kB",
   "POST /v1/public/payments": "pay-page token",
   "POST /webhooks/sms-inbound": "Twilio signature",
+  "POST /webhooks/group-sms": "Twilio signature",
   "POST /webhooks/sms-status": "Twilio signature",
   "POST /webhooks/message-status": "Twilio signature",
   "POST /webhooks/voice-outbound": "Twilio signature",

@@ -104,7 +104,7 @@ export async function fetchTwilioMedia(fetchImpl, cred, url, { timeoutMs = MEDIA
 const extOf = (ct) => ((String(ct).split("/")[1] || "bin").split(";")[0].replace(/[^a-z0-9]/gi, "") || "bin").slice(0, 8);
 
 /** Writes a fetched body to `objectPath` and records it in stored_files. -> { path, url, content_type, size } */
-async function persist(cx, accountId, objectPath, fetched, typeHint, name, createdBy) {
+export async function persistMedia(cx, accountId, objectPath, fetched, typeHint, name, createdBy) {
   const input = fetched.body && typeof fetched.body.getReader === "function" ? Readable.fromWeb(fetched.body)
     : fetched.body && typeof fetched.body.pipe === "function" ? fetched.body
       : Readable.from([Buffer.from(await fetched.arrayBuffer())]);
@@ -139,7 +139,7 @@ export async function storeTwilioMedia(cx, cred, { accountId, messageSid, attach
     const objectPath = `accounts/${accountId}/conversations/inbound/mms/${folder}/${i + 1}_${randomBytes(6).toString("hex")}_${safeObjectName(name)}`;
     try {
       const fetched = await fetchTwilioMedia(cx.fetchImpl, cred, a.url);
-      const saved = await persist(cx, accountId, objectPath, fetched, a.content_type, name, "system:twilio");
+      const saved = await persistMedia(cx, accountId, objectPath, fetched, a.content_type, name, "system:twilio");
       const { fetch_error: _e, fetch_failed_at: _f, fetch_attempts: _n, provider_gone: _g, ...rest } = a;
       out.push({ ...rest, ...saved, name, provider_url: a.url, source: a.source || "twilio", stored_at: new Date().toISOString() });
     } catch (err) {

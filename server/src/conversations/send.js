@@ -53,6 +53,39 @@ export function registerWhatsAppRouter(fn) {
 /** A billing refusal (paused, restricted, wallet too low) as an API answer with the user-facing message. */
 const billingRefusal = (err) => (err instanceof BillingError ? new SendError(STATUS_OF[err.code] || 400, err.code, err.message) : err);
 
+/* The gates every SMS passes, 1:1 (deliverSms) and group (groupSms.js). */
+
+/** Counts one message against the sub-account's per-minute limit, or refuses it. */
+export function takeSmsSlot(cx, accountId) {
+  if (!cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
+    throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);
+  }
+}
+
+/** The sub-account's Twilio credentials, or the refusal when there are none. */
+export async function smsCredentials(cx, accountId) {
+  const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
+  if (!cred?.account_sid || (!cred.auth_token && !(cred.api_key_sid && cred.api_secret))) {
+    throw new SendError(412, "failed-precondition", "Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings.");
+  }
+  return cred;
+}
+
+/**
+ * Blocks when the agency is restricted or the sub-account paused; the wallet is involved only when the platform pays
+ * Twilio for this message (whoPays): then it is prepaid here and given back if Twilio refuses it. -> ticket or null
+ */
+export async function reserveSms(cx, accountId, cred, usage, originKey = null) {
+  if (!cx.billing) return null;
+  try {
+    return await cx.billing.checkCanSend(accountId, {
+      service: smsCategory(usage), account: twilioAccountOf(cred), units: smsUnits(usage), originKey: `sms:${originKey ? String(originKey).slice(0, 200) : randomUUID()}`,
+    });
+  } catch (err) {
+    throw billingRefusal(err);
+  }
+}
+
 export async function deliverSms(cx, accountId, { to, from = null, message, mediaUrls = [], fallbackFrom = false, contact = null, originKey = null, skipRateLimit = false }) {
   const rawTo = String(to || "").trim();
   if (!rawTo) throw new InputError("to is required.");
@@ -73,9 +106,7 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     const viaMeta = await whatsappRouter(accountId, { to: rawTo, message: body, mediaUrls: media, contactId: contact?.id || null });
     if (viaMeta) return { ...viaMeta, formattedFrom: viaMeta.formattedFrom || null, fromSource: "whatsapp_cloud", cred: null };
   }
-  if (!skipRateLimit && !cx.rateLimit.take(`sms:${accountId}`, SMS_RATE_LIMIT_PER_MINUTE)) {
-    throw new SendError(429, "resource-exhausted", `Too many messages: at most ${SMS_RATE_LIMIT_PER_MINUTE} a minute from this sub-account. Try again in a moment.`);
-  }
+  if (!skipRateLimit) takeSmsSlot(cx, accountId);
   // MSG91 (India DLT) when the sub-account chose it for SMS (src/sms): no Twilio fallback, as in Firebase.
   if (!rawTo.startsWith("whatsapp:") && cx.smsProvider) {
     let viaMsg91 = null;
@@ -89,10 +120,7 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     if (viaMsg91) return { ...viaMsg91, formattedFrom: null, fromSource: "msg91", cred: null };
   }
 
-  const cred = await repo.getCredFor(cx.pool, cx.box, accountId);
-  if (!cred?.account_sid || (!cred.auth_token && !(cred.api_key_sid && cred.api_secret))) {
-    throw new SendError(412, "failed-precondition", "Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings.");
-  }
+  const cred = await smsCredentials(cx, accountId);
   const isWhatsApp = rawTo.startsWith("whatsapp:");
   // The sub-account's calling code for a number written without "+" (repo.getCredFor; lib/phoneDefault.js).
   const cc = cred.default_country_code || "1";
@@ -118,20 +146,9 @@ export async function deliverSms(cx, accountId, { to, from = null, message, medi
     formattedFrom = M.formatE164(chosen, cc);
   }
 
-  // Blocks when the agency is restricted or the sub-account paused; the wallet is involved only when the platform pays
-  // Twilio for this message (whoPays): then it is prepaid here and given back if Twilio refuses it.
   const account = twilioAccountOf(cred);
   const usage = { isWhatsApp, mediaCount: media.length, body };
-  let ticket = null;
-  if (cx.billing) {
-    try {
-      ticket = await cx.billing.checkCanSend(accountId, {
-        service: smsCategory(usage), account, units: smsUnits(usage), originKey: `sms:${originKey ? String(originKey).slice(0, 200) : randomUUID()}`,
-      });
-    } catch (err) {
-      throw billingRefusal(err);
-    }
-  }
+  const ticket = await reserveSms(cx, accountId, cred, usage, originKey);
 
   let result;
   try {

@@ -15,6 +15,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const API = "https://api.twilio.com/2010-04-01";
+const CONVERSATIONS_API = "https://conversations.twilio.com/v1";
+const MEDIA_API = "https://mcs.us1.twilio.com/v1";
 
 /* ---- webhook signatures ---------------------------------------------------------------------------------------- */
 
@@ -67,12 +69,13 @@ export function createTwilioClient({ accountSid, authToken = null, apiKeySid = n
   const authHeader = `Basic ${Buffer.from(`${String(user).trim()}:${String(pass).trim()}`).toString("base64")}`;
   const base = `${API}/Accounts/${encodeURIComponent(String(accountSid).trim())}`;
 
-  async function call(method, path, params) {
+  const call = (method, path, params) => request(method, `${base}${path}`, params);
+  async function request(method, url, params, headers = {}) {
     let res;
     try {
-      res = await fetchImpl(`${base}${path}`, {
+      res = await fetchImpl(url, {
         method,
-        headers: { authorization: authHeader, ...(params ? { "content-type": "application/x-www-form-urlencoded" } : {}), accept: "application/json" },
+        headers: { ...headers, authorization: authHeader, ...(params ? { "content-type": "application/x-www-form-urlencoded" } : {}), accept: "application/json" },
         body: params ? form(params).toString() : undefined,
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -84,8 +87,25 @@ export function createTwilioClient({ accountSid, authToken = null, apiKeySid = n
     return data;
   }
 
+  const conv = (sid, rest = "") => `${CONVERSATIONS_API}/Conversations/${encodeURIComponent(sid)}${rest}`;
+
   return {
     accountSid,
+    /* Conversations API: group texts (groupSms.js) */
+    createConversation: ({ friendlyName }) => request("POST", `${CONVERSATIONS_API}/Conversations`, { FriendlyName: friendlyName }),
+    addConversationWebhook: (sid, { url, events }) =>
+      request("POST", conv(sid, "/Webhooks"), { Target: "webhook", "Configuration.Url": url, "Configuration.Method": "POST", "Configuration.Filters": events }),
+    /** A person (`address`, their phone number), or our own side (`identity` + `projectedAddress`, our number). */
+    addConversationParticipant: (sid, { address, identity, projectedAddress }) =>
+      request("POST", conv(sid, "/Participants"), { Identity: identity, "MessagingBinding.Address": address, "MessagingBinding.ProjectedAddress": projectedAddress }),
+    removeConversationParticipant: (sid, participantSid) => request("DELETE", conv(sid, `/Participants/${encodeURIComponent(participantSid)}`)),
+    // Webhook-Enabled: without it Twilio sends no webhooks for what the API does
+    sendConversationMessage: (sid, { author, body }) => request("POST", conv(sid, "/Messages"), { Author: author, Body: body }, { "x-twilio-webhook-enabled": "true" }),
+    closeConversation: (sid) => request("POST", conv(sid), { State: "closed" }),
+    deleteConversation: (sid) => request("DELETE", conv(sid)),
+    /** A short-lived download link of a file in a conversation. */
+    conversationMediaUrl: async (serviceSid, mediaSid) =>
+      (await request("GET", `${MEDIA_API}/Services/${encodeURIComponent(serviceSid)}/Media/${encodeURIComponent(mediaSid)}`)).links?.content_direct_temporary || "",
     sendMessage: ({ to, from, body, mediaUrl = [], statusCallback }) =>
       call("POST", "/Messages.json", { To: to, From: from, Body: body, MediaUrl: mediaUrl, StatusCallback: statusCallback }),
     updateCall: (callSid, { status, twiml }) => call("POST", `/Calls/${encodeURIComponent(callSid)}.json`, { Status: status, Twiml: twiml }),
@@ -149,6 +169,7 @@ export function createTwilioClient({ accountSid, authToken = null, apiKeySid = n
 /** The people-facing text for a Twilio send error (twilioMessaging.twilioErrorMessage). */
 export function twilioErrorMessage(err, formattedTo) {
   const code = err?.code || err?.status;
+  if (code === 50438) return "Twilio already has a group with these phone numbers.";
   if (code === 20003 || err?.status === 401 || /authenticat/i.test(err?.message || "")) {
     return "Twilio authentication failed (Error 20003). Please check your Twilio Account SID and Auth Token in Settings → Phone Integration.";
   }

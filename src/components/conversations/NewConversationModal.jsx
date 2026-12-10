@@ -7,7 +7,7 @@ import useContactSearch from "@/components/conversations/useContactSearch";
 import { useTranslation } from "@/i18n/react";
 
 /** `contactsComplete` false: `contacts` are only the newest of many - the server finds the others as you type. */
-export default function NewConversationModal({ accountId, contacts = [], contactsComplete = true, onPick, onClose }) {
+export default function NewConversationModal({ accountId, contacts = [], contactsComplete = true, onPick, onNewGroup = null, onClose }) {
   const { t } = useTranslation("conversations");
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
@@ -79,6 +79,7 @@ export default function NewConversationModal({ accountId, contacts = [], contact
             {!contactsComplete && !term ? t("inbox.new_conversation.newest_hint")
               : list.length === 50 ? t("inbox.new_conversation.first_matches", { count: 50 }) : t("inbox.new_conversation.count", { count: list.length })}
           </p>
+          {onNewGroup && <Button type="button" variant="outline" onClick={onNewGroup}><Users aria-hidden="true" />{t("groupSms.new")}</Button>}
           <Button type="button" variant="outline" onClick={onClose}>{t("common:actions.cancel")}</Button>
         </div>
       </DialogContent>
