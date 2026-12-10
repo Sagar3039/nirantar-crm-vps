@@ -1089,5 +1089,13 @@
   "paste_access_token_hubspot_private_app": "Pega el token de acceso de una aplicación privada de HubSpot.",
   "hubspot_private_app_missing_permissions_add": "A la aplicación privada de HubSpot le faltan permisos. Agrega sus permisos de lectura en HubSpot e inténtalo de nuevo.",
   "too_many_hubspot_properties_mapped_map": "Hay demasiadas propiedades de HubSpot asignadas. Asigna 80 como máximo.",
-  "two_hubspot_properties_mapped_same_field": "Dos propiedades de HubSpot van al mismo campo."
+  "two_hubspot_properties_mapped_same_field": "Dos propiedades de HubSpot van al mismo campo.",
+  "campaign_not_found": "No se encontró la campaña.",
+  "every_contact_this_list_already_in": "Todos los contactos de esta lista ya están en otra campaña de IA o no pueden recibir mensajes.",
+  "only_paused_campaigns_can_resumed": "Solo se pueden reanudar las campañas en pausa.",
+  "ai_wrote_no_text_change_instructions": "La IA no escribió ningún texto. Cambia las instrucciones e inténtalo de nuevo.",
+  "this_campaign_was_already_started": "Esta campaña ya se inició.",
+  "this_campaign_has_used_ai_cap": "Esta campaña usó sus {{ai_cap}} mensajes de IA. Sube el límite para reanudarla.",
+  "agent_name_paused_turn_on_first": "El agente \"{{name}}\" está en pausa. Actívalo primero: él responde los mensajes.",
+  "agent_name_does_not_answer_sms": "El agente \"{{name}}\" no responde SMS. Agrega SMS a sus canales primero."
 }

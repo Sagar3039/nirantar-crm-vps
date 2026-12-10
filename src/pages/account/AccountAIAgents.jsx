@@ -16,6 +16,7 @@ import {
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import AgentEditorDialog from "@/components/marketing/ai/AgentEditorDialog";
+import AiCampaignsTab from "@/components/aiCampaigns/AiCampaignsTab";
 import AiSuggestionCard from "@/components/marketing/ai/AiSuggestionCard";
 import { loadAiAgents, loadAiSuggestions, loadAiUsage } from "@/lib/appsLists";
 import { useLiveReload } from "@/lib/liveUpdates";
@@ -290,6 +291,7 @@ export default function AccountAIAgents() {
           onChange={setTab}
           items={[
             { key: "agents", label: t("agents.tabs.agents"), count: list.length },
+            { key: "campaigns", label: t("agents.tabs.campaigns") },
             { key: "suggestions", label: t("agents.tabs.suggestions"), count: pending.length },
             { key: "usage", label: t("agents.tabs.usage") },
             ...(aiAssistFlag() ? [{ key: "assistant", label: t("agents.tabs.assistant") }] : []),
@@ -299,6 +301,8 @@ export default function AccountAIAgents() {
 
       {planLocked ? <PlanLocked accountId={accountId} planName={ent.saasPlanName || ent.planName} /> : null}
       {!planLocked && status && !status.configured ? <KeyMissing status={status} /> : null}
+
+      {tab === "campaigns" ? <AiCampaignsTab accountId={accountId} agents={list} /> : null}
 
       {tab === "assistant" ? <AiAssistSettingsCard accountId={accountId} /> : null}
 

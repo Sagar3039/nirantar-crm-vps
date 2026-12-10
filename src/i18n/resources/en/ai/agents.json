@@ -54,6 +54,7 @@
   },
   "tabs": {
     "agents": "Agents",
+    "campaigns": "AI campaigns",
     "suggestions": "Suggestions",
     "usage": "Usage",
     "assistant": "AI Assistant"

@@ -95,6 +95,7 @@
     "CREDENTIALS_KEY is not set: calendar keys cannot be stored.": "credentials_key_not_set_calendar_keys",
     "CREDENTIALS_KEY is not set: calendar tokens cannot be stored.": "credentials_key_not_set_calendar_tokens",
     "Call recording settings change in Settings > Call Recording only.": "call_recording_settings_change_in_settings",
+    "Campaign not found.": "campaign_not_found",
     "Can only invite with Sub-Account Admin, Staff, or Viewer roles.": "can_only_invite_with_sub_account",
     "Can't remove the last active owner of this agency. Promote another owner first, or ask a platform admin.": "ca_not_remove_last_active_owner",
     "Can't remove the last active platform admin. Promote another user first.": "ca_not_remove_last_active_platform",
@@ -209,6 +210,7 @@
     "Enter your email address.": "enter_email_address",
     "Escalate to L2, L3 or a manager.": "escalate_l2_l3_or_manager",
     "Every calendar needs an id (lower-case letters, digits, - or _).": "every_calendar_needs_id_lower_case",
+    "Every contact of this list is already in another AI campaign or can't be texted.": "every_contact_this_list_already_in",
     "Every item needs a name.": "every_item_needs_name",
     "Every line needs a description and a positive amount.": "every_line_needs_description_and_positive",
     "Every page must be an object.": "every_page_must_object",
@@ -344,6 +346,7 @@
     "Only drafts can be edited.": "only_drafts_can_edited",
     "Only e-signature documents (with blocks) are created here.": "only_e_signature_documents_with_blocks",
     "Only open cases can be escalated. Reopen it first.": "only_open_cases_can_escalated_reopen",
+    "Only paused campaigns can be resumed.": "only_paused_campaigns_can_resumed",
     "Only platform admins can manage suggestions.": "only_platform_admins_can_manage_suggestions",
     "Only platform admins can open the support inbox.": "only_platform_admins_can_open_support",
     "Only platform admins can see CSP reports.": "only_platform_admins_can_see_csp",
@@ -531,6 +534,7 @@
     "The AI could not build this workflow. Describe it differently and try again.": "ai_could_not_build_this_workflow",
     "The AI could not check this text.": "ai_could_not_check_this_text",
     "The AI returned no text. Try again or add more detail.": "ai_returned_no_text_try_again",
+    "The AI wrote no text. Change the instructions and try again.": "ai_wrote_no_text_change_instructions",
     "The API key is not valid.": "api_key_not_valid",
     "The Account SID starts with AC and has 34 characters.": "account_sid_starts_with_ac_and",
     "The HubSpot private app is missing permissions. Add its read scopes in HubSpot and try again.": "hubspot_private_app_missing_permissions_add",
@@ -631,6 +635,7 @@
     "This call can't be recorded: it started without the recording announcement your account requires. Calls placed or received from now on can be recorded.": "this_call_ca_not_recorded_started",
     "This call is not being recorded.": "this_call_not_being_recorded",
     "This call is recorded automatically by your account's recording policy. Only a sub-account admin can stop it - you can pause it instead.": "this_call_recorded_automatically_by_account",
+    "This campaign was already started.": "this_campaign_was_already_started",
     "This case no longer exists.": "this_case_no_longer_exists",
     "This case was merged into another one and cannot be reopened.": "this_case_was_merged_into_another",
     "This category is not available.": "this_category_not_available",
@@ -1096,6 +1101,14 @@
       ]
     },
     {
+      "key": "this_campaign_has_used_ai_cap",
+      "english": "This campaign has used its {{ai_cap}} AI messages. Raise the limit to resume it.",
+      "regex": "^This campaign has used its ([\\s\\S]+?) AI messages\\. Raise the limit to resume it\\.$",
+      "params": [
+        "ai_cap"
+      ]
+    },
+    {
       "key": "sub_account_can_keep_at_most",
       "english": "A sub-account can keep at most {{MAX_TEMPLATES}} templates. Delete unused ones first.",
       "regex": "^A sub-account can keep at most ([\\s\\S]+?) templates\\. Delete unused ones first\\.$",
@@ -1136,6 +1149,14 @@
       ]
     },
     {
+      "key": "agent_name_paused_turn_on_first",
+      "english": "The agent \"{{name}}\" is paused. Turn it on first: it answers the replies.",
+      "regex": "^The agent \"([\\s\\S]+?)\" is paused\\. Turn it on first: it answers the replies\\.$",
+      "params": [
+        "name"
+      ]
+    },
+    {
       "key": "label_synchronization_not_configured_on_server",
       "english": "{{label}} synchronization is not configured on the server yet (missing {{idEnv}}).",
       "regex": "^([\\s\\S]+?) synchronization is not configured on the server yet \\(missing ([\\s\\S]+?)\\)\\.$",
@@ -1158,6 +1179,14 @@
       "regex": "^Reports cover up to ([\\s\\S]+?) sub-accounts at once\\. Pick one sub-account\\.$",
       "params": [
         "MAX_ACCOUNTS"
+      ]
+    },
+    {
+      "key": "agent_name_does_not_answer_sms",
+      "english": "The agent \"{{name}}\" does not answer SMS. Add SMS to its channels first.",
+      "regex": "^The agent \"([\\s\\S]+?)\" does not answer SMS\\. Add SMS to its channels first\\.$",
+      "params": [
+        "name"
       ]
     },
     {

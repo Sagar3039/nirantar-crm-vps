@@ -135,6 +135,7 @@
     "menu": {
       "send_email": "Send Email",
       "send_sms": "Send SMS",
+      "start_ai_campaign": "Start AI Campaign",
       "send_whatsapp": "Send WhatsApp",
       "add_tags": "Add Tags",
       "add_to_workflow": "Add to Workflow",
@@ -232,6 +233,7 @@
     "more": "More contact actions",
     "export_all": "Export All Contacts",
     "upload_csv": "Upload CSV Directly",
+    "ai_campaigns": "AI campaigns",
     "manage_fields": "Manage Custom Fields",
     "refresh": "Refresh List",
     "restore": "Restore contacts",

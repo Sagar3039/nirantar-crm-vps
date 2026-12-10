@@ -19,6 +19,7 @@
  */
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appStore, registerCollections } from "../apps/store.js";
 import { hit } from "../lib/rateLimit.js";
 import { isId } from "../lib/ids.js";
@@ -35,6 +36,7 @@ import { renderFor } from "../workflows/context.js";
 import { updateContact } from "../repo/contacts.js";
 import { parseContactInput, contactDoc } from "../lib/contactModel.js";
 import { createAnthropicClient } from "../ai/client.js";
+import { campaignForInbound, campaignReply } from "../aiCampaigns/inbound.js";
 
 const require = createRequire(import.meta.url);
 const V = require("./vendor/aiAgents.cjs");
@@ -56,6 +58,8 @@ class AiError extends Error {
 }
 
 let state = null;
+// a campaign's replies go out from the number the contact texted (deliverSms falls back when it is not ours any more)
+const replyFrom = new AsyncLocalStorage();
 
 /** Points the vendored deps at this pool / config (one per process; tests call it again with fakes). */
 export function configureAi(pool, config = {}, env = process.env) {
@@ -80,7 +84,7 @@ export function configureAi(pool, config = {}, env = process.env) {
   Object.assign(V.deps, {
     deliverSms: (accountId, { to, message }) => {
       conversations ||= createConversationsContext({ pool, config });
-      return deliverSms(conversations, accountId, { to, message });
+      return deliverSms(conversations, accountId, { to, message, from: replyFrom.getStore() || null, fallbackFrom: true });
     },
     createClient: (apiKey) => anthropicClient(apiKey, config.aiFetch, { maxRetries: config.aiMaxRetries }),
     apiKey: () => {
@@ -125,6 +129,57 @@ export async function aiApiKey(pool, config = {}) {
 /** Plan gate shared with AI assist: throws (code permission-denied / failed-precondition) unless the plan has ai_agents. */
 export const checkAiPlan = (accountId) => V.deps.checkModule(accountId);
 
+/** The sub-account's agent (null when deleted / another sub-account's), for AI campaigns. */
+export async function loadAgent(pool, accountId, agentId) {
+  if (!isId(String(agentId || ""))) return null;
+  const snap = await appStore(pool).collection("AIAgent").doc(String(agentId)).get();
+  const a = snap.exists ? { id: snap.id, ...snap.data() } : null;
+  return a && a.sub_account_id === accountId && !a.deleted_at ? a : null;
+}
+
+/**
+ * One text written by an agent for an AI campaign (src/aiCampaigns), through the same model call, plan gate and
+ * metering as its replies. `ref` makes a repeated call free of charge. -> text; throws Error (code of the refusal).
+ */
+export async function writeAgentText(pool, config, { accountId, agent, prompt, ask, ref, meta = {}, kind = "campaign" }) {
+  await ready(pool, config);
+  const apiKey = V.deps.apiKey();
+  if (!apiKey) throw new AiError("failed-precondition", "Add your Anthropic API key (ANTHROPIC_API_KEY) to use AI agents.");
+  await V.deps.checkModule(accountId);
+  const sub = (await pool.query("SELECT name FROM sub_accounts WHERE id = $1", [accountId])).rows[0];
+  await V.deps.authorizeAi(accountId, ref, { agent_id: agent.id, kind, ...meta });
+  let result;
+  try {
+    result = await V.generateReply({ ...agent, prompt }, sub?.name || "", [{ role: "user", content: ask }], apiKey);
+  } catch (err) {
+    await V.deps.releaseAi(accountId, ref, "model_error");
+    throw new AiError("unavailable", `The AI model could not be reached: ${err?.message || "unknown error"}.`);
+  }
+  const store = appStore(pool);
+  await store.collection("AIUsage").add({ sub_account_id: accountId, agent_id: agent.id, model: result.model, ...result.usage, kind, created_at: new Date().toISOString() });
+  if (!result.text) {
+    await V.deps.releaseAi(accountId, ref, result.refused ? "refused" : "empty_reply");
+    throw new AiError("failed-precondition", "The AI wrote no text. Change the instructions and try again.");
+  }
+  await V.deps.recordAiMessage(accountId, ref);
+  return result.text;
+}
+
+/** An inbound message of an AI campaign contact, else the sub-account's usual agent. -> outcome */
+async function answerInbound(pool, id, a) {
+  const doc = activityDoc(a);
+  const camp = await campaignForInbound(pool, a);
+  if (camp?.stop) return `campaign_${camp.stop}`;
+  if (camp) {
+    const agent = await loadAgent(pool, a.sub_account_id, camp.agent_id);
+    const from = a.type === "sms" && a.to_number ? String(a.to_number) : null;
+    const handle = (own) => replyFrom.run(from, () => V.handleInboundActivity(id, doc, { agent: own, meta: { ai_campaign_id: camp.id } }));
+    const outcome = await campaignReply(pool, camp, a, { agent, handle, needsHandoff: V.needsHandoff });
+    if (outcome) return outcome;
+  }
+  return V.handleInboundActivity(id, doc);
+}
+
 /* ---- inbound: outbox handler + worker queue --------------------------------------------------------------------- */
 
 const MESSAGE_TYPES = new Set(["sms", "whatsapp", "email"]);
@@ -160,7 +215,7 @@ export async function processAiInbound(pool, config = {}, { limit = 5, log = () 
     let outcome;
     try {
       const a = (await pool.query("SELECT * FROM activities WHERE id = $1", [id])).rows[0];
-      outcome = a ? await V.handleInboundActivity(id, activityDoc(a)) : "missing";
+      outcome = a ? await answerInbound(pool, id, a) : "missing";
     } catch (err) {
       outcome = `error: ${String(err?.message || err).slice(0, 200)}`;
     }

@@ -141,6 +141,7 @@
     "menu": {
       "send_email": "Enviar correo",
       "send_sms": "Enviar SMS",
+      "start_ai_campaign": "Iniciar campaña de IA",
       "send_whatsapp": "Enviar WhatsApp",
       "add_tags": "Agregar etiquetas",
       "add_to_workflow": "Agregar a un flujo de trabajo",
@@ -242,6 +243,7 @@
     "more": "Más acciones de contactos",
     "export_all": "Exportar todos los contactos",
     "upload_csv": "Subir CSV directamente",
+    "ai_campaigns": "Campañas de IA",
     "manage_fields": "Gestionar campos personalizados",
     "refresh": "Actualizar lista",
     "restore": "Restaurar contactos",

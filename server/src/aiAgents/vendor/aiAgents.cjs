@@ -336,7 +336,7 @@ async function autoRepliesToday(subAccountId, contactId, agentId) {
 /**
  * Handle one newly created Activity. Returns a short outcome string (for logs and tests).
  */
-async function handleInboundActivity(activityId, activity) {
+async function handleInboundActivity(activityId, activity, opts = {} /* VPS: an AI campaign names its agent (src/aiCampaigns) */) {
   if (!activity || activity.direction !== "inbound" || !MESSAGE_TYPES.has(activity.type)) return "ignored";
   if (activity.automated || activity.ai_generated || activity.recovered) return "ignored"; // recovered: hours old, too late to answer
   const subAccountId = activity.sub_account_id;
@@ -347,7 +347,7 @@ async function handleInboundActivity(activityId, activity) {
   if (parseOptKeyword(activity.description)) return "opt_keyword";
 
   const agentsSnap = await db.collection("AIAgent").where("sub_account_id", "==", subAccountId).where("status", "==", "active").get();
-  const agent = agentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).find((a) => (a.channels || []).includes(channel) && !a.deleted_at);
+  const agent = opts.agent /* VPS */ || agentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).find((a) => (a.channels || []).includes(channel) && !a.deleted_at);
   if (!agent) return "no_agent";
   try {
     await deps.checkModule(subAccountId); // plan lost AI agents / account locked: stay silent
@@ -394,7 +394,7 @@ async function handleInboundActivity(activityId, activity) {
 
   // Prepay the model call (suggest mode too: the platform pays for it either way). An empty wallet means no call.
   try {
-    await deps.authorizeAi(subAccountId, activityId, { agent_id: agent.id, kind: auto ? "auto" : "suggest" });
+    await deps.authorizeAi(subAccountId, activityId, { agent_id: agent.id, kind: auto ? "auto" : "suggest", ...opts.meta /* VPS */ });
   } catch (err) {
     console.warn(`[aiAgents] ${subAccountId}: not generating a reply - ${err.message}`);
     return err?.code === "resource-exhausted" ? "wallet_empty" : "billing_refused";
