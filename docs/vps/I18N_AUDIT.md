@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 950 | 933 | 530 | 288 | 21193 | 98.7% |
+| 957 | 940 | 536 | 288 | 21343 | 98.7% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 23534 | 23534 | 100% | 275 | 0 | 1 |
+| es | 23685 | 23685 | 100% | 275 | 0 | 0 |
 
 ## Modules
 
@@ -54,6 +54,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | account:InvoiceEditorPage | 1 | 1 | 0 | 94 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
+| account:PowerDialer | 1 | 1 | 0 | 18 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
 | aiCampaigns | 2 | 2 | 0 | 95 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
@@ -66,7 +67,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 7 | 7 | 0 | 88 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 47 | 47 | 0 | 2156 | 100% |
+| contacts | 47 | 47 | 0 | 2157 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
 | conversations | 52 | 52 | 0 | 1425 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
@@ -74,7 +75,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 251 | 251 | 0 | 857 | 100% |
+| lib | 252 | 252 | 0 | 857 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
@@ -82,6 +83,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | pipeline | 53 | 53 | 0 | 1095 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | portal | 4 | 4 | 0 | 83 | 100% |
+| powerDialer | 5 | 5 | 0 | 131 | 100% |
 | public | 9 | 9 | 0 | 195 | 100% |
 | recordings | 5 | 5 | 0 | 109 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |

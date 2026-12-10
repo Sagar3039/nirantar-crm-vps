@@ -26,6 +26,7 @@ export const isShownLock = (lock) => lock?.type === "plan" || lock?.type === "ro
 /** Sub-account page path -> staff permission module (Settings > My Staff > Roles & Permissions). */
 export const PATH_PERM_KEY = {
   conversations: "conversations",
+  "power-dialer": "conversations",
   calendars: "calendars",
   contacts: "contacts",
   opportunities: "opportunities",

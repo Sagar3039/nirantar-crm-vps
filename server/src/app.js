@@ -29,6 +29,7 @@ import { createConversationsContext } from "./conversations/context.js";
 import { conversationsRoutes } from "./conversations/routes.js";
 import { inboxRoutes } from "./conversations/inbox.js";
 import { teamChatRoutes } from "./conversations/teamChat.js";
+import { powerDialerRoutes } from "./conversations/powerDialer.js";
 import { groupSmsRoutes } from "./conversations/groupSms.js";
 import { registerMessagingApi, registerMessagingPublic } from "./conversations/messagingRegister.js";
 import { webhookRoutes } from "./conversations/webhooks.js";
@@ -367,6 +368,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     conversationsRoutes(api, { pool, HttpError, guard, cx: conversationsCx });
     inboxRoutes(api, { pool, HttpError, guard }); // SLA, saved inbox views, response analytics, thread activities
     teamChatRoutes(api, { pool, HttpError, guard, files: conversationsCx.files }); // Team Chat: teammates message each other
+    powerDialerRoutes(api, { pool, HttpError, guard, ...(config.dialerNow ? { now: config.dialerNow } : {}) }); // Power dialer: call a list of contacts one after another
     groupSmsRoutes(api, { pool, HttpError, guard, cx: conversationsCx }); // group texts with customers (off by default)
     // recordings page, SMS provider, bulk SMS / WhatsApp, trigger links, text recovery, email identities
     registerMessagingApi(api, { pool, HttpError, guard, cx: conversationsCx, email: marketingCx.email, config });

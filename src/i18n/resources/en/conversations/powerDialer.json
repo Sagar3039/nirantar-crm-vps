@@ -1,0 +1,190 @@
+{
+  "title": "Power dialer",
+  "untitled": "Calling session",
+  "back": "All sessions",
+  "denied": {
+    "title": "You can't make calls here",
+    "body": "Ask your admin to give you the Make calls permission."
+  },
+  "home": {
+    "description": "Call a list of contacts one after another, one call at a time.",
+    "new": "New session",
+    "open": "Open",
+    "open_label": "Open {{name}}",
+    "show": "Show sessions of",
+    "mine": "Mine",
+    "everyone": "Everyone",
+    "empty_title": "No calling sessions yet",
+    "empty_body": "Start one here with a tag or a smart list, or select contacts on the Contacts page."
+  },
+  "session_status": {
+    "active": "In progress",
+    "paused": "Paused",
+    "finished": "Ended"
+  },
+  "new": {
+    "title": "New calling session",
+    "description": "You press Start, and the contacts are called one after another from this browser.",
+    "create": "Create session",
+    "default_name": "Calls {{date}}",
+    "selected_one": "{{total}} contact selected",
+    "selected_other": "{{total}} contacts selected",
+    "who": "Who to call",
+    "by_tag": "Tag",
+    "by_list": "Smart list",
+    "tag_placeholder": "Type a tag",
+    "choose_list": "Choose a list",
+    "no_lists": "No smart lists yet",
+    "pick_tag": "Pick a tag first.",
+    "pick_list": "Pick a smart list first.",
+    "rules": "Up to {{max}} contacts. Contacts without a phone number, with Do Not Disturb for calls, or with the same number as another are left out.",
+    "name": "Session name",
+    "script": "Script",
+    "script_hint": "What to say. {{tag}} becomes the first name of the contact.",
+    "auto_next": "Call the next contact automatically",
+    "countdown": "Seconds before the next call",
+    "hours_from": "Call from",
+    "hours_to": "Call until",
+    "hours_hint": "In the contact's own time zone when we know it.",
+    "recent": "Warn if called in the last hours",
+    "recent_hint": "0 = no warning",
+    "made_one": "{{count}} contact to call.",
+    "made_other": "{{count}} contacts to call.",
+    "left_out": "Left out: {{list}}.",
+    "more": "Only the first {{max}} were added."
+  },
+  "left_out": {
+    "no_phone_one": "{{count}} without a phone number",
+    "no_phone_other": "{{count}} without a phone number",
+    "dnd_one": "{{count}} with Do Not Disturb",
+    "dnd_other": "{{count}} with Do Not Disturb",
+    "duplicate_one": "{{count}} with a repeated number",
+    "duplicate_other": "{{count}} with a repeated number",
+    "deleted_one": "{{count}} deleted",
+    "deleted_other": "{{count}} deleted",
+    "not_visible_one": "{{count}} not assigned to you",
+    "not_visible_other": "{{count}} not assigned to you"
+  },
+  "status": {
+    "ready": "Ready to start",
+    "paused": "Paused",
+    "finished": "Session ended",
+    "calling": "Calling {{name}}",
+    "connected": "On a call with {{name}}",
+    "outcome": "Choose the outcome",
+    "countdown_one": "Next call in {{count}} second",
+    "countdown_other": "Next call in {{count}} seconds"
+  },
+  "run": {
+    "start": "Start calling",
+    "resume": "Continue calling",
+    "pause": "Pause",
+    "end": "End session",
+    "call": "Call",
+    "call_again": "Call again",
+    "call_now": "Call now",
+    "wait": "Wait",
+    "skip": "Skip",
+    "hang_up": "Hang up",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "open_phone": "Open phone",
+    "progress": "{{done}} of {{total}} done",
+    "progress_label": "Session progress",
+    "next_up": "Next: {{name}}",
+    "ready": "Ready when you are",
+    "ready_again": "Ready for the next call",
+    "ready_body": "Nothing is called until you press the button.",
+    "all_done": "Everyone on the list is done.",
+    "some_left_one": "{{count}} contact was not called.",
+    "some_left_other": "{{count}} contacts were not called.",
+    "contact_hidden": "Contact not available",
+    "owned_by": "Session of {{name}}.",
+    "reloaded": "This contact was already called. Choose the outcome, or call again."
+  },
+  "other_tab": {
+    "title": "This session is open in another tab",
+    "body": "Only one tab can call at a time.",
+    "use_here": "Use it here"
+  },
+  "ask": {
+    "hours": "It is {{time}} for this contact ({{zone}}), outside your calling hours of {{from}} to {{to}}.",
+    "recent": "This contact was already called on {{when}}.",
+    "call_anyway": "Call anyway"
+  },
+  "skipped": {
+    "dnd": "Skipped: the contact has Do Not Disturb on.",
+    "deleted": "Skipped: the contact was deleted.",
+    "no_phone": "Skipped: the contact has no phone number.",
+    "not_visible": "Skipped: the contact is not assigned to you."
+  },
+  "skip_reasons": {
+    "dnd": "Do Not Disturb",
+    "deleted": "Deleted",
+    "no_phone": "No phone number",
+    "not_visible": "Not assigned to you",
+    "agent": "Skipped"
+  },
+  "outcome": {
+    "legend": "Outcome",
+    "note": "Note",
+    "callback": "Call back at",
+    "callback_hint": "Makes a task for you.",
+    "save": "Save",
+    "save_next": "Save and go on"
+  },
+  "outcomes": {
+    "interested": "Interested",
+    "not_interested": "Not interested",
+    "no_answer": "No answer",
+    "left_voicemail": "Left voicemail",
+    "wrong_number": "Wrong number",
+    "busy": "Busy",
+    "call_back": "Call back"
+  },
+  "card": {
+    "email": "Email",
+    "company": "Company",
+    "place": "Place",
+    "local_time": "Local time",
+    "tags": "Tags",
+    "notes": "Notes",
+    "open": "Open contact"
+  },
+  "script": {
+    "title": "Script",
+    "add": "Add a script",
+    "empty": "No script for this session."
+  },
+  "queue": {
+    "title": "Contacts",
+    "no_outcome": "No outcome saved",
+    "status": {
+      "pending": "Waiting",
+      "calling": "Now",
+      "done": "Done",
+      "skipped": "Skipped"
+    }
+  },
+  "summary": {
+    "title": "Summary",
+    "called": "Called",
+    "skipped": "Skipped",
+    "waiting": "Not called",
+    "total": "Contacts",
+    "outcomes": "Outcomes"
+  },
+  "end": {
+    "title": "End this session?",
+    "confirm": "End session",
+    "body_one": "{{count}} contact is still waiting. You can continue later.",
+    "body_other": "{{count}} contacts are still waiting. You can continue later."
+  },
+  "errors": {
+    "failed": "Something went wrong. Please try again.",
+    "busy": "Your phone is busy. Finish the other call first.",
+    "no_phone": "The phone is not ready yet. Wait a moment and try again.",
+    "no_number": "This sub-account has no phone number to call from.",
+    "call_failed": "The call could not be placed."
+  }
+}

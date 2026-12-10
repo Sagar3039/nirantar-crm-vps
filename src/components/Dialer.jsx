@@ -151,7 +151,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
-import { subscribeDialer } from "@/lib/dialerStore";
+import { publishPhone, registerPhone, subscribeDialer } from "@/lib/dialerStore";
 import { RecentsTab, ContactsTab, VoicemailTab, QueueTab } from "./DialerTabs";
 import CallRecordingControl from "@/components/recordings/CallRecordingControl";
 import {
@@ -823,6 +823,9 @@ export default function Dialer({ accountId: propAccountId }) {
   const callDurationRef = useRef(0);
   const currentCallSidRef = useRef(null); // CallSid of the current / just-ended call only (cleared at every dial and after logging)
   const recordedThisCallRef = useRef(false); // true once a recording started/was running on the current call
+  const attemptRef = useRef(0); // counts calls, so a late step of an older one is ignored
+  const hungUpRef = useRef(0); // the attempt that was hung up last
+  const managedRef = useRef(null); // the power dialer's reference of the current call, else null
   const twilioDeviceRef = useRef(null);
   const twilioCallRef = useRef(null);
   const heldRef = useRef(false);
@@ -905,21 +908,33 @@ export default function Dialer({ accountId: propAccountId }) {
     }
   };
 
-  const dialNumber = async (numToDial) => {
+  // `ref`: the power dialer's call (src/lib/dialerStore.js startPhoneCall).
+  const dialNumber = async (numToDial, ref = null) => {
     const target = numToDial || input;
     if (!target) return;
+    // One call at a time: a call is being placed or is on.
+    if (callAttemptStartRef.current) return;
+    managedRef.current = ref;
     setInput(String(target));
 
     let fromNum = selectedNumber || defaultNumber || phoneNumbers[0];
 
     // Check if a real Twilio number is available
     if (!fromNum || phoneNumbers.length === 0) {
+      if (ref) {
+        managedRef.current = null;
+        publishPhone({ phase: "idle", ref: null, ended: { ref, callSid: null, seconds: 0, answered: false, error: "no_number" } });
+        return;
+      }
       redirectToAssignNumber();
       return;
     }
 
     setCallState("dialing");
     callAttemptStartRef.current = Date.now();
+    const attempt = ++attemptRef.current;
+    // Hung up (or another call started) while this one was still being set up: it must not go out.
+    const gone = () => attempt !== attemptRef.current || !callAttemptStartRef.current;
     callStartRef.current = null;
     callDurationRef.current = 0;
     // A new call: forget the previous call's SID, so if this one fails before Twilio gives it a SID, its notes
@@ -941,11 +956,13 @@ export default function Dialer({ accountId: propAccountId }) {
 
       // Fetch Real Twilio Voice Access Token (with fallback)
       const token = await getTwilioVoiceToken(accountId);
+      if (gone()) return;
       if (!token) {
         throw new Error(t("dialer.toasts.token_failed"));
       }
       // The Twilio Voice SDK is ~170 kB, so it is downloaded the first time a call is placed, not with the app.
       const { Device } = await import('@twilio/voice-sdk');
+      if (gone()) return;
       const device = new Device(token, {
         codecPreferences: ['opus', 'pcmu'],
         edge: ['roaming', 'ashburn', 'singapore', 'umatilla', 'dublin', 'frankfurt'],
@@ -977,6 +994,7 @@ export default function Dialer({ accountId: propAccountId }) {
       });
 
       device.on('error', (err) => {
+        if (gone()) return;
         console.error("Twilio Voice device error:", err);
         const code = err?.code || err?.originalError?.code;
         if (code === 20101) {
@@ -1015,6 +1033,7 @@ export default function Dialer({ accountId: propAccountId }) {
       } catch (e) {
         console.warn("Speaker device error:", e);
       }
+      if (gone()) { device.destroy(); return; }
       twilioDeviceRef.current = device;
 
       recordedThisCallRef.current = false;
@@ -1028,7 +1047,9 @@ export default function Dialer({ accountId: propAccountId }) {
       setCallFrom(fromNum);
       // FromChosen: the server stores a hand-picked caller ID as this contact's number (voiceOutbound).
       const params = { To: target, From: fromNum, accountId, ...(chosenByHand ? { FromChosen: "1" } : {}) };
+      if (gone()) return;
       const call = await device.connect({ params });
+      if (gone()) { call.disconnect(); device.destroy(); return; }
       twilioCallRef.current = call;
 
       const markConnected = () => {
@@ -1083,18 +1104,20 @@ export default function Dialer({ accountId: propAccountId }) {
       });
 
       call.on('disconnect', () => {
-        hangup();
+        if (!gone()) hangup();
       });
 
       call.on('error', (err) => {
+        if (gone()) return;
         console.error("Twilio call error:", err);
         toast.error(t("dialer.twilio.call_error", { error: describeTwilioError(err) }));
         hangup();
       });
 
     } catch (err) {
+      if (gone()) return;
       console.error("Twilio Call Error:", err);
-      hangup();
+      hangup(err?.message || "error");
       const msg = err?.message || (typeof err === "string" ? err : null);
       if (msg) {
         toast.error(t("dialer.toasts.call_failed", { error: msg }));
@@ -1254,7 +1277,11 @@ export default function Dialer({ accountId: propAccountId }) {
   const pressKey = (key) => { setInput(prev => prev + key); playDTMF(key); };
   const backspace = () => setInput(prev => prev.slice(0, -1));
 
-  const hangup = () => {
+  const hangup = (error = null) => {
+    // Already over (Twilio reports the end of a call we hang up ourselves, too).
+    if (!callAttemptStartRef.current || hungUpRef.current === attemptRef.current) return;
+    hungUpRef.current = attemptRef.current;
+    const answered = Boolean(callStartRef.current);
     const callSid = twilioCallRef.current?.parameters?.CallSid || currentCallSidRef.current;
     if (callSid) {
       currentCallSidRef.current = callSid;
@@ -1304,7 +1331,17 @@ export default function Dialer({ accountId: propAccountId }) {
     callStartRef.current = null;
     callAttemptStartRef.current = null;
     setCallState(null);
-    setAfterCall(true);
+    const managed = managedRef.current;
+    managedRef.current = null;
+    if (managed) {
+      // The power dialer asks for the outcome and saves it (no after-call form here).
+      currentCallSidRef.current = null;
+      setInput("");
+      setCallNotes("");
+      publishPhone({ phase: "idle", ref: null, ended: { ref: managed, callSid: callSid || null, seconds: answered ? callDurationRef.current : 0, answered, error: typeof error === "string" ? error : null } });
+    } else {
+      setAfterCall(true);
+    }
     setHeld(false);
     heldRef.current = false;
     setMuted(false);
@@ -1387,6 +1424,29 @@ export default function Dialer({ accountId: propAccountId }) {
       }
     }
   };
+
+  // The power dialer drives this phone through src/lib/dialerStore.js.
+  const phoneControls = useRef(null);
+  phoneControls.current = {
+    start: ({ number, ref, accountId: forAccount }) => {
+      if (forAccount !== accountId || loadingNumbers) return false;
+      clearManualPick();
+      dialNumber(String(number), ref);
+      return true;
+    },
+    hangUp: () => hangup(),
+    setMuted: (on) => handleToggleMute(on),
+    open: () => setOpen(true),
+  };
+  useEffect(() => registerPhone({
+    start: (c) => phoneControls.current.start(c),
+    hangUp: () => phoneControls.current.hangUp(),
+    setMuted: (on) => phoneControls.current.setMuted(on),
+    open: () => phoneControls.current.open(),
+  }), []);
+  useEffect(() => {
+    publishPhone({ phase: callState || (afterCall ? "wrapup" : "idle"), ref: callState ? managedRef.current : null, muted, ...(callState === "connected" ? { connectedAt: callStartRef.current } : {}) });
+  }, [callState, afterCall, muted]);
 
   const doneAfterCall = async (disposition, notes) => {
     const duration = Math.max(0, Number(callDurationRef.current) || 0);
@@ -1579,7 +1639,7 @@ export default function Dialer({ accountId: propAccountId }) {
             <InCallView
               callee={input}
               callingFrom={callFrom || selectedNumber}
-              onHangup={hangup}
+              onHangup={() => hangup()}
               callState={callState}
               callRef={twilioCallRef}
               onTransfer={handleTransferCall}
