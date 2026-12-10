@@ -32,6 +32,7 @@ export default function ConversationPanel({
   snippets = [],
   accountId = "",
   onOpenContact,
+  openContactLabel,
   mailboxProvider,
   onMailboxProviderChange,
   isUnread = false, // read / unread, like the Conversations inbox (hooks/useContactConversationRead.js)
@@ -71,6 +72,7 @@ export default function ConversationPanel({
       snippets={snippets}
       accountId={accountId}
       onOpenContact={onOpenContact}
+      openContactLabel={openContactLabel}
       isUnread={isUnread}
       onToggleRead={onToggleRead}
     />
