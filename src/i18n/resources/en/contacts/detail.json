@@ -610,6 +610,10 @@
       "confirmed": "confirmed",
       "no_show": "no_show",
       "showed": "showed"
+    },
+    "view": {
+      "customize": "Customize contact view",
+      "show": "Show"
     }
   },
   "consent": {

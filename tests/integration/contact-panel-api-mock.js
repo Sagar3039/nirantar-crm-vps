@@ -32,6 +32,7 @@ export async function pgContactsByKeys(accountId, keys) { log('pgContactsByKeys'
 export async function pgVerifyContactEmail(accountId, id) { log('pgVerifyContactEmail', accountId, id); return { verification: { email: panel.contact?.email, status: 'valid' } }; }
 export async function pgContactAuditLogs() { return { items: [], nextCursor: null }; }
 export const subscribeAccount = () => () => {}; // live record events (the rail panels): none in this test
+export async function pgListAssignees() { return [{ id: 'u1', name: 'Agent' }, { id: 'u2', name: 'Sam' }]; }
 export async function pgCreateCompany() { return {}; }
 export async function pgLinkContacts() { return {}; }
 export async function pgUnlinkContacts() { return {}; }

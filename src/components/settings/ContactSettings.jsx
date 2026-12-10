@@ -4,7 +4,7 @@
  *     for Add Contact, forms, chat, the API and CSV imports: server/src/lib/contactMatch.js matchOrderOf)
  *   - Customize the Add Contact form: which fields show, their order, which are required
  *     (contact_settings.add_form; src/lib/addContactFormModel.js)
- * The contact detail layout is a later phase.
+ *   - Contact views: how the contact page is laid out, for whom (ContactViews.jsx)
  */
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical, Lock } from "lucide-react";
@@ -15,6 +15,7 @@ import { addFormLayout, addFormToSave, LOCKED_ADD_FIELDS, moveAddField } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Section } from "@/components/app/kit";
+import ContactViews from "./ContactViews";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 
@@ -26,6 +27,8 @@ export default function ContactSettings({ accountId, canEdit = true }) {
   const [loading, setLoading] = useState(true);
   const [dedupe, setDedupe] = useState(DEDUPE_DEFAULTS);
   const [customFields, setCustomFields] = useState([]);
+  const [folders, setFolders] = useState([]);
+  const [account, setAccount] = useState(null);
   const [savedForm, setSavedForm] = useState(null);
   const [layout, setLayout] = useState([]);
   const [drag, setDrag] = useState(null);
@@ -35,11 +38,13 @@ export default function ContactSettings({ accountId, canEdit = true }) {
     let alive = true;
     setLoading(true);
     Promise.all([readSubAccount(accountId).catch(() => null), listSchemaRecords(accountId).catch(() => ({ fields: [] }))])
-      .then(([doc, { fields }]) => {
+      .then(([doc, { fields, folders: list }]) => {
         if (!alive) return;
         const contactFields = (fields || []).filter((f) => (!f.object_type || f.object_type === "Contact") && (!f.sub_account_id || f.sub_account_id === accountId));
         setDedupe({ ...DEDUPE_DEFAULTS, ...(doc?.deduplication_settings || {}) });
         setCustomFields(contactFields);
+        setFolders(list || []);
+        setAccount(doc);
         const saved = doc?.contact_settings?.add_form || null;
         setSavedForm(saved);
         setLayout(addFormLayout(saved, contactFields));
@@ -187,6 +192,8 @@ export default function ContactSettings({ accountId, canEdit = true }) {
         </table>
         <p className="mt-2 text-[12px] text-ink-4">{t("contactSettings.form.order_note")}</p>
       </Section>
+
+      <ContactViews accountId={accountId} canEdit={canEdit} subAccount={account} customFields={customFields} folders={folders} />
     </div>
   );
 }

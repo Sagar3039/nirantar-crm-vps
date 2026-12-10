@@ -66,6 +66,7 @@ const waveFiles = [
   // Contact filters (GoHighLevel drawer) and custom field types: browser model in step with the server's SQL builder.
   'contact-filters.test.js',
   'contacts-list-parity.test.js',
+  'contact-view.test.js',
   'tenancy-backend.test.js',
   'firebase-zero-guard.test.js',
   'sub-account-create.test.js',

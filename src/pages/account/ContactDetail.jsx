@@ -15,7 +15,7 @@ import { renderTemplate } from "@/lib/templateRender";
 import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
-  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall,
+  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, SlidersHorizontal,
   MessagesSquare, Facebook, Instagram, UserPlus, Zap, RotateCw
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
@@ -37,7 +37,9 @@ import { confirmAction } from "@/components/app/confirm";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import ContactWorkspace from "@/components/contactWorkspace/ContactWorkspace";
 import ContactPanel from "@/components/contactWorkspace/ContactPanel";
-import { RAIL_IDS } from "@/components/contactWorkspace/panelModel";
+import RailPanelHost from "@/components/contactWorkspace/RailPanelHost";
+import ContactPhoto from "@/components/contacts/ContactPhoto";
+import { CENTRE_IDS, pageLayout, viewFor } from "@/lib/contactViewModel";
 import { ACTIVITY_DURATIONS, ACTIVITY_TYPES, activityUsers, filterActivities, firstAttribution } from "@/components/contactWorkspace/activityFilters";
 import ContactConsentHistory from "@/components/contacts/ContactConsentHistory";
 import ContactContracts from "@/components/documents/manage/ContactContracts";
@@ -87,7 +89,6 @@ const ACTIVITY_ICONS = {
 
 
 // The right rail of the contact page: every panel but "contact" (the details are always on the left).
-const CONTACT_RAIL_VIEWS = RAIL_IDS.filter((v) => v !== "contact");
 // Page tab names (?tab= links, openPanel callers) -> rail views.
 const RAIL_OF_TAB = { Tasks: "tasks", Notes: "notes", Appointments: "appointments", Documents: "documents", Payments: "payments", Associations: "associations", Opportunities: "opportunities" };
 
@@ -182,6 +183,7 @@ export default function ContactDetail() {
   const [neighbours, setNeighbours] = useState({ contactId: null, prevId: null, nextId: null, position: null, total: null });
   const [showAuditLogs, setShowAuditLogs] = useState(false);
   const [subAccountData, setSubAccountData] = useState(null);
+  const layout = useMemo(() => pageLayout(viewFor(subAccountData, authUser?.uid)), [subAccountData, authUser?.uid]);
 
   // Appointments
   const [appointments, setAppointments] = useState([]);
@@ -1248,15 +1250,20 @@ export default function ContactDetail() {
   }
 
   const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || t("detail.page.header.profile_fallback");
-  const detailInitials = `${(contact.first_name || "")[0] || ""}${(contact.last_name || "")[0] || ""}`.toUpperCase() || "C";
   const STATUS_TONE = { customer: "green", lead: "blue", prospect: "amber", churned: "red", unqualified: "neutral" };
   const statusKey = String(form.status || contact.status || "lead").toLowerCase();
   const createdLabel = contact.created_date && !isNaN(new Date(contact.created_date).getTime())
     ? formatDate(contact.created_date, { month: "short", day: "numeric", year: "numeric" })
     : null;
   // Older callers name a page tab: Conversation / Activity open in the centre, the others in the right rail.
+  const showCentre = (key) => {
+    if (CENTRE_IDS.includes(key)) {
+      setMainView(key);
+      if (layout.columns === 2) setRailView(null); // there the side panels are centre tabs too
+    } else setRailView(key);
+  };
   const openPanel = (key) => {
-    if (key === "Conversation" || key === "Activity") { setMainView(key); return; }
+    if (key === "Conversation" || key === "Activity") { showCentre(key); return; }
     setRailView(RAIL_OF_TAB[key] || null);
   };
   const callContact = () => {
@@ -1273,10 +1280,10 @@ export default function ContactDetail() {
   };
 
   // The middle pane (GHL): Conversation | Activity. The other panels moved to the right rail.
-  const CENTRE_TABS = [
-    { key: "Conversation", label: t("detail.page.tabs.conversation") },
-    { key: "Activity", label: t("detail.page.tabs.activity") },
-  ];
+  // This person's contact view (Settings > Contacts) may hide, order or move them.
+  const centreTabs = layout.centre.map((key) => ({ key, label: CENTRE_IDS.includes(key) ? t(`detail.page.tabs.${key.toLowerCase()}`) : t(`conversations:panel.rail.${key}`) }));
+  const centrePanel = layout.columns === 2 && layout.centre.includes(railView) ? railView : null;
+  const centreView = centrePanel || (layout.centre.includes(mainView) ? mainView : "Conversation");
   const conversationEl = (
         <ConversationPanel
           contact={mergedContact}
@@ -2487,9 +2494,7 @@ export default function ContactDetail() {
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
-            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-medium text-ink-2">
-              {detailInitials}
-            </span>
+            <ContactPhoto contact={contact} name={fullName} className="h-11 w-11 text-[14px]" />
             {/* Line 1 the full name, line 2 the company (and job title); phone / email are in the details panel. */}
             <div className="min-w-0 flex-1" data-contact-header="">
               <div className="flex min-w-0 items-center gap-2">
@@ -2509,6 +2514,9 @@ export default function ContactDetail() {
             </Button>
             <Button variant="ghost" size="icon" aria-label={t("detail.page.header.delete")} title={t("detail.page.header.delete")} onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
               <Trash2 aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={t("detail.page.view.customize")} title={t("detail.page.view.customize")} onClick={() => navigate(`/account/${accountId}/settings?tab=contacts`)}>
+              <SlidersHorizontal aria-hidden="true" />
             </Button>
             <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
             <Button variant="outline" size="sm" onClick={() => { setMsgTab("Email"); openPanel("Conversation"); }}>
@@ -2532,7 +2540,7 @@ export default function ContactDetail() {
         contactId={contactId}
         conversationId={contactId}
         autoSaveId={`contact-workspace:${user?.uid || "anon"}`}
-        views={CONTACT_RAIL_VIEWS}
+        views={layout.rail}
         view={railView}
         onViewChange={setRailView}
         fallbackFor={railFallback}
@@ -2543,6 +2551,7 @@ export default function ContactDetail() {
             contact={contact}
             onContactUpdated={handleContactPanelUpdate}
             members={teamMembers}
+            sections={layout.sections}
             uid={user?.uid}
             showQuickActions={false}
             dndExtra={(record) => (contact?.id && contact?.sub_account_id ? (
@@ -2560,8 +2569,16 @@ export default function ContactDetail() {
         )}
         centre={(
           <div className="flex h-full min-h-0 flex-col">
-            <PageTabs className="shrink-0 border-b border-line px-5" items={CENTRE_TABS} value={mainView} onChange={setMainView} />
-            <div className="min-h-0 flex-1 overflow-hidden">{mainView === "Activity" ? (
+            {layout.dropdown ? (
+              <div className="shrink-0 border-b border-line px-5 py-1.5">
+                <select aria-label={t("detail.page.view.show")} value={centreView} onChange={(e) => showCentre(e.target.value)} className="h-8 rounded-lg border border-line-2 bg-surface-1 px-2 text-[13px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+                  {centreTabs.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </select>
+              </div>
+            ) : <PageTabs className="shrink-0 border-b border-line px-5" items={centreTabs} value={centreView} onChange={showCentre} />}
+            <div className="min-h-0 flex-1 overflow-hidden">{centrePanel ? (
+              <RailPanelHost view={centrePanel} accountId={accountId} contactId={contactId} conversationId={contactId} fallback={railFallback(centrePanel)} />
+            ) : centreView === "Activity" ? (
               <div className="flex h-full min-h-0 flex-col">
                 <div className="min-h-0 flex-1">{pagePanel("Activity")}</div>
                 <footer data-testid="first-attribution" className="shrink-0 border-t border-line bg-surface-1 px-5 py-2.5 text-[12.5px] text-ink-3">

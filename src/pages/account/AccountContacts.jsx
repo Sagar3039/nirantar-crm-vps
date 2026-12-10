@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
+import ContactPhoto, { ContactPhotoPicker, uploadContactPhoto } from "@/components/contacts/ContactPhoto";
 import { toast } from "sonner";
 import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
 import ContactDetailDrawer from "@/components/ContactDetailDrawer";
@@ -92,30 +93,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 // page's sub-account, never Firestore.
 const { createContact, startContactsJob } = pgWriter(contactsApi);
 const enc = encodeURIComponent;
-
-// Neutral initials avatar: one surface, one ink. No per-name colours.
-function ContactAvatar({ name = "", size = "sm" }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .map(n => n[0])
-    .filter(Boolean)
-    .join("")
-    .slice(0, 2)
-    .toUpperCase() || "C";
-
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "inline-flex shrink-0 select-none items-center justify-center rounded-full border border-line bg-surface-3 font-medium text-ink-2",
-        size === "sm" ? "h-6 w-6 text-[10.5px]" : "h-8 w-8 text-[12px]"
-      )}
-    >
-      {initials}
-    </span>
-  );
-}
 
 // Shared class strings for hand-rolled controls on this screen.
 const FIELD = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-line-3 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
@@ -471,6 +448,12 @@ export default function AccountContacts() {
   const [addFormErrors, setAddFormErrors] = useState({});
   const [addTagInput, setAddTagInput] = useState("");
   const [savingAdd, setSavingAdd] = useState(false);
+  // The photo waits here until the contact is created (its file is stored under the contact's id).
+  const [addPhoto, setAddPhoto] = useState(null); // { file, url }
+  const pickAddPhoto = (file) => setAddPhoto((old) => {
+    if (old) URL.revokeObjectURL(old.url);
+    return file ? { file, url: URL.createObjectURL(file) } : null;
+  });
   // Add Contact "Do not disturb" (GoHighLevel): all channels, or some.
   const [addDnd, setAddDnd] = useState({});
 
@@ -1109,7 +1092,7 @@ export default function AccountContacts() {
 
   const saveNewContact = async (andAddAnother = false) => {
     const { isValid: formValid, errors: formErrors } = validateContactForm(addForm);
-    const missing = missingRequired(addLayout, { form: { ...addForm, tags: withPendingTag(addForm.tags, addTagInput, knownTags) }, custom: addCustomValues, dnd: addDnd });
+    const missing = missingRequired(addLayout, { form: { ...addForm, photo: addPhoto?.file.name, tags: withPendingTag(addForm.tags, addTagInput, knownTags) }, custom: addCustomValues, dnd: addDnd });
     const valErrors = { ...formErrors };
     for (const k of Object.keys(missing)) if (!valErrors[k]) valErrors[k] = t("list.add.required_field");
     const isValid = formValid && !Object.keys(missing).length;
@@ -1155,6 +1138,16 @@ export default function AccountContacts() {
 
       const created = await createContact(accountId, payload);
       const matched = created?.[CONTACT_MATCHED] || null;
+      // A phone match leaves the existing contact as it is, its photo too. A photo that fails never loses the contact.
+      if (addPhoto && matched !== "phone") {
+        try {
+          created.photo_url = await uploadContactPhoto(accountId, created.id, addPhoto.file, (url) => contactsApi.pgUpdateContact(accountId, created.id, { photo_url: url }));
+        } catch (photoErr) {
+          console.error("Contact photo error:", photoErr);
+          toast.error(t("list.photo.failed"));
+        }
+      }
+      pickAddPhoto(null);
       setContacts(prev => [created, ...prev.filter(c => c.id !== created.id)]);
       forgetContactCount(accountId);
       if (!matched) setAccountTotal(n => n + 1);
@@ -2423,7 +2416,7 @@ export default function AccountContacts() {
                               return (
                                 <td key="name" className={cn(cell, "group/name max-w-[260px]")}>
                                   <div className="flex min-w-0 items-center gap-2.5">
-                                    <ContactAvatar name={fullName} />
+                                    <ContactPhoto contact={c} name={fullName} className="h-6 w-6 text-[10.5px]" />
                                     <Link
                                       to={detailPath}
                                       state={{ contact: c, contactIds: listIds, listSpec: navSpec }}
@@ -2654,6 +2647,22 @@ export default function AccountContacts() {
             <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
               <fieldset className="space-y-3">
                 <legend className="eyebrow mb-3">{t("list.add.sections.person")}</legend>
+                {addRules.shown("photo") && (
+                  <div className="flex items-center gap-3">
+                    <ContactPhotoPicker
+                      url={addPhoto?.url || ""}
+                      name={`${addForm.first_name} ${addForm.last_name || ""}`}
+                      className="h-14 w-14 text-[16px]"
+                      onPick={pickAddPhoto}
+                      onRemove={() => pickAddPhoto(null)}
+                      onError={(key) => toast.error(t(`list.photo.${key}`))}
+                    />
+                    <div className="text-[12.5px]">
+                      <p className="font-medium text-ink-2">{t("list.photo.label")}{reqMark("photo")}</p>
+                      <p className={addFormErrors.photo ? "text-red-400" : "text-ink-4"}>{addFormErrors.photo || t("list.photo.hint")}</p>
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div style={ord("first_name")}>
                     <label htmlFor="add-first-name" className={LABEL}>

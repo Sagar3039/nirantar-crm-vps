@@ -8,6 +8,7 @@ import { Building2, ChevronDown, ExternalLink, Plus, Trash2, User, X } from "luc
 import { toast } from "sonner";
 import TagBadge from "@/components/common/TagBadge";
 import TagSuggestInput from "@/components/common/TagSuggestInput";
+import { ContactPhotoPicker, uploadContactPhoto } from "@/components/contacts/ContactPhoto";
 import useAccountTags from "@/hooks/useAccountTags";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import { addTagsCaseInsensitive } from "@/utils/validation";
@@ -28,16 +29,16 @@ export function contactName(contact, fallback = "") {
 }
 
 export default function PanelHeader({ accountId, record, members = [], contactHref, onClose, onDelete }) {
-  const { t } = useTranslation("conversations");
+  const { t } = useTranslation(["conversations", "contacts"]);
   const { contact, saveFields, changeTags, subAccount } = record;
   const [followersOpen, setFollowersOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [tagInput, setTagInput] = useState("");
   const { tags: knownTags } = useAccountTags(tagOpen ? accountId : null);
 
   const name = contactName(contact, t("panel.contact"));
   const company = contact?.company || contact?.business_name || "";
-  const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "?";
   const tags = Array.isArray(contact?.tags) ? contact.tags : [];
   const followers = Array.isArray(contact?.followers) ? contact.followers : [];
 
@@ -49,6 +50,15 @@ export default function PanelHeader({ accountId, record, members = [], contactHr
   }, [members, contact?.assigned_to]);
 
   const fail = (r, key) => { if (r && r.ok === false) toast.error(r.message || t(key)); };
+
+  const savePhoto = async (url) => {
+    const r = await saveFields({ photo_url: url });
+    if (!r.ok) throw new Error(r.message || t("contacts:list.photo.failed"));
+  };
+  const changePhoto = async (work) => {
+    setPhotoBusy(true);
+    try { await work(); } catch (err) { toast.error(err?.message || t("contacts:list.photo.failed")); } finally { setPhotoBusy(false); }
+  };
 
   const addTag = async (text) => {
     const next = addTagsCaseInsensitive(text, tags);
@@ -71,7 +81,12 @@ export default function PanelHeader({ accountId, record, members = [], contactHr
     <div className="flex-shrink-0 space-y-3.5 border-b border-line px-4 pb-4 pt-3">
       {/* Identity Card */}
       <div className="flex items-center gap-3">
-        <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[13px] font-semibold text-ink-2">{initials}</div>
+        <ContactPhotoPicker
+          contact={contact} name={name} busy={photoBusy} className="h-10 w-10 text-[13px]"
+          onPick={(file) => changePhoto(() => uploadContactPhoto(accountId, contact.id, file, savePhoto))}
+          onRemove={() => changePhoto(() => savePhoto(""))}
+          onError={(key) => toast.error(t(`contacts:list.photo.${key}`))}
+        />
         <div className="min-w-0 flex-1">
           {/* Full name, then the company (owner's request: no phone / e-mail under the name; they are in the fields below). */}
           <h2 className="truncate text-[14px] font-semibold text-ink" data-testid="panel-contact-name">{name}</h2>

@@ -338,6 +338,52 @@ check('Spanish: footer and rail', $('[data-testid="panel-footer"]')?.textContent
 await unmount();
 await act(async () => { await i18n.setLanguage('en'); });
 
+/* ------------------------------------------------------------------------- contact photo and contact views -- */
+seed();
+panel.contact.photo_url = 'https://example.com/alice.jpg';
+await mount();
+check('photo: shown in the panel, with change and remove', $('[data-contact-photo]')?.getAttribute('src') === 'https://example.com/alice.jpg' && $('button[aria-label="Change photo"]') && $('button[aria-label="Remove photo"]'));
+await click($('button[aria-label="Remove photo"]'));
+check('photo: Remove saves an empty photo', updates().some((u) => u.photo_url === '' && Object.keys(u).length === 1), JSON.stringify(updates()));
+check('photo: then the initials and Add photo', !$('[data-contact-photo]') && $('button[aria-label="Add photo"]'));
+await unmount();
+
+const { default: ContactPanel } = await server.ssrLoadModule('/src/components/contactWorkspace/ContactPanel.jsx');
+const { default: ContactViews } = await server.ssrLoadModule('/src/components/settings/ContactViews.jsx');
+const show = async (el) => {
+  document.body.innerHTML = '<div id="root"></div>';
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(h(MemoryRouter, null, el, h(ConfirmHost))); });
+  await settle(8);
+};
+seed();
+await show(h(ContactPanel, { accountId: 'acc1', contact: { id: 'c1', first_name: 'Alice', sub_account_id: 'acc1' }, members: TEAM, uid: 'u1', sections: [{ id: 'folder-f2', visible: true }, { id: 'contact', visible: true }, { id: 'general', visible: false }] }));
+check('view: folders hidden and ordered, others after', sectionTitles().join('|') === 'Franchise|Contact|Investment|Empty folder|Other fields', sectionTitles().join('|'));
+await unmount();
+
+seed();
+await show(h(ContactViews, { accountId: 'acc1', subAccount: { contact_settings: {} }, customFields: panel.fields, folders: panel.folders }));
+const btn = (text) => $$('button').find((b) => b.textContent.trim() === text);
+await click(btn('New view'));
+check('editor: folders, centre and side panels', ['Investment', 'Conversation', 'Notes'].every((x) => document.body.textContent.includes(x)));
+check('editor: Conversation cannot be hidden', $('input[aria-label="Show Conversation"]').disabled);
+await click($('input[aria-label="Show Investment"]'));
+check('editor: hides a folder', !$('input[aria-label="Show Investment"]').checked);
+await click($('button[aria-label="Undo"]'));
+check('editor: undo shows it again', $('input[aria-label="Show Investment"]').checked);
+await click($('button[aria-label="Redo"]'));
+check('editor: redo hides it', !$('input[aria-label="Show Investment"]').checked);
+await click(btn('2 columns'));
+await click($$('label').find((l) => l.textContent.trim() === 'Sam').querySelector('input'));
+panel.calls.length = 0;
+await click(btn('Save'));
+await settle(6);
+const patch = panel.calls.find((c) => c.name === 'vpsRequest' && c.args[0] === 'PATCH');
+const saved = JSON.stringify(patch?.args[2] || '');
+check('editor: saved on the sub-account', saved.includes('"columns":2') && saved.includes('"users":["u2"]') && saved.includes('"folder-f1","visible":false'), JSON.stringify(panel.calls));
+check('editor: back to the list, given to Sam', document.body.textContent.includes('View 1') && document.body.textContent.includes('Sam') && !btn('2 columns'));
+await unmount();
+
 const failed = results.filter((r) => r[0] === 'FAIL');
 for (const [s, n, d] of results) console.log(`${s}  ${n}${d ? `  -> ${d}` : ''}`);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

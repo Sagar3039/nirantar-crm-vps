@@ -72,7 +72,7 @@ export default function ContactWorkspace({
           </>
         )}
       </ResizablePanelGroup>
-      <RightRail views={views} view={view} open={open} onPick={pick} />
+      {views.length > 0 && <RightRail views={views} view={view} open={open} onPick={pick} />}
     </div>
   );
 }

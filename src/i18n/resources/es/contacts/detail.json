@@ -611,6 +611,10 @@
       "confirmed": "confirmada",
       "no_show": "no se presentó",
       "showed": "asistió"
+    },
+    "view": {
+      "customize": "Personalizar la vista del contacto",
+      "show": "Mostrar"
     }
   },
   "consent": {

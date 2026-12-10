@@ -8,6 +8,7 @@ import {
   MessageSquare, MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePhotoSrc } from "@/components/contacts/ContactPhoto";
 import { renderTemplate } from "@/lib/templateRender";
 import { pgRequest } from "@/lib/contactsApi";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
@@ -263,6 +264,7 @@ export function formatSessionDateHeader(dateVal, sessionIndex = 1) {
 // User avatar matching the screenshot circular photos
 export function BubbleAvatar({ name = "", photoUrl = "", isMe = false, size = "w-7 h-7" }) {
   const [imgError, setImgError] = React.useState(false);
+  const src = usePhotoSrc(photoUrl);
 
   React.useEffect(() => {
     setImgError(false);
@@ -278,10 +280,10 @@ export function BubbleAvatar({ name = "", photoUrl = "", isMe = false, size = "w
     .slice(0, 2)
     .toUpperCase() || "?";
 
-  if (photoUrl && !imgError) {
+  if (src && !imgError) {
     return (
       <img
-        src={photoUrl}
+        src={src}
         alt={name}
         onError={() => setImgError(true)}
         className={cn(

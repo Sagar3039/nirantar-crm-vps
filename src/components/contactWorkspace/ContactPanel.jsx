@@ -26,6 +26,7 @@ export default function ContactPanel({
   accountId, contact: given, onContactUpdated, members = [], uid, contactHref,
   onClose, onDelete, onCall, onEmail, onSms, chatChannels, onReplyOn,
   dndExtra = null, // node or (record) => node: the contact page adds the consent history under the DND switches
+  sections = null, // the contact view's folders (AllFieldsTab)
   showQuickActions = true, // Call / Email / SMS in the footer (the contact page has them in its header)
 }) {
   const { t } = useTranslation("conversations");
@@ -100,7 +101,7 @@ export default function ContactPanel({
       <div role="tabpanel" id={`panel-tabpanel-${tab}`} aria-labelledby={`panel-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "fields" && (
           <>
-            <AllFieldsTab accountId={accountId} record={record} members={members} />
+            <AllFieldsTab accountId={accountId} record={record} members={members} sections={sections} />
             {channels && <div className="mt-3">{channels}</div>}
           </>
         )}

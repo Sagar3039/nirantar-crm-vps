@@ -22,6 +22,7 @@ import InlineField from "./InlineField";
 import {
   FIELD_SECTIONS, PHONE_TYPES, customFieldPatch, customValueOf, fieldError, fieldPatch, fieldValue, folderSections, matchesSearch,
 } from "./panelModel";
+import { arrangeSections, sectionIdOfFolder } from "@/lib/contactViewModel";
 
 const VERIFICATION = ["valid", "invalid", "risky", "unknown"];
 
@@ -55,7 +56,8 @@ export function PanelSection({ id, title, count, open, onToggle, children, empty
 
 const hasValue = (v) => !(v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length));
 
-export default function AllFieldsTab({ accountId, record, members = [] }) {
+/** sections: the contact view's [{ id, visible }] (src/lib/contactViewModel.js), or null for every section. */
+export default function AllFieldsTab({ accountId, record, members = [], sections = null }) {
   const { t } = useTranslation("conversations");
   const { contact, saveFields, mergeLocal, schema, subAccount } = record;
   const [query, setQuery] = useState("");
@@ -354,11 +356,11 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
     const sectionHit = matchesSearch(query, title);
     const rendered = section.fields.map((f) => renderBuiltIn(f, searching && sectionHit)).filter(Boolean);
     if (searching && !rendered.length) return null;
-    return (
+    return { id: section.id, el: (
       <PanelSection key={section.id} id={section.id} title={title} open={isOpen(section.id)} onToggle={() => toggle(section.id)}>
         {rendered.length ? rendered : <p className="text-[12px] text-ink-4">{t("panel.no_filled")}</p>}
       </PanelSection>
-    );
+    ) };
   });
 
   const custom = folders.map((folder) => {
@@ -369,17 +371,18 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
       return (folderHit || matchesSearch(query, label)) && (!onlyFilled || hasValue(customValueOf(contact, cf)));
     });
     if (searching && !folderHit && !fields.length) return null;
-    const id = `folder-${folder.id || "none"}`;
-    return (
+    const id = sectionIdOfFolder(folder);
+    return { id, el: (
       <PanelSection key={id} id={id} title={title} count={folder.fields.length} open={isOpen(id)} onToggle={() => toggle(id)}>
         {fields.length ? fields.map(renderCustom) : (
           <p className="text-[12px] text-ink-4">{folder.fields.length ? t("panel.no_filled") : t("panel.empty_folder")}</p>
         )}
       </PanelSection>
-    );
+    ) };
   });
 
-  const nothing = searching && !builtIn.some(Boolean) && !custom.some(Boolean);
+  const shown = arrangeSections([...builtIn, ...custom].filter(Boolean), sections);
+  const nothing = searching && !shown.length;
 
   return (
     <div className="space-y-3" data-testid="panel-all-fields">
@@ -408,10 +411,9 @@ export default function AllFieldsTab({ accountId, record, members = [] }) {
           <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
-      {builtIn}
       {schema.loading && <p className="text-[12px] text-ink-4" role="status">{t("panel.loading_fields")}</p>}
       {schema.error && <p className="text-[12px] text-red-400" role="alert">{t("panel.fields_failed")}</p>}
-      {custom}
+      {shown.map((s) => s.el)}
       {nothing && <p className="py-4 text-center text-[12px] text-ink-4">{t("panel.no_match", { query: query.trim() })}</p>}
     </div>
   );

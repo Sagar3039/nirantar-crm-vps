@@ -627,5 +627,15 @@
     "delete": "Delete contact",
     "deleted": "Contact deleted. It is in the Recycle Bin.",
     "delete_failed": "Could not delete the contact."
+  },
+  "photo": {
+    "label": "Photo",
+    "hint": "PNG, JPG, WebP or GIF, up to 10 MB",
+    "add": "Add photo",
+    "change": "Change photo",
+    "remove": "Remove photo",
+    "failed": "The photo could not be saved.",
+    "not_image": "Choose an image file.",
+    "too_big": "The photo must be under 10 MB."
   }
 }

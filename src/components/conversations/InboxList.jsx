@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import ContactPhoto from "@/components/contacts/ContactPhoto";
 import { unreadBadge } from "@/lib/conversationReadModel";
 import { INBOX_CHANNEL_FILTERS, channelLabel } from "@/lib/conversationChannels";
 import { SlaBadge } from "@/components/conversations/InboxSla";
@@ -440,7 +441,6 @@ export default function InboxList({
             visible.map(({ contact: c, last, isUnread: itemIsUnread, unreadMessages }) => {
               const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || t("inbox.unnamed_contact");
               const isSelected = selectedId === c.id || (Array.isArray(c._allIds) && c._allIds.includes(selectedId));
-              const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
               // The read state comes from the shared model. The open conversation is no exception: opening it does not read it.
               const isUnread = itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read);
               const channelType = last?.type || "sms";
@@ -489,12 +489,7 @@ export default function InboxList({
                   </div>
 
                   {/* Avatar */}
-                  <div
-                    aria-hidden="true"
-                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[11px] font-semibold text-ink-2"
-                  >
-                    {initials}
-                  </div>
+                  <ContactPhoto contact={c} name={name} className="h-8 w-8 text-[11px]" />
 
                   {/* Content: name + preview. min-w-0 so the preview truncates before the right column. */}
                   <div className="min-w-0 flex-1">
