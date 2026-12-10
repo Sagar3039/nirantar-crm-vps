@@ -297,7 +297,8 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       if (!name) throw bad("Every item needs a name.");
       const qty = Math.round(Number(i.qty || 1));
       if (!(qty >= 1 && qty <= 10000)) throw bad("Quantity is invalid.");
-      return { name, qty, unit_cents: cents(i.unit_cents, "Item price"), product_id: i.product_id ? String(i.product_id).slice(0, 64) : null };
+      const description = str(i.description, 500);
+      return { name, ...(description ? { description } : {}), qty, unit_cents: cents(i.unit_cents, "Item price"), product_id: i.product_id ? String(i.product_id).slice(0, 64) : null };
     });
   }
   function resolveTax(settings, input) {
@@ -358,6 +359,66 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
   };
   const sellerDoc = (seller, settings) => ({ ...seller, name: settings.business.name, email: settings.business.email, phone: settings.business.phone });
 
+  /**
+   * An invoice / estimate form -> the document fields (checked, with its totals), nothing written. The one rule behind
+   * save() and preview(): what the editor shows is what a save stores. -> { doc, coupon }
+   */
+  async function buildDocument(type, accountId, input, { settings, prev = null }) {
+    const seller = gstSeller(settings);
+    let items = cleanItems(input.items);
+    const discount = Number(input.discount_percent || 0);
+    if (!(discount >= 0 && discount <= 100)) throw bad("Discount and tax must be between 0 and 100%.");
+    const contact = cleanContact(input);
+    if (!contact.customer_name) throw bad("Customer name is required.");
+    const coupon = input.coupon_code ? await usableCoupon(accountId, input.coupon_code) : null;
+    let totals;
+    let buyerFields = { customer_address: str(input.customer_address, 300) };
+    if (seller) {
+      items = await gstItems(accountId, items, seller, input.items);
+      const buyer = gstBuyer(input, contact.customer_name);
+      buyerFields = { customer_gstin: buyer.gstin, customer_state_code: buyer.state_code, customer_country: buyer.country, customer_address: buyer.address };
+      totals = gstTotals(items, { seller: sellerDoc(seller, settings), buyer, discountPercent: discount, coupon });
+    } else {
+      const tax = resolveTax(settings, input);
+      totals = { ...tax, ...computeTotals(items, { discountPercent: discount, coupon, taxPercent: tax.tax_percent }), gst: null };
+    }
+    const doc = { ...contact, ...buyerFields, title: str(input.title, 120) || (type === "estimate" ? "Estimate" : "Invoice"), items, discount_percent: discount, coupon_code: coupon ? coupon.code : null, coupon_id: coupon ? coupon.id : null, ...totals, notes: str(input.notes, 1000), terms: input.terms === undefined ? prev?.terms || "" : str(input.terms, 2000), currency: prev?.currency || settings.currency };
+    if (type === "invoice") {
+      const rec = cleanRecurring(input.recurring);
+      if (!rec) {
+        let issue = dateOrNull(input.issue_date, "Issue date");
+        if (!issue && prev) issue = prev.issue_date || (prev.created_at ? String(prev.created_at).slice(0, 10) : null);
+        doc.issue_date = issue || today();
+        doc.due_date = dateOrNull(input.due_date, "Due date") || addDays(doc.issue_date, termsDays(settings));
+      } else doc.due_date = dateOrNull(input.due_date, "Due date");
+      if (rec && prev && !prev.recurring) throw pre("Create a new invoice to set up a recurring schedule.");
+      if (rec) Object.assign(doc, { recurring: rec, recurring_active: true, recurring_next_at: `${rec.start_date}T00:00:00.000Z`, recurring_cycles: 0 });
+    } else doc.expires_on = dateOrNull(input.expires_on, "Expiry date");
+    return { doc, coupon };
+  }
+
+  /**
+   * The editor's live preview: the customer's page of a form that is not saved (`input`), or of a stored document
+   * (`id` alone). Nothing is written and no number is taken. `pdf`: the PDF instead.
+   */
+  async function preview(type, accountId, { input = null, id = null, pdf = false } = {}) {
+    if (!["invoice", "estimate"].includes(type)) throw bad("Unknown resource.");
+    const settings = await getSettings(accountId);
+    const prev = id ? await getOwned(type, accountId, id) : null;
+    if (!input && !prev) throw bad("Nothing to preview.");
+    // A form being typed: names still to fill in do not stop the preview (save() asks for them).
+    const built = input ? await buildDocument(type, accountId, { ...input, customer_name: input.customer_name || "-", items: (Array.isArray(input.items) ? input.items : []).map((i) => ({ ...i, name: str(i?.name) || "-" })) }, { settings, prev }) : null;
+    let doc = { status: "draft", number: null, created_at: iso(clock()), ...(prev || {}), ...(built?.doc || {}), account_id: accountId };
+    // A recurring schedule: shown as the first invoice it makes.
+    if (doc.recurring) doc = { ...doc, status: "draft", number: null, issue_date: doc.recurring.start_date, due_date: addDays(doc.recurring.start_date, doc.recurring.due_in_days) };
+    if (pdf) return pdfFor(type, doc, { store: false });
+    const c = built?.coupon;
+    return {
+      view: publicView(type, doc, { business: await businessFor(accountId, settings), conn: await connection(accountId, settings) }),
+      coupon: c ? { code: c.code, type: c.type, value: c.value } : null,
+    };
+  }
+
   async function save(type, accountId, input = {}, id = null) {
     const now = iso(clock());
     const settings = await getSettings(accountId);
@@ -381,36 +442,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       } catch (err) { throw bad(err.message); }
       doc = { name, description: str(input.description, 500), price_cents: cents(input.price_cents, "Price"), interval, interval_count: count, trial_days: trial, currency: prev?.currency || settings.currency, is_active: input.is_active !== false, hsn_sac: hsn, gst_rate: rate };
     } else if (type === "invoice" || type === "estimate") {
-      let items = cleanItems(input.items);
-      const discount = Number(input.discount_percent || 0);
-      if (!(discount >= 0 && discount <= 100)) throw bad("Discount and tax must be between 0 and 100%.");
-      const contact = cleanContact(input);
-      if (!contact.customer_name) throw bad("Customer name is required.");
-      const coupon = input.coupon_code ? await usableCoupon(accountId, input.coupon_code) : null;
-      const prev = id ? await getOwned(type, accountId, id) : null;
-      let totals;
-      let buyerFields = { customer_address: str(input.customer_address, 300) };
-      if (seller) {
-        items = await gstItems(accountId, items, seller, input.items);
-        const buyer = gstBuyer(input, contact.customer_name);
-        buyerFields = { customer_gstin: buyer.gstin, customer_state_code: buyer.state_code, customer_country: buyer.country, customer_address: buyer.address };
-        totals = gstTotals(items, { seller: sellerDoc(seller, settings), buyer, discountPercent: discount, coupon });
-      } else {
-        const tax = resolveTax(settings, input);
-        totals = { ...tax, ...computeTotals(items, { discountPercent: discount, coupon, taxPercent: tax.tax_percent }), gst: null };
-      }
-      doc = { ...contact, ...buyerFields, title: str(input.title, 120) || (type === "estimate" ? "Estimate" : "Invoice"), items, discount_percent: discount, coupon_code: coupon ? coupon.code : null, coupon_id: coupon ? coupon.id : null, ...totals, notes: str(input.notes, 1000), currency: prev?.currency || settings.currency };
-      if (type === "invoice") {
-        const rec = cleanRecurring(input.recurring);
-        if (!rec) {
-          let issue = dateOrNull(input.issue_date, "Issue date");
-          if (!issue && prev) issue = prev.issue_date || (prev.created_at ? String(prev.created_at).slice(0, 10) : null);
-          doc.issue_date = issue || today();
-          doc.due_date = dateOrNull(input.due_date, "Due date") || addDays(doc.issue_date, termsDays(settings));
-        } else doc.due_date = dateOrNull(input.due_date, "Due date");
-        if (rec && prev && !prev.recurring) throw pre("Create a new invoice to set up a recurring schedule.");
-        if (rec) Object.assign(doc, { recurring: rec, recurring_active: true, recurring_next_at: `${rec.start_date}T00:00:00.000Z`, recurring_cycles: 0 });
-      } else doc.expires_on = dateOrNull(input.expires_on, "Expiry date");
+      doc = (await buildDocument(type, accountId, input, { settings, prev: id ? await getOwned(type, accountId, id) : null })).doc;
     } else if (type === "link") {
       let items = cleanItems(input.items);
       const prev = id ? await getOwned("link", accountId, id) : null;
@@ -806,7 +838,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
           customer_gstin: cur.customer_gstin || "", customer_state_code: cur.customer_state_code || "", customer_country: cur.customer_country || "", customer_address: cur.customer_address || "",
           title: cur.title === "Estimate" ? "Invoice" : cur.title, items: cur.items, discount_percent: cur.discount_percent || 0, tax_rate_id: cur.tax_rate_id || null, tax_name: cur.tax_name || "",
           tax_percent: cur.tax_percent || 0, coupon_code: cur.coupon_code || null, coupon_id: cur.coupon_id || null, subtotal_cents: cur.subtotal_cents, discount_cents: cur.discount_cents,
-          coupon_discount_cents: cur.coupon_discount_cents || 0, tax_cents: cur.tax_cents, total_cents: cur.total_cents, gst: cur.gst || null, notes: cur.notes || "", currency: cur.currency || "usd",
+          coupon_discount_cents: cur.coupon_discount_cents || 0, tax_cents: cur.tax_cents, total_cents: cur.total_cents, gst: cur.gst || null, notes: cur.notes || "", terms: cur.terms || "", currency: cur.currency || "usd",
           issue_date: today(), due_date: addDays(today(), termsDays(settings)), status: "draft", number: num, public_token: token(), reminders_sent: [], estimate_id: id, created_at: now,
         });
         await writeDoc(db, "estimate", id, { ...cur, status: "invoiced", invoice_id: invId, invoiced_at: now });
@@ -911,6 +943,26 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     };
   }
 
+  const storedTotals = (doc) => ({ subtotal_cents: doc.subtotal_cents, discount_cents: doc.discount_cents || 0, tax_cents: doc.tax_cents || 0, total_cents: doc.total_cents });
+
+  /** A document as its customer sees it (the public page, and the editor's preview). */
+  function publicView(type, doc, { business, conn, totals = storedTotals(doc), coupon = null, g = doc.gst || null, recurring = [] }) {
+    const status = type === "link" ? (doc.is_active ? "open" : "inactive") : type === "estimate" && doc.status === "sent" && doc.expires_on && doc.expires_on < today() ? "expired" : doc.status;
+    return {
+      type, business_name: business.name, business_logo_url: business.logo_url || "", business_email: business.email, business_phone: business.phone, title: doc.title || doc.name, description: doc.description || "",
+      number: doc.number || null, customer_name: doc.customer_name || null, customer_address: doc.customer_address || "", items: doc.items, ...totals, tax_name: doc.tax_name || "",
+      coupon: coupon || (doc.coupon_code ? { code: doc.coupon_code, discount_cents: doc.coupon_discount_cents || 0 } : null), business_address: business.address || "",
+      customer_gstin: doc.customer_gstin || "", gst: gstView({ ...doc, ...totals }, g, type === "estimate" ? "estimate" : "invoice"),
+      currency: doc.currency || "usd", status, due_date: doc.due_date || null, expires_on: doc.expires_on || null, notes: doc.notes || "", terms: doc.terms || "", issue_date: doc.issue_date || null,
+      payments_ready: conn.online_checkout, mode: conn.mode, test_mode: !conn.livemode, online_checkout: conn.online_checkout,
+      pay_offline_note: conn.online_checkout ? null : `Pay ${business.name} directly (bank transfer, UPI or cash) and mention ${doc.number || "this invoice"}.`,
+      allow_coupons: type === "link" ? Boolean(doc.allow_coupons) : false, collect_phone: Boolean(doc.collect_phone), recurring: recurring.length > 0, recurring_items: recurring,
+      accepted_at: doc.accepted_at || null, accepted_name: doc.accepted_name || null, invoice_paid_at: doc.paid_at || null,
+      ...(type === "invoice" ? { amount_paid_cents: Number(doc.amount_paid_cents) || 0, amount_due_cents: invoiceDue(doc), on_hold: doc.review_reason === "currency_mismatch" } : {}),
+      test_cards: [],
+    };
+  }
+
   /** What the public /pay/:type/:token page shows (Firebase getPublic shape; no test cards). */
   async function getPublic(type, tokenValue, { couponCode = null } = {}) {
     if (!["invoice", "link", "estimate"].includes(type)) throw bad("Unknown payment page.");
@@ -918,7 +970,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     const settings = await getSettings(doc.account_id);
     const conn = await connection(doc.account_id, settings);
     const business = await businessFor(doc.account_id, settings);
-    let totals = { subtotal_cents: doc.subtotal_cents, discount_cents: doc.discount_cents || 0, tax_cents: doc.tax_cents || 0, total_cents: doc.total_cents };
+    let totals = storedTotals(doc);
     let coupon = null;
     let g = doc.gst || null;
     if (type === "link" && couponCode) {
@@ -936,20 +988,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
         if (p && p.account_id === doc.account_id && p.interval !== "one_time") recurring.push({ name: p.name, interval: p.interval, interval_count: p.interval_count || 1, trial_days: p.trial_days || 0 });
       }
     }
-    const status = type === "link" ? (doc.is_active ? "open" : "inactive") : type === "estimate" && doc.status === "sent" && doc.expires_on && doc.expires_on < today() ? "expired" : doc.status;
-    return {
-      type, business_name: business.name, business_email: business.email, business_phone: business.phone, title: doc.title || doc.name, description: doc.description || "",
-      number: doc.number || null, customer_name: doc.customer_name || null, items: doc.items, ...totals, tax_name: doc.tax_name || "",
-      coupon: coupon || (doc.coupon_code ? { code: doc.coupon_code, discount_cents: doc.coupon_discount_cents || 0 } : null), business_address: business.address || "",
-      customer_gstin: doc.customer_gstin || "", gst: gstView({ ...doc, ...totals }, g, type === "estimate" ? "estimate" : "invoice"),
-      currency: doc.currency || "usd", status, due_date: doc.due_date || null, expires_on: doc.expires_on || null, notes: doc.notes || "",
-      payments_ready: conn.online_checkout, mode: conn.mode, test_mode: !conn.livemode, online_checkout: conn.online_checkout,
-      pay_offline_note: conn.online_checkout ? null : `Pay ${business.name} directly (bank transfer, UPI or cash) and mention ${doc.number || "this invoice"}.`,
-      allow_coupons: type === "link" ? Boolean(doc.allow_coupons) : false, collect_phone: Boolean(doc.collect_phone), recurring: recurring.length > 0, recurring_items: recurring,
-      accepted_at: doc.accepted_at || null, accepted_name: doc.accepted_name || null, invoice_paid_at: doc.paid_at || null,
-      ...(type === "invoice" ? { amount_paid_cents: Number(doc.amount_paid_cents) || 0, amount_due_cents: invoiceDue(doc), on_hold: doc.review_reason === "currency_mismatch" } : {}),
-      test_cards: [],
-    };
+    return publicView(type, doc, { business, conn, totals, coupon, g, recurring });
   }
 
   /** Online checkout (Razorpay when configured for the sub-account), else failed-precondition. */
@@ -1041,20 +1080,30 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
   }
 
   /* ---- PDFs ---- */
-  async function pdfFor(type, doc) {
+  /** The PDF writer prints a line's name and the notes: descriptions go behind the name, the terms after the notes. */
+  function printable(doc) {
+    const named = (l, i) => (i?.description ? { ...l, name: `${l.name} - ${i.description}` } : l);
+    const items = doc.items || [];
+    return {
+      ...doc, ...(doc.items ? { items: items.map((i) => named(i, i)) } : {}),
+      ...(doc.gst?.lines ? { gst: { ...doc.gst, lines: doc.gst.lines.map((l, k) => named(l, items[k])) } } : {}),
+      ...(doc.terms ? { notes: [doc.notes, `Terms and conditions:\n${doc.terms}`].filter(Boolean).join("\n") } : {}),
+    };
+  }
+  async function pdfFor(type, doc, { store = true } = {}) {
     const st = await getSettings(doc.account_id);
     const business = await businessFor(doc.account_id, st);
-    const buf = Buffer.from(documentPdf.buildDocumentPdf({ type, doc, business, footer: st.invoice_footer || "" }));
+    const buf = Buffer.from(documentPdf.buildDocumentPdf({ type, doc: printable(doc), business, footer: st.invoice_footer || "" }));
     const name = `${String(doc.number || (type === "invoice" ? "draft-invoice" : type)).replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`;
     // A copy in the files store (accounts/<id>/payments/<type>/<id>.pdf) with a signed link, when files are set up.
-    const url = storePdf ? await storePdf(`accounts/${doc.account_id}/payments/${type}/${doc.id}.pdf`, buf) : null;
+    const url = store && storePdf ? await storePdf(`accounts/${doc.account_id}/payments/${type}/${doc.id}.pdf`, buf) : null;
     return { filename: name, base64: buf.toString("base64"), ...(url ? { url } : {}) };
   }
   const pdfOwned = async (accountId, type, id) => pdfFor(type, await getOwned(["invoice", "estimate", "credit_note"].includes(type) ? type : "invoice", accountId, id));
   const pdfPublic = async (type, tokenValue) => pdfFor(type, await findByToken(type, tokenValue));
 
   return {
-    getSettings, saveSettings, settingsView, connection, list, getOwned, save, remove, deliver, invoiceAction, settleInvoice, issueCreditNote, recordManual, refund,
+    getSettings, saveSettings, settingsView, connection, list, getOwned, save, preview, remove, deliver, invoiceAction, settleInvoice, issueCreditNote, recordManual, refund,
     estimateAction, estimateRespond, cancelSubscription, resumeSubscription, createSubscription, stats, findByToken, getPublic, createCheckout, confirmCheckout,
     processProviderEvent, createPaymentLinkForContact, payerContactId, pdfOwned, pdfPublic, reserveNumber, businessFor, writeDoc: (db, type, id, doc) => writeDoc(db, type, id, doc),
     getDocTx: (db, type, id) => getDoc(db, type, id, { forUpdate: true }), tx, publicUrl,

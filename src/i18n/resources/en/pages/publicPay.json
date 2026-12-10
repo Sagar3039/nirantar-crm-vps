@@ -24,7 +24,8 @@
     "due": "Due {{date}}",
     "valid_until": "Valid until {{date}}",
     "prepared_for": "Prepared for",
-    "billed_to": "Billed to"
+    "billed_to": "Billed to",
+    "terms": "Terms and conditions"
   },
   "gst": {
     "seller_gstin": "GSTIN of {{business}}:",

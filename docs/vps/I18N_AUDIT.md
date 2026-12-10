@@ -10,19 +10,19 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 923 | 906 | 513 | 288 | 20714 | 98.6% |
+| 930 | 913 | 519 | 288 | 20788 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 22976 | 22976 | 100% | 270 | 0 | 0 |
+| es | 23022 | 23022 | 100% | 270 | 2 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| pages | 27 | 26 | 116 | 1321 | 91.9% |
+| pages | 27 | 26 | 116 | 1296 | 91.8% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
 | account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
@@ -46,12 +46,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountMemberships | 1 | 1 | 0 | 50 | 100% |
-| account:AccountPayments | 1 | 1 | 0 | 537 | 100% |
+| account:AccountPayments | 1 | 1 | 0 | 434 | 100% |
 | account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
 | account:AccountSettings | 1 | 1 | 0 | 69 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
+| account:InvoiceEditorPage | 1 | 1 | 0 | 94 | 100% |
 | account:Launchpad | 1 | 1 | 0 | 145 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
@@ -66,16 +67,17 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | common | 3 | 3 | 0 | 8 | 100% |
 | contacts | 46 | 46 | 0 | 2122 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
-| conversations | 45 | 45 | 0 | 1292 | 100% |
+| conversations | 45 | 45 | 0 | 1280 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 243 | 243 | 0 | 856 | 100% |
+| lib | 244 | 244 | 0 | 856 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
+| payments | 5 | 5 | 0 | 120 | 100% |
 | pipeline | 53 | 53 | 0 | 1095 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | portal | 4 | 4 | 0 | 83 | 100% |

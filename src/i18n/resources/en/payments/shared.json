@@ -131,19 +131,16 @@
   "doc": {
     "invoice": {
       "new_title": "New Invoice",
-      "save": "Save Invoice",
       "title_label": "Invoice title",
       "draft_name": "draft invoice"
     },
     "tax_invoice": {
       "new_title": "New Tax Invoice",
-      "save": "Save Tax Invoice",
       "title_label": "Tax Invoice title",
       "draft_name": "draft tax invoice"
     },
     "estimate": {
       "new_title": "New Estimate",
-      "save": "Save Estimate",
       "title_label": "Estimate title",
       "draft_name": "draft estimate"
     },
@@ -152,17 +149,12 @@
       "estimate": "Estimate"
     },
     "recurring_invoice": "Recurring Invoice",
-    "edit_title": "Edit {{name}}",
-    "desc_gst_invoice": "Pick a contact or type the customer, then add line items. The invoice gets its number when you send it.",
-    "desc": "Pick a contact or type the customer, then add line items.",
     "toasts": {
       "recurring_scheduled": "Recurring invoice scheduled",
       "invoice_saved": "Invoice saved",
       "estimate_saved": "Estimate saved"
     },
-    "contact": "Contact",
     "contact_linked": "Linked to {{name}}. Email and SMS go to this contact.",
-    "contact_hint": "Optional. Linking a contact fills in their details.",
     "customer_name": "Customer name",
     "email": "Email",
     "phone": "Phone",

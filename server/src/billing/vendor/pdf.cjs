@@ -64,7 +64,7 @@ function buildDocumentPdf({ type = "invoice", doc, business = {}, footer = "" })
   c.y = Math.min(c.y, ry) - 18;
 
   c.text(M, c.y, "BILL TO", { size: 8, bold: true, gray: true }); c.y -= 13;
-  for (const l of [doc.customer_name, doc.customer_email, doc.customer_phone].filter(Boolean)) { c.text(M, c.y, l, { size: 10 }); c.y -= 13; }
+  for (const l of [doc.customer_name, ...addressLines(doc.customer_address), doc.customer_email, doc.customer_phone].filter(Boolean)) { c.text(M, c.y, l, { size: 10 }); c.y -= 13; }
   c.y -= 8;
   if (doc.title) { c.text(M, c.y, doc.title, { size: 12, bold: true }); c.y -= 20; }
 

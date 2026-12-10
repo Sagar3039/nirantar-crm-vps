@@ -14,6 +14,7 @@ import { upsertRecordDoc, RECORD_COLLECTIONS } from "../src/records/routes.js";
 
 Object.assign(USERS, {
   recStaffNoMarketing: { status: "active", role: "staff", agency_id: "A1", assigned_subaccounts: ["S1"], permissions: { marketing: { enabled: false } } },
+  recStaffNoPayments: { status: "active", role: "staff", agency_id: "A1", assigned_subaccounts: ["S1"], permissions: { payments: { enabled: false } } },
   recStaffDeleter: { status: "active", role: "staff", agency_id: "A1", assigned_subaccounts: ["S1"], permissions: { contacts: { delete_contacts: true }, conversations: { delete: true } } },
 });
 
@@ -89,6 +90,17 @@ describe("account records", () => {
     assert.equal((await call("GET", R("SmartList"), "outsider")).statusCode, 403);
     assert.equal((await call("GET", R("Contact"))).statusCode, 404);
     assert.equal((await call("GET", R("Users"))).statusCode, 404);
+  });
+
+  test("invoice templates: Payments permission, a kind, a name and items", async () => {
+    const tpl = { kind: "invoice", name: "Monthly care", items: [{ name: "Care", qty: 1, unit_cents: 5000 }] };
+    const rec = (await ok("POST", R("InvoiceTemplate"), { record: tpl }, "staff", 201)).record;
+    assert.equal(rec.sub_account_id, "S1");
+    for (const bad of [{ kind: "letter" }, { name: " " }, { items: "x" }]) assert.equal((await call("POST", R("InvoiceTemplate"), "staff", { record: { ...tpl, ...bad } })).statusCode, 400);
+    assert.equal((await call("GET", R("InvoiceTemplate"), "otherOwner")).statusCode, 403);
+    for (const uid of ["recStaffNoPayments", "viewer"]) assert.equal((await call("POST", R("InvoiceTemplate"), uid, { record: tpl })).statusCode, 403, uid);
+    assert.equal((await call("DELETE", `${R("InvoiceTemplate")}/${rec.id}`, "staff")).statusCode, 403); // deleting needs the grant, as everywhere
+    await ok("DELETE", `${R("InvoiceTemplate")}/${rec.id}`);
   });
 
   test("workflow folders only (custom field folders live in custom_field_folders)", async () => {

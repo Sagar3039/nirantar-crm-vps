@@ -45,6 +45,7 @@ const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCale
 const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'));
 const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'));
 const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'));
+const InvoiceEditorPage = lazyWithRetry(() => import('./pages/account/InvoiceEditorPage'));
 const AccountDocuments = lazyWithRetry(() => import('./pages/account/AccountDocuments'));
 const DocumentEditorPage = lazyWithRetry(() => import('./components/documents/manage/DocumentEditorPage'));
 const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
@@ -290,6 +291,7 @@ const AuthenticatedApp = () => {
         <Route path="contacts/import" element={<ContactsImportPage />} />
         <Route path="opportunities" element={<Opportunities />} />
         <Route path="payments" element={<AccountPayments />} />
+        <Route path="payments/:kind/:docId" element={<InvoiceEditorPage />} />
         <Route path="documents" element={<AccountDocuments />} />
         <Route path="documents/templates" element={<AccountDocuments />} />
         <Route path="documents/templates/:templateId" element={<DocumentEditorPage />} />

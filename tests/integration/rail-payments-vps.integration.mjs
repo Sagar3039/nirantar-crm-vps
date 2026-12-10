@@ -4,7 +4,7 @@
  *   empty: "No hay facturas", total paid 0
  *   the contact's payment and subscription (GET /contacts/:id/payments, now with subscriptions); another contact's never
  *   total paid adds up the contact's successful payments
- *   add: a draft invoice for this contact (Payments module), listed under Facturas
+ *   add: the invoice editor for this contact; its invoices are listed under Facturas and open in the editor
  *   no English interface text left (spanish-check.mjs)
  * Run: node tests/integration/rail-payments-vps.integration.mjs   (also part of `npm run test:pages`)
  */
@@ -12,18 +12,20 @@ import { startVpsPage } from './vps-harness.mjs';
 import { englishLeft } from './spanish-check.mjs';
 
 const t = await startVpsPage({ path: '/account/acc1/conversations', quietErrors: ['not wrapped in act'] });
-const { h, act, check, settle, text, click, btn, typeInto, waitFor, mount, unmount, api, db, toasts, finish, openMenu, menuItem, ACCOUNT } = t;
+const { h, act, check, settle, text, click, btn, waitFor, mount, unmount, api, db, finish, openMenu, menuItem, ACCOUNT } = t;
 const i18n = await t.server.ssrLoadModule('/src/i18n/index.js');
 const { default: PaymentsPanel } = await t.server.ssrLoadModule('/src/components/conversations/railPanels/PaymentsPanel.jsx');
 const { ConfirmHost } = await t.server.ssrLoadModule('/src/components/app/confirm.jsx');
-const { MemoryRouter } = await t.server.ssrLoadModule('react-router-dom');
+const { MemoryRouter, useLocation } = await t.server.ssrLoadModule('react-router-dom');
 const A = `/v1/accounts/${ACCOUNT}`;
 
 const jane = (await api('POST', `${A}/contacts`, { first_name: 'Jane', last_name: 'Doe', email: 'jane@example.com' })).contact;
 const other = (await api('POST', `${A}/contacts`, { first_name: 'Other', last_name: 'Person', email: 'other@example.com' })).contact;
 const DATA = ['Jane Doe', 'Jane', 'jane@example.com', 'Implant consult', 'Monthly care plan', 'Whitening', 'INV-', 'Test Owner'];
 const noEnglish = (name) => { const left = englishLeft(document.body, { allow: DATA }); check(`${name}: no English interface text left`, left.length === 0, JSON.stringify(left.slice(0, 6))); };
-const show = async () => { await unmount(); await mount(h(t.React.Fragment, null, h(MemoryRouter, null, h(PaymentsPanel, { accountId: ACCOUNT, contactId: jane.id, onClose: () => {} })), h(ConfirmHost))); };
+let where = null;
+const Spy = () => { where = useLocation(); return null; };
+const show = async () => { await unmount(); await mount(h(t.React.Fragment, null, h(MemoryRouter, { initialEntries: [`/account/${ACCOUNT}/conversations`] }, h(Spy), h(PaymentsPanel, { accountId: ACCOUNT, contactId: jane.id, onClose: () => {} })), h(ConfirmHost))); };
 
 await act(async () => { await i18n.setLanguage('es'); });
 await show();
@@ -50,19 +52,15 @@ noEnglish('subscriptions tab');
 
 await openMenu(btn('Agregar'));
 await click(menuItem('Factura'));
-await waitFor(() => text().includes('Nueva factura'));
-check('add: the invoice window for Jane', text().includes('Nueva factura') && text().includes('Para Jane Doe'), text().slice(-400));
-noEnglish('invoice window');
-const dialog = document.querySelector('[role="dialog"]');
-const inputs = dialog.querySelectorAll('input');
-await typeInto(inputs[0], 'Implant consult');
-await typeInto(inputs[1], '1200');
-await click(btn('Crear borrador', dialog));
-await waitFor(async () => (await db.pool.query('SELECT id FROM pay_invoices WHERE sub_account_id = $1 AND contact_id = $2', [ACCOUNT, jane.id])).rows.length === 1);
-const inv = (await db.pool.query('SELECT status, total_cents, contact_id FROM pay_invoices WHERE sub_account_id = $1 AND contact_id = $2', [ACCOUNT, jane.id])).rows;
-check('add: a draft invoice stored for this contact', inv.length === 1 && inv[0].status === 'draft' && Number(inv[0].total_cents) >= 120000, JSON.stringify(inv));
+check('add: opens the invoice editor with this contact, and Back returns here', where?.pathname === `/account/${ACCOUNT}/payments/invoices/new` && where.search === `?contact=${jane.id}` && where.state?.from === `/account/${ACCOUNT}/conversations`, JSON.stringify(where));
+
+// what the editor saves for this contact (tests/integration/invoice-editor-vps.integration.mjs) is listed here
+const inv = await api('POST', '/v1/callables/paymentsHub', { accountId: ACCOUNT, action: 'save', type: 'invoice', item: { customer_name: 'Jane Doe', contact_id: jane.id, title: 'Implant consult', items: [{ name: 'Implant consult', qty: 1, unit_cents: 120000 }] } });
+await show();
 await waitFor(() => text().includes('Facturas (1)'));
-check('add: listed under Facturas, toast "Borrador de factura creado"', text().includes('Facturas (1)') && toasts.list.some((x) => x.message === 'Borrador de factura creado'), JSON.stringify(toasts.list.slice(-2)) + text().slice(0, 300));
+check('the contact\'s invoice is listed under Facturas', text().includes('Facturas (1)') && text().includes('Implant consult'), text().slice(0, 300));
+await click([...document.querySelectorAll('button')].find((b) => b.textContent.includes('Implant consult')));
+check('an invoice opens in the editor', where?.pathname === `/account/${ACCOUNT}/payments/invoices/${inv.id}`, JSON.stringify(where));
 noEnglish('panel with an invoice');
 
 await act(async () => { await i18n.setLanguage('en'); });

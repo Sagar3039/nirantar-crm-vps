@@ -2340,7 +2340,8 @@ export default function ContactDetail() {
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-semibold text-ink">{t("detail.page.payments.heading")}</span>
                   <Link
-                    to={`/account/${accountId}/payments`}
+                    to={`/account/${accountId}/payments/invoices/new?contact=${encodeURIComponent(contactId)}`}
+                    state={{ from: `${location.pathname}${location.search}` }}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
                     <Plus aria-hidden="true" className="h-3.5 w-3.5" /> {t("detail.page.payments.create_invoice")}

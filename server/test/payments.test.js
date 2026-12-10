@@ -203,6 +203,42 @@ describe("documents and money", () => {
     assert.equal((await pub({ action: "checkout", type: "invoice", token: conv.invoice_id ? (await ok({ action: "list", type: "invoice" })).items.find((x) => x.id === conv.invoice_id).public_token : "" })).statusCode, 400);
   });
 
+  test("editor: get and preview; the preview's totals are what a save stores, nothing is written, descriptions and terms are kept", async () => {
+    await ok({ action: "save", type: "coupon", item: { code: "EDITOR", type: "percent", value: 12.5 } });
+    const form = { customer_name: "Asha", customer_address: "1 Road", items: [{ ...item("Design", 3335, 3), description: "Three drafts" }, item("Print", 4999)], discount_percent: 7.5, tax_percent: 8.25, coupon_code: "editor", notes: "Thanks", terms: "Pay in 7 days" };
+    const counts = async () => (await db.pool.query("SELECT (SELECT count(*)::int FROM pay_invoices) AS docs, (SELECT coalesce(sum(next), 0)::int FROM pay_number_series) AS numbers")).rows[0];
+    const before = await counts();
+    const p = await ok({ action: "preview", type: "invoice", item: form });
+    assert.deepEqual(await counts(), before);
+    assert.deepEqual(p.coupon, { code: "EDITOR", type: "percent", value: 12.5 });
+    assert.deepEqual([p.view.number, p.view.status, p.view.customer_address, p.view.terms, p.view.items[0].description], [null, "draft", "1 Road", "Pay in 7 days", "Three drafts"]);
+    const pdf = await ok({ action: "preview", type: "invoice", item: form, pdf: true });
+    assert.match(Buffer.from(pdf.base64, "base64").subarray(0, 5).toString(), /%PDF-/);
+    assert.equal(pdf.url, undefined); // not filed: it is not a document yet
+    const inv = await ok({ action: "save", type: "invoice", item: form });
+    for (const k of ["subtotal_cents", "discount_cents", "tax_cents", "total_cents"]) assert.equal(p.view[k], inv[k], k);
+    assert.deepEqual((await ok({ action: "get", type: "invoice", id: inv.id })).item, inv);
+    const pageData = (await pub({ action: "get", type: "invoice", token: inv.public_token })).json();
+    const again = (await ok({ action: "preview", type: "invoice", id: inv.id, item: form })).view;
+    assert.deepEqual(again, pageData); // the preview is the customer's page
+    assert.deepEqual((await ok({ action: "preview", type: "invoice", id: inv.id })).view, pageData);
+    // a form that does not know about terms (the other callers of save) keeps them
+    const { terms: _t, ...older } = form;
+    assert.equal((await ok({ action: "save", type: "invoice", id: inv.id, item: older })).terms, "Pay in 7 days");
+    // a form still being filled in; a bad coupon is said; another account's document is not found
+    assert.equal((await ok({ action: "preview", type: "estimate", item: { items: [{ name: "", qty: 1, unit_cents: 500 }] } })).view.total_cents, 500);
+    assert.match((await hub({ action: "preview", type: "invoice", item: { ...form, coupon_code: "NOPE" } })).body, /does not exist/);
+    for (const action of ["get", "preview"]) assert.equal((await hub({ accountId: "S2", action, type: "invoice", id: inv.id }, "otherOwner")).statusCode, 400);
+    assert.equal((await hub({ action: "get", type: "transaction", id: inv.id })).statusCode, 400);
+    assert.equal((await hub({ action: "preview", type: "invoice", item: form }, "payNoRecord")).statusCode, 403);
+    assert.equal((await hub({ action: "get", type: "invoice", id: inv.id }, "payOff")).statusCode, 403);
+    // an estimate's terms and descriptions go with it into the invoice
+    const est = await ok({ action: "save", type: "estimate", item: { ...form, coupon_code: null } });
+    const conv = await ok({ action: "estimate_action", id: est.id, op: "convert" });
+    const made = (await ok({ action: "get", type: "invoice", id: conv.invoice_id })).item;
+    assert.deepEqual([made.terms, made.items[0].description, made.total_cents], ["Pay in 7 days", "Three drafts", est.total_cents]);
+  });
+
   test("permissions: viewers and staff without record_payments are refused; settings need an admin", async () => {
     assert.equal((await hub({ action: "list", type: "invoice" }, "viewer")).statusCode, 403);
     assert.equal((await hub({ action: "list", type: "invoice" }, "payNoRecord")).statusCode, 200);
