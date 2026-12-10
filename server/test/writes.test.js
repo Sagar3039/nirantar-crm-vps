@@ -409,8 +409,8 @@ describe("imports", () => {
     assert.equal((await call("GET", `${url}/rows?status=nope`)).statusCode, 400);
     assert.equal((await call("GET", `/v1/accounts/S2/jobs/${s.actionId}/rows`)).statusCode, 403, "another sub-account's import");
     const conditions = { match: "all", groups: [{ match: "all", conditions: [{ field: "import_job", operator: "is", value: s.actionId }] }] };
-    const list = await ok("POST", "/v1/accounts/S1/contacts/query", { conditions });
-    assert.deepEqual((list.contacts || list.rows).map((c) => c.email).sort(), ["old@rev.test", "r1@rev.test", "r2@rev.test"]);
+    const list = await ok("POST", "/v1/accounts/S1/contacts/query", { action: "full", spec: { conditions } });
+    assert.deepEqual(list.contacts.map((c) => c.email).sort(), ["old@rev.test", "r1@rev.test", "r2@rev.test"]);
 
     assert.equal((await call("POST", `${url}/revert`, "viewer")).statusCode, 403);
     const del = await ok("POST", `${url}/revert`, {}, "agencyOwner", 201);
