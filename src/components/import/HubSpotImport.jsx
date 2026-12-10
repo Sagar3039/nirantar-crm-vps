@@ -226,7 +226,7 @@ export default function HubSpotImport({ accountId, open, onOpenChange, onStarted
               <li>{t("hubspot.how.token")}</li>
             </ol>
             <Field label={t("hubspot.token")} hint={t("hubspot.token_hint")}>
-              <Input type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} />
+              <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} />
             </Field>
           </div>
         ) : <p className="text-[13px] text-ink-2">{t("hubspot.ask_admin")}</p>
