@@ -49,13 +49,19 @@ export default function BulkStatsDialog({ view, accountId, onClose }) {
     setLoading(true);
     fetchRows(kind, job, accountId, tab, "").then((r) => {
       if (!live) return;
-      // An import from before every row was kept: its counters and the problems of its record.
-      if (kind === "import" && !r.counts?.total) { setKind("items"); setTab("all"); }
+      // An import from before every row was kept, or a message from before the move to this server: its counters and the
+      // problems of its record.
+      if (!r.counts?.total && view.total > 0 && view.final) { setKind("items"); setTab("all"); }
       else setData({ ...r, tab, error: null });
       setLoading(false);
-    }, (error) => { if (live) { setData({ tab, rows: [], next: null, counts: null, error }); setLoading(false); } });
+    }, (error) => {
+      if (!live) return;
+      if (error?.status === 404) { setKind("items"); setTab("all"); }
+      else setData({ tab, rows: [], next: null, counts: null, error });
+      setLoading(false);
+    });
     return () => { live = false; };
-  }, [kind, job, accountId, tab, processed]);
+  }, [kind, job, accountId, tab, processed, view.total, view.final]);
 
   // The page asked for lies past what is loaded: the next rows.
   const need = page * pageSize;

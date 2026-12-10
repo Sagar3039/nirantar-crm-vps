@@ -26,6 +26,7 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
   Object.assign(backendEnv, effectiveEnv({ VITE_CRM_API_URL: "http://api.test" }, { pgAccounts: accounts, frozenAccounts: [], platformBilling: false }));
   const requests = [];
   const unknown = [];
+  const noRecipients = new Set(); // bulk messages whose recipient list is not on the server
   const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   const docsOf = (coll, accountId) => {
     const out = [];
@@ -99,6 +100,7 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
       if (codes) return json({ job_id: decodeURIComponent(codes[1]), total: 0, sent: 0, problems: 0, codes: [] });
       const recips = /^\/(messaging|email)\/bulk\/([^/]+)\/recipients$/.exec(rest);
       if (recips) {
+        if (noRecipients.has(decodeURIComponent(recips[2]))) return json({ error: { code: "not-found", message: "Bulk action not found." } }, 404);
         const all = docsOf("CampaignRecipient", a).filter((r) => r.campaign_id === decodeURIComponent(recips[2]));
         const status = u.searchParams.get("status");
         const rows = status ? all.filter((r) => (status === "failed" ? r.status === "failed" || r.delivery_status === "undelivered" : r.status === status)) : all;
@@ -216,5 +218,5 @@ export function installVpsFakeApi({ mock, backendEnv, effectiveEnv, accounts = [
   const baseDelete = store.delete.bind(store);
   store.set = (k, v) => { const r = baseSet(k, v); notify(k, v); return r; };
   store.delete = (k) => { const v = store.get(k); const r = baseDelete(k); notify(k, v); return r; };
-  return { requests, unknown, emit };
+  return { requests, unknown, emit, noRecipients };
 }

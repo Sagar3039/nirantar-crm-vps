@@ -145,6 +145,14 @@ await click(btn('Statistics of Import leads.csv'));
 check('statistics: an import without kept rows shows its problems', text(stats()).includes('Line 8') && /Success\s*7/.test(text(stats())), text(stats()));
 await click(btn('Close', stats()));
 
+// a message from before the move to this server has no recipient list there: its counters, not an error
+rec('oldmail', { type: 'send_email', runner: 'messaging', title: 'Old newsletter', status: 'completed', total: 4, stats: { processed: 4, succeeded: 4, sent: 4, failed: 0, skipped: 0 }, completed_at: iso(now) });
+vpsApi.noRecipients.add('oldmail');
+await update('oldmail', { updated_at: iso(Date.now()) });
+await click(btn('Statistics of Old newsletter'));
+check('statistics: a message without a recipient list shows its counters', /Success\s*4\s*100%/.test(text(stats())) && !text(stats()).includes('could not be loaded'), text(stats()));
+await click(btn('Close', stats()));
+
 await click([...rowOf('Import leads.csv').querySelectorAll('button')].find((b) => b.textContent.includes('Import leads.csv')));
 const drawer = () => document.querySelector('[role="dialog"]');
 check('drawer: opens with the run', Boolean(drawer()) && text(drawer()).includes('Import leads.csv'), text());
