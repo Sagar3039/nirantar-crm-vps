@@ -34,6 +34,8 @@ const ROWS = [
   { first_name: 'Fresh', phone: '+1 202 555 0101', last_activity_at: '2026-01-01', last_activity_type: 'call', updated_by: 'x', _row: 9, _warnings: ['w'] },
 ];
 const MODES = ['create', 'create_update', 'update', 'create_all', undefined];
+// The VPS planner also names the contact a duplicate row matched (the HubSpot import links records with it).
+const sameAsBrowser = (plan) => plan.map((p) => (p.action === 'skip' && p.reason === 'duplicate' ? { ...p, target: null } : p));
 const shape = (plan, rows) => plan.map((p) => ({ action: p.action, row: rows.indexOf(p.row), reason: p.reason || null, by: p.by || null, target: p.target ? (p.target.id || `row${rows.indexOf(p.target.row)}`) : null }));
 
 describe('server import rules = browser import rules', () => {
@@ -41,7 +43,7 @@ describe('server import rules = browser import rules', () => {
     for (const allow of [false, true]) {
       it(`plan: mode ${mode ?? '(none)'}, duplicates ${allow ? 'allowed' : 'skipped'}`, () => {
         const opts = { mode, deduplicationSettings: { allow_duplicates: allow } };
-        assert.deepEqual(shape(V.planContactImport(ROWS, EXISTING, opts), ROWS), shape(planContactImport(ROWS, EXISTING, opts), ROWS));
+        assert.deepEqual(shape(sameAsBrowser(V.planContactImport(ROWS, EXISTING, opts)), ROWS), shape(planContactImport(ROWS, EXISTING, opts), ROWS));
         assert.deepEqual(shape(S.planContactImport(ROWS, EXISTING, opts), ROWS), shape(planContactImport(ROWS, EXISTING, opts), ROWS), 'the Cloud Functions copy too');
       });
     }

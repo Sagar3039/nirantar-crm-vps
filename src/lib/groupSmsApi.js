@@ -12,8 +12,9 @@ const one = (accountId, id) => `${base(accountId)}/${enc(id)}`;
 export const MAX_GROUP_CONTACTS = 9;
 
 /** -> { enabled, can_edit, numbers } */
-export const getGroupSmsSettings = (accountId) => pgRequest("GET", `${base(accountId)}/settings`);
-export const saveGroupSmsSettings = (accountId, enabled) => pgRequest("PUT", `${base(accountId)}/settings`, { body: { enabled } });
+const settingsOf = (r) => ({ ...r, enabled: r?.enabled === true, numbers: r?.numbers || [] });
+export const getGroupSmsSettings = async (accountId) => settingsOf(await pgRequest("GET", `${base(accountId)}/settings`));
+export const saveGroupSmsSettings = async (accountId, enabled) => settingsOf(await pgRequest("PUT", `${base(accountId)}/settings`, { body: { enabled } }));
 /** -> { threads, unread } */
 export const listGroups = (accountId) => pgRequest("GET", base(accountId));
 export const getGroup = async (accountId, id) => (await pgRequest("GET", one(accountId, id))).thread;
