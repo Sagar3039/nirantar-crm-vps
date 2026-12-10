@@ -35,6 +35,8 @@ export function workflowTriggerHandler() {
     topics: sourceTopics(),
     async handle(ev, tx) {
       await retargetAppointmentWaits(tx, ev);
+      // Written by an import with "Don't trigger workflows" (src/hubspot/job.js): creates and updates alike.
+      if (ev.actor?.skip_automation === true) return;
       const events = eventsFromOutbox(ev);
       if (events.length) await processEvents(tx, events, eventKeyOf(ev));
     },

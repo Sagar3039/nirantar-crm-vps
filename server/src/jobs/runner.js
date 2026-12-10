@@ -150,6 +150,48 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
     });
   }
 
+  /**
+   * A handler with `feed` (an import that reads its rows from another service, src/hubspot/job.js) adds its next items
+   * here, before a chunk and outside its transaction: an HTTP call never holds the job's row lock.
+   *   feed({ pool, job, save }) -> null | { deferMs, reason } (come back later) | { fail } (the job ends as failed)
+   *   save(fn): fn(tx) in a transaction that first checks this runner still holds the job. -> false when it does not
+   * -> true: run the chunk
+   */
+  async function feedJob(claimed) {
+    const h = handlers[claimed.type];
+    if (!h?.feed) return true;
+    const { rows: [job] } = await pool.query(
+      "UPDATE jobs SET lease_until = now() + make_interval(secs => $3) WHERE id = $1 AND lease_owner = $2 AND status = 'in_progress' RETURNING *",
+      [claimed.id, owner, leaseMs / 1000],
+    );
+    if (!job) return false;
+    if (job.cancel_requested_at) return true; // the chunk step ends it
+    const save = (fn) => withTx(pool, actorOf(job), async (tx) => {
+      const { rows: [cur] } = await tx.query("SELECT lease_owner, status, cancel_requested_at FROM jobs WHERE id = $1 FOR UPDATE", [job.id]);
+      if (!cur || cur.lease_owner !== owner || cur.status !== "in_progress" || cur.cancel_requested_at) return false;
+      await fn(tx);
+      return true;
+    });
+    const r = await h.feed({ pool, job, save });
+    if (r?.fail) {
+      await pool.query(
+        "UPDATE jobs SET status = 'failed', last_error = $3, completed_at = now(), updated_at = now(), lease_owner = NULL, lease_until = NULL WHERE id = $1 AND lease_owner = $2",
+        [job.id, owner, String(r.fail).slice(0, 500)],
+      );
+      await pool.query("DELETE FROM job_items WHERE job_id = $1 AND EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND status = 'failed')", [job.id]);
+      return false;
+    }
+    if (r?.deferMs !== undefined && r?.deferMs !== null) {
+      await pool.query(
+        `UPDATE jobs SET run_after = now() + make_interval(secs => $3), last_error = $4, lease_owner = NULL, lease_until = NULL, updated_at = now(), last_slice_at = now()
+          WHERE id = $1 AND lease_owner = $2`,
+        [job.id, owner, Math.max(Number(r.deferMs) || 0, 0) / 1000, r.reason ? String(r.reason).slice(0, 500) : null],
+      );
+      return false;
+    }
+    return true;
+  }
+
   async function failChunk(job, err) {
     const message = String(err?.message || err).slice(0, 500);
     log(`job ${job.id} (${job.type}) chunk failed: ${message}`);
@@ -174,6 +216,7 @@ export function createJobRunner({ pool, handlers = JOB_HANDLERS, owner = `w_${pr
       }
       let r;
       try {
+        if (!(await feedJob(job))) return;
         r = await runChunk(job);
       } catch (err) {
         await failChunk(job, err);

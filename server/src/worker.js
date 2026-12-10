@@ -10,6 +10,7 @@ import { createJobRunner } from "./jobs/runner.js";
 import { workflowHandlers } from "./workflows/handler.js";
 import { createWorkflowScheduler } from "./workflows/scheduler.js";
 import { JOB_HANDLERS } from "./jobs/handlers.js";
+import { hubspotImportHandler } from "./hubspot/job.js";
 import { loadConfig } from "./config.js";
 import { createConversationsContext } from "./conversations/context.js";
 import { CONVERSATION_JOB_HANDLERS } from "./conversations/routes.js";
@@ -65,7 +66,7 @@ const worker = createWorker({ pool, handlers: [...defaultHandlers(), formNotifyH
 await worker.start({ connect });
 // Conversations context shared by the scheduled sender, bulk SMS / WhatsApp and the workflow SMS / WhatsApp steps (same sender rules).
 const conversationsCx = createConversationsContext({ pool, config: loadConfig() });
-const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => { console.warn(`[jobs] ${m}`); if (/ failed/.test(m)) tracker.captureMessage(`[jobs] ${m}`, "error", { tags: { process: "worker" } }); } }); // fair scheduling: src/jobs/runner.js
+const jobs = createJobRunner({ pool, handlers: { ...JOB_HANDLERS, hubspot_import: hubspotImportHandler(loadConfig()), ...CONVERSATION_JOB_HANDLERS, ...MEMBERSHIP_JOB_HANDLERS, ...messagingJobHandlers(conversationsCx, { config: loadConfig(), log: (m) => console.warn(m) }) }, slots: Number(process.env.JOB_RUNNER_SLOTS) || 2, log: (m) => { console.warn(`[jobs] ${m}`); if (/ failed/.test(m)) tracker.captureMessage(`[jobs] ${m}`, "error", { tags: { process: "worker" } }); } }); // fair scheduling: src/jobs/runner.js
 await jobs.start({ connect });
 registerWorkflowService("sms", createWorkflowSmsService(conversationsCx));
 // Email (campaigns, bulk email, staff notification emails); registers the workflow "email" / "templates" services first.

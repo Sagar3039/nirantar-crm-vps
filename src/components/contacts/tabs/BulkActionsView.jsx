@@ -468,7 +468,7 @@ function ParamRows({ view }) {
   const rows = [];
   const L = (k) => t(`bulk.actions.params.${k}`);
   if (view.fileName) rows.push([L("file"), view.fileName]);
-  if (p.mode && view.type === "contacts_import") rows.push([L("mode"), IMPORT_MODE_KEYS.has(p.mode) ? t(`bulk.actions.params.modes.${p.mode}`) : p.mode]);
+  if (p.mode && (view.type === "contacts_import" || view.type === "hubspot_import")) rows.push([L("mode"), IMPORT_MODE_KEYS.has(p.mode) ? t(`bulk.actions.params.modes.${p.mode}`) : p.mode]);
   if (Array.isArray(p.tags) && p.tags.length) rows.push([L("tags"), p.tags.join(", ")]);
   if (p.field) rows.push([L("field"), t("bulk.actions.params.field_value", {
     field: FIELD_KEYS.has(p.field) ? t(`bulk.actions.params.fields.${p.field}`) : p.field,

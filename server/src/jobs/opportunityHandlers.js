@@ -235,7 +235,8 @@ function stageIdOf(pipeline, p) {
 const IMPORT_KEYS = ["title", "value", "currency", "pipeline_id", "stage_id", "stage", "status", "probability", "close_date", "owner_id", "owner_name", "lost_reason", "lost_note", "source", "tags", "custom_fields", "contact_name", "contact_email", "contact_phone", "contact_company", "follower_ids", "follower_names"];
 const pickKeys = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => keys.includes(k) && v !== undefined));
 
-async function importRows(tx, job, items) {
+/** onSaved(item, dealId): the opportunity each row ended up as (src/hubspot/job.js keeps it with its HubSpot id). */
+export async function importRows(tx, job, items, { onSaved = null } = {}) {
   const p = job.params;
   const counts = { processed: items.length, succeeded: 0, failed: 0, skipped: 0, created: 0, updated: 0, contacts_created: 0, warnings: 0 };
   const problems = [];
@@ -294,6 +295,7 @@ async function importRows(tx, job, items) {
         if (!cur.contact_id && contactId) Object.assign(patch, { contact_id: contactId, ...Object.fromEntries(Object.entries(copies).filter(([k]) => !cur[k])) });
         const parsed = parseDealInput(patch);
         await deals.updateDeal(tx, { accountId: job.sub_account_id, prev: cur, input: { ...parsed, merges }, pipeline: await pipelineOf(cur.pipeline_id), actorUid: actorUid(job), currency: p.currency });
+        onSaved?.(item, cur.id);
         return "updated";
       }
       const parsed = parseDealInput({ ...raw, ...(contactId ? { contact_id: contactId, ...copies, ...pickKeys(raw, ["contact_name", "contact_email", "contact_phone", "contact_company"]) } : {}), source: raw.source || "CSV import" });
@@ -307,6 +309,7 @@ async function importRows(tx, job, items) {
         accountId: job.sub_account_id, agencyId: job.agency_id, actorUid: actorUid(job), pipeline, input: parsed, currency: p.currency,
         meta: { id: hashId("io", job.id, "row", String(line ?? item?.title ?? "")), createdBy: job.created_by_uid, createdVia: "import", importBatchId: p.import_batch_id, skipAutomation: p.skip_automation === true },
       });
+      if (row) onSaved?.(item, row.id);
       return row ? "created" : "already";
     });
     if (r.ok) {

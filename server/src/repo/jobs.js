@@ -243,6 +243,7 @@ export async function cancelJob(db, job) {
   const { rows } = await db.query(
     `UPDATE jobs SET cancel_requested_at = coalesce(cancel_requested_at, now()), updated_at = now()
             ${now ? ", status = 'cancelled', completed_at = now(), lease_owner = NULL, lease_until = NULL" : ""}
+            ${job.type === "hubspot_import" ? ", run_after = now()" /* one waiting for HubSpot's rate limit ends at once */ : ""}
       WHERE id = $1 RETURNING *`,
     [job.id],
   );

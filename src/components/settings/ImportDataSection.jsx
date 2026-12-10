@@ -14,6 +14,7 @@ import { normalizeAction } from "@/lib/bulkActionModel";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
+import HubSpotImport from "@/components/import/HubSpotImport";
 import { cn } from "@/lib/utils";
 import { PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -67,6 +68,7 @@ export default function ImportDataSection({ accountId }) {
 
   // Import State
   const [showWizard, setShowWizard] = useState(false);
+  const [showHubSpot, setShowHubSpot] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [csvPreview, setCsvPreview] = useState(null);
   const [importing, setImporting] = useState(false);
@@ -89,8 +91,8 @@ export default function ImportDataSection({ accountId }) {
     const load = () => pgListJobs(accountId, { limit: 100 })
       .then((items) => {
         if (!alive) return;
-        const logs = (items || []).map(normalizeAction).filter((b) => b.type === "contacts_import").map((b) => ({
-          id: b.id, source: "CSV File", fileName: b.fileName || b.title || "contacts-import.csv", importedBy: b.createdBy.name || "User",
+        const logs = (items || []).map(normalizeAction).filter((b) => b.type === "contacts_import" || b.type === "hubspot_import").map((b) => ({
+          id: b.id, source: b.type === "hubspot_import" ? "HubSpot" : "CSV File", fileName: b.fileName || b.title || "contacts-import.csv", importedBy: b.createdBy.name || "User",
           status: b.running ? "importing" : b.status === "completed" || b.status === "completed_with_errors" ? "completed" : "failed",
           records: b.stats.created ?? b.stats.succeeded ?? 0, updated: b.stats.updated || 0, skipped: b.stats.skipped || 0, errors: b.stats.failed || 0,
           created_date: b.raw.created_at || b.raw.executed_at, completedAt: b.raw.completed_at || b.raw.executed_at,
@@ -301,13 +303,12 @@ export default function ImportDataSection({ accountId }) {
           </div>
         </div>
 
-        {/* Method 2: HubSpot migration is not built yet - shown as such, with no token field. */}
+        {/* Method 2: HubSpot */}
         <div className="panel p-5 flex flex-col space-y-3">
           <div className="flex items-center justify-between">
             <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3 font-semibold text-[12px]">
               HS
             </div>
-            <StatusPill tone="neutral" dot={false}>{t("dataImport.hubspot.soon")}</StatusPill>
           </div>
           <div>
             <h2 className="text-[14px] font-semibold text-ink">{t("dataImport.hubspot.title")}</h2>
@@ -315,8 +316,12 @@ export default function ImportDataSection({ accountId }) {
               {t("dataImport.hubspot.body")}
             </p>
           </div>
+          <div className="!mt-auto flex justify-end pt-3">
+            <Button type="button" size="sm" className="h-8" onClick={() => setShowHubSpot(true)}>{t("dataImport.hubspot.title")}</Button>
+          </div>
         </div>
       </div>
+      <HubSpotImport accountId={accountId} open={showHubSpot} onOpenChange={setShowHubSpot} />
 
       <Section
         flush
@@ -332,6 +337,7 @@ export default function ImportDataSection({ accountId }) {
             >
               <option value="all">{t("dataImport.history.all_sources")}</option>
               <option value="File">{t("dataImport.source.csv")}</option>
+              <option value="HubSpot">{"HubSpot"}</option>{/* i18n-ignore: a product name */}
             </select>
 
             <select

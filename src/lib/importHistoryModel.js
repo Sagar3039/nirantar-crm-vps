@@ -1,11 +1,11 @@
 /**
- * Contacts > Import > "Import history" (GoHighLevel parity): every CSV import of the sub-account, newest first.
+ * Contacts > Import > "Import history" (GoHighLevel parity): every CSV or HubSpot import of the sub-account, newest first.
  * The rows are server jobs of the import types (GET /v1/accounts/:id/jobs?types=...), read through normalizeAction.
  */
 import { normalizeAction } from "./bulkActionModel.js";
 
 /** Server job types that are imports, and what each one imports. */
-export const IMPORT_JOB_TYPES = { contacts_import: "contacts", companies_import: "companies", opportunities_import: "opportunities" };
+export const IMPORT_JOB_TYPES = { contacts_import: "contacts", companies_import: "companies", opportunities_import: "opportunities", hubspot_import: "contacts" };
 export const IMPORT_TYPE_LIST = Object.keys(IMPORT_JOB_TYPES);
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);

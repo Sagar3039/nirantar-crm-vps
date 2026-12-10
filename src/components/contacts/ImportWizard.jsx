@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import ContentAreaOverlay from "@/components/ContentAreaOverlay";
 import FieldPicker from "@/components/import/FieldPicker";
+import HubSpotImport from "@/components/import/HubSpotImport";
 import { toast } from "sonner";
 import {
   parseCsvFile,
@@ -125,7 +126,7 @@ function Stepper({ currentStep }) {
 // ─────────────────────────────────────────────────────────────
 // Step 1: Start Component
 // ─────────────────────────────────────────────────────────────
-function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
+function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions, onHubSpot }) {
   const { t } = useTranslation("contacts");
   const toggleObject = (id) => {
     const obj = IMPORT_OBJECTS.find((o) => o.id === id);
@@ -202,6 +203,15 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
             );
           })}
         </div>
+      </div>
+
+      {/* HubSpot card */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-1 p-6">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">{t("hubspot.title")}</h2>
+          <p className="mt-1 text-xs text-ink-2">{t("hubspot.description")}</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onHubSpot}>{t("hubspot.title")}</Button>
       </div>
 
       {/* Previous imports card */}
@@ -1048,6 +1058,7 @@ function WizardShell({ variant, children }) {
 export default function ImportWizard({ onClose, onComplete, accountId, onViewBulkActions, variant = "overlay" }) {
   const { t } = useTranslation("contacts");
   const [currentStep, setCurrentStep] = useState(1);
+  const [hubSpotOpen, setHubSpotOpen] = useState(false);
 
   // Step 1: Selected objects (Contacts selected by default)
   const [selectedObjects, setSelectedObjects] = useState(["contacts"]);
@@ -1349,6 +1360,16 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
   return (
     <WizardShell variant={variant}>
+      <HubSpotImport
+        accountId={accountId}
+        open={hubSpotOpen}
+        onOpenChange={setHubSpotOpen}
+        onStarted={() => {
+          release();
+          onClose?.();
+          onViewBulkActions?.();
+        }}
+      />
       {/* Top Header */}
       <div className="flex-shrink-0 border-b border-line px-6 pb-4 pt-6 lg:px-8">
         <div className="mx-auto flex max-w-5xl items-end justify-between gap-6">
@@ -1380,6 +1401,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
           <StepStart
             selectedObjects={selectedObjects}
             setSelectedObjects={setSelectedObjects}
+            onHubSpot={() => setHubSpotOpen(true)}
             onViewBulkActions={async () => {
               if (!(await confirmLeave())) return;
               onClose?.();
