@@ -199,8 +199,12 @@ async function withAccountTagSpelling(tx, accountId, rows) {
   return rows.map((r, i) => (lists[i] ? { ...r, tags: canonicalTags(lists[i], known) } : r));
 }
 
-/** One chunk of a contact import (functions/src/contacts/importJob.js planChunk + runImportChunk). */
-async function importContacts(tx, job, rows) {
+/**
+ * One chunk of a contact import (functions/src/contacts/importJob.js planChunk + runImportChunk).
+ * onSaved(row, contactId, outcome): the contact each row ended up as ("created" | "updated" | "duplicate" |
+ * "phone_match"), for an import that keeps its own ids (src/hubspot/job.js).
+ */
+export async function importContacts(tx, job, rows, { onSaved = null } = {}) {
   const p = job.params || {};
   const accountId = job.sub_account_id;
   const fileName = job.file_name || "";
@@ -253,6 +257,8 @@ async function importContacts(tx, job, rows) {
   // updated_by_email / unchanged_by_phone: the import summary's "updated by email" and "left unchanged (phone match)".
   const counts = { succeeded: 0, failed: 0, skipped: skips.length, created: 0, updated: 0, updated_by_email: 0, unchanged_by_phone: 0, duplicates: 0, no_match: 0, warnings: 0 };
   const okRows = [];
+  const saved = (row, id, outcome) => { if (onSaved && id) onSaved(row, id, outcome); };
+  const createdIds = new Map(); // plan entry -> the new contact's id
   let i = 0;
   for (const [step, c] of creates) {
     const row = step.row;
@@ -267,6 +273,8 @@ async function importContacts(tx, job, rows) {
     if (r.ok) {
       counts.created++;
       okRows.push(row, ...c.folded);
+      createdIds.set(step, r.out.id);
+      for (const x of [row, ...c.folded]) saved(x, r.out.id, "created");
     } else {
       counts.failed++;
       problems.push({ row: row._row, label: M.rowLabel(row), reason: rowError(r.err), outcome: "failed" });
@@ -281,6 +289,7 @@ async function importContacts(tx, job, rows) {
       counts.updated++;
       if (byEmail) counts.updated_by_email++;
       okRows.push(row);
+      saved(row, target.id, "updated");
       continue;
     }
     const { tags, import_lists: lists, ...fields } = patch;
@@ -300,6 +309,7 @@ async function importContacts(tx, job, rows) {
       counts.updated++;
       if (byEmail) counts.updated_by_email++;
       okRows.push(row);
+      saved(row, target.id, "updated");
     } else {
       counts.failed++;
       problems.push({ row: row._row, label: M.rowLabel(row), reason: rowError(r.err), outcome: "failed" });
@@ -309,6 +319,7 @@ async function importContacts(tx, job, rows) {
     if (s.reason === "duplicate") counts.duplicates++;
     else if (s.reason === "phone_match") counts.unchanged_by_phone++;
     else counts.no_match++;
+    saved(s.row, s.target?.id || createdIds.get(s.target), s.reason);
     problems.push({ row: s.row._row, label: M.rowLabel(s.row), reason: M.SKIP_REASON[s.reason] || "Skipped", outcome: "skipped" });
   }
   const warned = warnedProblems(okRows);
@@ -331,24 +342,44 @@ export function companyFillPatch(c, existing) {
   return u;
 }
 
-/** One chunk of a company import. Strategy (params.duplicate_strategy): skip | update | create_all. */
-async function importCompanies(tx, job, rows) {
+/** The fields an update of the company a row was imported as before (its _company_id) changes: every non-blank value. */
+export function companyOverwritePatch(c, existing) {
+  const u = {};
+  for (const f of ["name", "website", "phone", "email", "industry", "address", "city", "state", "postal_code", "country", "description"]) {
+    if (c[f] && c[f] !== existing[f]) u[f] = c[f];
+  }
+  return u;
+}
+
+/**
+ * One chunk of a company import. Strategy (params.duplicate_strategy): skip | update | create_all. A row's
+ * `_company_id` (an import that keeps its own ids, src/hubspot/job.js) matches before the name; that row's values
+ * overwrite. onSaved(row, companyId): the company each row ended up as.
+ */
+export async function importCompanies(tx, job, rows, { onSaved = null } = {}) {
   const strategy = job.params?.duplicate_strategy || "skip";
   const accountId = job.sub_account_id;
   const keys = [...new Set(rows.map(companyKey).filter(Boolean))];
   const byName = new Map();
+  const companyOf = (co) => ({ id: co.id, name: co.name, website: co.website, phone: co.phone, email: co.email, industry: co.industry, ...(co.address || {}), ...(co.extra || {}), custom_fields: co.custom_fields || {} });
+  const byId = new Map();
+  const knownIds = [...new Set(rows.map((r) => r._company_id).filter(isId))];
+  if (knownIds.length) {
+    const { rows: found } = await tx.query("SELECT * FROM companies WHERE sub_account_id = $1 AND deleted_at IS NULL AND id = ANY ($2::text[]) ORDER BY id FOR UPDATE", [accountId, knownIds]);
+    for (const co of found) byId.set(co.id, companyOf(co));
+  }
   if (strategy !== "create_all" && keys.length) {
     const { rows: found } = await tx.query(
       "SELECT * FROM companies WHERE sub_account_id = $1 AND deleted_at IS NULL AND name_key = ANY ($2::text[]) ORDER BY created_at, id FOR UPDATE",
       [accountId, keys],
     );
-    for (const co of found) if (!byName.has(co.name_key)) byName.set(co.name_key, { id: co.id, name: co.name, website: co.website, phone: co.phone, email: co.email, industry: co.industry, ...(co.address || {}), ...(co.extra || {}) });
+    for (const co of found) if (!byName.has(co.name_key)) byName.set(co.name_key, companyOf(co));
   }
   const counts = { processed: rows.length, succeeded: 0, failed: 0, skipped: 0, created: 0, updated: 0, duplicates: 0 };
   const problems = [];
   let i = 0;
   for (const row of rows) {
-    const { _row, ...c } = row;
+    const { _row, _company_id: knownId, ...c } = row;
     const k = companyKey(c);
     const idx = i++;
     if (!k) {
@@ -356,16 +387,21 @@ async function importCompanies(tx, job, rows) {
       problems.push({ row: _row, reason: "The company needs a name", outcome: "failed" });
       continue;
     }
-    const existing = byName.get(k);
+    const known = byId.get(knownId);
+    const existing = known || byName.get(k);
     if (existing && strategy === "skip") {
       counts.skipped++;
       counts.duplicates++;
       problems.push({ row: _row, label: c.name, reason: "A company with this name already exists", outcome: "skipped" });
+      onSaved?.(row, existing.id);
       continue;
     }
     const r = await savepoint(tx, async () => {
       if (existing && strategy === "update") {
-        const patch = companyFillPatch(c, existing);
+        const patch = known ? companyOverwritePatch(c, existing) : companyFillPatch(c, existing);
+        // The company's own fields (an import that maps them): blanks filled, or overwritten on the company it made.
+        const cf = c.custom_fields && typeof c.custom_fields === "object" ? Object.entries(c.custom_fields).filter(([id, v]) => (known ? JSON.stringify(existing.custom_fields[id]) !== JSON.stringify(v) : M.isBlank(existing.custom_fields[id]))) : [];
+        if (cf.length) patch.custom_fields = { ...existing.custom_fields, ...Object.fromEntries(cf) };
         if (Object.keys(patch).length) {
           const input = parseCompanyInput(importBody(patch));
           const sets = [];
@@ -376,18 +412,20 @@ async function importCompanies(tx, job, rows) {
           await tx.query(`UPDATE companies SET ${sets.join(", ")}, updated_at = now(), version = version + 1, updated_by = $${values.push(actorUid(job))} WHERE sub_account_id = $1 AND id = $2`, values);
           Object.assign(existing, patch);
         }
-        return "updated";
+        return { how: "updated", id: existing.id };
       }
       const input = parseCompanyInput(importBody({ ...c, created_bulk_action_id: job.id }));
       const id = companyIdFor(job.id, row, idx);
       const names = ["id", "sub_account_id", "agency_id", "created_by", "updated_by", "address", "extra", ...Object.keys(input.columns)];
       const values = [id, accountId, job.agency_id, actorUid(job), actorUid(job), input.address, input.extra, ...Object.values(input.columns)];
       await tx.query(`INSERT INTO companies (${names.join(", ")}) VALUES (${values.map((_, n) => `$${n + 1}`).join(", ")})`, values);
-      byName.set(k, { id, ...c });
-      return "created";
+      byName.set(k, { id, ...c, custom_fields: c.custom_fields || {} });
+      return { how: "created", id };
     });
-    if (r.ok) counts[r.out]++;
-    else {
+    if (r.ok) {
+      counts[r.out.how]++;
+      onSaved?.(row, r.out.id);
+    } else {
       counts.failed++;
       problems.push({ row: _row, label: c.name, reason: rowError(r.err), outcome: "failed" });
     }

@@ -83,6 +83,7 @@ import { TAG_FIELDS, MAX_DISTINCT_TAGS, cleanTagFieldParams, previewTagsFromFiel
 import { automationDoc } from "./workflows/model.js";
 import { scoringRoutes } from "./scoring/index.js";
 import { leadAdsApiRoutes } from "./leadAds/api.js";
+import { hubspotRoutes } from "./hubspot/routes.js";
 import { errorKey } from "./lib/errorKeys.js";
 
 export class HttpError extends Error {
@@ -394,6 +395,7 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
     opportunityHistoryRoutes(api, { pool, guard, HttpError }); // Forecast tab stage history (src/records/opportunityHistory.js)
     scoringRoutes(api, { pool, guard, HttpError }); // "Recompute scores" job (src/scoring/index.js)
     leadAdsApiRoutes(api, { pool, guard, HttpError, config }); // leadAds callable: lead form settings / mapping, import, retry (src/leadAds/api.js)
+    hubspotRoutes(api, { pool, guard, HttpError, config }); // Import from HubSpot: connect, overview, start (src/hubspot)
     recordRoutes(api, { pool, guard, HttpError }); // smart lists, SMS templates, snippets, workflow folders, tasks, ... (src/records)
 
     /* contacts */

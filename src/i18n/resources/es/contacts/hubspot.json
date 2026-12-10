@@ -1,0 +1,102 @@
+{
+  "title": "Importar desde HubSpot",
+  "description": "Trae contactos, empresas y negocios directamente de tu cuenta de HubSpot.",
+  "steps": {
+    "objects": "Paso {{n}} de {{total}}: elige qué importar",
+    "map": "Paso {{n}} de {{total}}: elige a dónde van las propiedades de HubSpot",
+    "options": "Paso {{n}} de {{total}}: opciones"
+  },
+  "loading": "Cargando…",
+  "reading": "Leyendo tu cuenta de HubSpot…",
+  "load_failed": "No se pudo leer HubSpot.",
+  "retry": "Reintentar",
+  "how": {
+    "app": "En HubSpot, abre Configuración > Integraciones > Aplicaciones privadas y crea una aplicación privada.",
+    "scopes": "En su pestaña de permisos (Scopes), agrega estos permisos de lectura:",
+    "token": "Crea la aplicación, copia su token de acceso y pégalo aquí."
+  },
+  "token": "Token de acceso de la aplicación privada",
+  "token_hint": "Se guarda cifrado en el servidor. No se vuelve a mostrar.",
+  "connect": "Conectar",
+  "connected": "Conectado",
+  "portal": "Cuenta de HubSpot {{id}}",
+  "disconnect": "Desconectar",
+  "disconnect_title": "¿Desconectar HubSpot?",
+  "disconnect_body": "El token de acceso se elimina aquí. Lo importado se conserva. Una importación en curso se detiene.",
+  "ask_admin": "HubSpot aún no está conectado. Pide a un administrador de esta subcuenta que lo conecte.",
+  "missing_scope": "La aplicación privada no puede leerlos. Agrega el permiso de lectura en HubSpot para importarlos.",
+  "count_one": "{{n}} registro",
+  "count_other": "{{n}} registros",
+  "sample": "Ejemplos: {{name}}",
+  "objects": {
+    "contacts": {
+      "label": "Contactos",
+      "hint": "Personas, con las bajas de correo que tienen en HubSpot."
+    },
+    "companies": {
+      "label": "Empresas",
+      "hint": "Una empresa con el mismo nombre que una existente no se agrega dos veces."
+    },
+    "deals": {
+      "label": "Negocios",
+      "hint": "Se convierten en oportunidades del pipeline que elijas."
+    }
+  },
+  "links": "Vincular los contactos con su empresa",
+  "links_hint": "Usa las empresas importadas de HubSpot, ahora o antes.",
+  "search": "Buscar propiedades",
+  "property": "Propiedad de HubSpot",
+  "goes_to": "Va a",
+  "field_for": "Campo para {{name}}",
+  "do_not_import": "No importar",
+  "create_field": "Crear el campo personalizado \"{{name}}\"",
+  "field_created": "Campo personalizado \"{{name}}\" creado",
+  "more_properties_one": "{{count}} propiedad más: búscala para encontrarla.",
+  "more_properties_other": "{{count}} propiedades más: búscalas para encontrarlas.",
+  "standard_fields": "Campos estándar",
+  "custom_fields": "Campos personalizados",
+  "fields": {
+    "companies": {
+      "name": "Nombre",
+      "website": "Sitio web",
+      "phone": "Teléfono",
+      "email": "Correo electrónico",
+      "industry": "Sector",
+      "address": "Dirección",
+      "city": "Ciudad",
+      "state": "Estado o provincia",
+      "postal_code": "Código postal",
+      "country": "País",
+      "description": "Descripción"
+    },
+    "deals": {
+      "title": "Nombre de la oportunidad",
+      "value": "Valor",
+      "currency": "Moneda",
+      "close_date": "Fecha de cierre",
+      "source": "Origen"
+    }
+  },
+  "pipeline": "Pipeline al que van los negocios",
+  "stage_for": "Etapa para {{name}}",
+  "won": "Ganado",
+  "lost": "Perdido",
+  "mode": "Contactos y empresas que ya tienes",
+  "modes": {
+    "create_update": "Agregar los nuevos y actualizar los existentes",
+    "create": "Solo agregar los nuevos"
+  },
+  "again": "Puedes repetir la importación cuando quieras: lo importado antes de HubSpot se actualiza, no se agrega dos veces.",
+  "tags": "Agregar estas etiquetas",
+  "add_tag": "Agregar una etiqueta",
+  "remove_tag": "Quitar la etiqueta {{tag}}",
+  "skip_workflows": "No activar flujos de trabajo",
+  "skip_workflows_hint": "Ningún flujo de trabajo se inicia por esta importación.",
+  "opt_outs": "Quienes se dieron de baja del correo en HubSpot quedan aquí en No molestar para correo. Una importación nunca quita No molestar.",
+  "next": "Siguiente",
+  "back": "Atrás",
+  "start": "Iniciar importación",
+  "started": "Importación de HubSpot iniciada. Síguela en Acciones masivas.",
+  "more_properties_many": "{{count}} propiedades más: búscalas para encontrarlas.",
+  "count_many": "{{n}} registros"
+}

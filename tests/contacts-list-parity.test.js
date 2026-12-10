@@ -99,7 +99,7 @@ describe('columns', () => {
 describe('import history', () => {
   it('rows from import jobs: file, object, counts, who, errors', async () => {
     const { importHistoryRow, filterImportRows, IMPORT_TYPE_LIST } = await import('../src/lib/importHistoryModel.js');
-    assert.deepEqual(IMPORT_TYPE_LIST, ['contacts_import', 'companies_import', 'opportunities_import']);
+    assert.deepEqual(IMPORT_TYPE_LIST, ['contacts_import', 'companies_import', 'opportunities_import', 'hubspot_import']);
     const job = { id: 'j1', schema_version: 2, type: 'contacts_import', status: 'completed_with_errors', total: 10, file_name: 'leads.csv',
       stats: { created: 6, updated: 2, failed: 2 }, errors: [{ row: 3, reason: 'Bad email' }], created_by: { name: 'Priya' }, created_at: '2026-12-10T10:00:00Z', completed_at: '2026-12-10T10:01:00Z' };
     const r = importHistoryRow(job);

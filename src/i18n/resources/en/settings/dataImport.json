@@ -1,6 +1,6 @@
 {
   "title": "Import Data",
-  "description": "Bring contacts into this sub-account from a CSV file. Every import is logged below.",
+  "description": "Bring contacts into this sub-account from a CSV file or from HubSpot. Every import is logged below.",
   "team_member": "Team Member",
   "user": "User",
   "view_details": "View job details",
@@ -18,9 +18,8 @@
     "dedupe": "Automatic deduplication"
   },
   "hubspot": {
-    "soon": "Coming soon",
     "title": "Import from HubSpot",
-    "body": "A direct HubSpot migration is not available yet. Export your contacts from HubSpot as a CSV file (Contacts → Export) and bring them in with the CSV import."
+    "body": "Connect your HubSpot account and bring in contacts, companies and deals, with their fields, stages and email opt-outs."
   },
   "source": {
     "csv": "CSV File"

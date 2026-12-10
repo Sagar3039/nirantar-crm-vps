@@ -26,6 +26,7 @@ export const ERROR_SAMPLE_MAX = 100;
 
 export const TYPES = {
   contacts_import: { en: "Import contacts", module: "contacts", category: "import", noun: "rows" },
+  hubspot_import: { en: "Import from HubSpot", module: "contacts", category: "import", noun: "rows" },
   contacts_delete: { en: "Delete contacts", module: "contacts", category: "delete", noun: "contacts" },
   contacts_add_tags: { en: "Add tags", module: "contacts", category: "tags", noun: "contacts" },
   contacts_remove_tags: { en: "Remove tags", module: "contacts", category: "tags", noun: "contacts" },
@@ -310,17 +311,17 @@ export function statTiles(view) {
   const s = view?.stats || {};
   const t = view?.type || "";
   const tiles = [{ key: "total", label: lt(`bulkAction.tiles.total.${view?.noun || "items"}`, {}, `Total ${view?.noun || "items"}`), value: num(view?.total), tone: "neutral" }];
-  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
+  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import" || t === "hubspot_import") {
     tiles.push(
       { key: "created", label: lt("bulkAction.tiles.created", {}, "Created"), value: num(s.created ?? (view?.legacy ? s.succeeded : 0)), tone: "green" },
       { key: "updated", label: lt("bulkAction.tiles.updated", {}, "Updated"), value: num(s.updated), tone: "blue" },
-      { key: "duplicates", label: lt("bulkAction.tiles.duplicates", {}, "Duplicates skipped"), value: num(s.duplicates ?? (t === "opportunities_import" ? 0 : s.skipped)), tone: "amber" },
+      { key: "duplicates", label: lt("bulkAction.tiles.duplicates", {}, "Duplicates skipped"), value: num(s.duplicates ?? (t === "opportunities_import" || t === "hubspot_import" ? 0 : s.skipped)), tone: "amber" },
     );
     if (num(s.no_match)) tiles.push({ key: "no_match", label: lt("bulkAction.tiles.no_match", {}, "No matching contact"), value: num(s.no_match), tone: "amber" });
     // The duplicate rule (server/src/lib/contactMatch.js): updated by email / left unchanged by a phone match.
     if (t === "contacts_import" && num(s.updated_by_email)) tiles.push({ key: "updated_by_email", label: lt("bulkAction.tiles.updated_by_email", {}, "Updated by email"), value: num(s.updated_by_email), tone: "blue" });
     if (t === "contacts_import" && num(s.unchanged_by_phone)) tiles.push({ key: "unchanged_by_phone", label: lt("bulkAction.tiles.unchanged_by_phone", {}, "Left unchanged (phone match)"), value: num(s.unchanged_by_phone), tone: "neutral" });
-    if (t === "opportunities_import" && num(s.skipped)) tiles.push({ key: "skipped", label: lt("bulkAction.tiles.skipped", {}, "Skipped"), value: num(s.skipped), tone: "amber" });
+    if ((t === "opportunities_import" || t === "hubspot_import") && num(s.skipped)) tiles.push({ key: "skipped", label: lt("bulkAction.tiles.skipped", {}, "Skipped"), value: num(s.skipped), tone: "amber" });
     // Imported rows where a value didn't fit its field (not a date, not an option, ...): that value was left out.
     if (num(s.warnings)) tiles.push({ key: "warnings", label: lt("bulkAction.tiles.warnings", {}, "Values left out"), value: num(s.warnings), tone: "amber" });
     tiles.push({ key: "failed", label: lt("bulkAction.tiles.failed", {}, "Failed"), value: num(s.failed), tone: "red" });
@@ -380,7 +381,7 @@ export function summaryLine(view) {
   const t = view.type;
   // "7 created": a count and its word, in the person's language (the number as the English screens show it)
   const part = (key, count, english) => lt(`bulkAction.summary.${key}`, { count: num(count), n: num(count).toLocaleString("en-US") }, english);
-  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import") {
+  if (t === "contacts_import" || t === "opportunities_import" || t === "companies_import" || t === "hubspot_import") {
     if (num(s.created) || !view.legacy) parts.push(part("created", s.created, "{{n}} created"));
     else parts.push(part("imported", s.succeeded, "{{n}} imported"));
     if (num(s.updated)) parts.push(part("updated", s.updated, "{{n}} updated"));

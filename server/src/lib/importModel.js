@@ -204,7 +204,7 @@ export function importPlanner({ mode, deduplicationSettings } = {}) {
     // No email match but the same phone: the existing contact stays as it is, in every mode (nothing written).
     if (match.by === "phone") plan.push({ action: "skip", row, reason: "phone_match", target });
     else if (mode === "create_update" || mode === "update") plan.push({ action: "update", row, target, by: match.by });
-    else plan.push({ action: "skip", row, reason: "duplicate" });
+    else plan.push({ action: "skip", row, reason: "duplicate", target });
   };
   return { addExisting, add, plan };
 }

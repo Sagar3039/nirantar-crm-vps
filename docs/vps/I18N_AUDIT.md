@@ -10,13 +10,13 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 923 | 906 | 513 | 288 | 20714 | 98.6% |
+| 925 | 906 | 514 | 291 | 20781 | 98.6% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 22976 | 22976 | 100% | 270 | 0 | 0 |
+| es | 23070 | 23070 | 100% | 270 | 0 | 0 |
 
 ## Modules
 
@@ -33,11 +33,12 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | customFields | 1 | 0 | 13 | 0 | 0% |
 | platformMessages | 3 | 1 | 8 | 0 | 0% |
 | hooks | 11 | 10 | 5 | 0 | 0% |
-| import | 2 | 1 | 3 | 0 | 0% |
+| import | 3 | 1 | 5 | 64 | 92.8% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
 | pwa | 1 | 0 | 2 | 0 | 0% |
 | account:AccountSuggestions | 1 | 0 | 1 | 0 | 0% |
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
+| settings | 73 | 72 | 1 | 3318 | 100% |
 | access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountAIAgents | 1 | 1 | 0 | 88 | 100% |
 | account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
@@ -64,7 +65,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | bulk | 6 | 6 | 0 | 83 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 46 | 46 | 0 | 2122 | 100% |
+| contacts | 46 | 46 | 0 | 2125 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
 | conversations | 45 | 45 | 0 | 1292 | 100% |
 | dashboard | 2 | 2 | 0 | 39 | 100% |
@@ -72,7 +73,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
 | landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 243 | 243 | 0 | 856 | 100% |
+| lib | 244 | 244 | 0 | 856 | 100% |
 | marketing | 51 | 51 | 0 | 1928 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
@@ -82,7 +83,6 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | public | 9 | 9 | 0 | 195 | 100% |
 | recordings | 5 | 5 | 0 | 109 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
-| settings | 73 | 73 | 0 | 3318 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
 | subaccounts | 3 | 3 | 0 | 146 | 100% |
@@ -186,11 +186,12 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>import: 3 in 1 files</summary>
+<details><summary>import: 5 in 2 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/components/import/FieldPicker.jsx | 3 | 0 | baseline |
+| src/components/import/HubSpotImport.jsx | 2 | 64 |  |
 
 </details>
 
@@ -223,6 +224,14 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/Opportunities.jsx | 1 | 0 | baseline |
+
+</details>
+
+<details><summary>settings: 1 in 1 files</summary>
+
+| File | Hard-coded | Translated | |
+|---|---:|---:|---|
+| src/components/settings/ImportDataSection.jsx | 1 | 58 |  |
 
 </details>
 

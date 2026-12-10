@@ -1,6 +1,6 @@
 {
   "title": "Importar datos",
-  "description": "Trae contactos a esta subcuenta desde un archivo CSV. Cada importación queda registrada abajo.",
+  "description": "Trae contactos a esta subcuenta desde un archivo CSV o desde HubSpot. Cada importación queda registrada abajo.",
   "team_member": "Miembro del equipo",
   "user": "Usuario",
   "view_details": "Ver detalles del trabajo",
@@ -18,9 +18,8 @@
     "dedupe": "Eliminación automática de duplicados"
   },
   "hubspot": {
-    "soon": "Próximamente",
     "title": "Importar desde HubSpot",
-    "body": "Aún no está disponible una migración directa desde HubSpot. Exporta tus contactos de HubSpot como archivo CSV (Contacts → Export) y tráelos con la importación CSV."
+    "body": "Conecta tu cuenta de HubSpot y trae contactos, empresas y negocios, con sus campos, etapas y bajas de correo."
   },
   "source": {
     "csv": "Archivo CSV"

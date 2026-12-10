@@ -1,0 +1,100 @@
+{
+  "title": "Import from HubSpot",
+  "description": "Bring contacts, companies and deals straight from your HubSpot account.",
+  "steps": {
+    "objects": "Step {{n}} of {{total}}: choose what to import",
+    "map": "Step {{n}} of {{total}}: choose where HubSpot's properties go",
+    "options": "Step {{n}} of {{total}}: options"
+  },
+  "loading": "Loading…",
+  "reading": "Reading your HubSpot account…",
+  "load_failed": "HubSpot could not be read.",
+  "retry": "Try again",
+  "how": {
+    "app": "In HubSpot, open Settings > Integrations > Private apps and create a private app.",
+    "scopes": "On its Scopes tab, add these read scopes:",
+    "token": "Create the app, copy its access token and paste it here."
+  },
+  "token": "Private app access token",
+  "token_hint": "Kept encrypted on the server. It is never shown again.",
+  "connect": "Connect",
+  "connected": "Connected",
+  "portal": "HubSpot account {{id}}",
+  "disconnect": "Disconnect",
+  "disconnect_title": "Disconnect HubSpot?",
+  "disconnect_body": "The access token is deleted here. What was imported stays. An import that is running stops.",
+  "ask_admin": "HubSpot is not connected yet. Ask an admin of this sub-account to connect it.",
+  "missing_scope": "The private app may not read these. Add the read scope in HubSpot to import them.",
+  "count_one": "{{n}} record",
+  "count_other": "{{n}} records",
+  "sample": "Examples: {{name}}",
+  "objects": {
+    "contacts": {
+      "label": "Contacts",
+      "hint": "People, with the email opt-outs they have in HubSpot."
+    },
+    "companies": {
+      "label": "Companies",
+      "hint": "A company with the same name as one you have is not added twice."
+    },
+    "deals": {
+      "label": "Deals",
+      "hint": "They become opportunities in a pipeline you choose."
+    }
+  },
+  "links": "Link contacts to their company",
+  "links_hint": "Uses the companies imported from HubSpot, now or before.",
+  "search": "Search properties",
+  "property": "HubSpot property",
+  "goes_to": "Goes to",
+  "field_for": "Field for {{name}}",
+  "do_not_import": "Do not import",
+  "create_field": "Create the custom field \"{{name}}\"",
+  "field_created": "Custom field \"{{name}}\" created",
+  "more_properties_one": "{{count}} more property: search to find it.",
+  "more_properties_other": "{{count}} more properties: search to find them.",
+  "standard_fields": "Standard fields",
+  "custom_fields": "Custom fields",
+  "fields": {
+    "companies": {
+      "name": "Name",
+      "website": "Website",
+      "phone": "Phone",
+      "email": "Email",
+      "industry": "Industry",
+      "address": "Street address",
+      "city": "City",
+      "state": "State",
+      "postal_code": "Postal code",
+      "country": "Country",
+      "description": "Description"
+    },
+    "deals": {
+      "title": "Opportunity name",
+      "value": "Value",
+      "currency": "Currency",
+      "close_date": "Close date",
+      "source": "Source"
+    }
+  },
+  "pipeline": "Pipeline the deals go to",
+  "stage_for": "Stage for {{name}}",
+  "won": "Won",
+  "lost": "Lost",
+  "mode": "Contacts and companies you already have",
+  "modes": {
+    "create_update": "Add new ones and update existing ones",
+    "create": "Only add new ones"
+  },
+  "again": "Run the import again at any time: records imported from HubSpot before are updated, not added twice.",
+  "tags": "Add these tags",
+  "add_tag": "Add a tag",
+  "remove_tag": "Remove the tag {{tag}}",
+  "skip_workflows": "Do not trigger workflows",
+  "skip_workflows_hint": "No workflow starts because of this import.",
+  "opt_outs": "People who opted out of email in HubSpot are set to Do Not Disturb for email here. An import never removes Do Not Disturb.",
+  "next": "Next",
+  "back": "Back",
+  "start": "Start import",
+  "started": "HubSpot import started. Follow it under Bulk Actions."
+}

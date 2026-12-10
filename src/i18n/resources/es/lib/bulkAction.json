@@ -1,6 +1,7 @@
 {
   "types": {
     "contacts_import": "Importar contactos",
+    "hubspot_import": "Importar desde HubSpot",
     "contacts_delete": "Eliminar contactos",
     "contacts_add_tags": "Agregar etiquetas",
     "contacts_remove_tags": "Quitar etiquetas",
