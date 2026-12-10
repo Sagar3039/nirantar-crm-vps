@@ -103,14 +103,30 @@ async function getDoc(db, type, id, { forUpdate = false } = {}) {
   return fromRow(rows[0]);
 }
 
+/* ---- "only assigned data" (Users.restrict_assigned_data) --- */
+const ownContact = (t) => `${t}.contact_id`;
+const invoiceContact = (t, idSql) => `(SELECT i.contact_id FROM pay_invoices i WHERE i.id = ${idSql} AND i.sub_account_id = ${t}.sub_account_id)`;
+/** The kinds that belong to a customer -> the SQL of that contact's id. Products, links and coupons belong to nobody. */
+const OF_A_CUSTOMER = {
+  invoice: ownContact,
+  estimate: ownContact,
+  subscription: ownContact,
+  transaction: (t) => `coalesce(${t}.contact_id, CASE WHEN ${t}.doc->>'source' = 'invoice' THEN ${invoiceContact(t, `${t}.doc->>'source_id'`)} END)`,
+  credit_note: (t) => `coalesce(${t}.doc->>'contact_id', ${invoiceContact(t, `${t}.invoice_id`)})`,
+};
+const assignedSql = (contactSql, t, n) => `EXISTS (SELECT 1 FROM contacts c WHERE c.sub_account_id = ${t}.sub_account_id AND c.id = ${contactSql} AND c.assigned_to = $${n} AND c.deleted_at IS NULL)`;
+/** Reports: payments of contacts assigned to $n only. */
+export const assignedTransactionsSql = (n) => assignedSql(OF_A_CUSTOMER.transaction("pay_transactions"), "pay_transactions", n);
+
 /* ---- the service ------------------------------------------------------------------------------------------------ */
 
 /**
  * deps: pool, providers (providers.createProviders()), notify { email({ accountId, to, subject, html, text, replyTo, senderName }),
  * sms({ accountId, to, message, contactId }) } (either may be missing: delivery then says so), appUrl (the web app origin
- * for /pay/... links), clock, actor (outbox actor of the writes).
+ * for /pay/... links), clock, actor (outbox actor of the writes), onlyUid (a person limited to their assigned data: only
+ * the payments of contacts assigned to them; everything else reads as not found).
  */
-export function createPaymentsService({ pool, providers, notify = {}, appUrl = "", storePdf = null, clock = () => Date.now(), actor = { type: "system", id: "payments" } }) {
+export function createPaymentsService({ pool, providers, notify = {}, appUrl = "", storePdf = null, clock = () => Date.now(), actor = { type: "system", id: "payments" }, onlyUid = null }) {
   const tx = (fn) => withTx(pool, actor, fn);
   const today = () => iso(clock()).slice(0, 10);
   const base = () => String(appUrl || "").replace(/\/+$/, "");
@@ -276,10 +292,21 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     return { mode: p.name, connected: p.configured, server_ready: p.configured, online_checkout: Boolean(p.capabilities?.hostedCheckout), livemode: Boolean(p.live), ...providers.info(s) };
   }
 
+  /* ---- "only assigned data" ---- */
+  const scoped = (type) => Boolean(onlyUid && OF_A_CUSTOMER[type]);
+  /** SQL: this row's customer is a contact assigned to `$n`. No contact on it = not theirs. */
+  const mineSql = (type, n) => assignedSql(OF_A_CUSTOMER[type](TABLE[type]), TABLE[type], n);
+  /** A limited person writes only for their own contacts. */
+  async function assertMine(accountId, contactId, db = pool) {
+    if (!onlyUid) return;
+    const { rows } = await db.query("SELECT 1 FROM contacts WHERE sub_account_id = $1 AND id = $2 AND assigned_to = $3 AND deleted_at IS NULL", [accountId, String(contactId || ""), onlyUid]);
+    if (!rows[0]) throw new BillingError("permission-denied", "Pick a contact that is assigned to you.");
+  }
+
   /* ---- CRUD ---- */
   async function list(type, accountId) {
     if (!TABLE[type]) throw bad("Unknown resource.");
-    const { rows } = await pool.query(`SELECT id, doc FROM ${TABLE[type]} WHERE sub_account_id = $1 ORDER BY created_at DESC LIMIT 1000`, [accountId]);
+    const { rows } = await pool.query(`SELECT id, doc FROM ${TABLE[type]} WHERE sub_account_id = $1${scoped(type) ? ` AND ${mineSql(type, 2)}` : ""} ORDER BY created_at DESC LIMIT 1000`, scoped(type) ? [accountId, onlyUid] : [accountId]);
     return rows.map(fromRow);
   }
 
@@ -287,6 +314,10 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     if (!TABLE[type] || !id) throw bad("Not found.");
     const d = await getDoc(db, type, id, opts);
     if (!d || d.account_id !== accountId) throw bad("Not found.");
+    if (scoped(type)) {
+      const { rows } = await db.query(`SELECT 1 FROM ${TABLE[type]} WHERE id = $1 AND ${mineSql(type, 2)}`, [String(id), onlyUid]);
+      if (!rows[0]) throw bad("Not found.");
+    }
     return d;
   }
 
@@ -442,6 +473,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       } catch (err) { throw bad(err.message); }
       doc = { name, description: str(input.description, 500), price_cents: cents(input.price_cents, "Price"), interval, interval_count: count, trial_days: trial, currency: prev?.currency || settings.currency, is_active: input.is_active !== false, hsn_sac: hsn, gst_rate: rate };
     } else if (type === "invoice" || type === "estimate") {
+      await assertMine(accountId, input.contact_id);
       doc = (await buildDocument(type, accountId, input, { settings, prev: id ? await getOwned(type, accountId, id) : null })).doc;
     } else if (type === "link") {
       let items = cleanItems(input.items);
@@ -745,6 +777,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     const amount = cents(input.amount_cents, "Amount");
     if (amount <= 0) throw bad("Amount must be greater than zero.");
     const method = ["cash", "cheque", "bank_transfer", "upi", "other"].includes(input.method) ? input.method : "other";
+    await assertMine(accountId, input.contact_id);
     const status = input.status === "pending" ? "pending" : "succeeded";
     const { currency } = await getSettings(accountId);
     const id = newId();
@@ -891,6 +924,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     if (product.interval === "one_time") throw bad("Pick a recurring product.");
     const contact = cleanContact(input);
     if (!contact.customer_name && !contact.customer_email) throw bad("Customer name or email is required.");
+    await assertMine(accountId, contact.contact_id);
     const nowMs = clock();
     const trialDays = Number(product.trial_days || 0);
     const anchor = trialDays > 0 ? nowMs + trialDays * DAY : nowMs;
@@ -1051,8 +1085,9 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
 
   /** Text-to-pay: a sent invoice for a contact (amount or product). */
   async function createPaymentLinkForContact(accountId, { contactId, amountCents = null, productId = null, description = "", send = null }) {
-    const c = (await pool.query("SELECT id, first_name, last_name, full_name, email, phone FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL", [accountId, String(contactId || "")])).rows[0];
+    const c = (await pool.query("SELECT id, first_name, last_name, email, phone FROM contacts WHERE sub_account_id = $1 AND id = $2 AND deleted_at IS NULL", [accountId, String(contactId || "")])).rows[0];
     if (!c) throw bad("Contact not found.");
+    await assertMine(accountId, c.id);
     let items;
     if (productId) {
       const p = await getOwned("product", accountId, productId);
@@ -1062,7 +1097,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       if (amt < 50) throw bad("Enter an amount of at least 0.50.");
       items = [{ name: str(description, 120) || "Payment", qty: 1, unit_cents: amt }];
     }
-    const inv = await save("invoice", accountId, { customer_name: c.full_name || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "Customer", customer_email: c.email || "", customer_phone: c.phone || "", contact_id: c.id, items, title: str(description, 120) || "Invoice" });
+    const inv = await save("invoice", accountId, { customer_name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "Customer", customer_email: c.email || "", customer_phone: c.phone || "", contact_id: c.id, items, title: str(description, 120) || "Invoice" });
     const sent = await invoiceAction(accountId, inv.id, "send", { channels: send || { email: false, sms: false } });
     return { ok: true, type: "invoice", id: inv.id, url: sent.url, amount_cents: inv.total_cents, token: inv.public_token, number: sent.number, delivery: sent.delivery };
   }
@@ -1107,7 +1142,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     estimateAction, estimateRespond, cancelSubscription, resumeSubscription, createSubscription, stats, findByToken, getPublic, createCheckout, confirmCheckout,
     processProviderEvent, createPaymentLinkForContact, payerContactId, pdfOwned, pdfPublic, reserveNumber, businessFor, writeDoc: (db, type, id, doc) => writeDoc(db, type, id, doc),
     getDocTx: (db, type, id) => getDoc(db, type, id, { forUpdate: true }), tx, publicUrl,
-    withActor: (a) => createPaymentsService({ pool, providers, notify, appUrl, storePdf, clock, actor: a }),
+    withActor: (a, opts = {}) => createPaymentsService({ pool, providers, notify, appUrl, storePdf, clock, actor: a, onlyUid: opts.onlyUid || null }),
   };
 }
 

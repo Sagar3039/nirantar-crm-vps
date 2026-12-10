@@ -13,6 +13,7 @@
  *                                         30 days vs the 30 before, pending tasks, messages / calls, open deals)
  *   agencyDashboard(req, agencyId, ids)   the same numbers of several PostgreSQL sub-accounts, summed (agency Dashboard)
  */
+import { assignedTransactionsSql } from "../payments/service.js";
 import { createRequire } from "node:module";
 import { withTx } from "../db/tx.js";
 import * as tenancy from "../repo/tenancy.js";
@@ -161,11 +162,11 @@ async function loadDeals(db, accountId, restrictedTo) {
   return rows.map(dealDoc);
 }
 
-async function loadTransactions(db, accountId, range) {
+async function loadTransactions(db, accountId, range, restrictedTo = null) {
   const { rows } = await db.query(
     `SELECT id, status, amount_cents, doc, created_at FROM pay_transactions WHERE sub_account_id = $1
-       AND ($2::timestamptz IS NULL OR created_at >= $2) AND ($3::timestamptz IS NULL OR created_at <= $3)`,
-    [accountId, range.from === null ? null : new Date(range.from), range.to === null ? null : new Date(range.to)],
+       AND ($2::timestamptz IS NULL OR created_at >= $2) AND ($3::timestamptz IS NULL OR created_at <= $3)${restrictedTo ? ` AND ${assignedTransactionsSql(4)}` : ""}`,
+    [accountId, range.from === null ? null : new Date(range.from), range.to === null ? null : new Date(range.to), ...(restrictedTo ? [restrictedTo] : [])],
   );
   return rows.map((r) => ({ ...(r.doc || {}), id: r.id, status: r.status, amount_cents: Number(r.amount_cents), created_at: new Date(r.created_at).toISOString() }));
 }
@@ -180,7 +181,7 @@ export async function loadAccount(db, accountId, { range, tz, access = {}, wantP
     part("campaigns", db.query("SELECT * FROM campaigns WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(campaignDoc)), []),
     part("pipelines", db.query("SELECT * FROM pipelines WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(pipelineDoc)), []),
     part("calendars", db.query("SELECT * FROM booking_calendars WHERE sub_account_id = $1", [accountId]).then((r) => r.rows.map(calendarDoc)), []),
-    access.payments && wantPayments ? part("payments", loadTransactions(db, accountId, range), null) : Promise.resolve(null),
+    access.payments && wantPayments ? part("payments", loadTransactions(db, accountId, range, access.restrictedTo || null), null) : Promise.resolve(null),
   ]);
   return { sums: R.addDocs(R.emptySums(), rollups, tz), deals, campaigns, pipelines, calendars, transactions, failed };
 }

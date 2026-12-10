@@ -12,9 +12,10 @@
  *     POST /v1/hooks/payments/razorpay                Razorpay webhook (X-Razorpay-Signature on the raw body), 503 until configured
  * Permissions as paymentsCaller + guard.assertPaymentsAction: viewers never; staff by the My Staff Payments boxes
  * (view_payments / record_payments / refund_payments); settings only for sub-account admins. Billing locks apply.
+ * "Only assigned data" staff see and change only the payments of contacts assigned to them.
  */
 import { createHash } from "node:crypto";
-import { isAdminOf } from "../auth/permissions.js";
+import { isAdminOf, seesOnlyAssigned } from "../auth/permissions.js";
 import { STATUS_OF } from "../billing/core.js";
 import { hit, clientIp } from "../lib/rateLimit.js";
 import { withTx } from "../db/tx.js";
@@ -49,7 +50,7 @@ export function paymentsRoutes(api, { pool, guard, HttpError, svc }) {
     // Live previews while somebody types have their own allowance, per person.
     const used = action === "preview" ? await hit(pool, "payments_preview", `${ctx.accountId}:${ctx.uid}`, 120) : await hit(pool, "payments", ctx.accountId, 150);
     if (!used.ok) throw new HttpError(429, "resource-exhausted", "Too many requests. Try again in a minute.");
-    return { ...ctx, admin, s: svc.withActor(ctx.actor) };
+    return { ...ctx, admin, s: svc.withActor(ctx.actor, { onlyUid: seesOnlyAssigned(ctx) ? ctx.uid : null }) };
   }
 
   api.post("/callables/paymentsHub", async (req) => {

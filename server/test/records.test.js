@@ -139,6 +139,14 @@ describe("account records", () => {
     assert.equal((await call("POST", R("Payment"), "agencyOwner", { record: { amount: 1 } })).statusCode, 403);
     assert.equal((await call("PATCH", `${R("Payment")}/payLegacy00000000001`, "agencyOwner", { patch: { amount: 1 } })).statusCode, 403);
     assert.equal((await call("DELETE", `${R("Payment")}/payLegacy00000000001`, "staff")).statusCode, 403);
+    // "only assigned data" staff: only the history of contacts assigned to them
+    assert.equal((await ok("GET", R("Payment"), undefined, "staff")).records.length, 1);
+    assert.equal((await ok("GET", R("Payment"), undefined, "restricted")).records.length, 0);
+    assert.equal((await call("GET", `${R("Payment")}/payLegacy00000000001`, "restricted")).statusCode, 404);
+    await db.pool.query("INSERT INTO contacts (id, sub_account_id, agency_id, first_name, assigned_to) VALUES ('c_rec_pay', 'S1', 'A1', 'P', 'restricted')");
+    await upsertRecordDoc(db.pool, "Payment", "payLegacy00000000001", { sub_account_id: "S1", agency_id: "A1", amount: 500, status: "paid", contact_id: "c_rec_pay" });
+    assert.equal((await ok("GET", R("Payment"), undefined, "restricted")).records.length, 1);
+    assert.equal((await ok("GET", `${R("Payment")}/payLegacy00000000001`, undefined, "restricted")).record.amount, 500);
     await ok("DELETE", `${R("Payment")}/payLegacy00000000001`);
   });
 

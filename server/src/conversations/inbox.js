@@ -12,7 +12,7 @@
  * Everything is read per sub-account with indexes and LIMITs (FranNest: ~170k contacts).
  */
 import { withTx } from "../db/tx.js";
-import { isAdminOf } from "../auth/permissions.js";
+import { checkStaffBox, isAdminOf, seesOnlyAssigned } from "../auth/permissions.js";
 import { newId } from "../lib/ids.js";
 import { DEFAULT_SLA, SLA_CHANNELS, SlaError, normalizeSlaSettings, slaState, slaTargets, slaVariant } from "./sla.js";
 import * as M from "./model.js";
@@ -140,8 +140,15 @@ export async function responseStats(db, accountId, { from, to }, config, now = D
   };
 }
 
+/** May this person see the contact's payments? "View payments", and for "only assigned data" staff their own contact. */
+async function seesPayments(db, ctx, contactId) {
+  if (!checkStaffBox(ctx, "payments", "view_payments", "view payments").ok) return false;
+  if (!seesOnlyAssigned(ctx)) return true;
+  return Boolean((await db.query("SELECT 1 FROM contacts WHERE sub_account_id = $1 AND id = $2 AND assigned_to = $3", [ctx.accountId, contactId, ctx.uid])).rows[0]);
+}
+
 /** The thread's "Activities": records of the contact other than messages, newest first, at most `limit` per kind. */
-export async function threadActivities(db, accountId, contactId, { limit = 50 } = {}) {
+export async function threadActivities(db, accountId, contactId, { limit = 50, payments = true } = {}) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), 100);
   const [appts, deals, pays, invoices, ai] = await Promise.all([
     db.query(`SELECT id, title, status, start_time, end_time, created_at, updated_at FROM appointments
@@ -149,9 +156,9 @@ export async function threadActivities(db, accountId, contactId, { limit = 50 } 
     db.query(`SELECT d.id, d.title, d.status, d.stage, d.value, d.currency, d.created_at, d.updated_at FROM deals d
                WHERE d.sub_account_id = $1 AND (d.contact_id = $2 OR EXISTS (SELECT 1 FROM deal_contacts dc WHERE dc.sub_account_id = d.sub_account_id AND dc.deal_id = d.id AND dc.contact_id = $2))
                ORDER BY d.updated_at DESC LIMIT ${n}`, [accountId, contactId]),
-    db.query(`SELECT id, status, amount_cents, doc ->> 'currency' AS currency, created_at FROM pay_transactions
+    !payments ? { rows: [] } : db.query(`SELECT id, status, amount_cents, doc ->> 'currency' AS currency, created_at FROM pay_transactions
                WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC LIMIT ${n}`, [accountId, contactId]),
-    db.query(`SELECT id, status, number, total_cents, doc ->> 'currency' AS currency, due_date, created_at, updated_at FROM pay_invoices
+    !payments ? { rows: [] } : db.query(`SELECT id, status, number, total_cents, doc ->> 'currency' AS currency, due_date, created_at, updated_at FROM pay_invoices
                WHERE sub_account_id = $1 AND contact_id = $2 ORDER BY created_at DESC LIMIT ${n}`, [accountId, contactId]),
     db.query(`SELECT id, type, left(coalesce(body, ''), 200) AS preview, data ->> 'ai_agent_id' AS agent_id, sender_id, created_at FROM activities
                WHERE sub_account_id = $1 AND contact_id = $2 AND direction = 'outbound' AND data ->> 'ai_generated' = 'true'
@@ -288,6 +295,6 @@ export function inboxRoutes(api, { pool, HttpError, guard }) {
     const ctx = await guard(req, req.params.accountId, VIEW);
     const k = M.parseConversationKey(req.params.key);
     if (!k.contactId) return { activities: [] };
-    return { activities: await threadActivities(pool, ctx.accountId, k.contactId, { limit: req.query?.limit }) };
+    return { activities: await threadActivities(pool, ctx.accountId, k.contactId, { limit: req.query?.limit, payments: await seesPayments(pool, ctx, k.contactId) }) };
   });
 }

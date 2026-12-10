@@ -16,7 +16,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 23072 | 23072 | 100% | 270 | 2 | 0 |
+| es | 23074 | 23074 | 100% | 270 | 2 | 0 |
 
 ## Modules
 

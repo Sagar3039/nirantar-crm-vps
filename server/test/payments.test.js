@@ -11,7 +11,7 @@ import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { addInterval, computeTotals, reminderDue, couponProblem, monthlyValue } from "../src/payments/model.js";
 import { createProviders, createManualProvider, normalizeRazorpayEvent } from "../src/payments/providers.js";
-import { createPaymentsService } from "../src/payments/service.js";
+import { assignedTransactionsSql, createPaymentsService } from "../src/payments/service.js";
 import { paymentsSweep, localDay } from "../src/payments/sweeps.js";
 import { handleRazorpayWebhook } from "../src/payments/routes.js";
 import { eventsFromOutbox } from "../src/workflows/sources.js";
@@ -101,6 +101,95 @@ describe("providers", () => {
     assert.throws(() => rzp.verifyWebhook(Buffer.from(body), {}), /Invalid webhook signature/);
     assert.equal(rzp.verifyPaymentSignature("order_IluGWxBm9U8zJ8", "pay_IluGWxBm9U8zJ8", "7c7fe7c123d9b6724cf7f80d877f285d06eaa0dc45a87c1fbf75b25a0ee98e04"), true);
     assert.equal(rzp.verifyPaymentSignature("order_IluGWxBm9U8zJ8", "pay_other", "7c7fe7c123d9b6724cf7f80d877f285d06eaa0dc45a87c1fbf75b25a0ee98e04"), false);
+  });
+});
+
+describe("only assigned data", () => {
+  const seen = [];
+  const add = async (id, assigned) => db.pool.query("INSERT INTO contacts (id, sub_account_id, agency_id, first_name, assigned_to) VALUES ($1, 'S1', 'A1', $1, $2)", [id, assigned]);
+  after(async () => {
+    for (const t of ["invoices", "estimates", "transactions", "subscriptions", "products", "credit_notes", "number_series"]) await db.pool.query(`DELETE FROM pay_${t} WHERE sub_account_id = 'S1'`);
+    await db.pool.query("DELETE FROM contacts WHERE id = ANY($1)", [seen]);
+  });
+
+  test("a restricted person sees and changes only the payments of contacts assigned to them", async () => {
+    seen.push("c_mine", "c_theirs");
+    await add("c_mine", "restricted");
+    await add("c_theirs", "staff");
+    const make = (type, contact_id) => ok({ action: "save", type, item: { customer_name: "X", contact_id, items: [item("Work", 10000)] } });
+    const made = {};
+    for (const type of ["invoice", "estimate"]) made[type] = { mine: await make(type, "c_mine"), theirs: await make(type, "c_theirs"), none: await make(type, null) };
+    for (const who of ["mine", "theirs"]) {
+      const id = made.invoice[who].id;
+      await ok({ action: "invoice_action", id, op: "send", payload: { channels: {} } });
+      await ok({ action: "invoice_action", id, op: "record_payment", payload: { method: "cash" } });
+    }
+    const product = await ok({ action: "save", type: "product", item: { name: "Plan", price_cents: 5000, interval: "month" } });
+    const subs = {};
+    for (const who of ["mine", "theirs"]) subs[who] = await ok({ action: "create_subscription", item: { product_id: product.id, customer_name: "X", contact_id: `c_${who}` } });
+    // a payment that only its invoice ties to a contact
+    await db.pool.query("UPDATE pay_transactions SET contact_id = NULL WHERE sub_account_id = 'S1'");
+
+    const ids = async (type, uid) => (await ok({ action: "list", type }, uid)).items.map((x) => x.id);
+    for (const type of ["invoice", "estimate", "transaction", "subscription"]) {
+      const all = await ids(type, "agencyOwner");
+      const mine = await ids(type, "restricted");
+      assert.equal(mine.length, 1, type);
+      assert.ok(all.length > 1 && all.includes(mine[0]), type);
+    }
+    assert.deepEqual(await ids("invoice", "restricted"), [made.invoice.mine.id]);
+    assert.equal((await ids("product", "restricted")).length, 1, "the catalogue is everybody's");
+    const stats = (await ok({ action: "status" }, "restricted")).stats;
+    assert.deepEqual([stats.transactions, stats.active_subscriptions], [1, 1]);
+
+    const refused = async (body) => { const r = await hub(body, "restricted"); assert.ok(r.statusCode >= 400 && r.statusCode < 500, `${JSON.stringify(body)} -> ${r.statusCode} ${r.body}`); };
+    const theirs = made.invoice.theirs.id;
+    const theirTx = (await ids("transaction", "agencyOwner")).find((x) => x !== undefined && !seen.includes(x));
+    const myTx = (await ids("transaction", "restricted"))[0];
+    const otherTx = (await ids("transaction", "agencyOwner")).find((x) => x !== myTx);
+    assert.ok(theirTx && otherTx);
+    for (const id of [theirs, made.invoice.none.id]) await refused({ action: "get", type: "invoice", id });
+    await refused({ action: "get", type: "estimate", id: made.estimate.theirs.id });
+    await refused({ action: "pdf", type: "invoice", id: theirs });
+    await refused({ action: "preview", type: "invoice", id: theirs });
+    await refused({ action: "invoice_action", id: theirs, op: "resend" });
+    await refused({ action: "delete", type: "invoice", id: made.invoice.none.id });
+    await refused({ action: "estimate_action", id: made.estimate.theirs.id, op: "convert" });
+    await refused({ action: "refund", id: otherTx });
+    await refused({ action: "cancel_subscription", id: subs.theirs.id });
+    await refused({ action: "save", type: "invoice", id: made.invoice.none.id, item: { customer_name: "X", contact_id: "c_mine", items: [item("a", 100)] } });
+    await refused({ action: "save", type: "invoice", id: made.invoice.mine.id, item: { customer_name: "X", contact_id: "c_theirs", items: [item("a", 100)] } });
+    await refused({ action: "save", type: "invoice", item: { customer_name: "X", items: [item("a", 100)] } });
+    await refused({ action: "manual_payment", item: { amount_cents: 100, contact_id: "c_theirs" } });
+    await refused({ action: "create_subscription", item: { product_id: product.id, customer_name: "X", contact_id: "c_theirs" } });
+    await refused({ action: "payment_link_for_contact", contactId: "c_theirs", amountCents: 1000 });
+
+    await ok({ action: "get", type: "invoice", id: made.invoice.mine.id }, "restricted");
+    await ok({ action: "pdf", type: "invoice", id: made.invoice.mine.id }, "restricted");
+    await ok({ action: "save", type: "invoice", item: { customer_name: "X", contact_id: "c_mine", items: [item("a", 100)] } }, "restricted");
+    await ok({ action: "manual_payment", item: { amount_cents: 100, contact_id: "c_mine" } }, "restricted");
+    const pay = await ok({ action: "payment_link_for_contact", contactId: "c_mine", amountCents: 1000 }, "restricted");
+    assert.match(pay.url, /\/pay\/invoice\//);
+    // reassigned away: gone at once
+    await db.pool.query("UPDATE contacts SET assigned_to = 'staff' WHERE id = 'c_mine'");
+    assert.equal((await ids("invoice", "restricted")).length, 0);
+    assert.equal((await ids("invoice", "staff")).length, 5, "staff without the limit still see all");
+  });
+
+  test("conversation activities and reports follow the same rule", async () => {
+    const kinds = async (contact, uid) => {
+      const r = await app.inject({ method: "GET", url: `/v1/accounts/S1/conversations/${contact}/activities`, headers: auth(uid) });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().activities.filter((a) => ["invoice", "payment"].includes(a.kind)).length;
+    };
+    assert.ok(await kinds("c_theirs", "staff") > 0);
+    assert.equal(await kinds("c_theirs", "restricted"), 0);
+    assert.equal(await kinds("c_theirs", "payOff"), 0, "no Payments access: no amounts in the thread");
+    await db.pool.query("UPDATE contacts SET assigned_to = 'restricted' WHERE id = 'c_mine'");
+    assert.ok(await kinds("c_mine", "restricted") > 0);
+    const { rows } = await db.pool.query(`SELECT id FROM pay_transactions WHERE sub_account_id = $1 AND ${assignedTransactionsSql(2)}`, ["S1", "restricted"]);
+    const all = await db.pool.query("SELECT id FROM pay_transactions WHERE sub_account_id = 'S1'");
+    assert.ok(rows.length > 0 && rows.length < all.rows.length);
   });
 });
 

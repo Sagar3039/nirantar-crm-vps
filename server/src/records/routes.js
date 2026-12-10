@@ -15,6 +15,7 @@
  * route's sub-account, never from the body.
  */
 import { withTx } from "../db/tx.js";
+import { seesOnlyAssigned } from "../auth/permissions.js";
 import { isId, newId } from "../lib/ids.js";
 
 /** Collection -> { module, write?: action for every write, admin?: writes need a sub-account admin, check?(doc) }. */
@@ -37,7 +38,7 @@ export const COLLECTIONS = Object.freeze({
   ContactFile: { module: "contacts", check: (d) => typeof d.contact_id === "string" && d.contact_id.length > 0 || "A contact file needs contact_id." },
   InvoiceTemplate: { module: "payments", check: (d) => (["invoice", "estimate"].includes(d.kind) && typeof d.name === "string" && d.name.trim().length > 0 && Array.isArray(d.items)) || "A template needs a name, a kind and items." },
   // Legacy Payment history (read-only, firestore.rules: create / update false; admins may delete). Loaded by the importer.
-  Payment: { module: "payments", readOnly: true, admin: true },
+  Payment: { module: "payments", readOnly: true, admin: true, ofContact: true },
 });
 export const RECORD_COLLECTIONS = Object.keys(COLLECTIONS);
 
@@ -130,6 +131,9 @@ export function recordRoutes(api, { pool, guard, HttpError }) {
     const r = await db.query("DELETE FROM account_records WHERE collection = $1 AND id = $2 AND sub_account_id = $3", [collection, id, ctx.accountId]);
     return r.rowCount > 0;
   }
+  /** "Only assigned data" staff read a customer's records only when that contact is assigned to them. */
+  const ownOnly = (s, ctx) => (s.ofContact && seesOnlyAssigned(ctx) ? ctx.uid : null);
+  const OWN_SQL = (n) => `($${n}::text IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.sub_account_id = account_records.sub_account_id AND c.id = account_records.doc->>'contact_id' AND c.assigned_to = $${n} AND c.deleted_at IS NULL))`;
   const removeKeys = (v) => (Array.isArray(v) ? v.map(String).filter((k) => KEY_RE.test(k) && !SERVER_KEYS.has(k)) : []);
 
   api.get("/accounts/:accountId/records/:collection", async (req) => {
@@ -144,8 +148,8 @@ export function recordRoutes(api, { pool, guard, HttpError }) {
     }
     const limit = Math.max(1, Math.min(Number(req.query?.limit) || MAX_LIST, MAX_LIST));
     const { rows } = await pool.query(
-      `SELECT * FROM account_records WHERE sub_account_id = $1 AND collection = $2 AND doc @> $3::jsonb ORDER BY created_at DESC, id LIMIT $4`,
-      [ctx.accountId, req.params.collection, JSON.stringify(where), limit],
+      `SELECT * FROM account_records WHERE sub_account_id = $1 AND collection = $2 AND doc @> $3::jsonb AND ${OWN_SQL(5)} ORDER BY created_at DESC, id LIMIT $4`,
+      [ctx.accountId, req.params.collection, JSON.stringify(where), limit, ownOnly(s, ctx)],
     );
     return { records: rows.map(recordDoc) };
   });
@@ -154,7 +158,7 @@ export function recordRoutes(api, { pool, guard, HttpError }) {
     const s = spec(req);
     const ctx = await guard(req, req.params.accountId, need(s, "view"));
     const id = idOf(req.params.id);
-    const row = (await pool.query("SELECT * FROM account_records WHERE collection = $1 AND id = $2 AND sub_account_id = $3", [req.params.collection, id, ctx.accountId])).rows[0];
+    const row = (await pool.query(`SELECT * FROM account_records WHERE collection = $1 AND id = $2 AND sub_account_id = $3 AND ${OWN_SQL(4)}`, [req.params.collection, id, ctx.accountId, ownOnly(s, ctx)])).rows[0];
     if (!row) fail(404, "not-found", "Record not found.");
     return { record: recordDoc(row) };
   });
