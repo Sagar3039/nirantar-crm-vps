@@ -70,7 +70,7 @@ const headers = () => [...document.querySelectorAll('thead th')].map((th) => nor
 
 db.companies = [
   { id: 'c1', name: 'Acme', industry: 'Retail', city: 'Austin', state: 'TX', country: 'US', website: 'acme.test' },
-  { id: 'c2', name: 'Beta Health', industry: 'Health', city: 'Boston', state: 'MA', country: 'US' },
+  { id: 'c2', name: 'Beta Health', industry: 'Health', city: 'Boston', state: 'MA', country: 'US', custom_fields: { f1: 'Gold' } },
   { id: 'c3', name: 'Cobalt', industry: 'Retail', city: 'Austin', state: 'TX', country: 'US' },
 ];
 const contacts = [
@@ -78,7 +78,7 @@ const contacts = [
   { id: 'p3', first_name: 'Cy', company: 'Cobalt' },
 ];
 const root = createRoot(document.getElementById('root'));
-await act(async () => { root.render(h(MemoryRouter, null, h(React.Fragment, null, h(CompaniesView, { accountId: 'acc1', contacts }), h(ConfirmHost)))); });
+await act(async () => { root.render(h(MemoryRouter, null, h(React.Fragment, null, h(CompaniesView, { accountId: 'acc1', contacts, companyFields: [{ id: 'f1', field_name: 'Account Tier', field_type: 'Text' }, { id: 'f2', field_name: 'Business Website', field_type: 'Text' }] }), h(ConfirmHost)))); });
 await settle(15);
 
 check('table lists the companies, most contacts first', JSON.stringify(rowNames()) === JSON.stringify(['Acme', 'Cobalt', 'Beta Health']), JSON.stringify(rowNames()));
@@ -144,6 +144,53 @@ await click(confirmBtn);
 await settle(10);
 check('delete removes the selected companies', db.deleted.sort().join(',') === 'c1,c3', db.deleted.join(','));
 check('selection cleared', !document.body.textContent.includes('2 selected'));
+
+// Edit: saved custom fields are shown and kept; a custom field that repeats the form's own input is left out
+await click(btn('Edit Beta Health'));
+check('edit form leaves out "Business Website" (the form has Website)', !document.body.textContent.includes('Business Website') && document.body.textContent.includes('Account Tier'));
+await setValue(document.querySelector('#biz-domain'), 'beta.test');
+await act(async () => { document.querySelector('#biz-domain').closest('form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); });
+await settle(10);
+check('editing a company keeps its custom fields', db.updated[0]?.custom_fields?.f1 === 'Gold', JSON.stringify(db.updated));
+check('domain is saved', db.updated[0]?.domain === 'beta.test', JSON.stringify(db.updated));
+
+// Add: "Save and add another" saves and stays open, empty; a failed save never says "added"
+const nameInput = () => document.querySelector('#biz-domain')?.closest('form').querySelector('input');
+await click(btn('Add Company'));
+check('titled Company', document.body.textContent.includes('Add New Company'));
+await setValue(nameInput(), 'Delta');
+await setValue(document.querySelector('#biz-country'), 'Canada');
+await click(btn('Save and add another'));
+await settle(10);
+check('save and add another saves', db.created[0]?.name === 'Delta' && db.created[0]?.country === 'Canada', JSON.stringify(db.created));
+check('and leaves an empty form open', nameInput()?.value === '', String(nameInput()?.value));
+db.failCreate = true;
+toasts.list.length = 0;
+await setValue(nameInput(), 'Echo');
+await click(btn('Save Company'));
+await settle(10);
+check('a failed save is reported as failed', !toasts.list.some((t) => t.type === 'success') && toasts.list.some((t) => t.type === 'error'), JSON.stringify(toasts.list));
+await act(async () => { document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await settle();
+check('Escape closes the form', !nameInput());
+
+// Saved lists: save the view as a list, change it, save the change, back to All, delete it
+await setValue(document.querySelector('select[aria-label="Sort"]'), document.querySelector('select[aria-label="Sort"]').options[1].value);
+await click(btn('List'));
+await setValue(document.querySelector('input[aria-label="List name"]'), 'By name');
+await act(async () => { document.querySelector('input[aria-label="List name"]').closest('form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); });
+await settle(10);
+check('a list is saved with its sort', db.lists[0]?.name === 'By name' && !!db.lists[0]?.sort?.key, JSON.stringify(db.lists));
+check('and opened, with nothing left to save', btn('By name')?.getAttribute('aria-pressed') === 'true' && !btn('Save changes to list'));
+await setValue(document.querySelector('select[aria-label="Sort"]'), '');
+check('changing the view offers to save it', !!btn('Save changes to list'));
+await click(btn('Save changes to list'));
+check('the change is saved', db.lists[0]?.sort === null, JSON.stringify(db.lists));
+await open(btn('Options for the list By name'));
+await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => norm(b.textContent) === 'Delete list'));
+await click([...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((b) => norm(b.textContent) === 'Delete list'));
+await settle(10);
+check('the list is deleted, the companies stay', db.lists.length === 0 && !btn('By name') && rowNames().length > 0, JSON.stringify(db.lists));
+
 const page = await server.ssrLoadModule('/src/components/contacts/tabs/CompaniesView.jsx');
 check('module loaded', !!page.default);
 check('no React errors', !errors.some((e) => /Warning|Error/.test(e)), errors.join(' | '));
