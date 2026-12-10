@@ -1,6 +1,5 @@
-import AiAssistMenu from "@/components/ai/AiAssistMenu";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { scopedList } from "@/lib/accountDocs";
 import { toast } from "sonner";
 import {
@@ -13,22 +12,22 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { payHub, saveBase64Pdf, saveBase64File } from "@/lib/billingApi";
-import { toMinor, currencySymbol } from "@/lib/money";
-import { STATE_OPTIONS, GST_RATES, CURRENCIES, gstinProblem, gstinState, taxKind, previewGst, financialYearShort, previousMonth } from "@/lib/gstModel";
+import { payHub, saveBase64File } from "@/lib/billingApi";
+import { STATE_OPTIONS, GST_RATES, CURRENCIES, gstinProblem, gstinState, financialYearShort, previousMonth } from "@/lib/gstModel";
+import { toCents, fromCents as dollars, gstOf, toApiItems, fromApiItems, documentTotals } from "@/lib/invoiceDoc";
+import {
+  copy, pageUrl, today, money, day, sym, INTERVALS, intervalLabel, IconBtn, run, reportDelivery, ItemsEditor, TotalsBox, SendDialog, downloadPdf, kindLabel,
+} from "@/components/payments/shared";
 import { SubAccountStripeConnect } from "@/components/billing/StripeConnectPanel";
-import { Panel, Loading, ErrorBox, useAsync, fmtMoney, fmtDate, TH, TD, TR } from "@/components/billing/shared";
+import { Panel, Loading, ErrorBox, useAsync, TH, TD, TR } from "@/components/billing/shared";
 import {
   Page, PageHeader, PageTabs, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, SearchInput, Field, NativeSelect, Pagination, FormDialog,
 } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { paymentRecordView } from "@/lib/paymentDisplay";
-import { localDayKey, parseCalendarDay } from "@/lib/localeDefaults";
-import { fromMinor } from "@/lib/money";
-import { useContactPicker } from "@/hooks/useContactPicker";
 import { useTranslation } from "@/i18n/react";
 import { t as tr, currentLanguage } from "@/i18n";
-import { formatCurrency, formatDate, formatDateTime, formatList, isEnglish } from "@/i18n/format";
+import { isEnglish } from "@/i18n/format";
 
 /* ================================================================ helpers */
 const TAB_KEYS = ["transactions", "invoices", "credit_notes", "estimates", "products", "links", "subscriptions", "coupons", "settings"];
@@ -55,28 +54,6 @@ const methodLabel = (method) => {
   const raw = String(method || "—").replace(/_/g, " ");
   return tr(`payments:shared.method.${raw.replace(/ /g, "_")}`, { defaultValue: raw });
 };
-const copy = async (text, ok = tr("payments:shared.copy.link_copied")) => { try { await navigator.clipboard.writeText(text); toast.success(ok); } catch { toast.error(tr("payments:shared.copy.failed")); } };
-const pageUrl = (type, token) => `${window.location.origin}/pay/${type}/${token}`;
-// The viewer's calendar day (overdue flags, coupon expiry, default due dates); toISOString() gave the UTC day, which is
-// yesterday in IST until 05:30.
-const today = () => localDayKey(new Date());
-const addDaysYmd = (ymd, days) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
-const dollars = (cents) => (cents == null ? "" : String(cents / 100));
-/** Typed amount -> integer minor units (no float drift); empty is 0, anything unreadable NaN (the server refuses it). */
-const toCents = (v, cur = "usd") => (v === "" || v == null ? 0 : toMinor(String(v), String(cur).toUpperCase()));
-/** Minor units in a currency ("₹1,23,456.00" for INR, "$97.00"); other interface languages format it their way. */
-const money = (minor, cur) => {
-  const code = String(cur || "usd").toUpperCase();
-  if (isEnglish() || !/^[A-Z]{3}$/.test(code)) return fmtMoney(minor, code);
-  return formatCurrency(fromMinor(Number(minor) || 0, code), code);
-};
-/** A calendar day (or a timestamp with its time) in the interface language. */
-const day = (iso, withTime = false) => {
-  if (isEnglish()) return fmtDate(iso, withTime);
-  const d = iso ? parseCalendarDay(iso) : null;
-  return d ? (withTime ? formatDateTime(d) : formatDate(d)) : "-";
-};
-const sym = (cur) => currencySymbol(String(cur || "usd").toUpperCase());
 /** "Indian rupee (INR)": the model's English name, or the interface language's name for the currency (Intl). */
 const currencyName = (code, english) => {
   if (isEnglish() || typeof Intl.DisplayNames !== "function") return english;
@@ -85,17 +62,6 @@ const currencyName = (code, english) => {
     return name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} (${code.toUpperCase()})` : english;
   } catch { return english; }
 };
-/** The account's GST profile when GST invoicing is on (Settings -> GST), else null. */
-const gstOf = (settings) => (settings?.gst?.enabled ? settings.gst : null);
-const INTERVALS = ["day", "week", "month", "year"];
-const intervalLabel = (interval, count = 1) => {
-  if (interval === "one_time") return tr("payments:shared.interval.one_time");
-  if (!INTERVALS.includes(interval)) return interval;
-  return count > 1 ? tr(`payments:shared.interval.every_${interval}`, { count: Number(count) }) : tr(`payments:shared.interval.${interval}`);
-};
-const IconBtn = ({ label, className, ...props }) => (
-  <Button aria-label={label} title={label} size="icon" variant="ghost" className={cn("h-8 w-8", className)} {...props} />
-);
 function Notice({ children }) {
   return (
     <div className="mx-5 mb-4 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">
@@ -113,14 +79,6 @@ function usePaged(rows, size = 20) {
     : null;
   return { slice, footer };
 }
-const run = async (fn, ok) => { try { const r = await fn(); if (ok) toast.success(ok); return r ?? true; } catch (e) { toast.error(e.message); return null; } };
-const reportDelivery = (d) => {
-  if (!d) return;
-  if (d.email && !d.email.ok) toast.warning(tr("payments:shared.delivery.email_failed", { error: d.email.error }));
-  if (d.sms && !d.sms.ok) toast.warning(tr("payments:shared.delivery.sms_failed", { error: d.sms.error }));
-  const okTo = [d.email?.ok && tr("payments:shared.delivery.by_email", { to: d.email.to }), d.sms?.ok && tr("payments:shared.delivery.by_sms", { to: d.sms.to })].filter(Boolean);
-  if (okTo.length) toast.success(tr("payments:shared.delivery.sent_by", { channels: formatList(okTo) }));
-};
 const Th = ({ children, right }) => <th className={cn(TH, right && "text-right")}>{children}</th>;
 /** The screen-reader header of a table's actions column. */
 const ActionsTh = () => {
@@ -128,287 +86,6 @@ const ActionsTh = () => {
   return <Th><span className="sr-only">{t("shared.table.actions")}</span></Th>;
 };
 
-/* ========================================================== contacts picker */
-const contactName = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.email || c.phone || tr("payments:shared.contact_fallback");
-const contactHasText = (c, text) => {
-  const s = text.toLowerCase();
-  return [contactName(c), c.email, c.phone].some((v) => String(v || "").toLowerCase().includes(s));
-};
-function ContactPicker({ accountId, value, onPick }) {
-  const { t } = useTranslation("payments");
-  const [q, setQ] = useState("");
-  // Any contact can be found: the whole list of a small sub-account, a Firestore search in a large one.
-  const picker = useContactPicker(accountId, { query: q, minChars: 2, preload: false, max: 6, match: contactHasText });
-  const typed = q.trim().length >= 2;
-  const matches = typed ? picker.options : [];
-  const busy = picker.loading || picker.searching;
-  return (
-    <div className="space-y-1.5">
-      <SearchInput value={q} onChange={setQ} placeholder={value ? t("shared.picker.change") : t("shared.picker.search")} size="sm" aria-label={t("shared.picker.search_label")} />
-      {typed && matches.length === 0 && <p role="status" className="px-1 text-[12px] text-ink-3">{busy ? t("shared.picker.searching") : t("shared.picker.none")}</p>}
-      {matches.length > 0 && (
-        <ul className="max-h-44 overflow-y-auto rounded-lg border border-line bg-surface-2">
-          {matches.map((c) => (
-            <li key={c.id}>
-              <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-3 focus-visible:bg-surface-3" onClick={() => { onPick(c); setQ(""); }}>
-                <span className="truncate text-ink">{contactName(c)}</span><span className="truncate text-[12px] text-ink-3">{c.email || c.phone}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================== line items */
-function ItemsEditor({ items, setItems, products, gst = null }) {
-  const { t } = useTranslation("payments");
-  const upd = (i, patch) => setItems(items.map((it, k) => (k === i ? { ...it, ...patch } : it)));
-  const active = products.filter((p) => p.is_active);
-  const fill = (i, p) => upd(i, {
-    name: p.name, price: dollars(p.price_cents), product_id: p.id,
-    ...(gst ? { hsn_sac: p.hsn_sac || gst.default_sac || "", gst_rate: p.gst_rate ?? gst.default_gst_rate ?? 18 } : {}),
-  });
-  return (
-    <fieldset className="space-y-2">
-      <legend className="mb-1.5 block text-[12.5px] font-medium text-ink-2">{gst ? t("shared.items.legend_gst") : t("shared.items.legend")}</legend>
-      {items.map((it, i) => (
-        <div key={i} className="grid grid-cols-12 items-center gap-2">
-          <Input aria-label={t("shared.items.name_label", { n: i + 1 })} className={gst ? "col-span-12 sm:col-span-4" : "col-span-5"} autoComplete="off" value={it.name} onChange={(e) => upd(i, { name: e.target.value, product_id: null })} placeholder={t("shared.items.name_placeholder")} />
-          <Input aria-label={t("shared.items.qty_label", { n: i + 1 })} className={gst ? "col-span-3 sm:col-span-1" : "col-span-2"} type="number" inputMode="numeric" min="1" value={it.qty} onChange={(e) => upd(i, { qty: e.target.value })} placeholder={t("shared.items.qty_placeholder")} />
-          <Input aria-label={t("shared.items.price_label", { n: i + 1 })} className={gst ? "col-span-4 sm:col-span-2" : "col-span-2"} type="number" inputMode="decimal" min="0" step="0.01" value={it.price} onChange={(e) => upd(i, { price: e.target.value })} placeholder={t("shared.items.price_placeholder")} />
-          {gst && (
-            <>
-              <Input aria-label={t("shared.items.hsn_label", { n: i + 1 })} title={t("shared.items.hsn_title")} className="col-span-5 sm:col-span-2 font-mono" inputMode="numeric" maxLength={8} autoComplete="off" value={it.hsn_sac ?? gst.default_sac ?? ""} onChange={(e) => upd(i, { hsn_sac: e.target.value.replace(/\D/g, "") })} placeholder="HSN/SAC" />
-              <NativeSelect aria-label={t("shared.items.rate_label", { n: i + 1 })} size="md" className="col-span-4 sm:col-span-1" value={String(it.gst_rate ?? gst.default_gst_rate ?? 18)} onChange={(e) => upd(i, { gst_rate: Number(e.target.value) })}>
-                {GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
-              </NativeSelect>
-            </>
-          )}
-          <div className={cn("flex gap-1", gst ? "col-span-8 sm:col-span-2" : "col-span-3")}>
-            {active.length > 0 && (
-              <NativeSelect aria-label={t("shared.items.fill_label", { n: i + 1 })} size="md" value="" onChange={(e) => { const p = active.find((x) => x.id === e.target.value); if (p) fill(i, p); }}>
-                <option value="">{t("shared.items.product_placeholder")}</option>
-                {active.map((p) => <option key={p.id} value={p.id}>{p.name}{p.interval !== "one_time" ? ` (${intervalLabel(p.interval, p.interval_count).toLowerCase()})` : ""}</option>)}
-              </NativeSelect>
-            )}
-            {items.length > 1 && <IconBtn type="button" label={t("shared.items.remove", { n: i + 1 })} onClick={() => setItems(items.filter((_, k) => k !== i))} className="h-9 w-9 shrink-0 hover:text-red-300"><Trash2 aria-hidden="true" /></IconBtn>}
-          </div>
-        </div>
-      ))}
-      <Button type="button" size="sm" variant="ghost" onClick={() => setItems([...items, { name: "", qty: 1, price: "" }])}><Plus aria-hidden="true" /> {t("shared.items.add")}</Button>
-    </fieldset>
-  );
-}
-const toApiItems = (items, cur, gst = null) => items.map((i) => ({
-  name: i.name, qty: Number(i.qty || 1), unit_cents: toCents(i.price, cur), product_id: i.product_id || null,
-  ...(gst ? { hsn_sac: i.hsn_sac ?? gst.default_sac ?? "", gst_rate: i.gst_rate ?? gst.default_gst_rate ?? 18 } : {}),
-}));
-const fromApiItems = (items) => items.map((i) => ({ name: i.name, qty: i.qty, price: dollars(i.unit_cents), product_id: i.product_id, hsn_sac: i.hsn_sac, gst_rate: i.gst_rate }));
-/** The buyer of a form: GSTIN, state, country ("IN" unless the customer is abroad). */
-const buyerOf = (e) => ({ gstin: e.customer_gstin || "", state_code: e.customer_state_code || "", country: e.customer_abroad ? (e.customer_country || "").toUpperCase() : "IN" });
-function previewTotals(e, taxRates, cur, gst = null) {
-  const items = toApiItems(e.items, cur, gst).map((i) => ({ ...i, unit_cents: Number.isFinite(i.unit_cents) ? i.unit_cents : 0 }));
-  const sub = items.reduce((s, i) => s + i.qty * i.unit_cents, 0);
-  const disc = Math.round(sub * (Number(e.discount_percent || 0) / 100));
-  if (gst) return { ...previewGst(items, { kind: taxKind(gst, buyerOf(e)), discount: disc }), gst: true };
-  const rate = taxRates.find((r) => r.id === e.tax_rate_id);
-  const tax = Math.round((sub - disc) * ((rate ? rate.percent : 0) / 100));
-  return { sub, disc, tax, total: sub - disc + tax, rate };
-}
-/** How GST applies to a document (gstModel.taxKind: cgst_sgst, igst, zero_rated, none). */
-const kindLabel = (kind) => (kind ? tr(`payments:shared.gst_kind.${kind}`) : "");
-function TotalsBox({ totals, couponNote, cur }) {
-  const { t } = useTranslation("payments");
-  const m = (v) => money(v, cur);
-  return (
-    <dl className="space-y-1 rounded-lg border border-line bg-surface-2 p-3 text-[13px] tabular-nums">
-      <div className="flex justify-between text-ink-2"><dt>{t("shared.totals.subtotal")}</dt><dd>{m(totals.sub)}</dd></div>
-      {totals.disc > 0 && <div className="flex justify-between text-emerald-300"><dt>{t("shared.totals.discount")}</dt><dd>-{m(totals.disc)}</dd></div>}
-      {totals.gst ? (
-        <>
-          <div className="flex justify-between text-ink-3"><dt>{kindLabel(totals.kind)}</dt><dd /></div>
-          {totals.cgst > 0 && <div className="flex justify-between text-ink-2"><dt>CGST</dt><dd>{m(totals.cgst)}</dd></div>}
-          {totals.sgst > 0 && <div className="flex justify-between text-ink-2"><dt>SGST</dt><dd>{m(totals.sgst)}</dd></div>}
-          {totals.igst > 0 && <div className="flex justify-between text-ink-2"><dt>IGST</dt><dd>{m(totals.igst)}</dd></div>}
-        </>
-      ) : totals.tax > 0 && <div className="flex justify-between text-ink-2"><dt>{t("shared.totals.rate", { name: totals.rate?.name || t("shared.totals.tax"), percent: totals.rate?.percent })}</dt><dd>{m(totals.tax)}</dd></div>}
-      <div className="flex justify-between border-t border-line pt-1.5 font-semibold text-ink"><dt>{couponNote ? t("shared.totals.total_before_coupon") : t("shared.totals.total")}</dt><dd>{m(totals.total)}</dd></div>
-    </dl>
-  );
-}
-
-/** Customer GSTIN / state / abroad fields of a GST invoice or estimate. */
-function CustomerGstFields({ edit, set }) {
-  const { t } = useTranslation("payments");
-  const problem = gstinProblem(edit.customer_gstin);
-  const fromGstin = gstinState(edit.customer_gstin);
-  return (
-    <div className="rounded-lg border border-line p-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] font-medium text-ink">{t("shared.customer_gst.title")}</p>
-        <label className="flex items-center gap-2 text-[12.5px] text-ink-2"><Switch checked={Boolean(edit.customer_abroad)} onCheckedChange={(v) => set({ customer_abroad: v, ...(v ? { customer_gstin: "", customer_state_code: "" } : { customer_country: "" }) })} /> {t("shared.customer_gst.abroad")}</label>
-      </div>
-      {edit.customer_abroad ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Field label={t("shared.customer_gst.country")} hint={t("shared.customer_gst.country_hint")}><Input className="uppercase" maxLength={2} autoComplete="off" value={edit.customer_country || ""} onChange={(e) => set({ customer_country: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") })} /></Field>
-          <div className="sm:col-span-2"><Field label={t("shared.customer_gst.address")}><Input autoComplete="off" value={edit.customer_address || ""} onChange={(e) => set({ customer_address: e.target.value })} /></Field></div>
-        </div>
-      ) : (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Field label="GSTIN" hint={problem ? null : t("shared.customer_gst.gstin_hint")} error={problem || null}>
-            <Input className="font-mono uppercase" maxLength={15} autoComplete="off" spellCheck={false} value={edit.customer_gstin || ""} onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); set({ customer_gstin: v, ...(gstinState(v) ? { customer_state_code: gstinState(v) } : {}) }); }} />
-          </Field>
-          <Field label={t("shared.customer_gst.state")} hint={fromGstin ? t("shared.customer_gst.state_from_gstin") : t("shared.customer_gst.state_hint")}>
-            <NativeSelect value={fromGstin || edit.customer_state_code || ""} disabled={Boolean(fromGstin)} onChange={(e) => set({ customer_state_code: e.target.value })}>
-              <option value="">{t("shared.customer_gst.state_unknown")}</option>
-              {STATE_OPTIONS.map(([c, n]) => <option key={c} value={c}>{c} - {n}</option>)}
-            </NativeSelect>
-          </Field>
-          <Field label={t("shared.customer_gst.billing_address")}><Input autoComplete="off" value={edit.customer_address || ""} onChange={(e) => set({ customer_address: e.target.value })} /></Field>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ====================================================== shared doc editor */
-/** Invoice + estimate form (customer, items, discount, tax rate, coupon, notes; invoices: due date + repeat). */
-function DocDialog({ kind, accountId, edit, setEdit, products, settings, onSaved }) {
-  const { t } = useTranslation("payments");
-  const [busy, setBusy] = useState(false);
-  const taxRates = settings?.tax_rates || [];
-  if (!edit) return null;
-  // GST: a document keeps the mode it was made in (an old non-GST draft stays non-GST until it is saved again).
-  const gst = gstOf(settings);
-  const cur = edit.currency || settings?.currency || "usd";
-  const totals = previewTotals(edit, taxRates, cur, gst);
-  const set = (patch) => setEdit({ ...edit, ...patch });
-  const rec = edit.recurring;
-  const save = async () => {
-    setBusy(true);
-    const buyer = buyerOf(edit);
-    const item = {
-      customer_name: edit.customer_name, customer_email: edit.customer_email, customer_phone: edit.customer_phone, contact_id: edit.contact_id || null,
-      title: edit.title, items: toApiItems(edit.items, cur, gst), discount_percent: Number(edit.discount_percent || 0), tax_rate_id: gst ? null : edit.tax_rate_id || null,
-      coupon_code: edit.coupon_code || null, notes: edit.notes, customer_address: edit.customer_address || "",
-      ...(gst ? { customer_gstin: buyer.gstin, customer_state_code: buyer.state_code, customer_country: buyer.country } : {}),
-      ...(kind === "invoice" ? { due_date: edit.due_date || null, recurring: rec?.enabled ? rec : null } : { expires_on: edit.expires_on || null }),
-    };
-    const r = await run(() => payHub(accountId, "save", { type: kind, id: edit.id || null, item }), kind === "invoice" ? (rec?.enabled && !edit.id ? t("shared.doc.toasts.recurring_scheduled") : t("shared.doc.toasts.invoice_saved")) : t("shared.doc.toasts.estimate_saved"));
-    setBusy(false);
-    if (r) { setEdit(null); onSaved(); }
-  };
-  // The words that change with the kind of document (each language words them whole: gender, word order).
-  const k = kind === "invoice" ? (gst ? "tax_invoice" : "invoice") : "estimate";
-  const editTitle = edit.number === "RECURRING" ? t("shared.doc.recurring_invoice") : edit.number || t(`shared.doc.${k}.draft_name`);
-  return (
-    <FormDialog open onOpenChange={(v) => !v && !busy && setEdit(null)} size="lg" title={edit.id ? t("shared.doc.edit_title", { name: editTitle }) : t(`shared.doc.${k}.new_title`)}
-      description={gst && kind === "invoice" ? t("shared.doc.desc_gst_invoice") : t("shared.doc.desc")}
-      onSubmit={save} submitting={busy} submitText={t(`shared.doc.${k}.save`)} submitDisabled={Boolean(gst && gstinProblem(edit.customer_gstin))}>
-      <div className="space-y-4">
-        <Field label={t("shared.doc.contact")} hint={edit.contact_id ? t("shared.doc.contact_linked", { name: edit.customer_name }) : t("shared.doc.contact_hint")}>
-          <ContactPicker accountId={accountId} value={edit.contact_id} onPick={(c) => set({ contact_id: c.id, customer_name: contactName(c), customer_email: c.email || "", customer_phone: c.phone || "" })} />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={t("shared.doc.customer_name")} required><Input autoComplete="off" value={edit.customer_name} onChange={(e) => set({ customer_name: e.target.value })} /></Field>
-          <Field label={t("shared.doc.email")}><Input type="email" autoComplete="off" spellCheck={false} value={edit.customer_email || ""} onChange={(e) => set({ customer_email: e.target.value })} /></Field>
-          <Field label={t("shared.doc.phone")}><Input type="tel" autoComplete="off" value={edit.customer_phone || ""} onChange={(e) => set({ customer_phone: e.target.value })} /></Field>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t(`shared.doc.${k}.title_label`)}><Input autoComplete="off" value={edit.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-          {kind === "invoice"
-            ? !rec?.enabled && <Field label={t("shared.doc.due_date")}><Input type="date" value={edit.due_date || ""} onChange={(e) => set({ due_date: e.target.value })} /></Field>
-            : <Field label={t("shared.doc.valid_until")}><Input type="date" value={edit.expires_on || ""} onChange={(e) => set({ expires_on: e.target.value })} /></Field>}
-        </div>
-        {gst && <CustomerGstFields edit={edit} set={set} />}
-        <ItemsEditor items={edit.items} setItems={(items) => set({ items })} products={products} gst={gst} />
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={t("shared.doc.discount")}><Input type="number" inputMode="decimal" min="0" max="100" value={edit.discount_percent} onChange={(e) => set({ discount_percent: e.target.value })} /></Field>
-          {gst ? (
-            <Field label={t("shared.doc.tax")} hint={t("shared.doc.tax_gst_hint")}>
-              <Input value={kindLabel(totals.kind)} readOnly tabIndex={-1} />
-            </Field>
-          ) : (
-            <Field label={t("shared.doc.tax_rate")} hint={taxRates.length ? null : t("shared.doc.tax_rate_hint")}>
-              <NativeSelect value={edit.tax_rate_id || ""} onChange={(e) => set({ tax_rate_id: e.target.value || null })}>
-                <option value="">{t("shared.doc.no_tax")}</option>
-                {taxRates.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.percent}%)</option>)}
-              </NativeSelect>
-            </Field>
-          )}
-          <Field label={t("shared.doc.coupon_code")}><Input autoComplete="off" spellCheck={false} className="font-mono uppercase" value={edit.coupon_code || ""} onChange={(e) => set({ coupon_code: e.target.value })} /></Field>
-        </div>
-        {kind === "invoice" && !(edit.id && !edit.recurring) && (
-          <div className="rounded-lg border border-line p-3">
-            <div className="flex items-center justify-between gap-3">
-              <div><p className="text-[13px] font-medium text-ink">{t("shared.doc.repeat.title")}</p><p className="text-[12px] text-ink-3">{t("shared.doc.repeat.desc")}</p></div>
-              <Switch aria-label={t("shared.doc.repeat.title")} checked={Boolean(rec?.enabled)} disabled={Boolean(edit.id)} onCheckedChange={(v) => set({ recurring: v ? { enabled: true, interval: "month", interval_count: 1, start_date: today(), end_date: "", due_in_days: settings?.payment_terms_days ?? 14, channels: { email: true, sms: false } } : null })} />
-            </div>
-            {rec?.enabled && (
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <Field label={t("shared.doc.repeat.every")}>
-                  <div className="flex gap-2">
-                    <Input aria-label={t("shared.doc.repeat.count_label")} type="number" min="1" max="12" className="w-16" value={rec.interval_count} onChange={(e) => set({ recurring: { ...rec, interval_count: e.target.value } })} />
-                    <NativeSelect aria-label={t("shared.doc.repeat.interval_label")} value={rec.interval} onChange={(e) => set({ recurring: { ...rec, interval: e.target.value } })}><option value="week">{t("shared.doc.repeat.weeks")}</option><option value="month">{t("shared.doc.repeat.months")}</option><option value="year">{t("shared.doc.repeat.years")}</option></NativeSelect>
-                  </div>
-                </Field>
-                <Field label={t("shared.doc.repeat.first")}><Input type="date" value={rec.start_date} onChange={(e) => set({ recurring: { ...rec, start_date: e.target.value } })} /></Field>
-                <Field label={t("shared.doc.repeat.end")} hint={t("shared.doc.repeat.end_hint")}><Input type="date" value={rec.end_date || ""} onChange={(e) => set({ recurring: { ...rec, end_date: e.target.value } })} /></Field>
-                <Field label={t("shared.doc.repeat.due_after")}><Input type="number" min="0" max="365" value={rec.due_in_days} onChange={(e) => set({ recurring: { ...rec, due_in_days: e.target.value } })} /></Field>
-                <div className="sm:col-span-2 flex flex-wrap items-end gap-4 pb-2 text-[13px] text-ink-2">
-                  <label className="flex items-center gap-2"><Switch checked={rec.channels.email} onCheckedChange={(v) => set({ recurring: { ...rec, channels: { ...rec.channels, email: v } } })} /> {t("shared.doc.repeat.email")}</label>
-                  <label className="flex items-center gap-2"><Switch checked={rec.channels.sms} onCheckedChange={(v) => set({ recurring: { ...rec, channels: { ...rec.channels, sms: v } } })} /> {t("shared.doc.repeat.sms")}</label>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-        <Field label={t("shared.doc.notes")}>
-          <div className="space-y-1">
-            <div className="flex justify-end"><AiAssistMenu value={edit.notes || ""} onChange={(v) => set({ notes: v })} surface="payments" channel="general" label={t("shared.doc.ai")} /></div>
-            <Textarea rows={2} value={edit.notes || ""} onChange={(e) => set({ notes: e.target.value })} />
-          </div>
-        </Field>
-        <TotalsBox totals={totals} couponNote={Boolean(edit.coupon_code)} cur={cur} />
-      </div>
-    </FormDialog>
-  );
-}
-
-/** Choose email and/or SMS before sending. */
-function SendDialog({ target, onClose, onSend }) {
-  const { t } = useTranslation("payments");
-  const [ch, setCh] = useState({ email: true, sms: false });
-  const [busy, setBusy] = useState(false);
-  // A ref, not just state: two clicks in the same frame both see busy === false.
-  const sendingRef = useRef(false);
-  useEffect(() => { if (target) setCh({ email: Boolean(target.customer_email) || !target.customer_phone, sms: !target.customer_email && Boolean(target.customer_phone) }); }, [target]);
-  if (!target) return null;
-  const sendOnce = async (channels) => {
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    setBusy(true);
-    try { await onSend(channels); } finally { sendingRef.current = false; setBusy(false); }
-  };
-  return (
-    <FormDialog open onOpenChange={(v) => !v && !busy && onClose()} size="sm" title={target.number ? t("shared.send.title_number", { number: target.number }) : t("shared.send.title_tax_invoice")} submitText={t("shared.send.submit")} submitting={busy}
-      description={target.kind === "estimate" ? t("shared.send.desc_estimate", { name: target.customer_name }) : target.number ? t("shared.send.desc_invoice", { name: target.customer_name }) : t("shared.send.desc_invoice_issue", { name: target.customer_name })}
-      onSubmit={() => sendOnce(ch)}
-      footerStart={<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => sendOnce({ email: false, sms: false })}>{t("shared.send.mark_sent")}</Button>}>
-      <div className="space-y-3 text-[13px] text-ink-2">
-        <label className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"><span>{t("shared.send.email")} {target.customer_email ? <span className="text-ink-3">({target.customer_email})</span> : <span className="text-ink-3">{t("shared.send.uses_email")}</span>}</span><Switch checked={ch.email} onCheckedChange={(v) => setCh({ ...ch, email: v })} /></label>
-        <label className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"><span>SMS {target.customer_phone ? <span className="text-ink-3">({target.customer_phone})</span> : <span className="text-ink-3">{t("shared.send.uses_phone")}</span>}</span><Switch checked={ch.sms} onCheckedChange={(v) => setCh({ ...ch, sms: v })} /></label>
-      </div>
-    </FormDialog>
-  );
-}
-
-async function downloadPdf(accountId, type, id) {
-  const r = await run(() => payHub(accountId, "pdf", { type, id }));
-  if (r) saveBase64Pdf(r);
-}
 
 /* ============================================================ transactions */
 function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
@@ -502,16 +179,6 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
 }
 
 /* ================================================================ invoices */
-const blankDoc = (kind, settings) => ({
-  customer_name: "", customer_email: "", customer_phone: "", contact_id: null, title: kind === "invoice" ? tr("payments:shared.doc.default_title.invoice") : tr("payments:shared.doc.default_title.estimate"),
-  // Invoices start with today + the account's payment terms (the server applies the same default when left empty).
-  due_date: kind === "invoice" ? addDaysYmd(today(), Number.isFinite(Number(settings?.payment_terms_days)) && settings?.payment_terms_days !== "" ? Number(settings.payment_terms_days) : 7) : "", expires_on: "", discount_percent: 0, tax_rate_id: settings?.default_tax_rate_id || null, coupon_code: "", notes: "", items: [{ name: "", qty: 1, price: "" }],
-  customer_gstin: "", customer_state_code: "", customer_country: "", customer_address: "", customer_abroad: false, currency: settings?.currency || "usd",
-});
-const docForEdit = (d) => ({
-  ...d, items: fromApiItems(d.items), recurring: d.recurring ? { ...d.recurring, enabled: true, end_date: d.recurring.end_date || "" } : null,
-  customer_abroad: Boolean(d.customer_country && d.customer_country !== "IN"),
-});
 /** An invoice that was issued (has its number) and can still take a credit note. */
 const creditable = (inv) => Boolean(inv.number) && inv.number !== "RECURRING" && ["sent", "partially_paid", "paid", "partially_refunded"].includes(inv.status) && (inv.credited_cents || 0) < (inv.total_cents || 0);
 
@@ -543,13 +210,11 @@ function CreditNoteDialog({ accountId, target, onClose, onDone }) {
   );
 }
 
-function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
+function InvoicesTab({ accountId, connected, reloadStatus }) {
   const { t } = useTranslation("payments");
-  const { data, loading, error, reload } = useAsync(async () => {
-    const [inv, prod] = await Promise.all([payHub(accountId, "list", { type: "invoice" }), payHub(accountId, "list", { type: "product" })]);
-    return { invoices: inv.items, products: prod.items };
-  }, [accountId]);
-  const [edit, setEdit] = useState(null);
+  const navigate = useNavigate();
+  const openEditor = (id) => navigate(`/account/${accountId}/payments/invoices/${id}`);
+  const { data, loading, error, reload } = useAsync(async () => ({ invoices: (await payHub(accountId, "list", { type: "invoice" })).items }), [accountId]);
   const [sending, setSending] = useState(null);
   const [crediting, setCrediting] = useState(null);
   const [q, setQ] = useState("");
@@ -585,7 +250,7 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("invoices.title")} desc={t("invoices.desc")}
-      actions={<Button size="sm" onClick={() => setEdit(blankDoc("invoice", settings))}><Plus aria-hidden="true" /> {t("invoices.new")}</Button>}>
+      actions={<Button size="sm" onClick={() => openEditor("new")}><Plus aria-hidden="true" /> {t("invoices.new")}</Button>}>
       {!connected && <Notice>{t("invoices.not_connected")}</Notice>}
       <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput value={q} onChange={setQ} placeholder={t("invoices.search")} size="sm" className="max-w-xs" />
@@ -621,7 +286,7 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
                 </td>
                 <td className={cn(TD, "whitespace-nowrap px-3 text-right")}>
                   {["draft", "sent", "partially_paid"].includes(inv.status) && <Button size="sm" variant="outline" className="mr-1" onClick={() => setSending({ ...inv, kind: "invoice" })}><Send aria-hidden="true" /> {inv.status === "draft" ? t("shared.actions.send") : t("shared.actions.resend")}</Button>}
-                  {["draft", "sent", "recurring"].includes(inv.status) && !(inv.gst && inv.number) && <IconBtn label={t("invoices.actions.edit")} onClick={() => setEdit(docForEdit(inv))}><Pencil aria-hidden="true" /></IconBtn>}
+                  {["draft", "sent", "recurring"].includes(inv.status) && !(inv.gst && inv.number) && <IconBtn label={t("invoices.actions.edit")} onClick={() => openEditor(inv.id)}><Pencil aria-hidden="true" /></IconBtn>}
                   {recurring && <IconBtn label={inv.recurring_active ? t("invoices.actions.stop") : t("invoices.actions.resume")} onClick={() => act(inv, inv.recurring_active ? "stop_recurring" : "resume_recurring", inv.recurring_active ? t("invoices.toasts.stopped") : t("invoices.toasts.resumed"))}>{inv.recurring_active ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</IconBtn>}
                   {!recurring && inv.status !== "draft" && <IconBtn label={t("invoices.actions.copy_link")} onClick={() => copy(pageUrl("invoice", inv.public_token))}><Copy aria-hidden="true" /></IconBtn>}
                   {!recurring && inv.status !== "draft" && <IconBtn label={t("invoices.actions.open_page")} onClick={() => window.open(pageUrl("invoice", inv.public_token), "_blank", "noopener")}><ExternalLink aria-hidden="true" /></IconBtn>}
@@ -635,7 +300,6 @@ function InvoicesTab({ accountId, connected, settings, reloadStatus }) {
           })}</tbody></table></div>
       )}
       {footer}
-      <DocDialog kind="invoice" accountId={accountId} edit={edit} setEdit={setEdit} products={data.products} settings={settings} onSaved={() => { reload(); reloadStatus(); }} />
       <SendDialog target={sending} onClose={() => setSending(null)} onSend={send} />
       <CreditNoteDialog accountId={accountId} target={crediting} onClose={() => setCrediting(null)} onDone={() => { reload(); reloadStatus(); }} />
     </Panel>
@@ -675,13 +339,11 @@ function CreditNotesTab({ accountId }) {
 }
 
 /* =============================================================== estimates */
-function EstimatesTab({ accountId, settings, reloadStatus }) {
+function EstimatesTab({ accountId, reloadStatus }) {
   const { t } = useTranslation("payments");
-  const { data, loading, error, reload } = useAsync(async () => {
-    const [est, prod] = await Promise.all([payHub(accountId, "list", { type: "estimate" }), payHub(accountId, "list", { type: "product" })]);
-    return { estimates: est.items, products: prod.items };
-  }, [accountId]);
-  const [edit, setEdit] = useState(null);
+  const navigate = useNavigate();
+  const openEditor = (id) => navigate(`/account/${accountId}/payments/estimates/${id}`);
+  const { data, loading, error, reload } = useAsync(async () => ({ estimates: (await payHub(accountId, "list", { type: "estimate" })).items }), [accountId]);
   const [sending, setSending] = useState(null);
   const [q, setQ] = useState("");
   const rows = useMemo(() => (data?.estimates || []).filter((e) => !q || [e.number, e.customer_name, e.title].some((v) => String(v || "").toLowerCase().includes(q.toLowerCase()))), [data, q]);
@@ -704,7 +366,7 @@ function EstimatesTab({ accountId, settings, reloadStatus }) {
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("estimates.title")} desc={t("estimates.desc")}
-      actions={<Button size="sm" onClick={() => setEdit(blankDoc("estimate", settings))}><Plus aria-hidden="true" /> {t("estimates.new")}</Button>}>
+      actions={<Button size="sm" onClick={() => openEditor("new")}><Plus aria-hidden="true" /> {t("estimates.new")}</Button>}>
       <Toolbar className="border-b border-line px-5 py-3"><SearchInput value={q} onChange={setQ} placeholder={t("estimates.search")} size="sm" className="max-w-xs" /></Toolbar>
       {rows.length === 0 ? <EmptyState icon={FileSignature} title={data.estimates.length ? t("estimates.empty.no_match") : t("estimates.empty.none")} body={data.estimates.length ? t("shared.try_search") : t("estimates.empty.none_body")} /> : (
         <div className="overflow-x-auto"><table className="w-full">
@@ -719,7 +381,7 @@ function EstimatesTab({ accountId, settings, reloadStatus }) {
               <td className={cn(TD, "whitespace-nowrap px-3 text-right")}>
                 {["draft", "sent", "declined", "expired"].includes(est.status) && <Button size="sm" variant="outline" className="mr-1" onClick={() => setSending({ ...est, kind: "estimate" })}><Send aria-hidden="true" /> {est.status === "draft" ? t("shared.actions.send") : t("shared.actions.resend")}</Button>}
                 {["accepted", "sent"].includes(est.status) && <Button size="sm" variant="outline" className="mr-1" onClick={() => convert(est)}><ArrowRightLeft aria-hidden="true" /> {t("estimates.actions.invoice")}</Button>}
-                {["draft", "sent", "declined", "expired"].includes(est.status) && <IconBtn label={t("estimates.actions.edit")} onClick={() => setEdit(docForEdit(est))}><Pencil aria-hidden="true" /></IconBtn>}
+                {["draft", "sent", "declined", "expired"].includes(est.status) && <IconBtn label={t("estimates.actions.edit")} onClick={() => openEditor(est.id)}><Pencil aria-hidden="true" /></IconBtn>}
                 {["sent", "declined", "expired"].includes(est.status) && <IconBtn label={t("estimates.actions.mark_accepted")} onClick={() => act(est, "mark_accepted", t("estimates.toasts.marked_accepted"))}><CheckCircle2 aria-hidden="true" /></IconBtn>}
                 {est.status !== "draft" && <IconBtn label={t("estimates.actions.copy_link")} onClick={() => copy(pageUrl("estimate", est.public_token))}><Copy aria-hidden="true" /></IconBtn>}
                 <IconBtn label={t("shared.actions.download_pdf")} onClick={() => downloadPdf(accountId, "estimate", est.id)}><Download aria-hidden="true" /></IconBtn>
@@ -729,7 +391,6 @@ function EstimatesTab({ accountId, settings, reloadStatus }) {
             </tr>))}</tbody></table></div>
       )}
       {footer}
-      <DocDialog kind="estimate" accountId={accountId} edit={edit} setEdit={setEdit} products={data.products} settings={settings} onSaved={reload} />
       <SendDialog target={sending} onClose={() => setSending(null)} onSend={send} />
     </Panel>
   );
@@ -830,7 +491,7 @@ function LinksTab({ accountId, connected, settings }) {
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   // A link's payer is not known in advance: GST is previewed (and charged) as a sale within the seller's state.
-  const totals = edit ? previewTotals({ ...edit, discount_percent: 0 }, taxRates, cur, gst) : null;
+  const totals = edit ? documentTotals({ ...edit, discount_percent: 0, tax_percent: 0 }, { taxRates, currency: cur, gst }) : null;
   return (
     <Panel flush title={t("links.title")} desc={t("links.desc")}
       actions={<Button size="sm" onClick={() => setEdit({ name: "", description: "", is_active: true, allow_coupons: true, collect_phone: false, tax_rate_id: settings?.default_tax_rate_id || null, items: [{ name: "", qty: 1, price: "" }] })}><Plus aria-hidden="true" /> {t("links.new")}</Button>}>
@@ -1233,9 +894,9 @@ export default function AccountPayments() {
           hint={live ? (c.livemode ? t("page.gateway.live") : t("page.gateway.test_keys")) : c.connected ? t("page.gateway.no_real_money") : t("page.gateway.connect")} />
       </StatGrid>
       {tab === "transactions" && <TransactionsTab accountId={accountId} isAdmin={isAdmin} reloadStatus={status.reload} currency={settings.currency} />}
-      {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} settings={settings} reloadStatus={status.reload} />}
+      {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} reloadStatus={status.reload} />}
       {tab === "credit_notes" && <CreditNotesTab accountId={accountId} />}
-      {tab === "estimates" && <EstimatesTab accountId={accountId} settings={settings} reloadStatus={status.reload} />}
+      {tab === "estimates" && <EstimatesTab accountId={accountId} reloadStatus={status.reload} />}
       {tab === "products" && <ProductsTab accountId={accountId} settings={settings} />}
       {tab === "links" && <LinksTab accountId={accountId} connected={c.connected} settings={settings} />}
       {tab === "subscriptions" && <SubscriptionsTab accountId={accountId} reloadStatus={status.reload} />}

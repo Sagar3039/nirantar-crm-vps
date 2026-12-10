@@ -2,7 +2,7 @@
  * Payments API.
  *   Signed in (inside /v1, src/app.js):
  *     POST /v1/callables/paymentsHub                  the `paymentsHub` callable: { accountId, action, ... } (status, settings_save,
- *                                                     list, save, delete, invoice_action, estimate_action, manual_payment, refund,
+ *                                                     list, get, save, preview, delete, invoice_action, estimate_action, manual_payment, refund,
  *                                                     cancel_subscription, resume_subscription, create_subscription, pdf,
  *                                                     payment_link_for_contact) - same answers as Firebase
  *     POST /v1/callables/createPaymentLinkForContact  text-to-pay contract
@@ -20,8 +20,8 @@ import { hit, clientIp } from "../lib/rateLimit.js";
 import { withTx } from "../db/tx.js";
 
 const ACTION_BOX = {
-  status: "view_payments", list: "view_payments", pdf: "view_payments",
-  save: "record_payments", delete: "record_payments", invoice_action: "record_payments", estimate_action: "record_payments",
+  status: "view_payments", list: "view_payments", get: "view_payments", pdf: "view_payments",
+  save: "record_payments", preview: "record_payments", delete: "record_payments", invoice_action: "record_payments", estimate_action: "record_payments",
   manual_payment: "record_payments", payment_link_for_contact: "record_payments", cancel_subscription: "record_payments",
   resume_subscription: "record_payments", create_subscription: "record_payments", refund: "refund_payments",
 };
@@ -46,7 +46,9 @@ export function paymentsRoutes(api, { pool, guard, HttpError, svc }) {
       if ((scoped?.role || ctx.profile?.role) === "viewer") throw new HttpError(403, "permission-denied", "Viewers cannot use Payments.");
       if (ADMIN_ONLY.has(action)) throw new HttpError(403, "permission-denied", "Only account admins can change payment settings.");
     }
-    if (!(await hit(pool, "payments", ctx.accountId, 150)).ok) throw new HttpError(429, "resource-exhausted", "Too many requests. Try again in a minute.");
+    // Live previews while somebody types have their own allowance, per person.
+    const used = action === "preview" ? await hit(pool, "payments_preview", `${ctx.accountId}:${ctx.uid}`, 120) : await hit(pool, "payments", ctx.accountId, 150);
+    if (!used.ok) throw new HttpError(429, "resource-exhausted", "Too many requests. Try again in a minute.");
     return { ...ctx, admin, s: svc.withActor(ctx.actor) };
   }
 
@@ -58,11 +60,15 @@ export function paymentsRoutes(api, { pool, guard, HttpError, svc }) {
     try {
       switch (action) {
         case "status": {
-          const [connection, stats, settings] = await Promise.all([s.connection(accountId), s.stats(accountId), s.getSettings(accountId)]);
-          return { connection, stats, settings: s.settingsView(settings), stripe: { configured: false, connect_ready: false, webhook_ready: false, livemode: false }, provider: connection, is_admin: t.admin };
+          const [connection, stats, settings, business] = await Promise.all([s.connection(accountId), s.stats(accountId), s.getSettings(accountId), s.businessFor(accountId)]);
+          return { connection, stats, business, settings: s.settingsView(settings), stripe: { configured: false, connect_ready: false, webhook_ready: false, livemode: false }, provider: connection, is_admin: t.admin };
         }
         case "settings_save": return await s.saveSettings(accountId, data.settings || {});
         case "list": return { items: await s.list(String(data.type), accountId) };
+        case "get":
+          if (!["invoice", "estimate"].includes(data.type)) throw new HttpError(400, "invalid-argument", "Unknown resource.");
+          return { item: await s.getOwned(data.type, accountId, String(data.id || "")) };
+        case "preview": return await s.preview(String(data.type), accountId, { input: data.item || null, id: data.id || null, pdf: Boolean(data.pdf) });
         case "save":
           if (data.type === "coupon" && !t.admin) throw new HttpError(403, "permission-denied", "Only account admins can change coupons.");
           return await s.save(String(data.type), accountId, data.item || {}, data.id || null);

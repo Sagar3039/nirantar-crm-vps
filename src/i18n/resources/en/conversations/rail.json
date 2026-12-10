@@ -156,19 +156,7 @@
     "add_link": "Payment link",
     "link_copied": "Payment link copied. Paste it in your message.",
     "link_ready": "Payment link ready",
-    "open_payments": "Open Payments",
-    "invoice_title": "New invoice",
-    "invoice_for": "For {{name}}",
-    "invoice_save": "Create draft",
-    "invoice_name": "What is it for?",
-    "invoice_name_ph": "e.g., Consultation",
-    "amount": "Amount ({{symbol}})",
-    "due_date": "Due date",
-    "invoice_hint": "The invoice is saved as a draft. Review and send it from Payments.",
-    "title_required": "Say what the invoice is for.",
-    "amount_required": "Enter an amount above zero.",
-    "invoice_saved": "Draft invoice created",
-    "invoice_failed": "The invoice could not be created."
+    "open_payments": "Open Payments"
   },
   "associations": {
     "title": "Manage associations",

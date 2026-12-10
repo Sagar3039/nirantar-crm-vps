@@ -135,19 +135,16 @@
   "doc": {
     "invoice": {
       "new_title": "Nueva factura",
-      "save": "Guardar factura",
       "title_label": "Título de la factura",
       "draft_name": "borrador de factura"
     },
     "tax_invoice": {
       "new_title": "Nueva factura fiscal",
-      "save": "Guardar factura fiscal",
       "title_label": "Título de la factura fiscal",
       "draft_name": "borrador de factura fiscal"
     },
     "estimate": {
       "new_title": "Nuevo presupuesto",
-      "save": "Guardar presupuesto",
       "title_label": "Título del presupuesto",
       "draft_name": "borrador de presupuesto"
     },
@@ -156,17 +153,12 @@
       "estimate": "Presupuesto"
     },
     "recurring_invoice": "Factura recurrente",
-    "edit_title": "Editar {{name}}",
-    "desc_gst_invoice": "Elige un contacto o escribe el cliente y agrega los artículos. La factura recibe su número cuando la envías.",
-    "desc": "Elige un contacto o escribe el cliente y agrega los artículos.",
     "toasts": {
       "recurring_scheduled": "Factura recurrente programada",
       "invoice_saved": "Factura guardada",
       "estimate_saved": "Presupuesto guardado"
     },
-    "contact": "Contacto",
     "contact_linked": "Vinculado a {{name}}. El correo y el SMS van a este contacto.",
-    "contact_hint": "Opcional. Al vincular un contacto se completan sus datos.",
     "customer_name": "Nombre del cliente",
     "email": "Correo electrónico",
     "phone": "Teléfono",

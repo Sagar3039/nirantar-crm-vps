@@ -35,6 +35,7 @@ export const COLLECTIONS = Object.freeze({
   // Bulk actions this browser tab runs itself (bulkActions.startBrowserBulkAction); server jobs are the `jobs` table.
   BulkAction: { module: "general", check: (d) => (d.runner === "browser" && ["in_progress", "completed", "completed_with_errors", "failed", "cancelled"].includes(d.status)) || "Only browser-run bulk actions are kept here." },
   ContactFile: { module: "contacts", check: (d) => typeof d.contact_id === "string" && d.contact_id.length > 0 || "A contact file needs contact_id." },
+  InvoiceTemplate: { module: "payments", check: (d) => (["invoice", "estimate"].includes(d.kind) && typeof d.name === "string" && d.name.trim().length > 0 && Array.isArray(d.items)) || "A template needs a name, a kind and items." },
   // Legacy Payment history (read-only, firestore.rules: create / update false; admins may delete). Loaded by the importer.
   Payment: { module: "payments", readOnly: true, admin: true },
 });
