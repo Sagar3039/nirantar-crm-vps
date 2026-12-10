@@ -276,7 +276,7 @@ function removeHeat(trend, ms, createdMs) {
 const ROUTE_WORDS = new Set((
   "account platform launchpad dashboard contacts import pipelines campaigns automations reports sub-accounts config team snapshots reselling "
   + "add-ons affiliate templates ideas suggestions notifications settings custom conversations calendars opportunities payments documents ai-agents "
-  + "marketing automation sites reputation reporting settings-account phone-system recordings memberships media-storage app-marketplace mobile-app "
+  + "marketing automation sites reputation reporting settings-account phone-system power-dialer recordings memberships media-storage app-marketplace mobile-app "
   + "agencies users no-access status support support-desk"
 ).split(" "));
 

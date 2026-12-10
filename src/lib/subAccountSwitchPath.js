@@ -35,6 +35,7 @@ const SECTIONS = {
   reporting: null,
   "settings-account": null,
   "phone-system": null,
+  "power-dialer": null,
   recordings: null,
   memberships: null,
   "media-storage": null,
