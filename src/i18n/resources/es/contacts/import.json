@@ -79,10 +79,6 @@
     "rows_many": "{{formatted}} filas",
     "rows_other": "{{formatted}} filas",
     "steps": {
-      "start": {
-        "label": "Inicio",
-        "desc": "Selecciona qué importar"
-      },
       "upload": {
         "label": "Subir",
         "desc": "Sube tu archivo y configura las opciones"
@@ -96,23 +92,6 @@
         "desc": "Revisa y confirma la importación"
       }
     },
-    "objects": {
-      "contacts": {
-        "label": "Contactos",
-        "desc": "Registros de contactos y sus datos asociados.",
-        "badge": "Usa Oportunidades > Importar"
-      },
-      "opportunities": {
-        "label": "Oportunidades",
-        "desc": "Negocios, etapas y avance en el embudo. Impórtalas directamente desde Oportunidades > Importar.",
-        "badge": "Usa Oportunidades > Importar"
-      },
-      "companies": {
-        "label": "Empresas",
-        "desc": "Empresas y sus datos.",
-        "badge": "Desactivado hasta que cumplas los requisitos"
-      }
-    },
     "duplicate_rule": {
       "create_update": "Duplicados: el mismo correo actualiza ese contacto (un teléfono nuevo reemplaza al anterior, que se guarda como teléfono adicional); si solo coincide el teléfono, no se cambia; si no coincide ninguno, se crea un contacto nuevo.",
       "update": "Duplicados: el mismo correo actualiza ese contacto (un teléfono nuevo reemplaza al anterior, que se guarda como teléfono adicional); si solo coincide el teléfono, no se cambia; las filas sin ninguno de los dos se omiten.",
@@ -123,20 +102,11 @@
       "create_update": "Crear y actualizar contactos",
       "update": "Actualizar contactos"
     },
-    "start": {
-      "title": "¿Qué vas a importar?",
-      "subtitle": "Los contactos se importan directamente. Los negocios se pueden importar desde Oportunidades > Importar.",
-      "previous_title": "Importaciones anteriores",
-      "previous_body": "Consulta las importaciones anteriores en acciones masivas.",
-      "view_bulk_actions": "Ver acciones masivas"
-    },
     "upload": {
       "sample_downloaded": "Se descargó el archivo CSV de ejemplo",
       "title": "Sube tu archivo",
-      "before": "Antes de subirlo, asegúrate de que tu archivo esté listo para importar.",
+      "before": "Usa una fila para cada contacto.",
       "download_sample": "Descarga un archivo de ejemplo",
-      "or": "o",
-      "learn_more": "más información.",
       "drop_hint": "Haz clic para subir o arrastra y suelta",
       "max_size": "CSV (tamaño máximo 30 MB)",
       "reading": "Leyendo el archivo… {{percent}} % ({{rows}})",
@@ -167,13 +137,11 @@
       "col_column": "Columna del archivo",
       "col_samples": "Valores de ejemplo",
       "col_status": "Estado",
-      "col_object": "Objeto",
       "col_field": "Campo",
       "col_update_empty": "Actualizar valores vacíos",
       "col_add_tag": "Agregar como etiqueta",
       "mapped": "Asignada",
       "not_mapped": "Sin asignar",
-      "object_contact": "Contacto",
       "field_for_column": "Campo para la columna {{header}}",
       "tags_field_note": "Cada contacto recibe sus propias etiquetas de esta columna (separadas por comas).",
       "update_empty_hint": "Desactivado: una celda vacía borra este campo en los contactos que actualiza la importación",
@@ -226,8 +194,8 @@
     },
     "header": {
       "eyebrow": "Contactos",
-      "title": "Importar datos",
-      "subtitle": "Trae contactos, oportunidades y empresas desde un archivo CSV.",
+      "title": "Importar contactos",
+      "subtitle": "Trae contactos desde un archivo CSV.",
       "close": "Cerrar la importación"
     },
     "footer": {
@@ -240,6 +208,15 @@
       "consent": "Confirmo que todas las personas de este archivo aceptaron recibir nuestras comunicaciones, que las contactamos durante el último año y que la lista no proviene de terceros.",
       "preparing": "Preparando… {{percent}} %",
       "start_import": "Iniciar importación"
+    },
+    "other": {
+      "title": "¿Quieres importar otra cosa?",
+      "companies": "Empresas: abre la pestaña Empresas y elige Importar.",
+      "companies_link": "Abrir Empresas",
+      "opportunities": "Oportunidades: abre Oportunidades y elige Importar.",
+      "opportunities_link": "Abrir Oportunidades",
+      "previous": "¿Buscas una importación anterior?",
+      "previous_link": "Ver importaciones anteriores"
     }
   },
   "history": {
@@ -282,6 +259,15 @@
       "started": "Inicio",
       "completed": "Fin",
       "actions": "Acciones"
-    }
+    },
+    "undo": "Deshacer importación",
+    "undo_for": "Deshacer la importación de {{file}}",
+    "undone": "Deshecha",
+    "undo_title": "¿Deshacer la importación de {{file}}?",
+    "undo_body_one": "{{n}} contacto que creó pasa a la papelera, donde puedes restaurarlo durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos.",
+    "undo_body_many": "Los {{n}} contactos que creó pasan a la papelera, donde puedes restaurarlos durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos.",
+    "undo_body_other": "Los {{n}} contactos que creó pasan a la papelera, donde puedes restaurarlos durante 30 días. Los contactos que solo actualizó conservan sus valores nuevos.",
+    "undo_started": "Los contactos se están moviendo a la papelera.",
+    "undo_failed": "No se pudo deshacer la importación. Inténtalo de nuevo."
   }
 }

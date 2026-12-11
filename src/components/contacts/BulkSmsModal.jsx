@@ -24,6 +24,8 @@ import { useSmsProvider } from "@/lib/smsProviderApi";
 import { findTemplate } from "@/lib/smsDlt";
 import { defaultSenderOf, senderLabel, senderOptions } from "@/lib/senderNumbers";
 import { cn } from "@/lib/utils";
+import { accountPhoneCountry } from "@/lib/accountPhoneCountry";
+import { phonePlaceholder } from "@/lib/localeDefaults";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
 
@@ -289,7 +291,7 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], sel
             <div className="space-y-1.5">
               <label htmlFor="bulk-sms-test" className={LABEL}>{t("bulk.sms.test_label")}</label>
               <div className="flex gap-2">
-                <input id="bulk-sms-test" type="tel" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="+91 98765 43210" className="h-9 min-w-0 flex-1 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25" />
+                <input id="bulk-sms-test" type="tel" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder={phonePlaceholder(accountPhoneCountry())} className="h-9 min-w-0 flex-1 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25" />
                 <Button type="button" variant="outline" onClick={sendTest} disabled={testing || sending || !message.trim() || !testTo.trim()} className="shrink-0">
                   {testing && <Loader2 aria-hidden="true" className="animate-spin" />}
                   {t("bulk.message.send_test")}

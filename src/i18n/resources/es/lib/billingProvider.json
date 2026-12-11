@@ -9,6 +9,12 @@
   },
   "invoice_actions": {
     "pay_now": "Pagar ahora",
-    "retry": "Reintentar el pago"
+    "retry": "Reintentar el pago",
+    "how_to_pay": "Cómo pagar"
+  },
+  "manual": {
+    "desc": "No necesitas tarjeta. Te enviamos una factura y la pagas por transferencia bancaria.",
+    "title": "No hace falta tarjeta",
+    "body": "Tus facturas están en la pestaña Facturas. Abre Atención al cliente y pregúntanos cómo pagar una."
   }
 }

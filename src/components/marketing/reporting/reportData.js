@@ -478,19 +478,18 @@ export function fmtCurrency(v, currency = "USD") {
 }
 
 /**
- * A sub-account's currency code: business_currency, else its country's currency, else INR. Same rule as the server
- * (functions/src/lib/accountCurrency.js, reporting/math.js); it used to fall back to USD, so the agency Dashboard and
- * Reports showed "$" for sub-accounts whose own dashboard showed "₹".
+ * A sub-account's currency code: its own (business_currency), else its country's, else USD. Same rule as the deals on the
+ * server (server/src/lib/dealModel.js currencyFor).
  */
 export function currencyOf(subAccount) {
   const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(c) ? c : currencyForCountry(subAccount?.country) || "INR";
+  return /^[A-Z]{3}$/.test(c) ? c : currencyForCountry(subAccount?.country) || "USD";
 }
 
 /** The one currency these sub-accounts share, else null (mixed currencies). */
 export function sharedCurrency(subAccounts = []) {
   const codes = new Set((subAccounts || []).map(currencyOf));
-  return codes.size <= 1 ? [...codes][0] || "INR" : null;
+  return codes.size <= 1 ? [...codes][0] || "USD" : null;
 }
 
 /** Minor units (paise / cents) in the report's currency; plain numbers when currencies are mixed (null). */

@@ -16,6 +16,9 @@
  *     role and access the admin chose, and an e-mail asking them to sign up with that address. Their first sign-in
  *     (ensureUserProfile, or GET /v1/me) moves the placeholder to their Firebase uid - only with a token whose e-mail is
  *     VERIFIED (Google / Apple sign-in, or a confirmed password account), exactly like Firebase's invite placeholders.
+ *     The e-mail's button is /join/<token> (joinLink): the token was sent to that mailbox and nowhere else, so whoever
+ *     signs up with it, as that address, needs no second confirmation e-mail. It ends with the placeholder or after
+ *     INVITE_DAYS; only its hash is kept.
  *   - Someone who already belongs to ANOTHER agency gets a one-use invitation restricted to their address (they accept
  *     it signed in with their own login), as on Firebase. The Firebase version can also pull an existing Auth account
  *     straight in when it can prove the login is theirs (Admin SDK lookups); the VPS always takes the invitation path.
@@ -29,7 +32,7 @@
  * acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile
  */
 import { BRAND } from "../lib/brand.js";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { newId } from "../lib/ids.js";
 import { withTx } from "../db/tx.js";
@@ -67,6 +70,7 @@ export async function buildSystemEmail(db, agencyId, kind, vars, fallback, { cre
 
 const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", sub_account_owner: "Sub-Account Owner", staff: "Staff Member", viewer: "Viewer (Read Only)" };
 const INVITE_DAYS = 14;
+const JOIN_PREFIX = "join_";
 const verifiedEmailOf = (token) => (token?.email_verified === true || ["google.com", "apple.com"].includes(token?.firebase?.sign_in_provider)) && token?.email ? lowerTrim(token.email) : null;
 
 /** The answer ensureUserProfile gives (auth._profileResponse). */
@@ -89,7 +93,7 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   const done = (out) => { invalidate(); return out; };
   /** {{login_details}}: the sign-in block (no password: the person creates their login, or uses their own). */
   const loginDetailsSet = (email, url) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> <a href="${escHtml(url)}">Set your password</a></p>`;
-  const loginDetails = (email, isNew) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> ${isNew ? "Create your login with this email address (or sign in with Google using it)" : "Use your existing password"}<br/><a href="${escHtml(link("/login"))}">Log in</a></p>`;
+  const loginDetails = (email, isNew, url = link("/signup")) => `<p><strong>Email:</strong> ${escHtml(email)}<br/><strong>Password:</strong> ${isNew ? `<a href="${escHtml(url)}">Create your login</a> with this email address (or sign in with Google using it)` : "Use your existing password"}<br/><a href="${escHtml(link("/login"))}">Log in</a></p>`;
 
   /**
    * `system` { agencyId, kind, vars }: the agency's own System Emails template (Agency.system_emails, vendored
@@ -108,8 +112,45 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     }
   }
 
+  const hashToken = (token) => createHash("sha256").update(String(token)).digest("hex");
+
+  /** The button of an invitation e-mail: a new /join link for this placeholder (the newest five keep working). */
+  async function joinLink(placeholderId, by = null) {
+    if (!isPlaceholderId(placeholderId)) return link("/signup");
+    const token = `${JOIN_PREFIX}${randomBytes(24).toString("base64url")}`;
+    const name = by?.profile?.display_name || by?.profile?.full_name || null;
+    const { rowCount } = await pool.query(
+      `UPDATE users SET data = data || jsonb_build_object('invite_links',
+         (SELECT jsonb_agg(x) FROM (SELECT x FROM jsonb_array_elements(coalesce(data->'invite_links', '[]'::jsonb) || $2::jsonb) WITH ORDINALITY q(x, n) ORDER BY n DESC LIMIT 5) keep))
+        WHERE id = $1`,
+      [placeholderId, JSON.stringify([{ hash: hashToken(token), at: nowIso(now()), ...(name ? { by: name } : {}) }])],
+    );
+    return rowCount ? link(`/join/${token}`) : link("/signup");
+  }
+
+  /** The person a /join link belongs to -> { user, at, by, expired } (user.id is a placeholder until someone used it), or null. */
+  async function personByJoinToken(db, token) {
+    if (!String(token || "").startsWith(JOIN_PREFIX)) return null;
+    const hash = hashToken(token);
+    const { rows } = await db.query("SELECT id FROM users WHERE data->'invite_links' @> $1::jsonb LIMIT 1", [JSON.stringify([{ hash }])]);
+    const user = rows[0] ? await tenancy.getUserDoc(db, rows[0].id) : null;
+    const entry = user?.invite_links?.find((x) => x.hash === hash);
+    if (!entry) return null;
+    return { user, at: entry.at, by: entry.by || null, expired: now() - (Date.parse(entry.at) || 0) > INVITE_DAYS * 86400000 };
+  }
+
+  /** A sign-in with a /join link may take the invitation: the link is theirs, still good, and for this address. */
+  function checkJoin(person, token) {
+    if (!person) throw fail("not-found", "This invitation is no longer valid. Ask for a new one.");
+    if (person.expired) throw fail("failed-precondition", "This invitation link has expired. Ask for a new one.");
+    const email = lowerTrim(token.email);
+    if (!email || email !== lowerTrim(person.user.email)) {
+      throw fail("permission-denied", `This invitation is for ${maskEmail(person.user.email)}. You are signed in as ${email || "another account"}.`, { reason: "invite_email" });
+    }
+  }
+
   /** "You've been added" / "sign up with this address" e-mail of a team member (sendStaffAccessEmail). */
-  function accessMail({ accountId, subAccount, email, fullName, role, kind, setPasswordUrl = null }) {
+  function accessMail({ accountId, subAccount, email, fullName, role, kind, setPasswordUrl = null, joinUrl = link("/signup") }) {
     const subName = subAccount?.name || subAccount?.business_name || "your workspace";
     const roleName = STAFF_ROLE_LABELS[role] || role;
     const loginUrl = link("/login");
@@ -123,13 +164,13 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: setPasswordUrl, login_details: loginDetailsSet(email, setPasswordUrl) } });
     }
     const system = { agencyId: subAccount?.agency_id || null, kind: "invite",
-      vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: kind === "new" ? link("/login?signup=1") : loginUrl, login_details: loginDetails(email, kind === "new") } };
+      vars: { invitee_name: fullName, sub_account_name: subName, role: roleName, link: kind === "new" ? joinUrl : loginUrl, login_details: loginDetails(email, kind === "new", joinUrl) } };
     if (kind === "new") {
       return sendMail(accountId, email, {
         subject: `You've been added to ${subName}`, heading: `You've been added to ${subName}`, greeting: `Hello ${fullName},`,
-        intro: `Your role is ${roleName}. Create your login with this email address (${email}) - or sign in with Google using it - to get started.`,
-        cta: { label: "Create your login", url: link("/login?signup=1") },
-        after: [`Already have a login with ${email}? Just log in: ${loginUrl}`],
+        intro: `Your role is ${roleName}. Choose a password for ${email} to get started, or sign in with Google using this address.`,
+        cta: { label: "Create your login", url: joinUrl },
+        after: [`The link works for ${INVITE_DAYS} days. Afterwards, log in at ${loginUrl}`],
       }, "team_invite", subName, system);
     }
     return sendMail(accountId, email, {
@@ -270,6 +311,13 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         if (linked) return { profile: linked };
         // A brand-new person from an invite link joins the inviting agency (the accept call adds the sub-account).
         const inviteToken = typeof data.inviteToken === "string" ? data.inviteToken.trim() : "";
+        if (inviteToken.startsWith(JOIN_PREFIX)) {
+          // From an invitation e-mail: take the place kept for them. Never a new agency by mistake.
+          const person = await personByJoinToken(db, inviteToken);
+          checkJoin(person, token);
+          if (!isPlaceholderId(person.user.id)) throw fail("failed-precondition", "This invitation was already used. Log in with the login that was made for it.", { reason: "identity_in_use" });
+          return { profile: await claimPlaceholder(db, req.uid, token, person.user, lowerTrim(token.email), token.phone_number || null) };
+        }
         if (inviteToken) {
           const inv = await inviteByToken(db, inviteToken);
           const email = verifiedEmailOf(token);
@@ -588,9 +636,11 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       emailSent = r.sent; emailError = r.error;
       if (emailSent) await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text) WHERE id = $1", [res.uid, nowIso(now())]);
     } else if (res.isNew) {
+      const joinUrl = await joinLink(res.uid, c);
       const r = await sendMail(null, email, { subject: `You've been invited to ${BRAND.name}`, heading: "You've been invited", greeting: `Hello ${fullName},`,
-        intro: `Create your login with this email address (${email}) - or sign in with Google using it - to join the team.`, cta: { label: "Create your login", url: link("/login?signup=1") } }, "team_invite", undefined,
-        agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: (await tenancy.getAgencyDoc(pool, agencyId))?.name || "", role: STAFF_ROLE_LABELS[role] || role, link: link("/login?signup=1"), login_details: loginDetails(email, true) } } : null);
+        intro: `Choose a password for ${email} to join the team, or sign in with Google using this address.`, cta: { label: "Create your login", url: joinUrl },
+        after: [`The link works for ${INVITE_DAYS} days. Afterwards, log in at ${link("/login")}`] }, "team_invite", undefined,
+        agencyId ? { agencyId, kind: "invite", vars: { invitee_name: fullName, sub_account_name: (await tenancy.getAgencyDoc(pool, agencyId))?.name || "", role: STAFF_ROLE_LABELS[role] || role, link: joinUrl, login_details: loginDetails(email, true, joinUrl) } } : null);
       emailSent = r.sent; emailError = r.error;
       if (emailSent) await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text) WHERE id = $1", [res.uid, nowIso(now())]);
     }
@@ -757,7 +807,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       if (lg.uid !== target.id) target = { ...target, id: lg.uid };
       setPasswordUrl = lg.setPasswordUrl;
     }
-    const notice = await accessMail({ accountId: accId, subAccount: sub, email: target.email || email, fullName: target.display_name || fullName, role, kind, setPasswordUrl });
+    const joinUrl = kind === "new" && !setPasswordUrl ? await joinLink(target.id, c) : undefined;
+    const notice = await accessMail({ accountId: accId, subAccount: sub, email: target.email || email, fullName: target.display_name || fullName, role, kind, setPasswordUrl, joinUrl });
     if (notice.sent && kind === "new") await pool.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text, 'invite_delivery', 'platform_email') WHERE id = $1", [target.id, nowIso(now())]);
     return done({
       success: true, isNew: out.kind === "new", emailSent: notice.sent, emailError: notice.error, delivery: notice.sent ? (kind === "new" ? "platform_email" : "tenant") : null,
@@ -788,7 +839,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       setPasswordUrl = lg.setPasswordUrl;
     }
     const role = target.subaccount_access?.[accId]?.role || target.role || ROLES.STAFF;
-    const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email, fullName: target.display_name || email.split("@")[0], role, kind: "new", setPasswordUrl });
+    const joinUrl = setPasswordUrl ? undefined : await joinLink(sendTo, c);
+    const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email, fullName: target.display_name || email.split("@")[0], role, kind: "new", setPasswordUrl, joinUrl });
     if (!r.sent) throw fail("failed-precondition", `Couldn't send the invite email. ${String(r.error || "Try again in a few minutes").replace(/\.+$/, "")}.`);
     await tx(c, async (db) => {
       await db.query("UPDATE users SET data = data || jsonb_build_object('invite_sent_at', $2::text, 'invite_delivery', 'platform_email') WHERE id = $1", [sendTo, nowIso(now())]);
@@ -963,7 +1015,8 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
         if (lg.uid !== res.uid) { res.uid = lg.uid; res.pendingSignIn = false; res.loginCreated = true; }
         setPasswordUrl = lg.setPasswordUrl;
       }
-      const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email: lowerTrim(data.email), fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: res.isNew ? "new" : "added", setPasswordUrl });
+      const joinUrl = res.isNew && !setPasswordUrl ? await joinLink(res.uid, c) : undefined;
+      const r = await accessMail({ accountId: accId, subAccount: c.subAccount, email: lowerTrim(data.email), fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: res.isNew ? "new" : "added", setPasswordUrl, joinUrl });
       res.emailSent = r.sent;
     }
     return done(res);
@@ -1032,6 +1085,20 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   /** Public preview (no sign-in needed). */
   async function getSubAccountInvite(_req, data = {}) {
     const token = requireString(data.token, "token");
+    if (token.startsWith(JOIN_PREFIX)) {
+      const person = await personByJoinToken(pool, token);
+      if (!person) return { valid: false, reason: "not-found" };
+      const u = person.user;
+      if (!isPlaceholderId(u.id)) return { valid: false, reason: "exhausted" };
+      if (person.expired) return { valid: false, reason: "expired" };
+      const sub = assignedOf(u)[0] ? await tenancy.getSubAccountDoc(pool, assignedOf(u)[0]) : null;
+      const team = sub || (u.agency_id ? await tenancy.getAgencyDoc(pool, u.agency_id) : null);
+      const role = (sub && u.subaccount_access?.[sub.id]?.role) || u.role || ROLES.STAFF;
+      // Whoever holds the link got it in that mailbox, so it may show their own name and address.
+      return { valid: true, kind: "team", sub_account_id: sub?.id || null, sub_account_name: team?.name || BRAND.name, role,
+        role_label: role === ROLES.AGENCY_OWNER ? "Agency Owner" : role === ROLES.SUB_ACCOUNT_ADMIN ? "Sub-Account Admin" : role === ROLES.VIEWER ? "Viewer" : "Staff",
+        created_by_name: person.by, expires_at: new Date(Date.parse(person.at) + INVITE_DAYS * 86400000).toISOString(), email_restricted: false, email: u.email || null, name: u.full_name || u.display_name || null };
+    }
     const inv = await inviteByToken(pool, token);
     if (!inv) return { valid: false, reason: "not-found" };
     const bad = inviteUsable(inv);
@@ -1044,11 +1111,57 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
     };
   }
 
+  /**
+   * The /join link of an invitation e-mail, opened by someone signed in. Usually their first sign-in took their place
+   * already (ensureProfile). Someone who signed up on their own first has an empty agency of their own: it goes, and
+   * they take the place kept for them. Someone with a real profile gets the sub-accounts added to it.
+   */
+  async function acceptJoin(req, token) {
+    const uid = req.uid;
+    const tok = req.token || {};
+    return withTx(pool, { type: "user", id: uid, source: "web" }, async (db) => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`ensure_profile:${uid}`]);
+      const person = await personByJoinToken(db, token);
+      const answer = (u) => ({ success: true, subAccountId: assignedOf(u)[0] || null, subAccountName: null, role: u.role });
+      if (person?.user.id === uid) return answer(person.user);
+      checkJoin(person, tok);
+      if (!isPlaceholderId(person.user.id)) throw fail("failed-precondition", "This invitation was already used. Log in with the login that was made for it.");
+      const place = person.user;
+      const mine = await tenancy.getUserDoc(db, uid);
+      if (mine && BLOCKED_STATUSES.includes(mine.status)) throw fail("permission-denied", "Your account is suspended. Contact your administrator.");
+      const empty = mine ? await emptyOwnAgency(db, uid, mine) : null;
+      if (!mine || empty || !mine.role) {
+        const joined = await claimPlaceholder(db, uid, tok, place, lowerTrim(tok.email), tok.phone_number || null);
+        if (empty && empty !== joined.agency_id) {
+          await db.query("DELETE FROM agencies WHERE id = $1", [empty]);
+          await db.query("DELETE FROM billing_accounts WHERE id = $1", [`agency_${empty}`]);
+        }
+        return answer(joined);
+      }
+      if (mine.role === ROLES.PLATFORM_ADMIN) return answer(mine);
+      const next = await mutateUser(db, uid, (u) => ({ ...u, assigned_subaccounts: [...new Set([...assignedOf(u), ...assignedOf(place)])],
+        subaccount_access: { ...(place.subaccount_access || {}), ...(u.subaccount_access || {}) }, updated_at: nowIso(now()) }));
+      await db.query("UPDATE sub_accounts SET owner_uid = $2 WHERE owner_uid = $1", [place.id, uid]);
+      await db.query("DELETE FROM users WHERE id = $1", [place.id]);
+      return { ...answer(next), subAccountId: assignedOf(place)[0] || null };
+    });
+  }
+
+  /** The agency made for someone at sign-up that they never used (no accounts, nobody else, no plan) -> its id, or null. */
+  async function emptyOwnAgency(db, uid, u) {
+    if (u.role !== ROLES.AGENCY_OWNER || !u.agency_id || assignedOf(u).length) return null;
+    const subs = (await db.query("SELECT 1 FROM sub_accounts WHERE agency_id = $1 LIMIT 1", [u.agency_id])).rowCount;
+    const team = (await db.query("SELECT id FROM users WHERE agency_id = $1 LIMIT 2", [u.agency_id])).rows;
+    const bill = (await db.query("SELECT status FROM billing_accounts WHERE id = $1", [`agency_${u.agency_id}`])).rows[0];
+    return !subs && team.every((x) => x.id === uid) && (!bill || ["incomplete", "none"].includes(bill.status)) ? u.agency_id : null;
+  }
+
   async function acceptSubAccountInvite(req, data = {}) {
     if (!req?.uid) throw fail("unauthenticated", "You must be signed in.");
     const token = requireString(data.token, "token");
     const uid = req.uid;
     const tok = req.token || {};
+    if (token.startsWith(JOIN_PREFIX)) return done(await acceptJoin(req, token));
     const result = await withTx(pool, { type: "user", id: uid, source: "web" }, async (db) => {
       const inv = await inviteByToken(db, token, { forUpdate: true });
       if (!inv) throw fail("not-found", "Invitation link not found or invalid.");
@@ -1069,13 +1182,7 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
       const inviteAgency = inv.agency_id || null;
       const u = existing || { email: tok.email || "", display_name: tok.name || tok.email?.split("@")[0] || "Team Member", created_at: t };
       const isPA = u.role === ROLES.PLATFORM_ADMIN;
-      let placeholderAgency = null;
-      if (u.role === ROLES.AGENCY_OWNER && u.agency_id && u.agency_id !== inviteAgency && !assignedOf(u).length) {
-        const subs = (await db.query("SELECT 1 FROM sub_accounts WHERE agency_id = $1 LIMIT 1", [u.agency_id])).rowCount;
-        const team = (await db.query("SELECT id FROM users WHERE agency_id = $1 LIMIT 2", [u.agency_id])).rows;
-        const bill = (await db.query("SELECT status FROM billing_accounts WHERE id = $1", [`agency_${u.agency_id}`])).rows[0];
-        if (!subs && team.every((x) => x.id === uid) && (!bill || ["incomplete", "none"].includes(bill.status))) placeholderAgency = u.agency_id;
-      }
+      const placeholderAgency = u.agency_id !== inviteAgency ? await emptyOwnAgency(db, uid, u) : null;
       const sameAgency = Boolean(u.agency_id && inviteAgency && u.agency_id === inviteAgency);
       const adopts = !isPA && !sameAgency && (!existing || Boolean(placeholderAgency) || !u.role);
       const accId = inv.sub_account_id;
@@ -1178,6 +1285,6 @@ export function createTeam({ pool, mail, appUrl = "", now = () => Date.now(), in
   return {
     ensureProfile, linkOnSignIn, provisionOwner, listUsers, setUserStatus, addTeamMember, listSubAccountStaff, inviteSubAccountStaff, resendStaffInvite,
     updateSubAccountStaff, assignSubAccountStaff, removeSubAccountStaff, assignSubAccountOwner, createSubAccountInvite, getSubAccountInvite,
-    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken, accessMail, provisionLogin, bootstrapFirstAdmin,
+    acceptSubAccountInvite, listSubAccountInvites, revokeSubAccountInvite, updateOwnProfile, inviteByToken, accessMail, joinLink, provisionLogin, bootstrapFirstAdmin,
   };
 }

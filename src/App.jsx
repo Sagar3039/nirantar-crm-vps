@@ -71,7 +71,6 @@ const AccountReporting = lazyWithRetry(() => import('./pages/account/AccountRepo
 const AccountSettings = lazyWithRetry(() => import('./pages/account/AccountSettings'));
 const ContactDetail = lazyWithRetry(() => import('./pages/account/ContactDetail'));
 const ContactsImportPage = lazyWithRetry(() => import('./pages/account/ContactsImportPage'));
-const AccountPhoneSystem = lazyWithRetry(() => import('./pages/account/AccountPhoneSystem'));
 const AccountRecordings = lazyWithRetry(() => import('./pages/account/AccountRecordings'));
 const AccountMemberships = lazyWithRetry(() => import('./pages/account/AccountMemberships'));
 const AccountMediaStorage = lazyWithRetry(() => import('./pages/account/AccountMediaStorage'));
@@ -107,6 +106,16 @@ const LocationImportRedirect = () => {
   const { accountId } = useParams();
   const { search } = useLocation();
   return <Navigate to={`/account/${accountId}/contacts/import${search}`} replace />;
+};
+
+/** Old sub-account addresses (/settings, /phone-system) open the Settings page, on the tab they mean. */
+const AccountSettingsRedirect = ({ tab = '' }) => {
+  const { accountId } = useParams();
+  const { search } = useLocation();
+  const query = new URLSearchParams(search);
+  if (tab && !query.get('tab')) query.set('tab', tab);
+  const q = query.toString();
+  return <Navigate to={`/account/${accountId}/settings-account${q ? `?${q}` : ''}`} replace />;
 };
 
 /** The agency onboarding wizard waits until the agency has a card on file and its trial has started (GHL order). */
@@ -306,8 +315,9 @@ const AuthenticatedApp = () => {
         <Route path="reputation" element={<AccountReputation />} />
         <Route path="reporting" element={<AccountReporting />} />
         <Route path="settings-account" element={<AccountSettings />} />
+        <Route path="settings" element={<AccountSettingsRedirect />} />
         <Route path="contacts/:contactId" element={<ContactDetail />} />
-        <Route path="phone-system" element={<AccountPhoneSystem />} />
+        <Route path="phone-system" element={<AccountSettingsRedirect tab="phone" />} />
         <Route path="recordings" element={<AccountRecordings />} />
         <Route path="recordings/:recordingId" element={<AccountRecordings />} />
         <Route path="memberships" element={<AccountMemberships />} />

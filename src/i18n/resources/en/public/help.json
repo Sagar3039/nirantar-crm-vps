@@ -24,7 +24,7 @@
   },
   "still": {
     "title": "Still need help?",
-    "body": "To talk to a person, <support>sign in and open Customer Support</support> (Gold and Platinum plans), or <form>use the contact form</form> if you cannot sign in."
+    "body": "To talk to a person, <support>sign in and open Customer Support</support>, or <form>use the contact form</form> if you cannot sign in."
   },
   "home": {
     "seo_description": "Guides and answers for every part of {{brand}}: contacts, conversations, calendars, workflows, sites, payments and more.",

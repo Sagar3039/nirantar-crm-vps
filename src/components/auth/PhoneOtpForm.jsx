@@ -12,6 +12,7 @@ import {
 import { Loader2, Phone, RotateCw, ArrowLeft, ShieldCheck, AlertCircle } from 'lucide-react';
 
 import { COUNTRIES } from '@/utils/countries';
+import { guessCountryCode } from '@/lib/localeDefaults';
 import { getCountryFlag } from '@/components/ui/phone-input';
 import { Trans, useTranslation } from '@/i18n/react';
 
@@ -25,7 +26,7 @@ export default function PhoneOtpForm() {
   const { t } = useTranslation('auth');
   const { sendOtp, loginWithOtp } = useAuth();
 
-  const [countryCode, setCountryCode] = useState('91');
+  const [countryCode, setCountryCode] = useState(() => COUNTRIES.find((c) => c.code === guessCountryCode())?.dialCode || '91'); // the visitor's country
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState('phone'); // 'phone' | 'otp'
@@ -149,7 +150,7 @@ export default function PhoneOtpForm() {
                   id="phoneNumber"
                   type="tel"
                   inputMode="numeric"
-                  placeholder="9876543210"
+                  placeholder={t('common:phone.number')}
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   required

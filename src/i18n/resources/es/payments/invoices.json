@@ -1,8 +1,9 @@
 {
   "title": "Facturas",
-  "desc": "Envía facturas por correo o SMS con una página donde tu cliente puede pagar en línea. Las facturas vencidas reciben recordatorios automáticos.",
+  "desc": "Envía facturas por correo o SMS. Tu cliente abre una página con la factura y cómo pagarla. Las facturas vencidas reciben recordatorios automáticos.",
   "new": "Nueva factura",
   "not_connected": "Conecta tu pasarela de pago (o activa el modo de prueba) en Configuración para que los clientes puedan pagar en línea. Aun así puedes crear facturas y registrar pagos manuales.",
+  "by_hand": "Por ahora los clientes te pagan directamente. Pon tus datos bancarios en las notas de la factura y márcala como pagada cuando llegue el dinero.",
   "search": "Buscar facturas…",
   "filter_label": "Filtrar facturas",
   "filter": {

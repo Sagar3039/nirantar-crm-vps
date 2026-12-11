@@ -185,7 +185,7 @@ check('article: a missing one says so and is noindex', text().includes('This art
 await unmount();
 
 // ---------------------------------------------------------------- widget: suggestions and deflection ----
-const GOLD = { tier: 'gold', plan: 'gold', status: 'active', chat_hours: 'Mon-Fri 09:00-18:00 (Asia/Kolkata)', capabilities: { open_case: true, sla: true, chat: true } };
+const GOLD = { tier: 'gold', plan: 'gold', status: 'active', chat_hours: 'Mon-Fri 09:00-18:00 (India time)', capabilities: { open_case: true, sla: true, chat: true } };
 const FREE = { tier: 'free', plan: 'free', status: 'active', capabilities: { open_case: false, sla: false, chat: false } };
 const widget = (ent) => ({
   config: () => ({ agency: null, nirantar: { email: 'care@x.test' }, unread: 0 }),
@@ -243,7 +243,7 @@ await mount('/account/acc1/support', ACCOUNT);
 await ask('How do I import contacts?');
 check('free plan: the assistant answers, no person', text().includes('Open Contacts and choose Import') && !btn(/Talk to a Person/));
 await click(btn('No', document.querySelector('[data-testid="assistant"]')), 'No');
-check('free plan: "No" explains that a person comes with Gold and Platinum', text().includes('Talking to a person comes with Gold and Platinum support.') && last('bot_feedback')?.helpful === false);
+check('free plan: "No" explains that a person comes with a paid plan', text().includes('Talking to a person comes with a paid plan.') && last('bot_feedback')?.helpful === false);
 await unmount();
 
 // ---------------------------------------------------------------- editor: Knowledge Base ----

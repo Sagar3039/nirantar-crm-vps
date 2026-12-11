@@ -20,7 +20,8 @@
     "held_one": "{{formatted}} recipients are waiting for the winning subject.",
     "held_other": "{{formatted}} recipients are waiting for the winning subject.",
     "spam_one": "{{formatted}} recipient marked this email as spam (they will not get marketing email again).",
-    "spam_other": "{{formatted}} recipients marked this email as spam (they will not get marketing email again)."
+    "spam_other": "{{formatted}} recipients marked this email as spam (they will not get marketing email again).",
+    "whyNotSent": "Why some emails were not sent"
   },
   "status": {
     "all": "All",
@@ -43,7 +44,7 @@
       "sentSoFar": "{{sent}} sent so far. The rest goes out in the background.",
       "sentResult": "{{sent}} sent, {{failed}} failed",
       "sentResultSkipped": "{{sent}} sent, {{failed}} failed, {{skipped}} skipped (no address, unsubscribed or Do Not Disturb)",
-      "dispatchFailed": "Dispatch failed: {{message}}",
+      "dispatchFailed": "The campaign could not be sent: {{message}}",
       "paused": "Schedule paused",
       "resumed": "Schedule resumed",
       "draftAgain": "Campaign is a draft again",
@@ -70,7 +71,7 @@
       "noMatch": "No campaigns match",
       "none": "No campaigns yet",
       "noMatchBody": "Try another status or search term.",
-      "noneBody": "Create a campaign to email or text a group of contacts."
+      "noneBody": "Create a campaign to email a group of contacts."
     },
     "columns": {
       "campaign": "Campaign",
@@ -88,8 +89,8 @@
       "pickedAt": "A/B subject test - winner picked {{when}}",
       "pickedSoon": "A/B subject test - winner picked soon"
     },
-    "skipped_one": "{{count}} skipped (no address / unsubscribed / DND)",
-    "skipped_other": "{{count}} skipped (no address / unsubscribed / DND)",
+    "skipped_one": "{{count}} skipped (no address, unsubscribed or Do Not Disturb)",
+    "skipped_other": "{{count}} skipped (no address, unsubscribed or Do Not Disturb)",
     "actions": {
       "resultsHint": "See delivery, opens, clicks and problems",
       "results": "Results",
@@ -107,31 +108,35 @@
     "confirmDelete": {
       "title": "Delete campaign \"{{name}}\"?",
       "body": "The campaign is deleted and its statistics are removed from the totals."
-    }
+    },
+    "notSent": "No email was sent. {{reason}}",
+    "smsNote": "Text messages can't be sent from campaigns. Use Contacts → Send SMS."
   },
   "dispatch": {
-    "title": "Dispatch Campaign",
+    "title": "Send campaign",
     "type": "Type:",
     "subject": "Subject: {{subject}}",
     "recipientsTagged": "Recipients: Contacts tagged \"{{tag}}\"",
-    "recipientsSelected_one": "Recipients: {{count}} selected contacts",
+    "recipientsSelected_one": "Recipients: {{count}} selected contact",
     "recipientsSelected_other": "Recipients: {{count}} selected contacts",
     "recipientsAll": "Recipients: All contacts",
-    "ready": "Ready to dispatch",
+    "ready": "Ready to send",
     "readyBody": "Sends to every matching contact except people with no address, anyone who unsubscribed or has Do Not Disturb on, and duplicate addresses. Emails include an unsubscribe link and track opens and clicks. A campaign can only be sent once.",
     "abNote": "A/B test: {{percent}}% get each subject now; the rest get the winner after {{hours}} hours.",
-    "preparing": "Preparing to dispatch…",
+    "preparing": "Getting ready to send…",
     "stopped": "Sending stopped",
     "background": "Sending in the background",
-    "complete": "Dispatch complete",
+    "complete": "Campaign sent",
     "firstResults": "These are the first results. You can close this window: the rest keeps going out.",
     "sent": "Sent",
     "failed": "Failed",
     "skipped": "Skipped",
     "total": "Total",
-    "failedTitle": "Dispatch failed",
-    "dispatching": "Dispatching…",
-    "now": "Dispatch Now"
+    "failedTitle": "The campaign could not be sent",
+    "dispatching": "Sending…",
+    "now": "Send now",
+    "reach_one": "This goes to {{n}} person (of {{total}} contacts).",
+    "reach_other": "This goes to {{n}} people (of {{total}} contacts)."
   },
   "editor": {
     "templateLoaded": "Loaded template \"{{name}}\"",
@@ -171,8 +176,6 @@
     "fields": {
       "name": "Campaign name",
       "namePlaceholder": "e.g. Autumn Product Update",
-      "channel": "Channel",
-      "email": "Email",
       "template": "Start from a template",
       "templateHint": "Replaces the subject and content.",
       "templateChoose": "Choose a template…",
@@ -181,7 +184,7 @@
       "preview": "Preview text",
       "previewHint": "The short line inboxes show after the subject.",
       "senderName": "Sender name",
-      "senderNamePlaceholder": "Your business",
+      "senderNamePlaceholder": "Your name or business",
       "senderEmail": "Sender email",
       "senderEmailHintFrom": "Leave empty to send from {{from}}. Another address must be on your verified domain. A connected mailbox always sends from its own address.",
       "senderEmailHint": "Must be on your verified domain. A connected mailbox always sends from its own address."
@@ -203,11 +206,28 @@
     "blocks": "Block Builder",
     "html": "HTML / Plain Text",
     "message": "Message",
-    "messageHintEmail": "HTML or plain text. Merge tags such as {{firstName}} and {{unsubscribeLink}} work.",
-    "messageHintSms": "{{length}}/1600 characters. Merge tags such as {{firstName}} work.",
+    "messageHintEmail": "HTML or plain text. {{firstName}} becomes the contact’s first name; {{unsubscribeLink}} becomes the unsubscribe link.",
+    "messageHintSms": "{{length}}/1600 characters.",
     "sendTime": "Send time (optional)",
     "sendTimeHint": "Leave empty to save a draft you send manually.",
     "sendTimeAria": "Send time",
-    "notScheduled": "Not scheduled"
+    "notScheduled": "Not scheduled",
+    "textHint": "Campaigns send emails. To text many people, open Contacts, select them and choose Send SMS.",
+    "smsNotice": "Text messages can't be sent from campaigns. Copy your message, open Contacts, select the people and choose Send SMS.",
+    "openContacts": "Open Contacts"
+  },
+  "reasons": {
+    "no_valid_email": "They have no valid email address.",
+    "unsubscribed_or_dnd_email": "They unsubscribed or are marked Do Not Disturb.",
+    "duplicate_address": "Their address is already in the list.",
+    "contact_deleted": "The contact was deleted.",
+    "suppressed": "Their address bounced, unsubscribed or reported spam before.",
+    "no_longer_in_audience": "They are no longer in this campaign's list.",
+    "sender_not_verified": "Your sender email address isn't verified yet. Check Settings → Email Services.",
+    "sender_account": "Your own email account refused the email. Check Settings → Email Services.",
+    "bad_address": "The email address isn't valid.",
+    "unreachable": "The email service could not be reached. Try again later.",
+    "interrupted": "Sending was interrupted, so these were not sent again.",
+    "see_results": "Open Results to see why."
   }
 }

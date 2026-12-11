@@ -20,7 +20,8 @@
     "active_subscriptions_one": "{{count}} suscripción activa",
     "active_subscriptions_many": "{{count}} suscripciones activas",
     "active_subscriptions_other": "{{count}} suscripciones activas",
-    "gateway": "Pasarela"
+    "gateway": "Pasarela",
+    "online": "Pagos con tarjeta en línea"
   },
   "gateway": {
     "connected": "Conectada",
@@ -28,6 +29,7 @@
     "live": "Pagos reales",
     "test_keys": "Claves de prueba",
     "no_real_money": "No se mueve dinero real",
-    "connect": "Conéctala en Configuración"
+    "connect": "Conéctala en Configuración",
+    "by_hand": "Envía facturas y registra los pagos tú mismo"
   }
 }

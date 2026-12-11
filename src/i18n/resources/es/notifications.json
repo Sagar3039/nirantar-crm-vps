@@ -120,7 +120,7 @@
     },
     "items": {
       "in_app": { "label": "Notificaciones en la campana", "hint": "Prospectos, oportunidades, reservas, respuestas y tareas asignadas a ti." },
-      "unassigned": { "label": "Elementos sin asignar", "hint": "Nuevos prospectos, respuestas y reservas que aún no tienen a nadie asignado." },
+      "unassigned": { "label": "Elementos sin asignar", "hint": "Nuevos prospectos, respuestas y reservas que aún no tienen a nadie asignado. Los administradores también reciben un correo sobre un nuevo chat web, prospecto de formulario o reserva en línea." },
       "push": { "label": "Notificaciones push", "hint": "Envía lo que llega a tu campana a los teléfonos y computadoras donde activaste push." },
       "push_leads": { "label": "Nuevos prospectos y envíos de formularios" },
       "push_messages": { "label": "Mensajes nuevos y llamadas perdidas" },

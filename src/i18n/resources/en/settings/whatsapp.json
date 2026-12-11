@@ -119,7 +119,7 @@
     "checking": "Checking…",
     "connect_number": "Connect Number",
     "unavailable_title": "Not available yet",
-    "unavailable_body": "Sending WhatsApp through Meta's Cloud API needs the platform's Meta app. Ask your platform admin to set it up in Platform Settings; until then WhatsApp goes through Twilio.",
+    "unavailable_body": "Connecting straight to WhatsApp isn't available yet. Until then, WhatsApp messages go through Twilio.",
     "checked_warning": "Number checked, with a warning",
     "checked_ok": "Connection checked: everything works",
     "check_failed": "Couldn't check the connection.",

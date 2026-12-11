@@ -1,6 +1,10 @@
 {
   "title": "Subscriptions",
   "desc": "Recurring billing started from payment links. Failed renewals are retried on the schedule in Settings.",
+  "by_hand": {
+    "desc": "Customers billed on repeat. An invoice is sent to them for each period.",
+    "none_body": "To bill a customer on repeat today, create an invoice and turn on \"Repeat this invoice\"."
+  },
   "filter_label": "Filter subscriptions",
   "filter": {
     "live": "Active, trial, past due",

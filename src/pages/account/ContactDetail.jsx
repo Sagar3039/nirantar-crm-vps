@@ -6,11 +6,11 @@ import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
+import useTextingSetup from "@/hooks/useTextingSetup";
 import useConversationSender from "@/hooks/useConversationSender";
 import useContactConversationRead from "@/hooks/useContactConversationRead";
 import { requestDialer } from "@/lib/dialerStore";
-import { sendEmail } from "@/lib/emailService";
-import { sendSmsMessage } from "@/lib/smsService";
+import { sendConversationEmail, sendConversationSms } from "@/lib/conversationMessaging";
 import { renderTemplate } from "@/lib/templateRender";
 import {
   ChevronRight, Calendar, FileText, DollarSign,
@@ -30,7 +30,7 @@ import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/
 import { canAccessRecordings } from "@/lib/recordingService";
 import { getScopedUser } from "@/lib/permissions";
 import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
-import { pickMessageMeta } from "@/lib/messageInfoModel";
+import { messageTimeMs, pickMessageMeta } from "@/lib/messageInfoModel";
 import * as contactsApi from "@/lib/contactsApi";
 import { pgWriter } from "@/lib/contactsWriteModel";
 import { confirmAction } from "@/components/app/confirm";
@@ -100,7 +100,9 @@ export default function ContactDetail() {
   const { user: authUser } = useAuth();
   // Listening to call recordings needs "Access Call Recordings" in this sub-account (or an admin role).
   const canPlayRecordings = canAccessRecordings(getScopedUser(authUser, accountId));
-  const { numbers: twilioNumbers, defaultNumber } = useTwilioNumbers(accountId);
+  const numbersState = useTwilioNumbers(accountId);
+  const { numbers: twilioNumbers, defaultNumber } = numbersState;
+  const { smsOff, phoneOff } = useTextingSetup(accountId, numbersState); // no phone number connected yet
 
   // Core Data
   const [contact, setContact] = useState(null);
@@ -121,6 +123,17 @@ export default function ContactDetail() {
   });
   const [msgSending, setMsgSending] = useState(false);
   const [msgError, setMsgError] = useState("");
+  const [attachments, setAttachments] = useState([]);
+  // A send error belongs to the channel (and the contact) it happened on; attached files to the contact.
+  useEffect(() => { setMsgError(""); }, [msgTab, contactId]);
+  useEffect(() => { setAttachments([]); }, [contactId]);
+  // Nothing can text yet: start on Email (once per contact, so choosing SMS by hand stays chosen).
+  const emailFirst = useRef("");
+  useEffect(() => {
+    if (!smsOff || contact?.id !== contactId || !contact?.email || emailFirst.current === contactId) return;
+    emailFirst.current = contactId;
+    setMsgTab((cur) => (cur === "SMS" ? "Email" : cur));
+  }, [smsOff, contactId, contact?.id, contact?.email]);
   const [selectedMsgDetails, setSelectedMsgDetails] = useState(null);
 
   // Right Panel States (default to Conversation view as requested)
@@ -507,7 +520,7 @@ export default function ContactDetail() {
         setMessages(prev => {
           const pending = prev.filter(m => m.status === "sending" || m.status === "failed");
           if (pending.length === 0) return sorted;
-          return [...sorted, ...pending].sort((a, b) => new Date(a.rawDate || a.time) - new Date(b.rawDate || b.time));
+          return [...sorted, ...pending].sort((a, b) => messageTimeMs(a) - messageTimeMs(b));
         });
       } catch (err) {
         console.error("Stream real-time listener error:", err);
@@ -581,9 +594,11 @@ export default function ContactDetail() {
   };
 
   // Omni-Channel Message Sender
-  const sendMsg = async () => {
-    if (!msgInput.trim() && msgTab !== "Email") return;
-    if (msgTab === "Email" && (!emailSubject.trim() || !msgInput.trim())) {
+  const sendMsg = async (extraOpts = {}) => {
+    const files = attachments.filter((a) => a.path && a.url);
+    const withFiles = files.length > 0 && msgTab !== "Internal Comment" && msgTab !== "Note";
+    if (!msgInput.trim() && !withFiles && msgTab !== "Email") return;
+    if (msgTab === "Email" && (!emailSubject.trim() || (!msgInput.trim() && !withFiles))) {
       toast.error(t("detail.page.toasts.email_needs_subject"));
       return;
     }
@@ -629,15 +644,18 @@ export default function ContactDetail() {
         text: text,
         time: now.toLocaleString(),
         rawDate: now.toISOString(),
+        timestamp: now.getTime(),
         isIncoming: false,
         direction: "outbound",
         status: "sending",
         from: activeFrom || "Default",
         to: form.phone,
-        type: "SMS"
+        type: "SMS",
+        attachments: files,
       };
       setMessages(p => [...p, tempMsg]);
       setMsgInput("");
+      setAttachments([]);
 
       try {
         // sendSms now creates and owns the Activity record server-side
@@ -645,15 +663,16 @@ export default function ContactDetail() {
         // client no longer writes its own copy. The temp bubble shows
         // "sent" until the next stream poll swaps in the real, live-updating
         // Activity doc.
-        await sendSmsMessage({
+        await sendConversationSms({
           accountId,
           to: form.phone,
           from: activeFrom,
-          fromChosen,
+          ...(fromChosen ? { fromChosen: true } : {}),
           message: text,
           contactId,
           senderName: senderDisplayName,
-          senderPhoto: user?.photoURL || ""
+          senderPhoto: user?.photoURL || "",
+          ...(files.length ? { attachments: files } : {}),
         });
 
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
@@ -663,7 +682,6 @@ export default function ContactDetail() {
       } catch (err) {
         setMsgError(friendlySendError(err, "sms").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
-        toast.error(friendlySendError(err, "sms").message);
       } finally {
         setMsgSending(false);
       }
@@ -689,25 +707,29 @@ export default function ContactDetail() {
         text: text,
         time: now.toLocaleString(),
         rawDate: now.toISOString(),
+        timestamp: now.getTime(),
         isIncoming: false,
         direction: "outbound",
         status: "sending",
         from: activeFrom || "Default",
         to: form.phone,
-        type: "WhatsApp"
+        type: "WhatsApp",
+        attachments: files,
       };
       setMessages(p => [...p, tempMsg]);
       setMsgInput("");
+      setAttachments([]);
 
       try {
-        await sendSmsMessage({
+        await sendConversationSms({
           accountId,
           to: `whatsapp:${form.phone}`,
           from: formattedFrom,
           message: text,
           contactId,
           senderName: senderDisplayName,
-          senderPhoto: user?.photoURL || ""
+          senderPhoto: user?.photoURL || "",
+          ...(files.length ? { attachments: files } : {}),
         });
 
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "sent" } : m));
@@ -717,7 +739,6 @@ export default function ContactDetail() {
       } catch (err) {
         setMsgError(friendlySendError(err, "whatsapp").message);
         setMessages(p => p.map(m => m.id === msgId ? { ...m, status: "failed" } : m));
-        toast.error(friendlySendError(err, "whatsapp").message);
       } finally {
         setMsgSending(false);
       }
@@ -735,27 +756,35 @@ export default function ContactDetail() {
 
       try {
         const senderDisplayName = user?.displayName || user?.name || user?.email?.split("@")[0] || "Agent";
-        // sendEmail now creates the Activity record server-side too.
-        await sendEmail({
+        // The server creates the Activity record of an email too.
+        await sendConversationEmail({
           to: form.email,
           subject: renderedSubject || emailSubject.trim(),
           text: text,
           subAccountId: accountId,
           contactId,
-          senderName: senderDisplayName,
+          senderName: extraOpts.senderName || extraOpts.fromName || senderDisplayName,
           senderPhoto: user?.photoURL || "",
-          mailboxProvider: mailboxProvider || undefined,
+          cc: extraOpts.cc || undefined,
+          bcc: extraOpts.bcc || undefined,
+          // the From chosen in the composer: a workspace address (verified domain, the server checks) or a mailbox
+          ...(extraOpts.transport === "workspace" && extraOpts.from
+            ? { transport: "workspace", from: extraOpts.from }
+            : { mailboxProvider: extraOpts.mailboxProvider || mailboxProvider || undefined }),
+          ...(extraOpts.html ? { html: extraOpts.html } : {}),
+          ...(files.length ? { attachments: files } : {}),
         });
 
         setEmailSubject("");
         setMsgInput("");
+        setAttachments([]);
 
         const acts = await contactActivities(accountId, contactId);
         setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
         toast.success(t("detail.page.toasts.email_sent", { email: form.email }));
+        return true;
       } catch (err) {
         setMsgError(friendlySendError(err, "email").message);
-        toast.error(friendlySendError(err, "email").message);
       } finally {
         setMsgSending(false);
       }
@@ -806,18 +835,19 @@ export default function ContactDetail() {
       ? (activeFrom ? (activeFrom.startsWith("whatsapp:") ? activeFrom : `whatsapp:${activeFrom}`) : undefined)
       : activeFrom;
     try {
-      await sendSmsMessage({
+      await sendConversationSms({
         accountId,
         to: isWhatsApp ? `whatsapp:${form.phone}` : form.phone,
         from: formattedFrom,
         message: msg.content,
-        contactId
+        contactId,
+        ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       });
       setMessages(p => p.map(m => m.id === msg.id ? { ...m, status: "sent" } : m));
       toast.success(t("detail.page.toasts.resent"));
     } catch (err) {
       setMessages(p => p.map(m => m.id === msg.id ? { ...m, status: "failed" } : m));
-      toast.error(err.message || t("detail.page.toasts.retry_failed"));
+      toast.error(friendlySendError(err, isWhatsApp ? "whatsapp" : "sms").message || t("detail.page.toasts.retry_failed"));
     }
   };
 
@@ -1300,6 +1330,10 @@ export default function ContactDetail() {
           setSelectedNumber={setSelectedNumber}
           defaultNumber={defaultNumber}
           conversationNumber={conversationNumber}
+          smsOff={smsOff}
+          phoneOff={phoneOff}
+          attachments={attachments}
+          setAttachments={setAttachments}
           twilioNumbers={twilioNumbers}
           msgSending={msgSending}
           msgError={msgError}

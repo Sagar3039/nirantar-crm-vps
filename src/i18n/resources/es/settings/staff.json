@@ -45,7 +45,8 @@
     "delete": "Quitar a {{name}} de esta subcuenta",
     "cannot_disable": "No puedes desactivarte a ti mismo",
     "reactivate": "Reactivar usuario",
-    "disable": "Desactivar usuario"
+    "disable": "Desactivar usuario",
+    "waiting": "Invitación enviada, aún no se une"
   },
   "pagination": {
     "page": "Página {{page}} de {{pages}}"

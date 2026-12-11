@@ -2,6 +2,11 @@
   "save": "Save",
   "admin_label": "Payment settings",
   "admin_only": "View only. Only admins of this account can change payment settings - ask one to make the change for you, or to make you an admin.",
+  "online": {
+    "title": "Online card payments",
+    "soon": "Coming soon",
+    "body": "You can send invoices and record payments yourself today."
+  },
   "business": {
     "title": "Business Details",
     "desc": "Shown on invoices, estimates, emails and the payment page.",
@@ -34,15 +39,6 @@
     "lut": "LUT reference (exports)",
     "lut_hint": "Your Letter of Undertaking ARN for this financial year: printed on zero-rated export invoices.",
     "export_igst": "Charge IGST on exports instead of using an LUT"
-  },
-  "returns": {
-    "title": "GST Returns",
-    "desc": "Download your invoices and credit notes for a period as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN summary, documents issued) for your CA or the GST offline tool.",
-    "from": "From",
-    "to": "To",
-    "download": "Download GSTR-1",
-    "downloaded": "GSTR-1 files downloaded: {{invoices}} invoices, {{creditNotes}} credit notes.",
-    "summary": "Taxable value {{taxable}} · CGST {{cgst}} · SGST {{sgst}} · IGST {{igst}} (after credit notes)."
   },
   "tax": {
     "title": "Tax Rates",

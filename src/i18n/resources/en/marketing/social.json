@@ -132,7 +132,7 @@
     "openOn": "Open on {{network}}",
     "accountsOf": "{{network}} accounts",
     "more": "+{{count}} more",
-    "notSetUp": "Not set up by the platform admin",
+    "notSetUp": "Coming soon",
     "addAnother": "Add another {{network}} account",
     "connectOne": "Connect {{network}}",
     "add": "Add",
@@ -156,7 +156,7 @@
     "clientQ": "Need your client to connect accounts for you?",
     "featuresTitle": "Everything you need to manage social",
     "featuresBody": "Powerful features designed for modern marketers",
-    "notSetUpHint": "Networks marked “Not set up” need the platform admin to add the network’s app in Platform Settings."
+    "notSetUpHint": "Networks marked “Coming soon” can't be connected yet."
   },
   "connect": {
     "startFailed": "Couldn't start the connection.",
@@ -420,7 +420,7 @@
       "template": "Caption template",
       "templateHint": "Use {{title}}, {{link}} and {{description}}.",
       "image": "Use the item’s image when it has one",
-      "body": "Turn new articles from your favourite feeds into posts automatically.",
+      "body": "Turn new articles from your favorite feeds into posts automatically.",
       "add": "Add Feed",
       "problem": "Problem",
       "auto": "Auto-schedule",

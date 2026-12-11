@@ -7,10 +7,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Trash2, ArrowUp, ArrowDown, X } from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, X, TriangleAlert, Loader2 } from "lucide-react";
 // BookingCalendar reads / writes: Firestore, or the VPS API for sub-accounts on PostgreSQL (src/lib/calendarsStore.js)
 import { storeQuery, storeAdd, storeUpdate } from "@/lib/calendarsStore";
 import { vpsList } from "@/lib/vpsRecords";
+import { connectOAuthCalendar, listCalendarConnections } from "@/lib/calendarSyncApi";
 import { FormDialog, Field, NativeSelect, Segmented, StatusPill } from "@/components/app/kit";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -72,7 +73,8 @@ const legacyType = (c) => {
 
 function formFrom(cal, currentUid, accountTimezone) {
   const c = cal || {};
-  const appointmentType = c.appointment_type || "video";
+  // A new calendar starts as a phone call: a video call needs a connected Google / Microsoft calendar for its link.
+  const appointmentType = c.appointment_type || (cal ? "video" : "phone");
   const schedTz = c.custom_schedule?.timezone || defaultCalendarTimezone(accountTimezone);
   return {
     name: c.name || c.title || "",
@@ -125,7 +127,7 @@ function ToggleLine({ id, label, hint, checked, onChange }) {
 }
 
 /** accountTimezone: the sub-account's own zone (SubAccount.timezone), the default for new custom hours. */
-export default function CalendarEditorDialog({ open, onOpenChange, accountId, calendar, staffList, groups, currentUid, onSaved, accountTimezone }) {
+export default function CalendarEditorDialog({ open, onOpenChange, accountId, calendar, staffList, groups, currentUid, isAdmin = false, onSaved, accountTimezone }) {
   const { t } = useTranslation("settings");
   const [tab, setTab] = useState("details");
   const [form, setForm] = useState(() => formFrom(calendar, currentUid, accountTimezone));
@@ -133,6 +135,11 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
   const [saving, setSaving] = useState(false);
   const [customFields, setCustomFields] = useState([]);
   const [overrideDraft, setOverrideDraft] = useState({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
+  // Who the booking's meeting link is made for: { uid, connections: provider -> connected } (null: not known yet).
+  const hostUid = form.members[0]?.uid || currentUid || "";
+  const [host, setHost] = useState(null);
+  const [connecting, setConnecting] = useState(false);
+  const formatTouched = useRef(false);
   const draftError = overrideDraft.date ? overrideError(overrideDraft) : "";
   const draftErrorText = draftError && OVERRIDE_ERROR_KEYS[draftError] ? t(OVERRIDE_ERROR_KEYS[draftError]) : draftError;
   // Read when the dialog opens; the account's zone arriving later must not reset a form being edited.
@@ -144,8 +151,45 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
       setForm(formFrom(calendar, currentUid, accountTzRef.current));
       setErrors({});
       setTab("details");
+      setHost(null);
+      formatTouched.current = false;
     }
   }, [open, calendar, currentUid]);
+
+  const loadConnections = async (uid) => {
+    if (uid && uid !== currentUid && !isAdmin) return null; // the server shows a teammate's connections to admins only
+    try {
+      const data = await listCalendarConnections(accountId, uid && uid !== currentUid ? uid : undefined);
+      const on = (data?.connections || []).filter((c) => c.status === "connected").map((c) => c.provider);
+      return { uid, google: on.includes("google"), outlook: on.includes("outlook") };
+    } catch {
+      return null; // not known: no warning
+    }
+  };
+  useEffect(() => {
+    if (!open || !accountId) return undefined;
+    let alive = true;
+    loadConnections(hostUid).then((h) => alive && setHost(h));
+    return () => { alive = false; };
+  }, [open, accountId, hostUid]);
+  // A new calendar of someone whose Google is connected starts as a Google Meet call instead.
+  useEffect(() => {
+    if (open && !calendar && host?.google && !formatTouched.current) setForm((f) => ({ ...f, appointment_type: "video", conference_provider: "google_meet" }));
+  }, [open, calendar, host]);
+
+  const connectGoogle = async () => {
+    setConnecting(true);
+    try {
+      await connectOAuthCalendar(accountId, "google");
+      setHost(await loadConnections(hostUid));
+    } catch (err) {
+      toast.error(err?.message || t("calendar.editor.video_warning.connect_failed"));
+    } finally {
+      setConnecting(false);
+    }
+  };
+  const videoProvider = form.conference_provider === "teams" ? "outlook" : "google";
+  const noVideoLink = form.appointment_type === "video" && (form.conference_provider === "none" ? !form.location.trim() : Boolean(host) && !host[videoProvider]);
 
   useEffect(() => {
     if (!open || !accountId) return;
@@ -336,6 +380,7 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
                   value={form.appointment_type}
                   onChange={(e) => {
                     const v = e.target.value;
+                    formatTouched.current = true;
                     set({ appointment_type: v, conference_provider: v === "video" ? form.conference_provider === "none" ? "google_meet" : form.conference_provider : "none" });
                   }}
                 >
@@ -356,6 +401,23 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
                 <div />
               )}
             </div>
+            {noVideoLink && (
+              <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-[13px] text-amber-300">
+                <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <p className="min-w-0 flex-1">
+                  {form.conference_provider === "none" ? t("calendar.editor.video_warning.no_link")
+                    : videoProvider === "outlook" ? t("calendar.editor.video_warning.teams")
+                      : hostUid && hostUid !== currentUid ? t("calendar.editor.video_warning.google_host", { name: staffById[hostUid]?.name || t("calendar.editor.assigned_user") })
+                        : t("calendar.editor.video_warning.google")}
+                </p>
+                {form.conference_provider === "google_meet" && (!hostUid || hostUid === currentUid) && (
+                  <Button type="button" size="sm" variant="outline" onClick={connectGoogle} disabled={connecting}>
+                    {connecting && <Loader2 aria-hidden="true" className="animate-spin" />}
+                    {t("calendar.settings.conn.connect_google")}
+                  </Button>
+                )}
+              </div>
+            )}
             <Field label={form.appointment_type === "in_person" ? t("calendar.editor.fields.address") : form.appointment_type === "phone" ? t("calendar.editor.fields.phone_details") : t("calendar.editor.fields.location")} hint={form.appointment_type === "phone" ? t("calendar.editor.fields.phone_hint") : undefined}>
               <Input value={form.location} onChange={(e) => set({ location: e.target.value })} autoComplete="off" />
             </Field>

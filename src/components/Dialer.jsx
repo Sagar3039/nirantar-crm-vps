@@ -885,27 +885,23 @@ export default function Dialer({ accountId: propAccountId }) {
 
   const contactCaller = callerFor.key && callerFor.key === digitsOf(input) ? matchNumber(phoneNumbers, callerFor.number) : "";
 
-  const redirectToAssignNumber = () => {
-    setCallState(null);
-    setOpen(false);
-    toast.error(t("dialer.toasts.no_number_redirect"), {
-      duration: 4500
-    });
-    if (accountId) {
-      navigate(`/account/${accountId}/phone-system`);
-    } else {
-      navigate(`/settings`);
-    }
-  };
-
   const goToPhoneSettings = () => {
     setShowNumberPicker(false);
     setOpen(false);
-    if (accountId) {
-      navigate(`/account/${accountId}/phone-system`);
-    } else {
-      navigate(`/settings`);
+    navigate(accountId ? `/account/${accountId}/settings-account?tab=phone` : "/settings?tab=phone");
+  };
+
+  // Calling without a number: say so and offer the way to one. The person stays on their page.
+  const askForNumber = () => {
+    setCallState(null);
+    if (loadingNumbers) {
+      toast.info(t("dialer.toasts.phone_loading"));
+      return;
     }
+    toast.error(t("dialer.toasts.no_number"), {
+      duration: 8000,
+      action: { label: t("dialer.toasts.connect_phone"), onClick: goToPhoneSettings },
+    });
   };
 
   // `ref`: the power dialer's call (src/lib/dialerStore.js startPhoneCall).
@@ -926,7 +922,7 @@ export default function Dialer({ accountId: propAccountId }) {
         publishPhone({ phase: "idle", ref: null, ended: { ref, callSid: null, seconds: 0, answered: false, error: "no_number" } });
         return;
       }
-      redirectToAssignNumber();
+      askForNumber();
       return;
     }
 
@@ -1680,7 +1676,7 @@ export default function Dialer({ accountId: propAccountId }) {
                       <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0" />
                       <span className="truncate">{t("dialer.caller_id.none")}</span>
                     </span>
-                    <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={redirectToAssignNumber}>
+                    <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={goToPhoneSettings}>
                       {t("dialer.caller_id.set_up")}
                     </Button>
                   </div>

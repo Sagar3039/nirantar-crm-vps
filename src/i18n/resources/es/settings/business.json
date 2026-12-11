@@ -11,7 +11,7 @@
     "location_id_hint": "Identificador único de la ubicación de esta subcuenta",
     "copy_location_id": "Copiar ID de ubicación",
     "friendly_name": "Nombre comercial",
-    "friendly_name_placeholder": "p. ej., F2 Franchising",
+    "friendly_name_placeholder": "p. ej., Clínica Dental Sonrisas",
     "legal_name": "Razón social",
     "legal_name_tooltip": "Escribe el nombre legal registrado de la entidad",
     "legal_name_hint": "Escribe la razón social exacta, tal como está registrada con el EIN",
@@ -63,9 +63,11 @@
     "city": "Ciudad",
     "postal_code": "Código postal",
     "state": "Estado / provincia / región",
-    "state_pick": "Elige el estado…",
+    "state_pick": "Selecciona un estado",
     "country": "País",
-    "time_zone": "Zona horaria"
+    "time_zone": "Zona horaria",
+    "street_placeholder": "Calle Principal 123",
+    "postal_placeholder": "Código postal"
   },
   "rep": {
     "title": "Representante autorizado",

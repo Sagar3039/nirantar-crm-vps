@@ -10,7 +10,7 @@
  *                                the sealed refresh token (Microsoft rotates it: the new one is stored). invalid_grant /
  *                                unauthorized_client / interaction_required -> the mailbox is marked status 'error'
  *                                ("needs_reauth" in My Profile) and a MailboxError asks the person to reconnect.
- *     .send(row, { to, subject, text, html, replyTo, fromName, attachments, headers })
+ *     .send(row, { to, cc, bcc, subject, text, html, replyTo, fromName, attachments, headers })
  *                                Gmail users.messages.send (raw RFC 5322; with attachments the media upload endpoint) or
  *                                Microsoft Graph /me/sendMail (attachments inline, 3 MB). -> { id, threadId?, from, to, provider }
  * Tokens live sealed with CREDENTIALS_KEY in email_mailboxes.token_enc: { refresh_token, access_token, expires_at }.
@@ -68,7 +68,7 @@ export function extraHeaderLines(headers) {
 }
 
 /** RFC 5322 message: multipart/alternative (text + html), wrapped in multipart/mixed with the attachments. */
-export function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, html, attachments = [], headers = null, now = Date.now() }) {
+export function buildMimeMessage({ fromEmail, fromName, to, cc = [], bcc = [], replyTo, subject, text, html, attachments = [], headers = null, now = Date.now() }) {
   const alt = `nirantar_${randomBytes(12).toString("hex")}`;
   const altPart = [
     `--${alt}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap64(Buffer.from(String(text || ""), "utf8")),
@@ -78,6 +78,8 @@ export function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, te
   const head = [
     `From: ${formatAddress(fromEmail, fromName)}`,
     `To: ${to.map(stripCrlf).join(", ")}`,
+    ...(cc.length ? [`Cc: ${cc.map(stripCrlf).join(", ")}`] : []),
+    ...(bcc.length ? [`Bcc: ${bcc.map(stripCrlf).join(", ")}`] : []), // Gmail delivers to these and takes the line out
     ...(replyTo ? [`Reply-To: ${stripCrlf(replyTo)}`] : []),
     `Subject: ${encodeHeaderValue(subject)}`,
     `Date: ${new Date(now).toUTCString()}`,
@@ -173,6 +175,8 @@ export function createMailboxMail({ pool, cfg, fetchImpl = fetch, now = () => Da
         subject: stripCrlf(msg.subject),
         body: { contentType: "HTML", content: msg.html },
         toRecipients: msg.to.map((address) => ({ emailAddress: { address } })),
+        ...(msg.cc.length ? { ccRecipients: msg.cc.map((address) => ({ emailAddress: { address } })) } : {}),
+        ...(msg.bcc.length ? { bccRecipients: msg.bcc.map((address) => ({ emailAddress: { address } })) } : {}),
         ...(msg.replyTo ? { replyTo: [{ emailAddress: { address: msg.replyTo } }] } : {}),
         ...(xs.length ? { internetMessageHeaders: xs.map(([name, value]) => ({ name, value })) } : {}),
         ...(msg.attachments.length ? {
@@ -192,10 +196,10 @@ export function createMailboxMail({ pool, cfg, fetchImpl = fetch, now = () => Da
     return { id: res.headers?.get?.("request-id") || null };
   }
 
-  async function send(row, { to, subject, text, html, replyTo, fromName, attachments, headers }) {
+  async function send(row, { to, cc = [], bcc = [], subject, text, html, replyTo, fromName, attachments, headers }) {
     const recipients = Array.isArray(to) ? to : [to];
     const msg = {
-      to: recipients, subject: String(subject || "").trim(), text: text || htmlToText(html), html: html || textToHtml(text), replyTo: replyTo || null, fromName,
+      to: recipients, cc, bcc, subject: String(subject || "").trim(), text: text || htmlToText(html), html: html || textToHtml(text), replyTo: replyTo || null, fromName,
       attachments: attachments || [], headers: headers || null,
     };
     const token = await accessToken(row);

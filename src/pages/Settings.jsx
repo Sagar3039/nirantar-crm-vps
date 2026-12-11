@@ -6,7 +6,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Key, Camera, User as UserIcon, Trash2, Copy, Check, Plus, ScrollText } from "lucide-react";
-import { bill, agencyTarget } from "@/lib/billingApi";
+import { bill, agencyTarget, catalog } from "@/lib/billingApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -85,14 +85,22 @@ export default function Settings() {
     return Boolean(rule && ent.ready && !ent.hasFeature(rule.feature));
   };
   const initialTab = (tabParam && navItems.some((n) => n.id === tabParam)) ? tabParam : "my-profile";
-  const [active, setActive] = useState(initialTab);
+  const [selected, setActive] = useState(initialTab);
+  // "Stripe & Reselling" only where payments really run on Stripe; everywhere else it would be a screen that cannot work.
+  const [onStripe, setOnStripe] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    catalog().then((c) => { if (alive) setOnStripe(c?.payment_mode === "stripe" || c?.payment_mode === "test"); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const active = selected === "stripe" && !onStripe ? "my-profile" : selected;
   const gatedRule = SETTINGS_TAB_FEATURE[active];
   const tabGated = tabLocked(active);
   const tabKey = tabGated ? "__gated__" : active;
 
   useEffect(() => {
     const currentTab = searchParams.get("tab");
-    if (currentTab && navItems.some((n) => n.id === currentTab) && currentTab !== active) {
+    if (currentTab && navItems.some((n) => n.id === currentTab) && currentTab !== selected) {
       setActive(currentTab);
     }
   }, [searchParams]);
@@ -103,7 +111,7 @@ export default function Settings() {
   };
 
   const groups = NAV_GROUPS
-    .map((g) => ({ ...g, label: t(g.labelKey), items: g.ids.map((id) => navItems.find((n) => n.id === id)).filter(Boolean).map((n) => ({ ...n, label: t(n.labelKey) })) }))
+    .map((g) => ({ ...g, label: t(g.labelKey), items: g.ids.filter((id) => id !== "stripe" || onStripe).map((id) => navItems.find((n) => n.id === id)).filter(Boolean).map((n) => ({ ...n, label: t(n.labelKey) })) }))
     .filter((g) => g.items.length > 0);
 
   return (
@@ -330,10 +338,6 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     try {
       const displayName = `${formData.first_name} ${formData.last_name}`.trim() || formData.email;
       if (auth.currentUser) {
-        await updateProfile(auth.currentUser, {
-          displayName,
-          photoURL: formData.photoURL || null
-        });
         // names / photo: the VPS reads them too (staff merge fields, assignee names), so it is written first there
         await writeOwnProfile(auth.currentUser.uid, {
           first_name: formData.first_name,
@@ -345,6 +349,9 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           photoURL: formData.photoURL,
           updated_at: new Date().toISOString()
         }, { label: t("page.profile.title") });
+        // The sign-in keeps a copy of the name and photo. It takes only text, and it must never stop the save.
+        await updateProfile(auth.currentUser, { displayName, ...(formData.photoURL ? { photoURL: formData.photoURL } : {}) })
+          .catch((err) => console.warn("Sign-in name not updated:", err));
       }
       if (refreshUserProfile) {
         await refreshUserProfile();

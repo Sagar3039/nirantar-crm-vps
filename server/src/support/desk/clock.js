@@ -122,7 +122,14 @@ export function describeMinutes(cal, minutes) {
   return plural(n / per, biz ? "business day" : "day");
 }
 
-/** "Mon-Fri 09:00-18:00 (Asia/Kolkata)" or "24x7". */
+/** A time zone as people say it: "India time", "London time"; "UTC" as it is. */
+export function timezoneName(timezone) {
+  const tz = String(timezone || "UTC");
+  if (/^Asia\/(Kolkata|Calcutta)$/.test(tz)) return "India time";
+  return tz.includes("/") ? `${tz.split("/").pop().replace(/_/g, " ")} time` : tz;
+}
+
+/** "Mon-Fri 09:00-18:00 (India time)" or "24x7". */
 export function describeCalendar(cal) {
   if (is24(cal)) return "24x7";
   const order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -133,5 +140,5 @@ export function describeCalendar(cal) {
   const contiguous = on.length > 1 && order.indexOf(on[on.length - 1]) - order.indexOf(on[0]) === on.length - 1;
   const daysText = on.length === 1 ? cap(on[0]) : contiguous ? `${cap(on[0])}-${cap(on[on.length - 1])}` : on.map(cap).join(", ");
   const hrs = (raw) => (Array.isArray(raw[0]) ? raw : [raw]).map(([a, b]) => `${a}-${b}`).join(", ");
-  return same ? `${daysText} ${hrs(cal.hours[on[0]])} (${cal.timezone})` : `${on.map((d) => `${cap(d)} ${hrs(cal.hours[d])}`).join("; ")} (${cal.timezone})`;
+  return same ? `${daysText} ${hrs(cal.hours[on[0]])} (${timezoneName(cal.timezone)})` : `${on.map((d) => `${cap(d)} ${hrs(cal.hours[d])}`).join("; ")} (${timezoneName(cal.timezone)})`;
 }

@@ -183,7 +183,9 @@ describe("campaigns", () => {
     assert.equal(r.json().campaign.editor, "html");
     assert.equal((await call("POST", `/v1/accounts/S1/campaigns/${cid}/send`, {}, "staff")).statusCode, 403, "dispatch needs an explicit permission");
     assert.equal((await call("GET", "/v1/accounts/S1/campaigns", null, "outsider")).statusCode, 403);
+    const reach = (await call("GET", `/v1/accounts/S1/campaigns/${cid}/audience`)).json();
     const s = await call("POST", `/v1/accounts/S1/campaigns/${cid}/send`, {});
+    assert.deepEqual([reach.total, reach.eligible], [s.json().total, s.json().total - s.json().skipped], "the count shown before sending is who gets it");
     assert.equal(s.statusCode, 200, s.body);
     assert.equal(s.json().total, 5);
     assert.equal(s.json().queued, 2);
@@ -357,7 +359,27 @@ describe("campaigns", () => {
     assert.equal(stale.status, "failed");
     assert.equal(stale.interrupted, true);
     assert.equal(flaky.sent.length, 1, "not resent");
-    assert.equal((await call("GET", `/v1/accounts/S1/campaigns/${c2.id}`)).json().campaign.status, "failed");
+    const failed = (await call("GET", `/v1/accounts/S1/campaigns/${c2.id}`)).json().campaign;
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.last_error, "No email was sent. Sending was interrupted, so these were not sent again.");
+    assert.deepEqual(failed.last_error_info, { text: failed.last_error, code: "interrupted" });
+    const stats = (await call("GET", `/v1/accounts/S1/campaigns/${c2.id}/stats`)).json();
+    assert.deepEqual(stats.reasons, [{ code: "interrupted", text: "Sending was interrupted, so these were not sent again.", count: 1, status: "failed" }]);
+  });
+
+  test("text message campaigns are never scheduled or sent: they become drafts that say how to text people", async () => {
+    const c = (await call("POST", "/v1/accounts/S1/campaigns", { name: "Old text", type: "sms", content: "Hi", target: { mode: "all" }, status: "scheduled", scheduled_at: new Date(Date.now() + 3600000).toISOString() })).json().campaign;
+    assert.equal(c.status, "draft");
+    const send = await call("POST", `/v1/accounts/S1/campaigns/${c.id}/send`, {});
+    assert.equal(send.statusCode, 412, send.body);
+    assert.match(send.json().error.message, /choose Send SMS/);
+    const patch = await call("PATCH", `/v1/accounts/S1/campaigns/${c.id}`, { status: "scheduled", scheduled_at: new Date(Date.now() + 3600000).toISOString() });
+    assert.equal(patch.statusCode, 412, patch.body);
+    await db.pool.query("UPDATE campaigns SET status = 'scheduled', scheduled_at = now() + interval '1 day' WHERE id = $1", [c.id]);
+    await dispatcher.runOnce();
+    const cur = (await call("GET", `/v1/accounts/S1/campaigns/${c.id}`)).json().campaign;
+    assert.equal(cur.status, "draft");
+    assert.match(cur.last_error, /choose Send SMS/);
   });
 
   test("scheduled campaigns start when due; test sends go to the caller", async () => {

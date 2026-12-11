@@ -152,8 +152,8 @@
         "action": "Crear flujo de trabajo"
       },
       "email_settings": {
-        "title": "Verifica un remitente de correo",
-        "description": "Define la dirección de remitente verificada que se usa en notificaciones y campañas de correo.",
+        "title": "Envía correos desde tu propia dirección",
+        "description": "Verifica tu propio dominio, o conecta tu propio buzón, para que las personas vean tu dirección en tus correos.",
         "category": "Correo",
         "action": "Configurar correo"
       },
@@ -184,6 +184,7 @@
       "workflow": "Flujo de trabajo configurado",
       "noWorkflow": "Aún no hay flujo de trabajo",
       "noSender": "Aún no hay remitente",
+      "ourSender": "Por ahora se usa nuestra dirección",
       "team_one": "{{n}} miembro del equipo",
       "team_many": "{{n}} miembros del equipo",
       "team_other": "{{n}} miembros del equipo",
@@ -218,7 +219,6 @@
       "opportunities": "Oportunidades"
     },
     "stepsTitle": "Pasos de configuración",
-    "stepsBody": "Haz clic en el círculo para marcar tú mismo un paso como hecho.",
     "empty": {
       "noneDone": "Aún no hay pasos hechos",
       "allDone": "Todos los pasos están hechos",
@@ -229,6 +229,7 @@
     "done": "Hecho",
     "notDone": "Aún no está hecho",
     "next": "Siguiente",
+    "optional": "Opcional",
     "detected": "Detectado",
     "task": {
       "needTitle": "Escribe un título para la tarea",

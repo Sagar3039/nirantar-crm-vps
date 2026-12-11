@@ -148,6 +148,29 @@ describe('context panel details', () => {
   });
 });
 
+describe('texting set-up (no phone number connected yet)', () => {
+  const notConnected = Object.assign(new Error('Twilio is not configured for this account.'), { status: 412, code: 'failed-precondition' });
+  it('only a known "no number" turns texting off', () => {
+    assert.deepEqual(C.textingSetup({ loading: true, numbers: [] }), { phoneOff: false, smsOff: false }, 'still loading');
+    assert.deepEqual(C.textingSetup({ numbers: ['+15550001111'] }), { phoneOff: false, smsOff: false });
+    assert.deepEqual(C.textingSetup({ numbers: [] }), { phoneOff: false, smsOff: true }, 'a phone account without any number');
+    assert.deepEqual(C.textingSetup({ numbers: [], allNumbers: ['+15550001111'] }), { phoneOff: false, smsOff: false }, "its agency's number may carry the texts");
+    assert.deepEqual(C.textingSetup({ numbers: [], error: notConnected }), { phoneOff: true, smsOff: true });
+    assert.deepEqual(C.textingSetup({ numbers: [], error: Object.assign(new Error('Too many requests.'), { status: 429 }) }), { phoneOff: false, smsOff: false }, 'a hiccup says nothing');
+    assert.deepEqual(C.textingSetup({ numbers: [], error: notConnected, msg91: true }), { phoneOff: true, smsOff: false }, 'MSG91 texts without a number');
+    assert.deepEqual(C.textingSetup({ numbers: [], providerLoading: true }), { phoneOff: false, smsOff: false });
+  });
+  it('the composer then starts on Email, when the contact has an address', () => {
+    const both = { phone: '+15551230000', email: 'a@example.com' };
+    const sms = [inbound('m', 1, 'sms')];
+    assert.equal(C.defaultComposerChannel(both, [], 'SMS'), 'SMS');
+    assert.equal(C.defaultComposerChannel(both, [], 'SMS', { smsOff: true }), 'Email');
+    assert.equal(C.defaultComposerChannel(both, sms, 'SMS', { smsOff: true }), 'Email');
+    assert.equal(C.defaultComposerChannel({ phone: '+15551230000' }, sms, 'SMS', { smsOff: true }), 'SMS');
+    assert.equal(C.defaultComposerChannel(both, [], 'WhatsApp', { smsOff: true }), 'WhatsApp');
+  });
+});
+
 describe('workflow builder: chat channels', () => {
   it('reply channels match the engine, with readable labels', () => {
     assert.deepEqual(M.REPLY_CHANNEL_OPTIONS.map((o) => o.value), [...engine.REPLY_CHANNELS]);

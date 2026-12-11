@@ -3,7 +3,7 @@
   "description": "La suscripción de tu agencia, métodos de pago, billetera y uso.",
   "loading": "Cargando facturación…",
   "open_saas_configurator": "Abrir configurador SaaS",
-  "legal_lead": "La facturación se rige por los documentos de la plataforma:",
+  "legal_lead": "La facturación se rige por nuestros documentos:",
   "errors": {
     "no_agency": "No hay ninguna agencia vinculada a tu cuenta.",
     "pick_agency": "Elige una agencia en la consola de la plataforma para ver su facturación."
@@ -60,7 +60,9 @@
       "grace_many": "Conservas el acceso completo durante <b>{{n}} días más</b>.",
       "grace_other": "Conservas el acceso completo durante <b>{{n}} días más</b>.",
       "pay_to_keep": "Paga ahora para conservar el acceso.",
-      "update_to_keep": "Actualiza tu tarjeta o vuelve a intentarlo ahora para conservar el acceso."
+      "update_to_keep": "Actualiza tu tarjeta o vuelve a intentarlo ahora para conservar el acceso.",
+      "title_overdue": "Tu factura está vencida",
+      "overdue_body": "Aún no hemos recibido tu pago."
     },
     "locked": {
       "title_trial_expired": "Tu prueba gratuita terminó",
@@ -71,7 +73,9 @@
       "deletion_many": "Todos los datos se <b>eliminarán de forma permanente el {{date}}</b> (quedan {{n}} días).",
       "deletion_other": "Todos los datos se <b>eliminarán de forma permanente el {{date}}</b> (quedan {{n}} días).",
       "reactivate_unpaid": "Paga la factura pendiente, o elige un plan abajo, para reactivarla.",
-      "reactivate_choose": "Elige un plan abajo para reactivarla con todos tus datos."
+      "reactivate_choose": "Elige un plan abajo para reactivarla con todos tus datos.",
+      "title_trial_canceled": "Cancelaste tu prueba gratuita",
+      "restart_trial": "Puedes reanudar tu prueba gratuita hasta el {{date}}, con todo como lo dejaste."
     },
     "suspended": {
       "title": "Tu cuenta está suspendida",
@@ -138,7 +142,9 @@
       "cancellation_scheduled": "Cancelación programada",
       "canceled": "Cancelada",
       "paused": "Cuenta en pausa",
-      "card_added": "Tarjeta agregada"
+      "card_added": "Tarjeta agregada",
+      "invoice_ready": "Tu factura {{number}} está lista",
+      "trial_restarted": "Qué bueno verte. Tu prueba gratuita sigue en marcha."
     },
     "quarterly": "Trimestral",
     "price_per_quarter": "{{price}} / trimestre",
@@ -148,7 +154,10 @@
     "save_up_to": "Ahorra hasta un {{percent}} % frente al pago mensual",
     "trial_nothing_to_do": "Tu prueba gratuita dura hasta el {{date}} y no tienes que hacer nada. Si te suscribes antes, te enviaremos una factura y la prueba sigue hasta que la pagues.",
     "your_trial": "Tu prueba gratuita",
-    "subscribe_early": "Suscribirme antes"
+    "subscribe_early": "Suscribirme antes",
+    "see_invoice": "Ver factura",
+    "everything_in_only": "Todo lo de {{plan}}, sin límites",
+    "restart_trial": "Reanudar prueba gratuita"
   },
   "confirm": {
     "title_change": "Confirmar cambio de plan",
@@ -178,7 +187,9 @@
     "keep_access_until": "Conservas el acceso completo hasta el {{date}}. Después, tu agencia y todas las subcuentas quedan bloqueadas.",
     "lose_access_now": "Tu agencia y todas las subcuentas pierden el acceso de inmediato.",
     "data_deletion": "<b>Eliminación de datos:</b> 90 días después de que termine el acceso, tu agencia, cada subcuenta y todos sus datos (contactos, conversaciones, flujos de trabajo, sitios…) se eliminan de forma permanente. Puedes reactivarla en cualquier momento antes. ¿Prefieres un descanso? Pausa tu cuenta por {{price}}/mes para conservarlo todo.",
-    "keep_plan": "Mantener plan"
+    "keep_plan": "Mantener plan",
+    "data_deletion_only": "<b>Eliminación de datos:</b> 90 días después de que termine el acceso, tu agencia, cada subcuenta y todos sus datos (contactos, conversaciones, flujos de trabajo, sitios…) se eliminan de forma permanente. Puedes reactivarla en cualquier momento antes.",
+    "can_restart": "Puedes reanudar tu prueba gratuita hasta el {{date}}."
   },
   "pause": {
     "title": "¿Pausar tu cuenta?",
@@ -208,7 +219,9 @@
     "per_mo": "/ mes",
     "remove": "Quitar complemento",
     "enable": "Activar complemento",
-    "per_qtr": "/ trimestre"
+    "per_qtr": "/ trimestre",
+    "ask_reason": "Nuestro equipo de soporte activa los complementos por ti.",
+    "ask_help": "Abre Atención al cliente y dinos qué complemento quieres."
   },
   "rebilling": {
     "saved": "Configuración de refacturación guardada",
@@ -267,5 +280,18 @@
     "event_log_hint": "Eventos al estilo de Stripe que recibirá tu webhook real.",
     "no_events": "Aún no hay eventos",
     "no_events_hint": "Ejecuta una acción de arriba para generar eventos de facturación."
+  },
+  "trial_switch": {
+    "button": "Probar gratis",
+    "title": "¿Probar {{plan}} gratis?",
+    "description": "Tu prueba gratuita pasa a este plan. Hoy no pagas nada y tus datos se quedan como están.",
+    "ends": "Tu prueba gratuita de {{plan}} termina el {{date}}.",
+    "shorter": "Es antes que tu prueba actual, que termina el {{date}}.",
+    "price_monthly": "Después de la prueba cuesta {{price}} al mes.",
+    "price_quarterly": "Después de la prueba cuesta {{price}} cada 3 meses.",
+    "price_yearly": "Después de la prueba cuesta {{price}} al año.",
+    "back": "Puedes volver a tu plan en cualquier momento durante la prueba.",
+    "confirm": "Probar {{plan}}",
+    "done": "Ahora estás probando {{plan}}"
   }
 }

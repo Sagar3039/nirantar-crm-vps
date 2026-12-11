@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "@/utils/countries";
+import { stateAfterCountryChange, statesOf } from "@/utils/states";
+import { withHttps } from "@/lib/websiteUrl";
 import { browserTimeZone, currencyForAccount, defaultCurrency } from "@/lib/localeDefaults";
 import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
@@ -27,17 +29,6 @@ import { useTranslation } from "@/i18n/react";
 
 /** "Limited Liability Company (LLC)" -> "limited_liability_company_llc": the dictionary key of a stored option. */
 const optionKey = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-const US_STATES = [
-  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
-  "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
-  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan",
-  "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
-  "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio",
-  "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
-  "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia",
-  "Wisconsin", "Wyoming"
-];
-
 const BUSINESS_TYPES = [
   "Sole Proprietorship",
   "Partnership",
@@ -146,7 +137,7 @@ const defaultForm = {
   phone: "",
   branded_domain: "",
   website: "",
-  business_niche: "Business Broker",
+  business_niche: "", // and state below: empty until somebody picks one, so a save never stores a choice nobody made
   // Unset values follow the account's country / the viewer's locale (see localeDefaults.js), not USD / New York.
   business_currency: defaultCurrency(),
   business_type: "",
@@ -158,7 +149,7 @@ const defaultForm = {
   address: "",
   city: "",
   postal_code: "",
-  state: "Minnesota",
+  state: "",
   country: "United States",
   timezone: browserTimeZone(),
   platform_language: "English (United States)",
@@ -210,6 +201,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
   };
 
   const [form, setForm] = useState(defaultForm);
+  const stateList = statesOf(form.country); // [] = no list for this country: the state is typed
   const [contactField, setContactField] = useState(null); // "email" | "phone": the change dialog
   const [loading, setLoading] = useState(true);
   const [savingGeneral, setSavingGeneral] = useState(false);
@@ -276,6 +268,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
     setForm(prev => ({
       ...prev,
       country: cName,
+      state: stateAfterCountryChange(prev.state, prev.country, cName),
       phone_country_code: dialCode
     }));
   };
@@ -375,6 +368,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
   const handleUpdateGeneral = async () => {
     if (readOnly) return;
     setSavingGeneral(true);
+    const site = withHttps(form.website);
     try {
       const payload = {
         name: form.name.trim(),
@@ -383,11 +377,12 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         logo_url: form.logo_url || "",
         // email / phone: the main contact, changed only through ChangeMainContactDialog (a code to the current one).
         branded_domain: (form.branded_domain || "").trim(),
-        website: (form.website || "").trim(),
+        website: site,
         business_niche: form.business_niche || "",
         business_currency: form.business_currency || currencyForAccount(form)
       };
       await writeSubAccount(accountId, payload, { label: t("business.general.title") });
+      if (currentAccountRef.current === accountId) setForm(prev => ({ ...prev, website: site }));
       toast.success(t("business.toasts.general_saved"));
     } catch (err) {
       console.error("Failed to save general information:", err);
@@ -429,7 +424,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
         address: (form.address || "").trim(),
         city: (form.city || "").trim(),
         postal_code: (form.postal_code || "").trim(),
-        state: form.state || "",
+        state: (form.state || "").trim(),
         country: form.country || "United States",
         timezone: normalizeTimezone(form.timezone),
         platform_language: form.platform_language || "English (United States)",
@@ -741,7 +736,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                     type="text"
                     value={form.website}
                     onChange={(e) => handleChange("website", e.target.value)}
-                    placeholder="https://f-2i.com/"
+                    placeholder="https://www.example.com" // i18n-ignore (sample address)
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
@@ -967,7 +962,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                     type="text"
                     value={form.address}
                     onChange={(e) => handleChange("address", e.target.value)}
-                    placeholder="339 Woodlawn Avenue" // i18n-ignore (sample address)
+                    placeholder={t("business.address.street_placeholder")}
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
@@ -982,7 +977,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                       type="text"
                       value={form.city}
                       onChange={(e) => handleChange("city", e.target.value)}
-                      placeholder="St. Paul" // i18n-ignore (sample city)
+                      placeholder={t("business.address.city")}
                       className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                     />
                   </div>
@@ -994,7 +989,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                       type="text"
                       value={form.postal_code}
                       onChange={(e) => handleChange("postal_code", e.target.value)}
-                      placeholder="55105"
+                      placeholder={t("business.address.postal_placeholder")}
                       className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                     />
                   </div>
@@ -1005,19 +1000,28 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
                   <label htmlFor="bd-state" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     {t("business.address.state")}
                   </label>
+                  {stateList.length > 0 ? (
                   <select id="bd-state"
-                    value={form.state}
+                    value={form.state || ""}
                     onChange={(e) => handleChange("state", e.target.value)}
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   >
                     <option value="">{t("business.address.state_pick")}</option>
-                    {US_STATES.map(s => (
+                    {stateList.map(s => (
                       <option key={s} value={s}>{s}</option>
                     ))}
-                    {form.state && !US_STATES.includes(form.state) && (
+                    {form.state && !stateList.includes(form.state) && (
                       <option value={form.state}>{form.state}</option>
                     )}
                   </select>
+                  ) : (
+                  <input id="bd-state"
+                    type="text"
+                    value={form.state || ""}
+                    onChange={(e) => handleChange("state", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  />
+                  )}
                 </div>
 
                 {/* Country */}

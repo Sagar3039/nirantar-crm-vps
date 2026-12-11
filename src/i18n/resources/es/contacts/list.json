@@ -194,10 +194,16 @@
   },
   "reviews": {
     "sending": "Enviando solicitudes de reseña a {{count}} contactos…",
-    "sent_one": "Solicitud de reseña enviada a {{count}} contacto{{skipped}}",
-    "sent_many": "Solicitud de reseña enviada a {{count}} contactos{{skipped}}",
-    "sent_other": "Solicitud de reseña enviada a {{count}} contactos{{skipped}}",
-    "skipped": " ({{count}} omitidos)",
+    "sent_one": "Solicitud de reseña enviada a {{count}} contacto.",
+    "sent_many": "Solicitud de reseña enviada a {{count}} contactos.",
+    "sent_other": "Solicitud de reseña enviada a {{count}} contactos.",
+    "skipped_one": "Se omitió {{count}}.",
+    "skipped_many": "Se omitieron {{count}}.",
+    "skipped_other": "Se omitieron {{count}}.",
+    "not_sent_one": "No se pudo enviar {{count}}.",
+    "not_sent_many": "No se pudieron enviar {{count}}.",
+    "not_sent_other": "No se pudieron enviar {{count}}.",
+    "no_phone": "No se pueden enviar mensajes de texto hasta que conectes un teléfono. <a>Conectar un teléfono</a>",
     "failed": "No se pudieron enviar las solicitudes de reseña.",
     "title": "Solicitar reseñas",
     "description_one": "Envía una solicitud de reseña a {{count}} contacto. El mensaje y el enlace de reseña vienen de tu configuración de Reputación.",
@@ -238,7 +244,7 @@
   },
   "page": {
     "title": "Contactos",
-    "description": "Prospectos, pacientes y clientes, cada uno con su historial completo."
+    "description": "Todas las personas con las que trabajas, cada una con su historial completo."
   },
   "menu": {
     "more": "Más acciones de contactos",

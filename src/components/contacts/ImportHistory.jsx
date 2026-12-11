@@ -4,9 +4,11 @@
  * the problems as a CSV. Reads the server jobs of the import types; "Load more" pages on by time.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, RefreshCw } from "lucide-react";
+import { Download, FileSpreadsheet, RefreshCw, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { pgListJobs } from "@/lib/contactsApi";
+import { revertImport } from "@/lib/bulkMessagingApi";
+import { confirmAction } from "@/components/app/confirm";
 import { csvFileName, failuresCsv, statusMeta } from "@/lib/bulkActionModel";
 import { IMPORT_TYPE_LIST, filterImportRows, importHistoryRow } from "@/lib/importHistoryModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
@@ -43,6 +45,27 @@ export default function ImportHistory({ accountId }) {
 
   const rows = useMemo(() => filterImportRows(jobs.map(importHistoryRow), { status, object }), [jobs, status, object]);
   const download = (r) => downloadCsvFile(failuresCsv(r.view), csvFileName(r.view, "errors"));
+  // Undo: the contacts this import created go to the Recycle Bin (a bulk delete of its own); updated ones stay.
+  const [undoing, setUndoing] = useState(null);
+  const undo = async (r) => {
+    const ok = await confirmAction({
+      title: t("import.history.undo_title", { file: r.file }),
+      description: t("import.history.undo_body", { count: r.created, n: formatNumber(r.created) }),
+      confirmText: t("import.history.undo"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setUndoing(r.id);
+    try {
+      await revertImport(accountId, r.id);
+      toast.success(t("import.history.undo_started"));
+      await load();
+    } catch (e) {
+      toast.error(e?.message || t("import.history.undo_failed"));
+    } finally {
+      setUndoing(null);
+    }
+  };
   const when = (ms) => (ms ? formatDateTime(new Date(ms)) : "—");
 
   return (
@@ -93,7 +116,13 @@ export default function ImportHistory({ accountId }) {
                     <td className="max-w-[160px] truncate px-3 py-2 text-ink-2" title={r.by}>{r.by || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-ink-3">{when(r.startedAt)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-ink-3">{r.running ? t("import.history.running") : when(r.completedAt)}</td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      {r.undone && <span className="text-[12px] text-ink-3">{t("import.history.undone")}</span>}
+                      {r.canUndo && (
+                        <Button variant="ghost" size="sm" onClick={() => undo(r)} disabled={undoing === r.id} aria-label={t("import.history.undo_for", { file: r.file })}>
+                          <Undo2 aria-hidden="true" className="h-3.5 w-3.5" /> {t("import.history.undo")}
+                        </Button>
+                      )}
                       {r.hasErrors && (
                         <Button variant="ghost" size="sm" onClick={() => download(r)} aria-label={t("import.history.download_errors_for", { file: r.file })}>
                           <Download aria-hidden="true" className="h-3.5 w-3.5" /> {t("import.history.download_errors")}

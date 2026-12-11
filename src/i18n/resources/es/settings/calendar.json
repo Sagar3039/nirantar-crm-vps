@@ -138,6 +138,13 @@
       "teams": "Microsoft Teams (conexión con Outlook / Microsoft 365)",
       "none": "Ninguno, usar la ubicación de abajo"
     },
+    "video_warning": {
+      "google": "Google todavía no está conectado, así que quienes reserven no recibirán un enlace para unirse. Conecta Google o elige una llamada telefónica.",
+      "google_host": "{{name}} todavía no conectó Google, así que quienes reserven no recibirán un enlace para unirse. Puede conectarlo en Configuración > Calendarios > Conexiones.",
+      "teams": "Outlook / Microsoft 365 todavía no está conectado, así que quienes reserven no recibirán un enlace para unirse. Conéctalo en Configuración > Calendarios > Conexiones o elige una llamada telefónica.",
+      "no_link": "Quienes reserven no recibirán un enlace para unirse. Pega tu enlace de reunión abajo.",
+      "connect_failed": "No se pudo conectar Google. Inténtalo de nuevo."
+    },
     "distribution": {
       "availability": "Optimizar por disponibilidad (mostrar todos los horarios libres; primero la prioridad más alta)",
       "equal": "Optimizar por distribución equitativa (ofrecer primero al miembro con menos reservas)"
@@ -389,8 +396,8 @@
       "connect_google": "Conectar Google Calendar",
       "teams_hint": "Se crea una reunión de Teams con el evento de Outlook. Requiere una cuenta de Microsoft 365 profesional o educativa; las cuentas personales de Outlook.com no reciben enlace de Teams.",
       "connect_outlook": "Conectar Outlook",
-      "zoom_hint": "No está configurado en este espacio de trabajo. Zoom necesita una app OAuth de Zoom: tu administrador agrega ZOOM_CLIENT_ID y ZOOM_CLIENT_SECRET al servidor y después se puede conectar Zoom aquí. Mientras tanto, usa Google Meet, Teams o pega un enlace fijo de Zoom como ubicación del calendario.",
-      "zoom_disabled": "Requiere una app OAuth de Zoom en el servidor",
+      "zoom_hint": "Conectar Zoom aún no está disponible. Usa Google Meet o Teams, o pega tu propio enlace de Zoom como ubicación del calendario.",
+      "zoom_disabled": "Aún no disponible",
       "connect_zoom": "Conectar Zoom",
       "organic_title": "Reservas orgánicas de Google",
       "organic_description": "Permite que quien encuentre tu negocio en la Búsqueda y Maps de Google reserve una cita desde ahí.",

@@ -16,6 +16,17 @@ export const OPTION_TYPES = new Set(["dropdown", "radio", "checkboxes"]);
 export const STANDARD_MAP = ["full_name", "first_name", "last_name", "email", "phone", "company", "job_title", "website", "address", "city", "state", "postal_code", "country", "date_of_birth"]
   .map((key) => labelled({ key }, "label", `sites:builder.contact_fields.${key}`));
 
+const STANDARD_NAMES = new Set(STANDARD_MAP.map(({ key }) => key.replace(/_/g, " ")));
+
+/**
+ * The custom fields offered under "Save answer to contact field". Every sub-account also has custom fields named like
+ * the standard ones (Email, First Name, City...), which would show the same name twice; the one a question already
+ * saves to stays in the list.
+ */
+export function mappableCustomFields(list, mapTo = "") {
+  return (list || []).filter((f) => `cf:${f.id}` === mapTo || !STANDARD_NAMES.has(String(f.field_name || "").trim().toLowerCase()));
+}
+
 export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"];
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

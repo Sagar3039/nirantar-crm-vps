@@ -4,7 +4,7 @@
   "addFailed": "Could not add prospect",
   "removed": "Prospect removed from CRM",
   "removeFailed": "Could not remove prospect",
-  "intro": "Add prospective business leads by hand; each one is saved straight into Contacts so you can follow up. There is no lead database or email verification behind this screen",
+  "intro": "Keep a list of businesses you'd like to win. Each one you add is saved to Contacts too, so you can follow up.",
   "add": "Add Prospect",
   "title": "Discovered Prospects",
   "queueCapped_one": "{{n}} lead in prospecting queue · {{max}} listed, search to find the others",

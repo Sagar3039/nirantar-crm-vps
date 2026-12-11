@@ -75,10 +75,6 @@
     "rows_one": "{{formatted}} row",
     "rows_other": "{{formatted}} rows",
     "steps": {
-      "start": {
-        "label": "Start",
-        "desc": "Select objects to import"
-      },
       "upload": {
         "label": "Upload",
         "desc": "Upload your file and configure settings"
@@ -92,23 +88,6 @@
         "desc": "Review and confirm import"
       }
     },
-    "objects": {
-      "contacts": {
-        "label": "Contacts",
-        "desc": "Contains contact records and their associated details.",
-        "badge": "Use Opportunities > Import"
-      },
-      "opportunities": {
-        "label": "Opportunities",
-        "desc": "Deals, stages and pipeline progress. Import directly via Opportunities > Import.",
-        "badge": "Use Opportunities > Import"
-      },
-      "companies": {
-        "label": "Companies",
-        "desc": "Contains businesses and company details.",
-        "badge": "Disabled until eligible"
-      }
-    },
     "duplicate_rule": {
       "create_update": "Duplicates: same email updates that contact (a new phone replaces the old one, which is kept as an additional phone); same phone only leaves it unchanged; neither creates a new contact.",
       "update": "Duplicates: same email updates that contact (a new phone replaces the old one, which is kept as an additional phone); same phone only leaves it unchanged; rows with neither are skipped.",
@@ -119,20 +98,11 @@
       "create_update": "Create and update contacts",
       "update": "Update contacts"
     },
-    "start": {
-      "title": "What are you importing?",
-      "subtitle": "Contacts are imported directly. Deals can be imported from Opportunities > Import.",
-      "previous_title": "Previous imports",
-      "previous_body": "View previous imports in bulk actions.",
-      "view_bulk_actions": "View bulk actions"
-    },
     "upload": {
       "sample_downloaded": "Downloaded sample CSV file",
       "title": "Upload your file",
-      "before": "Before uploading, make sure your file is ready to import.",
+      "before": "Use one row for each contact.",
       "download_sample": "Download a sample file",
-      "or": "or",
-      "learn_more": "learn more.",
       "drop_hint": "Click to upload or drag and drop",
       "max_size": "CSV (max size 30 MB)",
       "reading": "Reading the file… {{percent}}% ({{rows}})",
@@ -162,13 +132,11 @@
       "col_column": "Column in file",
       "col_samples": "Sample values",
       "col_status": "Status",
-      "col_object": "Object",
       "col_field": "Field",
       "col_update_empty": "Update empty values",
       "col_add_tag": "Add as tag",
       "mapped": "Mapped",
       "not_mapped": "Not mapped",
-      "object_contact": "Contact",
       "field_for_column": "Field for column {{header}}",
       "tags_field_note": "Each contact gets its own tags from this column (split on commas).",
       "update_empty_hint": "Off: an empty cell clears this field on contacts the import updates",
@@ -221,8 +189,8 @@
     },
     "header": {
       "eyebrow": "Contacts",
-      "title": "Import Data",
-      "subtitle": "Bring in contacts, opportunities and companies from a CSV file.",
+      "title": "Import contacts",
+      "subtitle": "Bring in contacts from a CSV file.",
       "close": "Close import"
     },
     "footer": {
@@ -233,6 +201,15 @@
       "consent": "I confirm everyone in this file agreed to hear from us, we contacted them within the past year, and the list is not from a third party.",
       "preparing": "Preparing… {{percent}}%",
       "start_import": "Start Import"
+    },
+    "other": {
+      "title": "Importing something else?",
+      "companies": "Companies: open the Companies tab and choose Import.",
+      "companies_link": "Open Companies",
+      "opportunities": "Opportunities: open Opportunities and choose Import.",
+      "opportunities_link": "Open Opportunities",
+      "previous": "Looking for an earlier import?",
+      "previous_link": "See past imports"
     }
   },
   "history": {
@@ -275,6 +252,14 @@
       "started": "Started",
       "completed": "Completed",
       "actions": "Actions"
-    }
+    },
+    "undo": "Undo import",
+    "undo_for": "Undo the import of {{file}}",
+    "undone": "Undone",
+    "undo_title": "Undo the import of {{file}}?",
+    "undo_body_one": "The {{n}} contact it created moves to the Recycle Bin, where you can restore it for 30 days. Contacts it only updated keep their new values.",
+    "undo_body_other": "The {{n}} contacts it created move to the Recycle Bin, where you can restore them for 30 days. Contacts it only updated keep their new values.",
+    "undo_started": "The contacts are being moved to the Recycle Bin.",
+    "undo_failed": "The import could not be undone. Try again."
   }
 }

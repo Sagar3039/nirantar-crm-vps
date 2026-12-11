@@ -60,6 +60,23 @@ export function absoluteUrl(url, origin = globalThis.location?.origin || "") {
   }
 }
 
+/* ---- CC / BCC ---- */
+
+/** Most addresses in CC, and in BCC (the server's limit too: server/src/records/conversationEmail.js). */
+export const MAX_COPIES = 10;
+
+/** "a@x.com, b@y.com; c@z.com" -> { emails (no repeats), bad (what is not an address) }. */
+export function parseEmailList(text) {
+  const emails = [];
+  const bad = [];
+  for (const part of String(text || "").split(/[,;\s]+/).filter(Boolean)) {
+    const email = part.replace(/^<|>$/g, "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) bad.push(part);
+    else if (!emails.some((e) => e.toLowerCase() === email.toLowerCase())) emails.push(email);
+  }
+  return { emails, bad };
+}
+
 /* ---- From ------------------------------------------------------------------------------------------------------ */
 
 const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/i;

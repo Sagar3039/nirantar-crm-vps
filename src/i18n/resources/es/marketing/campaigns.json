@@ -23,7 +23,8 @@
     "held_other": "{{formatted}} destinatarios esperan el asunto ganador.",
     "spam_one": "{{formatted}} destinatario marcó este correo como spam (no recibirá más correos de marketing).",
     "spam_many": "{{formatted}} destinatarios marcaron este correo como spam (no recibirán más correos de marketing).",
-    "spam_other": "{{formatted}} destinatarios marcaron este correo como spam (no recibirán más correos de marketing)."
+    "spam_other": "{{formatted}} destinatarios marcaron este correo como spam (no recibirán más correos de marketing).",
+    "whyNotSent": "Por qué no se enviaron algunos correos"
   },
   "status": {
     "all": "Todas",
@@ -46,7 +47,7 @@
       "sentSoFar": "{{sent}} enviados hasta ahora. El resto se envía en segundo plano.",
       "sentResult": "{{sent}} enviados, {{failed}} fallidos",
       "sentResultSkipped": "{{sent}} enviados, {{failed}} fallidos, {{skipped}} omitidos (sin dirección, suscripción cancelada o No molestar)",
-      "dispatchFailed": "Falló el envío: {{message}}",
+      "dispatchFailed": "No se pudo enviar la campaña: {{message}}",
       "paused": "Programación en pausa",
       "resumed": "Programación reanudada",
       "draftAgain": "La campaña vuelve a ser un borrador",
@@ -73,7 +74,7 @@
       "noMatch": "Ninguna campaña coincide",
       "none": "Aún no hay campañas",
       "noMatchBody": "Prueba con otro estado o término de búsqueda.",
-      "noneBody": "Crea una campaña para enviar correos o mensajes de texto a un grupo de contactos."
+      "noneBody": "Crea una campaña para enviar un correo a un grupo de contactos."
     },
     "columns": {
       "campaign": "Campaña",
@@ -91,9 +92,9 @@
       "pickedAt": "Prueba A/B de asunto: el ganador se elige el {{when}}",
       "pickedSoon": "Prueba A/B de asunto: el ganador se elige pronto"
     },
-    "skipped_one": "{{count}} omitido (sin dirección / suscripción cancelada / DND)",
-    "skipped_many": "{{count}} omitidos (sin dirección / suscripción cancelada / DND)",
-    "skipped_other": "{{count}} omitidos (sin dirección / suscripción cancelada / DND)",
+    "skipped_one": "{{count}} omitido (sin dirección, suscripción cancelada o No molestar)",
+    "skipped_many": "{{count}} omitidos (sin dirección, suscripción cancelada o No molestar)",
+    "skipped_other": "{{count}} omitidos (sin dirección, suscripción cancelada o No molestar)",
     "actions": {
       "resultsHint": "Ver entregas, aperturas, clics y problemas",
       "results": "Resultados",
@@ -111,7 +112,9 @@
     "confirmDelete": {
       "title": "¿Eliminar la campaña \"{{name}}\"?",
       "body": "La campaña se elimina y sus estadísticas se quitan de los totales."
-    }
+    },
+    "notSent": "No se envió ningún correo. {{reason}}",
+    "smsNote": "Los mensajes de texto no se envían desde las campañas. Usa Contactos → Enviar SMS."
   },
   "dispatch": {
     "title": "Enviar campaña",
@@ -128,15 +131,18 @@
     "preparing": "Preparando el envío…",
     "stopped": "Envío detenido",
     "background": "Enviando en segundo plano",
-    "complete": "Envío completado",
+    "complete": "Campaña enviada",
     "firstResults": "Estos son los primeros resultados. Puedes cerrar esta ventana: el resto se sigue enviando.",
     "sent": "Enviados",
     "failed": "Fallidos",
     "skipped": "Omitidos",
     "total": "Total",
-    "failedTitle": "Falló el envío",
+    "failedTitle": "No se pudo enviar la campaña",
     "dispatching": "Enviando…",
-    "now": "Enviar ahora"
+    "now": "Enviar ahora",
+    "reach_one": "Llegará a {{n}} persona (de {{total}} contactos).",
+    "reach_many": "Llegará a {{n}} personas (de {{total}} contactos).",
+    "reach_other": "Llegará a {{n}} personas (de {{total}} contactos)."
   },
   "editor": {
     "templateLoaded": "Plantilla \"{{name}}\" cargada",
@@ -177,8 +183,6 @@
     "fields": {
       "name": "Nombre de la campaña",
       "namePlaceholder": "p. ej., Novedades de otoño",
-      "channel": "Canal",
-      "email": "Correo",
       "template": "Empezar desde una plantilla",
       "templateHint": "Reemplaza el asunto y el contenido.",
       "templateChoose": "Elige una plantilla…",
@@ -187,7 +191,7 @@
       "preview": "Texto de vista previa",
       "previewHint": "La línea corta que las bandejas de entrada muestran después del asunto.",
       "senderName": "Nombre del remitente",
-      "senderNamePlaceholder": "Tu negocio",
+      "senderNamePlaceholder": "Tu nombre o negocio",
       "senderEmail": "Correo del remitente",
       "senderEmailHintFrom": "Déjalo vacío para enviar desde {{from}}. Otra dirección debe ser de tu dominio verificado. Un buzón conectado siempre envía desde su propia dirección.",
       "senderEmailHint": "Debe ser de tu dominio verificado. Un buzón conectado siempre envía desde su propia dirección."
@@ -210,11 +214,28 @@
     "blocks": "Editor de bloques",
     "html": "HTML / texto sin formato",
     "message": "Mensaje",
-    "messageHintEmail": "HTML o texto sin formato. Funcionan etiquetas de combinación como {{firstName}} y {{unsubscribeLink}}.",
-    "messageHintSms": "{{length}}/1600 caracteres. Funcionan etiquetas de combinación como {{firstName}}.",
+    "messageHintEmail": "HTML o texto sin formato. {{firstName}} se cambia por el nombre del contacto; {{unsubscribeLink}}, por el enlace para cancelar la suscripción.",
+    "messageHintSms": "{{length}}/1600 caracteres.",
     "sendTime": "Hora de envío (opcional)",
     "sendTimeHint": "Déjalo vacío para guardar un borrador que envías manualmente.",
     "sendTimeAria": "Hora de envío",
-    "notScheduled": "Sin programar"
+    "notScheduled": "Sin programar",
+    "textHint": "Las campañas envían correos. Para escribir por SMS a muchas personas, abre Contactos, selecciónalas y elige Enviar SMS.",
+    "smsNotice": "Los mensajes de texto no se envían desde las campañas. Copia tu mensaje, abre Contactos, selecciona a las personas y elige Enviar SMS.",
+    "openContacts": "Abrir Contactos"
+  },
+  "reasons": {
+    "no_valid_email": "No tienen una dirección de correo válida.",
+    "unsubscribed_or_dnd_email": "Cancelaron la suscripción o tienen activado No molestar.",
+    "duplicate_address": "Su dirección ya está en la lista.",
+    "contact_deleted": "El contacto se eliminó.",
+    "suppressed": "Su dirección rebotó, canceló la suscripción o marcó un correo como spam antes.",
+    "no_longer_in_audience": "Ya no están en la lista de esta campaña.",
+    "sender_not_verified": "Tu dirección de remitente aún no está verificada. Revisa Configuración → Servicios de correo.",
+    "sender_account": "Tu propia cuenta de correo rechazó el envío. Revisa Configuración → Servicios de correo.",
+    "bad_address": "La dirección de correo no es válida.",
+    "unreachable": "No se pudo conectar con el servicio de correo. Inténtalo más tarde.",
+    "interrupted": "El envío se interrumpió, así que estos no se enviaron de nuevo.",
+    "see_results": "Abre Resultados para ver el motivo."
   }
 }

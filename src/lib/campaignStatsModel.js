@@ -6,7 +6,7 @@ const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Num
 
 /**
  * @param {object} stats  response of getCampaignStats({ accountId, campaignId })
- * @returns {{ type, sent, total, funnel: {key,label,count,percent}[], problems: {key,label,count}[], notes: string[] }}
+ * @returns {{ type, sent, total, funnel: {key,label,count,percent}[], problems: {key,label,count}[], reasons: {code,text,count,status}[], notes: string[] }}
  */
 export function buildCampaignStats(stats = {}) {
   const type = stats.campaign?.type === "sms" ? "sms" : "email";
@@ -26,7 +26,28 @@ export function buildCampaignStats(stats = {}) {
   ].filter((p) => p.count > 0 && (type === "email" || p.key !== "unsubscribed"));
 
   const notes = [];
-  if (type === "email") notes.push("Opens are an estimate: email apps that block images are not counted, and some apps load images automatically.");
-  if (total === 0) notes.push("No recipients yet - statistics appear after the campaign is sent.");
-  return { type, sent, total, funnel, problems, notes };
+  if (type === "email" && sent > 0) notes.push(lt("campaignStats.notes.opens", {}, "Opens are an estimate: email apps that block images are not counted, and some apps load images automatically."));
+  if (total === 0) notes.push(lt("campaignStats.notes.none", {}, "No recipients yet - statistics appear after the campaign is sent."));
+  // why some were not sent (the server puts the most common first)
+  const reasons = (Array.isArray(stats.reasons) ? stats.reasons : []).filter((r) => r && (r.code || r.text) && num(r.count) > 0);
+  return { type, sent, total, funnel, problems, reasons, notes };
+}
+
+/** Reasons the screens have their own words for (marketing:campaigns.reasons.*; server/src/email/failureReasons.js). */
+export const FAILURE_CODES = [
+  "no_valid_email", "unsubscribed_or_dnd_email", "duplicate_address", "contact_deleted", "suppressed", "no_longer_in_audience",
+  "sender_not_verified", "sender_account", "bad_address", "unreachable", "interrupted", "see_results",
+];
+
+/**
+ * What the campaign list shows under a campaign that did not go out: { code, text }, or null when nothing is wrong.
+ * code: one of FAILURE_CODES (the text of last_error, when the server knew which one it is); else the text as it is.
+ */
+export function campaignProblem(camp) {
+  const text = String(camp?.last_error || "").trim();
+  if (!text) return null;
+  const info = camp.last_error_info;
+  if (info?.code && info.text === text && FAILURE_CODES.includes(info.code)) return { code: info.code, text };
+  if (/see the recipient errors/i.test(text)) return { code: "see_results", text }; // campaigns that failed before 2026-12
+  return { code: null, text };
 }

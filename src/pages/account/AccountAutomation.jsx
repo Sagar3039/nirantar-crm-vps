@@ -22,6 +22,7 @@ import { useTranslation } from "@/i18n/react";
 import { StatusPill, TextInput, formatDateTime } from "@/components/automation/ui";
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
+import { usePublishWarnings } from "@/components/automation/usePublishWarnings";
 import { groupLabel } from "@/components/automation/catalogLabels";
 import { saveVersion } from "@/components/automation/BuilderExtras";
 import {
@@ -148,6 +149,7 @@ export default function AccountAutomation() {
   const failedRecent = useMemo(() => failedRunsByWorkflow(recent.runs), [recent.runs]);
 
   const live = useMemo(() => workflows.filter((w) => !w.deleted_at), [workflows]);
+  const warningsFor = usePublishWarnings(accountId, useMemo(() => (canPublish ? live.filter((w) => !isPublished(w)) : []), [live, canPublish]));
   const reviewMap = useMemo(() => {
     if (!ctx) return null;
     const map = new Map();
@@ -319,10 +321,13 @@ export default function AccountAutomation() {
     return null;
   };
 
-  const doPublish = (list) => {
+  const doPublish = async (list) => {
     if (!canPublish) { toast.error(t("page.noPublishPermission")); return; }
     if (!ctx) { toast.message(t("page.stillChecking")); return; }
-    runBulk("Published", list, publishOne);
+    const summary = await runBulk("Published", list, publishOne);
+    // published, but something they need isn't set up yet (no phone number ...): say so
+    const done = new Set((summary?.ok || []).map((r) => r.name));
+    for (const w of new Set(list.filter((x) => done.has(x.name || t("list.stats.untitled"))).flatMap(warningsFor))) toast.warning(w, { duration: 12000 });
   };
   const doUnpublish = async (list) => {
     const published = list.filter(isPublished);

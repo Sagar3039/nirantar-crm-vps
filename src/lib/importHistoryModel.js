@@ -3,6 +3,7 @@
  * The rows are server jobs of the import types (GET /v1/accounts/:id/jobs?types=...), read through normalizeAction.
  */
 import { normalizeAction } from "./bulkActionModel.js";
+import { canRevertImport } from "./bulkStatsModel.js";
 
 /** Server job types that are imports, and what each one imports. */
 export const IMPORT_JOB_TYPES = { contacts_import: "contacts", companies_import: "companies", opportunities_import: "opportunities", hubspot_import: "contacts" };
@@ -30,6 +31,8 @@ export function importHistoryRow(job) {
     startedAt: view.startedAt,
     completedAt: view.completedAt,
     hasErrors: view.errors.length > 0,
+    canUndo: canRevertImport(view), // the contacts it created can go to the Recycle Bin
+    undone: Boolean(view.params?.reverted_by_job),
   };
 }
 

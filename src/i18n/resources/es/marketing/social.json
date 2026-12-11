@@ -134,7 +134,7 @@
     "openOn": "Abrir en {{network}}",
     "accountsOf": "Cuentas de {{network}}",
     "more": "+{{count}} más",
-    "notSetUp": "El administrador de la plataforma no lo ha configurado",
+    "notSetUp": "Próximamente",
     "addAnother": "Agregar otra cuenta de {{network}}",
     "connectOne": "Conectar {{network}}",
     "add": "Agregar",
@@ -158,7 +158,7 @@
     "clientQ": "¿Necesitas que tu cliente conecte las cuentas por ti?",
     "featuresTitle": "Todo lo que necesitas para gestionar tus redes",
     "featuresBody": "Funciones potentes pensadas para el marketing actual",
-    "notSetUpHint": "Las redes marcadas como “No configurada” necesitan que el administrador de la plataforma agregue la app de la red en Configuración de la plataforma."
+    "notSetUpHint": "Las redes marcadas “Próximamente” aún no se pueden conectar."
   },
   "connect": {
     "startFailed": "No se pudo iniciar la conexión.",

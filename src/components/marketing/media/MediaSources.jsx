@@ -15,16 +15,19 @@ import { connectSource, pickFromDrive } from "./integrations";
 import { DriveMark, CanvaMark } from "./MediaParts";
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
+import { useAuth } from "@/lib/AuthContext";
 import { t as tr } from "@/i18n";
 
-function NotSetUp({ title, body, missing = [] }) {
+function NotSetUp({ which, body, missing = [] }) {
   const { t } = useTranslation("marketing");
+  const { user } = useAuth();
+  const admin = user?.isPlatformAdmin === true; // the only one who can add what is missing
   return (
     <div className="mx-auto flex max-w-lg flex-col items-center gap-2 px-6 py-14 text-center">
       <Info aria-hidden="true" className="h-6 w-6 text-ink-4" />
-      <h3 className="text-[14px] font-semibold text-ink">{title}</h3>
-      <p className="text-[13px] text-ink-3">{body}</p>
-      {missing.length ? <p className="text-[12px] text-ink-4">{t("media.sourcesUi.missing", { list: missing.join(", ") })}</p> : null}
+      <h3 className="text-[14px] font-semibold text-ink">{admin ? t(`media.setup.${which}.title`) : t("media.setup.notYet.title")}</h3>
+      <p className="text-[13px] text-ink-3">{admin ? body : t(`media.setup.notYet.${which}`)}</p>
+      {admin && missing.length ? <p className="text-[12px] text-ink-4">{t("media.sourcesUi.missing", { list: missing.join(", ") })}</p> : null}
     </div>
   );
 }
@@ -74,7 +77,7 @@ export function StockPanel({ accountId, status, query, folder, folderLabel, canE
   }, [configured, query, load]);
 
   if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
-  if (!configured) return <NotSetUp title={t("media.setup.stock.title")} body={t("media.sourcesUi.stockBody")} missing={status.stock?.missing} />;
+  if (!configured) return <NotSetUp which="stock" body={t("media.sourcesUi.stockBody")} missing={status.stock?.missing} />;
 
   const add = async (ids) => {
     setBusy(ids.length === 1 ? ids[0] : "bulk");
@@ -224,7 +227,7 @@ export function DrivePanel({ accountId, status, folder, folderLabel, accept, can
   const [busy, setBusy] = useState(false);
   if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
   const d = status.drive || {};
-  if (!d.configured) return <NotSetUp title={t("media.setup.drive.title")} body={t("media.sourcesUi.driveBody")} missing={d.missing} />;
+  if (!d.configured) return <NotSetUp which="drive" body={t("media.sourcesUi.driveBody")} missing={d.missing} />;
   const connect = () => runConnect(accountId, "drive", refreshStatus, setBusy);
   if (!d.connected) {
     return <ConnectPrompt icon={<DriveMark className="h-8 w-8" />} title={t("media.sourcesUi.driveConnectTitle")} body={t("media.sourcesUi.driveConnectBody", { brand: BRAND.name })} onConnect={connect} busy={busy} canEdit={canEdit} />;
@@ -298,7 +301,7 @@ export function CanvaPanel({ accountId, status, query, folder, folderLabel, canE
   }, [ready, query, load]);
 
   if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
-  if (!c.configured) return <NotSetUp title={t("media.setup.canva.title")} body={t("media.sourcesUi.canvaBody")} missing={c.missing} />;
+  if (!c.configured) return <NotSetUp which="canva" body={t("media.sourcesUi.canvaBody")} missing={c.missing} />;
   const connect = () => runConnect(accountId, "canva", refreshStatus, setBusy);
   if (!c.connected) {
     return <ConnectPrompt icon={<CanvaMark className="h-8 w-8" />} title={t("media.sourcesUi.canvaConnectTitle")} body={t("media.sourcesUi.canvaConnectBody")} onConnect={connect} busy={busy} canEdit={canEdit} />;

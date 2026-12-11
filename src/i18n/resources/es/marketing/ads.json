@@ -21,7 +21,7 @@
     "revenue": "Ingresos de los anuncios ($)"
   },
   "intro": "Registra campañas de pago en Google, Meta y LinkedIn y compara el gasto con los resultados.",
-  "notConnected": "Google Ads, Meta Ads y LinkedIn Ads: no conectados. Importar resultados o pausar anuncios desde aquí requiere acceso a la API de cada red, que no está configurado, así que las cifras se ingresan a mano y los cambios de estado solo actualizan este registro.",
+  "notConnected": "Aún no se pueden conectar Google Ads, Meta Ads ni LinkedIn Ads. Por ahora, escribe tus cifras aquí. Cambiar un estado aquí no cambia el anuncio.",
   "trackTitle": "Registrar campaña de anuncios",
   "stat": {
     "spend": "Gasto total en anuncios",

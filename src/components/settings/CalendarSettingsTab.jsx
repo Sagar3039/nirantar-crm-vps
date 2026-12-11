@@ -3,7 +3,7 @@
  * app and widget preferences, per-staff availability schedules, and calendar / video connections.
  */
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   CalendarDays,
@@ -570,6 +570,20 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
     setEditingCalendar(null);
     setCreateCalModalOpen(true);
   };
+
+  // ?new=1 (the Calendars page's "New Calendar"): the dialog straight away, once.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantsNew = searchParams.get("new") === "1";
+  useEffect(() => {
+    if (!wantsNew) return;
+    setPrimaryTab("calendars");
+    openNewCalendar();
+    setSearchParams((p) => {
+      const next = new URLSearchParams(p);
+      next.delete("new");
+      return next;
+    }, { replace: true });
+  }, [wantsNew]);
 
   const openEditCalendar = (cal) => {
     setEditingCalendar(cal);
@@ -1290,6 +1304,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         staffList={staffList}
         groups={groups}
         currentUid={user?.uid || user?.id || ""}
+        isAdmin={isAdmin}
         onSaved={fetchCalendars}
         accountTimezone={accountTimezone}
       />

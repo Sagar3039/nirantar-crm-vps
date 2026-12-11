@@ -1,6 +1,7 @@
 /**
  * The conversations module's `sms` service for workflow steps (src/workflows/services.js contract):
- *   send({ accountId, contactId, to, from, message, mediaUrls, channel: "sms" | "whatsapp", idempotencyKey, workflow, internal })
+ *   send({ accountId, contactId, to, from, message, mediaUrls, attachments (the same files, shown in the conversation),
+ *          channel: "sms" | "whatsapp", idempotencyKey, workflow, internal })
  *     -> { id: MessageSid, to, from, status, provider: "twilio", recorded: true, activityId }
  *
  * Same path as a person's send (deliverSms): only numbers assigned to the sub-account or its default; a step's `from`
@@ -36,7 +37,7 @@ export function createWorkflowSmsService(cx) {
   return {
     idempotent: true,
     provider: "twilio",
-    async send({ accountId, contactId = null, to, from = null, message, mediaUrls = [], channel = "sms", idempotencyKey = null, workflow = null, internal = false }) {
+    async send({ accountId, contactId = null, to, from = null, message, mediaUrls = [], attachments = [], channel = "sms", idempotencyKey = null, workflow = null, internal = false }) {
       const key = idempotencyKey ? String(idempotencyKey).slice(0, 300) : null;
       if (key) {
         const ins = await cx.pool.query(
@@ -82,6 +83,7 @@ export function createWorkflowSmsService(cx) {
             data: {
               contact_name: contact?.name || shownTo, owner_email: "", owner_name: label, sender_name: label, sender_email: "",
               provider, sent_via: "vps", automated: true, from_source: sent.fromSource,
+              ...(attachments.length ? { attachments } : {}),
               ...(provider === "msg91" ? { dlt_template_id: sent.dlt?.template_id || null, ...(sent.queued ? { queued_until: sent.send_after } : {}) } : {}),
               ...(workflow?.id ? { automation_id: workflow.id, automation_name: workflow.name || "", automation_run_id: workflow.run_id || null } : {}),
             },

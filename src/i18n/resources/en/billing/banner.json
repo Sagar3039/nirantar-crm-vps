@@ -14,7 +14,7 @@
   "locked": "Your account is locked because a payment failed.",
   "paused": "Your account is paused. Reactivate to restore access for your team and sub-accounts.",
   "trial_ended": "Your free trial has ended.",
-  "cancelled": "Your subscription is cancelled.",
+  "cancelled": "Your subscription is canceled.",
   "ends_on": "Your subscription ends on {{date}}. Resume it to keep access.",
   "wallet_empty": "Your wallet is empty, so SMS, calls and email are paused. Add funds to keep sending.",
   "manage": "Manage Billing",

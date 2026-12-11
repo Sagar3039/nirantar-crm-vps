@@ -166,11 +166,6 @@
         "description": "Envía y recibe mensajes de WhatsApp en Conversaciones a través de tu remitente de WhatsApp en Twilio.",
         "where": "Configuración → WhatsApp"
       },
-      "stripe": {
-        "name": "Pagos con Stripe",
-        "description": "Cobra con tarjeta facturas, enlaces de pago, suscripciones y formularios de pedido.",
-        "where": "Pagos → Configuración"
-      },
       "facebook": {
         "name": "Facebook Messenger",
         "description": "Recibe y responde en Conversaciones los mensajes de Messenger de tu página de Facebook."

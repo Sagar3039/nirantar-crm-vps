@@ -106,7 +106,14 @@ export function paymentSetupUi(provider, { canManage = true } = {}) {
       emptyDesc: "Set up AutoPay to subscribe, recharge your wallet automatically and pay renewals without re-entering details.",
       showAutopayExplainer: true,
     }
-    : {
+    : isManual(provider) ? {
+      flow: "manual",
+      addLabel: null,
+      panelDesc: lt("billingProvider.manual.desc", {}, "You don't need a card. We send you an invoice, and you pay it by bank transfer."),
+      emptyTitle: lt("billingProvider.manual.title", {}, "No card needed"),
+      emptyDesc: lt("billingProvider.manual.body", {}, "Your invoices are in the Invoices tab. Open Customer Support and ask us how to pay one."),
+      showAutopayExplainer: false,
+    } : {
       flow: "card",
       addLabel: "Add Card",
       panelDesc: "Your default card pays for your subscription, add-ons and wallet top-ups.",
@@ -224,6 +231,8 @@ export function invoiceActions(inv, provider, { canPay = true } = {}) {
       locked: checkoutLock(provider, { canManage: canPay }),
     };
   }
+  // Nothing to retry without a card: say how to pay instead.
+  if (isManual(provider)) return PAYABLE.has(status) ? { ...none, action: "how_to_pay", label: lt("billingProvider.invoice_actions.how_to_pay", {}, "How to Pay"), locked: BANK_TRANSFER_ONLY } : none;
   if (status === "open" && ["subscription", "saas"].includes(inv.type)) {
     return { ...none, action: "retry", label: lt("billingProvider.invoice_actions.retry", {}, "Retry Payment"), note: inv.failure_message || null, locked: canPay ? null : adminOnly("retry payments", "billing:pay") };
   }

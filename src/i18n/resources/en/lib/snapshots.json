@@ -11,7 +11,7 @@
     "custom_fields": "Custom fields & values",
     "custom_fields_hint": "Custom fields, their folders and custom values.",
     "tags": "Tags",
-    "tags_hint": "Tag names, colours and categories.",
+    "tags_hint": "Tag names, colors and categories.",
     "trigger_links": "Trigger links",
     "trigger_links_hint": "New tracking URLs are generated in each sub-account.",
     "forms": "Forms",

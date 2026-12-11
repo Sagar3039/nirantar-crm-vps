@@ -3,7 +3,7 @@
     "load_failed": "Couldn't load the Facebook connection.",
     "connect_failed": "Couldn't start the Facebook connection. Please try again.",
     "checking": "Checking the connection…",
-    "no_app": "Facebook and Instagram aren't available yet. The platform admin needs to finish setting up the Meta app first.",
+    "no_app": "Facebook and Instagram aren't available yet.",
     "ask_admin": "Not connected. Ask a sub-account admin to connect your Facebook Page.",
     "no_instagram": "None of the connected Facebook Pages has an Instagram professional account linked. Link one to your Page in Meta Business Suite, then click Reconnect.",
     "list_instagram": "Connected Instagram accounts",

@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
-  UploadCloud, Users, Sparkles, Building2, Check, ChevronRight,
-  ChevronDown, FileText, Trash2, X, Info, ExternalLink, RefreshCw
+  UploadCloud, Check, ChevronRight, ChevronDown, FileText, Trash2, X, ExternalLink, RefreshCw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -48,30 +48,9 @@ const customFieldsUrl = (accountId) => `/account/${encodeURIComponent(accountId)
 
 /** Steps of the wizard; labels are contacts:import.wizard.steps.<key>.label / .desc */
 const STEPS = [
-  { id: 1, key: "start" },
-  { id: 2, key: "upload" },
-  { id: 3, key: "map" },
-  { id: 4, key: "verify" }
-];
-
-const IMPORT_OBJECTS = [
-  {
-    id: "contacts",
-    icon: Users,
-    enabled: true
-  },
-  {
-    id: "opportunities",
-    icon: Sparkles,
-    enabled: false,
-    badge: true
-  },
-  {
-    id: "companies",
-    icon: Building2,
-    enabled: false,
-    badge: true
-  }
+  { id: 1, key: "upload" },
+  { id: 2, key: "map" },
+  { id: 3, key: "verify" }
 ];
 
 /** The duplicate rule (email first, then phone) as it applies to each mode, in one line under the mode picker:
@@ -124,88 +103,13 @@ function Stepper({ currentStep }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 1: Start Component
+// Under the upload box, until a file is chosen: the other things people import, and the imports already run
 // ─────────────────────────────────────────────────────────────
-function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions, onHubSpot }) {
+function OtherImports({ accountId, onHubSpot, onViewBulkActions, onLeave }) {
   const { t } = useTranslation("contacts");
-  const toggleObject = (id) => {
-    const obj = IMPORT_OBJECTS.find((o) => o.id === id);
-    if (!obj || obj.enabled === false) return;
-    setSelectedObjects((prev) =>
-      prev.includes(id) ? (prev.length > 1 ? prev.filter((x) => x !== id) : prev) : [...prev, id]
-    );
-  };
-
+  const linkCls = "font-medium text-blue-400 hover:underline cursor-pointer";
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* Select objects card */}
-      <div className="bg-surface-1 border border-line rounded-xl p-6">
-        <h2 className="text-[14px] font-semibold text-ink">{t("import.wizard.start.title")}</h2>
-        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">{t("import.wizard.start.subtitle")}</p>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {IMPORT_OBJECTS.map((obj) => {
-            const isSelected = selectedObjects.includes(obj.id);
-            const isClickable = obj.enabled !== false;
-            const Icon = obj.icon;
-
-            return (
-              <div role="checkbox" aria-checked={isSelected} aria-disabled={!isClickable} tabIndex={isClickable ? 0 : -1} onKeyDown={(e) => { if (e.target !== e.currentTarget || !isClickable) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                key={obj.id}
-                onClick={() => toggleObject(obj.id)}
-                className={cn(
-                  "flex min-h-[104px] select-none flex-col justify-between rounded-xl border p-4 transition-colors",
-                  !isClickable && "cursor-not-allowed opacity-60 border-line bg-surface-2/40",
-                  isClickable && isSelected && "cursor-pointer border-primary/50 bg-primary/[0.06]",
-                  isClickable && !isSelected && "cursor-pointer border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
-                )}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={cn(
-                        "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5",
-                        "border border-line bg-surface-2 text-ink-3"
-                      )}
-                    >
-                      <Icon aria-hidden="true" className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-semibold text-ink leading-tight">
-                          {t(`import.wizard.objects.${obj.id}.label`)}
-                        </h3>
-                        {obj.badge && (
-                          <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">
-                            {t(`import.wizard.objects.${obj.id}.badge`)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-3 mt-1 leading-snug">
-                        {t(`import.wizard.objects.${obj.id}.desc`)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Checkbox */}
-                  <div
-                    className={cn(
-                      "w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors mt-0.5",
-                      isSelected
-                        ? "bg-primary border-primary text-white"
-                        : "border-line-2 bg-surface-1"
-                    )}
-                  >
-                    {isSelected && <Check aria-hidden="true" className="w-3 h-3 stroke-[3]" />}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* HubSpot card */}
+    <div className="mx-auto mt-6 max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-1 p-6">
         <div>
           <h2 className="text-sm font-semibold text-ink">{t("hubspot.title")}</h2>
@@ -214,26 +118,26 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions, onH
         <Button type="button" variant="outline" size="sm" onClick={onHubSpot}>{t("hubspot.title")}</Button>
       </div>
 
-      {/* Previous imports card */}
-      <div className="bg-surface-1 border border-line rounded-xl p-6">
-        <h2 className="text-sm font-semibold text-ink mb-2">{t("import.wizard.start.previous_title")}</h2>
-        <p className="text-xs text-ink-2">
-          {t("import.wizard.start.previous_body")}
-        </p>
-        <button
-          type="button"
-          onClick={onViewBulkActions}
-          className="mt-2 text-xs font-medium text-blue-400 hover:underline cursor-pointer"
-        >
-          {t("import.wizard.start.view_bulk_actions")}
-        </button>
+      <div className="rounded-xl border border-line bg-surface-1 p-6">
+        <h2 className="text-sm font-semibold text-ink">{t("import.wizard.other.title")}</h2>
+        <ul className="mt-2 space-y-1.5 text-xs text-ink-2">
+          {accountId && (
+            <>
+              <li>{t("import.wizard.other.companies")} <Link to={`/account/${encodeURIComponent(accountId)}/contacts?tab=Companies`} onClick={onLeave} className={linkCls}>{t("import.wizard.other.companies_link")}</Link></li>
+              <li>{t("import.wizard.other.opportunities")} <Link to={`/account/${encodeURIComponent(accountId)}/opportunities`} onClick={onLeave} className={linkCls}>{t("import.wizard.other.opportunities_link")}</Link></li>
+            </>
+          )}
+          {onViewBulkActions && (
+            <li>{t("import.wizard.other.previous")} <button type="button" onClick={onViewBulkActions} className={linkCls}>{t("import.wizard.other.previous_link")}</button></li>
+          )}
+        </ul>
       </div>
     </div>
   );
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 2: Upload Component
+// Step 1: Upload Component
 // ─────────────────────────────────────────────────────────────
 function StepUpload({
   file,
@@ -269,7 +173,7 @@ function StepUpload({
   };
 
   const downloadSample = () => {
-    downloadCsvFile(SAMPLE_CSV, "ghl-sample-contacts.csv");
+    downloadCsvFile(SAMPLE_CSV, "sample-contacts.csv");
     toast.success(t("import.wizard.upload.sample_downloaded"));
   };
 
@@ -286,11 +190,7 @@ function StepUpload({
               className="text-blue-400 hover:underline font-medium cursor-pointer"
             >
               {t("import.wizard.upload.download_sample")}
-            </button>{" "}
-            {t("import.wizard.upload.or")}{" "}
-            <span className="text-blue-400 hover:underline font-medium cursor-pointer">
-              {t("import.wizard.upload.learn_more")}
-            </span>
+            </button>
           </p>
         </div>
 
@@ -405,7 +305,7 @@ function StepUpload({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 3: Map Component
+// Step 2: Map Component
 // ─────────────────────────────────────────────────────────────
 function StepMap({
   csvHeaders,
@@ -554,25 +454,14 @@ function StepMap({
             <table className="w-full text-xs text-left">
               <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0 z-10">
                 <tr>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">{t("import.wizard.map.col_column")}</th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_samples")}</th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[100px]">{t("import.wizard.map.col_status")}</th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[90px]">
-                    <div className="flex items-center gap-1">
-                      <span>{t("import.wizard.map.col_object")}</span>
-                      <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
-                    </div>
-                  </th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
-                    <div className="flex items-center gap-1">
-                      <span>{t("import.wizard.map.col_field")}</span>
-                      <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
-                    </div>
-                  </th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">
+                  <th className="px-3 py-3 min-w-[110px]">{t("import.wizard.map.col_column")}</th>
+                  <th className="px-3 py-3 min-w-[120px]">{t("import.wizard.map.col_samples")}</th>
+                  <th className="px-3 py-3 min-w-[90px]">{t("import.wizard.map.col_status")}</th>
+                  <th className="px-3 py-3 min-w-[200px]">{t("import.wizard.map.col_field")}</th>
+                  <th className="px-3 py-3 min-w-[120px]">
                     {t("import.wizard.map.col_update_empty")}
                   </th>
-                  <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
+                  <th className="px-3 py-3 min-w-[150px]">
                     {t("import.wizard.map.col_add_tag")}
                   </th>
                 </tr>
@@ -586,16 +475,16 @@ function StepMap({
                   return (
                     <tr key={idx} className="hover:bg-surface-2/50 transition-colors">
                       {/* Column in file */}
-                      <td className="px-4 py-3 font-semibold text-ink whitespace-nowrap">
+                      <td className="max-w-[200px] break-words px-3 py-3 font-semibold text-ink">
                         {header}
                       </td>
 
                       {/* Sample values */}
-                      <td className="px-4 py-3 text-ink-3 font-mono text-[11px]">
+                      <td className="px-3 py-3 text-ink-3 font-mono text-[11px]">
                         {samples.length > 0 ? (
                           <div className="space-y-0.5 leading-tight">
                             {samples.map((s, i) => (
-                              <div key={i} className="truncate max-w-[180px]" title={s}>
+                              <div key={i} className="truncate max-w-[150px]" title={s}>
                                 {s}
                               </div>
                             ))}
@@ -606,7 +495,7 @@ function StepMap({
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border",
@@ -625,13 +514,8 @@ function StepMap({
                         </span>
                       </td>
 
-                      {/* Object */}
-                      <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
-                        {t("import.wizard.map.object_contact")}
-                      </td>
-
                       {/* Field */}
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <FieldPicker
                           ariaLabel={t("import.wizard.map.field_for_column", { header })}
                           value={mappedField}
@@ -648,8 +532,8 @@ function StepMap({
                       </td>
 
                       {/* Update empty values */}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <label className="flex items-center gap-2 cursor-pointer select-none" title={t("import.wizard.map.update_empty_hint")}>
+                      <td className="px-3 py-3">
+                        <label className="flex items-start gap-2 cursor-pointer select-none" title={t("import.wizard.map.update_empty_hint")}>
                           <input
                             type="checkbox"
                             checked={skipEmpty[idx] !== false}
@@ -659,23 +543,23 @@ function StepMap({
                                 [idx]: e.target.checked
                               }))
                             }
-                            className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
+                            className="mt-px h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#2563eb]"
                           />
                           <span className="text-xs text-ink-2">{t("import.wizard.map.dont_update_empty")}</span>
                         </label>
                       </td>
 
                       {/* Also add value as a tag (any column, mapped or not) */}
-                      <td className="px-4 py-3 align-top">
-                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <td className="px-3 py-3 align-top">
+                        <label className="flex items-start gap-2 cursor-pointer select-none">
                           <input
                             type="checkbox"
                             checked={tagColumns[idx]?.on === true}
                             onChange={(e) => setTagOption(idx, { on: e.target.checked })}
                             aria-label={t("import.wizard.map.also_tag_aria", { header })}
-                            className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
+                            className="mt-px h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#2563eb]"
                           />
-                          <span className="text-xs text-ink-2 whitespace-nowrap">{t("import.wizard.map.also_tag")}</span>
+                          <span className="text-xs text-ink-2">{t("import.wizard.map.also_tag")}</span>
                         </label>
                         {tagColumns[idx]?.on && (
                           <div className="mt-2 space-y-1.5">
@@ -734,13 +618,12 @@ export function generateDefaultSmartListName() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 4: Verify Component matching GoHighLevel
+// Step 3: Verify Component matching GoHighLevel
 // ─────────────────────────────────────────────────────────────
 function StepVerify({
   csvHeaders,
   csvRows,
   columnMappings,
-  selectedObjects,
   importMode,
   file,
   createSmartList,
@@ -965,7 +848,6 @@ function StepVerify({
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_column")}</th>
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_samples")}</th>
                     <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">{t("import.wizard.map.col_status")}</th>
-                    <th className="px-4 py-3 whitespace-nowrap min-w-[120px]">{t("import.wizard.map.col_object")}</th>
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">{t("import.wizard.map.col_field")}</th>
                   </tr>
                 </thead>
@@ -996,9 +878,6 @@ function StepVerify({
                               {t("import.wizard.verify.dont_import")}
                             </span>
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
-                          {t("import.wizard.map.object_contact")}
                         </td>
                         <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
                           {fieldLabel || <span className="text-ink-3 italic">—</span>}
@@ -1060,15 +939,12 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const [currentStep, setCurrentStep] = useState(1);
   const [hubSpotOpen, setHubSpotOpen] = useState(false);
 
-  // Step 1: Selected objects (Contacts selected by default)
-  const [selectedObjects, setSelectedObjects] = useState(["contacts"]);
-
-  // Step 2: Upload file & mode
+  // Step 1: Upload file & mode
   const [file, setFile] = useState(null);
   const [reading, setReading] = useState(null); // { percent, rows } while the file is read
   const [importMode, setImportMode] = useState("create_update"); // Default: Create and update contacts
 
-  // Step 3: Headers, rows & mappings
+  // Step 2: Headers, rows & mappings
   const [csvHeaders, setCsvHeaders] = useState([]);
   const [csvRows, setCsvRows] = useState([]);
   const [columnMappings, setColumnMappings] = useState({});
@@ -1079,7 +955,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   // or this is ticked (GoHighLevel).
   const [dontImportUnmapped, setDontImportUnmapped] = useState(false);
 
-  // Step 4: Preferences & Consent
+  // Step 3: Preferences & Consent
   const [createSmartList, setCreateSmartList] = useState(false);
   const [smartListName, setSmartListName] = useState(() => generateDefaultSmartListName());
   const [addToWorkflow, setAddToWorkflow] = useState(false);
@@ -1088,7 +964,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const [selectedTags, setSelectedTags] = useState([]);
   const [consentAgreed, setConsentAgreed] = useState(false);
 
-  // Dynamic data for Step 4
+  // Dynamic data for Step 3
   const [workflows, setWorkflows] = useState([]);
   const [availableTags, setAvailableTags] = useState([]);
   // The saved tag list (Settings > Tags) first, then those found below: one suggestion per tag, whatever the case.
@@ -1243,28 +1119,26 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const canProceed = useMemo(() => {
     switch (currentStep) {
       case 1:
-        return selectedObjects.length > 0;
-      case 2:
         return Boolean(file && csvRows.length > 0 && !reading);
-      case 3: {
+      case 2: {
         const mappedVals = new Set(Object.values(columnMappings).filter(Boolean));
         const hasIdentity = ["first_name", "email", "full_name", "phone", "id"].some((k) => mappedVals.has(k));
         // A column used only for "Also add value as a tag" is decided too.
         const undecided = csvHeaders.some((_, i) => columnMappings[i] === undefined && !tagColumns[i]?.on);
         return hasIdentity && (!undecided || dontImportUnmapped);
       }
-      case 4:
+      case 3:
         return consentAgreed;
       default:
         return false;
     }
-  }, [currentStep, selectedObjects, file, reading, csvRows, csvHeaders, columnMappings, tagColumns, dontImportUnmapped, consentAgreed]);
+  }, [currentStep, file, reading, csvRows, csvHeaders, columnMappings, tagColumns, dontImportUnmapped, consentAgreed]);
 
   // A file was chosen: leaving now (Cancel, X, Escape, Back, another page, closing the tab) asks first.
   const dirty = Boolean(file);
   const { confirmLeave, release } = useAbandonGuard({
     active: dirty,
-    description: t(`import.wizard.discard.${csvRows.length ? "file_rows" : "file"}${currentStep > 2 ? "_mapping" : ""}`, {
+    description: t(`import.wizard.discard.${csvRows.length ? "file_rows" : "file"}${currentStep > 1 ? "_mapping" : ""}`, {
       file: file?.name || t("import.the_file"),
       rows: csvRows.length ? rowsText(csvRows.length) : "",
     })
@@ -1336,7 +1210,6 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       selectedWorkflowId,
       addTags,
       selectedTags,
-      selectedObjects,
       onComplete
     });
 
@@ -1344,10 +1217,10 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   };
 
   const handleNext = () => {
-    if (currentStep === 4) {
+    if (currentStep === 3) {
       executeImport();
     } else {
-      setCurrentStep((s) => Math.min(s + 1, 4));
+      setCurrentStep((s) => Math.min(s + 1, 3));
     }
   };
 
@@ -1398,19 +1271,6 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       {/* Main Body */}
       <div className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
         {currentStep === 1 && (
-          <StepStart
-            selectedObjects={selectedObjects}
-            setSelectedObjects={setSelectedObjects}
-            onHubSpot={() => setHubSpotOpen(true)}
-            onViewBulkActions={async () => {
-              if (!(await confirmLeave())) return;
-              onClose?.();
-              onViewBulkActions?.();
-            }}
-          />
-        )}
-
-        {currentStep === 2 && (
           <StepUpload
             file={file}
             rowCount={csvRows.length}
@@ -1421,8 +1281,19 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             onFileRemoved={clearFile}
           />
         )}
+        {currentStep === 1 && !file && (
+          <OtherImports
+            accountId={accountId}
+            onHubSpot={() => setHubSpotOpen(true)}
+            onLeave={variant === "page" ? undefined : () => onClose?.()}
+            onViewBulkActions={onViewBulkActions ? () => {
+              onClose?.();
+              onViewBulkActions();
+            } : null}
+          />
+        )}
 
-        {currentStep === 3 && (
+        {currentStep === 2 && (
           <StepMap
             csvHeaders={csvHeaders}
             csvRows={csvRows}
@@ -1443,12 +1314,11 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
           />
         )}
 
-        {currentStep === 4 && (
+        {currentStep === 3 && (
           <StepVerify
             csvHeaders={csvHeaders}
             csvRows={csvRows}
             columnMappings={columnMappings}
-            selectedObjects={selectedObjects}
             importMode={importMode}
             file={file}
             createSmartList={createSmartList}
@@ -1480,8 +1350,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         </div>
 
         <div className="flex items-center gap-4">
-          {/* Step 3 (GoHighLevel): every column is mapped, set to "Do not import", or this box is ticked. */}
-          {currentStep === 3 && unmappedCount > 0 && (
+          {/* Step 2 (GoHighLevel): every column is mapped, set to "Do not import", or this box is ticked. */}
+          {currentStep === 2 && unmappedCount > 0 && (
             <div className="flex flex-col items-end gap-0.5">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
@@ -1502,8 +1372,8 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             </div>
           )}
 
-          {/* Step 4 Consent Checkbox */}
-          {currentStep === 4 && (
+          {/* Step 3 Consent Checkbox */}
+          {currentStep === 3 && (
             <label className="flex items-center gap-2.5 cursor-pointer select-none max-w-xl text-left">
               <input
                 type="checkbox"
@@ -1522,7 +1392,7 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
           </Button>
 
           <Button type="button" size="sm" disabled={!canProceed || preparing !== null} onClick={handleNext}>
-            {preparing !== null ? t("import.wizard.footer.preparing", { percent: preparing }) : currentStep === 4 ? t("import.wizard.footer.start_import") : t("common:actions.continue")}
+            {preparing !== null ? t("import.wizard.footer.preparing", { percent: preparing }) : currentStep === 3 ? t("import.wizard.footer.start_import") : t("common:actions.continue")}
           </Button>
         </div>
       </div>

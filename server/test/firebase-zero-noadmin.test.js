@@ -1,7 +1,8 @@
 /**
  * Firebase zero WITHOUT any Firebase admin credential (the production set-up): only the public Auth REST API with the
  * web API key (a fake here: src/auth/firebaseAuthRest.js createFakeAuthRestFetch) and the VPS's own state.
- *   invite-first (placeholder + sign-up link, linked by verified e-mail on the first token), suspension = 403 on every
+ *   invite-first (placeholder + sign-up link, linked by verified e-mail on the first token, or by the link in the
+ *   invitation e-mail), suspension = 403 on every
  *   call + sessions revoked, sign out everywhere (auth_sessions vs the token's auth_time), password reset / verify /
  *   change e-mail through accounts:sendOobCode, delete_login and purge without touching Firebase, authConfig.
  */
@@ -28,6 +29,8 @@ function identity(pool) {
   const read = createTenancyReader(pool, 0);
   return {
     async verifyToken(t) {
+      const un = /^unver:([^@]+)$/.exec(t); // a password sign-up that has not confirmed its e-mail yet
+      if (un) return { uid: un[1], email: `${un[1].split("+")[0]}@example.test`, email_verified: false, name: "New Person", auth_time: NOW_S };
       if (t === "idtok-ver") return { uid: "staff", email: "staff@example.test", email_verified: false, auth_time: NOW_S + 5 };
       const m = /^tok:([^@]+)(?:@(\d+))?$/.exec(t);
       if (m) return { uid: m[1], email: `${m[1].toLowerCase()}@example.test`, email_verified: true, auth_time: m[2] ? Number(m[2]) : NOW_S };
@@ -61,13 +64,67 @@ describe("invite-first (no admin credential)", () => {
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.pendingSignup, true);
     assert.match(r.json.uid, /^pending_/);
-    assert.match(mails.at(-1).html, /login\?signup=1/, "the e-mail links to our sign-up page");
+    assert.match(mails.at(-1).html, /\/join\/join_/, "the e-mail links to the page that takes their place");
     assert.equal(rest.calls.filter((c) => c.method === "accounts:signUp").length, 0, "no login is created for them");
     // their first verified token: GET /v1/me links the invitation to their own uid
     assert.equal(await me(as("fresh.one")), 200);
     const u = await tenancy.getUserDoc(db.pool, "fresh.one");
     assert.equal(u.agency_id, "A1");
     assert.deepEqual(u.assigned_subaccounts, ["S1"]);
+  });
+
+  const joinToken = () => /\/join\/(join_[\w-]+)/.exec(mails.at(-1).html)[1];
+  const unver = (uid) => ({ authorization: `Bearer unver:${uid}` });
+
+  test("the link in the invitation e-mail is enough: a password sign-up joins the team, with no agency of its own", async () => {
+    const r = await call("inviteSubAccountStaff", as("agencyOwner"), { accountId: "S1", email: "nora@example.test", firstName: "Nora", lastName: "Day", role: "staff" });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const token = joinToken();
+    const { rows } = await db.pool.query("SELECT data->>'invite_links' AS l FROM users WHERE email = 'nora@example.test'");
+    assert.doesNotMatch(rows[0].l, new RegExp(token), "only a hash of the link is stored");
+    const look = await call("getSubAccountInvite", {}, { token });
+    assert.deepEqual([look.json.valid, look.json.email, look.json.name, look.json.sub_account_id, look.json.role], [true, "nora@example.test", "Nora Day", "S1", "staff"]);
+
+    const other = await call("ensureUserProfile", unver("mallory"), { inviteToken: token });
+    assert.equal(other.status, 403, "someone with another address cannot use it");
+    assert.equal(await tenancy.getUserDoc(db.pool, "mallory"), null, "and gets no agency by mistake");
+
+    const agencies = async () => (await db.pool.query("SELECT count(*)::int AS n FROM agencies")).rows[0].n;
+    const before = await agencies();
+    assert.equal((await call("ensureUserProfile", unver("nora"), { inviteToken: token })).status, 200);
+    const u = await tenancy.getUserDoc(db.pool, "nora");
+    assert.deepEqual([u.agency_id, u.role, u.assigned_subaccounts], ["A1", "staff", ["S1"]]);
+    assert.equal(await agencies(), before);
+    const ok = await call("acceptSubAccountInvite", unver("nora"), { token });
+    assert.deepEqual([ok.status, ok.json.subAccountId], [200, "S1"]);
+    assert.equal((await call("getSubAccountInvite", {}, { token })).json.reason, "exhausted", "it works once");
+    assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM users WHERE email = 'nora@example.test'")).rows[0].n, 1, "the kept place is gone");
+  });
+
+  test("someone who signed up on their own first still joins with the link, and their empty agency goes", async () => {
+    await call("inviteSubAccountStaff", as("agencyOwner"), { accountId: "S1", email: "omar@example.test", firstName: "Omar", role: "viewer" });
+    const token = joinToken();
+    await call("ensureUserProfile", unver("omar"), {});
+    const own = (await tenancy.getUserDoc(db.pool, "omar")).agency_id;
+    assert.notEqual(own, "A1");
+    const ok = await call("acceptSubAccountInvite", unver("omar"), { token });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    const u = await tenancy.getUserDoc(db.pool, "omar");
+    assert.deepEqual([u.agency_id, u.role, u.assigned_subaccounts], ["A1", "viewer", ["S1"]]);
+    assert.equal(await tenancy.getAgencyDoc(db.pool, own), null);
+  });
+
+  test("a removed or expired invitation stops working, and never makes an agency", async () => {
+    await call("addTeamMember", as("agencyOwner"), { email: "pia@example.test", role: "staff", assignedSubaccounts: ["S1"] });
+    const token = joinToken();
+    const { rows } = await db.pool.query("SELECT id FROM users WHERE email = 'pia@example.test'");
+    await db.pool.query(`UPDATE users SET data = jsonb_set(data, '{invite_links,0,at}', '"2020-01-01T00:00:00.000Z"') WHERE id = $1`, [rows[0].id]);
+    assert.equal((await call("getSubAccountInvite", {}, { token })).json.reason, "expired");
+    assert.equal((await call("ensureUserProfile", unver("pia"), { inviteToken: token })).status, 400);
+    await db.pool.query("DELETE FROM users WHERE id = $1", [rows[0].id]);
+    assert.equal((await call("getSubAccountInvite", {}, { token })).json.reason, "not-found");
+    assert.equal((await call("ensureUserProfile", unver("pia"), { inviteToken: token })).status, 404);
+    assert.equal(await tenancy.getUserDoc(db.pool, "pia"), null);
   });
 });
 

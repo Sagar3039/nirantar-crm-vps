@@ -241,6 +241,13 @@
     "saved": "Saved as “{{name}}”."
   },
   "setup": {
+    "notYet": {
+      "title": "Not available yet",
+      "stock": "Free stock photos aren't available yet. You can upload your own pictures instead.",
+      "ai": "Making pictures with AI isn't available yet. You can upload your own pictures instead.",
+      "drive": "Google Drive isn't available yet. You can upload files from your computer instead.",
+      "canva": "Canva isn't available yet. You can download your design from Canva and upload it here."
+    },
     "stock": {
       "title": "Stock images are not set up",
       "body": "Searching free stock photos needs a Pexels API key on the server (PEXELS_API_KEY). The key stays on the server: searches and downloads go through it."
@@ -259,7 +266,7 @@
     },
     "missing": "Missing on the server: {{list}}.",
     "adminAdds": "The platform admin adds these in Platform Settings > Media Storage Apps. Until then this button stays here and explains, and nothing is sent anywhere.",
-    "ownerAdds": "The platform owner adds these (DEPLOY.md, \"Media Storage\"). Until then this button stays here and explains, and nothing is sent anywhere."
+    "ownerAdds": "The platform owner adds these. Until then this button stays here and explains, and nothing is sent anywhere."
   },
   "usage": {
     "title": "Storage usage",
@@ -275,7 +282,7 @@
     "emptyBody": "Deleted media files and folders will appear here."
   },
   "sourcesUi": {
-    "missing": "Missing on the server: {{list}} (DEPLOY.md, \"Media Storage\").",
+    "missing": "Missing on the server: {{list}}.",
     "added": {
       "photo_one": "{{count}} photo added to Media Storage.",
       "photo_other": "{{count}} photos added to Media Storage.",

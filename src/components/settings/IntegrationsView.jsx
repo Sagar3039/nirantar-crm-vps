@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   Search, Calendar, Mail, Facebook, Linkedin, MessageSquare, Megaphone, MessageCircle,
-  Instagram, CreditCard, Target, Receipt, BookOpen, ArrowRight
+  Instagram, Target, Receipt, BookOpen, ArrowRight
 } from "lucide-react";
 import { PageHeader, PageTabs, Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -21,10 +21,9 @@ import { useTranslation } from "@/i18n/react";
  */
 // Names, descriptions and "where" texts: settings:integrations.directory.items.<id>.{name,description,where}.
 const INTEGRATIONS = [
-  { id: "calendars", icon: Calendar, category: "native", to: (a) => `/account/${a}/settings?tab=calendars&section=connections`, where: true },
-  { id: "email-sync", icon: Mail, category: "native", to: (a) => `/account/${a}/settings?tab=email-sync`, where: true },
-  { id: "whatsapp", icon: MessageCircle, category: "messaging", to: (a) => `/account/${a}/settings?tab=whatsapp`, where: true },
-  { id: "stripe", icon: CreditCard, category: "payments", to: (a) => `/account/${a}/payments?tab=settings`, where: true },
+  { id: "calendars", icon: Calendar, category: "native", to: (a) => `/account/${a}/settings-account?tab=calendars&section=connections`, where: true },
+  { id: "email-sync", icon: Mail, category: "native", to: (a) => `/account/${a}/settings-account?tab=email-sync`, where: true },
+  { id: "whatsapp", icon: MessageCircle, category: "messaging", to: (a) => `/account/${a}/settings-account?tab=whatsapp`, where: true },
   { id: "facebook", icon: Facebook, category: "messaging", meta: "facebook" },
   { id: "instagram", icon: Instagram, category: "messaging", meta: "instagram" },
   { id: "facebook-lead-ads", icon: Megaphone, category: "lead-sources", leadAds: true },

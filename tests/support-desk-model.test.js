@@ -100,7 +100,8 @@ describe('business-hours clock', () => {
     assert.equal(C.describeMinutes(IST, 1080), '2 business days');
     assert.equal(C.describeMinutes(ALWAYS, 15), '15 minutes');
     assert.equal(C.describeMinutes(ALWAYS, 1440), '1 day');
-    assert.equal(C.describeCalendar(IST), 'Mon-Fri 09:00-18:00 (Asia/Kolkata)');
+    assert.equal(C.describeCalendar(IST), 'Mon-Fri 09:00-18:00 (India time)');
+    assert.deepEqual(['Europe/London', 'America/New_York', 'Asia/Calcutta', 'UTC'].map(C.timezoneName), ['London time', 'New York time', 'India time', 'UTC']);
     assert.equal(C.describeCalendar(ALWAYS), '24x7');
   });
 });

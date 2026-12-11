@@ -80,7 +80,7 @@
     "columns": "Layout",
     "columns_3": "3 columns",
     "columns_2": "2 columns",
-    "centre_style": "Centre shown as",
+    "centre_style": "Center shown as",
     "tabs": "Tabs",
     "dropdown": "Dropdown",
     "who": "Who sees it",
@@ -88,10 +88,10 @@
     "always": "Always shown",
     "details": "Details",
     "details_hint": "Field folders on the left",
-    "centre": "Centre",
+    "centre": "Center",
     "centre_hint": "What opens in the middle",
     "side": "Side panels",
     "side_hint": "Icons on the right",
-    "side_hint_2": "With 2 columns, these open in the centre"
+    "side_hint_2": "With 2 columns, these open in the center"
   }
 }

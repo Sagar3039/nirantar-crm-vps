@@ -129,7 +129,7 @@
   },
   "errors": {
     "disabled": "The AI assistant is switched off for this sub-account. An admin can switch it on in AI Agents → AI Assistant.",
-    "notConfigured": "AI is not set up on this server yet. Ask the platform admin to add it.",
+    "notConfigured": "AI isn't available right now. Please try again later.",
     "wallet": "The wallet balance is too low for AI. Top up in Settings → Billing.",
     "tooFast": "You're using AI very quickly. Wait a minute and try again.",
     "permission": "You don't have permission to edit workflows in this sub-account.",
@@ -154,5 +154,7 @@
     "days_other": "in {{count}} days",
     "weeks_one": "in {{count}} week",
     "weeks_other": "in {{count}} weeks"
-  }
+  },
+  "ownerPlan": "AI isn't included in your agency's plan. As the owner, you can change your plan or add-ons in Agency Settings → Billing, or contact support for help.",
+  "ownerSaasPlan": "AI is switched off in the plan you set up for this sub-account. You can switch it on for that plan in SaaS Configurator."
 }

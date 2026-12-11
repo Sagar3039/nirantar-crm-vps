@@ -1,7 +1,7 @@
 ---
 title: Agency settings, white label and billing
 nav: Agency settings and billing
-description: Agency settings, white-label branding and domains, custom menu links, your plan, trial, payment issues and the wallet that pays for usage.
+description: Agency settings, white-label branding, custom menu links, your plan, trial, payment issues and the wallet that pays for usage.
 ---
 # Agency settings, white label and billing
 
@@ -20,11 +20,8 @@ Open the account menu at the top right of the agency view and choose **Agency Se
 **Company > White Label** lets you show your own brand to clients:
 
 - **Branding** - logos for light and dark backgrounds (320 x 80 px PNG or SVG), favicon, app name, accent colour and support email.
-- **Custom Domains** - your own app domain for clients to sign in on, and a domain for API and branded links.
-- **Policies** - links to your privacy policy and terms.
-- **Advanced** - session timeout, custom CSS and custom header code.
 
-White-label settings are included in the higher plans.
+White label is part of the Team, Agency and Enterprise plans.
 
 ## Custom menu links
 
@@ -36,13 +33,14 @@ Post news for your clients under **Communication > Announcements**. Users see a 
 
 ## Plans
 
-| Plan | Sub-accounts | Users and contacts |
-|---|---|---|
-| Starter | Up to 3 | Unlimited |
-| Unlimited | Unlimited | Unlimited |
-| Agency Pro | Unlimited | Unlimited |
+| Plan | Sub-accounts | Contacts in each sub-account | Users |
+|---|---|---|---|
+| Solo | Up to 2 | Up to 100,000 | Unlimited |
+| Team | Up to 5 | Up to 200,000 | Unlimited |
+| Agency | Up to 20 | Unlimited | Unlimited |
+| Enterprise | Unlimited | Unlimited | Unlimited |
 
-Higher plans add features such as white label and AI. Prices are on the [pricing page](https://inasuitcase.com/pricing). Yearly billing gives some months free.
+Team and higher add white label, snapshots and the API. Prices are on the [pricing page](https://inasuitcase.com/pricing). Paying every three months or every year costs less per month than paying monthly.
 
 **Agency Settings > Billing** has the tabs **Plan**, **Payment Methods**, **Invoices**, **Wallet**, **Usage**, **Add-ons** and **Billing Details** (GSTIN and state for GST invoices).
 

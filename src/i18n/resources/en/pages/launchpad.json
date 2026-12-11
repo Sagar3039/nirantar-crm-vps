@@ -2,16 +2,7 @@
   "title": "Agency Launchpad",
   "desc": "Hey {{name}}, here's your personalized setup guide with everything you need to get your agency running.",
   "there": "there",
-  "tabs": {
-    "foundational": "Foundational Setup",
-    "brand": "Brand & Billing",
-    "lead": "Lead Generation"
-  },
-  "progress": {
-    "foundational": "Foundational Setup Progress",
-    "brand": "Brand & Billing Progress",
-    "lead": "Lead Generation Progress"
-  },
+  "progress": "Setup progress",
   "done_of": "{{n}} of {{total}} steps completed",
   "done": "Done",
   "todo": "To Do",
@@ -23,7 +14,7 @@
     },
     "logo": {
       "title": "Add your Brand Logo",
-      "desc": "Upload light and dark logos to brand the CRM sidebar, login page, and client portals.",
+      "desc": "Upload light and dark logos. They appear in the sidebar for everyone in your agency and its sub-accounts.",
       "action": "Upload Logo"
     },
     "email": {
@@ -39,30 +30,10 @@
       "desc": "Create an isolated workspace for a client or vertical with dedicated contacts, calendars, and pipelines.",
       "action": "Add Sub-Account"
     },
-    "domain": {
-      "title": "Set up White-Label Domain",
-      "desc": "Point a CNAME record so your clients access the CRM on your custom domain (e.g. app.youragency.com).",
-      "action": "Set Custom Domain"
-    },
-    "api_domain": {
-      "title": "Set up API & Branded Link Domain",
-      "desc": "Use your own branded domain for public forms, surveys, and calendar scheduling URLs.",
-      "action": "Set API Domain"
-    },
-    "billing": {
-      "title": "Connect Billing & Payments",
-      "desc": "Configure your payment provider to automate subscription charging, SaaS rebilling, and client wallets.",
-      "action": "Setup Payments"
-    },
     "snapshots": {
       "title": "Create an Account Snapshot",
       "desc": "Bundle workflows, funnels, calendars and custom fields into reusable vertical templates for 1-click client deployments.",
       "action": "Manage Snapshots"
-    },
-    "subaccount_prospecting": {
-      "title": "Prospect for New Business",
-      "desc": "Use local business search and automated audit reports to generate client leads.",
-      "action": "Open Marketing"
     }
   }
 }

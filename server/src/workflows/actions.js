@@ -21,6 +21,8 @@ import { automationDoc, contactName, failStep, memberName, displayName } from ".
 import { accountTimeZone, activeTeamMember, assigneeAliases, mergeContextFor, renderFor, resolveOwnerChoice, userCanAccessSubAccount, loadUser } from "./context.js";
 import { enroll, stopRun } from "./enroll.js";
 import { billingHooksFor } from "../billing/hooks.js";
+import { CRM_ACTIONS, saveCustomValue } from "./crmActions.js";
+import { attachedFiles, emailFiles, mediaLinks } from "./attachments.js";
 
 const A = engine.ACTION_TYPES;
 const X = types.EXTRA_ACTION_TYPES;
@@ -318,12 +320,6 @@ function isInline(cfg = {}) {
   return !cfg.template_id && typeof cfg.body === "string" && cfg.body.trim() !== "";
 }
 
-/** Media Storage attachments are not on the VPS yet (MediaFile): refuse them instead of sending without them. */
-function noAttachments(cfg) {
-  const list = (Array.isArray(cfg.attachments) ? cfg.attachments : []).filter((a) => a && (a.media_id || a.id));
-  if (list.length) failStep("Attachments from Media Storage can't be sent from the VPS yet - remove them from the step or send the file as a link.");
-}
-
 /** messaging.resolveTextMessage */
 async function resolveTextMessage(db, x, { channel = "sms" } = {}) {
   const { cfg, run, services } = x;
@@ -339,11 +335,11 @@ async function resolveTextMessage(db, x, { channel = "sms" } = {}) {
     raw = template.body;
     templateId = template.id;
   }
-  noAttachments(cfg);
+  const files = await attachedFiles(db, run, cfg);
   const message = (await renderFor(db, run, raw)).trim();
-  if (!message) return { error: inline ? `The ${what} is empty - write the message in the step.` : "SMS template renders to an empty message." };
+  if (!message && !files.length) return { error: inline ? `The ${what} is empty - write the message in the step.` : "SMS template renders to an empty message." };
   if (message.length > 1600) return { error: `The ${what} is ${message.length} characters long after filling in merge tags - the limit is 1600.` };
-  return { message, templateId };
+  return { message, templateId, attachments: mediaLinks(services, files) };
 }
 
 const smsAction = (channel) => ({
@@ -361,7 +357,7 @@ const smsAction = (channel) => ({
   send(x, plan) {
     return x.services.sms.send({
       accountId: x.run.automation.sub_account_id, contactId: x.run.contact.id, to: plan.phone, from: x.cfg.from || undefined, message: plan.message,
-      mediaUrls: [], channel, idempotencyKey: x.key, workflow: { id: x.run.automation.id, run_id: x.run.runId, name: x.run.automation.name || "" },
+      mediaUrls: plan.attachments.map((a) => a.url), attachments: plan.attachments, channel, idempotencyKey: x.key, workflow: { id: x.run.automation.id, run_id: x.run.runId, name: x.run.automation.name || "" },
     });
   },
   async record(tx, x, plan, sent) {
@@ -372,6 +368,7 @@ const smsAction = (channel) => ({
         owner_email: "", owner_name: label(x.run), sender_id: x.run.automation.owner_uid || null, sender_name: label(x.run), sender_email: "",
         status: sent?.status === "queued" ? "queued" : "sent", provider_sid: sent?.id || null, direction: "outbound", to_number: sent?.to || plan.phone,
         ...(sent?.from ? { from_number: sent.from } : {}), automated: true, template_id: plan.templateId || null,
+        ...(plan.attachments.length ? { attachments: plan.attachments } : {}),
       });
     }
     if (channel === "whatsapp") return `WhatsApp message sent to ${to}.`;
@@ -384,7 +381,7 @@ const emailAction = {
   external: true,
   async prepare(x) {
     const { cfg, run, services } = x;
-    noAttachments(cfg);
+    const files = await attachedFiles(x.db, run, cfg);
     let subjectRaw;
     let bodyRaw;
     let format = cfg.body_format;
@@ -420,12 +417,13 @@ const emailAction = {
     const owner = run.automation.owner_uid ? await loadUser(x.db, run.automation.owner_uid) : null;
     const ownerOk = userCanAccessSubAccount(owner, run.subAccount);
     const fromName = String(cfg.from_name || template.from_name || "").trim() || (ownerOk ? displayName(owner) : "") || "Automation";
-    return { to, subject, text, html, fromName, from: String(cfg.from_email || template.from_email || "").trim().toLowerCase() || undefined, templateId, ownerOk, owner };
+    return { to, subject, text, html, fromName, from: String(cfg.from_email || template.from_email || "").trim().toLowerCase() || undefined, templateId, ownerOk, owner, files };
   },
-  send(x, plan) {
+  async send(x, plan) {
+    const attachments = await emailFiles(x.services, plan.files);
     return x.services.email.send({
       accountId: x.run.automation.sub_account_id, to: plan.to, from: plan.from, fromName: plan.fromName, subject: plan.subject, text: plan.text, html: plan.html,
-      tags: { category: "workflow", automation_id: x.run.automation.id }, idempotencyKey: x.key,
+      tags: { category: "workflow", automation_id: x.run.automation.id }, idempotencyKey: x.key, ...(attachments.length ? { attachments } : {}),
       // the workflow owner's Gmail / Outlook while they still have access (src/email/mailboxMail.js withMailboxSender)
       ...(plan.ownerOk && x.run.automation.owner_uid ? { mailboxOwner: x.run.automation.owner_uid, mailboxProvider: x.cfg.mailbox_provider || null, transport: x.cfg.transport || null } : {}),
     });
@@ -436,6 +434,7 @@ const emailAction = {
         title: plan.subject, description: plan.text, contact_name: contactName(x.run.contact), owner_name: plan.fromName, sender_name: plan.fromName,
         sender_id: plan.ownerOk ? x.run.automation.owner_uid : null, from_email: result?.from || null, email_provider: result?.provider || null,
         provider_message_id: result?.id || null, status: "sent", direction: "outbound", automated: true, template_id: plan.templateId || null,
+        ...(plan.files.length ? { attachments: mediaLinks(x.services, plan.files, { forText: false }) } : {}),
       });
     }
     return `Email "${plan.subject}" sent to ${plan.to} from ${result?.from || plan.from || "the sub-account's sender"}.`;
@@ -505,7 +504,11 @@ const webhookAction = {
           if (value === undefined) { missing.push(m.path); continue; }
           const text = (value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 5000);
           const target = String(m.target);
-          if (target.startsWith("custom_values.")) { missing.push(`${m.path} (custom values are not on the VPS yet)`); continue; }
+          if (target.startsWith("custom_values.")) {
+            const cv = await saveCustomValue(tx, x.run, target.slice(14), text);
+            if (cv) saved.push(`${m.path} → ${cv.name}`); else missing.push(`${m.path} (that custom value no longer exists)`);
+            continue;
+          }
           if (!contactRules.writableField(target)) { missing.push(`${m.path} (field ${target} can't be written)`); continue; }
           const checked = contactRules.checkFieldValue(target, text);
           if (checked.error) { missing.push(`${m.path} (${checked.error})`); continue; }
@@ -690,17 +693,18 @@ export const ACTIONS = Object.freeze({
   [X.SLACK_MESSAGE]: slackAction,
   [X.GOOGLE_SHEETS_ROW]: sheetsAction,
   [A.INTERNAL_NOTIFICATION]: notifyAction,
+  ...CRM_ACTIONS,
 });
 
-/** Actions of the Firebase version that need modules not on PostgreSQL yet (the step fails with this message). */
-export const NOT_ON_VPS = Object.freeze({
-  [A.UPSERT_OPPORTUNITY]: "opportunities", [A.REMOVE_OPPORTUNITY]: "opportunities", [A.ASSIGN_OPPORTUNITY_USER]: "opportunities",
-  [A.ADD_OPPORTUNITY_FOLLOWERS]: "opportunities", [A.REMOVE_OPPORTUNITY_FOLLOWERS]: "opportunities",
-  [A.SEND_REVIEW_REQUEST]: "reputation", [A.ADD_TO_CAMPAIGN]: "campaigns", [A.SEND_CHANNEL_MESSAGE]: "website chat / Facebook / Instagram",
-  [X.SEND_WHATSAPP_TEMPLATE]: "WhatsApp templates", [X.COPY_CONTACT]: "cross-sub-account copy", [X.UPDATE_CUSTOM_VALUE]: "custom values",
-  [X.AI_GENERATE]: "AI", [X.SEND_OTP]: "one-time codes", [X.MEMBERSHIP_ACCESS]: "memberships", [X.SEND_INVOICE]: "invoices",
-  [X.SEND_DOCUMENT]: "documents", [X.CREATE_CONTACT]: "create contact", [X.FIND_CONTACT]: "find contact", [X.DELETE_CONTACT]: "delete contact",
+/**
+ * Steps an older workflow may hold that nothing here can run yet (type -> the name people see). The builder does not
+ * offer them (src/components/automation/workflowModel.js UNAVAILABLE_STEPS: keep both lists the same), publishing
+ * refuses them by name, and one that still runs fails with this message.
+ */
+export const UNAVAILABLE_STEPS = Object.freeze({
+  [A.ADD_TO_CAMPAIGN]: "Add to campaign", [X.COPY_CONTACT]: "Copy contact to sub-account", [X.SEND_OTP]: "Send one-time code", [X.SEND_INVOICE]: "Send invoice / text-to-pay",
 });
+const notAvailable = (type) => `The step "${UNAVAILABLE_STEPS[type]}" isn't available yet, so it was skipped. Remove it from the workflow.`;
 
 /**
  * Actions other modules add (documents, reputation, AI, WhatsApp templates: src/apps/*), registered at start-up:
@@ -712,13 +716,19 @@ export function registerWorkflowAction(type, def) {
   REGISTERED.set(type, def);
 }
 
+/** The steps of a workflow that can't run yet, by name (publishing refuses them). */
+export function unavailableSteps(program) {
+  const found = Object.values(program?.nodes || {}).filter(({ node }) => node.kind === engine.STEP_KINDS.ACTION && UNAVAILABLE_STEPS[node.type] && !REGISTERED.has(node.type)).map(({ node }) => node.type);
+  return [...new Set(found)].map((type) => UNAVAILABLE_STEPS[type]);
+}
+
 export function actionFor(type) {
   if (REGISTERED.has(type)) return REGISTERED.get(type);
   if (Object.prototype.hasOwnProperty.call(ACTIONS, type)) return ACTIONS[type];
   return {
     external: false,
     run() {
-      if (NOT_ON_VPS[type]) failStep(`This step (${type}) isn't available on the VPS yet (${NOT_ON_VPS[type]} module).`);
+      if (UNAVAILABLE_STEPS[type]) failStep(notAvailable(type));
       return failStep(`Unsupported action "${type}".`);
     },
   };
@@ -729,7 +739,7 @@ export async function previewAction(node, run, ctx, services, pool) {
   const def = actionFor(node.type);
   const x = { cfg: node.config || {}, run, ctx, node, services, key: "preview", db: pool, isTest: true };
   try {
-    if (REGISTERED.has(node.type) && def.preview) return await def.preview(x);
+    if (def.preview) return await def.preview(x);
     if (def.external) {
       const plan = await def.prepare(x);
       if (node.type === A.SEND_SMS || node.type === X.SEND_WHATSAPP) return { outcome: "would_run", detail: `Would send ${node.type === A.SEND_SMS ? "an SMS" : "a WhatsApp message"} to ${plan.phone}: "${plan.message.length > 160 ? `${plan.message.slice(0, 157)}...` : plan.message}"`, preview: { to: plan.phone, message: plan.message } };
@@ -764,7 +774,7 @@ export async function previewAction(node, run, ctx, services, pool) {
       return { outcome: "would_run", detail: `Would set the appointment "${appt.title || appt.id}" to "${status}".` };
     }
     if (REGISTERED.has(node.type)) return { outcome: "would_run", detail: `Would run "${node.name || node.type}".` };
-    if (NOT_ON_VPS[node.type]) return { outcome: "would_fail", detail: `This step (${node.type}) isn't available on the VPS yet (${NOT_ON_VPS[node.type]} module).` };
+    if (UNAVAILABLE_STEPS[node.type]) return { outcome: "would_fail", detail: notAvailable(node.type) };
     if (!ACTIONS[node.type]) return { outcome: "would_fail", detail: `Unsupported action "${node.type}".` };
     return { outcome: "would_run", detail: `Would run "${node.name || node.type}".` };
   } catch (err) {

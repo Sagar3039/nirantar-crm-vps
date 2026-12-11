@@ -22,11 +22,11 @@
     "refunded_with_note": "Refund issued. Credit note {{number}} created."
   },
   "manual": {
-    "desc": "For offline cash, cheque or bank transfers.",
+    "desc": "For offline cash, check or bank transfers.",
     "save": "Save Payment",
     "methods": {
       "cash": "Cash",
-      "cheque": "Cheque",
+      "cheque": "Check",
       "bank_transfer": "Bank transfer",
       "other": "Other"
     },

@@ -4,9 +4,10 @@ import { localizeTexts } from "./modelText.js";
 
 /**
  * Recipes: ready-made workflows (GoHighLevel "recipes"). They only use triggers and steps from the catalog in
- * workflowModel.js, so everything in them really runs. Anything that needs a choice from the sub-account (which
- * SMS / email template, which team members, which trigger link) is left empty: the builder and the list's
- * "Needs review" flag it, and the workflow cannot be published until it is filled in.
+ * workflowModel.js, so everything in them really runs. Every text and email is written already (edit it in the
+ * builder); a first text says who it is from and how to stop. Anything that needs a choice from the sub-account
+ * (which team members, which trigger link) is left empty: the builder and the list's "Needs review" flag it, and the
+ * workflow cannot be published until it is filled in.
  *
  * Recipe shape: { id, name, desc, category, settings?, pipeline?, build(pipelineId?) -> { triggers, steps } }.
  * `id`s are stable (never rename one: nothing stores them today, but links and analytics may).
@@ -16,8 +17,8 @@ import { localizeTexts } from "./modelText.js";
 
 const trigger = (type, config = {}) => ({ id: newId("trg"), type, config, conditions: [], condition_match: "all" });
 const action = (type, config = {}, name) => ({ id: newId("stp"), kind: "action", type, config, ...(name ? { name } : {}) });
-const sms = (name) => action("send_sms", { template_id: "" }, name);
-const email = (name) => action("send_email", { template_id: "" }, name);
+const sms = (name, body) => action("send_sms", { mode: "inline", body, from: "", attachments: [] }, name);
+const email = (name, subject, body) => action("send_email", { mode: "inline", subject, body, body_format: "text", attachments: [] }, name);
 const tag = (value) => action("add_tag", { tag: value });
 const untag = (value) => action("remove_tag", { tag: value });
 const task = (title, description = "", dueInDays = 1) => action("create_task", { title, description, due_in_days: dueInDays });
@@ -83,7 +84,7 @@ export const WORKFLOW_TEMPLATES = [
         action("assign_user", { user: "" }),
         notify("New lead: {{full_name}}", "{{full_name}} just came in ({{phone}} · {{email}}). Call them within 5 minutes."),
         task("Call {{first_name}} {{last_name}}", "New lead - call within 5 minutes.", 1),
-        sms("Instant hello text"),
+        sms("Instant hello text", "Hi {{first_name}}, this is {{location.name}}. Thanks for getting in touch! We'll call you in a few minutes. Reply STOP to opt out."),
       ],
     }),
   },
@@ -96,12 +97,16 @@ export const WORKFLOW_TEMPLATES = [
       triggers: [trigger("form_submitted", { form_id: "" })],
       steps: [
         tag("new-lead"),
-        sms("Thanks-for-reaching-out text"),
-        email("Welcome email"),
+        sms("Thanks-for-reaching-out text", "Hi {{first_name}}, this is {{location.name}}. Thanks for reaching out! What can we help you with? Reply STOP to opt out."),
+        email("Welcome email", "Thanks for getting in touch, {{first_name}}", "Hi {{first_name}},\n\nThanks for reaching out to {{location.name}}. We got your details and someone will be in touch soon.\n\nIs there anything you'd like us to know first? Just reply to this email.\n\nTalk soon,\n{{location.name}}"),
         waitForReply(1, "days"),
         ifReplied(
           [tag("engaged"), task("Follow up with {{first_name}} - they replied", "", 1)],
-          [sms("Follow-up text"), wait(2, "days"), email("Follow-up email")],
+          [
+            sms("Follow-up text", "Hi {{first_name}}, {{location.name}} here again. Do you still need a hand? Reply with a good time and we'll call you."),
+            wait(2, "days"),
+            email("Follow-up email", "Still interested, {{first_name}}?", "Hi {{first_name}},\n\nWe haven't heard back, so here's one last note in case our first message got buried.\n\nIf you'd still like our help, reply with a day and time that suits you. If not, no problem at all.\n\nBest,\n{{location.name}}"),
+          ],
         ),
       ],
     }),
@@ -145,14 +150,14 @@ export const WORKFLOW_TEMPLATES = [
       return {
         triggers: [trigger("tag_added", { tag: "nurture" })],
         steps: [
-          sms("First nurture text"),
+          sms("First nurture text", "Hi {{first_name}}, it's {{location.name}}. Do you have any questions we can answer for you? Reply STOP to opt out."),
           wait(2, "days"),
           {
             id: newId("stp"), kind: "if_else", name: "Already a customer?",
             branches: [{ id: branchId, name: "Customer", match: "all", conditions: [{ field: "contact.status", operator: "equals", value: "customer" }], steps: [
               task("Thank {{first_name}} for their business", "", 1),
             ] }],
-            else_steps: [sms("Second nurture text")],
+            else_steps: [sms("Second nurture text", "Hi {{first_name}}, just checking in from {{location.name}}. Would a quick call help? Reply with a time that suits you.")],
           },
         ],
       };
@@ -167,11 +172,11 @@ export const WORKFLOW_TEMPLATES = [
     build: () => ({
       triggers: [trigger("tag_added", { tag: "cold-lead" })],
       steps: [
-        email("Checking-in email"),
+        email("Checking-in email", "Checking in, {{first_name}}", "Hi {{first_name}},\n\nIt's been a while, so we wanted to say hello. Are you still looking for help?\n\nIf so, reply and tell us what's changed. We'd be glad to pick things up again.\n\nBest,\n{{location.name}}"),
         wait(3, "days"),
-        sms("Quick question text"),
+        sms("Quick question text", "Hi {{first_name}}, {{location.name}} here. Quick question: are you still looking for help with this? Reply YES or NO. Reply STOP to opt out."),
         wait(4, "days"),
-        email("Last-chance email"),
+        email("Last-chance email", "Should we close your file, {{first_name}}?", "Hi {{first_name}},\n\nWe haven't heard from you, so we'll stop writing after this.\n\nIf you'd still like to talk, reply to this email and we'll take it from there. The door is always open.\n\nAll the best,\n{{location.name}}"),
         untag("cold-lead"),
       ],
     }),
@@ -184,12 +189,12 @@ export const WORKFLOW_TEMPLATES = [
     build: () => ({
       triggers: [trigger("appointment_created")],
       steps: [
-        sms("Booking confirmation text"),
-        email("Booking confirmation email"),
+        sms("Booking confirmation text", "Hi {{first_name}}, you're booked with {{location.name}} on {{appointment.start_time}}. Need to change it? Reply to this text. Reply STOP to opt out."),
+        email("Booking confirmation email", "You're booked: {{appointment.start_time}}", "Hi {{first_name}},\n\nYour appointment with {{location.name}} is confirmed.\n\nWhat: {{appointment.title}}\nWhen: {{appointment.start_time}}\nWhere: {{appointment.location}}\n\nNeed to change it? Just reply to this email.\n\nSee you then,\n{{location.name}}"),
         beforeAppointment(24, "hours"),
-        sms("24-hour reminder text"),
+        sms("24-hour reminder text", "Hi {{first_name}}, a reminder from {{location.name}}: your appointment is on {{appointment.start_time}}. Reply to this text if you need to change it."),
         beforeAppointment(1, "hours"),
-        sms("1-hour reminder text"),
+        sms("1-hour reminder text", "Hi {{first_name}}, see you in an hour, at {{appointment.only_start_time}}. {{location.name}}"),
       ],
     }),
   },
@@ -203,9 +208,9 @@ export const WORKFLOW_TEMPLATES = [
       steps: [
         tag("no-show"),
         wait(1, "hours"),
-        sms("Sorry-we-missed-you text"),
+        sms("Sorry-we-missed-you text", "Hi {{first_name}}, sorry we missed you today. Would you like a new time? Reply and we'll sort it out. {{location.name}}"),
         wait(1, "days"),
-        email("Rebook email"),
+        email("Rebook email", "Let's find you a new time", "Hi {{first_name}},\n\nSorry we missed you yesterday. It happens!\n\nReply with a day and time that suits you and we'll book you in again.\n\nBest,\n{{location.name}}"),
         task("Call {{first_name}} to rebook their appointment", "", 1),
       ],
     }),
@@ -232,7 +237,10 @@ export const WORKFLOW_TEMPLATES = [
     settings: { allow_reenrollment: true },
     build: () => ({
       triggers: [trigger("birthday_reminder")],
-      steps: [email("Birthday email"), sms("Birthday text")],
+      steps: [
+        email("Birthday email", "Happy birthday, {{first_name}}!", "Hi {{first_name}},\n\nEveryone at {{location.name}} wishes you a very happy birthday. Have a wonderful day!\n\n{{location.name}}"),
+        sms("Birthday text", "Happy birthday, {{first_name}}! Have a great day, from all of us at {{location.name}}."),
+      ],
     }),
   },
   {
@@ -244,7 +252,7 @@ export const WORKFLOW_TEMPLATES = [
     build: () => ({
       triggers: [trigger("call_missed", { direction: "inbound" })],
       steps: [
-        sms("Sorry-we-missed-your-call text"),
+        sms("Sorry-we-missed-your-call text", "Hi, this is {{location.name}}. Sorry we missed your call! How can we help? Reply here or we'll call you back soon."),
         task("Call back {{first_name}} {{last_name}}", "Missed call from {{phone}}.", 1),
       ],
     }),
@@ -288,7 +296,7 @@ export const WORKFLOW_TEMPLATES = [
       steps: [
         task("Unstick {{opportunity.name}}", "This deal has been in {{opportunity.stage}} for a week.", 1),
         notify("Stuck deal: {{opportunity.name}}", "{{opportunity.name}} ({{full_name}}) has not moved from {{opportunity.stage}} in 7 days."),
-        sms("Check-in text"),
+        sms("Check-in text", "Hi {{first_name}}, {{location.name}} here. Do you have any questions before you decide? Happy to help."),
       ],
     }),
   },
@@ -303,10 +311,10 @@ export const WORKFLOW_TEMPLATES = [
       steps: [
         action("update_contact_field", { field: "status", value: "customer" }),
         tag("customer"),
-        email("Welcome aboard email"),
+        email("Welcome aboard email", "Welcome to {{location.name}}, {{first_name}}!", "Hi {{first_name}},\n\nThank you for choosing {{location.name}}. We're glad to have you.\n\nWe'll call you soon to get started. If you have a question before then, just reply to this email.\n\nWelcome aboard,\n{{location.name}}"),
         task("Kick-off call with {{first_name}}", "Won: {{opportunity.name}}.", 1),
         wait(3, "days"),
-        email("Getting-started tips email"),
+        email("Getting-started tips email", "How is it going, {{first_name}}?", "Hi {{first_name}},\n\nIt's been a few days, so we wanted to check in.\n\nIs everything going well so far? If anything is unclear or you need a hand, reply to this email and we'll help.\n\nBest,\n{{location.name}}"),
       ],
     }),
   },
@@ -321,9 +329,9 @@ export const WORKFLOW_TEMPLATES = [
       steps: [
         tag("lost-deal"),
         wait(30, "days"),
-        email("Still-interested email"),
+        email("Still-interested email", "Has anything changed, {{first_name}}?", "Hi {{first_name}},\n\nWe spoke about a month ago and the timing wasn't right. Has anything changed since?\n\nIf you'd like to talk again, reply to this email and we'll pick up where we left off.\n\nBest,\n{{location.name}}"),
         wait(2, "days"),
-        sms("Still-interested text"),
+        sms("Still-interested text", "Hi {{first_name}}, {{location.name}} here. Is now a better time to talk? Reply and we'll call you. Reply STOP to opt out."),
       ],
     }),
   },
@@ -349,7 +357,7 @@ export const WORKFLOW_TEMPLATES = [
     build: () => ({
       triggers: [trigger("invoice_paid")],
       steps: [
-        email("Thank-you email"),
+        email("Thank-you email", "Thank you for your payment, {{first_name}}", "Hi {{first_name}},\n\nWe've received your payment. Thank you!\n\nIf you have a question about it, just reply to this email.\n\nBest,\n{{location.name}}"),
         tag("paid-customer"),
         wait(3, "days"),
         action("send_review_request", { channel: "email" }),

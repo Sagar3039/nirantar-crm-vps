@@ -10,6 +10,7 @@ import PublicDocument, { BusinessMark, balanceOf, publicDate, publicMoney } from
 import { useNoIndex } from "@/hooks/usePageHead";
 import { usePublicTranslation } from "@/i18n/usePublicTranslation";
 import { Trans } from "@/i18n/react";
+import { isEnglish } from "@/i18n/format";
 
 const fmtNum = (v) => v.replace(/\D/g, "").slice(0, 19).replace(/(.{4})/g, "$1 ").trim();
 // Test mode only: Stripe's published test numbers. Anything else is refused here, before it leaves the browser.
@@ -17,9 +18,39 @@ const TEST_NUMBERS = new Set(["4242424242424242", "5555555555554444", "378282246
 const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
 
 /**
+ * No online payments: the amount due and the server's "Pay X directly..." instruction (d.pay_offline_note, English; the
+ * same sentence in the other languages), then how to reach the business. Its bank details are in the invoice notes.
+ */
+function PayDirectly({ d, t, lng, amount }) {
+  const rupees = String(d.currency || "").toLowerCase() === "inr";
+  const how = isEnglish(lng) && d.pay_offline_note
+    ? d.pay_offline_note
+    : t(rupees ? "publicPay.direct.how_inr" : "publicPay.direct.how", { business: d.business_name, reference: d.number || d.title });
+  return (
+    <div className="flex flex-col gap-3 text-[13.5px] text-ink-2">
+      <div>
+        <h2 className="text-[14px] font-semibold text-ink">{t("publicPay.direct.title")}</h2>
+        <p className="mt-2 text-[12.5px] text-ink-3">{t("publicPay.direct.amount_due")}</p>
+        <p className="text-[22px] font-semibold leading-7 tracking-[-0.02em] tabular-nums text-ink">{amount}</p>
+      </div>
+      <p>{how}</p>
+      {(d.business_email || d.business_phone) && (
+        <div className="border-t border-line pt-3 text-[12.5px] text-ink-3">
+          <p>{t("publicPay.direct.questions")}</p>
+          {d.business_email && <p><a className="text-ink-2 underline-offset-2 hover:underline" href={`mailto:${d.business_email}`}>{d.business_email}</a></p>}
+          {d.business_phone && <p><a className="text-ink-2 underline-offset-2 hover:underline" href={`tel:${d.business_phone}`}>{d.business_phone}</a></p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * Public hosted page (no login). Route: /pay/:type/:token  (type = invoice | link | estimate)
  * Stripe mode: "Pay with Stripe" opens Stripe Checkout on the business's connected account (no card data here).
  * Test mode: a card form that only accepts Stripe's test card numbers, clearly labelled.
+ * Anything else (today: "manual", the server has no online payments): no payment form; what is due and how to pay the
+ * business directly. It is the normal, real thing, so nothing says "test" or "not set up".
  */
 export default function PublicPay() {
   useNoIndex(); // signed-in or private screen: keep it out of search results
@@ -67,7 +98,8 @@ export default function PublicPay() {
   }, [params, type, token, load]);
 
   const d = state.data;
-  const testMode = d?.mode !== "stripe";
+  const testMode = d?.mode === "test" || d?.mode === "mock";
+  const payOnline = testMode || d?.mode === "stripe";
   const money = (minor) => publicMoney(minor, d?.currency, lng);
   /** Date-only values (due, valid until) are that calendar day. */
   const fmtDate = (iso) => publicDate(iso, lng);
@@ -175,7 +207,9 @@ export default function PublicPay() {
   const isEstimate = d.type === "estimate";
   // A partly paid invoice is paid off with its balance; one on hold (paid in another currency) waits for the business.
   const { partlyPaid, payCents } = balanceOf(d);
-  const canPay = !isEstimate && d.payments_ready && !d.on_hold && (d.type === "link" ? d.status === "open" : d.status === "sent" || (partlyPaid && payCents > 0));
+  const owed = !isEstimate && !d.on_hold && (d.type === "link" ? d.status === "open" : d.status === "sent" || (partlyPaid && payCents > 0));
+  const canPay = owed && payOnline && d.payments_ready;
+  const payDirectly = owed && !payOnline; // no online payments: say how to pay the business itself
   const canRespond = isEstimate && d.status === "sent";
   const bannerMsg = isEstimate
     ? (d.status === "accepted" || d.status === "invoiced" ? (d.accepted_name && d.accepted_at ? t("publicPay.banner.accepted_by_on", { name: d.accepted_name, date: fmtDate(d.accepted_at) })
@@ -187,7 +221,7 @@ export default function PublicPay() {
       : d.status === "void" ? t("publicPay.banner.invoice_void") : d.status === "refunded" || d.status === "partially_refunded" ? t("publicPay.banner.invoice_refunded")
         : d.status === "draft" ? t("publicPay.banner.invoice_draft") : d.status === "inactive" ? t("publicPay.banner.link_inactive")
           : d.on_hold ? t("publicPay.banner.on_hold")
-            : !d.payments_ready ? t("publicPay.banner.not_ready") : "";
+            : payOnline && !d.payments_ready ? t("publicPay.banner.not_ready") : "";
   const returnedCanceled = params.get("checkout") === "canceled";
 
   return frame(
@@ -228,6 +262,8 @@ export default function PublicPay() {
             ) : (
               <div className="flex gap-2 text-[13.5px] text-ink-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />{bannerMsg}</div>
             )
+          ) : payDirectly ? (
+            <PayDirectly d={d} t={t} lng={lng} amount={money(payCents)} />
           ) : !canPay ? (
             <div className="flex gap-2 text-[13.5px] text-ink-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />{bannerMsg}</div>
           ) : (

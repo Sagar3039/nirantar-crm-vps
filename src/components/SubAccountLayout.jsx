@@ -24,7 +24,7 @@ import {
   HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag,
   ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
-  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature, Database
+  LogOut, CornerUpLeft, Shield, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature, Database
 } from "lucide-react";
 import {
   useAgencyShell, subAccountMenuLinks, activeAnnouncements, useDismissedAnnouncements,
@@ -69,6 +69,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useNoIndex } from "@/hooks/usePageHead";
+import useIndiaSms from "@/hooks/useIndiaSms";
 import AiAssistProvider from "@/components/ai/AiAssistProvider";
 
 
@@ -98,7 +99,7 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
 
   // Agency sub-account enabled_features gate
   const enabledFeatures = Array.isArray(outletContext?.account?.enabled_features) ? outletContext.account.enabled_features : null;
-  if (enabledFeatures && segment && segment !== "launchpad" && segment !== "dashboard" && segment !== "app-marketplace" && segment !== "settings-account" && segment !== "suggestions" && segment !== "support") {
+  if (enabledFeatures && segment && segment !== "launchpad" && segment !== "dashboard" && segment !== "app-marketplace" && segment !== "settings-account" && segment !== "settings" && segment !== "suggestions" && segment !== "support") {
     const mod = PATH_PLAN_MODULE[segment] || segment;
     if (!enabledFeatures.includes(mod) && !enabledFeatures.includes(segment)) {
       return (
@@ -292,6 +293,8 @@ export default function SubAccountLayout() {
   const announcements = useMemo(() => activeAnnouncements(agency, accountId), [agency, accountId]);
   const { dismissed, dismiss } = useDismissedAnnouncements(user);
   const unreadAnnouncements = announcements.filter((a) => !dismissed.has(a.id)).length;
+  // "SMS Provider" (MSG91) is for India: it leaves the Settings menu everywhere else.
+  const indiaSms = useIndiaSms(isSettingsRoute ? accountId : null, docReady ? account : null);
 
   if (checkingAccess) {
     return (
@@ -375,7 +378,7 @@ export default function SubAccountLayout() {
   const settingsNavWithLocks = settingsNavSections.map((section) => ({
     ...section,
     label: t(`settings_sections.${section.key}`, { defaultValue: section.label }),
-    items: section.items.map((item) => ({ ...item, label: t(`settings.${item.id}`, { defaultValue: item.label }), lock: settingsLockFor(item.id) })),
+    items: section.items.filter((item) => item.id !== "sms-provider" || indiaSms).map((item) => ({ ...item, label: t(`settings.${item.id}`, { defaultValue: item.label }), lock: settingsLockFor(item.id) })),
   }));
 
   /** Accessible name for a menu row: "Payments (locked)". */
@@ -667,17 +670,7 @@ export default function SubAccountLayout() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent data-theme={navTheme} side="left" aria-describedby={undefined} className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 text-ink">
           <SheetTitle className="sr-only">{t("shell:layout.nav_menu")}</SheetTitle>
-          <div className="flex h-14 flex-shrink-0 items-center justify-between px-4">
-            {brand}
-            <button
-              aria-label={t("shell:layout.close_nav_menu")}
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-            >
-              <X aria-hidden="true" className="h-4 w-4" />
-            </button>
-          </div>
+          <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
 
           <div className="px-3 pb-3">
             <SubAccountSwitcher collapsed={false} />
@@ -691,6 +684,7 @@ export default function SubAccountLayout() {
 
           <div className="space-y-0.5 border-t border-line p-3">
             {settingsRow(true)}
+            <div className="flex gap-1.5 sm:hidden"><ThemeToggle /><LanguageMenu /></div>
           </div>
         </SheetContent>
       </Sheet>
@@ -703,7 +697,7 @@ export default function SubAccountLayout() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
+              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
               aria-label={t("shell:layout.open_nav_menu")}
             >
               <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
@@ -723,8 +717,8 @@ export default function SubAccountLayout() {
             <RunningBulkIndicator />
             <NotificationBell />
             <HelpMenu supportPath={`/account/${accountId}/support`} suggestionsPath={`/account/${accountId}/suggestions`} />
-            <ThemeToggle />
-            <LanguageMenu />
+            {/* On phones these are in the menu: the top bar has no room for them. */}
+            <span className="hidden sm:contents"><ThemeToggle /><LanguageMenu /></span>
 
             {announcements.length > 0 && (
               <DropdownMenu>
@@ -825,7 +819,7 @@ export default function SubAccountLayout() {
         </header>
 
         {isSettingsRoute && (
-          <nav data-theme={navTheme} className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label={t("shell:layout.settings_menu")}>
+          <nav data-theme={navTheme} className="md:hidden relative flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label={t("shell:layout.settings_menu")}>
             {settingsNavWithLocks.flatMap((section) => section.items).map((item) => {
               const locked = isShownLock(item.lock);
               return (

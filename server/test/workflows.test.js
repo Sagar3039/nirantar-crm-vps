@@ -542,14 +542,18 @@ describe("triggers and actions", () => {
     for (const w of [target, adder, remover]) await unpublish(w);
   });
 
-  test("steps of modules not on the VPS fail with a clear message instead of doing nothing", async () => {
-    const wf = await flow({ name: "Missing", triggers: [trig("tag_added", { tag: "miss" })], steps: [action("create_update_opportunity", { pipeline_id: "p" })] });
+  test("a step that isn't available yet: publishing refuses it by name; one already live fails and says so", async () => {
+    const draft = await flow({ name: "Missing", triggers: [trig("tag_added", { tag: "miss" })], steps: [action("send_invoice", {})], publish: false });
+    const refused = await call("POST", `/v1/accounts/S1/workflows/${draft.id}/publish`, "agencyOwner", {});
+    assert.equal(refused.statusCode, 400);
+    assert.match(refused.json().error.message, /"Send invoice \/ text-to-pay" isn't available yet. Remove that step, then publish again/);
+    await q("UPDATE automations SET status = 'active' WHERE id = $1", [draft.id]); // published before
     await contact({ first_name: "M", tags: ["miss"] });
     await pump();
-    const [run] = await runsOf(wf);
+    const [run] = await runsOf(draft);
     assert.equal(run.status, "failed");
-    assert.match(run.steps[0].message, /isn't available on the VPS yet \(opportunities module\)/);
-    await unpublish(wf);
+    assert.match(run.steps[0].message, /The step "Send invoice \/ text-to-pay" isn't available yet/);
+    await unpublish(draft);
   });
 
   test("update appointment status: the contact's next appointment; other workflows' status triggers fire, its own do not", async () => {
@@ -587,13 +591,13 @@ describe("triggers and actions", () => {
     for (const wf of [setter, self]) await unpublish(wf);
   });
 
-  test("templates come from the templates service; attachments are refused", async () => {
+  test("templates come from the templates service; a file that is not in Media Storage stops the email", async () => {
     const wf = await flow({ name: "Tpl", triggers: [trig("tag_added", { tag: "tpl" })], steps: [action("send_sms", { mode: "template", template_id: "tpl1" }), action("send_email", { mode: "inline", subject: "s", body: "b", attachments: [{ media_id: "m1", name: "f.pdf" }] })] });
     await contact({ first_name: "Tia", phone: "+919800000010", email: "t@example.test", tags: ["tpl"] });
     await pump();
     const [run] = await runsOf(wf);
     assert.equal(F.sms[0].message, "Template hi Tia");
-    assert.match(run.steps[1].message, /Attachments from Media Storage can't be sent from the VPS yet/);
+    assert.match(run.steps[1].message, /Not sent: An attached file is not in this sub-account's Media Storage/);
     await unpublish(wf);
   });
 });

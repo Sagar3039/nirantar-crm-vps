@@ -3,7 +3,7 @@
  * credentials: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY or AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE), or a fake in
  * tests. Simple content for ordinary email, Raw MIME when there are attachments.
  *
- *   transport.send({ from, fromName, to, replyTo, subject, html, text, headers, tags, attachments: [{ filename, contentType, content: Buffer }] })
+ *   transport.send({ from, fromName, to, cc, bcc, replyTo, subject, html, text, headers, tags, attachments: [{ filename, contentType, content: Buffer }] })
  *     -> { id, provider: "ses", from }; errors carry .retryable (throttling / 5xx / network) and .throttled / .quota
  *   transport.account() -> { max24h, maxRate, sentLast24h, sendingEnabled, productionAccess } (SES GetAccount), or null
  *
@@ -23,7 +23,7 @@ export const formatAddress = (email, name) => (name ? `${encodeWord(String(name)
 const tagValue = (v) => String(v).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 
 /** RFC 5322 / 2045 message with attachments (multipart/mixed > multipart/alternative). */
-export function buildMime({ from, to, replyTo, subject, html, text, headers = {}, attachments = [] }) {
+export function buildMime({ from, to, cc = [], replyTo, subject, html, text, headers = {}, attachments = [] }) {
   const b = () => `=_${randomBytes(12).toString("hex")}`;
   const mixed = b();
   const alt = b();
@@ -31,6 +31,7 @@ export function buildMime({ from, to, replyTo, subject, html, text, headers = {}
   const lines = [
     `From: ${from}`,
     `To: ${to}`,
+    ...(cc.length ? [`Cc: ${cc.join(", ")}`] : []), // BCC is only in the envelope (Destination), never in a header
     ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
     `Subject: ${encodeWord(String(subject || "").replace(/[\r\n]+/g, " "))}`,
     "MIME-Version: 1.0",
@@ -87,11 +88,11 @@ export function createSesTransport(env = process.env, { fetchImpl = fetch, crede
     provider: "ses",
     defaultFrom,
     defaultName,
-    async send({ from, fromName, to, replyTo, subject, html, text, headers = {}, tags = {}, attachments = [] }) {
+    async send({ from, fromName, to, cc = [], bcc = [], replyTo, subject, html, text, headers = {}, tags = {}, attachments = [] }) {
       const sender = formatAddress(from || defaultFrom, fromName ?? defaultName);
       const emailTags = Object.entries(tags).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([Name, Value]) => ({ Name: tagValue(Name), Value: tagValue(Value) }));
       const content = attachments.length
-        ? { Raw: { Data: Buffer.from(buildMime({ from: sender, to, replyTo, subject, html, text, headers, attachments })).toString("base64") } }
+        ? { Raw: { Data: Buffer.from(buildMime({ from: sender, to, cc, replyTo, subject, html, text, headers, attachments })).toString("base64") } }
         : {
           Simple: {
             Subject: { Data: subject, Charset: "UTF-8" },
@@ -101,7 +102,7 @@ export function createSesTransport(env = process.env, { fetchImpl = fetch, crede
         };
       const body = JSON.stringify({
         FromEmailAddress: sender,
-        Destination: { ToAddresses: [to] },
+        Destination: { ToAddresses: [to], ...(cc.length ? { CcAddresses: cc } : {}), ...(bcc.length ? { BccAddresses: bcc } : {}) },
         ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
         Content: content,
         ...(env.SES_CONFIGURATION_SET ? { ConfigurationSetName: env.SES_CONFIGURATION_SET } : {}),

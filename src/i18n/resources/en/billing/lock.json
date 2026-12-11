@@ -13,7 +13,7 @@
       "body": "We could not collect your subscription payment, so your agency and its sub-accounts are locked. Update your card and pay the open invoice to restore access instantly."
     },
     "canceled": {
-      "title": "Your subscription is cancelled",
+      "title": "Your subscription is canceled",
       "body": "Your agency and all its sub-accounts are locked. Reactivate any time to get everything back exactly as you left it."
     },
     "paused": {
@@ -45,7 +45,7 @@
       "body": "Your subscription payment failed, so this account is paused. Update your card to restore access instantly."
     },
     "saas_canceled": {
-      "title": "Subscription cancelled",
+      "title": "Subscription canceled",
       "body": "Your subscription has ended, so this account is paused."
     }
   },

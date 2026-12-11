@@ -11,7 +11,7 @@ import MediaPicker from "@/components/marketing/MediaPicker";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import { smsSegments } from "@/lib/bulkMessagingModel";
 import { renderTemplate } from "@/lib/templateRender";
-import { isInlineMessage } from "../workflowModel";
+import { MAX_ATTACHMENTS, isInlineMessage } from "../workflowModel";
 import { Field, NativeSelect, TextInput } from "../ui";
 import { Group, MergeTagPicker, Note, TriggerTagsHint, useAccountId } from "./shared";
 import DltAssist from "@/components/sms/DltAssist";
@@ -22,17 +22,19 @@ import { formatNumber } from "@/i18n/format";
 /** Message source switch; labels come from automation:actions.msg.mode.<key>. */
 const modeItems = (t) => [{ key: "inline", label: t("actions.msg.mode.inline") }, { key: "template", label: t("actions.msg.mode.template") }];
 const SAMPLE = { contact: { first_name: "Jane", last_name: "Doe", email: "jane@example.com", phone: "+15550100", company: "Acme" } };
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_EMAIL_BYTES = 10 * 1024 * 1024;
 
 const formatBytes = (n) => (n >= 1048576 ? `${formatNumber(n / 1048576, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB` : `${formatNumber(Math.max(1, Math.round(n / 1024)))} kB`);
 
 /** Media Storage files attached to the step: [{ media_id, url, name, content_type, size }]. */
-function Attachments({ value, onChange, accept, max = 10, hint }) {
+function Attachments({ value, onChange, accept, max = MAX_ATTACHMENTS, hint }) {
   const { t } = useTranslation("automation");
   const accountId = useAccountId();
   const [open, setOpen] = useState(false);
   const list = Array.isArray(value) ? value : [];
   const total = list.reduce((n, f) => n + (Number(f.size) || 0), 0);
+  const tooBig = list.find((f) => Number(f.size) > MAX_FILE_BYTES);
   return (
     <Group label={t("actions.msg.attachments")} hint={hint}>
       {list.length > 0 && (
@@ -52,6 +54,7 @@ function Attachments({ value, onChange, accept, max = 10, hint }) {
           <Paperclip aria-hidden="true" className="h-4 w-4" /> {t("actions.msg.addMedia")}
         </button>
       )}
+      {tooBig && <p className="mt-1 text-xs text-red-300">{t("actions.msg.fileTooBig", { name: tooBig.name, max: "5 MB" })}</p>}
       {accept === "any" && total > MAX_EMAIL_BYTES && <p className="mt-1 text-xs text-red-300">{t("actions.msg.tooBig", { size: formatBytes(total), max: "10 MB" })}</p>}
       {open && (
         <MediaPicker

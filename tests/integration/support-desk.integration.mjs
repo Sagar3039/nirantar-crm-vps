@@ -99,7 +99,7 @@ const ago = (min) => new Date(Date.now() - min * 60e3).toISOString();
 const ahead = (min) => new Date(Date.now() + min * 60e3).toISOString();
 const req = (id, subject, d = {}) => ({ id, ref: id.toUpperCase(), topic: 'question', subject, status: 'open', unread: false, message_count: 1, last_from: 'user', created_at: ago(90), updated_at: ago(30), ...d });
 const msg = (id, body, d = {}) => ({ id, kind: 'user', body, team: false, mine: true, author: 'Test Owner', files: [], created_at: ago(60), ...d });
-const GOLD = { tier: 'gold', plan: 'gold', status: 'active', chat_hours: 'Mon-Fri 09:00-18:00 (Asia/Kolkata)', capabilities: { open_case: true, sla: true, chat: true } };
+const GOLD = { tier: 'gold', plan: 'gold', status: 'active', chat_hours: 'Mon-Fri 09:00-18:00 (India time)', capabilities: { open_case: true, sla: true, chat: true } };
 const FREE = { tier: 'free', plan: 'free', status: 'active', capabilities: { open_case: false, sla: false, chat: false } };
 const widget = (ent) => ({
   config: () => ({ agency: null, nirantar: { email: 'care@x.test' }, unread: 0 }),
@@ -127,7 +127,7 @@ const ACCOUNT = [['/account/:accountId/support', SupportPage]];
 // ---------------------------------------------------------------- widget: Free plan ----
 handlers = widget(FREE);
 await mount('/account/acc1/support', ACCOUNT);
-check('free plan: the upgrade prompt instead of the form', text().includes('Support cases come with Gold and Platinum') && !document.querySelector('form[aria-label="Send us a message"]') && last('entitlement')?.accountId === 'acc1', text().slice(0, 300));
+check('free plan: the upgrade prompt instead of the form', text().includes('Support cases come with a paid plan') && !document.querySelector('form[aria-label="Send us a message"]') && last('entitlement')?.accountId === 'acc1', text().slice(0, 300));
 check('free plan: a way to the help articles', [...document.querySelectorAll('a')].some((a) => text(a) === 'Browse Help Articles' && a.target === '_blank'));
 await unmount();
 
@@ -139,7 +139,7 @@ handlers = {
 };
 await mount('/account/acc1/support', ACCOUNT);
 const form = () => document.querySelector('form[aria-label="Send us a message"]');
-check('gold plan: the form and the plan line', Boolean(form()) && /Gold support/.test(text(document.querySelector('[data-testid="support-plan"]'))), text(document.querySelector('[data-testid="support-plan"]')));
+check('gold plan: the form and the plan line', Boolean(form()) && /Support hours: Mon-Fri 09:00-18:00 \(India time\)/.test(text(document.querySelector('[data-testid="support-plan"]'))), text(document.querySelector('[data-testid="support-plan"]')));
 const sev = [...(form()?.querySelectorAll('select') || [])].find((s) => [...s.options].some((o) => o.value === 'P1'));
 check('severity: "How much does it block you?" offers P1-P4', Boolean(field('How much does it block you?')) && Boolean(sev) && sev.options.length === 5, sev ? sev.options.length : 'none');
 await setValue(field('Subject'), 'Calendar is down');
@@ -187,7 +187,7 @@ const Q = [
   kase(1002, { severity: 'P1', war_room: true, sla: { kind: 'resolution', status: 'breached', due_at: ago(30) }, sla_state: 'breached' }),
   kase(1003, { status: 'waiting_on_customer', sla: { kind: 'resolution', status: 'paused', due_at: null } }),
 ];
-const CAL = 'Mon-Fri 09:00-18:00 (Asia/Kolkata)';
+const CAL = 'Mon-Fri 09:00-18:00 (India time)';
 const detailOf = (c) => ({
   case: c,
   sla: [{ kind: 'first_response', status: 'met', target: '4 business hours', calendar: CAL, due_at: ago(10) }, { kind: 'resolution', status: 'running', target: '2 business days', calendar: CAL, due_at: ahead(600) }],
@@ -371,7 +371,7 @@ await setValue(document.getElementById('hd-email'), 'free@x.test');
 await setValue(document.getElementById('hd-subject'), 'Help me');
 await setValue(document.getElementById('hd-message'), 'Please.');
 await submit(hf());
-check('web form: no plan with cases says so, with the help articles', text().includes('Support cases come with Gold and Platinum') && Boolean(btn('Try Another E-mail')));
+check('web form: no plan with cases says so, with the help articles', text().includes('Support cases come with a paid plan') && Boolean(btn('Try Another E-mail')));
 await unmount();
 
 // ---------------------------------------------------------------- public: survey link ----

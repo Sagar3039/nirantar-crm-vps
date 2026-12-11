@@ -217,11 +217,11 @@ export default function InboxList({
               <button
                 type="button"
                 onClick={onOpenGroups}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                className="relative inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                 title={t("inbox.list.group_hint")}
               >
                 <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-                {t("inbox.list.group_by_question")}
+                <span className="sr-only 2xl:not-sr-only 2xl:whitespace-nowrap">{t("inbox.list.group_by_question")}</span>
                 {groupCount > 0 && <span className="text-ink-4 tabular-nums">{groupCount}</span>}
               </button>
             )}

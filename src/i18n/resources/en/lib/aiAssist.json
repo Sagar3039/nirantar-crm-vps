@@ -16,5 +16,6 @@
     "shorten": "Shorten",
     "expand": "Expand",
     "continue": "Continue Writing"
-  }
+  },
+  "unavailable": "AI isn't available right now."
 }

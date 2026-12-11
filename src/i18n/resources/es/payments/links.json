@@ -3,6 +3,12 @@
   "desc": "Comparte un enlace en cualquier lugar (SMS, correo, redes sociales, tu sitio) y cobra. Los productos recurrentes inician una suscripción.",
   "new": "Nuevo enlace",
   "not_connected": "Conecta tu pasarela de pago (o activa el modo de prueba) en Configuración antes de compartir enlaces de pago.",
+  "by_hand": {
+    "desc": "Enlaces que tus clientes pagan con tarjeta.",
+    "title": "Los enlaces de pago llegarán pronto",
+    "body": "El pago con tarjeta en línea aún no está conectado, así que nadie puede pagar con un enlace. Envía una factura y registra el pago cuando llegue.",
+    "invoices": "Ir a Facturas"
+  },
   "empty": {
     "none": "Aún no hay enlaces de pago",
     "none_body": "Crea un enlace para un producto o un importe personalizado y compártelo con tus clientes."

@@ -8,5 +8,9 @@
     "unsubscribed": "Suscripción cancelada",
     "failed": "No se pudieron enviar",
     "skipped": "Omitidos (dados de baja / sin dirección)"
+  },
+  "notes": {
+    "opens": "Las aperturas son una estimación: no se cuentan las aplicaciones que bloquean imágenes, y algunas las cargan solas.",
+    "none": "Aún no hay destinatarios: las estadísticas aparecen después de enviar la campaña."
   }
 }

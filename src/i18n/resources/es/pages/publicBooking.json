@@ -5,8 +5,7 @@
   "time_title": "Selecciona fecha y hora",
   "not_found": {
     "title": "No encontramos el calendario",
-    "body": "Este enlace de reserva no existe o no está aceptando reservas en este momento. Pide al negocio un enlace actualizado.",
-    "home": "Ir al inicio"
+    "body": "Este enlace de reserva no existe o no está aceptando reservas en este momento. Pide al negocio un enlace actualizado."
   },
   "group": {
     "choose": "Elige qué reservar"

@@ -304,7 +304,7 @@ describe("System Emails", () => {
     assert.equal(m.to, "templ@example.test");
     assert.equal(m.subject, "Join Sub One, Tess");
     assert.match(m.html, /Hi Tess, role Staff Member/);
-    assert.match(m.html, /\/login\?signup=1/);
+    assert.match(m.html, /\/join\/join_/);
     // Switched off: the built-in layout again.
     await tenancy.upsertAgencyDoc(db.pool, "A1", { ...(await tenancy.getAgencyDoc(db.pool, "A1")), system_emails: { invite: { enabled: false, subject: "x", html: "y" } } });
     await call("inviteSubAccountStaff", as("agencyOwner"), { accountId: "S1", email: "templ2@example.test", firstName: "Tom", role: "staff" });

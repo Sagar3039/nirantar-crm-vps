@@ -129,7 +129,7 @@
   },
   "errors": {
     "disabled": "El asistente de IA está desactivado en esta subcuenta. Un administrador puede activarlo en Agentes de IA → Asistente de IA.",
-    "notConfigured": "La IA aún no está configurada en este servidor. Pide al administrador de la plataforma que la agregue.",
+    "notConfigured": "La IA no está disponible en este momento. Inténtalo de nuevo más tarde.",
     "wallet": "El saldo de la billetera es insuficiente para la IA. Recarga en Configuración → Facturación.",
     "tooFast": "Estás usando la IA muy rápido. Espera un minuto e inténtalo de nuevo.",
     "permission": "No tienes permiso para editar flujos de trabajo en esta subcuenta.",
@@ -161,5 +161,7 @@
     "weeks_one": "en {{count}} semana",
     "weeks_many": "en {{count}} semanas",
     "weeks_other": "en {{count}} semanas"
-  }
+  },
+  "ownerPlan": "La IA no está incluida en el plan de tu agencia. Como propietario, puedes cambiar tu plan o tus complementos en Configuración de la agencia → Facturación, o contactar con soporte.",
+  "ownerSaasPlan": "La IA está desactivada en el plan que configuraste para esta subcuenta. Puedes activarla para ese plan en el Configurador SaaS."
 }

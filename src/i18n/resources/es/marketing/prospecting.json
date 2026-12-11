@@ -4,7 +4,7 @@
   "addFailed": "No se pudo agregar el prospecto",
   "removed": "Prospecto eliminado del CRM",
   "removeFailed": "No se pudo eliminar el prospecto",
-  "intro": "Agrega a mano posibles clientes empresariales; cada uno se guarda directamente en Contactos para que puedas darle seguimiento. Detrás de esta pantalla no hay base de datos de leads ni verificación de correos",
+  "intro": "Lleva una lista de las empresas que quieres conseguir. Cada una que agregues también se guarda en Contactos para que puedas darle seguimiento.",
   "add": "Agregar prospecto",
   "title": "Prospectos encontrados",
   "queueCapped_one": "{{n}} lead en la cola de prospección · {{max}} en la lista, busca para encontrar los demás",

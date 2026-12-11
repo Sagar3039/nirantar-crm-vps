@@ -14,6 +14,7 @@ import {
   PhoneCall
 } from "lucide-react";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
+import useTextingSetup from "@/hooks/useTextingSetup";
 import useConversationSender from "@/hooks/useConversationSender";
 import { toast } from "sonner";
 import {
@@ -345,7 +346,9 @@ export default function Conversations() {
   const conversationsText = (count) => t("inbox.read.conversation_count", { count });
   const { accountId } = useParams();
   const navigate = useNavigate();
-  const { numbers: phoneNumbers, defaultNumber } = useTwilioNumbers(accountId);
+  const numbersState = useTwilioNumbers(accountId);
+  const { numbers: phoneNumbers, defaultNumber } = numbersState;
+  const { smsOff, phoneOff } = useTextingSetup(accountId, numbersState); // no phone number connected yet
 
   const location = useLocation();
   // Saved messages: the newest ones live, older ones on request - never all of them (components/conversations/useInboxMessages).
@@ -707,8 +710,24 @@ export default function Conversations() {
     if (prev.id === id && (prev.settled || !hasMessages)) return;
     composerDefaultFor.current = { id, settled: hasMessages };
     if (!id) return;
-    setChannel((cur) => defaultComposerChannel(activeSelected, selectedThreadMessages, cur));
-  }, [activeSelected, selectedThreadMessages]);
+    setChannel((cur) => defaultComposerChannel(activeSelected, selectedThreadMessages, cur, { smsOff }));
+  }, [activeSelected, selectedThreadMessages, smsOff]);
+  // Learned only after the conversation opened that nothing can text: start on Email, unless a message is being written.
+  const canEmailInstead = Boolean(smsOff && activeSelected?.email && !message.trim());
+  const emailInstead = useRef(canEmailInstead);
+  emailInstead.current = canEmailInstead;
+  useEffect(() => {
+    if (smsOff && emailInstead.current) setChannel((cur) => (cur === "SMS" ? "Email" : cur));
+  }, [smsOff]);
+  // A send error belongs to the channel and the conversation it happened in.
+  const openIdRef = useRef(null);
+  openIdRef.current = activeSelected?.id || null;
+  useEffect(() => { setMsgError(""); }, [channel, activeSelected?.id]);
+  /** A failed send: the reason over the composer, or a toast when another conversation is open by now. */
+  const showSendError = (contactId, text) => {
+    if (openIdRef.current === contactId) setMsgError(text);
+    else toast.error(text);
+  };
 
   // Open the conversation of a ?contactId= link, once per link (contacts keep arriving; they must not reopen it).
   const deepLinkKey = deepLinkId ? `${location.key}|${accountId}|${deepLinkId}` : "";
@@ -859,6 +878,19 @@ export default function Conversations() {
   const failOptimistic = (contactId, id, error) =>
     setPending((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).map((m) => (m.id === id ? { ...m, status: "failed", error } : m)) }));
 
+  /** What the composer adds to an email: CC / BCC, the rich text and the From it was set to. */
+  const emailSendOptions = (extraOpts = {}) => ({
+    cc: extraOpts.cc || undefined,
+    bcc: extraOpts.bcc || undefined,
+    senderName: extraOpts.senderName || extraOpts.fromName || senderLabel(auth.currentUser),
+    senderPhoto: auth.currentUser?.photoURL || "",
+    // the From chosen in the composer: a workspace address (verified domain, the server checks) or a mailbox
+    ...(extraOpts.transport === "workspace" && extraOpts.from
+      ? { transport: "workspace", from: extraOpts.from }
+      : { mailboxProvider: extraOpts.mailboxProvider || mailboxProvider || undefined }),
+    ...(extraOpts.html ? { html: extraOpts.html } : {}),
+  });
+
   /** Everything a send or a schedule needs, validated. Returns null (and shows the error) when something is missing. */
   const buildOutgoing = () => {
     const targetContact = activeSelected;
@@ -934,7 +966,7 @@ export default function Conversations() {
       toast.success(t("thread.send.channel_sent", { channel: label }));
     } catch (err) {
       const errMsg = channelSendErrorMessage(err, channel);
-      setMsgError(errMsg);
+      showSendError(targetContact.id, errMsg);
       failOptimistic(targetContact.id, optimisticId, errMsg);
     } finally {
       setMsgSending(false);
@@ -960,8 +992,7 @@ export default function Conversations() {
         setMessage("");
         toast.success(t("thread.send.note_added"));
       } catch (err) {
-        setMsgError(err.message || t("thread.send.note_failed"));
-        toast.error(t("thread.send.note_failed"));
+        showSendError(targetContact.id, err.message || t("thread.send.note_failed"));
       } finally {
         setMsgSending(false);
       }
@@ -998,19 +1029,11 @@ export default function Conversations() {
       if (isEmail) {
         await sendConversationEmail({
           to: targetContact.email,
-          cc: extraOpts?.cc || undefined,
-          bcc: extraOpts?.bcc || undefined,
           subject,
           text,
           subAccountId: accountId,
           contactId: targetContact.id,
-          senderName: extraOpts?.senderName || extraOpts?.fromName || senderLabel(u),
-          senderPhoto: u?.photoURL || "",
-          // the From chosen in the composer: a workspace address (verified domain, the server checks) or a mailbox
-          ...(extraOpts?.transport === "workspace" && extraOpts?.from
-            ? { transport: "workspace", from: extraOpts.from }
-            : { mailboxProvider: extraOpts?.mailboxProvider || mailboxProvider || undefined }),
-          ...(extraOpts?.html ? { html: extraOpts.html } : {}),
+          ...emailSendOptions(extraOpts),
           ...(files.length ? { attachments: files } : {}),
         });
       } else {
@@ -1033,13 +1056,14 @@ export default function Conversations() {
       // A promotional SMS through MSG91 outside 10:00-21:00 IST is queued, not sent (India DLT rules).
       if (smsResult?.queued) toast.success(smsResult.notice || t("thread.send.promo_queued"));
       else toast.success(isEmail ? t("thread.send.email_sent", { email: targetContact.email }) : t("thread.send.text_sent", { channel: isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS" }));
+      return true;
     } catch (err) {
       // Never show a provider's raw error ("SendGrid: Maximum credits exceeded"): say what happened and who can fix it.
       const { message: errMsg, detail } = friendlySendError(err, isEmail ? "email" : isWhatsApp ? "whatsapp" : "sms");
       if (detail && detail !== errMsg) console.warn("Send failed:", detail);
-      setMsgError(errMsg);
-      toast.error(errMsg);
+      showSendError(targetContact.id, errMsg);
       failOptimistic(targetContact.id, optimisticId, errMsg);
+      return false;
     } finally {
       setMsgSending(false);
     }
@@ -1057,7 +1081,7 @@ export default function Conversations() {
   };
 
   /** "Schedule Send": stores a ScheduledMessage; the server sends it at `sendAtIso` (every-minute job). */
-  const scheduleMessage = async (sendAtIso) => {
+  const scheduleMessage = async (sendAtIso, extraOpts = {}) => {
     if (channel === "Note") {
       toast.error(t("thread.schedule.note_not_scheduled"));
       return false;
@@ -1083,7 +1107,7 @@ export default function Conversations() {
         send_at: sendAtIso,
         attachments: files,
         ...(channel === "SMS" ? { from: selectedNumber || defaultNumber || phoneNumbers[0] || undefined } : {}),
-        ...(channel === "Email" && mailboxProvider ? { mailboxProvider } : {}),
+        ...(channel === "Email" ? emailSendOptions(extraOpts) : {}),
       });
       setMessage("");
       setAttachments([]);
@@ -1092,9 +1116,7 @@ export default function Conversations() {
       toast.success(t("thread.schedule.scheduled_for", { when: formatDateTime(sendAtIso) }));
       return true;
     } catch (err) {
-      const errMsg = err.message || t("thread.schedule.failed");
-      setMsgError(errMsg);
-      toast.error(errMsg);
+      toast.error(err.message || t("thread.schedule.failed")); // the dialog stays open, over the composer's banner
       return false;
     }
   };
@@ -1843,6 +1865,8 @@ export default function Conversations() {
       setSelectedNumber={setSelectedNumber}
       defaultNumber={defaultNumber}
       conversationNumber={conversationNumber}
+      smsOff={smsOff}
+      phoneOff={phoneOff}
       emailSubject={emailSubject}
       setEmailSubject={setEmailSubject}
       snippets={snippetsList}

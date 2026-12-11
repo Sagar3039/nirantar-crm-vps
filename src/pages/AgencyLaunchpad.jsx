@@ -1,31 +1,56 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import {
-  Rocket, CheckCircle2, Circle, ArrowRight, ShieldCheck,
-  Building2, Phone, Mail, Globe, CreditCard, Sparkles, Camera
-} from "lucide-react";
-import { Page, PageHeader, Segmented } from "@/components/app/kit";
+import { CheckCircle2, Circle, ArrowRight, Building2, Phone, Mail, Sparkles, Camera } from "lucide-react";
+import { Page, PageHeader } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import { listTwilioStatuses } from "@/lib/twilioCredentialsService";
+import { listSnapshots } from "@/lib/snapshotsApi";
 import { _getDoc, _listDocs } from "@/lib/firestoreCrud";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
 import { useTranslation } from "@/i18n/react";
 
+/**
+ * The agency's setup guide: only steps its plan includes, and "Done" only when the thing is really there (a connected
+ * phone service, a snapshot of its own), never guessed from something typed elsewhere.
+ */
 export default function AgencyLaunchpad() {
   const { t } = useTranslation("pages");
-  const { user } = useAuth();
-  const [tab, setTab] = useState("foundational");
-  const [loading, setLoading] = useState(true);
+  const { user, activeAgencyId } = useAuth();
+  const ent = useEntitlements();
+  const agencyId = activeAgencyId || user?.agency_id || null;
+  const snapshotsInPlan = ent.ready && ent.hasFeature("snapshots");
   const [agencyData, setAgencyData] = useState(null);
   const [subAccounts, setSubAccounts] = useState([]);
   const [email, setEmail] = useState(null);
+  const [hasPhone, setHasPhone] = useState(false);
+  const [hasSnapshot, setHasSnapshot] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    // Connected for the whole agency or for any of its sub-accounts; unknown counts as not done.
+    listTwilioStatuses(agencyId ? { agencyId } : {})
+      .then((byAccount) => { if (alive) setHasPhone(Object.values(byAccount || {}).some((s) => s?.connected)); })
+      .catch(() => { if (alive) setHasPhone(false); });
+    return () => { alive = false; };
+  }, [agencyId]);
+
+  useEffect(() => {
+    if (!snapshotsInPlan || !agencyId) return undefined;
+    let alive = true;
+    // The ready-made snapshots are there from the start: only one the agency made or imported counts.
+    listSnapshots(agencyId)
+      .then((r) => { if (alive) setHasSnapshot((r?.snapshots || []).some((s) => !s.is_prebuilt)); })
+      .catch(() => { if (alive) setHasSnapshot(false); });
+    return () => { alive = false; };
+  }, [agencyId, snapshotsInPlan]);
 
   useEffect(() => {
     getEmailStatus("agency_default").then(setEmail).catch(() => setEmail(null));
     async function load() {
       try {
-        const agencyId = user?.agency_id;
         if (agencyId) {
           const doc = await _getDoc("Agency", agencyId);
           setAgencyData(doc || {});
@@ -34,27 +59,20 @@ export default function AgencyLaunchpad() {
         setSubAccounts(subs || []);
       } catch (err) {
         console.warn("Could not load agency launchpad data:", err);
-      } finally {
-        setLoading(false);
       }
     }
     load();
-  }, [user?.agency_id]);
+  }, [agencyId]);
 
   const cs = agencyData?.company_settings || {};
   const wl = cs.white_label || {};
 
   // Status checks
-  const hasPhone = Boolean(agencyData?.twilio?.account_sid || agencyData?.phone);
   const hasLogo = Boolean(wl.logo_light_url || wl.logo_dark_url || agencyData?.logo_url);
   const mail = emailSummary(email);
   const hasSubAccount = subAccounts.length > 0;
-  const hasWhiteLabelDomain = Boolean(wl.white_label_domain);
-  const hasApiDomain = Boolean(wl.api_domain);
-  const hasBillingGateway = Boolean(agencyData?.stripe_connect?.connected || agencyData?.billing_gateway);
-  const hasSnapshot = true;
 
-  const foundationalSteps = [
+  const steps = [
     {
       id: "phone",
       title: t("launchpad.steps.phone.title"),
@@ -92,41 +110,8 @@ export default function AgencyLaunchpad() {
       link: "/sub-accounts",
       action: t("launchpad.steps.subaccount.action"),
       icon: Building2
-    }
-  ];
-
-  const brandSteps = [
-    {
-      id: "domain",
-      title: t("launchpad.steps.domain.title"),
-      desc: t("launchpad.steps.domain.desc"),
-      done: hasWhiteLabelDomain,
-      link: "/settings?tab=company",
-      action: t("launchpad.steps.domain.action"),
-      icon: Globe
     },
-    {
-      id: "api_domain",
-      title: t("launchpad.steps.api_domain.title"),
-      desc: t("launchpad.steps.api_domain.desc"),
-      done: hasApiDomain,
-      link: "/settings?tab=company",
-      action: t("launchpad.steps.api_domain.action"),
-      icon: ShieldCheck
-    },
-    {
-      id: "billing",
-      title: t("launchpad.steps.billing.title"),
-      desc: t("launchpad.steps.billing.desc"),
-      done: hasBillingGateway,
-      link: "/reselling",
-      action: t("launchpad.steps.billing.action"),
-      icon: CreditCard
-    }
-  ];
-
-  const leadSteps = [
-    {
+    snapshotsInPlan && {
       id: "snapshots",
       title: t("launchpad.steps.snapshots.title"),
       desc: t("launchpad.steps.snapshots.desc"),
@@ -134,38 +119,18 @@ export default function AgencyLaunchpad() {
       link: "/snapshots",
       action: t("launchpad.steps.snapshots.action"),
       icon: Camera
-    },
-    {
-      id: "subaccount_prospecting",
-      title: t("launchpad.steps.subaccount_prospecting.title"),
-      desc: t("launchpad.steps.subaccount_prospecting.desc"),
-      done: false,
-      link: subAccounts[0] ? `/account/${subAccounts[0].id}/marketing` : "/sub-accounts",
-      action: t("launchpad.steps.subaccount_prospecting.action"),
-      icon: Rocket
     }
-  ];
+  ].filter(Boolean);
 
-  const currentList = tab === "foundational" ? foundationalSteps : tab === "brand" ? brandSteps : leadSteps;
-  const doneCount = currentList.filter((s) => s.done).length;
-  const pct = Math.round((doneCount / currentList.length) * 100);
+  const doneCount = steps.filter((s) => s.done).length;
+  const pct = Math.round((doneCount / steps.length) * 100);
 
   return (
     <Page>
       <PageHeader
         title={t("launchpad.title")}
         description={t("launchpad.desc", { name: user?.name || t("launchpad.there") })}
-      >
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          items={[
-            { key: "foundational", label: t("launchpad.tabs.foundational") },
-            { key: "brand", label: t("launchpad.tabs.brand") },
-            { key: "lead", label: t("launchpad.tabs.lead") }
-          ]}
-        />
-      </PageHeader>
+      />
 
       <div className="space-y-4">
         {/* Progress Card */}
@@ -173,10 +138,10 @@ export default function AgencyLaunchpad() {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-[14px] font-semibold text-ink">
-                {t(`launchpad.progress.${tab}`)}
+                {t("launchpad.progress")}
               </h3>
               <p className="text-[12.5px] text-ink-3">
-                {t("launchpad.done_of", { n: doneCount, total: currentList.length })}
+                {t("launchpad.done_of", { n: doneCount, total: steps.length })}
               </p>
             </div>
             <span className="text-[18px] font-bold text-primary tabular-nums">{pct}%</span>
@@ -192,7 +157,7 @@ export default function AgencyLaunchpad() {
 
         {/* Steps List */}
         <div className="space-y-3">
-          {currentList.map((step) => {
+          {steps.map((step) => {
             const Icon = step.icon;
             return (
               <div

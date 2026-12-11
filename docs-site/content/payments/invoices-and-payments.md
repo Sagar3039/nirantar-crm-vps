@@ -1,7 +1,7 @@
 ---
 title: Invoices and payments
 nav: Invoices and payments
-description: Create invoices, estimates, products and payment links, record manual payments, set up GST and tax, and what to expect from online payments.
+description: Create invoices, estimates and products, record manual payments, set up GST and tax, and what to expect from online payments.
 ---
 # Invoices and payments
 
@@ -12,9 +12,8 @@ Open **Payments** in the sidebar. Tabs: **Transactions**, **Invoices**, **Estima
 In **Payments > Settings**, fill in:
 
 - **Business Details** - shown on invoices.
-- **GST** and **Tax Rates**.
-- **Payment Reminders** and **Payment Receipts** emails.
-- **Failed Subscription Payments** handling.
+- **GST** (for businesses in India) and **Tax Rates**.
+- **Payment Reminders** emails.
 
 ## Invoices and estimates
 
@@ -38,12 +37,12 @@ Refunding a manual payment marks it refunded in Inasuitcase; return the money to
 
 Online card and UPI payments through a payment gateway are **coming soon**. Until then:
 
-- You can create invoices, estimates and payment links and send them.
-- Customers pay you by bank transfer, UPI or another offline method, and you record the payment.
-- The **Gateway** card shows **Not connected**.
+- You can create and send invoices and estimates. The link in the email opens the invoice and says how to pay you.
+- Customers pay you by bank transfer, UPI or another offline method, and you record the payment. Put your bank details in the invoice notes.
+- The **Online card payments** card shows **Coming soon**.
 
 We will update this page when online payments are available.
 
 ## Payment links
 
-**Payment Links** create a shareable link for a product or amount, for use in messages, sites and [paid membership offers](/memberships/courses-and-members/#create-an-offer). Collecting payment online through a link needs the payment gateway (see above).
+**Payment Links** will let customers pay by card through a link. They are **coming soon**, together with online payments (see above). Until then, send an invoice instead.

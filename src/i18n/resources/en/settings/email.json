@@ -144,6 +144,6 @@
     "disconnect": "Disconnect",
     "default_mailbox": "Default outgoing mailbox",
     "default_hint": "Pre-selected when you compose an email",
-    "tokens_note": "Tokens are encrypted (AES-256-GCM) on the server. {{brand}} never asks for your mailbox password."
+    "tokens_note": "Your sign-in is stored encrypted. {{brand}} never asks for your mailbox password."
   }
 }

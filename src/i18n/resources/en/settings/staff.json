@@ -45,7 +45,8 @@
     "delete": "Delete {{name}} from this sub-account",
     "cannot_disable": "You cannot disable yourself",
     "reactivate": "Re-activate User",
-    "disable": "Disable User"
+    "disable": "Disable User",
+    "waiting": "Invited, hasn't joined yet"
   },
   "pagination": {
     "page": "Page {{page}} of {{pages}}"

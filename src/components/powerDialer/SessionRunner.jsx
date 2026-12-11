@@ -12,12 +12,13 @@ import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 import { usePowerDialer } from "@/components/powerDialer/usePowerDialer";
 import { leftOutText } from "@/components/powerDialer/leftOut";
+import NoPhoneBanner from "@/components/powerDialer/NoPhoneBanner";
 import { CallTimer, ContactCard, Queue, ScriptBox, Summary } from "@/components/powerDialer/SessionParts";
 
 const TONE = { calling: "green", countdown: "blue", outcome: "amber" };
 
-/** One calling session: the contact in hand, the call, its outcome, and the list. */
-export default function SessionRunner({ accountId, id, onBack }) {
+/** One calling session: the contact in hand, the call, its outcome, and the list. phoneOff: no number to call from. */
+export default function SessionRunner({ accountId, id, phoneOff = false, onBack }) {
   const { t } = useTranslation("conversations");
   const { user } = useAuth();
   const d = usePowerDialer(accountId, id);
@@ -57,6 +58,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
     return session.status === "paused" ? t("powerDialer.status.paused") : t("powerDialer.status.ready");
   };
   const left = leftOutText(t, session.excluded);
+  const noCall = busy || phoneOff; // nothing that places a call works without a number
   const save = () => d.save({ disposition, note, ...(disposition === CALL_BACK && callback ? { callback_at: new Date(callback).toISOString() } : {}) });
   const end = async () => {
     if (await confirmAction({ title: t("powerDialer.end.title"), description: t("powerDialer.end.body", { count: session.waiting }), confirmText: t("powerDialer.end.confirm") })) d.finish();
@@ -89,6 +91,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
         </div>
       </PageHeader>
 
+      {own && phoneOff && session.status !== "finished" && <NoPhoneBanner accountId={accountId} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
           {own && stage === "other_tab" && (
@@ -107,7 +110,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
                 action={(
                   <>
                     <Button variant="outline" onClick={d.stopCountdown}><Pause aria-hidden="true" /> {t("powerDialer.run.wait")}</Button>
-                    <Button onClick={d.next} disabled={busy}><Phone aria-hidden="true" /> {t("powerDialer.run.call_now")}</Button>
+                    <Button onClick={d.next} disabled={noCall}><Phone aria-hidden="true" /> {t("powerDialer.run.call_now")}</Button>
                   </>
                 )}
               />
@@ -120,7 +123,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
                 icon={PhoneCall}
                 title={t("powerDialer.status.finished")}
                 body={session.waiting > 0 ? t("powerDialer.run.some_left", { count: session.waiting }) : t("powerDialer.run.all_done")}
-                action={session.waiting > 0 ? <Button onClick={d.next} disabled={busy}><Play aria-hidden="true" /> {t("powerDialer.run.resume")}</Button> : null}
+                action={session.waiting > 0 ? <Button onClick={d.next} disabled={noCall}><Play aria-hidden="true" /> {t("powerDialer.run.resume")}</Button> : null}
               />
             </Section>
           )}
@@ -131,7 +134,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
                 icon={PhoneCall}
                 title={started ? t("powerDialer.run.ready_again") : t("powerDialer.run.ready")}
                 body={t("powerDialer.run.ready_body")}
-                action={<Button onClick={d.next} disabled={busy}><Play aria-hidden="true" /> {started ? t("powerDialer.run.resume") : t("powerDialer.run.start")}</Button>}
+                action={<Button onClick={d.next} disabled={noCall}><Play aria-hidden="true" /> {started ? t("powerDialer.run.resume") : t("powerDialer.run.start")}</Button>}
               />
             </Section>
           )}
@@ -156,13 +159,13 @@ export default function SessionRunner({ accountId, id, onBack }) {
                       <p className="text-[13px] text-amber-300">{askText}</p>
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" onClick={() => d.skip()} disabled={busy}><SkipForward aria-hidden="true" /> {t("powerDialer.run.skip")}</Button>
-                        <Button size="sm" variant="outline" onClick={() => d.call(ask.reason)} disabled={busy}>{t("powerDialer.ask.call_anyway")}</Button>
+                        <Button size="sm" variant="outline" onClick={() => d.call(ask.reason)} disabled={noCall}>{t("powerDialer.ask.call_anyway")}</Button>
                       </div>
                     </div>
                   )}
                   {stage === "contact" && !ask && (
                     <div className="flex flex-wrap gap-2">
-                      <Button onClick={() => d.call()} disabled={busy}><Phone aria-hidden="true" /> {t("powerDialer.run.call")}</Button>
+                      <Button onClick={() => d.call()} disabled={noCall}><Phone aria-hidden="true" /> {t("powerDialer.run.call")}</Button>
                       <Button variant="outline" onClick={() => d.skip()} disabled={busy}><SkipForward aria-hidden="true" /> {t("powerDialer.run.skip")}</Button>
                     </div>
                   )}
@@ -199,7 +202,7 @@ export default function SessionRunner({ accountId, id, onBack }) {
                     </Button>
                     {stage === "outcome" && (
                       <>
-                        <Button type="button" variant="outline" disabled={busy} onClick={() => d.call()}><Phone aria-hidden="true" /> {t("powerDialer.run.call_again")}</Button>
+                        <Button type="button" variant="outline" disabled={noCall} onClick={() => d.call()}><Phone aria-hidden="true" /> {t("powerDialer.run.call_again")}</Button>
                         <Button type="button" variant="ghost" disabled={busy} onClick={() => d.skip(note)}><SkipForward aria-hidden="true" /> {t("powerDialer.run.skip")}</Button>
                       </>
                     )}

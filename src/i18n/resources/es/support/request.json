@@ -43,8 +43,8 @@
   "form": {
     "sent": "Enviado. Te avisaremos aquí, en la campana y por correo electrónico cuando respondamos.",
     "plan": {
-      "base": "Soporte {{tier}}. Respondemos dentro de los tiempos de respuesta de tu plan.",
-      "hours": "Soporte {{tier}}: {{hours}}. Respondemos dentro de los tiempos de respuesta de tu plan.",
+      "base": "Respondemos dentro de los tiempos de respuesta de tu plan.",
+      "hours": "Horario de soporte: {{hours}}. Respondemos dentro de los tiempos de respuesta de tu plan.",
       "grace_until": "Tu pago está vencido: el soporte continúa hasta el {{date}}; luego los casos nuevos se pausan hasta que se pague.",
       "grace": "Tu pago está vencido: el soporte continúa durante el período de gracia; luego los casos nuevos se pausan hasta que se pague."
     },

@@ -13,6 +13,9 @@ import { Button } from "@/components/ui/button";
 import { FormDialog } from "@/components/app/kit";
 import { draftWorkflowWithAi } from "@/lib/aiAssistApi";
 import { useAiAssistStatus } from "@/components/ai/useAiAssist";
+import { useAuth } from "@/lib/AuthContext";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import { getScopedUser, isAgencyOwnerHere } from "@/lib/permissions";
 import { EXAMPLE_KEYS, MAX_PROMPT_CHARS, currentForAi, issueRows, previewRows } from "./aiWorkflowModel";
 
 const ERROR_KEYS = {
@@ -58,6 +61,8 @@ function Preview({ rows, t }) {
 export default function AiWorkflowDialog({ open, onOpenChange, accountId, mode = "create", current = null, lookups = {}, onUse }) {
   const { t } = useTranslation("automation");
   const ai = useAiAssistStatus(accountId);
+  const { user } = useAuth();
+  const { accountHasModule, source } = useEntitlements();
   const [prompt, setPrompt] = useState("");
   const [phase, setPhase] = useState("describe"); // describe | loading | review | error
   const [result, setResult] = useState(null);
@@ -98,7 +103,10 @@ export default function AiWorkflowDialog({ open, onOpenChange, accountId, mode =
 
   const rows = result ? previewRows(result.workflow, lookups) : [];
   const notices = result ? issueRows(result.issues) : [];
-  const unavailable = ai.flag && !ai.available && ai.status ? ai.reason : null;
+  const reason = ai.flag && !ai.available && ai.status ? ai.reason : null;
+  // The plan has no AI: the agency's own owner hears what they can do about it (the server's text says "ask your owner").
+  const ownerCanAdd = !accountHasModule("ai_agents") && isAgencyOwnerHere(getScopedUser(user, accountId));
+  const unavailable = reason && (ownerCanAdd ? t(source === "saas" ? "ai.ownerSaasPlan" : "ai.ownerPlan") : t("ai.unavailable", { reason }));
   const tooLong = prompt.length > MAX_PROMPT_CHARS;
   const reviewing = phase === "review";
 
@@ -119,7 +127,7 @@ export default function AiWorkflowDialog({ open, onOpenChange, accountId, mode =
         <div className="space-y-3">
           {unavailable && (
             <div role="status" className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" /> <span>{t("ai.unavailable", { reason: unavailable })}</span>
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" /> <span>{unavailable}</span>
             </div>
           )}
           <label htmlFor="ai-workflow-prompt" className="block text-[12.5px] font-medium text-ink">{mode === "change" ? t("ai.promptLabelChange") : t("ai.promptLabel")}</label>

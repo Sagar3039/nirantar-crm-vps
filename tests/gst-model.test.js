@@ -71,10 +71,11 @@ describe('totals preview matches the server', () => {
 
 describe('wiring', () => {
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-  it('the Payments page offers GST, credit notes and the GSTR-1 export through real callable actions', () => {
+  it('the Payments page offers GST and credit notes through real callable actions, and no GSTR-1 button (the server has none)', () => {
     // the page, its shared parts and the invoice editor
     const src = ['src/pages/account/AccountPayments.jsx', 'src/components/payments/shared.jsx', 'src/components/payments/InvoiceItems.jsx'].map(read).join('\n');
-    for (const s of ['"credit_note"', '"gstr1"', 'type: "credit_note"', 'customer_gstin', 'hsn_sac', 'gst_rate']) assert.ok(src.includes(s), s);
+    for (const s of ['"credit_note"', 'type: "credit_note"', 'customer_gstin', 'hsn_sac', 'gst_rate']) assert.ok(src.includes(s), s);
+    assert.ok(!src.includes('"gstr1"'));
     assert.ok(!/fmtUsd\(/.test(src), 'amounts are shown in the document currency');
   });
   it('billing screens download server PDFs and the platform settings save the tax profile', () => {

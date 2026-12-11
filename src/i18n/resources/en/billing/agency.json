@@ -3,7 +3,7 @@
   "description": "Your agency subscription, payment methods, wallet and usage.",
   "loading": "Loading billing…",
   "open_saas_configurator": "Open SaaS Configurator",
-  "legal_lead": "Billing follows the platform's",
+  "legal_lead": "Billing follows our",
   "errors": {
     "no_agency": "No agency is linked to your account.",
     "pick_agency": "Pick an agency from the platform console to view its billing."
@@ -57,7 +57,9 @@
       "grace_one": "You keep full access for <b>{{n}} more day</b>.",
       "grace_other": "You keep full access for <b>{{n}} more days</b>.",
       "pay_to_keep": "Pay now to keep access.",
-      "update_to_keep": "Update your card or retry now to keep access."
+      "update_to_keep": "Update your card or retry now to keep access.",
+      "title_overdue": "Your invoice is overdue",
+      "overdue_body": "We haven't received your payment yet."
     },
     "locked": {
       "title_trial_expired": "Your free trial has ended",
@@ -67,7 +69,9 @@
       "deletion_one": "All data will be <b>permanently deleted on {{date}}</b> ({{n}} day left).",
       "deletion_other": "All data will be <b>permanently deleted on {{date}}</b> ({{n}} days left).",
       "reactivate_unpaid": "Pay the open invoice, or choose a plan below, to reactivate.",
-      "reactivate_choose": "Choose a plan below to reactivate with all your data."
+      "reactivate_choose": "Choose a plan below to reactivate with all your data.",
+      "title_trial_canceled": "You canceled your free trial",
+      "restart_trial": "You can restart your free trial until {{date}}, with everything as you left it."
     },
     "suspended": {
       "title": "Your account is suspended",
@@ -75,7 +79,7 @@
     },
     "paused": {
       "title": "Your account is paused",
-      "body": "You pay {{price}}/month to keep your data. Nobody in your agency or its sub-accounts can use the app, published workflows were moved to draft and SaaS client subscriptions were cancelled. Reactivating bills your plan and restores access immediately (workflows stay in draft until you publish them again)."
+      "body": "You pay {{price}}/month to keep your data. Nobody in your agency or its sub-accounts can use the app, published workflows were moved to draft and SaaS client subscriptions were canceled. Reactivating bills your plan and restores access immediately (workflows stay in draft until you publish them again)."
     },
     "retry_payment": "Retry Payment",
     "pay_invoice": "Pay Invoice",
@@ -132,7 +136,9 @@
       "cancellation_scheduled": "Cancellation scheduled",
       "canceled": "Canceled",
       "paused": "Account paused",
-      "card_added": "Card added"
+      "card_added": "Card added",
+      "invoice_ready": "Your invoice {{number}} is ready",
+      "trial_restarted": "Welcome back. Your free trial is running again."
     },
     "quarterly": "Quarterly",
     "price_per_quarter": "{{price}} / quarter",
@@ -142,7 +148,10 @@
     "save_up_to": "Save up to {{percent}}% compared with paying monthly",
     "trial_nothing_to_do": "Your free trial runs until {{date}}, and you don't have to do anything. If you subscribe early we send you an invoice, and the trial carries on until it is paid.",
     "your_trial": "Your free trial",
-    "subscribe_early": "Subscribe Early"
+    "subscribe_early": "Subscribe Early",
+    "see_invoice": "See Invoice",
+    "everything_in_only": "Everything in {{plan}}, with no limits",
+    "restart_trial": "Restart Free Trial"
   },
   "confirm": {
     "title_change": "Confirm Plan Change",
@@ -172,14 +181,16 @@
     "keep_access_until": "You keep full access until {{date}}. After that your agency and all sub-accounts are locked.",
     "lose_access_now": "Your agency and all sub-accounts lose access immediately.",
     "data_deletion": "<b>Data deletion:</b> 90 days after access ends, your agency, every sub-account and all their data (contacts, conversations, workflows, sites…) are permanently deleted. You can reactivate any time before then. Need a break instead? Pause your account for {{price}}/month to keep everything.",
-    "keep_plan": "Keep Plan"
+    "keep_plan": "Keep Plan",
+    "data_deletion_only": "<b>Data deletion:</b> 90 days after access ends, your agency, every sub-account and all their data (contacts, conversations, workflows, sites…) are permanently deleted. You can reactivate any time before then.",
+    "can_restart": "You can restart your free trial until {{date}}."
   },
   "pause": {
     "title": "Pause Your Account?",
     "description": "Switch to the Pause plan for {{price}}/month, charged today. Your data is kept.",
     "lose_access": "You, your team and every sub-account user lose access until you reactivate.",
     "workflows_draft": "All published workflows are moved to draft (republish them after reactivating).",
-    "saas_cancelled": "SaaS client subscriptions are cancelled and do not restart on their own.",
+    "saas_cancelled": "SaaS client subscriptions are canceled and do not restart on their own.",
     "data_kept": "Contacts, conversations, sites, media and settings are kept.",
     "keep_my_plan": "Keep My Plan",
     "confirm": "Pause for {{price}}/mo"
@@ -202,7 +213,9 @@
     "per_mo": "/ mo",
     "remove": "Remove Add-on",
     "enable": "Enable Add-on",
-    "per_qtr": "/ quarter"
+    "per_qtr": "/ quarter",
+    "ask_reason": "Our support team switches add-ons on for you.",
+    "ask_help": "Open Customer Support and tell us which add-on you'd like."
   },
   "rebilling": {
     "saved": "Rebilling settings saved",
@@ -261,5 +274,18 @@
     "event_log_hint": "Stripe-style events your real webhook handler will receive.",
     "no_events": "No events yet",
     "no_events_hint": "Run an action above to generate billing events."
+  },
+  "trial_switch": {
+    "button": "Try It Free",
+    "title": "Try {{plan}} Free?",
+    "description": "Your free trial moves to this plan. There's nothing to pay today, and your data stays as it is.",
+    "ends": "Your free trial of {{plan}} ends on {{date}}.",
+    "shorter": "That's sooner than your trial now, which ends on {{date}}.",
+    "price_monthly": "After the trial it's {{price}} a month.",
+    "price_quarterly": "After the trial it's {{price}} every 3 months.",
+    "price_yearly": "After the trial it's {{price}} a year.",
+    "back": "You can switch back at any time during the trial.",
+    "confirm": "Try {{plan}}",
+    "done": "You're now trying {{plan}}"
   }
 }

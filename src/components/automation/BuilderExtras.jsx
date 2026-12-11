@@ -44,7 +44,8 @@ export function LeftRail({ active, onSelect, issueCount }) {
   );
 }
 
-export function IssuesPanel({ issues, onClose, onPick }) {
+/** warnings: plain sentences about things that aren't set up yet; they don't stop anyone publishing. */
+export function IssuesPanel({ issues, warnings = [], onClose, onPick }) {
   const { t } = useTranslation("automation");
   return (
     <PanelShell title={t("builder.rail.issues")} subtitle={issues.length ? t("builder.issues.fix") : undefined} onClose={onClose}>
@@ -60,6 +61,14 @@ export function IssuesPanel({ issues, onClose, onPick }) {
             </li>
           ))}
         </ul>
+      )}
+      {warnings.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 text-sm font-semibold text-ink">{t("builder.issues.warnings")}</h3>
+          <ul className="space-y-2">
+            {warnings.map((w) => <li key={w} className="rounded-lg border border-line bg-surface-2 p-3 text-sm text-ink-2">{w}</li>)}
+          </ul>
+        </section>
       )}
     </PanelShell>
   );

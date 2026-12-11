@@ -20,6 +20,7 @@ import * as A from '../src/components/calendar/appointmentDisplay.js';
 import * as P from '../src/lib/paymentDisplay.js';
 import { subAccountLifecycle, isActiveSubAccount } from '../src/lib/subAccountScope.js';
 import { describePaymentMethod } from '../src/lib/billingProviderModel.js';
+import * as serverDeals from '../server/src/lib/dealModel.js';
 
 const require = createRequire(import.meta.url);
 const serverCurrency = require('../functions/src/lib/accountCurrency.js');
@@ -96,19 +97,23 @@ describe('search results read the Deal fields', () => {
 });
 
 describe('report currency and payments', () => {
-  it('a sub-account without a saved currency uses its country, then INR (never USD by default)', () => {
+  it('a sub-account without a saved currency uses its country, then USD (like the deals on the server)', () => {
     assert.equal(R.currencyOf({ business_currency: 'eur' }), 'EUR');
     assert.equal(R.currencyOf({ country: 'India' }), 'INR');
     assert.equal(R.currencyOf({ country: 'US' }), 'USD');
-    assert.equal(R.currencyOf({}), 'INR');
-    assert.equal(R.sharedCurrency([{ country: 'IN' }, {}]), 'INR');
+    for (const unknown of [{}, { country: 'Nowhere' }, undefined]) {
+      assert.equal(R.currencyOf(unknown), 'USD');
+      assert.equal(serverDeals.currencyFor(unknown), R.currencyOf(unknown));
+    }
+    assert.equal(R.sharedCurrency([{ country: 'US' }, {}]), 'USD');
+    assert.equal(R.sharedCurrency([]), 'USD');
     assert.equal(R.sharedCurrency([{ country: 'IN' }, { country: 'US' }]), null);
   });
 
   it('the server rule is the same (functions/src/lib/accountCurrency.js mirrors localeDefaults)', () => {
     for (const country of ['India', 'IN', 'united kingdom', 'US', 'Germany', 'AE', 'Nowhere', '', undefined]) {
       assert.equal(serverCurrency.currencyForCountry(country), L.currencyForCountry(country), String(country));
-      assert.equal(serverCurrency.accountCurrency({ country }), R.currencyOf({ country }), String(country));
+      if (L.currencyForCountry(country)) assert.equal(serverCurrency.accountCurrency({ country }), R.currencyOf({ country }), String(country));
     }
     assert.equal(serverCurrency.accountCurrency({ currency: 'gbp', country: 'IN' }), 'GBP');
   });

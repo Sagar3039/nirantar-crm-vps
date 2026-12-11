@@ -5,6 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as M from '../src/components/automation/workflowModel.js';
 import { WORKFLOW_TEMPLATES } from '../src/components/automation/workflowTemplates.js';
@@ -185,7 +186,7 @@ describe('HighLevel-parity steps: validation of the newer steps', () => {
     for (const def of Object.values(M.STEP_BY_TYPE)) {
       const step = M.createStep(def.type);
       engine.compileProgram([step]);
-      if (['remove_assigned_user', 'set_dnd', 'update_appointment_status', 'end_workflow', 'drip'].includes(def.type)) continue; // nothing to configure / valid default
+      if (['remove_assigned_user', 'set_dnd', 'update_appointment_status', 'end_workflow', 'drip', 'delete_contact'].includes(def.type)) continue; // nothing to configure / valid default
       if (def.type === 'wait') continue; // defaults to a valid 1 day
       assert.ok(M.validateWorkflow(wfWith(step), ctx).length > 0, `${def.type} should need configuration`);
     }
@@ -771,14 +772,15 @@ describe('actions & flow control (GoHighLevel parity): composer, new actions, wa
   });
   it('new actions validate their settings and describe themselves', () => {
     const cases = [
-      ['copy_contact', { sub_account_id: '' }, /choose the sub-account/],
       ['update_custom_value', { custom_value_id: '' }, /choose the custom value/],
       ['ai_generate', { prompt: '' }, /write the prompt/],
       ['slack_message', { webhook_url: 'https://example.com/x', text: 'x' }, /incoming webhook URL/],
       ['google_sheets_row', { script_url: 'https://script.google.com/macros/s/abc/exec', columns: [] }, /at least one column/],
-      ['send_otp', { save_to: 'custom_fields.c', message: 'no code here' }, /\{\{otp\.code\}\}/],
       ['membership_access', { action: 'grant', offer_id: '' }, /choose the offer/],
-      ['send_invoice', { items: [{ name: 'A', qty: 1, price: 0.1 }] }, /at least 0\.50/],
+      ['create_contact', { first_name: ' ' }, /a name, an email or a phone number/],
+      ['find_contact', { email: '' }, /the email or phone number to look for/],
+      ['send_sms', { body: 'x', attachments: Array.from({ length: 6 }, (_, i) => ({ media_id: `m${i}`, size: 1 })) }, /at most 5 files/],
+      ['send_sms', { body: 'x', attachments: [{ media_id: 'a', size: 6 * 1024 * 1024 }] }, /5 MB each/],
       ['drip', { batch_size: 0 }, /batch size/],
       ['assign_user', { mode: 'round_robin', users: [] }, /rotate between/],
       ['custom_webhook', { url: 'https://x.io', body_type: 'json', body: '{"a": }' }, /not valid JSON/],
@@ -793,6 +795,37 @@ describe('actions & flow control (GoHighLevel parity): composer, new actions, wa
     assert.equal(M.describeStep(withCfg('drip', { batch_size: 10, interval_amount: 1, interval_unit: 'hours' })), '10 every hour');
     assert.match(M.describeStep(withCfg('assign_user', { mode: 'round_robin', users: ['a', 'b'] })), /Round robin · 2 team members/);
     assert.equal(M.STEP_BY_TYPE.copy_contact.agencyOnly, true, 'only agency owners are offered Copy contact');
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('find_contact', { email: '{{inbound.email}}' }), withCfg('create_contact', { email: 'a@x.test' }), M.createStep('delete_contact')), ctx), []);
+  });
+  it('steps nothing can run yet are never offered, and a saved one can not be published', () => {
+    const offered = (o) => M.offeredActions(o).flatMap((g) => g.items.map((i) => i.type));
+    const gone = Object.values(M.STEP_BY_TYPE).filter((d) => d.unavailable).map((d) => d.type).sort();
+    assert.deepEqual(gone, ['add_to_campaign', 'copy_contact', 'send_invoice', 'send_otp']);
+    for (const agencyLevel of [true, false]) for (const type of gone) assert.ok(!offered({ agencyLevel }).includes(type), type);
+    for (const type of ['create_update_opportunity', 'create_contact', 'find_contact', 'delete_contact', 'update_custom_value', 'membership_access', 'send_sms', 'wait', 'if_else']) assert.ok(offered().includes(type), type);
+    for (const type of gone) {
+      const step = { ...withCfg(type, {}), name: 'My step' };
+      assert.deepEqual(M.validateWorkflow(wfWith(step), ctx).map((i) => [i.id, i.message]), [[step.id, "My step: this step isn't available yet. Delete it to publish."]], type);
+      assert.equal(M.describeStep(step), 'Not available yet');
+    }
+    // the ready-made workflows only use steps that are offered, and the server knows the same list
+    for (const r of WORKFLOW_TEMPLATES) for (const s of M.flattenSteps(r.build('p').steps)) assert.ok(!M.isUnavailableStep(s), `${r.id}: ${s.type}`);
+    const server = readFileSync(new URL('../server/src/workflows/actions.js', import.meta.url), 'utf8');
+    const listed = server.slice(server.indexOf('UNAVAILABLE_STEPS = '), server.indexOf('});', server.indexOf('UNAVAILABLE_STEPS = ')));
+    for (const type of gone) assert.ok(listed.includes(`.${type.toUpperCase()}]`), type);
+    assert.equal(listed.match(/\]:/g).length, gone.length);
+  });
+  it('what a workflow needs set up: a phone number for texts and calls, the add-on for webhooks', () => {
+    const needs = (...steps) => M.workflowNeeds(wfWith(...steps));
+    assert.deepEqual(needs(withCfg('add_tag', { tag: 'x' })), { texts: false, calls: false, webhooks: false });
+    assert.deepEqual(needs(withCfg('send_sms', { body: 'x' })), { texts: true, calls: false, webhooks: false });
+    assert.equal(needs(withCfg('internal_notification', {})).texts, false);
+    assert.equal(needs(withCfg('internal_notification', { channels: { sms: true } })).texts, true);
+    assert.equal(needs(withCfg('send_document', { channel: 'both' })).texts, true);
+    assert.deepEqual(needs(withCfg('create_task', { task_type: 'call' })), { texts: false, calls: true, webhooks: false });
+    const branch = M.createStep('if_else');
+    branch.else_steps = [M.createStep('custom_webhook')];
+    assert.equal(needs(branch).webhooks, true);
   });
   it('wait until event / time of day: validation and descriptions', () => {
     const ev = withCfg('wait', { mode: 'event', event: 'tag_added', tag: 'vip', amount: 2, unit: 'days', on_timeout: 'goto', timeout_step_id: 'gone' });

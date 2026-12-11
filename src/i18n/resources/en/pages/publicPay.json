@@ -105,5 +105,12 @@
     "test_notice": "Test mode: no real money moves and real cards are refused.",
     "test_any_expiry": "Any future expiry date and any CVC.",
     "stripe_notice": "You will finish paying on Stripe's secure checkout page. {{business}} never sees your card details."
+  },
+  "direct": {
+    "title": "How to pay",
+    "amount_due": "Amount due",
+    "how": "Pay {{business}} directly (bank transfer, check or cash) and mention {{reference}}.",
+    "how_inr": "Pay {{business}} directly (bank transfer, UPI or cash) and mention {{reference}}.",
+    "questions": "Not sure where to pay? Contact them:"
   }
 }

@@ -5,7 +5,10 @@
  * message lands in `activities` (outbox message.created: inbox, workflows).
  *
  *   POST /accounts/:a/messages/email        { activityId, id, from, provider }
- *     body { to, subject, text?, html?, contactId?, from?, replyTo?, senderName?, senderPhoto?, attachments?, idempotencyKey? }
+ *     body { to, cc?, bcc?, subject, text?, html?, contactId?, from?, replyTo?, senderName?, senderPhoto?, attachments?, idempotencyKey? }
+ *     cc / bcc: "a@x.com, b@y.com" or a list, up to 10 addresses each (email/service.js copyRecipients)
+ *   createConversationEmailSender(deps) -> send(ctx, body, { scheduledMessageId })   the same send, for the worker's
+ *     scheduled emails (conversations/scheduler.js). Errors: SendError, .retryable when trying later can help.
  *   POST /accounts/:a/email/test            { success, to }   body { to? }  (Settings > Email: a test to yourself)
  *   GET  /accounts/:a/messages/email/from-options  { defaultFrom, saved, domains, name, own }: the workspace From
  *     addresses the composer offers (besides the person's own Gmail / Outlook). A `from` on a send must be one of
@@ -25,7 +28,8 @@ import { getContact } from "../repo/contacts.js";
 import { sendRefusal } from "../conversations/access.js";
 import * as repo from "../conversations/repo.js";
 import { activityDoc, cleanAttachments, MAX_ATTACHMENT_BYTES } from "../conversations/model.js";
-import { absolutizeFileLinks, isValidEmail } from "../email/service.js";
+import { SendError } from "../conversations/send.js";
+import { absolutizeFileLinks, copyRecipients, firstSuppressed, isValidEmail, suppressedError } from "../email/service.js";
 import { readBuffer } from "../files/store.js";
 import { replyToForContact } from "../email/inbound.js";
 import { cleanComposerHtml, composerPlainText } from "../email/composerHtml.js";
@@ -62,14 +66,12 @@ export async function attachmentBytes(list, { files = null, fetchImpl = fetch } 
   return out;
 }
 
-export function conversationEmailRoutes(api, { pool, guard, HttpError, email, files = null, fetchImpl = fetch, mailbox = null, inbound = null }) {
-  const fail = (status, code, message) => { throw new HttpError(status, code, message); };
+/** ctx: { uid, profile, token, accountId, subAccount, actor } of the person it is from (their access already checked). */
+export function createConversationEmailSender({ pool, email, files = null, fetchImpl = fetch, mailbox = null, inbound = null }) {
+  const fail = (status, code, message, more = null) => { throw Object.assign(new SendError(status, code, message), more || {}); };
   const fileOrigins = files?.publicApiUrl ? [`${files.publicApiUrl}/v1/files`] : [];
-  const VIEW = { module: "conversations", action: "view" };
 
-  api.post("/accounts/:accountId/messages/email", async (req, reply) => {
-    const b = req.body || {};
-    const ctx = await guard(req, req.params.accountId, VIEW);
+  return async function sendConversationEmail(ctx, b, { scheduledMessageId = null } = {}) {
     const why = sendRefusal(ctx.profile, ctx.uid, ctx.accountId, "email", ctx.subAccount);
     if (why) fail(403, "permission-denied", why);
     if (ctx.profile?.role === "viewer") fail(403, "permission-denied", "Viewers can't send messages.");
@@ -85,10 +87,21 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
     if (!box && b.from && email?.fromRefusal) {
       const no = await email.fromRefusal(ctx.accountId, clean(b.from, 320));
       if (no === "invalid") fail(400, "invalid-argument", "Enter a valid From address.");
-      if (no) throw new HttpError(400, "invalid-argument", "This From address is not on a verified domain of this sub-account. Pick one from the list.");
+      if (no) fail(400, "invalid-argument", "This From address is not on a verified domain of this sub-account. Pick one from the list.");
     }
     const to = clean(Array.isArray(b.to) ? b.to[0] : b.to, 320).trim();
     if (!isValidEmail(to)) fail(400, "invalid-argument", "Enter a valid email address.");
+    let copies;
+    try {
+      copies = copyRecipients({ to, cc: b.cc, bcc: b.bcc });
+    } catch (err) {
+      fail(400, "invalid-argument", err.message);
+    }
+    const { cc, bcc } = copies;
+    if (box) { // the workspace path checks the list itself
+      const blocked = await firstSuppressed(pool, ctx.accountId, [...cc, ...bcc]);
+      if (blocked) fail(400, "failed-precondition", suppressedError(blocked).message);
+    }
     let subject = clean(b.subject, 998).replace(/[\r\n]+/g, " ").trim();
     if (!subject) fail(400, "invalid-argument", "Add a subject.");
     let text = clean(b.text, 200000);
@@ -133,16 +146,16 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
       // images uploaded in the composer: signed links a Gmail / Outlook mail can show (the SES path signs them itself)
       if (box && html && files) html = absolutizeFileLinks(html, files);
       result = box
-        ? await mailbox.send(box, { to: [to], subject, text: text || null, html: html || null, replyTo, fromName: senderName || undefined,
+        ? await mailbox.send(box, { to: [to], cc, bcc, subject, text: text || null, html: html || null, replyTo, fromName: senderName || undefined,
           attachments: mailed.map((a) => ({ filename: a.filename, content_type: a.contentType, data: a.content })) })
         : await email.send({
-          accountId: ctx.accountId, to, subject, text: text || null, html: html || null, from: b.from || null, replyTo, fromName: senderName || undefined,
+          accountId: ctx.accountId, to, cc, bcc, subject, text: text || null, html: html || null, from: b.from || null, replyTo, fromName: senderName || undefined,
           category: "conversation", tags: { message_ref: activityId }, attachments: mailed,
           idempotencyKey: b.idempotencyKey ? `conv:${ctx.accountId}:${clean(b.idempotencyKey, 200)}` : null,
         });
     } catch (err) {
       if (box) fail(err.status || 503, err.code || "unavailable", err.message || "The email could not be sent.");
-      fail(400, err.quota ? "resource-exhausted" : "failed-precondition", err.message || "The email could not be sent.");
+      fail(400, err.quota ? "resource-exhausted" : "failed-precondition", err.message || "The email could not be sent.", { retryable: Boolean(err.retryable && !err.uncertain) });
     }
     const name = contact ? `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.email || to : to;
     const row = await withTx(pool, ctx.actor, (db) => repo.insertActivity(db, {
@@ -152,11 +165,24 @@ export function conversationEmailRoutes(api, { pool, guard, HttpError, email, fi
         contact_name: name, contact_email: to, owner_email: senderEmail, owner_name: senderName, sender_name: senderName, sender_email: senderEmail,
         sender_photo: clean(b.senderPhoto, 500), from_email: result?.from || null, email_provider: result?.provider || "ses",
         ...(result?.id ? { provider_message_id: String(result.id) } : {}), ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), ...(scheduledMessageId ? { scheduled_message_id: scheduledMessageId } : {}),
         ...(attachments.length ? { attachments } : {}), ...(html ? { html } : {}), ...(box ? { mailbox_id: box.id } : b.mailboxProvider ? { mailbox_skipped: clean(b.mailboxProvider, 20) } : {}),
       },
     }));
-    reply.code(201);
     return { success: true, id: result?.id || null, from: result?.from || null, to, provider: result?.provider || "ses", activityId, message: activityDoc(row) };
+  };
+}
+
+export function conversationEmailRoutes(api, { pool, guard, HttpError, email, files = null, fetchImpl = fetch, mailbox = null, inbound = null }) {
+  const fail = (status, code, message) => { throw new HttpError(status, code, message); };
+  const VIEW = { module: "conversations", action: "view" };
+  const send = createConversationEmailSender({ pool, email, files, fetchImpl, mailbox, inbound });
+
+  api.post("/accounts/:accountId/messages/email", async (req, reply) => {
+    const ctx = await guard(req, req.params.accountId, VIEW);
+    const sent = await send(ctx, req.body || {});
+    reply.code(201);
+    return sent;
   });
 
   api.get("/accounts/:accountId/messages/email/from-options", async (req) => {

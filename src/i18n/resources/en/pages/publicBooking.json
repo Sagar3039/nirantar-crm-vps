@@ -5,8 +5,7 @@
   "time_title": "Select a Date & Time",
   "not_found": {
     "title": "Calendar not found",
-    "body": "This booking link doesn't exist or isn't taking bookings right now. Ask the business for an up-to-date link.",
-    "home": "Go to Home"
+    "body": "This booking link doesn't exist or isn't taking bookings right now. Ask the business for an up-to-date link."
   },
   "group": {
     "choose": "Choose what to book"

@@ -165,11 +165,6 @@
         "description": "Send and receive WhatsApp messages in Conversations through your Twilio WhatsApp sender.",
         "where": "Settings → WhatsApp"
       },
-      "stripe": {
-        "name": "Stripe Payments",
-        "description": "Take card payments for invoices, payment links, subscriptions and order forms.",
-        "where": "Payments → Settings"
-      },
       "facebook": {
         "name": "Facebook Messenger",
         "description": "Receive and reply to your Facebook Page's Messenger messages in Conversations."

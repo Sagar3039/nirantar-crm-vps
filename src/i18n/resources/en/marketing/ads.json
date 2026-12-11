@@ -21,7 +21,7 @@
     "revenue": "Revenue from the ads ($)"
   },
   "intro": "Record paid campaigns on Google, Meta and LinkedIn and compare spend against results.",
-  "notConnected": "Google Ads, Meta Ads and LinkedIn Ads: not connected. Importing results or pausing ads from here needs each network's API access, which is not set up, so numbers are entered by hand and status changes only update this tracker.",
+  "notConnected": "Connecting Google Ads, Meta Ads and LinkedIn Ads isn't available yet. Until then, type your numbers in here. Changing a status here doesn't change the ad itself.",
   "trackTitle": "Track Ad Campaign",
   "stat": {
     "spend": "Total Ad Spend",

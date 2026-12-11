@@ -641,8 +641,10 @@ export async function rememberWebhook(db, endpoint, token, meta = {}) {
 
 export function scheduledDoc(r) {
   if (!r) return null;
+  const { email_options: email, ...data } = r.data || {}; // the rich text and choices of a scheduled email (model.scheduledEmailOptions)
   return {
-    ...(r.data || {}),
+    ...data,
+    ...(email?.cc ? { cc: email.cc } : {}), ...(email?.bcc ? { bcc: email.bcc } : {}),
     id: r.id, sub_account_id: r.sub_account_id, agency_id: r.agency_id, contact_id: r.contact_id, contact_name: r.contact_name,
     channel: r.channel, to: r.to_address, from: r.from_number, subject: r.subject || "", body: r.body, attachments: r.attachments || [],
     send_at: iso(r.send_at), status: r.status, error: r.error, activity_id: r.activity_id, created_by: r.created_by,

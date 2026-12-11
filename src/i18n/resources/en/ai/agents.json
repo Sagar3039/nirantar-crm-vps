@@ -9,9 +9,9 @@
     "email": "Email"
   },
   "key_missing": {
-    "title": "Add your Anthropic API key to turn on AI replies",
-    "body": "Agents can be set up now, but no reply is drafted or sent until the platform admin stores the key as the <code>ANTHROPIC_API_KEY</code> Cloud Functions secret.",
-    "body_sdk": "Agents can be set up now, but no reply is drafted or sent until the platform admin stores the key as the <code>ANTHROPIC_API_KEY</code> Cloud Functions secret and installs the Anthropic SDK in Cloud Functions."
+    "title": "AI replies aren't switched on yet",
+    "body": "You can set up agents now, but no reply is drafted or sent until AI is switched on for this system. Contact support to have it switched on.",
+    "body_sdk": "You can set up agents now, but no reply is drafted or sent until AI is switched on for this system. Contact support to have it switched on."
   },
   "plan_locked": {
     "title": "AI Agents isn’t included in this account’s plan",

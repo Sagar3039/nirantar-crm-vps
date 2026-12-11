@@ -74,8 +74,8 @@
   "card": {
     "load_failed": "Couldn't load Lead Ads.",
     "checking": "Checking Lead Ads…",
-    "no_app": "Facebook isn't set up on this platform yet. The platform admin needs to finish setting up the Meta app first.",
-    "not_enabled": "Lead Ads aren't turned on for this platform yet. The platform admin turns them on in Platform Settings.",
+    "no_app": "Facebook isn't available yet.",
+    "not_enabled": "Lead Ads aren't available yet.",
     "connect_hint": "Connect the Facebook Page your lead ads run on. Leads from its Facebook and Instagram lead forms become contacts here.",
     "ask_admin": "Not connected. Ask a sub-account admin to connect your Facebook Page.",
     "pages_label": "Facebook Pages sending leads",

@@ -41,7 +41,8 @@ import { Input } from "@/components/ui/input";
 import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { auth } from "@/lib/firebase";
 import { getSubAccountDoc } from "@/lib/tenancyApi";
-import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
+import { updatePassword, updateProfile, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
+import { writeOwnProfile } from "@/lib/tenancyWrites";
 import { noticeSecurityChange } from "@/lib/accountEmails";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { useMyContactStatus, VerifiedPill, EmailVerifyControl, PhoneVerifyControl } from "@/components/auth/ContactVerification";
@@ -49,6 +50,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
 import { useTranslation } from "@/i18n/react";
+import useIndiaSms from "@/hooks/useIndiaSms";
 
 
 
@@ -84,6 +86,32 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const [codeChangeOpen, setCodeChangeOpen] = useState(false);
   // Is my email / phone verified (so a reset code can reach it)? Live from my login and profile.
   const { status: contact, refresh: refreshContact } = useMyContactStatus();
+
+  // My own name: what the team sees on records, and what goes out on emails I send.
+  const [name, setName] = useState({ first: "", last: "" });
+  const [savingName, setSavingName] = useState(false);
+  useEffect(() => {
+    const [first = "", ...rest] = (user?.displayName && !user.displayName.includes("@") ? user.displayName : "").trim().split(/\s+/);
+    setName({ first, last: rest.join(" ") });
+  }, [user?.displayName]);
+  const saveName = async (e) => {
+    e.preventDefault();
+    const first = name.first.trim();
+    const last = name.last.trim();
+    if (!first) { toast.error(t("accountPage.profile.name_needed")); return; }
+    setSavingName(true);
+    try {
+      const displayName = `${first} ${last}`.trim();
+      await writeOwnProfile(auth.currentUser.uid, { first_name: first, last_name: last, display_name: displayName, updated_at: new Date().toISOString() }, { label: t("accountPage.profile.title") });
+      await updateProfile(auth.currentUser, { displayName }).catch((err) => console.warn("Sign-in name not updated:", err));
+      await refreshUserProfile?.();
+      toast.success(t("accountPage.profile.name_saved"));
+    } catch (err) {
+      toast.error(err.message || t("accountPage.profile.name_failed"));
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -159,13 +187,24 @@ function ProfilePasswordSection({ user, isAdmin, isViewer }) {
       <Section title={t("accountPage.profile.title")} description={t("accountPage.profile.description")}>
         <div className="flex items-center gap-3 pb-4 border-b border-line">
           <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-semibold text-ink-2">
-            {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
+            {user?.displayName?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || "U"}
           </div>
           <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-ink truncate">{user?.name || t("accountPage.profile.your_profile")}</p>
+            <p className="text-[14px] font-semibold text-ink truncate">{user?.displayName || t("accountPage.profile.your_profile")}</p>
             <p className="text-[12.5px] text-ink-3 truncate">{user?.email}</p>
           </div>
         </div>
+        <form onSubmit={saveName} className="grid grid-cols-1 items-end gap-3 border-b border-line py-4 sm:grid-cols-[1fr_1fr_auto]">
+          <div>
+            <label htmlFor="own-first-name" className="mb-1 block text-[12px] font-medium text-ink-3">{t("accountPage.profile.first_name")}</label>
+            <Input id="own-first-name" autoComplete="given-name" maxLength={80} value={name.first} onChange={(e) => setName((n) => ({ ...n, first: e.target.value }))} />
+          </div>
+          <div>
+            <label htmlFor="own-last-name" className="mb-1 block text-[12px] font-medium text-ink-3">{t("accountPage.profile.last_name")}</label>
+            <Input id="own-last-name" autoComplete="family-name" maxLength={80} value={name.last} onChange={(e) => setName((n) => ({ ...n, last: e.target.value }))} />
+          </div>
+          <Button type="submit" variant="outline" disabled={savingName}>{savingName ? t("common:status.saving") : t("accountPage.profile.save_name")}</Button>
+        </form>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-4 pt-4 sm:grid-cols-2">
           <div>
             <dt className="text-[12px] font-medium text-ink-3">{t("accountPage.profile.role")}</dt>
@@ -306,7 +345,8 @@ export default function AccountSettings() {
   const ent = useEntitlements();
   // SubAccountLayout hands down the same locks its Settings menu shows (see access/SubAccountLocks.js), so a locked
   // menu item and its page always agree. All hooks stay above the early return below.
-  const access = useOutletContext()?.subAccountAccess;
+  const outlet = useOutletContext();
+  const access = outlet?.subAccountAccess;
   const [account, setAccount] = useState(null);
 
   useEffect(() => {
@@ -314,6 +354,7 @@ export default function AccountSettings() {
       getSubAccountDoc(accountId).then(setAccount).catch(() => {});
     }
   }, [accountId]);
+  const indiaSms = useIndiaSms(tab === "compliance" ? accountId : null, account || outlet?.account || null);
 
   // Only rendered inside SubAccountLayout; the fallback just keeps the page safe if it is ever mounted elsewhere.
   const fallbackScoped = access ? null : getScopedUser(user, accountId);
@@ -390,8 +431,8 @@ export default function AccountSettings() {
           )}
           {tab === "compliance" && (
             <>
-              <PageHeader title={t("accountPage.tabs.compliance.title")} description={t("accountPage.tabs.compliance.description")} />
-              <ComplianceSettings accountId={accountId} canEdit={isAdmin} />
+              <PageHeader title={t("accountPage.tabs.compliance.title")} description={indiaSms ? t("accountPage.tabs.compliance.description") : t("accountPage.tabs.compliance.description_us")} />
+              <ComplianceSettings accountId={accountId} canEdit={isAdmin} india={indiaSms} />
             </>
           )}
           {tab === "media-usage" && (

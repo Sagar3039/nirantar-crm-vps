@@ -19,7 +19,6 @@ import {
   Building2,
   ChevronDown,
   Smile,
-  Zap,
   DollarSign,
   Delete,
   Minus,
@@ -43,7 +42,10 @@ import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import EmailFromPicker from "@/components/conversations/EmailFromPicker";
 import EmailRichEditor from "@/components/conversations/EmailRichEditor";
-import { fromPayload } from "@/lib/emailComposerModel";
+import { fromPayload, parseEmailList, MAX_COPIES } from "@/lib/emailComposerModel";
+import QuickLinks from "@/components/conversations/QuickLinks";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser, isAgencyOwnerHere } from "@/lib/permissions";
 import { useAiSpellcheck } from "@/components/ai/AiSpellcheck";
 import AiConversationTools from "@/components/ai/AiConversationTools";
 import { toast } from "sonner";
@@ -78,10 +80,10 @@ import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
 import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel, isChatChannel as isChatType, channelSendErrorMessage } from "@/lib/conversationChannels";
 import { MessageMenu, MessageInfoSheet, copyToClipboard } from "@/components/conversations/MessageInfo";
-import { messageMenuItems, messageSource, replyChannelFor, replySubject, resendPlan, copyTextOf, resolvedOriginLink } from "@/lib/messageInfoModel";
+import { messageMenuItems, messageSource, messageTimeMs, replyChannelFor, replySubject, resendPlan, copyTextOf, resolvedOriginLink } from "@/lib/messageInfoModel";
 import { loadMessageExtras, resendMessage } from "@/lib/messageInfo";
 import { friendlySendError } from "@/lib/errorMessage";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import DltAssist from "@/components/sms/DltAssist";
 import WhatsAppComposerBar from "@/components/whatsapp/WhatsAppComposerBar";
 import { useWhatsAppStatus } from "@/components/whatsapp/useWhatsApp";
@@ -185,6 +187,8 @@ export default function ChatThread({
   setSelectedNumber,
   defaultNumber = "",
   conversationNumber = "", // the number this contact last talked with (src/lib/conversationNumber.js)
+  smsOff = false, // this sub-account can't text yet (src/hooks/useTextingSetup.js)
+  phoneOff = false, // ... and has no phone number at all (WhatsApp through Twilio needs one)
   emailSubject,
   setEmailSubject,
   snippets = [],
@@ -256,8 +260,14 @@ export default function ChatThread({
   // No connected mailbox: email goes out as the workspace.
   const workspaceEmail = useWorkspaceEmail(accountId, { enabled: channel === "Email" && !mailboxHook.loading && mailboxHook.connections.length === 0 });
   // WhatsApp provider (Twilio or the WhatsApp Business Platform) decides the sender and the 24-hour window rule.
-  const waStatus = useWhatsAppStatus(accountId).status;
+  const { status: waStatus, loading: waLoading } = useWhatsAppStatus(accountId);
   const waMeta = waStatus?.provider === "meta";
+  // No phone number yet: texts (and WhatsApp through Twilio) can't go out, so the composer says what to do instead.
+  const needsNumber = (channel === "SMS" && smsOff) || (channel === "WhatsApp" && phoneOff && !waMeta && !waLoading);
+  const { user: signedIn } = useAuth() || {};
+  const outlet = useOutletContext();
+  const scoped = getScopedUser(signedIn, accountId);
+  const canConnectNumber = Boolean(outlet?.subAccountAccess?.isAdmin || scoped?.isPlatformAdmin || scoped?.isSubAccountAdmin || isAgencyOwnerHere(scoped));
   // On Meta, free text outside the 24-hour window is refused (by the server too): only "Send template" works then.
   const waFreeTextBlocked = channel === "WhatsApp" && waMeta && !whatsappWindow(messages).open;
 
@@ -267,10 +277,36 @@ export default function ChatThread({
     }
   }, [channel, mailboxHook.selectedProvider, mailboxProvider, onMailboxProviderChange]);
 
-  const handleSend = () => {
-    if (channel === "Email") {
+  // CC / BCC belong to one conversation: another contact never gets them by accident.
+  const contactIdRef = useRef(null);
+  const clearCopies = () => { setEmailCc(""); setEmailBcc(""); setShowCcBcc(false); };
+  useEffect(() => { contactIdRef.current = contact?.id || null; clearCopies(); }, [contact?.id]);
+
+  /** What an email carries besides its text and subject, or null (and the reason shown) when CC / BCC need fixing. */
+  const emailOptions = () => {
+    const cc = parseEmailList(emailCc);
+    const bcc = parseEmailList(emailBcc);
+    const bad = cc.bad[0] || bcc.bad[0];
+    if (bad) { setShowCcBcc(true); toast.error(t("thread.composer.copy_invalid", { email: bad })); return null; }
+    if (cc.emails.length > MAX_COPIES || bcc.emails.length > MAX_COPIES) { setShowCcBcc(true); toast.error(t("thread.composer.copy_limit", { max: MAX_COPIES })); return null; }
+    return {
+      ...(cc.emails.length ? { cc: cc.emails } : {}),
+      ...(bcc.emails.length ? { bcc: bcc.emails } : {}),
       // the rich text (the server cleans it and keeps `message` as the plain-text alternative) and the chosen From
-      onSend({ cc: emailCc.trim(), bcc: emailBcc.trim(), ...(emailHtml ? { html: emailHtml } : {}), ...fromPayload(emailFrom) });
+      ...(emailHtml ? { html: emailHtml } : {}),
+      ...fromPayload(emailFrom),
+    };
+  };
+  // Sent (or scheduled): the next email starts without the copies; a failed one keeps them for the retry.
+  const copiesDone = (ok, sentTo) => { if (ok === true && contactIdRef.current === sentTo) clearCopies(); };
+
+  const handleSend = async () => {
+    if (needsNumber) return;
+    if (channel === "Email") {
+      const options = emailOptions();
+      if (!options) return;
+      const sentTo = contact?.id || null;
+      copiesDone(await onSend(options), sentTo);
     } else if (channel === "Note") {
       onSend({ mentions: mentionedUids(message, staffList) });
     } else {
@@ -593,14 +629,8 @@ export default function ChatThread({
     let lastDay = null;
     let sessionCount = 1;
     for (const m of displayMessages) {
-      const rawDate = m.timestamp || m.created_date || m.time;
-      let dayStr = "";
-      if (rawDate) {
-        const d = new Date(rawDate);
-        if (!isNaN(d.getTime())) {
-          dayStr = d.toDateString();
-        }
-      }
+      const rawDate = messageTimeMs(m);
+      const dayStr = rawDate ? new Date(rawDate).toDateString() : "";
       if (dayStr && dayStr !== lastDay) {
         groups.push({
           type: "day",
@@ -1176,7 +1206,7 @@ export default function ChatThread({
                       {workspaceEmail?.problem && emailFrom?.kind !== "mailbox" && <span className="text-amber-300">{workspaceEmail.problem}</span>}
                     </span>
                   ) : (
-                    <span className="text-ink-2 tabular-nums">{selectedNumber || defaultNumber || t("thread.composer.default_number")}</span>
+                    <span className="text-ink-2 tabular-nums">{needsNumber ? t("thread.composer.no_number") : selectedNumber || defaultNumber || t("thread.composer.default_number")}</span>
                   )}
                   {channel === "SMS" && conversationNumber && phoneNumbers?.length > 0
                     && sameNumber(selectedNumber || defaultNumber || phoneNumbers[0], conversationNumber) && (
@@ -1201,8 +1231,25 @@ export default function ChatThread({
               </div>
             )}
 
+            {/* No phone number connected yet: one calm line and the way to fix it */}
+            {!isMinimized && needsNumber && (
+              <div role="status" data-needs-number="" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1.5 text-[12.5px] text-ink-2">
+                <Phone aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+                {canConnectNumber ? (
+                  <>
+                    <span>{channel === "WhatsApp" ? t("thread.composer.connect_whatsapp") : t("thread.composer.connect_texts")}</span>
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => navigate(`/account/${accountId}/settings-account?tab=phone`)}>
+                      {t("thread.composer.connect_number")}
+                    </Button>
+                  </>
+                ) : (
+                  <span>{t("thread.composer.ask_admin_number")}</span>
+                )}
+              </div>
+            )}
+
             {/* WhatsApp: 24-hour reply window + approved templates */}
-            {!isMinimized && channel === "WhatsApp" && (
+            {!isMinimized && channel === "WhatsApp" && !needsNumber && (
               <WhatsAppComposerBar accountId={accountId} contact={contact} messages={messages} status={waStatus} />
             )}
 
@@ -1233,20 +1280,26 @@ export default function ChatThread({
                     <div className="flex items-center gap-1.5">
                       <span className="w-8 shrink-0 text-right font-medium text-ink-4">{t("thread.composer.cc")}</span>
                       <input
-                        type="email"
+                        type="text"
+                        inputMode="email"
+                        autoComplete="off"
+                        aria-label={t("thread.composer.cc")}
                         value={emailCc}
                         onChange={(e) => setEmailCc(e.target.value)}
-                        placeholder="cc@example.com"
+                        placeholder={t("thread.composer.copy_placeholder")}
                         className="w-full rounded border border-line-2 bg-surface-2 px-2 py-0.5 text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-8 shrink-0 text-right font-medium text-ink-4">{t("thread.composer.bcc")}</span>
                       <input
-                        type="email"
+                        type="text"
+                        inputMode="email"
+                        autoComplete="off"
+                        aria-label={t("thread.composer.bcc")}
                         value={emailBcc}
                         onChange={(e) => setEmailBcc(e.target.value)}
-                        placeholder="bcc@example.com"
+                        placeholder={t("thread.composer.copy_placeholder")}
                         className="w-full rounded border border-line-2 bg-surface-2 px-2 py-0.5 text-ink placeholder:text-ink-4 focus:outline-none focus:ring-1 focus:ring-primary/40"
                       />
                     </div>
@@ -1392,36 +1445,7 @@ export default function ChatThread({
                   <FileText aria-hidden="true" className="h-4 w-4" />
                 </button>
 
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button aria-label={t("thread.composer.quick_link")} type="button" className={composerIcon} title={t("thread.composer.quick_link")}>
-                      <Zap aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-60 p-1.5" align="start">
-                    <p className="eyebrow px-2 pb-1 pt-1">{t("thread.composer.quick_links")}</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const link = `${window.location.origin}/account/${accountId || ""}/calendars`;
-                        setMessage((p) => (p ? `${p}\nBook here: ${link}` : `Book here: ${link}`));
-                        toast.success(t("thread.composer.calendar_added"));
-                      }}
-                      className="w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
-                    >
-                      {t("thread.composer.calendar_link")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMessage((p) => (p ? `${p}\nPlease call us back at your earliest convenience.` : "Please call us back at your earliest convenience."));
-                      }}
-                      className="w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
-                    >
-                      {t("thread.composer.callback")}
-                    </button>
-                  </PopoverContent>
-                </Popover>
+                <QuickLinks accountId={accountId} triggerClassName={composerIcon} onInsert={(text) => setMessage((p) => (p ? `${p}\n${text}` : text))} />
 
                 {/* GHL "Custom values": every merge field, searchable; the token goes in at the cursor and the server
                     fills it in when the message is sent ({{contact.first_name|there}} for a fallback). */}
@@ -1476,7 +1500,7 @@ export default function ChatThread({
                   <button
                     type="button"
                     onClick={handleSend}
-                    disabled={missingField || sending || uploading > 0 || waFreeTextBlocked || (!message.trim() && !(attachments.length && !isNoteChannel))}
+                    disabled={missingField || needsNumber || sending || uploading > 0 || waFreeTextBlocked || (!message.trim() && !(attachments.length && !isNoteChannel))}
                     title={waFreeTextBlocked ? t("thread.composer.wa_window_closed") : undefined}
                     className="flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
@@ -1493,7 +1517,7 @@ export default function ChatThread({
                       <button
                         aria-label={t("thread.composer.more_send")}
                         type="button"
-                        disabled={missingField || sending || uploading > 0 || isNoteChannel}
+                        disabled={missingField || needsNumber || sending || uploading > 0 || isNoteChannel}
                         className="grid w-7 min-w-0 place-items-center border-l border-white/20 transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                       >
                         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1506,6 +1530,10 @@ export default function ChatThread({
                         onClick={() => {
                           if (!message.trim()) {
                             toast.error(t("thread.composer.write_first"));
+                            return;
+                          }
+                          if (channel === "Email" && !String(emailSubject || "").trim()) {
+                            toast.error(t("thread.send.errors.no_subject"));
                             return;
                           }
                           setScheduleOpen(true);
@@ -1732,7 +1760,14 @@ export default function ChatThread({
           open={scheduleOpen}
           onOpenChange={setScheduleOpen}
           description={t(`thread.schedule.dialog_${channel === "Email" ? "email" : channel === "WhatsApp" ? "whatsapp" : "sms"}`, { name })}
-          onSubmit={({ sendAtIso }) => onSchedule?.(sendAtIso)}
+          onSubmit={async ({ sendAtIso }) => {
+            const options = channel === "Email" ? emailOptions() : {};
+            if (!options) return false;
+            const sentTo = contact?.id || null;
+            const ok = await onSchedule?.(sendAtIso, options);
+            copiesDone(ok, sentTo);
+            return ok;
+          }}
         />
 
         <PaymentLinkPicker

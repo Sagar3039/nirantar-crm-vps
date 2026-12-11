@@ -50,8 +50,8 @@
   },
   "gbp": {
     "desc": "Import Google reviews and reply to them from here.",
-    "body": "Not connected. Importing and replying to Google reviews needs a Google Cloud OAuth app approved for the Business Profile API, which this workspace does not have yet. Until then, add Google reviews with Add Review and reply on Google directly.",
-    "needs_access": "Needs Google Business Profile API access",
+    "body": "Connecting your Google reviews isn't available yet. For now, add them here with Add Review, and reply to them on Google.",
+    "needs_access": "Not available yet",
     "connect": "Connect Google Business Profile"
   }
 }

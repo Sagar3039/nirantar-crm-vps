@@ -1,6 +1,6 @@
 {
   "title": "Tags",
-  "description": "Label contacts with colour-coded tags. Nest sub-tags under a parent and group tags into categories.",
+  "description": "Label contacts with color-coded tags. Nest sub-tags under a parent and group tags into categories.",
   "no_category": "No category",
   "loading": "Loading sub-account tags & hierarchy…",
   "counting": "Counting contacts per tag: {{done}} of {{total}}…",

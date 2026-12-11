@@ -141,14 +141,13 @@ check('storage used is shown (no plan limit)', text().includes('0 B used · no p
 
 // ---------- not set up: fail closed with an explanation ----------
 await click(btn('Connect Canva'));
-check('Connect Canva without keys explains what is missing', /Canva is not set up/.test(text(dialog())) && /CANVA_CLIENT_SECRET/.test(text(dialog())), text(dialog()).slice(0, 300));
-check('Connect Canva without keys says where the platform admin adds them', /Platform Settings > Media Storage Apps/.test(text(dialog())));
+check('Connect Canva without keys: a customer reads it is not available yet, never the server key names', /Not available yet/.test(text(dialog())) && !/CANVA_CLIENT|API key/.test(text(dialog())), text(dialog()).slice(0, 300));
 await click(btn('Close', dialog()));
 await click(btn('Connect Drive'));
-check('Connect Drive without keys explains what is missing', /Google Drive is not set up/.test(text(dialog())) && /GOOGLE_PICKER_API_KEY/.test(text(dialog())));
+check('Connect Drive without keys: not available yet', /Google Drive isn't available yet/.test(text(dialog())) && !/API_KEY/.test(text(dialog())));
 await click(btn('Close', dialog()));
 await click(btn('Create an image with AI'));
-check('AI button without a key explains what is missing', /AI images are not set up/.test(text(dialog())) && /OPENAI_API_KEY/.test(text(dialog())));
+check('AI button without a key: not available yet', /isn't available yet/.test(text(dialog())) && !/API_KEY/.test(text(dialog())));
 await click(btn('Close', dialog()));
 check('nothing was imported or generated', !calls.some((c) => /import|generate|start/.test(c.action)), JSON.stringify(calls.map((c) => c.action)));
 await unmount();

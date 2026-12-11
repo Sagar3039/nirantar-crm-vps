@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { bill, saveBase64Pdf, saveBase64File } from "@/lib/billingApi";
+import { COUNTRIES } from "@/utils/countries";
 import { STATE_OPTIONS, GST_RATES, gstinProblem, gstinState, previousMonth } from "@/lib/gstModel";
 import { currencySymbol, fromMinor, toMinor } from "@/lib/money";
 import {
@@ -56,7 +57,7 @@ export function PaymentMethodsPanel({ target, methods, testCards, reload, locked
     }
   };
 
-  const addAction = ui.flow === "razorpay"
+  const addAction = ui.flow === "manual" ? null : ui.flow === "razorpay"
     ? <SetUpAutoPayButton target={target} provider={provider} currency={currency} onSaved={reload} lock={ui.locked} accountId={accountId} icon={Plus} label={methods.length ? t("panels.methods.add_another") : ui.addLabel} variant="default" />
     : ui.locked
       ? <LockedAction lock={ui.locked} label={t("panels.methods.add_card_label")} accountId={accountId} variant="default" icon={Plus}>{ui.addLabel}</LockedAction>
@@ -211,6 +212,7 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
                           {a.action === "pay_now" && (
                             <PayInvoiceButton target={target} provider={provider} invoice={inv} canPay={canManage} accountId={accountId} onDone={paid} variant={inv.status === "requires_action" ? "default" : "outline"} />
                           )}
+                          {a.action === "how_to_pay" && <LockedAction lock={a.locked} label={a.label} accountId={accountId}>{a.label}</LockedAction>}
                           {a.action === "retry" && (a.locked
                             ? <LockedAction lock={a.locked} label={t("panels.invoices.retry_label")} accountId={accountId}>{t("panels.invoices.retry")}</LockedAction>
                             : (
@@ -294,6 +296,8 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
   const { t } = useTranslation("billing");
   const { data, loading, error, reload: reloadTx } = useAsync(() => bill(target, "transactions", { limit: 100 }), [target.agencyId, target.accountId, account.wallet.balance_micros]);
   const rz = isRazorpay(provider);
+  const manual = provider?.name === "manual"; // nothing can be charged automatically
+  const trialEmails = isAgency ? Number(account.trial_emails_per_day) || 0 : 0;
   const opts = topUpOptions(currency, walletLimits);
   const [more, setMore] = useState({ rows: [], cursor: undefined, busy: false }); // older ledger pages
   const [exporting, setExporting] = useState(false);
@@ -427,7 +431,10 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
 
   return (
     <div className="flex flex-col gap-6">
-      {low && (
+      {low && trialEmails > 0 && (
+        <Notice tone="neutral" icon={Info}>{t("panels.wallet.trial_emails", { count: trialEmails, n: formatNumber(trialEmails) })}</Notice>
+      )}
+      {low && !trialEmails && (
         <Notice tone="amber" icon={AlertTriangle}>
           {balance <= 0 ? t("panels.wallet.empty") : t("panels.wallet.low")} {account.wallet.block_on_empty ? t("panels.wallet.blocked") : t("panels.wallet.add_or_auto")}
         </Notice>
@@ -438,14 +445,14 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
         </ProcessingNotice>
       )}
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className={cn("grid gap-3", (!manual || canChangeSpendBlock) && "md:grid-cols-3")}>
         <section className="panel flex flex-col p-5">
           <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3"><WalletIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" /> {isAgency ? t("panels.wallet.agency_wallet") : t("panels.wallet.balance")}</p>
           <p className="mt-2 text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMicros(balance, 2, currency)}</p>
           <p className="mt-1 text-[12px] text-ink-3">{t("panels.wallet.pays_for")}</p>
           <div className="mt-auto pt-4">
             {lock
-              ? <LockedAction lock={lock} label={t("panels.wallet.add_funds_label")} accountId={accountId} size="default" variant="default" className="w-full" icon={Plus}>{t("panels.wallet.add_funds")}</LockedAction>
+              ? <LockedAction lock={lock} label={t("panels.wallet.add_funds_label")} accountId={accountId} size="default" variant="default" className={manual && !canChangeSpendBlock ? undefined : "w-full"} icon={Plus}>{t("panels.wallet.add_funds")}</LockedAction>
               : (
                 <Button ref={addRef} onClick={() => { if (!checkout.busy) setTopUp(true); }} {...busyButtonProps(checkout.busy, "w-full")}>
                   {checkout.busy ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Plus aria-hidden="true" className="w-4 h-4" />}
@@ -454,7 +461,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
               )}
           </div>
         </section>
-        <Panel title={t("panels.wallet.ar_title")} desc={t("panels.wallet.ar_description")} className="md:col-span-2" flush>
+        {(!manual || canChangeSpendBlock) && <Panel title={t("panels.wallet.ar_title")} desc={t("panels.wallet.ar_description")} className="md:col-span-2" flush>
           <div className="border-t border-line px-5">
             {needsAutoPay && (
               <Notice tone="neutral" icon={Info} className="mt-3.5"
@@ -496,7 +503,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
           <div className="flex justify-end border-t border-line px-5 py-3">
             <Button size="sm" onClick={saveAr} disabled={savingAr}>{savingAr && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {savingAr ? t("common:status.saving") : t("panels.wallet.ar_save")}</Button>
           </div>
-        </Panel>
+        </Panel>}
       </div>
 
       <Panel
@@ -693,7 +700,7 @@ export function BillingDetailsPanel({ target, account, reload }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const setA = (k, v) => setF((x) => ({ ...x, address: { ...x.address, [k]: v } }));
   const setS = (patch) => setF((x) => ({ ...x, gst_seller: { ...x.gst_seller, ...patch } }));
-  const inIndia = !f.address?.country || f.address.country === "IN";
+  const inIndia = f.address?.country === "IN" || (!f.address?.country && Boolean(f.gstin || f.state_code));
   const gstinErr = gstinProblem(f.gstin);
   const fromGstin = gstinState(f.gstin);
   const save = async () => {
@@ -726,7 +733,14 @@ export function BillingDetailsPanel({ target, account, reload }) {
           {field("bd-city", t("panels.details.city"), { name: "address-level2", autoComplete: "address-level2", value: f.address?.city || "", onChange: (e) => setA("city", e.target.value) })}
           {field("bd-state", t("panels.details.state"), { name: "address-level1", autoComplete: "address-level1", value: f.address?.state || "", onChange: (e) => setA("state", e.target.value) })}
           {field("bd-postal", t("panels.details.postal_code"), { name: "postal-code", autoComplete: "postal-code", value: f.address?.postal_code || "", onChange: (e) => setA("postal_code", e.target.value) })}
-          {field("bd-country", t("panels.details.country"), { name: "country", autoComplete: "country", maxLength: 2, placeholder: "IN", className: "uppercase", value: f.address?.country || "", onChange: (e) => setA("country", e.target.value.toUpperCase()) })}
+          <div className="space-y-1.5">
+            <Label htmlFor="bd-country" className="text-[12.5px] font-medium text-ink-2">{t("panels.details.country")}</Label>
+            <select id="bd-country" name="country" autoComplete="country" className={SELECT_CLS} value={f.address?.country || ""} onChange={(e) => setA("country", e.target.value)}>
+              <option value="">{t("panels.details.choose_country")}</option>
+              {f.address?.country && !COUNTRIES.some((c) => c.code === f.address.country) && <option value={f.address.country}>{f.address.country}</option>}
+              {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+          </div>
         </div>
         {inIndia && (
           <div className="mt-5 border-t border-line pt-4">
@@ -750,7 +764,7 @@ export function BillingDetailsPanel({ target, account, reload }) {
             </div>
           </div>
         )}
-        {isAgency && (
+        {isAgency && (inIndia || f.gst_seller.enabled) && (
           <div className="mt-5 border-t border-line pt-4">
             <div className="flex items-center justify-between gap-3">
               <div>

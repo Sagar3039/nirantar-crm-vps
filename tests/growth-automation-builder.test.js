@@ -68,13 +68,13 @@ describe('growth action validation', () => {
     assert.deepEqual(M.validateWorkflow(wf(ok)), []);
   });
 
-  it('goal event needs a filled-in condition; add to campaign needs an existing campaign', () => {
+  it('goal event needs a filled-in condition; add to campaign is not available yet', () => {
     const g = M.createStep('goal_event');
     assert.match(M.validateWorkflow(wf(g))[0].message, /Goal event/);
     const filled = { ...g, config: { ...g.config, conditions: [{ field: 'contact.tags', operator: 'has_tag', value: 'paid' }] } };
     assert.deepEqual(M.validateWorkflow(wf(filled)), []);
-    const c = { ...M.createStep('add_to_campaign'), config: { campaign_id: 'gone' } };
-    assert.match(M.validateWorkflow(wf(c), { campaignIds: new Set(['x']) })[0].message, /no longer exists/);
+    const c = { ...M.createStep('add_to_campaign'), config: { campaign_id: 'x' } };
+    assert.match(M.validateWorkflow(wf(c), { campaignIds: new Set(['x']) })[0].message, /isn't available yet/);
   });
 
   it('review request needs a channel', () => {

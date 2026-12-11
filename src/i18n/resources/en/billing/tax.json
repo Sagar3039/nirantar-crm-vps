@@ -22,7 +22,7 @@
   "prefix_hint": "Up to 5 characters.",
   "lut_hint": "Letter of Undertaking ARN for this financial year, printed on zero-rated export invoices.",
   "igst_on_exports": "Charge IGST on exports instead of using an LUT",
-  "numbers_look_like": "Numbers look like {{example}} and restart every April. An invoice takes its number when it is paid, so failed or cancelled charges never leave gaps.",
+  "numbers_look_like": "Numbers look like {{example}} and restart every April. An invoice takes its number when it is paid, so failed or canceled charges never leave gaps.",
   "save": "Save GST Settings",
   "returns_description": "The platform's invoices and credit notes to agencies as GSTR-1 CSV files (B2B, B2CL, B2CS, credit notes, exports, HSN, documents issued).",
   "returns_summary": "Taxable value {{taxable}} · CGST {{cgst}} · SGST {{sgst}} · IGST {{igst}} (after credit notes)."

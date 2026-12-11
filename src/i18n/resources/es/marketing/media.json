@@ -252,6 +252,13 @@
     "saved": "Guardada como “{{name}}”."
   },
   "setup": {
+    "notYet": {
+      "title": "Aún no disponible",
+      "stock": "Las fotos de stock gratuitas aún no están disponibles. Mientras tanto, puedes subir tus propias imágenes.",
+      "ai": "Crear imágenes con IA aún no está disponible. Mientras tanto, puedes subir tus propias imágenes.",
+      "drive": "Google Drive aún no está disponible. Mientras tanto, puedes subir archivos desde tu computadora.",
+      "canva": "Canva aún no está disponible. Puedes descargar tu diseño de Canva y subirlo aquí."
+    },
     "stock": {
       "title": "Las imágenes de stock no están configuradas",
       "body": "Buscar fotos de stock gratuitas requiere una clave de API de Pexels en el servidor (PEXELS_API_KEY). La clave se queda en el servidor: las búsquedas y descargas pasan por él."
@@ -270,7 +277,7 @@
     },
     "missing": "Falta en el servidor: {{list}}.",
     "adminAdds": "El administrador de la plataforma los agrega en Configuración de la plataforma > Apps de almacenamiento de medios. Hasta entonces este botón sigue aquí para explicarlo y no se envía nada a ningún sitio.",
-    "ownerAdds": "El propietario de la plataforma los agrega (DEPLOY.md, \"Media Storage\"). Hasta entonces este botón sigue aquí para explicarlo y no se envía nada a ningún sitio."
+    "ownerAdds": "El propietario de la plataforma los agrega. Hasta entonces este botón sigue aquí para explicarlo y no se envía nada a ningún sitio."
   },
   "usage": {
     "title": "Uso del almacenamiento",
@@ -287,7 +294,7 @@
     "emptyBody": "Aquí aparecerán los archivos y carpetas de medios eliminados."
   },
   "sourcesUi": {
-    "missing": "Falta en el servidor: {{list}} (DEPLOY.md, \"Media Storage\").",
+    "missing": "Falta en el servidor: {{list}}.",
     "added": {
       "photo_one": "{{count}} foto agregada al almacenamiento de medios.",
       "photo_many": "{{count}} fotos agregadas al almacenamiento de medios.",

@@ -183,7 +183,8 @@ export function applyHead({ title, tags }) {
 
   return () => {
     for (let i = undo.length - 1; i >= 0; i -= 1) undo[i]();
-    document.title = prevTitle;
+    // A page that was prerendered with this very title (the sign-in page) must not leave it on the app behind it.
+    document.title = prevTitle === title ? BRAND.name : prevTitle;
   };
 }
 

@@ -61,6 +61,7 @@
   "title": "Reselling",
   "desc": "Sell your own branded software plans. Each client who signs up gets a sub-account, a subscription and a wallet.",
   "pick_agency": "Select an agency in the top bar to set up reselling.",
+  "not_yet": "You can't sell plans to your clients from here yet: it needs online card payments, which are coming soon. For now, add each client's sub-account yourself and bill them the way you already do.",
   "plan_saved": "Plan saved",
   "delete_title": "Delete the «{{name}}» plan?",
   "delete_body": "The plan is deleted and can no longer be offered.",

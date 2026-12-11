@@ -5,6 +5,7 @@ import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
+import { withHttps } from "@/lib/websiteUrl";
 import { writeAgency } from "@/lib/tenancyWrites";
 import { readAgency } from "@/lib/tenancyWrites";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
@@ -129,7 +130,11 @@ const EMPTY_BASIC = {
   primary_use_detail: "",
 };
 const EMPTY_ADDRESS = { address: "", city: "", postal_code: "", state: "", country: "", timezone: "" };
-/** Agency.company_settings.white_label - read by useAgencyBranding (agency + sub-account shells). */
+/**
+ * Agency.company_settings.white_label - read by useAgencyBranding (agency + sub-account shells). Only what really works:
+ * older agencies also stored domains, policy links, CSS / JS and a session timeout that nothing reads; those values are
+ * loaded with the rest and saved back untouched.
+ */
 const EMPTY_WHITE_LABEL = {
   app_name: "",
   portal_title: "",
@@ -138,13 +143,6 @@ const EMPTY_WHITE_LABEL = {
   favicon_url: "",
   primary_color: "",
   support_email: "",
-  white_label_domain: "",
-  api_domain: "",
-  privacy_policy_url: "",
-  terms_conditions_url: "",
-  custom_js: "",
-  custom_css: "",
-  session_timeout_minutes: "",
 };
 
 export default function AgencyCompanySettings({ user, activeAgencyId }) {
@@ -269,7 +267,9 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
       toast.error(t("agency.company.email_required"));
       return;
     }
-    saveSection("basic", basicForm);
+    const value = { ...basicForm, website: withHttps(basicForm.website) };
+    setBasicForm(value);
+    saveSection("basic", value);
   };
 
   const handleSaveAddress = () => {
@@ -283,7 +283,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
   const isHttpsUrl = (v) => !v || /^https:\/\/\S+$/i.test(v);
   const handleSaveWhiteLabel = () => {
     const wl = Object.fromEntries(Object.entries(whiteLabelForm).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
-    for (const k of ["logo_light_url", "logo_dark_url", "favicon_url", "privacy_policy_url", "terms_conditions_url"]) {
+    for (const k of ["logo_light_url", "logo_dark_url", "favicon_url"]) {
       if (wl[k] && !isHttpsUrl(wl[k])) {
         toast.error(t("agency.company.urls_https"));
         return;
@@ -420,7 +420,6 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                     autoComplete="tel-national"
                     value={basicForm.phone}
                     onChange={(e) => setBasicForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    placeholder="73194 09841"
                     className="h-full w-full min-w-0 rounded-r-lg border-0 bg-transparent pr-3 text-[13.5px] text-ink placeholder:text-ink-4 focus:outline-none"
                   />
                 </div>
@@ -645,94 +644,6 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="support@company.example"
                 />
               </Field>
-            </div>
-          </Section>
-
-          <Section flush title={t("agency.company.domains_title")} description={t("agency.company.domains_description")}>
-            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-app-domain" label={t("agency.company.app_domain")} hint={t("agency.company.app_domain_hint")}>
-                <Input
-                  id="wl-app-domain"
-                  spellCheck={false}
-                  value={whiteLabelForm.white_label_domain}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, white_label_domain: e.target.value }))}
-                  placeholder="app.youragency.com"
-                />
-              </Field>
-              <Field id="wl-api-domain" label={t("agency.company.api_domain")} hint={t("agency.company.api_domain_hint")}>
-                <Input
-                  id="wl-api-domain"
-                  spellCheck={false}
-                  value={whiteLabelForm.api_domain}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, api_domain: e.target.value }))}
-                  placeholder="link.youragency.com"
-                />
-              </Field>
-            </div>
-          </Section>
-
-          <Section flush title={t("agency.company.policies_title")} description={t("agency.company.policies_description")}>
-            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-privacy" label={t("agency.company.privacy_url")}>
-                <Input
-                  id="wl-privacy"
-                  type="url"
-                  spellCheck={false}
-                  value={whiteLabelForm.privacy_policy_url}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, privacy_policy_url: e.target.value }))}
-                  placeholder="https://youragency.com/privacy"
-                />
-              </Field>
-              <Field id="wl-terms" label={t("agency.company.terms_url")}>
-                <Input
-                  id="wl-terms"
-                  type="url"
-                  spellCheck={false}
-                  value={whiteLabelForm.terms_conditions_url}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, terms_conditions_url: e.target.value }))}
-                  placeholder="https://youragency.com/terms"
-                />
-              </Field>
-            </div>
-          </Section>
-
-          <Section flush title={t("agency.company.advanced_title")} description={t("agency.company.advanced_description")}>
-            <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-              <Field id="wl-session-timeout" label={t("agency.company.session_timeout")} hint={t("agency.company.session_timeout_hint")}>
-                <Input
-                  id="wl-session-timeout"
-                  type="number"
-                  min="15"
-                  max="1440"
-                  value={whiteLabelForm.session_timeout_minutes}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, session_timeout_minutes: e.target.value }))}
-                  placeholder="60"
-                />
-              </Field>
-              <div className="sm:col-span-2 space-y-4">
-                <Field id="wl-custom-css" label={t("agency.company.custom_css")} hint={t("agency.company.custom_css_hint")}>
-                  <textarea
-                    id="wl-custom-css"
-                    rows={3}
-                    spellCheck={false}
-                    value={whiteLabelForm.custom_css}
-                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_css: e.target.value }))}
-                    placeholder={t("agency.company.custom_css_placeholder")}
-                    className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
-                  />
-                </Field>
-                <Field id="wl-custom-js" label={t("agency.company.custom_js")} hint={t("agency.company.custom_js_hint")}>
-                  <textarea
-                    id="wl-custom-js"
-                    rows={3}
-                    spellCheck={false}
-                    value={whiteLabelForm.custom_js}
-                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_js: e.target.value }))}
-                    placeholder={t("agency.company.custom_js_placeholder")}
-                    className="w-full rounded-lg border border-line-2 bg-surface-1 p-2.5 font-mono text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
-                  />
-                </Field>
-              </div>
             </div>
 
             <SaveFooter>

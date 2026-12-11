@@ -231,7 +231,10 @@ export default function PlatformLayout() {
             <p className="eyebrow px-2.5 pb-1.5">{t("layout.platform")}</p>
             {platformNavItems.map((item) => renderNavItem(item, true))}
           </nav>
-          <div className="flex-shrink-0 border-t border-line p-3">{agencyRow(true)}</div>
+          <div className="flex-shrink-0 border-t border-line p-3">
+            {agencyRow(true)}
+            <div className="flex gap-1.5 sm:hidden"><ThemeToggle /><LanguageMenu /></div>
+          </div>
         </SheetContent>
       </Sheet>
 
@@ -297,8 +300,8 @@ export default function PlatformLayout() {
 
             <QuickNotesWidget />
             <HelpMenu supportPath="/platform/support" suggestionsPath="/ideas" />
-            <ThemeToggle />
-            <LanguageMenu />
+            {/* On phones these are in the menu: the top bar has no room for them. */}
+            <span className="hidden sm:contents"><ThemeToggle /><LanguageMenu /></span>
 
             {user && (
               <DropdownMenu>

@@ -26,6 +26,7 @@ import AiWorkflowButton from "@/components/automation/AiWorkflowButton";
 import { applyAiDraft } from "@/components/automation/aiWorkflowModel";
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
+import { usePublishWarnings } from "@/components/automation/usePublishWarnings";
 import { isCanvasKeyTarget } from "@/components/automation/useCanvasViewport";
 import { dryRunOutcome, runStepName } from "@/components/automation/runLabels";
 import {
@@ -223,6 +224,9 @@ export default function AccountWorkflowBuilder() {
   }, [load, adopt]);
 
   const issues = useMemo(() => (workflow ? validateWorkflow(workflow, vctx || {}) : []), [workflow, vctx]);
+  const warningsFor = usePublishWarnings(accountId, useMemo(() => [workflow], [workflow]));
+  /** Published, but something it needs isn't set up yet (no phone number ...): say so. */
+  const warnAfterPublish = () => { for (const w of warningsFor(workflowRef.current)) toast.warning(w, { duration: 12000 }); };
   const published = isPublished(workflow);
   const unpublishedChanges = useMemo(() => Boolean(workflow && live && published && !sameContent(workflow, live)), [workflow, live, published]);
 
@@ -529,6 +533,7 @@ export default function AccountWorkflowBuilder() {
       // the VPS keeps the "Published" version itself
       setVersionKey((k) => k + 1);
       toast.success(tr("automation:builderPage.published"));
+      warnAfterPublish();
     } catch (err) {
       if (err?.quiet) toast.error(tr("automation:builderPage.saveFirst"));
       else reportWriteError(err, tr("automation:builderPage.publishFailed"));
@@ -582,6 +587,7 @@ export default function AccountWorkflowBuilder() {
       setSaveState(editSeq.current === seq ? "saved" : "dirty");
       setVersionKey((k) => k + 1); // the VPS keeps the "Published changes" version itself
       toast.success(tr("automation:builderPage.changesPublished"));
+      warnAfterPublish();
     } catch (err) {
       reportWriteError(err, tr("automation:builderPage.changesFailed"));
     } finally {
@@ -764,7 +770,7 @@ export default function AccountWorkflowBuilder() {
         onDelete={() => deleteStep(selectedStep.id)}
         onClose={() => setSelected(null)}
       />
-    ) : rail === "issues" ? <IssuesPanel issues={issues} onClose={() => setRail(null)} onPick={pickIssue} />
+    ) : rail === "issues" ? <IssuesPanel issues={issues} warnings={warningsFor(workflow)} onClose={() => setRail(null)} onPick={pickIssue} />
     : rail === "search" ? <SearchPanel workflow={workflow} lookups={lookups} onClose={() => setRail(null)} onPick={pickIssue} onHighlight={setHighlightIds} />
     : rail === "history" ? <VersionPanel accountId={accountId} workflow={workflow} refreshKey={versionKey} canEdit={canEdit} canDelete={canDelete} onClose={() => setRail(null)} onRestore={restoreVersion} />
     : null;

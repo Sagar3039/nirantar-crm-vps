@@ -118,8 +118,7 @@ await act(async () => {
 });
 await settle();
 
-// Step 1 -> 2
-await click(btn('Continue'));
+// Step 1: upload
 const input = container.querySelector('input[type="file"]');
 const file = new w.File([IMPORT_CSV], 'leads.csv', { type: 'text/csv' });
 Object.defineProperty(input, 'files', { value: [file], configurable: true });
@@ -127,9 +126,9 @@ await act(async () => { input.dispatchEvent(new w.Event('change', { bubbles: tru
 await settle(15);
 check('the file is read', text().includes('leads.csv'), text().slice(0, 300));
 const ruleLine = () => document.querySelector('[data-duplicate-rule]')?.textContent || '';
-check('step 2: one line explains the duplicate rule (email updates, phone only leaves it unchanged)', /same email updates that contact/.test(ruleLine()) && /additional phone/.test(ruleLine()) && /same phone only leaves it unchanged/.test(ruleLine()) && /neither creates a new contact/.test(ruleLine()), ruleLine());
+check('step 1: one line explains the duplicate rule (email updates, phone only leaves it unchanged)', /same email updates that contact/.test(ruleLine()) && /additional phone/.test(ruleLine()) && /same phone only leaves it unchanged/.test(ruleLine()) && /neither creates a new contact/.test(ruleLine()), ruleLine());
 await click(btn('Continue'));
-check('step 3: mapping table', text().includes('Mapped columns'), text().slice(0, 300));
+check('step 2: mapping table', text().includes('Mapped columns'), text().slice(0, 300));
 
 const picker = (col) => [...container.querySelectorAll('button[aria-haspopup="listbox"]')].find((b) => (b.getAttribute('aria-label') || '').startsWith(`Field for column ${col}: `));
 const label = (col) => picker(col)?.textContent.replace(/\s+/g, ' ').trim();
@@ -255,7 +254,7 @@ const path = () => w.location.pathname;
 w.history.replaceState(null, '', '/account/acc1/contacts');
 await mount(app);
 const openImport = async () => { await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Open import')); };
-const onImport = () => path() === IMPORT && text().includes('Import Data');
+const onImport = () => path() === IMPORT && text().includes('Import contacts');
 
 await openImport();
 check('cancel: the import page is open', onImport(), path());
@@ -266,7 +265,6 @@ await click(btn('Cancel'));
 check('cancel: nothing entered: Cancel closes without a question', closes === 1 && path() === '/account/acc1/contacts' && !dialog(), `${closes} ${path()}`);
 
 await openImport();
-await click(btn('Continue'));
 await chooseFile();
 check('cancel: the file and its rows are shown', text().includes('leads.csv') && text().includes('2 rows'), text().slice(0, 600));
 await click(btn('Cancel'));
@@ -284,12 +282,7 @@ await key('Escape', document.body);
 check('cancel: Escape in the wizard asks', asked());
 await answer('Keep Editing');
 await click(btn('Back'));
-check('cancel: Back to step 1 does not ask', !dialog() && text().includes('What are you importing?'));
-await click(btn('Back'));
 check('cancel: Back out of step 1 asks', asked());
-await answer('Keep Editing');
-await click(btn('View bulk actions'));
-check('cancel: leaving for the bulk actions asks', asked());
 await answer('Keep Editing');
 
 await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Opportunities'));
@@ -306,7 +299,6 @@ check('cancel: browser Back asks and the page stays', asked() && onImport() && w
 await answer('Keep Editing');
 check('cancel: closing or reloading the tab is held', closingTabAsks());
 
-await click(btn('Continue'));
 await click(btn('Continue'));
 check('cancel: on the mapping step', text().includes('Mapped columns'));
 await click([...document.querySelectorAll('button[aria-haspopup="listbox"]')][0]);
@@ -326,19 +318,16 @@ check('cancel: Yes after browser Back goes back', path() === '/account/acc1/cont
 check('cancel: nothing is held afterwards', !closingTabAsks());
 
 await openImport();
-await click(btn('Continue'));
 await chooseFile();
 await click(btn('Remove file'));
 await click(btn('Cancel'));
 check('cancel: with the file removed again nothing is asked', !dialog() && path() === '/account/acc1/contacts' && closes === 2, `${closes} ${path()}`);
 await openImport();
-await click(btn('Continue'));
 await chooseFile();
 await click([...document.querySelectorAll('a')].find((a) => a.textContent === 'Opportunities'));
 await answer('Yes, Cancel Import');
 check('cancel: Yes after a link goes where the link leads', path() === '/account/acc1/opportunities', path());
 await openImport();
-await click(btn('Continue'));
 await chooseFile();
 await click(btn('Cancel'));
 await answer('Yes, Cancel Import');
@@ -351,7 +340,6 @@ closes = 0;
 await mount(h(MemoryRouter, null, h(ImportWizard, { accountId: 'acc1', onClose: () => { closes += 1; } })));
 await key('Escape', document.body);
 check('cancel: overlay with nothing entered: Escape closes it', closes === 1 && !dialog());
-await click(btn('Continue'));
 await chooseFile();
 await key('Escape', document.body);
 check('cancel: overlay with a file: Escape asks', asked() && closes === 1);
@@ -495,7 +483,6 @@ await unmount();
 cf('addEmailsCf', 'Additional Emails', 'text', 'Contact');
 cf('addPhonesCf', 'Additional Phones', 'text', 'Contact');
 await mount(h(MemoryRouter, null, h(ImportWizard, { variant: 'page', accountId: 'acc1', onClose: () => {}, onComplete: () => {} })));
-await click(btn('Continue'));
 const dPicker = (col) => [...document.querySelectorAll('button[aria-haspopup="listbox"]')].find((b) => (b.getAttribute('aria-label') || '').startsWith(`Field for column ${col}: `));
 const dLabel = (col) => dPicker(col)?.textContent.replace(/\s+/g, ' ').trim();
 await chooseFile(['First Name,Email,Phone,Additional Emails,additional  phones,Other Emails', 'Ana,ana@x.com,+14075550100,"a2@x.com; a3@x.com",+14075550111|+14075550122,a4@x.com'].join('\n'), 'extras.csv');
@@ -515,7 +502,6 @@ store.delete('CustomField/addPhonesCf');
 // different per row) maps to Tags; any column can also "add its value as a tag", with a preview of the tags it makes.
 let tagsClosed = false;
 await mount(h(MemoryRouter, null, h(ImportWizard, { variant: 'page', accountId: 'acc1', onClose: () => { tagsClosed = true; }, onComplete: () => {} })));
-await click(btn('Continue'));
 await chooseFile([
   'First Name,Email,Tags,State',
   'Gia,gia@ghl.test,"vip, Lead,  Website Form ",Florida',

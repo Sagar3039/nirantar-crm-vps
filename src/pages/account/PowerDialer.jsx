@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, Page, PageHeader, Section, Segmented, StatusPill } from "@/components/app/kit";
 import NewSessionDialog from "@/components/powerDialer/NewSessionDialog";
 import SessionRunner from "@/components/powerDialer/SessionRunner";
+import NoPhoneBanner, { usePhoneOff } from "@/components/powerDialer/NoPhoneBanner";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { listDialerSessions } from "@/lib/powerDialerApi";
@@ -26,6 +27,7 @@ export default function PowerDialer() {
   const [error, setError] = useState("");
   const [who, setWho] = useState("mine");
   const [adding, setAdding] = useState(false);
+  const phoneOff = usePhoneOff(allowed ? accountId : null);
   const open = (sid) => setParams(sid ? { session: sid } : {});
 
   const load = useCallback(async () => {
@@ -40,7 +42,7 @@ export default function PowerDialer() {
   useEffect(() => { if (!id && allowed) load(); }, [id, allowed, load]);
 
   if (!allowed) return <Page><EmptyState icon={PhoneCall} title={t("powerDialer.denied.title")} body={t("powerDialer.denied.body")} /></Page>;
-  if (id) return <SessionRunner key={`${accountId}:${id}`} accountId={accountId} id={id} onBack={() => open("")} />;
+  if (id) return <SessionRunner key={`${accountId}:${id}`} accountId={accountId} id={id} phoneOff={phoneOff} onBack={() => open("")} />;
 
   const add = <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t("powerDialer.home.new")}</Button>;
   const list = () => {
@@ -69,6 +71,7 @@ export default function PowerDialer() {
   return (
     <Page>
       <PageHeader title={t("powerDialer.title")} description={t("powerDialer.home.description")} actions={add} />
+      {phoneOff && <NoPhoneBanner accountId={accountId} />}
       {isAdmin && (
         <Segmented className="self-start" aria-label={t("powerDialer.home.show")} value={who} onChange={setWho} items={[{ key: "mine", label: t("powerDialer.home.mine") }, { key: "all", label: t("powerDialer.home.everyone") }]} />
       )}

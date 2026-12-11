@@ -121,8 +121,14 @@ describe('plain error messages', () => {
 
     assert.match(friendlySendError(new Error('SendGrid API key is invalid or lacks Mail Send permission. [400]'), 'email').message, /isn't connected correctly.*Email Services/);
     assert.match(friendlySendError(new Error('SendGrid: The from address does not match a verified Sender Identity.'), 'email').message, /sender address isn't verified/);
-    assert.match(friendlySendError(new Error('Twilio: Authenticate'), 'sms').message, /messaging service isn't connected correctly.*Phone Integration/);
+    assert.match(friendlySendError(new Error('Twilio: Authenticate'), 'sms').message, /messaging service isn't connected correctly.*Phone System/);
     assert.match(friendlySendError({ message: 'internal' }, 'whatsapp').message, /^This WhatsApp message couldn't be sent/);
+
+    // nothing connected yet is said plainly, even when the server's message was translated
+    assert.match(friendlySendError(new Error('Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings.'), 'sms').message, /^Texts can't be sent yet because no phone number is connected/);
+    assert.match(friendlySendError(new Error('No Twilio phone number assigned to this sub-account. Assign one in Settings → Phone Numbers.'), 'sms').message, /Phone System/);
+    assert.match(friendlySendError({ message: 'Twilio no está configurado.', serverMessage: 'Twilio is not configured for this account.' }, 'whatsapp').message, /no WhatsApp number is connected/);
+    assert.match(friendlySendError(new Error("E-mail sending isn't set up on the server yet."), 'email').message, /^Emails can't be sent yet/);
 
     const plain = 'This contact has no email address.';
     assert.equal(friendlySendError(new Error(`${plain} [400]`), 'email').message, plain);

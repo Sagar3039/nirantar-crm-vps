@@ -109,6 +109,7 @@ export async function startEmailWorker({ pool, connect, config = {}, log = () =>
   const syncTimer = sync.enabled ? setInterval(syncTick, 60000) : null;
   const pruneTimer = setInterval(() => pruneInboundSeen(pool).catch(() => {}), 6 * 3600 * 1000);
   return {
+    cx, // the conversations' scheduled emails go out on it too (src/worker.js)
     dispatcher,
     async stop() {
       if (syncTimer) clearInterval(syncTimer);

@@ -4,11 +4,14 @@
  *   new contact assigned to them / handed to them, new or re-assigned opportunity, appointment booked / cancelled,
  *   task assigned, their contact replied, their contact's inbound call was missed.
  * Followers of the contact get replies, missed calls, appointments and new opportunities too; nobody assigned -> the
- * sub-account's admins (agency owners when it has none), in-app only, never whoever did it.
+ * sub-account's admins (agency owners when it has none), never whoever did it. They get it in the bell, and by email
+ * for a NEW website chat, form lead or booking (ownerEmail below: never for imports, bulk actions or API writes).
  * One entry per (kind, record, person): a redelivered event never doubles it. Email copies are marked
  * email_status = 'pending' for the email module (it sends them; until it does, the bell has them).
  * Runs in the outbox worker's transaction (database writes only). Never throws for one bad event.
  */
+import { subAccountLocation } from "../lib/contactLocation.js";
+import { mainZoneForCountry } from "../lib/timezoneRegion.js";
 import { loadContact, loadSubAccount, loadUser } from "./context.js";
 
 const DEFAULTS = { email: true, sms: false, in_app: true, new_lead: true, new_deal: true, appointment_booked: true, unassigned: true };
@@ -51,14 +54,21 @@ async function assignee(db, value, accountId, subAccount) {
   return member ? user : null;
 }
 
-function whenText(value) {
+/** "Dec 11, 2026, 3:00 PM" in the sub-account's time zone (a bare date stays that date); "... UTC" when it has none. */
+export function whenText(value, subAccount) {
   if (!value) return "";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().replace("T", " ").slice(0, 16);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = { month: "short", day: "numeric", year: "numeric" };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return d.toLocaleDateString("en-US", { ...day, timeZone: "UTC" });
+  const home = subAccountLocation(subAccount);
+  const zone = home.timezone || mainZoneForCountry(home.countryCode) || "UTC";
+  const text = d.toLocaleString("en-US", { ...day, hour: "numeric", minute: "2-digit", timeZone: zone }).replace(/[\u00a0\u202f]/g, " ");
+  return zone === "UTC" ? `${text} UTC` : text;
 }
 
 /** staffNotify.inAppEntry */
-function inAppEntry(kind, record, contact, accountId, contactId, { unassigned = false, following = false } = {}) {
+function inAppEntry(kind, record, contact, accountId, contactId, { unassigned = false, following = false, subAccount = null } = {}) {
   const base = `/account/${accountId}`;
   const who = contact ? contactName(contact) : record.contact_name || "";
   if (kind === "contact_assigned") return { title: `Contact assigned to you: ${contactName(record)}`, body: "This contact is now yours.", link: `${base}/contacts/${contactId || record.id}` };
@@ -76,14 +86,14 @@ function inAppEntry(kind, record, contact, accountId, contactId, { unassigned = 
   }
   if (kind === "appointment_booked" || kind === "appointment_cancelled") {
     const verb = kind === "appointment_booked" ? "booked" : "cancelled";
-    return { title: `Appointment ${verb}: ${record.title || "Appointment"}`, body: [who, whenText(record.start_time), unassigned && "no host assigned"].filter(Boolean).join(" · ") || `An appointment with you was ${verb}.`, link: `${base}/calendars` };
+    return { title: `Appointment ${verb}: ${record.title || "Appointment"}`, body: [who, whenText(record.start_time, subAccount), unassigned && "no host assigned"].filter(Boolean).join(" · ") || `An appointment with you was ${verb}.`, link: `${base}/calendars` };
   }
   if (kind === "missed_call") {
     const from = contact ? contactName(contact) : record.contact_name || record.from_number || "an unknown caller";
-    return { title: `Missed call from ${from}`, body: [record.from_number && record.from_number !== from ? record.from_number : "", whenText(record.created_date || record.created_at)].filter(Boolean).join(" · ") || "Nobody answered this call.", link: contactId ? `${base}/contacts/${contactId}` : `${base}/conversations` };
+    return { title: `Missed call from ${from}`, body: [record.from_number && record.from_number !== from ? record.from_number : "", whenText(record.created_date || record.created_at, subAccount)].filter(Boolean).join(" · ") || "Nobody answered this call.", link: contactId ? `${base}/contacts/${contactId}` : `${base}/conversations` };
   }
   if (kind === "task_assigned" || kind === "task_due") {
-    const due = whenText(record.due_at || record.due_date);
+    const due = whenText(record.due_at || record.due_date, subAccount);
     const link = contactId ? `${base}/contacts/${contactId}` : `${base}/contacts?tab=Tasks`;
     if (kind === "task_due") return { title: `Task due: ${record.title || "Untitled task"}`, body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task assigned to you is due.", link };
     return { title: `Task assigned: ${record.title || "Untitled task"}`, body: [who, due && `Due ${due}`].filter(Boolean).join(" · ") || "A task was assigned to you.", link };
@@ -109,8 +119,10 @@ const safeId = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 300);
 async function write(db, user, kind, event, record, contact, subAccount, idBase, opts = {}, { email = true } = {}) {
   const prefs = prefsOf(user);
   if (prefs.in_app === false && !email) return false;
-  const e = inAppEntry(kind, record, contact, event.subAccountId, event.contactId || null, opts);
-  const wantsEmail = email && prefs.email !== false && prefs[EMAIL_SWITCH[kind]] !== false && !(EMAIL_SWITCH[kind] === "email_messages" && prefs.email_messages !== true);
+  const e = inAppEntry(kind, record, contact, event.subAccountId, event.contactId || null, { ...opts, subAccount });
+  // emails about messages are off until switched on, except a new website chat nobody is assigned to (ownerEmail)
+  const messagesOff = EMAIL_SWITCH[kind] === "email_messages" && prefs.email_messages !== true && !opts.unassigned;
+  const wantsEmail = email && prefs.email !== false && prefs[EMAIL_SWITCH[kind]] !== false && !messagesOff;
   const { rowCount } = await db.query(
     `INSERT INTO staff_notifications (id, user_id, sub_account_id, sub_account_name, agency_id, type, title, body, link, record_id, contact_id, email_status)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING`,
@@ -135,6 +147,55 @@ async function managers(db, accountId, subAccount) {
   const out = [];
   for (const id of ids) out.push(await loadUser(db, id));
   return out.filter(Boolean);
+}
+
+const OWNER_EMAILS_PER_HOUR = 20;
+
+/**
+ * Is this something the admins are emailed about when nobody is assigned? Only what a visitor just did themselves:
+ *   a new website chat   the visitor's first message in 24 hours (not every message)
+ *   a new form lead      the contact a public form made, when that form emails nobody itself
+ *   a new booking        made on a booking page
+ * Imports, bulk actions, API writes, syncs and workflows never match, nor anything that happened over an hour ago (a
+ * backfill, or a worker catching up). Not when a live workflow hands contacts to the team: the assignee hears of it.
+ */
+async function ownerEmail(db, kind, event, record) {
+  const at = Date.parse(record.created_date || record.created_at || "");
+  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > HOUR_MS) return false;
+  const account = event.subAccountId;
+  if (kind === "client_reply") {
+    if (record.type !== "live_chat" || !String(record.id || "").startsWith("lc_")) return false;
+    const { rows } = await db.query(
+      `SELECT NOT EXISTS (SELECT 1 FROM activities p WHERE p.sub_account_id = a.sub_account_id AND p.contact_id = a.contact_id AND p.type = 'live_chat'
+                             AND p.direction = 'inbound' AND p.created_at > a.created_at - interval '24 hours' AND (p.created_at, p.id) < (a.created_at, a.id)) AS first
+         FROM activities a WHERE a.sub_account_id = $1 AND a.id = $2`,
+      [account, record.id],
+    );
+    if (rows[0]?.first !== true) return false;
+  } else if (kind === "new_lead") {
+    if (record.created_source !== "form") return false;
+    const { rows } = await db.query(
+      `SELECT notification FROM form_submissions WHERE sub_account_id = $1 AND contact_id = $2 AND contact_created AND created_at > now() - interval '1 hour'
+        ORDER BY created_at DESC LIMIT 1`,
+      [account, event.contactId || record.id],
+    );
+    if (!rows.length || rows[0].notification) return false;
+  } else if (kind !== "appointment_booked" || record.source !== "public_booking") return false;
+  const { rows: assigning } = await db.query(
+    `SELECT 1 FROM automations WHERE sub_account_id = $1 AND status = 'active' AND deleted_at IS NULL AND doc::text LIKE '%"assign_user"%' LIMIT 1`,
+    [account],
+  );
+  return !assigning.length;
+}
+
+/** At most one email an hour about a contact, and OWNER_EMAILS_PER_HOUR in all (a flood of spam leads stays in the bell). */
+async function underOwnerLimit(db, uid, event, record) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n, (count(*) FILTER (WHERE contact_id = $3))::int AS same FROM staff_notifications
+      WHERE user_id = $1 AND sub_account_id = $2 AND email_status IS NOT NULL AND created_at > now() - interval '1 hour'`,
+    [uid, event.subAccountId, event.contactId || record.contact_id || ""],
+  );
+  return rows[0].n < OWNER_EMAILS_PER_HOUR && rows[0].same === 0;
 }
 
 async function notifyOne(db, event) {
@@ -167,11 +228,14 @@ async function notifyOne(db, event) {
     }
   }
   if (!user) {
-    if (!UNASSIGNED_FANOUT.has(kind) || isBulkOrAutomated(record) || (kind === "new_lead" && record.created_source === "form")) return "no_assignee";
+    if (!UNASSIGNED_FANOUT.has(kind) || isBulkOrAutomated(record)) return "no_assignee";
+    const mail = await ownerEmail(db, kind, event, record);
     let n = 0;
     for (const m of await managers(db, event.subAccountId, subAccount)) {
-      if (m.id === actor || prefsOf(m).unassigned === false) continue;
-      if (await write(db, m, kind, event, record, contact, subAccount, idBase, { unassigned: true }, { email: false })) n++;
+      const prefs = prefsOf(m);
+      if (m.id === actor || prefs.unassigned === false) continue;
+      const email = mail && !(kind === "new_lead" && prefs.email_forms === false) && (await underOwnerLimit(db, m.id, event, record));
+      if (await write(db, m, kind, event, record, contact, subAccount, idBase, { unassigned: true }, { email })) n++;
     }
     return n ? "admins" : "no_assignee";
   }

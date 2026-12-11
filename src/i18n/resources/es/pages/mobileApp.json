@@ -1,0 +1,55 @@
+{
+  "title": "App móvil",
+  "description": "Usa {{app}} en tu teléfono como cualquier otra app, con notificaciones de nuevos prospectos, mensajes y reservas.",
+  "this_device": "Instalar en este dispositivo",
+  "wrong_address": "No se puede instalar desde esta dirección web. Abre la app desde su dirección principal (donde inicias sesión) para instalarla.",
+  "installed": "Instalada",
+  "installed_body": "Estás usando la app instalada en este dispositivo. Activa las notificaciones más abajo para recibir avisos cuando esté cerrada.",
+  "installed_toast": "{{app}} está instalada. Ábrela desde tu pantalla de inicio o tu lista de apps.",
+  "add_body": "Agrega {{app}} a este dispositivo. Se abre en su propia ventana, desde tu pantalla de inicio o tu lista de apps.",
+  "install": "Instalar {{app}}",
+  "lead": {
+    "ios-safari": "En este iPhone o iPad:",
+    "ios-other": "En iPhone y iPad, lo más seguro es instalar apps con Safari (otros navegadores pueden hacerlo en iOS 16.4 o posterior, desde su menú Compartir):",
+    "android": "Tu navegador no mostró el botón de instalar (quizá ya esté instalada). Para instalarla desde el menú:",
+    "desktop": "En Chrome o Edge en esta computadora:",
+    "desktop-safari": "En Safari en esta Mac: Archivo > Agregar al Dock (macOS Sonoma o posterior).",
+    "unsupported": "Este navegador no puede instalar apps web. Abre esta página en Chrome o Edge para instalarla, o sigue usándola en una pestaña."
+  },
+  "steps": {
+    "android": {
+      "title": "Teléfono o tableta Android",
+      "1": "Abre este sitio en Chrome (o Samsung Internet, Edge).",
+      "2": "Toca el botón de menú (⋮) arriba a la derecha.",
+      "3": "Toca “Instalar app” o “Agregar a la pantalla de inicio” y confirma."
+    },
+    "ios": {
+      "title": "iPhone o iPad",
+      "1": "Abre este sitio en Safari.",
+      "2": "Toca el botón Compartir (el cuadrado con una flecha) en la barra de herramientas.",
+      "3": "Baja, toca “Agregar a inicio” y luego Agregar.",
+      "4": "Abre la app desde tu pantalla de inicio. Las notificaciones necesitan iOS 16.4 o posterior y solo funcionan desde ahí."
+    },
+    "desktop": {
+      "title": "Computadora",
+      "1": "Chrome o Edge: haz clic en el icono de instalar al final de la barra de direcciones, o abre el menú del navegador y elige Instalar (en Edge: Aplicaciones > Instalar este sitio como una aplicación).",
+      "2": "Safari en una Mac (macOS Sonoma o posterior): Archivo > Agregar al Dock.",
+      "3": "Firefox no puede instalar apps web: úsala en una pestaña o instálala desde Chrome o Edge."
+    }
+  },
+  "notify": {
+    "title": "Recibe avisos en tu teléfono",
+    "body": "Abre la app en tu teléfono, ve a Notificaciones y activa “Push en este dispositivo”. Tú eliges qué avisos recibes; cada teléfono o computadora se activa por separado.",
+    "open": "Abrir ajustes de notificaciones"
+  },
+  "stores": {
+    "title": "App en las tiendas",
+    "description": "Tu agencia también publica {{app}} en las tiendas de apps. Inicia sesión con la misma cuenta que usas aquí.",
+    "ios": "Descárgala en",
+    "android": "Disponible en"
+  },
+  "others": {
+    "title": "Otros teléfonos y computadoras",
+    "description": "Abre la dirección de esta página en el dispositivo y sigue los pasos que le corresponden."
+  }
+}

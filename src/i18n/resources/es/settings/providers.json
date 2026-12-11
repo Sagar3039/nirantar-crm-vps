@@ -16,7 +16,7 @@
   "mailbox_name": "Tu buzón (Gmail / Outlook)",
   "mailbox_connect": "Conéctalo en Sincronización de correo.",
   "routing_title": "Cómo se envían los mensajes",
-  "routing_description": "El enrutamiento que usa Conversaciones hoy. El servicio de SMS se elige en Configuración → Proveedor de SMS; el resto es automático.",
+  "routing_description": "Cómo salen tus mensajes hoy. Es automático.",
   "routing_msg91": "Los SMS se envían a través de MSG91, y solo cuando coinciden con una plantilla DLT aprobada (Configuración → Proveedor de SMS, Cumplimiento). WhatsApp y las llamadas pasan por Twilio.",
   "routing_twilio": "Los SMS, MMS, WhatsApp y llamadas pasan por Twilio.",
   "routing_email": "El correo se envía desde el buzón de Gmail / Outlook conectado del remitente cuando tiene uno (puede elegir cuál en el editor); si no, a través del servicio de correo de esta subcuenta (Configuración → Servicios de correo).",

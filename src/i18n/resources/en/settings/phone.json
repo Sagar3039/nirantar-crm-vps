@@ -6,11 +6,16 @@
     "sub_failed": "Could not create the Twilio subaccount",
     "title_own": "Use this sub-account's own Twilio",
     "title": "Connect Twilio",
-    "description_shared": "This sub-account uses the agency's Twilio account. Give it its own to keep its numbers, usage and A2P registration separate.",
-    "description": "Calls and texts need a Twilio account. Paste its Account SID and Auth Token (console.twilio.com), or create a Twilio subaccount under the agency's account.",
+    "description_shared": "This sub-account uses your agency's Twilio account. Connect its own here to keep its numbers and bills separate.",
+    "description": "Connect a phone service to call and text your customers from here.",
+    "explain": {
+      "what": "Twilio is the phone company that carries your calls and texts. You need an account with them.",
+      "cost": "Twilio bills you directly for what you use, usually a few cents for each text or minute, plus a small monthly fee for your number.",
+      "where": "Sign in at <a>console.twilio.com</a>. Your Account SID and Auth Token are on the first page, under Account Info. Copy both and paste them here."
+    },
     "account_sid": "Account SID",
     "auth_token": "Auth Token",
-    "token_note": "The token is checked with Twilio and stored encrypted; it is never shown again. The browser dialer's API key and TwiML App are created for you.",
+    "token_note": "We check the token with Twilio and store it safely. It is never shown again, and calling from your browser is set up for you.",
     "create_sub": "Create a Twilio subaccount"
   },
   "buy": {

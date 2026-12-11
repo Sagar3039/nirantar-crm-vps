@@ -16,7 +16,7 @@ import {
 import { DAYS, RING_MODES, priceLabel, routingForm, routingPatch, searchFilters, searchAttempts } from "@/lib/phoneSystemModel";
 import { phoneSearchDefaults } from "@/lib/timezoneRegion";
 import { readSubAccount } from "@/lib/tenancyWrites";
-import { useTranslation } from "@/i18n/react";
+import { Trans, useTranslation } from "@/i18n/react";
 import { formatRegion, isEnglish } from "@/i18n/format";
 
 const input = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink disabled:opacity-60";
@@ -67,6 +67,13 @@ export function ConnectTwilioSection({ accountId, status, canEdit, canConnectTwi
       title={status?.connected ? t("phone.connect.title_own") : t("phone.connect.title")}
       description={status?.shared_from ? t("phone.connect.description_shared") : t("phone.connect.description")}
     >
+      <ul className="mb-4 list-disc space-y-1 pl-5 text-[12.5px] leading-5 text-ink-2">
+        <li>{t("phone.connect.explain.what")}</li>
+        <li>{t("phone.connect.explain.cost")}</li>
+        <li>
+          <Trans t={t} i18nKey="phone.connect.explain.where" components={{ a: <a className="text-blue-300 underline underline-offset-2 hover:text-blue-200" href="https://console.twilio.com" target="_blank" rel="noopener noreferrer" /> }} />
+        </li>
+      </ul>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={label}>{t("phone.connect.account_sid")}
           <input className={`${input} mt-1 font-mono`} value={sid} onChange={(e) => setSid(e.target.value)} placeholder="AC..." disabled={!canEdit || !!busy} autoComplete="off" />
@@ -77,7 +84,8 @@ export function ConnectTwilioSection({ accountId, status, canEdit, canConnectTwi
       </div>
       <p className="mt-2 text-[12px] text-ink-3">{t("phone.connect.token_note")}</p>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        {canConnectTwilio && (
+        {/* a Twilio subaccount is made under the agency's Twilio: without one (shared_from) it can only fail */}
+        {canConnectTwilio && status?.shared_from && (
           <Button variant="outline" size="sm" onClick={createSub} disabled={!!busy}>
             {busy === "sub" ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <Plus aria-hidden="true" className="h-3.5 w-3.5" />}
             {t("phone.connect.create_sub")}
@@ -328,8 +336,8 @@ export function CallHandlingSection({ accountId, canEdit }) {
           <label className="inline-flex items-center gap-2 text-[12.5px] text-ink-2"><input type="checkbox" checked={f.hours_enabled} onChange={set("hours_enabled")} disabled={dis} /> {t("phone.calls.hours_only")}</label>
           {f.hours_enabled && (
             <>
-              <label className={label}>{t("phone.calls.time_zone")}{/* i18n-ignore: sample zone name below */}
-                <input className={`${input} mt-1`} value={f.timezone} onChange={set("timezone")} disabled={dis} placeholder="Asia/Kolkata" aria-label={t("phone.calls.time_zone")} />
+              <label className={label}>{t("phone.calls.time_zone")}
+                <input className={`${input} mt-1`} value={f.timezone} onChange={set("timezone")} disabled={dis} placeholder={view?.timezone || ""} aria-label={t("phone.calls.time_zone")} />
               </label>
               <div className="grid grid-cols-1 gap-1.5">
                 {DAYS.map(([d]) => [d, t(`phone.calls.days.${d}`)]).map(([d, name]) => (

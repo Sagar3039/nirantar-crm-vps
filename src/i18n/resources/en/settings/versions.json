@@ -1,6 +1,6 @@
 {
   "title": "Version History",
-  "description": "Snapshots are taken before settings changes and bulk contact actions. Restore one to roll back.",
+  "description": "Save a copy of your settings or contacts before a big change. If something goes wrong, restore it.",
   "capture": "Capture Snapshot",
   "capturing": "Capturing…",
   "admin_only_delete": "Only account admins can delete snapshots",
@@ -14,8 +14,8 @@
   },
   "empty": {
     "title": "No snapshots yet",
-    "body_admin": "A snapshot is saved each time you change settings. Capture one now to keep the current state.",
-    "body_member": "Snapshots are saved when an account admin changes settings or runs a bulk contact action."
+    "body_admin": "Capture one now to keep a copy of how things are today.",
+    "body_member": "Account admins save copies here before a big change."
   },
   "row": {
     "settings": "Settings snapshot",

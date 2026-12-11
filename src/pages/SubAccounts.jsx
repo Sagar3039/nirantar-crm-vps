@@ -64,12 +64,6 @@ const statusKey = (a) => (a.lifecycle_status === "paused" ? "paused" : a.status)
 const lifecycleAction = (accountId, action, extra = {}) =>
   vpsCallable("subAccountLifecycle")({ accountId, action, ...extra }).then((r) => r.data);
 
-const PLAN_CONFIG = {
-  starter: { label: "Starter" },
-  pro: { label: "Pro" },
-  enterprise: { label: "Enterprise" },
-};
-
 const emptyForm = {
   name: "", business_type: "", first_name: "", last_name: "",
   email: "", phone: "", phone_country_code: "", address: "",
@@ -103,7 +97,6 @@ export default function SubAccounts() {
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [planFilter, setPlanFilter] = useState("all");
   const [selectedAgencyFilter, setSelectedAgencyFilter] = useState(activeAgencyId || "all");
   const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'table'
 
@@ -306,12 +299,6 @@ export default function SubAccounts() {
       (statusFilter === "trial" && statusKey(a) === "trial") ||
       (statusFilter === "suspended" && ["suspended", "paused"].includes(statusKey(a)));
 
-    const matchesPlan =
-      planFilter === "all" ||
-      (planFilter === "starter" && a.plan === "starter") ||
-      (planFilter === "pro" && a.plan === "pro") ||
-      (planFilter === "enterprise" && a.plan === "enterprise");
-
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
@@ -320,12 +307,12 @@ export default function SubAccounts() {
       a.email?.toLowerCase().includes(q) ||
       a.city?.toLowerCase().includes(q);
 
-    return matchesStatus && matchesPlan && matchesSearch;
+    return matchesStatus && matchesSearch;
   });
 
   const activeCount = scopedAccounts.filter(a => statusKey(a) === "active" && a.lifecycle_status !== "pending_deletion").length;
   const trialCount = scopedAccounts.filter(a => a.status === "trial").length;
-  const enterpriseCount = scopedAccounts.filter(a => a.plan === "enterprise" || a.plan === "pro").length;
+  const stoppedCount = scopedAccounts.filter(a => ["suspended", "paused"].includes(statusKey(a))).length;
   const scopeHint = subAccountScopeHint({
     isPlatformAdmin: Boolean(user?.isPlatformAdmin),
     agencyFilter: selectedAgencyFilter,
@@ -393,15 +380,14 @@ export default function SubAccounts() {
             >
               <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
             </Button>
-            <Button
-              size="sm"
-              disabled={atLimit}
-              title={atLimit ? "Your plan's sub-account limit is reached. Upgrade in Settings → Billing." : undefined}
-              onClick={openNew}
-            >
-              <Plus aria-hidden="true" />
-              Create Sub-Account
-            </Button>
+            {atLimit ? (
+              <Button size="sm" onClick={() => navigate("/settings?tab=billing")}>Upgrade to Add More</Button>
+            ) : (
+              <Button size="sm" onClick={openNew}>
+                <Plus aria-hidden="true" />
+                Create Sub-Account
+              </Button>
+            )}
           </>
         }
       />
@@ -415,7 +401,7 @@ export default function SubAccounts() {
           icon={CheckCircle2}
         />
         <StatCard label="Trialing" value={trialCount} hint="Still onboarding" icon={Clock} />
-        <StatCard label="Pro & Enterprise" value={enterpriseCount} hint="Accounts on paid tiers" icon={Shield} />
+        <StatCard label="Suspended" value={stoppedCount} hint="Paused or suspended" icon={Shield} />
       </StatGrid>
 
       <Section flush>
@@ -550,7 +536,6 @@ export default function SubAccounts() {
           <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
             {filteredAccounts.map((a) => {
               const statusCfg = STATUS_CONFIG[statusKey(a)] || STATUS_CONFIG.active;
-              const planCfg = PLAN_CONFIG[a.plan] || PLAN_CONFIG.starter;
               const location = [a.address, a.city, a.state, a.postal_code].filter(Boolean).join(", ");
               const day = (v) => { const t = v ? new Date(typeof v === "string" ? v : v?.toDate?.() || v) : null; return t && !Number.isNaN(t.getTime()) ? t.toLocaleDateString() : null; };
               return (
@@ -596,11 +581,9 @@ export default function SubAccounts() {
 
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
                     <div><dt className="text-ink-4">Date Added</dt><dd className="text-ink-2">{day(a.created_date || a.created_at) || "—"}</dd></div>
-                    <div><dt className="text-ink-4">Last Login</dt><dd className="text-ink-2">{day(a.last_login_at || a.last_active_at) || "—"}</dd></div>
                   </dl>
                   <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
                     <StatusPill tone={statusCfg.tone}>{statusCfg.label}</StatusPill>
-                    <StatusPill tone="neutral" dot={false}>{planCfg.label}</StatusPill>
                     {user?.isPlatformAdmin && a.agency_id && (
                       <span className="max-w-[140px] truncate text-[12px] text-ink-3">{agencyName(a)}</span>
                     )}
@@ -623,14 +606,12 @@ export default function SubAccounts() {
                   <th className="px-3 font-medium">Contact</th>
                   <th className="px-3 font-medium">Location</th>
                   <th className="px-3 font-medium">Status</th>
-                  <th className="px-3 font-medium">Plan</th>
                   <th className="w-12 px-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-[13px]">
                 {filteredAccounts.map((a) => {
                   const statusCfg = STATUS_CONFIG[statusKey(a)] || STATUS_CONFIG.active;
-                  const planCfg = PLAN_CONFIG[a.plan] || PLAN_CONFIG.starter;
                   return (
                     <tr
                       key={a.id}
@@ -657,7 +638,6 @@ export default function SubAccounts() {
                       </td>
                       <td className="px-3 text-ink-3">{[a.city, a.state].filter(Boolean).join(", ") || "—"}</td>
                       <td className="px-3"><StatusPill tone={statusCfg.tone}>{statusCfg.label}</StatusPill></td>
-                      <td className="px-3 text-ink-2">{planCfg.label}</td>
                       <td className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {accountMenu(a)}
                       </td>

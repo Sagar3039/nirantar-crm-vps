@@ -143,8 +143,8 @@
     "unicode": "Los emojis o caracteres especiales acortan cada segmento ({{n}} caracteres).",
     "selectMessage": "Selecciona un mensaje…",
     "noSms": "Aún no hay fragmentos de SMS. Crea uno en Conversaciones → Fragmentos o en Marketing → Plantillas.",
-    "waMedia": "Imágenes, PDF, audio o video, enviados por URL desde el almacenamiento de medios.",
-    "mms": "Las imágenes convierten el texto en un MMS (compatible en EE. UU. y Canadá).",
+    "waMedia": "Imágenes, PDF, audio o video del almacenamiento de medios. Hasta 5 archivos de 5 MB.",
+    "mms": "Las imágenes convierten el texto en un MMS (compatible en EE. UU. y Canadá). Hasta 5 archivos de 5 MB.",
     "dlt": "Se envía por MSG91 con el encabezado de remitente DLT de la plantilla que coincida, solo como texto. Si el mensaje (con las etiquetas de combinación completadas) no coincide con ninguna plantilla DLT aprobada, el paso falla y no se envía nada.",
     "waNote": "Se envía por el proveedor de WhatsApp de Configuración → WhatsApp (Twilio o WhatsApp Business Platform). WhatsApp solo entrega mensajes libres dentro de las 24 horas siguientes al último mensaje del contacto; usa “Enviar plantilla de WhatsApp” para llegar a los contactos fuera de ese plazo. Se omite para los contactos con No molestar (DND) de WhatsApp.",
     "smsDnd": "Se omite para los contactos con No molestar (DND) de SMS activado.",
@@ -165,14 +165,15 @@
     "emailTemplate": "Plantilla de correo",
     "selectTemplate": "Selecciona una plantilla…",
     "noEmailTemplates": "Aún no hay plantillas de correo. Crea una en Marketing → Plantillas.",
-    "emailFiles": "Archivos del almacenamiento de medios, hasta 10 MB en total (buzones de Outlook: 3 MB).",
+    "emailFiles": "Hasta 5 archivos del almacenamiento de medios, de 5 MB cada uno y 10 MB en total (buzones de Outlook: 3 MB).",
     "fromName": "Nombre del remitente (opcional)",
     "fromNameHint": "Vacío: el nombre de remitente de la subcuenta en Configuración de correo; si no, el predeterminado de la agencia.",
     "fromNamePlaceholder": "p. ej., Soporte de Acme",
     "fromEmail": "Correo del remitente (opcional)",
     "fromEmailHint": "Se usa cuando el correo sale por el servicio de correo de la subcuenta (sin buzón conectado). Debe estar en el dominio de envío verificado.",
     "fromEmailPlaceholder": "p. ej., hola@tudominio.com",
-    "emailNote": "Se envía desde el buzón de Gmail / Outlook conectado del propietario del flujo de trabajo; si no hay, por el servicio de correo de la subcuenta (o de la agencia). Se omite para los contactos con No molestar (DND) de correo activado."
+    "emailNote": "Se envía desde el buzón de Gmail / Outlook conectado del propietario del flujo de trabajo; si no hay, por el servicio de correo de la subcuenta (o de la agencia). Se omite para los contactos con No molestar (DND) de correo activado.",
+    "fileTooBig": "«{{name}}» es demasiado grande. Cada archivo puede pesar hasta {{max}}."
   },
   "x": {
     "contactOwner": "El usuario asignado del contacto",
@@ -391,5 +392,23 @@
   },
   "end": {
     "note": "El contacto sale de este flujo de trabajo aquí; no se ejecuta nada después de este paso para él. No hay nada que configurar."
+  },
+  "contact": {
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "tags": "Etiquetas",
+    "nextSteps": "Ejecutar los siguientes pasos para",
+    "nextStepsHint": "A quién escribe y actualiza el resto de este flujo de trabajo.",
+    "sameContact": "El contacto que ya está en este flujo de trabajo",
+    "newContact": "El contacto que agrega este paso",
+    "foundContact": "El contacto que encuentra este paso",
+    "duplicates": "Si alguien ya tiene este correo, se actualizan sus datos. Si alguien ya tiene este teléfono, se deja como está. No se agregan duplicados.",
+    "findHint": "Escribe un correo o un teléfono, o inserta un campo desde el menú. Primero se busca por correo.",
+    "notFound": "Si no se encuentra a nadie",
+    "notFoundEnd": "Terminar el flujo de trabajo",
+    "notFoundContinue": "Continuar con el siguiente paso",
+    "deleteNote": "El contacto pasa a la papelera, donde puedes restaurarlo, y este flujo de trabajo termina para él. Los pasos siguientes no se ejecutan."
   }
 }

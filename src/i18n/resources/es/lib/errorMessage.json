@@ -1,0 +1,24 @@
+{
+  "what": {
+    "email": "Este correo",
+    "whatsapp": "Este mensaje de WhatsApp",
+    "sms": "Este mensaje"
+  },
+  "service": {
+    "email": "servicio de correo",
+    "messaging": "servicio de mensajería"
+  },
+  "settings": {
+    "email": "Configuración → Servicios de correo",
+    "phone": "Configuración → Sistema telefónico"
+  },
+  "try_again": "{{what}} no se pudo enviar. Inténtalo de nuevo en un momento.",
+  "not_set_up": {
+    "email": "Todavía no se pueden enviar correos porque el correo no está configurado. Configúralo en Configuración → Servicios de correo o pídeselo a tu administrador.",
+    "whatsapp": "Todavía no se pueden enviar mensajes de WhatsApp porque no hay un número de WhatsApp conectado. Conéctalo en Configuración → WhatsApp o pídeselo a tu administrador.",
+    "sms": "Todavía no se pueden enviar mensajes de texto porque no hay un número de teléfono conectado. Conéctalo en Configuración → Sistema telefónico o pídeselo a tu administrador."
+  },
+  "sender": "{{what}} no se pudo enviar porque la dirección del remitente aún no está verificada en el {{service}}. Pide a tu administrador que la verifique en {{settings}}.",
+  "auth": "{{what}} no se pudo enviar porque el {{service}} no está bien conectado. Pide a tu administrador que revise {{settings}}.",
+  "outage": "{{what}} no se pudo enviar porque el {{service}} no está disponible en este momento. Inténtalo más tarde o pide a tu administrador que revise {{settings}}."
+}

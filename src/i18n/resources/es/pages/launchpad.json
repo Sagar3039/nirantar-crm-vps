@@ -2,16 +2,7 @@
   "title": "Plataforma de inicio de la agencia",
   "desc": "Hola, {{name}}: esta es tu guía de configuración personalizada con todo lo que necesitas para poner en marcha tu agencia.",
   "there": "equipo",
-  "tabs": {
-    "foundational": "Configuración básica",
-    "brand": "Marca y facturación",
-    "lead": "Generación de prospectos"
-  },
-  "progress": {
-    "foundational": "Progreso de la configuración básica",
-    "brand": "Progreso de marca y facturación",
-    "lead": "Progreso de generación de prospectos"
-  },
+  "progress": "Progreso de la configuración",
   "done_of": "{{n}} de {{total}} pasos completados",
   "done": "Listo",
   "todo": "Pendiente",
@@ -23,7 +14,7 @@
     },
     "logo": {
       "title": "Agrega el logotipo de tu marca",
-      "desc": "Sube logotipos claros y oscuros para personalizar la barra lateral del CRM, la página de inicio de sesión y los portales de clientes.",
+      "desc": "Sube logotipos claros y oscuros. Aparecen en la barra lateral para todos en tu agencia y sus subcuentas.",
       "action": "Subir logotipo"
     },
     "email": {
@@ -39,30 +30,10 @@
       "desc": "Crea un espacio de trabajo aislado para un cliente o sector, con sus propios contactos, calendarios y embudos.",
       "action": "Agregar subcuenta"
     },
-    "domain": {
-      "title": "Configura el dominio de marca blanca",
-      "desc": "Apunta un registro CNAME para que tus clientes usen el CRM en tu dominio personalizado (p. ej., app.tuagencia.com).",
-      "action": "Configurar dominio personalizado"
-    },
-    "api_domain": {
-      "title": "Configura el dominio de API y enlaces de marca",
-      "desc": "Usa tu propio dominio de marca para formularios públicos, encuestas y enlaces de reserva de calendario.",
-      "action": "Configurar dominio de API"
-    },
-    "billing": {
-      "title": "Conecta facturación y pagos",
-      "desc": "Configura tu proveedor de pagos para automatizar el cobro de suscripciones, la refacturación SaaS y los monederos de clientes.",
-      "action": "Configurar pagos"
-    },
     "snapshots": {
       "title": "Crea una instantánea de cuenta",
       "desc": "Agrupa flujos de trabajo, embudos de venta, calendarios y campos personalizados en plantillas reutilizables por sector para implementarlas en clientes con un clic.",
       "action": "Administrar instantáneas"
-    },
-    "subaccount_prospecting": {
-      "title": "Busca nuevos clientes",
-      "desc": "Usa la búsqueda de negocios locales y los informes de auditoría automáticos para generar prospectos.",
-      "action": "Abrir marketing"
     }
   }
 }

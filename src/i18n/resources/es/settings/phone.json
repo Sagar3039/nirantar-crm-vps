@@ -6,11 +6,16 @@
     "sub_failed": "No se pudo crear la subcuenta de Twilio",
     "title_own": "Usar el Twilio propio de esta subcuenta",
     "title": "Conectar Twilio",
-    "description_shared": "Esta subcuenta usa la cuenta de Twilio de la agencia. Dale una propia para mantener separados sus números, su consumo y su registro A2P.",
-    "description": "Las llamadas y los mensajes de texto necesitan una cuenta de Twilio. Pega su Account SID y su Auth Token (console.twilio.com), o crea una subcuenta de Twilio dentro de la cuenta de la agencia.",
+    "description_shared": "Esta subcuenta usa la cuenta de Twilio de tu agencia. Conecta aquí una propia para mantener separados sus números y sus cobros.",
+    "description": "Conecta un servicio telefónico para llamar y enviar mensajes a tus clientes desde aquí.",
+    "explain": {
+      "what": "Twilio es la compañía telefónica por la que pasan tus llamadas y mensajes. Necesitas una cuenta con ellos.",
+      "cost": "Twilio te cobra directamente lo que uses: normalmente unos centavos por mensaje o minuto, más una pequeña cuota mensual por tu número.",
+      "where": "Inicia sesión en <a>console.twilio.com</a>. Tu Account SID y tu Auth Token están en la primera página, en Account Info. Copia los dos y pégalos aquí."
+    },
     "account_sid": "Account SID",
     "auth_token": "Auth Token",
-    "token_note": "El token se verifica con Twilio y se guarda cifrado; nunca se vuelve a mostrar. La clave de API y la TwiML App del marcador del navegador se crean por ti.",
+    "token_note": "Verificamos el token con Twilio y lo guardamos de forma segura. No se vuelve a mostrar, y las llamadas desde tu navegador quedan listas.",
     "create_sub": "Crear una subcuenta de Twilio"
   },
   "buy": {

@@ -802,7 +802,7 @@ export default function Team({ inSettings = false }) {
                 className={selectCls}
               >
                 <option value="all">{t("team.roster.all_roles")}</option>
-                {["platform_admin", "agency_owner", "sub_account_admin", "staff", "viewer"].map((r) => (
+                {[...(canGrantOwnerRoles ? ["platform_admin"] : []), "agency_owner", "sub_account_admin", "staff", "viewer"].map((r) => (
                   <option key={r} value={r}>{roleLabel(r)}</option>
                 ))}
               </select>

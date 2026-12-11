@@ -40,6 +40,18 @@ const COLS = new Set(["steps", "status", "current_node_id", "wait_node_id", "res
 const compileErrorMessage = (err) => `This workflow can't run: ${err?.message || "its steps are invalid"} Open it in the builder and fix the steps, then publish it again.`;
 
 /** The outbox actor of a workflow's writes (sources.stampFromActor reads it back). Test runs stamp the hop limit. */
+/** "Dec 12, 2026, 3:20 AM" in the account's time zone, for the step log. */
+function waitTime(iso, run = null) {
+  const zone = (run && accountTimeZone(run)) || "UTC";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || "");
+  const text = d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone }).replace(/[\u00a0\u202f]/g, " ");
+  return zone === "UTC" ? `${text} UTC` : text;
+}
+
+/** A failed step's reason as the person reading the log can act on it. */
+const plainError = (msg) => (/^Twilio is not configured/i.test(msg) ? "No phone number is connected yet, so this was not sent. Connect one in Settings > Phone System." : msg);
+
 export const workflowActor = (run) => ({
   type: "workflow", id: run.automation.id, name: run.automation.name || "Workflow", source: "workflow", run_id: run.runId,
   hops: run.isTest ? engine.MAX_AUTOMATION_HOPS : (Number(run.hops) || 0) + 1, ...(run.isTest ? { test: true } : {}),
@@ -120,7 +132,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
       appointment = await anchorAppointment(S);
       if (!appointment) return { continueNow: "The contact has no appointment to wait for - continuing." };
       anchorMs = Date.parse(appointment.start_time);
-      label = `the appointment start (${appointment.start_time})`;
+      label = `the appointment start (${waitTime(appointment.start_time, S.run)})`;
     }
     const target = anchorMs + (direction === "after" ? 1 : -1) * amount * unitMs;
     if (target <= now) return { continueNow: `The time ${amount} ${config.unit} ${direction} ${label} has already passed - continuing.` };
@@ -146,7 +158,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
     const moved = anchor.target && new Date(Math.min(target, now + EVENT_WAIT_MAX_MS)).toISOString() !== anchor.target;
     if (target > now + 30000) {
       const resumeAt = new Date(Math.min(target, now + EVENT_WAIT_MAX_MS)).toISOString();
-      return { action: "repark", resumeAt, message: moved ? `The appointment moved to ${appt.start_time} - now waiting until ${resumeAt}.` : null };
+      return { action: "repark", resumeAt, message: moved ? `The appointment moved to ${waitTime(appt.start_time)} - now waiting until ${waitTime(resumeAt)}.` : null };
     }
     return { action: "continue", message: moved ? `The appointment moved to ${appt.start_time} - that time has passed, continuing.` : null };
   }
@@ -185,6 +197,9 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
     const key = `${S.runId}:${node.id}:${S.seq}`;
     const x = { cfg: node.config || {}, run, ctx: S.ctx, node, services, key, db: pool, isTest: S.isTest };
     const contactBefore = run.contact;
+    const opportunityBefore = run.opportunity;
+    const contextOpportunityBefore = run.contextOpportunity;
+    const aliasesBefore = run.assignedAliases;
     const logLength = S.steps.length;
     const aiBefore = run.aiOutput;
     const actor = workflowActor(run);
@@ -193,6 +208,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
       logStep(S.steps, { ...lg, status: "success", message, ...(attemptsBefore ? { attempts: attemptsBefore + 1 } : {}) });
       const extra = {};
       if (run.aiOutput !== aiBefore) extra.ai_output = run.aiOutput;
+      if (run.opportunity?.id !== opportunityBefore?.id) extra.opportunity_id = run.opportunity?.id || null;
       if (run.goalReached) {
         extra.goal_reached_at = new Date().toISOString();
         extra.goal_node_id = node.id;
@@ -237,6 +253,10 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
       S.steps.length = logLength;
       if (err instanceof LeaseLost) throw err;
       run.contact = contactBefore;
+      run.opportunity = opportunityBefore;
+      run.contextOpportunity = contextOpportunityBefore;
+      run.assignedAliases = aliasesBefore;
+      run.contactSwitched = false;
       run.aiOutput = aiBefore;
       run.goalReached = false;
       run.endWorkflow = false;
@@ -297,7 +317,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
           type: "appointment", appointment_id: out.appointment.id, direction: out.direction, amount: Number(node.config.amount) || 0,
           unit: node.config.unit, if_cancelled: node.config.if_cancelled === "continue" ? "continue" : "stop", node_id: node.id, target: out.resumeAt,
         } : null;
-        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting until ${out.resumeAt} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` });
+        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting until ${waitTime(out.resumeAt, run)} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` });
         return park(S, {
           current_node_id: entry.next, wait_node_id: node.id, resume_at: out.resumeAt, wait_for_reply: false, wait_for_link: null, jump_count: S.jumps,
           wait_anchor: anchor, wait_anchor_appointment_id: anchor ? anchor.appointment_id : null, ...flow.watchFields(program, entry.next),
@@ -315,7 +335,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
           await step(S, { current_node_id: cursor || null });
           continue;
         }
-        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting until ${resumeAt} (${node.config.time} in ${tz}).` });
+        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting until ${waitTime(resumeAt, run)} (${node.config.time} in ${tz}).` });
         return park(S, { current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, jump_count: S.jumps, ...flow.watchFields(program, entry.next) });
       }
 
@@ -340,7 +360,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
           await step(S, { current_node_id: cursor || null, last_wait_result: ctx.workflow.last_wait_result });
           continue;
         }
-        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting for ${flow.waitEventLabel(we)} until ${resumeAt}.` });
+        logStep(S.steps, { ...lg, status: "waiting", message: `Waiting for ${flow.waitEventLabel(we)} until ${waitTime(resumeAt, run)}.` });
         return park(S, { current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, jump_count: S.jumps, ...flow.watchFields(program, entry.next, we) });
       }
 
@@ -356,7 +376,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
           await step(S, { current_node_id: cursor || null });
           continue;
         }
-        logStep(S.steps, { ...lg, status: "waiting", message: forReply ? `Waiting for a reply until ${resumeAt}.` : forLink ? `Waiting for a click on the trigger link until ${resumeAt}.` : `Waiting until ${resumeAt}.` });
+        logStep(S.steps, { ...lg, status: "waiting", message: forReply ? `Waiting for a reply until ${waitTime(resumeAt, run)}.` : forLink ? `Waiting for a click on the trigger link until ${waitTime(resumeAt, run)}.` : `Waiting until ${waitTime(resumeAt, run)}.` });
         return park(S, { current_node_id: entry.next, wait_node_id: node.id, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, jump_count: S.jumps, ...flow.watchFields(program, entry.next) });
       }
 
@@ -412,11 +432,14 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
       run.currentNodeId = node.id;
       const attemptsBefore = pendingRetry && pendingRetry.node_id === node.id ? Number(pendingRetry.attempts) || 0 : 0;
       run.currentAttempt = attemptsBefore + 1;
+      const opportunityBefore = run.opportunity || run.contextOpportunity || null;
       const out = await runAction(S, node, entry, { lg, attemptsBefore, singleStep });
       pendingRetry = null;
       if (out.ok) {
         if (run.contact) ctx.contact = { ...run.contact };
         if (run.assignedAliases) ctx.assignedAliases = run.assignedAliases;
+        if (run.contactSwitched) await switchContact(S);
+        else if ((run.opportunity || run.contextOpportunity || null) !== opportunityBefore) ctx.opportunity = run.opportunity || run.contextOpportunity || null;
         if (run.aiOutput) ctx.workflow = { ...(ctx.workflow || {}), ai_output: run.aiOutput };
         run.goalReached = false;
         if (run.endWorkflow || singleStep) break;
@@ -425,7 +448,7 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
       }
       const err = out.error;
       const attempt = attemptsBefore + 1;
-      const msg = err?.message || String(err || "Failed");
+      const msg = plainError(err?.message || String(err || "Failed"));
       if (!S.isTest && engine.isRetryableError(err) && attempt < MAX_SEND_ATTEMPTS) {
         const i = Math.min(attempt - 1, RETRY_BACKOFF_MS.length - 1);
         const resumeAt = new Date(Date.now() + RETRY_BACKOFF_MS[i]).toISOString();
@@ -444,13 +467,26 @@ export function createRunner({ pool, services, owner = `wf_${process.pid}_${rand
 
   /* ---- state of a claimed run ---------------------------------------------------------------------------------- */
 
+  /** A Create / Find contact step moved the run to another contact: what the next steps read is theirs, not the old one's. */
+  async function switchContact(S) {
+    const { run, ctx, automation } = S;
+    run.contactSwitched = false;
+    if (run.recordCollection !== "Appointment") ctx.appointment = null;
+    delete ctx.activeWorkflowIds;
+    ctx.opportunity = run.opportunity || null;
+    Object.assign(ctx, await withOpportunity(pool, ctx, automation.sub_account_id, [automation]));
+    await withConditionData(pool, ctx, automation.sub_account_id, [automation], run.subAccount);
+    run.contextOpportunity = ctx.opportunity || null;
+  }
+
   async function stateFor(claimed, automation, extraCtx = {}) {
     const subAccount = await loadSubAccount(pool, claimed.sub_account_id);
     const contactRaw = claimed.contact_id ? await loadContact(pool, claimed.sub_account_id, claimed.contact_id) : null;
     const record = claimed.record_id && claimed.record_collection && claimed.record_collection !== "Contact"
       ? await sources.loadRecord(pool, claimed.sub_account_id, claimed.record_collection, claimed.record_id) : null;
-    const oppId = claimed.opportunity_id || (claimed.record_collection === "Deal" ? claimed.record_id : null);
-    let opportunity = oppId && claimed.record_collection === "Deal" && record ? record : null;
+    // The opportunity the run is about: the triggering one, or the one a Create / update opportunity step wrote since.
+    let opportunity = claimed.record_collection === "Deal" && record ? record : null;
+    if (claimed.opportunity_id && claimed.opportunity_id !== opportunity?.id) opportunity = (await sources.loadRecord(pool, claimed.sub_account_id, "Deal", claimed.opportunity_id)) || opportunity;
     if (opportunity && opportunity.sub_account_id !== claimed.sub_account_id) opportunity = null;
     if (!opportunity && claimed.record_collection === "Deal" && claimed.trigger_payload?.record) opportunity = claimed.trigger_payload.record;
     let ctx = {

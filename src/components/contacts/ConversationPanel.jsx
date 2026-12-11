@@ -14,6 +14,10 @@ export default function ConversationPanel({
   setSelectedNumber,
   defaultNumber = "",
   conversationNumber = "",
+  smsOff = false, // no way to text yet (hooks/useTextingSetup.js)
+  phoneOff = false,
+  attachments = [],
+  setAttachments,
   twilioNumbers = [],
   msgSending = false,
   msgError = "",
@@ -51,6 +55,10 @@ export default function ConversationPanel({
       setSelectedNumber={setSelectedNumber}
       defaultNumber={defaultNumber}
       conversationNumber={conversationNumber}
+      smsOff={smsOff}
+      phoneOff={phoneOff}
+      attachments={attachments}
+      setAttachments={setAttachments}
       emailSubject={emailSubject}
       setEmailSubject={setEmailSubject}
       mailboxProvider={mailboxProvider}

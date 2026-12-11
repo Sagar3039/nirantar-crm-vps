@@ -1,8 +1,9 @@
 {
   "title": "Invoices",
-  "desc": "Send invoices by email or SMS with a hosted page your customer can pay online. Overdue invoices get automatic reminders.",
+  "desc": "Send invoices by email or SMS. Your customer opens a page with the invoice and how to pay. Overdue invoices get automatic reminders.",
   "new": "New Invoice",
   "not_connected": "Connect your payment gateway (or turn on Test mode) in Settings so customers can pay online. You can still create invoices and record manual payments.",
+  "by_hand": "Customers pay you directly for now. Put your bank details in the invoice's notes, and mark the invoice as paid when the money arrives.",
   "search": "Search invoices…",
   "filter_label": "Filter invoices",
   "filter": {

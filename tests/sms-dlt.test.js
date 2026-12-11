@@ -84,6 +84,15 @@ describe('India SMS: settings wiring', () => {
     assert.match(read('src/components/settings/subaccount/ComplianceSettings.jsx'), /<DltRegistry accountId=\{accountId\} canEdit=\{canEdit\} \/>/);
   });
 
+  it('the India-only screens are offered to sub-accounts in India, or already on MSG91', () => {
+    const hook = read('src/hooks/useIndiaSms.js');
+    assert.match(hook, /countryCode === "IN"/);
+    assert.match(hook, /india \|\| isMsg91/);
+    assert.match(read('src/components/SubAccountLayout.jsx'), /item\.id !== "sms-provider" \|\| indiaSms/);
+    assert.match(read('src/pages/account/AccountSettings.jsx'), /<ComplianceSettings accountId=\{accountId\} canEdit=\{isAdmin\} india=\{indiaSms\} \/>/);
+    assert.match(read('src/components/settings/subaccount/ComplianceSettings.jsx'), /india \? picked \|\| "india" : "us"/);
+  });
+
   it('the callable and its functions are registered with a region; the collections are server-only', () => {
     const regions = JSON.parse(read('functions/src/functionRegions.json'));
     for (const name of ['smsSettings', 'smsQueueDrain', 'msg91Webhook']) assert.ok(regions['us-east1'].includes(name), name);

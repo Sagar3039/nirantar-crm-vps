@@ -4,7 +4,9 @@
  *
  *   createEmailService({ pool, transport, files, env }) -> { idempotent: true, provider, send(msg), limits() }
  *   send({ accountId, to, from, fromName, replyTo, subject, text, html, headers, tags, category, recipientId,
- *          idempotencyKey, attachments, skipSuppression }) -> { id, from, provider, messageRef, duplicate? }
+ *          idempotencyKey, attachments, skipSuppression, cc, bcc }) -> { id, from, provider, messageRef, duplicate? }
+ *   cc / bcc: up to 10 addresses each (copyRecipients); every one is checked against the suppression list and counts as
+ *   one more email for the wallet and the sending rate.
  *
  *   1. the address is not on the sub-account's suppression list (hard bounce, spam complaint, unsubscribe, manual)
  *   2. the 24-hour quota (SES Max24HourSend, or EMAIL_MAX_24H) is not used up; sends are paced to EMAIL_MAX_RATE / s
@@ -25,6 +27,42 @@ import { billingHooksFor } from "../billing/hooks.js";
 
 export const isValidEmail = (v) => typeof v === "string" && EMAIL_RE.test(v.trim());
 export const emailKey = (v) => String(v || "").trim().toLowerCase();
+
+/** The most CC addresses, and the most BCC addresses, of one email. */
+export const MAX_COPIES = 10;
+
+/**
+ * CC / BCC of one email, each "a@x.com, b@y.com" or a list -> { cc, bcc }: valid addresses and nobody twice (the main
+ * recipient included). Throws an Error that names the address that is wrong.
+ */
+export function copyRecipients({ to, cc, bcc } = {}) {
+  const seen = new Set([emailKey(to)]);
+  const list = (value, label) => {
+    const out = [];
+    for (const address of (Array.isArray(value) ? value.slice(0, 100) : [value]).flatMap((v) => String(v ?? "").slice(0, 10000).split(/[,;\s]+/)).filter(Boolean)) {
+      if (!isValidEmail(address) || address.length > 320 || /[<>()[\]\\":]/.test(address)) throw new Error(`${label}: "${address.slice(0, 100)}" is not a valid email address.`);
+      if (seen.has(emailKey(address))) continue;
+      seen.add(emailKey(address));
+      out.push(address);
+    }
+    if (out.length > MAX_COPIES) throw new Error(`${label}: add at most ${MAX_COPIES} addresses.`);
+    return out;
+  };
+  return { cc: list(cc, "CC"), bcc: list(bcc, "BCC") };
+}
+
+/** The first of these addresses on the sub-account's suppression list -> { email, reason }, or null. */
+export async function firstSuppressed(pool, accountId, addresses) {
+  if (!accountId || !addresses.length) return null;
+  const { rows } = await pool.query("SELECT email_key, reason FROM email_suppressions WHERE sub_account_id = $1 AND email_key = ANY ($2)", [accountId, addresses.map(emailKey)]);
+  if (!rows[0]) return null;
+  const email = addresses.find((a) => rows.some((r) => r.email_key === emailKey(a)));
+  const { reason } = rows.find((r) => r.email_key === emailKey(email));
+  return { email, reason };
+}
+export function suppressedError({ email: to, reason: why }) {
+  return Object.assign(new Error(`Not sent: ${to} is on this sub-account's suppression list (${REASON_TEXT[why] || why}).`), { isStepFailure: true, suppressed: why });
+}
 
 const RESERVED_HEADER = /^(from|to|cc|bcc|subject|reply-to|sender|date|message-id|mime-version|content-.*|return-path|received|dkim-signature)$/i;
 export function cleanMailHeaders(headers) {
@@ -128,12 +166,6 @@ export function createEmailService({ pool, transport, files = null, env = proces
     return quotaCache.sent;
   }
 
-  async function suppressed(accountId, to) {
-    if (!accountId) return null;
-    const { rows } = await pool.query("SELECT reason FROM email_suppressions WHERE sub_account_id = $1 AND email_key = $2", [accountId, emailKey(to)]);
-    return rows[0]?.reason || null;
-  }
-
   // Per-sub-account sender identities (src/email/identities.js): the workspace's From on a domain it verified.
   const senderInfo = senders !== undefined ? senders : createSenderResolver(pool);
 
@@ -194,9 +226,17 @@ export function createEmailService({ pool, transport, files = null, env = proces
     if (!msg.text && !msg.html) throw Object.assign(new Error("Provide text or html content."), { isStepFailure: true });
     const accountId = msg.accountId || null;
     const category = String(msg.category || msg.tags?.category || "other").slice(0, 40);
+    let copies;
+    try {
+      copies = copyRecipients({ to, cc: msg.cc, bcc: msg.bcc });
+    } catch (err) {
+      throw Object.assign(err, { isStepFailure: true });
+    }
+    const { cc, bcc } = copies;
+    const units = 1 + cc.length + bcc.length; // every recipient is one email for SES, the wallet and the sending rate
     if (!msg.skipSuppression) {
-      const why = await suppressed(accountId, to);
-      if (why) throw Object.assign(new Error(`Not sent: ${to} is on this sub-account's suppression list (${REASON_TEXT[why] || why}).`), { isStepFailure: true, suppressed: why });
+      const no = await firstSuppressed(pool, accountId, [to, ...cc, ...bcc]);
+      if (no) throw suppressedError(no);
     }
     // The workspace's (or its agency's) own SES / SendGrid account carries it when one is chosen (src/email/ownProviders.js).
     const own = accountId && ownProviders ? await ownProviders.load(accountId) : null;
@@ -204,7 +244,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
     if (!own) {
       await checkAccount();
       if (!sendingEnabled) throw Object.assign(new Error(PAUSED_TEXT), { retryable: true, paused: true });
-      if (max24h && (await sentLast24h()) >= max24h) {
+      if (max24h && (await sentLast24h()) + units > max24h) {
         throw Object.assign(new Error(`Email not sent: the ${max24h.toLocaleString("en-US")} emails per 24 hours allowed by Amazon SES are used up. It is sent later.`), { retryable: true, quota: true });
       }
     }
@@ -229,19 +269,20 @@ export function createEmailService({ pool, transport, files = null, env = proces
     let ticket = null;
     if (metered) {
       try {
-        ticket = await meter.checkCanSend(accountId, { service: "email", account, units: 1, originKey: `email:${randomUUID()}` });
+        ticket = await meter.checkCanSend(accountId, { service: "email", account, units, originKey: `email:${randomUUID()}` });
       } catch (err) {
         await pool.query("UPDATE email_messages SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [c.id, String(err.message || err).slice(0, 500)]).catch(() => {});
         throw Object.assign(new Error(`Email not sent: ${err.message}`), { isStepFailure: true, billing: err.code || true });
       }
     }
-    if (!own) quotaCache.sent += 1;
-    await (own ? ownPacer(accountId) : pacer).take();
+    if (!own) quotaCache.sent += units;
+    for (let i = 0; i < units; i++) await (own ? ownPacer(accountId) : pacer).take();
     let result;
     try {
       result = await carrier.send({
         from: sender.from, fromName: msg.fromName || sender.name || msg.fromName, to, replyTo: sender.replyTo, subject, html, text: msg.text || null,
         headers: cleanMailHeaders(msg.headers), tags, attachments: Array.isArray(msg.attachments) ? msg.attachments : [],
+        ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}),
       });
     } catch (err) {
       const retry = err.retryable && !err.uncertain;
@@ -250,7 +291,7 @@ export function createEmailService({ pool, transport, files = null, env = proces
       throw err;
     }
     await pool.query("UPDATE email_messages SET status = 'sent', provider = $2, provider_message_id = $3, from_email = $4, updated_at = now() WHERE id = $1", [c.id, result.provider || "ses", result.id || null, result.from || sender.from]);
-    if (metered) await meter.recordEmail(accountId, 1, result.id || c.id, { account, ticket });
+    if (metered) await meter.recordEmail(accountId, units, result.id || c.id, { account, ticket });
     return { id: result.id || null, from: result.from || sender.from, provider: result.provider || "ses", messageRef: c.id, account: own ? "own" : "platform" };
   }
 

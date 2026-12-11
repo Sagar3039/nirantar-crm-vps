@@ -23,6 +23,7 @@ import { BRAND } from '@/lib/brand';
 import { BrandMark } from '@/components/brand/BrandMark';
 
 import { COUNTRIES } from '@/utils/countries';
+import { guessCountryCode } from '@/lib/localeDefaults';
 import { getCountryFlag } from '@/components/ui/phone-input';
 import { applyHead } from '@/lib/seo';
 import { authHead } from '@/pages/landing/meta';
@@ -86,7 +87,7 @@ export default function Login({ defaultMode = 'login' }) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
-  const [countryCode, setCountryCode] = useState('91');
+  const [countryCode, setCountryCode] = useState(() => COUNTRIES.find((c) => c.code === guessCountryCode())?.dialCode || '91'); // the visitor's country
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [codeChannel, setCodeChannel] = useState('sms'); // where the code being entered was sent: 'sms' | 'email'

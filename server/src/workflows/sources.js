@@ -131,6 +131,8 @@ export function eventsFromOutbox(ev) {
   if (ev.topic === "workflow.event") {
     const a = ev.after || {};
     if (!a.type) return [];
+    // Loop guard, as for record writes: workflows that set each other off (grant / revoke access ...) stop here.
+    if (ev.actor?.type === "workflow" && Number(ev.actor.hops) >= engine.MAX_AUTOMATION_HOPS) return [];
     return [{
       subAccountId: ev.sub_account_id, contactId: a.contact_id || null, contactEmail: a.contact_email || null, collection: a.record?.collection || "Contact",
       recordId: a.record?.id || null, type: a.type, payload: a.payload || {}, record: a.record || null, hops: Number(ev.actor?.hops) || 0,
@@ -160,6 +162,12 @@ export function eventsFromOutbox(ev) {
     events = src.detect(ev.entity_id, before, after) || [];
   } catch {
     return [];
+  }
+  // A contact a workflow created: the detector only knows writes to existing contacts (recordWriteSource), so the same
+  // rule is applied here - not for the workflow that made it, and nothing at the end of a chain (or in a test run).
+  if (stamp && !before && ev.entity_type === "contact") {
+    if (stamp.hops >= engine.MAX_AUTOMATION_HOPS) return [];
+    events = events.map((e) => ({ ...e, sourceAutomationId: stamp.automation_id, hops: stamp.hops }));
   }
   return events.map((e) => ({ ...e, record }));
 }

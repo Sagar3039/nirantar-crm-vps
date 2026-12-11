@@ -11,6 +11,9 @@ import { FormDialog, Field, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t as tr } from "@/i18n";
+import { COUNTRIES } from "@/utils/countries";
+import { accountDialCode, accountPhoneCountry } from "@/lib/accountPhoneCountry";
+import { guessCountryCode, phonePlaceholder } from "@/lib/localeDefaults";
 import { useTranslation } from "@/i18n/react";
 
 /**
@@ -25,6 +28,9 @@ import { useTranslation } from "@/i18n/react";
  *   <PhoneVerifyControl>  verify, add or change my number with a texted code (sendOtp + linkPhoneNumber, which sets
  *                         Users.phone_verified and the login's own phone).
  */
+
+// A number typed without its country code: read with the open sub-account's, else the visitor's.
+const dialCode = () => accountDialCode() || COUNTRIES.find((c) => c.code === guessCountryCode())?.dialCode || "91";
 
 // Read when an error is shown (in the person's language), never at import.
 const offline = () => tr("auth:verify.offline");
@@ -230,11 +236,11 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
   const submit = async () => {
     setError("");
     if (step === "number") {
-      const target = normalizePhoneNumber(phone.trim(), "91");
+      const target = normalizePhoneNumber(phone.trim(), dialCode());
       if (!/^\+[1-9]\d{6,14}$/.test(target)) { setError(t("verify.phone.invalid")); return; }
       setBusy(true);
       try {
-        await sendOtp(target, "91", { mode: "login" });
+        await sendOtp(target, dialCode(), { mode: "login" });
         setSentTo(target);
         setCode("");
         setStep("code");
@@ -249,7 +255,7 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
     if (digits.length !== 6) { setError(t("code.enter_six")); return; }
     setBusy(true);
     try {
-      await linkPhoneNumber(sentTo, digits, "91");
+      await linkPhoneNumber(sentTo, digits, dialCode());
       await refresh();
       toast.success(t("verify.verified_toast", { target: sentTo }));
       onOpenChange(false);
@@ -279,7 +285,7 @@ function VerifyPhoneDialog({ open, onOpenChange, current, changing, refresh }) {
     >
       {step === "number" ? (
         <Field label={t("verify.phone.label")} hint={t("verify.phone.hint")} error={error || undefined}>
-          <Input id="verify-phone-number" type="tel" autoComplete="tel" autoFocus placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <Input id="verify-phone-number" type="tel" autoComplete="tel" autoFocus placeholder={phonePlaceholder(accountPhoneCountry())} value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
       ) : (
         <Field label={t("code.label")} error={error || undefined}>

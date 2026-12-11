@@ -395,11 +395,15 @@ export async function applyEvent(pool, event) {
       if (!msg && event.message_id) msg = (await db.query("SELECT * FROM email_messages WHERE provider_message_id = $1 LIMIT 1 FOR UPDATE", [event.message_id])).rows[0] || null;
       if (msg && msg.provider_message_id && event.message_id && msg.provider_message_id !== event.message_id) outcome = "message_mismatch";
       else if (msg) {
-        const status = { delivered: "delivered", bounce: "bounced", complaint: "complained", rejected: "rejected" }[event.kind];
+        // what happened to a CC / BCC address says nothing about the contact the email was for
+        const copyOnly = Boolean(event.addresses?.length) && Boolean(msg.to_email) && !event.addresses.some((a) => emailKey(a) === emailKey(msg.to_email));
+        const status = copyOnly ? null : { delivered: "delivered", bounce: "bounced", complaint: "complained", rejected: "rejected" }[event.kind];
         const dead = ["bounced", "complained", "rejected"].includes(msg.status);
         if (status && !(dead && status === "delivered")) await db.query("UPDATE email_messages SET status = $2, error = coalesce($3, error), updated_at = now() WHERE id = $1", [msg.id, status, event.reason || null]);
         const m = mapEvent(event, {});
-        if (msg.sub_account_id && m?.contact && (event.kind !== "bounce" || event.permanent !== false)) {
+        if (msg.sub_account_id && m?.contact && copyOnly) {
+          if (m.suppress) for (const a of event.addresses) await addSuppression(db, { accountId: msg.sub_account_id, email: a, reason: m.suppress.reason, source: "ses", detail: m.suppress.detail });
+        } else if (msg.sub_account_id && m?.contact && (event.kind !== "bounce" || event.permanent !== false)) {
           await patchContact(db, msg.sub_account_id, null, msg.to_email, m.contact, event.addresses);
           if (m.suppress) await addSuppression(db, { accountId: msg.sub_account_id, email: msg.to_email, reason: m.suppress.reason, source: "ses", detail: m.suppress.detail });
         }

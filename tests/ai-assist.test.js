@@ -54,7 +54,7 @@ test("conversation: Firestore sub-accounts send the thread, Postgres ones only i
 
 test("status reasons, channels, labels, errors, fields", () => {
   assert.match(unavailableReason(null), /Checking/);
-  assert.match(unavailableReason({ configured: false }), /not set up/);
+  assert.equal(unavailableReason({ configured: false }), "AI isn't available right now.");
   assert.match(unavailableReason({ configured: true, enabled: false }), /switched off/);
   assert.match(unavailableReason({ configured: true, enabled: true, plan: { included: false, message: "Upgrade to Pro." } }), /Upgrade to Pro/);
   assert.equal(unavailableReason({ configured: true, enabled: true, plan: { included: true } }), null);
@@ -66,7 +66,7 @@ test("status reasons, channels, labels, errors, fields", () => {
   assert.equal(actionTitle("rewrite", { tone: "empathetic" }), "Rewrite: Empathetic");
   assert.equal(actionTitle("translate", { language: "bn" }), "Translate: Bengali");
   assert.equal(actionTitle("translate", { language: "Tamil" }), "Translate: Tamil");
-  assert.match(errorText({ code: "ai-not-configured" }), /not set up/);
+  assert.match(errorText({ code: "ai-not-configured" }), /available right now/);
   assert.equal(errorText({ message: "Wait 5 seconds and try again." }), "Wait 5 seconds and try again.");
   assert.equal(isAssistableField({ tagName: "TEXTAREA" }), true);
   assert.equal(isAssistableField({ tagName: "INPUT", type: "text" }), true);

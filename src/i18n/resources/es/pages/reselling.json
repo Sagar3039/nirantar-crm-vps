@@ -61,6 +61,7 @@
   "title": "Reventa",
   "desc": "Vende tus propios planes de software con tu marca. Cada cliente que se registra recibe una subcuenta, una suscripción y un monedero.",
   "pick_agency": "Elige una agencia en la barra superior para configurar la reventa.",
+  "not_yet": "Todavía no puedes vender planes a tus clientes desde aquí: hacen falta los pagos con tarjeta en línea, que llegarán pronto. Por ahora, crea tú la subcuenta de cada cliente y cóbrale como ya lo haces.",
   "plan_saved": "Plan guardado",
   "delete_title": "¿Eliminar el plan «{{name}}»?",
   "delete_body": "El plan se elimina y ya no se podrá ofrecer.",

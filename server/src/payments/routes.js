@@ -62,7 +62,7 @@ export function paymentsRoutes(api, { pool, guard, HttpError, svc }) {
       switch (action) {
         case "status": {
           const [connection, stats, settings, business] = await Promise.all([s.connection(accountId), s.stats(accountId), s.getSettings(accountId), s.businessFor(accountId)]);
-          return { connection, stats, business, settings: s.settingsView(settings), stripe: { configured: false, connect_ready: false, webhook_ready: false, livemode: false }, provider: connection, is_admin: t.admin };
+          return { connection, stats, business, gst_available: await s.gstAvailable(accountId, settings), settings: s.settingsView(settings), stripe: { configured: false, connect_ready: false, webhook_ready: false, livemode: false }, provider: connection, is_admin: t.admin };
         }
         case "settings_save": return await s.saveSettings(accountId, data.settings || {});
         case "list": return { items: await s.list(String(data.type), accountId) };
@@ -88,8 +88,8 @@ export function paymentsRoutes(api, { pool, guard, HttpError, svc }) {
         case "pdf": return await s.pdfOwned(accountId, String(data.type || "invoice"), String(data.id || ""));
         case "payment_link_for_contact": return await s.createPaymentLinkForContact(accountId, data);
         case "stripe_connect_url": case "connect_test": case "disconnect":
-          throw new HttpError(400, "failed-precondition", "Stripe is not used on the VPS. Payments are recorded by hand until Razorpay is connected.");
-        case "gstr1": throw new HttpError(400, "unimplemented", "GSTR-1 export isn't available on the VPS yet.");
+          throw new HttpError(400, "failed-precondition", "Online card payments aren't available yet. You can send invoices and record payments yourself.");
+        case "gstr1": throw new HttpError(400, "unimplemented", "The GSTR-1 download isn't available yet.");
         default: throw new HttpError(400, "invalid-argument", "Unknown payments action.");
       }
     } catch (err) {

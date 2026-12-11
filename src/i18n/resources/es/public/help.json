@@ -24,7 +24,7 @@
   },
   "still": {
     "title": "¿Todavía necesitas ayuda?",
-    "body": "Para hablar con una persona, <support>inicia sesión y abre Atención al cliente</support> (planes Gold y Platinum), o <form>usa el formulario de contacto</form> si no puedes iniciar sesión."
+    "body": "Para hablar con una persona, <support>inicia sesión y abre Atención al cliente</support>, o <form>usa el formulario de contacto</form> si no puedes iniciar sesión."
   },
   "home": {
     "seo_description": "Guías y respuestas para cada parte de {{brand}}: contactos, conversaciones, calendarios, flujos de trabajo, sitios, pagos y más.",

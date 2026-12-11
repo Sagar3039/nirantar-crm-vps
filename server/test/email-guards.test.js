@@ -6,8 +6,11 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { BREAKERS, breakerVerdict } from "../src/email/dispatcher.js";
-import { createEmailService } from "../src/email/service.js";
-import { createSesTransport, createFakeTransport } from "../src/email/transport.js";
+import { plainReason } from "../src/email/failureReasons.js";
+import { copyRecipients, createEmailService } from "../src/email/service.js";
+import { buildMime, createSesTransport, createFakeTransport } from "../src/email/transport.js";
+import { buildMimeMessage } from "../src/email/mailboxMail.js";
+import { createSendGridTransport } from "../src/email/ownProviders.js";
 
 describe("breakers", () => {
   test("a bounce rate of 4 % after 50 sends pauses; less, or fewer sends, does not", () => {
@@ -98,5 +101,71 @@ describe("SES transport", () => {
   test("an unverified address stays a permanent failure", async () => {
     const t = transportAnswering(400, { message: "Email address is not verified. The following identities failed the check: a@example.test" });
     await assert.rejects(t.send({ to: "a@example.test", subject: "Hi", text: "Hi" }), (err) => err.retryable === false && err.permanent === true && !err.paused);
+  });
+});
+
+describe("CC and BCC", () => {
+  const list = (n) => Array.from({ length: n }, (_, i) => `p${i}@example.test`);
+
+  test("addresses are checked, nobody is listed twice, at most 10 each", () => {
+    assert.deepEqual(copyRecipients({ to: "a@example.test", cc: "B@example.test, a@example.test; c@example.test", bcc: ["b@example.test", "d@example.test"] }),
+      { cc: ["B@example.test", "c@example.test"], bcc: ["d@example.test"] });
+    assert.deepEqual(copyRecipients({ to: "a@example.test" }), { cc: [], bcc: [] });
+    assert.throws(() => copyRecipients({ to: "a@example.test", cc: "nope" }), /CC: "nope" is not a valid email address/);
+    assert.throws(() => copyRecipients({ to: "a@example.test", bcc: "x@example.test\r\nBcc:evil" }), /BCC: "Bcc:evil" is not a valid/);
+    assert.throws(() => copyRecipients({ to: "a@example.test", cc: list(11) }), /CC: add at most 10/);
+    assert.equal(copyRecipients({ to: "a@example.test", cc: list(10) }).cc.length, 10);
+  });
+
+  test("the service hands them to the carrier, counts each one for billing and refuses a suppressed one", async () => {
+    const fake = createFakeTransport();
+    let blocked = [];
+    const pool = { query: async (sql) => ({ rows: /email_suppressions/.test(sql) ? blocked : [{ n: 0 }] }) };
+    const calls = [];
+    const billing = { checkCanSend: async (_a, o) => { calls.push(["check", o.units]); return { ref: "t" }; }, recordEmail: async (_a, n) => { calls.push(["record", n]); }, releaseUsage: async () => {} };
+    const email = createEmailService({ pool, transport: fake, env: { EMAIL_MAX_RATE: "1000" }, billing, senders: null });
+    await email.send({ accountId: "S1", to: "a@example.test", cc: ["b@example.test"], bcc: "c@example.test", subject: "Hi", text: "Hi" });
+    assert.deepEqual([fake.sent[0].to, fake.sent[0].cc, fake.sent[0].bcc], ["a@example.test", ["b@example.test"], ["c@example.test"]]);
+    assert.deepEqual(calls, [["check", 3], ["record", 3]]);
+    await email.send({ accountId: "S1", to: "a@example.test", subject: "Hi", text: "Hi" });
+    assert.equal("cc" in fake.sent[1], false);
+    assert.deepEqual(calls.slice(2), [["check", 1], ["record", 1]]);
+    blocked = [{ email_key: "b@example.test", reason: "hard_bounce" }];
+    await assert.rejects(email.send({ accountId: "S1", to: "a@example.test", cc: "b@example.test", subject: "Hi", text: "Hi" }), (err) => /b@example\.test is on this sub-account's suppression list/.test(err.message) && err.suppressed === "hard_bounce");
+    assert.equal(fake.sent.length, 2);
+  });
+
+  test("every carrier sends them; BCC addresses are never in a header the others can read", async () => {
+    let body = null;
+    const ses = createSesTransport({ EMAIL_FROM: "no-reply@example.test" }, { credentials: async () => ({ accessKeyId: "AKIDEXAMPLE", secretAccessKey: "test-secret" }), fetchImpl: async (_u, o) => { body = JSON.parse(o.body); return new Response(JSON.stringify({ MessageId: "m1" }), { status: 200 }); } });
+    await ses.send({ to: "a@example.test", cc: ["b@example.test"], bcc: ["c@example.test"], subject: "Hi", text: "Hi" });
+    assert.deepEqual(body.Destination, { ToAddresses: ["a@example.test"], CcAddresses: ["b@example.test"], BccAddresses: ["c@example.test"] });
+    await ses.send({ to: "a@example.test", subject: "Hi", text: "Hi" });
+    assert.deepEqual(body.Destination, { ToAddresses: ["a@example.test"] });
+    await ses.send({ to: "a@example.test", cc: ["b@example.test"], bcc: ["c@example.test"], subject: "Hi", text: "Hi", attachments: [{ filename: "a.txt", contentType: "text/plain", content: Buffer.from("x") }] });
+    const raw = Buffer.from(body.Content.Raw.Data, "base64").toString();
+    assert.match(raw, /\r\nCc: b@example\.test\r\n/);
+    assert.doesNotMatch(raw, /c@example\.test/);
+    assert.doesNotMatch(buildMime({ from: "x@example.test", to: "a@example.test", subject: "s", text: "t" }), /Cc:/);
+
+    await createSendGridTransport({ apiKey: "k", defaultFrom: "x@example.test" }, { fetchImpl: async (_u, o) => { body = JSON.parse(o.body); return new Response(null, { status: 202 }); } })
+      .send({ to: "a@example.test", cc: ["b@example.test"], bcc: ["c@example.test"], subject: "Hi", text: "Hi" });
+    assert.deepEqual(body.personalizations[0].cc, [{ email: "b@example.test" }]);
+    assert.deepEqual(body.personalizations[0].bcc, [{ email: "c@example.test" }]);
+
+    const gmail = buildMimeMessage({ fromEmail: "me@example.test", to: ["a@example.test"], cc: ["b@example.test"], bcc: ["c@example.test"], subject: "Hi", text: "Hi", html: "Hi" });
+    assert.match(gmail, /\r\nCc: b@example\.test\r\nBcc: c@example\.test\r\n/); // Gmail takes the Bcc line out itself
+  });
+});
+
+describe("why a campaign was not sent", () => {
+  test("refusals are told in plain words; an unknown one is shown as it is", () => {
+    assert.equal(plainReason("suppressed").code, "suppressed");
+    assert.equal(plainReason("contact_not_found").code, "contact_deleted");
+    assert.equal(plainReason("Email not sent: Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: a@example.test.").code, "sender_not_verified");
+    assert.equal(plainReason("Invalid recipient email address: x@y").code, "bad_address");
+    assert.equal(plainReason("Email not sent: could not reach Amazon SES (timeout).").code, "unreachable");
+    assert.equal(plainReason("Interrupted (server restart) - not retried to avoid a duplicate message.").code, "interrupted");
+    assert.deepEqual(plainReason("Email not sent: your wallet is empty."), { code: null, text: "Your wallet is empty." });
   });
 });

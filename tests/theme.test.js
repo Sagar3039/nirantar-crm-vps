@@ -97,7 +97,9 @@ describe('Theme: which pages follow it', () => {
 describe('Theme: the menu and the navigation regions', () => {
   it('sits beside the "?" in all three top bars', () => {
     for (const f of ['SubAccountLayout', 'Layout', 'PlatformLayout']) {
-      assert.match(read(`src/components/${f}.jsx`), /<HelpMenu [^\n]*\/>\s*<ThemeToggle \/>/, f);
+      // on phones it is in the menu instead: the top bar has no room for it
+      assert.match(read(`src/components/${f}.jsx`), /<HelpMenu [^\n]*\/>\s*(\{\/\*[^*]*\*\/\}\s*)?<span className="hidden sm:contents"><ThemeToggle \/>/, f);
+      assert.match(read(`src/components/${f}.jsx`), /sm:hidden"><ThemeToggle \/><LanguageMenu \/>/, f);
     }
     assert.match(read('src/App.jsx'), /<ThemeHost \/>/);
     assert.match(read('src/lib/AuthContext.jsx'), /ui_theme: data\.ui_theme \|\| null/);

@@ -16,7 +16,7 @@
   "create": "Crear temporizador",
   "stats": {
     "total": "Temporizadores",
-    "active": "Campañas activas",
+    "active": "Temporizadores activos",
     "expired": "Temporizadores vencidos"
   },
   "loading": "Cargando temporizadores…",

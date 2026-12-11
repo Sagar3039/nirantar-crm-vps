@@ -523,6 +523,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Actions. `agencyOnly`: only offered to agency owners (the step works only in workflows the agency owner owns).
+ * `unavailable`: nothing runs this step yet, so it is never offered (offeredActions); a workflow saved earlier that has
+ * one still opens, says so, and can't be published. Same list as UNAVAILABLE_STEPS in server/src/workflows/actions.js.
  * Keep every type in sync with the backend (engine.ACTION_TYPES + functions/src/automation/actions/types.js).
  */
 export const ACTION_CATALOG = [
@@ -536,14 +538,14 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "send_channel_message", label: "Send social / chat message", icon: "MessageCircle", desc: "Reply on website chat, Facebook Messenger or Instagram - on the channel the contact last wrote on, or one you choose." },
       { kind: "action", type: "internal_notification", label: "Send internal notification", icon: "Bell", desc: "Tell team members or the contact's assigned user - by email, SMS or the in-app bell." },
       { kind: "action", type: "send_review_request", label: "Send review request", icon: "Star", desc: "Ask the contact for a review by SMS or email, with your review link (Reputation → Settings)." },
-      { kind: "action", type: "send_otp", label: "Send one-time code", icon: "KeyRound", desc: "Text or email the contact a verification code and save it in a custom field." },
+      { kind: "action", type: "send_otp", label: "Send one-time code", icon: "KeyRound", desc: "Text or email the contact a verification code and save it in a custom field.", unavailable: true },
     ],
   },
   {
     group: "Contact",
     items: [
-      { kind: "action", type: "create_contact", label: "Create contact", icon: "UserPlus", desc: "Create a new contact record with details from this workflow." },
-      { kind: "action", type: "find_contact", label: "Find contact", icon: "Search", desc: "Lookup an existing contact by email or phone." },
+      { kind: "action", type: "create_contact", label: "Create contact", icon: "UserPlus", desc: "Add another contact, or use the one that already has that email or phone number." },
+      { kind: "action", type: "find_contact", label: "Find contact", icon: "Search", desc: "Look up a contact by email or phone number." },
       { kind: "action", type: "add_tag", label: "Add tag", icon: "Tag", desc: "Add a tag to the contact." },
       { kind: "action", type: "remove_tag", label: "Remove tag", icon: "Tag", desc: "Remove a tag from the contact." },
       { kind: "action", type: "update_contact_field", label: "Update contact field", icon: "UserCheck", desc: "Change any contact field - name, email, phone, address, status... - or a custom field." },
@@ -553,8 +555,8 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "remove_assigned_user", label: "Remove assigned user", icon: "UserMinus", desc: "Clear the contact's assigned team member." },
       { kind: "action", type: "set_dnd", label: "Update Do Not Disturb", icon: "BellOff", desc: "Turn DND on or off for a channel." },
       { kind: "action", type: "formatter", label: "Math & formatter", icon: "Calculator", desc: "Calculate or reformat a number, date or text and save it to a contact field." },
-      { kind: "action", type: "delete_contact", label: "Delete contact", icon: "UserX", desc: "Permanently delete the enrolled contact and stop automations." },
-      { kind: "action", type: "copy_contact", label: "Copy contact to sub-account", icon: "CopyPlus", desc: "Copy the contact into another sub-account of your agency.", agencyOnly: true },
+      { kind: "action", type: "delete_contact", label: "Delete contact", icon: "UserX", desc: "Move the contact to the Recycle Bin and end this workflow for them." },
+      { kind: "action", type: "copy_contact", label: "Copy contact to sub-account", icon: "CopyPlus", desc: "Copy the contact into another sub-account of your agency.", agencyOnly: true, unavailable: true },
     ],
   },
   {
@@ -571,7 +573,7 @@ export const ACTION_CATALOG = [
   {
     group: "Payments & memberships",
     items: [
-      { kind: "action", type: "send_invoice", label: "Send invoice / text-to-pay", icon: "Receipt", desc: "Create an invoice for the contact and send the payment link by email or SMS." },
+      { kind: "action", type: "send_invoice", label: "Send invoice / text-to-pay", icon: "Receipt", desc: "Create an invoice for the contact and send the payment link by email or SMS.", unavailable: true },
       { kind: "action", type: "membership_access", label: "Membership access", icon: "GraduationCap", desc: "Give the contact access to a course offer, or take it away." },
     ],
   },
@@ -605,7 +607,7 @@ export const ACTION_CATALOG = [
   {
     group: "Marketing",
     items: [
-      { kind: "action", type: "add_to_campaign", label: "Add to campaign", icon: "Megaphone", desc: "Add the contact to a draft campaign's list, or send them a campaign that already went out." },
+      { kind: "action", type: "add_to_campaign", label: "Add to campaign", icon: "Megaphone", desc: "Add the contact to a draft campaign's list, or send them a campaign that already went out.", unavailable: true },
     ],
   },
   {
@@ -619,6 +621,33 @@ export const ACTION_CATALOG = [
 ];
 
 export const STEP_BY_TYPE = Object.fromEntries(ACTION_CATALOG.flatMap((g) => g.items.map((s) => [s.type, s])));
+
+/** Is this a step nothing can run yet (kept only so a workflow saved earlier still opens)? */
+export const isUnavailableStep = (step) => step?.kind === "action" && Boolean(STEP_BY_TYPE[step.type]?.unavailable);
+
+/** The actions the step picker offers. */
+export function offeredActions({ agencyLevel = false } = {}) {
+  return ACTION_CATALOG.map((g) => ({ ...g, items: g.items.filter((i) => !i.unavailable && (agencyLevel || !i.agencyOnly)) })).filter((g) => g.items.length);
+}
+
+/**
+ * What a workflow needs to be set up before it works: { texts, calls, webhooks }. The builder warns (it doesn't block)
+ * when one of them isn't there yet.
+ */
+export function workflowNeeds(workflow) {
+  const out = { texts: false, calls: false, webhooks: false };
+  for (const s of flattenSteps(workflow?.steps || [])) {
+    if (s.kind !== "action") continue;
+    const c = s.config || {};
+    if (s.type === "send_sms") out.texts = true;
+    else if (s.type === "internal_notification") out.texts = out.texts || Boolean(c.channels?.sms);
+    else if (s.type === "send_review_request") out.texts = out.texts || c.channel === "sms";
+    else if (s.type === "send_document") out.texts = out.texts || c.channel === "sms" || c.channel === "both";
+    else if (s.type === "create_task") { out.texts = out.texts || c.task_type === "sms"; out.calls = out.calls || c.task_type === "call"; }
+    else if (s.type === "custom_webhook") out.webhooks = true;
+  }
+  return out;
+}
 
 // ---- ids ------------------------------------------------------------------
 
@@ -683,6 +712,8 @@ export function createStep(type) {
   if (type === "assign_user") Object.assign(config, { mode: "single", user: "", users: [], only_unassigned: false });
   if (type === "set_dnd") Object.assign(config, { channel: "sms", enabled: true });
   if (type === "internal_notification") Object.assign(config, { recipients: [], include_assigned_user: false, channels: { email: true, sms: false, in_app: true }, subject: "", body: "" });
+  if (type === "create_contact") Object.assign(config, { first_name: "", last_name: "", email: "", phone: "", tags: "", use_contact: false });
+  if (type === "find_contact") Object.assign(config, { email: "", phone: "", use_contact: true, if_not_found: "end" });
   if (type === "copy_contact") Object.assign(config, { sub_account_id: "", copy_tags: true, copy_custom_fields: true, if_exists: "update", add_tags: "" });
   if (type === "update_custom_value") Object.assign(config, { custom_value_id: "", value: "" });
   if (type === "ai_generate") Object.assign(config, { prompt: "", instructions: "", length: "medium", save_to: "" });
@@ -1148,6 +1179,10 @@ export function validateWorkflow(workflow, ctx = {}) {
       }
       continue;
     }
+    if (isUnavailableStep(s)) {
+      issues.push({ scope: "step", id: s.id, message: `${label}: ${modelText("this step isn't available yet. Delete it to publish.")}` });
+      continue;
+    }
     switch (s.type) {
       case "send_sms":
       case "send_whatsapp": {
@@ -1157,7 +1192,7 @@ export function validateWorkflow(workflow, ctx = {}) {
           else if (String(c.body || "").length > 1600) issues.push({ scope: "step", id: s.id, message: `${what}: the message is longer than 1600 characters.` });
         } else if (!c.template_id) issues.push({ scope: "step", id: s.id, message: `${what}: choose a message.` });
         else if (ctx.smsTemplateIds && !ctx.smsTemplateIds.has(c.template_id)) issues.push({ scope: "step", id: s.id, message: `${what}: the selected message no longer exists.` });
-        if ((c.attachments || []).length > 10) issues.push({ scope: "step", id: s.id, message: `${what}: attach at most 10 files.` });
+        if (attachmentsTooBig(c.attachments)) issues.push({ scope: "step", id: s.id, message: `${what}: ${modelText("attach at most 5 files, 5 MB each.")}` });
         break;
       }
       case "send_whatsapp_template": {
@@ -1179,7 +1214,7 @@ export function validateWorkflow(workflow, ctx = {}) {
         } else if (!c.template_id) issues.push({ scope: "step", id: s.id, message: "Send email: choose an email template." });
         else if (ctx.emailTemplateIds && !ctx.emailTemplateIds.has(c.template_id)) issues.push({ scope: "step", id: s.id, message: "Send email: the selected template no longer exists." });
         if (c.from_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.from_email).trim())) issues.push({ scope: "step", id: s.id, message: "Send email: the From email is not a valid address." });
-        if ((c.attachments || []).reduce((n, f) => n + (Number(f?.size) || 0), 0) > 10 * 1024 * 1024) issues.push({ scope: "step", id: s.id, message: "Send email: attachments are limited to 10 MB in total." });
+        if (attachmentsTooBig(c.attachments, 10)) issues.push({ scope: "step", id: s.id, message: `Send email: ${modelText("attach at most 5 files, 5 MB each and 10 MB in total.")}` });
         break;
       case "add_tag":
       case "remove_tag":
@@ -1276,6 +1311,14 @@ export function validateWorkflow(workflow, ctx = {}) {
         else if (every * (WAIT_UNIT_MS[c.interval_unit] || 0) < WAIT_UNIT_MS.minutes) issues.push({ scope: "step", id: s.id, message: "Drip: release batches at most once a minute." });
         break;
       }
+      case "create_contact":
+        if (!["first_name", "last_name", "email", "phone"].some((k) => String(c[k] || "").trim())) issues.push({ scope: "step", id: s.id, message: `${label}: ${modelText("enter at least a name, an email or a phone number.")}` });
+        break;
+      case "find_contact":
+        if (!String(c.email || "").trim() && !String(c.phone || "").trim()) issues.push({ scope: "step", id: s.id, message: `${label}: ${modelText("enter the email or phone number to look for.")}` });
+        break;
+      case "delete_contact":
+        break;
       case "copy_contact":
         if (!c.sub_account_id) issues.push({ scope: "step", id: s.id, message: "Copy contact: choose the sub-account to copy to." });
         break;
@@ -1367,6 +1410,13 @@ export function isValidTimeZone(tz) {
  * What is wrong with one condition row or group (null = fine). `depth` = depth of the list holding it (top = 1):
  * groups may sit at depths 1 and 2 only (MAX_CONDITION_DEPTH levels including the top list), and may not be empty.
  */
+/** Attachments past what one message can carry (server/src/workflows/attachments.js): 5 files of 5 MB; totalMb = all of them together. */
+export const MAX_ATTACHMENTS = 5;
+function attachmentsTooBig(list, totalMb = Infinity) {
+  const mb = (list || []).map((f) => (Number(f?.size) || 0) / 1048576);
+  return mb.length > MAX_ATTACHMENTS || mb.some((n) => n > 5) || mb.reduce((a, b) => a + b, 0) > totalMb;
+}
+
 /** Is a Send SMS / email / WhatsApp step's message written in the step (not a saved template)? Same rule as the backend. */
 export function isInlineMessage(c = {}) {
   if (c.mode === "inline") return true;
@@ -1505,6 +1555,7 @@ export function describeTrigger(t, names = {}) {
 
 export function describeStep(step, lookups = {}) {
   const c = step.config || {};
+  if (isUnavailableStep(step)) return modelText("Not available yet");
   if (step.kind === "wait") {
     if (c.mode === "until") return c.until ? `Wait until ${formatInZone(c.until, lookups.timezone)}` : "Choose a date and time";
     if (c.mode === "event_time") {
@@ -1579,6 +1630,9 @@ export function describeStep(step, lookups = {}) {
       return c.user ? `${lookups.staff?.[c.user] || lookups.staffAlias?.[String(c.user).trim().toLowerCase()] || c.user}${only}` : "Choose a team member";
     }
     case "remove_assigned_user": return "Clear the assigned user";
+    case "create_contact": return [c.first_name, c.last_name].map((v) => String(v || "").trim()).filter(Boolean).join(" ").slice(0, 60) || c.email || c.phone || modelText("Enter the contact's details");
+    case "find_contact": return c.email || c.phone || modelText("Enter an email or phone number");
+    case "delete_contact": return modelText("To the Recycle Bin");
     case "set_dnd": return `${c.enabled === false ? "Turn off" : "Turn on"} DND · ${c.channel || "?"}`;
     case "internal_notification": {
       const n = (c.recipients || []).length;

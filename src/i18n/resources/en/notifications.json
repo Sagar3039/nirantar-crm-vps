@@ -118,7 +118,7 @@
     },
     "items": {
       "in_app": { "label": "Notifications in the bell", "hint": "Leads, opportunities, bookings, replies and tasks assigned to you." },
-      "unassigned": { "label": "Unassigned items", "hint": "New leads, replies and bookings that nobody is assigned to yet." },
+      "unassigned": { "label": "Unassigned items", "hint": "New leads, replies and bookings that nobody is assigned to yet. Admins also get an email about a new website chat, form lead or online booking." },
       "push": { "label": "Push notifications", "hint": "Sends what lands in your bell to the phones and computers where you switched on push." },
       "push_leads": { "label": "New leads and form submissions" },
       "push_messages": { "label": "New messages and missed calls" },

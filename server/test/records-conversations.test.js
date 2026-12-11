@@ -10,6 +10,7 @@ import { fakeIdentity, auth } from "./helpers/fixtures.js";
 import { seedTenancy } from "./helpers/tenancy.js";
 import { buildApp } from "../src/app.js";
 import { createFakeTransport } from "../src/email/transport.js";
+import { applyEvent } from "../src/email/events.js";
 
 let db;
 let app;
@@ -151,6 +152,32 @@ describe("composer e-mail on the VPS", () => {
     assert.equal((await call("POST", "/v1/accounts/S1/messages/email", "agencyOwner", { to: "eva@example.test", subject: "x", text: "y", contactId: contact.id })).statusCode, 400);
     await db.pool.query("UPDATE contacts SET dnd_settings = '{}' WHERE id = $1", [contact.id]);
     assert.equal((await call("POST", "/v1/accounts/S2/messages/email", "otherOwner", { to: "eva@example.test", subject: "x", text: "y", contactId: contact.id })).statusCode, 404);
+  });
+
+  test("CC / BCC are sent and kept on the message; a bad or suppressed address is refused before anything goes out", async () => {
+    const r = await ok("POST", "/v1/accounts/S1/messages/email", { to: "eva@example.test", cc: ["lee@example.test"], bcc: "max@example.test, eva@example.test", subject: "Copies", text: "Hi", contactId: contact.id }, "agencyOwner", 201);
+    assert.deepEqual([transport.sent.at(-1).cc, transport.sent.at(-1).bcc], [["lee@example.test"], ["max@example.test"]]);
+    const data = (await db.pool.query("SELECT data FROM activities WHERE id = $1", [r.activityId])).rows[0].data;
+    assert.deepEqual([data.cc, data.bcc], [["lee@example.test"], ["max@example.test"]]);
+    const before = transport.sent.length;
+    const bad = await call("POST", "/v1/accounts/S1/messages/email", "agencyOwner", { to: "eva@example.test", cc: "not an address", subject: "x", text: "y" });
+    assert.equal(bad.statusCode, 400);
+    assert.match(bad.json().error.message, /CC: "not" is not a valid email address/);
+    await db.pool.query("INSERT INTO email_suppressions (sub_account_id, email_key, reason) VALUES ('S1', 'gone@example.test', 'unsubscribe')");
+    const no = await call("POST", "/v1/accounts/S1/messages/email", "agencyOwner", { to: "eva@example.test", bcc: "gone@example.test", subject: "x", text: "y" });
+    assert.equal(no.statusCode, 400);
+    assert.match(no.json().error.message, /gone@example\.test is on this sub-account's suppression list/);
+    assert.equal(transport.sent.length, before);
+  });
+
+  test("a CC address that bounces is blocked itself; the contact the email was for is not", async () => {
+    const r = await ok("POST", "/v1/accounts/S1/messages/email", { to: "eva@example.test", cc: "dead@example.test", subject: "Copies", text: "Hi", contactId: contact.id }, "agencyOwner", 201);
+    const out = await applyEvent(db.pool, { provider: "ses", event_id: "ev_cc_bounce", kind: "bounce", permanent: true, message_id: r.id, sub_account_id: "S1", addresses: ["dead@example.test"], reason: "No such user" });
+    assert.equal(out, "applied");
+    const { rows } = await db.pool.query("SELECT email_key FROM email_suppressions WHERE sub_account_id = 'S1' AND email_key IN ('eva@example.test', 'dead@example.test')");
+    assert.deepEqual(rows.map((x) => x.email_key), ["dead@example.test"]);
+    assert.ok(!(await db.pool.query("SELECT dnd_settings FROM contacts WHERE id = $1", [contact.id])).rows[0].dnd_settings?.email);
+    assert.notEqual((await db.pool.query("SELECT status FROM email_messages WHERE provider_message_id = $1", [r.id])).rows[0].status, "bounced");
   });
 
   test("settings test e-mail goes to the caller", async () => {

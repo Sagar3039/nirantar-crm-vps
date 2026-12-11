@@ -130,7 +130,7 @@ export function channelOf(channel) {
 export function errorText(err) {
   const code = err?.code || err?.data?.error?.code;
   const msg = err?.message || err?.data?.error?.message;
-  if (code === "ai-not-configured") return "AI is not set up yet. Ask the platform admin to add the Anthropic API key.";
+  if (code === "ai-not-configured") return lt("aiAssist.unavailable", {}, "AI isn't available right now.");
   if (msg && !/^Request failed|^HTTP \d+/.test(msg)) return msg;
   return "The AI request failed. Try again.";
 }
@@ -138,7 +138,7 @@ export function errorText(err) {
 /** Why the AI buttons are unavailable (status from GET /ai-assist), or null when they work. */
 export function unavailableReason(status) {
   if (!status) return "Checking AI…";
-  if (!status.configured) return "AI is not set up yet (the platform admin adds the Anthropic API key).";
+  if (!status.configured) return lt("aiAssist.unavailable", {}, "AI isn't available right now.");
   if (!status.enabled) return "The AI assistant is switched off for this sub-account (AI Agents → AI Assistant).";
   if (!status.plan?.included) return status.plan?.message || "AI is not included in this plan.";
   return null;

@@ -508,6 +508,37 @@ describe("routes", () => {
       assert.equal((a.trial_end - now) / DAY, days, `${planId} ${days}`);
     }
   });
+
+  test("switching plan during the free trial costs nothing and keeps that plan's own trial length", async () => {
+    const { startTrial, switchTrial } = await import("../src/billing/service.js");
+    const key = agencyKey("A1");
+    const start = Date.parse(core.TRIAL_OFFER.ends_at) - 30 * DAY;
+    await db.pool.query("DELETE FROM billing_accounts WHERE id = $1", [key]);
+    await startTrial(db.pool, key, { planId: "solo", now: start });
+    const at = start + 3 * DAY;
+    const look = await switchTrial(db.pool, key, { planId: "team", preview: true, now: at });
+    assert.equal(look.blocked_reason, null);
+    assert.equal(Date.parse(look.trial_end), start + 14 * DAY);
+    assert.equal((await getAccount(db.pool, key)).plan_id, "solo", "a preview changes nothing");
+    await switchTrial(db.pool, key, { planId: "team", interval: "yearly", now: at });
+    let a = await getAccount(db.pool, key);
+    assert.deepEqual([a.status, a.plan_id, a.interval, a.trial_end], ["trialing", "team", "yearly", start + 14 * DAY]);
+    await assert.rejects(switchTrial(db.pool, key, { planId: "team", now: at }), /already on this plan/);
+    await switchTrial(db.pool, key, { planId: "solo", now: at });
+    a = await getAccount(db.pool, key);
+    assert.deepEqual([a.plan_id, a.trial_end], ["solo", start + 60 * DAY], "switching back restores the longer offer");
+    await assert.rejects(switchTrial(db.pool, key, { planId: "team", now: start + 20 * DAY }), /has ended/, "never a second trial");
+    // Cancelled by mistake: the rest of the trial is still theirs, until the day it would have ended.
+    const { cancelSubscription, resumeSubscription } = await import("../src/billing/service.js");
+    const gone = await cancelSubscription(db.pool, key, { now: at });
+    assert.deepEqual([gone.account.status, gone.account.trial_restartable], ["canceled", true]);
+    const back = await resumeSubscription(db.pool, key, { now: at + DAY });
+    assert.deepEqual([back.account.status, back.account.trial_restartable, Date.parse(back.account.trial_end)], ["trialing", false, start + 60 * DAY]);
+    await cancelSubscription(db.pool, key, { reason: "admin_action", now: at });
+    assert.equal((await getAccount(db.pool, key)).status, "canceled");
+    assert.notEqual((await resumeSubscription(db.pool, key, { now: at })).account?.status, "trialing", "not one we closed ourselves");
+    await assert.rejects(switchTrial(db.pool, key, { planId: "team", now: at }), /during a free trial/);
+  });
 });
 
 test("HMAC-SHA256 primitive matches RFC 4231 test case 2 (used by the Razorpay signature checks)", () => {

@@ -24,6 +24,8 @@ import { functions } from "@/lib/firebase";
 import { getSubAccountDoc, listUserDocs } from "@/lib/tenancyApi";
 import { MODULE_PERMISSIONS_CONFIG, isSubAccountAdminRole } from "@/lib/permissions";
 import { getEmailStatus } from "@/lib/emailService";
+import { emailStatus as readEmailStatus, activeOption } from "@/lib/emailModel";
+import { listMailboxConnections } from "@/lib/mailboxService";
 import { useAuth } from "@/lib/AuthContext";
 import { isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
@@ -272,6 +274,8 @@ export default function Launchpad() {
         listLiveWorkflows(accountId).then((l) => l.length).catch(() => 0),
         getEmailStatus(accountId).catch(() => null),
       ]);
+      // The signed-in person's own Gmail / Outlook, if connected.
+      const mailboxRead = listMailboxConnections().then((r) => (r?.connections || []).filter((c) => c.status !== "needs_reauth")).catch(() => []);
       // Staff: people invited to this sub-account (filtered below once the sub-account is read). crmListAssignees works
       // for any member; the Users collection does not.
       const teamRead = listAssignees(accountId).catch(() => []);
@@ -291,8 +295,9 @@ export default function Launchpad() {
             return [];
           });
 
-      const [assignedNums, [numContacts, numDeals, numConvs, numTasks, numAutos, emailStatus], team, agencyTeam] =
+      const [assignedNums, [numContacts, numDeals, numConvs, numTasks, numAutos, emailAnswer], team, agencyTeam] =
         await Promise.all([twilioRead, countsRead, teamRead, agencyTeamRead]);
+      const mailboxes = await mailboxRead;
 
       if (assignedNums.length === 0) {
         if (accData?.twilio_phone_number) assignedNums.push(accData.twilio_phone_number);
@@ -332,9 +337,14 @@ export default function Launchpad() {
       const hasOpportunities = numDeals > 0;
       const hasConversations = numConvs > 0;
       const hasAutomations = numAutos > 0;
-      // A sender is set up in Settings > Email Services (the business email alone does not count).
-      const senderEmail = (emailStatus?.connected && (emailStatus?.effective_from || emailStatus?.from_email)) || accData?.sender_email || "";
-      const hasEmailSettings = Boolean(senderEmail);
+      // Ticked only for the customer's own sender: their verified domain, their own AWS / SendGrid account or their connected
+      // mailbox. Emails go out from our address until then, so the step is optional, not missing.
+      const mail = emailAnswer ? readEmailStatus(emailAnswer) : null;
+      const mailbox = mailboxes.find((c) => c.is_default) || mailboxes[0];
+      const ownSender = Boolean(mail && !mail.problem && (mail.domain?.verified || activeOption(mail) !== "platform"));
+      const hasEmailSettings = ownSender || Boolean(mailbox);
+      const senderEmail = (ownSender && mail.effective_from) || mailbox?.email || "";
+      const usingOurAddress = !hasEmailSettings && Boolean(mail?.effective_from);
       const hasStaff = numStaff > 0;
 
       // Completion is derived from real data only (steps can't be ticked by hand).
@@ -401,7 +411,8 @@ export default function Launchpad() {
               ...step,
               done: hasEmailSettings,
               autoDetected: hasEmailSettings,
-              detailBadge: hasEmailSettings ? senderEmail : tr("onboarding:launchpad.badge.noSender"),
+              optional: usingOurAddress,
+              detailBadge: hasEmailSettings ? senderEmail : usingOurAddress ? tr("onboarding:launchpad.badge.ourSender") : tr("onboarding:launchpad.badge.noSender"),
             };
           }
           if (step.id === "team_staff") {
@@ -564,7 +575,9 @@ export default function Launchpad() {
   };
 
   const completedCount = checklist.filter((s) => s.done).length;
-  const progressPercent = Math.round((completedCount / checklist.length) * 100);
+  // An optional step that is not done does not hold the progress back.
+  const countedSteps = checklist.filter((s) => s.done || !s.optional);
+  const progressPercent = Math.round((completedCount / countedSteps.length) * 100);
 
   const filteredSteps = checklist.filter((s) => {
     if (filter === "pending") return !s.done;
@@ -582,7 +595,7 @@ export default function Launchpad() {
     );
   }
 
-  const nextStepId = checklist.find((s) => !s.done)?.id;
+  const nextStepId = countedSteps.find((s) => !s.done)?.id;
   const filterItems = [
     { key: "all", label: t("launchpad.filter.all", { n: checklist.length }) },
     { key: "pending", label: t("launchpad.filter.pending", { n: checklist.length - completedCount }) },
@@ -631,7 +644,7 @@ export default function Launchpad() {
           <div>
             <p className="text-[12.5px] font-medium text-ink-3">{t("launchpad.progress")}</p>
             <p className="mt-1 text-[22px] font-semibold leading-7 tabular-nums text-ink">
-              {t("launchpad.stepsDone", { done: completedCount, count: checklist.length })}
+              {t("launchpad.stepsDone", { done: completedCount, count: countedSteps.length })}
             </p>
           </div>
           <p className="text-[13px] font-medium tabular-nums text-ink-2">{t("launchpad.percent", { n: progressPercent })}</p>
@@ -640,11 +653,11 @@ export default function Launchpad() {
           className="mt-4 flex gap-1"
           role="progressbar"
           aria-valuemin={0}
-          aria-valuemax={checklist.length}
+          aria-valuemax={countedSteps.length}
           aria-valuenow={completedCount}
           aria-label={t("launchpad.progress")}
         >
-          {checklist.map((s) => (
+          {countedSteps.map((s) => (
             <span
               key={s.id}
               className={cn("h-1.5 flex-1 rounded-full transition-colors", s.done ? "bg-primary" : "bg-surface-4")}
@@ -681,7 +694,6 @@ export default function Launchpad() {
       <Section
         flush
         title={t("launchpad.stepsTitle")}
-        description={t("launchpad.stepsBody")}
         actions={<Segmented items={filterItems} value={filter} onChange={setFilter} />}
       >
         {filteredSteps.length === 0 ? (
@@ -728,6 +740,7 @@ export default function Launchpad() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className={cn("text-[14px] font-medium", step.done ? "text-ink-3" : "text-ink")}>{step.title}</h3>
                         {isNext && <StatusPill tone="blue" dot={false}>{t("launchpad.next")}</StatusPill>}
+                        {step.optional && <StatusPill tone="neutral" dot={false}>{t("launchpad.optional")}</StatusPill>}
                       </div>
                       <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{step.description}</p>
                       <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-4">

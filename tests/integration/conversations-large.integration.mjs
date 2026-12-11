@@ -61,6 +61,8 @@ const { ConfirmHost } = await server.ssrLoadModule('/src/components/app/confirm.
 const { forgetContactCount } = await server.ssrLoadModule('/src/lib/contactsData.js');
 const h = React.createElement;
 const { store, log, reads } = mock;
+// a connected phone number, so the composer opens on SMS (without one it starts on Email)
+mock.callables.getTwilioNumbers = () => ({ assigned: ['+18005550100'], defaultNumber: '+18005550100' });
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(detail)]); };

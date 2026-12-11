@@ -3,8 +3,9 @@
  * runs every minute). Claims due rows (scheduled -> sending, FOR UPDATE SKIP LOCKED: two workers never send one
  * twice) and sends each through the SAME path as a live send (send.performSmsSend: DND, sender numbers, attachments,
  * the outbound message with scheduled_message_id). The author's access is checked again at send time.
+ * An email goes through the composer's email send (records/conversationEmail.js createConversationEmailSender).
  *
- *   createScheduledRunner({ cx, log }) -> { runOnce(), start({ everyMs }), stop() }
+ *   createScheduledRunner({ cx, sendEmail, log }) -> { runOnce(), start({ everyMs }), stop() }
  */
 import { lastActivityHandler } from "../events/handlers.js";
 import { automatedSendsOff } from "../workflows/services.js";
@@ -17,7 +18,7 @@ import { performSmsSend } from "./send.js";
 const MAX_RATE_LIMITED = 60;
 const STUCK_MINUTES = 15;
 
-export function createScheduledRunner({ cx, log = () => {}, env = process.env }) {
+export function createScheduledRunner({ cx, sendEmail = null, log = () => {}, env = process.env }) {
   let timer = null;
   let stopped = false;
   let running = null;
@@ -28,6 +29,17 @@ export function createScheduledRunner({ cx, log = () => {}, env = process.env })
     const ok = profile && checkActiveUser({ uid }, profile).ok && checkAccountAccess({ uid, profile, accountId: msg.sub_account_id, subAccount: sub }).ok
       && !sendRefusal(profile, uid, msg.sub_account_id, msg.channel, sub);
     if (!ok) throw Object.assign(new Error("The person who scheduled this message is inactive or can no longer message this sub-account."), { code: "permission-denied" });
+    if (msg.channel === "email") {
+      if (!sendEmail) throw Object.assign(new Error("E-mail sending isn't set up on the server yet."), { code: "unavailable" });
+      const sent = await sendEmail({
+        uid, profile, token: { uid, email: profile.email || msg.created_by_email || "" }, accountId: msg.sub_account_id, subAccount: sub,
+        actor: { type: "user", id: uid, name: msg.created_by_name || null, source: "scheduled" },
+      }, {
+        senderName: msg.created_by_name, ...(msg.data?.email_options || {}), to: msg.to_address, subject: msg.subject, text: msg.body, contactId: msg.contact_id,
+        attachments: msg.attachments || [], idempotencyKey: `scheduled:${msg.id}`,
+      }, { scheduledMessageId: msg.id });
+      return sent.activityId || null;
+    }
     const res = await performSmsSend(cx, msg.sub_account_id, { uid, profile, token: { email: profile.email || msg.created_by_email || "" } }, {
       contactId: msg.contact_id, attachments: msg.attachments || [], senderName: msg.created_by_name, scheduledMessageId: msg.id,
       to: msg.channel === "whatsapp" ? `whatsapp:${String(msg.to_address).replace(/^whatsapp:/, "")}` : msg.to_address,
@@ -53,7 +65,8 @@ export function createScheduledRunner({ cx, log = () => {}, env = process.env })
         await cx.pool.query("UPDATE scheduled_messages SET status = 'sent', sent_at = now(), activity_id = $2, error = NULL, updated_at = now() WHERE id = $1", [msg.id, activityId]);
         out.sent++;
       } catch (err) {
-        if (err?.code === "resource-exhausted" && /^too many /i.test(String(err.message)) && msg.rate_limited < MAX_RATE_LIMITED) {
+        const later = err?.retryable === true || (err?.code === "resource-exhausted" && /^too many /i.test(String(err.message)));
+        if (later && msg.rate_limited < MAX_RATE_LIMITED) {
           await cx.pool.query("UPDATE scheduled_messages SET status = 'scheduled', claimed_at = NULL, rate_limited = rate_limited + 1, updated_at = now() WHERE id = $1", [msg.id]);
           out.retried++;
           continue;

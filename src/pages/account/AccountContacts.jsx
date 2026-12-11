@@ -20,6 +20,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
+import { friendlySendError, userErrorMessage } from "@/lib/errorMessage";
+import useTextingSetup from "@/hooks/useTextingSetup";
+import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import ContactPhoto, { ContactPhotoPicker, uploadContactPhoto } from "@/components/contacts/ContactPhoto";
 import { toast } from "sonner";
 import { effectiveContactLocation, normalizeTimeZone } from "@/lib/contactLocation";
@@ -129,6 +132,57 @@ function ContactsDialog({ title, description, children, footer, onClose, width =
         <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * "Request Reviews" for the ticked contacts. With no phone connected a text can't go out, so email is picked and SMS is
+ * off, with the way to connect one.
+ */
+function ReviewRequestsDialog({ accountId, count, busy, onClose, onSend }) {
+  const { t } = useTranslation("contacts");
+  const { smsOff } = useTextingSetup(accountId, useTwilioNumbers(accountId));
+  const [picked, setPicked] = useState("");
+  const channel = smsOff ? "email" : picked || "sms";
+  return (
+    <ContactsDialog
+      title={t("list.reviews.title")}
+      description={t("list.reviews.description", { count })}
+      onClose={() => { if (!busy) onClose(); }}
+      footer={
+        <>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>{t("common:actions.cancel")}</Button>
+          <Button size="sm" onClick={() => onSend(channel)} disabled={busy}>{busy ? t("common:status.sending") : t("list.reviews.send")}</Button>
+        </>
+      }
+    >
+      <fieldset>
+        <legend className={LABEL}>{t("list.reviews.send_by")}</legend>
+        <div role="radiogroup" className="flex gap-2">
+          {["sms", "email"].map((key) => {
+            const off = key === "sms" && smsOff;
+            return (
+              <label
+                key={key}
+                className={cn(
+                  "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border text-[13px] transition-colors",
+                  off ? "cursor-not-allowed border-line text-ink-4" : "cursor-pointer",
+                  !off && (channel === key ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2")
+                )}
+              >
+                <input type="radio" name="review-channel" value={key} checked={channel === key} disabled={off} onChange={() => setPicked(key)} className="h-3.5 w-3.5 accent-[#2563eb]" />
+                {t(`list.reviews.channels.${key}`)}
+              </label>
+            );
+          })}
+        </div>
+        {smsOff && (
+          <p className="mt-2 text-[12.5px] text-ink-3">
+            <Trans t={t} i18nKey="list.reviews.no_phone" components={{ a: <Link to={`/account/${accountId}/settings-account?tab=phone`} className="font-medium text-ink-2 underline underline-offset-2 hover:text-ink" /> }} />
+          </p>
+        )}
+      </fieldset>
+    </ContactsDialog>
   );
 }
 
@@ -412,7 +466,6 @@ export default function AccountContacts() {
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [showReviewsModal, setShowReviewsModal] = useState(false);
-  const [reviewChannel, setReviewChannel] = useState("sms");
   const [showRemoveTagsModal, setShowRemoveTagsModal] = useState(false);
   const [tagToRemove, setTagToRemove] = useState("");
   // Add to workflow / remove tag can run at once, at a time or in drip mode (as in HighLevel), in the sub-account's zone.
@@ -1216,7 +1269,7 @@ export default function AccountContacts() {
       }
     } catch (err) {
       console.error("Create contact error:", err);
-      toast.error(t("list.toasts.create_failed"));
+      toast.error(userErrorMessage(err, t("list.toasts.create_failed")));
     } finally {
       setSavingAdd(false);
     }
@@ -1483,17 +1536,26 @@ export default function AccountContacts() {
   };
 
   // Request Reviews (callable `sendReviewRequest`, owned by the reputation module)
-  const handleSendReviews = async () => {
+  const handleSendReviews = async (channel) => {
     if (!selected.length) return;
     setBulkBusy(true);
     toast.loading(t("list.reviews.sending", { count: selected.length }), { id: "request-reviews" });
     try {
-      const res = (await vpsRequest("POST", "/v1/callables/sendReviewRequest", { body: { accountId, contactIds: selected, channel: reviewChannel } })) || {};
-      const sent = res.sent ?? res.queued ?? res.count ?? selected.length;
-      const skipped = res.skipped ? t("list.reviews.skipped", { count: res.skipped }) : "";
-      toast.success(t("list.reviews.sent", { count: sent, skipped }), { id: "request-reviews" });
+      const res = (await vpsRequest("POST", "/v1/callables/sendReviewRequest", { body: { accountId, contactIds: selected, channel } })) || {};
+      // Say what really happened: nobody reached is an error (the contacts stay ticked), a part of them keeps the rest ticked.
+      const sent = res.sent || 0;
+      const notSent = (res.results || []).filter((r) => !r.ok);
+      const parts = sent ? [t("list.reviews.sent", { count: sent })] : [t("list.reviews.failed")];
+      if (res.skipped) parts.push(t("list.reviews.skipped", { count: res.skipped }));
+      if (res.failed) parts.push(t("list.reviews.not_sent", { count: res.failed }));
+      const reason = notSent.find((r) => r.reason)?.reason;
+      (sent ? toast.success : toast.error)(parts.join(" "), {
+        id: "request-reviews",
+        description: reason ? friendlySendError(reason, channel).message : undefined,
+      });
+      if (!sent) return;
       setShowReviewsModal(false);
-      setSelected([]);
+      setSelected(notSent.map((r) => r.contactId).filter(Boolean));
       loadData();
     } catch (e) {
       console.error(e);
@@ -1727,7 +1789,7 @@ export default function AccountContacts() {
                     ["manage_duplicates", Copy, () => setActiveTab("Duplicates")],
                     ["ai_campaigns", Bot, () => navigate(`/account/${accountId}/ai-agents?tab=campaigns`)],
                     ["list_settings", Columns3, () => { setSmartListsView("settings"); setActiveTab("Smart Lists"); }],
-                    ["contact_settings", Users, () => navigate(`/account/${accountId}/settings?tab=contacts`)],
+                    ["contact_settings", Users, () => navigate(`/account/${accountId}/settings-account?tab=contacts`)],
                   ].filter(Boolean).map(([key, Icon, go]) => (
                     <button key={key} role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); go(); }}>
                       <Icon aria-hidden="true" /> {t(`list.menu.${key}`)}
@@ -2653,7 +2715,7 @@ export default function AccountContacts() {
                 <h2 id="add-contact-title" className="text-[15px] font-semibold text-ink">{t("list.add.title")}</h2>
                 <p className="mt-0.5 text-[12.5px] text-ink-3">
                   {t("list.add.hint")}{" "}
-                  <button type="button" onClick={() => navigate(`/account/${accountId}/settings?tab=contacts`)} className="font-medium text-ink-2 underline underline-offset-2 hover:text-ink">{t("list.add.customize")}</button>
+                  <button type="button" onClick={() => navigate(`/account/${accountId}/settings-account?tab=contacts`)} className="font-medium text-ink-2 underline underline-offset-2 hover:text-ink">{t("list.add.customize")}</button>
                 </p>
               </div>
               <button
@@ -3220,35 +3282,7 @@ export default function AccountContacts() {
       )}
 
       {showReviewsModal && (
-        <ContactsDialog
-          title={t("list.reviews.title")}
-          description={t("list.reviews.description", { count: selected.length })}
-          onClose={() => { if (!bulkBusy) setShowReviewsModal(false); }}
-          footer={
-            <>
-              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)} disabled={bulkBusy}>{t("common:actions.cancel")}</Button>
-              <Button size="sm" onClick={handleSendReviews} disabled={bulkBusy}>{bulkBusy ? t("common:status.sending") : t("list.reviews.send")}</Button>
-            </>
-          }
-        >
-          <fieldset>
-            <legend className={LABEL}>{t("list.reviews.send_by")}</legend>
-            <div role="radiogroup" className="flex gap-2">
-              {["sms", "email"].map((key) => (
-                <label
-                  key={key}
-                  className={cn(
-                    "flex h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13px] transition-colors",
-                    reviewChannel === key ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2"
-                  )}
-                >
-                  <input type="radio" name="review-channel" value={key} checked={reviewChannel === key} onChange={() => setReviewChannel(key)} className="h-3.5 w-3.5 accent-[#2563eb]" />
-                  {t(`list.reviews.channels.${key}`)}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </ContactsDialog>
+        <ReviewRequestsDialog accountId={accountId} count={selected.length} busy={bulkBusy} onClose={() => setShowReviewsModal(false)} onSend={handleSendReviews} />
       )}
 
       {showRemoveTagsModal && (

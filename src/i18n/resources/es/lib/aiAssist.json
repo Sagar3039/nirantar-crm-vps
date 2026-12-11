@@ -16,5 +16,6 @@
     "shorten": "Acortar",
     "expand": "Ampliar",
     "continue": "Seguir escribiendo"
-  }
+  },
+  "unavailable": "La IA no está disponible en este momento."
 }

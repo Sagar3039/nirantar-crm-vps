@@ -23,8 +23,9 @@ import {
 } from "lucide-react";
 import CampaignStatsDialog from "./CampaignStatsDialog";
 import { campaignRowMetrics } from "./marketingConstants";
+import { campaignProblem } from "@/lib/campaignStatsModel";
 import { auth } from "@/lib/firebase";
-import { pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign } from "@/lib/marketingApi";
+import { pgCampaignAudience, pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -59,6 +60,14 @@ export default function CampaignsManagementView({
   const [dispatching, setDispatching] = useState(false);
   const [dispatchProgress, setDispatchProgress] = useState(null);
   const [selectedCampaign, setSelectedCampaign] = useState(null);
+  const [audience, setAudience] = useState(null); // { total, eligible }: how many people Send now reaches
+  useEffect(() => {
+    setAudience(null);
+    if (!selectedCampaign?.id) return undefined;
+    let alive = true;
+    pgCampaignAudience(accountId, selectedCampaign.id).then((a) => alive && setAudience(a), () => {}); // only a hint
+    return () => { alive = false; };
+  }, [accountId, selectedCampaign?.id]);
 
   const [editorCampaign, setEditorCampaign] = useState(null); // null = new campaign
 
@@ -85,6 +94,16 @@ export default function CampaignsManagementView({
       setLoading(false);
     }
   };
+
+  // While one is going out, its numbers move on their own.
+  const sendingNow = campaigns.some((c) => c.status === "sending");
+  useEffect(() => {
+    if (!accountId || !sendingNow) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") pgListCampaigns(accountId).then(setCampaigns, () => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [accountId, sendingNow]);
 
   const loadTemplates = async () => {
     try {
@@ -314,6 +333,10 @@ export default function CampaignsManagementView({
                   const clicked = camp.click_count || 0;
                   const openPct = sent > 0 ? ((opened / sent) * 100).toFixed(1) : "0.0";
                   const clickPct = sent > 0 ? ((clicked / sent) * 100).toFixed(1) : "0.0";
+                  const isSms = camp.type === "sms"; // made before the option was removed: it opens, but is never sent
+                  const problem = !isSms && ["failed", "draft", "scheduled", "paused"].includes(camp.status) ? campaignProblem(camp) : null;
+                  const problemText = problem && (problem.code ? t("campaigns.list.notSent", { reason: t(`campaigns.reasons.${problem.code}`) }) : problem.text);
+                  const hasResults = sent > 0 || camp.failed_count > 0 || (camp.status === "failed" && camp.skipped_count > 0);
 
                   return (
                     <tr key={camp.id} className="hover:bg-surface-2 transition-colors">
@@ -325,8 +348,11 @@ export default function CampaignsManagementView({
                         {camp.status === "scheduled" && camp.scheduled_at && (
                           <p className="text-[12px] text-blue-400">{t("campaigns.list.sendsAt", { when: formatDateTime(camp.scheduled_at) })}</p>
                         )}
-                        {camp.last_error && ["failed", "draft", "scheduled", "paused"].includes(camp.status) && (
-                          <p className="text-[12px] text-red-400 line-clamp-2" title={camp.last_error}>{camp.last_error}</p>
+                        {problemText && (
+                          <p className="text-[12px] text-red-400 line-clamp-2" title={problemText}>{problemText}</p>
+                        )}
+                        {isSms && sent === 0 && (
+                          <p className="text-[12px] text-amber-300">{t("campaigns.list.smsNote")}</p>
                         )}
                         {camp.ab_test?.enabled && (
                           <p className="text-[12px] text-ink-3">
@@ -363,7 +389,7 @@ export default function CampaignsManagementView({
                       </td>
                       <td className="px-5 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          {sent > 0 && (
+                          {hasResults && (
                             <Button variant="outline" size="sm" onClick={() => setStatsCampaign(camp)} className="h-7 px-2 text-[12px] gap-1" title={t("campaigns.list.actions.resultsHint")}>
                               <BarChart3 aria-hidden="true" className="!size-3" /> {t("campaigns.list.actions.results")}
                             </Button>
@@ -377,20 +403,22 @@ export default function CampaignsManagementView({
                               <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           ) : null}
-                          <button type="button" onClick={() => handleDuplicate(camp)} aria-label={t("campaigns.list.actions.duplicate")} title={t("campaigns.list.actions.duplicate")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
-                            <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-                          </button>
-                          {camp.type !== "sms" && ["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
+                          {!isSms && (
+                            <button type="button" onClick={() => handleDuplicate(camp)} aria-label={t("campaigns.list.actions.duplicate")} title={t("campaigns.list.actions.duplicate")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
+                              <Copy aria-hidden="true" className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {!isSms && ["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
                             <Button variant="outline" size="sm" onClick={() => handleSendTest(camp)} className="h-7 px-2 text-[12px] gap-1" title={t("campaigns.list.actions.testHint")}>
                               <Mail aria-hidden="true" className="!size-3" /> {t("campaigns.list.actions.test")}
                             </Button>
                           )}
-                          {["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
+                          {!isSms && ["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
                             <Button variant="outline" size="sm" onClick={() => openDispatch(camp)} className="h-7 px-2 text-[12px] gap-1" title={camp.status === "failed" ? t("campaigns.list.actions.retryHint") : t("campaigns.list.actions.sendHint")}>
                               <Play aria-hidden="true" className="!size-3" /> {camp.status === "failed" ? t("common:actions.retry") : t("common:actions.send")}
                             </Button>
                           )}
-                          {(camp.status === "scheduled" || camp.status === "paused") && (
+                          {!isSms && (camp.status === "scheduled" || camp.status === "paused") && (
                             <button type="button" onClick={() => handleToggleStatus(camp)} aria-label={camp.status === "scheduled" ? t("campaigns.list.actions.pause") : t("campaigns.list.actions.resume")} className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors" title={camp.status === "scheduled" ? t("campaigns.list.actions.pause") : t("campaigns.list.actions.resume")}>
                               {camp.status === "scheduled" ? <Pause aria-hidden="true" className="w-3.5 h-3.5" /> : <Play aria-hidden="true" className="w-3.5 h-3.5" />}
                             </button>
@@ -455,6 +483,9 @@ export default function CampaignsManagementView({
                   ? t("campaigns.dispatch.recipientsSelected", { count: selectedCampaign.target.contactIds?.length || 0 })
                   : t("campaigns.dispatch.recipientsAll")}
               </p>
+              {audience && !dispatchProgress && (
+                <p className="text-xs font-medium text-ink">{t("campaigns.dispatch.reach", { count: audience.eligible, n: formatNumber(audience.eligible), total: formatNumber(audience.total) })}</p>
+              )}
             </div>
 
             {/* Progress / Result */}

@@ -16,6 +16,7 @@ import {
 import { whereUsed } from "./mediaApi";
 import { FolderGlyph, UsageMeter } from "./MediaParts";
 import { useTranslation } from "@/i18n/react";
+import { useAuth } from "@/lib/AuthContext";
 import { formatDateTime, formatNumber } from "@/i18n/format";
 
 const fmtDateTime = (iso) => {
@@ -314,10 +315,19 @@ const SETUP_COPY = {
   canva: { title: "Canva is not set up", body: "Importing Canva designs needs a Canva Connect integration (CANVA_CLIENT_ID and CANVA_CLIENT_SECRET) with this app's redirect address registered in the Canva developer portal." }, // i18n-ignore: English fallback; shown through marketing:media.setup
 };
 
+/** A source without its key. Customers read that it isn't available yet; the platform admin reads what is missing. */
 export function SetupDialog({ which, status, onOpenChange }) {
   const { t } = useTranslation("marketing");
+  const { user } = useAuth();
   const copy = SETUP_COPY[which];
   const missing = status?.[which]?.missing || [];
+  if (copy && !user?.isPlatformAdmin) {
+    return (
+      <FormDialog open onOpenChange={onOpenChange} size="sm" title={t("media.setup.notYet.title")} cancelText={t("common:actions.close")}>
+        <p className="flex gap-2 text-[13px] text-ink-2"><Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />{t(`media.setup.notYet.${which}`)}</p>
+      </FormDialog>
+    );
+  }
   return (
     <FormDialog open={Boolean(which)} onOpenChange={onOpenChange} size="sm" title={copy ? t(`media.setup.${which}.title`, { defaultValue: copy.title }) : ""} cancelText={t("common:actions.close")}>
       {copy ? (

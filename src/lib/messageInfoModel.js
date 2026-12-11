@@ -95,6 +95,14 @@ export function toMs(v) {
   return Number.isFinite(t) ? t : null;
 }
 
+/**
+ * When a thread message happened, in ms (0 when unknown). The real time fields come first: `time` is text made for
+ * people ("12/11/2026, 15:07"), which reads back with day and month swapped outside the US.
+ */
+export function messageTimeMs(m) {
+  return toMs(m?.timestamp) || toMs(m?.rawDate) || toMs(m?.created_date) || toMs(m?.time) || 0;
+}
+
 /** "Nov 22, 2026, 3:07 PM IST" in the viewer's time zone (`tz`), "" when unknown. */
 export function formatInfoTime(ms, tz) {
   if (!ms) return "";

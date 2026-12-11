@@ -4,7 +4,7 @@ import { scopedList } from "@/lib/accountDocs";
 import { toast } from "sonner";
 import {
   Plus, Trash2, Pencil, Copy, Send, Ban, Loader2, FileText, Package, Link2, Repeat, Receipt, ExternalLink, Download, Banknote, Undo2,
-  AlertTriangle, FileSignature, Tag, CheckCircle2, ArrowRightLeft, Pause, Play, X, Lock, FileMinus, FileSpreadsheet,
+  AlertTriangle, FileSignature, Tag, CheckCircle2, ArrowRightLeft, Pause, Play, X, Lock, FileMinus, Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
@@ -12,8 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { payHub, saveBase64File } from "@/lib/billingApi";
-import { STATE_OPTIONS, GST_RATES, CURRENCIES, gstinProblem, gstinState, financialYearShort, previousMonth } from "@/lib/gstModel";
+import { payHub } from "@/lib/billingApi";
+import { STATE_OPTIONS, GST_RATES, CURRENCIES, gstinProblem, gstinState, financialYearShort } from "@/lib/gstModel";
 import { toCents, fromCents as dollars, gstOf, toApiItems, fromApiItems, documentTotals } from "@/lib/invoiceDoc";
 import {
   copy, pageUrl, today, money, day, sym, INTERVALS, intervalLabel, IconBtn, run, reportDelivery, ItemsEditor, TotalsBox, SendDialog, downloadPdf, kindLabel,
@@ -62,13 +62,19 @@ const currencyName = (code, english) => {
     return name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} (${code.toUpperCase()})` : english;
   } catch { return english; }
 };
-function Notice({ children }) {
+function Notice({ children, calm = false }) {
+  const Icon = calm ? Info : AlertTriangle;
   return (
-    <div className="mx-5 mb-4 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">
-      <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{children}</span>
+    <div className={cn("mx-5 mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-[12.5px]", calm ? "border-line bg-surface-2 text-ink-2" : "border-amber-500/25 bg-amber-500/10 text-amber-300")}>
+      <Icon aria-hidden="true" className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", calm && "text-ink-3")} /><span>{children}</span>
     </div>
   );
 }
+/**
+ * The server takes no payments online (connection.mode "manual"): invoices are sent from here, customers pay the business
+ * itself and the payment is recorded by hand. That is how it works today, not a test mode and not something to connect.
+ */
+const recordsByHand = (connection) => connection?.mode === "manual";
 function usePaged(rows, size = 20) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(size);
@@ -210,7 +216,7 @@ function CreditNoteDialog({ accountId, target, onClose, onDone }) {
   );
 }
 
-function InvoicesTab({ accountId, connected, reloadStatus }) {
+function InvoicesTab({ accountId, connected, byHand, reloadStatus }) {
   const { t } = useTranslation("payments");
   const navigate = useNavigate();
   const openEditor = (id) => navigate(`/account/${accountId}/payments/invoices/${id}`);
@@ -251,7 +257,7 @@ function InvoicesTab({ accountId, connected, reloadStatus }) {
   return (
     <Panel flush title={t("invoices.title")} desc={t("invoices.desc")}
       actions={<Button size="sm" onClick={() => openEditor("new")}><Plus aria-hidden="true" /> {t("invoices.new")}</Button>}>
-      {!connected && <Notice>{t("invoices.not_connected")}</Notice>}
+      {byHand ? <Notice calm>{t("invoices.by_hand")}</Notice> : !connected && <Notice>{t("invoices.not_connected")}</Notice>}
       <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput value={q} onChange={setQ} placeholder={t("invoices.search")} size="sm" className="max-w-xs" />
         <NativeSelect aria-label={t("invoices.filter_label")} size="sm" className="w-44" value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -466,7 +472,7 @@ function ProductsTab({ accountId, settings }) {
 }
 
 /* ============================================================ payment links */
-function LinksTab({ accountId, connected, settings }) {
+function LinksTab({ accountId, connected, byHand, settings, onInvoices }) {
   const { t } = useTranslation("payments");
   const { data, loading, error, reload } = useAsync(async () => {
     const [l, p] = await Promise.all([payHub(accountId, "list", { type: "link" }), payHub(accountId, "list", { type: "product" })]);
@@ -493,19 +499,26 @@ function LinksTab({ accountId, connected, settings }) {
   // A link's payer is not known in advance: GST is previewed (and charged) as a sale within the seller's state.
   const totals = edit ? documentTotals({ ...edit, discount_percent: 0, tax_percent: 0 }, { taxRates, currency: cur, gst }) : null;
   return (
-    <Panel flush title={t("links.title")} desc={t("links.desc")}
-      actions={<Button size="sm" onClick={() => setEdit({ name: "", description: "", is_active: true, allow_coupons: true, collect_phone: false, tax_rate_id: settings?.default_tax_rate_id || null, items: [{ name: "", qty: 1, price: "" }] })}><Plus aria-hidden="true" /> {t("links.new")}</Button>}>
-      {!connected && <Notice>{t("links.not_connected")}</Notice>}
-      {data.links.length === 0 ? <div className="border-t border-line"><EmptyState icon={Link2} title={t("links.empty.none")} body={t("links.empty.none_body")} /></div> : (
+    // No online payments: a link can be opened but never paid, so none is made or shared; old ones can be turned off or deleted.
+    <Panel flush title={t("links.title")} desc={byHand ? t("links.by_hand.desc") : t("links.desc")}
+      actions={!byHand && <Button size="sm" onClick={() => setEdit({ name: "", description: "", is_active: true, allow_coupons: true, collect_phone: false, tax_rate_id: settings?.default_tax_rate_id || null, items: [{ name: "", qty: 1, price: "" }] })}><Plus aria-hidden="true" /> {t("links.new")}</Button>}>
+      {byHand ? data.links.length > 0 && <Notice calm>{t("links.by_hand.body")}</Notice> : !connected && <Notice>{t("links.not_connected")}</Notice>}
+      {data.links.length === 0 ? (
+        <div className="border-t border-line">
+          {byHand
+            ? <EmptyState icon={Link2} title={t("links.by_hand.title")} body={t("links.by_hand.body")} action={<Button size="sm" variant="outline" onClick={onInvoices}><FileText aria-hidden="true" /> {t("links.by_hand.invoices")}</Button>} />
+            : <EmptyState icon={Link2} title={t("links.empty.none")} body={t("links.empty.none_body")} />}
+        </div>
+      ) : (
         <ul>{data.links.map((l) => (
           <li key={l.id} className={cn(TR, "flex flex-wrap items-center gap-3 px-5 py-2.5")}>
             <div className="min-w-48 flex-1"><p className="text-[13.5px] font-medium text-ink">{l.name}</p><p className="truncate text-[12px] text-ink-3">{l.items.map((i) => i.name).join(", ")}{l.allow_coupons ? t("links.row.coupons_on") : ""}</p></div>
             <span className="w-24 text-right text-[13px] font-medium tabular-nums text-ink">{money(l.total_cents, l.currency)}</span>
             <Switch aria-label={l.is_active ? t("links.row.turn_off", { name: l.name }) : t("links.row.turn_on", { name: l.name })} checked={l.is_active} onCheckedChange={() => toggle(l)} />
-            <Button size="sm" variant="outline" onClick={() => copy(pageUrl("link", l.public_token))}><Copy aria-hidden="true" /> {t("links.row.copy")}</Button>
+            {!byHand && <Button size="sm" variant="outline" onClick={() => copy(pageUrl("link", l.public_token))}><Copy aria-hidden="true" /> {t("links.row.copy")}</Button>}
             <span className="flex">
-              <IconBtn label={t("links.row.open")} onClick={() => window.open(pageUrl("link", l.public_token), "_blank", "noopener")}><ExternalLink aria-hidden="true" /></IconBtn>
-              <IconBtn label={t("links.row.edit")} onClick={() => setEdit({ ...l, items: fromApiItems(l.items) })}><Pencil aria-hidden="true" /></IconBtn>
+              {!byHand && <IconBtn label={t("links.row.open")} onClick={() => window.open(pageUrl("link", l.public_token), "_blank", "noopener")}><ExternalLink aria-hidden="true" /></IconBtn>}
+              {!byHand && <IconBtn label={t("links.row.edit")} onClick={() => setEdit({ ...l, items: fromApiItems(l.items) })}><Pencil aria-hidden="true" /></IconBtn>}
               <IconBtn label={t("links.row.delete")} className="hover:text-red-300" onClick={() => del(l)}><Trash2 aria-hidden="true" /></IconBtn>
             </span>
           </li>))}</ul>
@@ -533,7 +546,7 @@ function LinksTab({ accountId, connected, settings }) {
 }
 
 /* ========================================================== subscriptions */
-function SubscriptionsTab({ accountId, reloadStatus }) {
+function SubscriptionsTab({ accountId, byHand, reloadStatus }) {
   const { t } = useTranslation("payments");
   const { data, loading, error, reload } = useAsync(() => payHub(accountId, "list", { type: "subscription" }), [accountId]);
   const [filter, setFilter] = useState("live");
@@ -552,13 +565,13 @@ function SubscriptionsTab({ accountId, reloadStatus }) {
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
-    <Panel flush title={t("subscriptions.title")} desc={t("subscriptions.desc")}>
+    <Panel flush title={t("subscriptions.title")} desc={byHand ? t("subscriptions.by_hand.desc") : t("subscriptions.desc")}>
       <Toolbar className="border-b border-line px-5 py-3">
         <NativeSelect aria-label={t("subscriptions.filter_label")} size="sm" className="w-44" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="live">{t("subscriptions.filter.live")}</option><option value="past_due">{t("shared.status.past_due")}</option><option value="canceled">{t("shared.status.canceled")}</option><option value="unpaid">{t("shared.status.unpaid")}</option><option value="all">{t("subscriptions.filter.all")}</option>
         </NativeSelect>
       </Toolbar>
-      {rows.length === 0 ? <EmptyState icon={Repeat} title={data.items.length ? t("subscriptions.empty.no_match") : t("subscriptions.empty.none")} body={data.items.length ? t("subscriptions.empty.no_match_body") : t("subscriptions.empty.none_body")} /> : (
+      {rows.length === 0 ? <EmptyState icon={Repeat} title={data.items.length ? t("subscriptions.empty.no_match") : t("subscriptions.empty.none")} body={data.items.length ? t("subscriptions.empty.no_match_body") : byHand ? t("subscriptions.by_hand.none_body") : t("subscriptions.empty.none_body")} /> : (
         <div className="overflow-x-auto"><table className="w-full">
           <thead><tr><Th>{t("shared.table.customer")}</Th><Th>{t("products.table.product")}</Th><Th right>{t("products.table.price")}</Th><Th>{t("subscriptions.table.next_billing")}</Th><Th>{t("shared.table.status")}</Th><ActionsTh /></tr></thead>
           <tbody>{slice.map((s) => (
@@ -683,9 +696,11 @@ function SettingsTab({ accountId, status, onChanged }) {
       default_sac: g0.default_sac || "", default_gst_rate: g0.default_gst_rate ?? 18, lut_arn: g0.lut_arn || "", export_with_igst: Boolean(g0.export_with_igst),
     },
   }));
-  const [returns, setReturns] = useState(() => ({ ...previousMonth(today()), busy: false, result: null }));
   const [busy, setBusy] = useState("");
   const isAdmin = status.is_admin;
+  const byHand = recordsByHand(status.connection);
+  // GST is Indian: shown to a business in India, one that bills in rupees, or one already using it (an older server does not say).
+  const showGst = status.gst_available ?? (s.currency === "inr" || Boolean(g0.enabled));
   const save = async (key, patch, ok) => {
     setBusy(key);
     const r = await run(() => payHub(accountId, "settings_save", { settings: patch }), ok);
@@ -702,12 +717,6 @@ function SettingsTab({ accountId, status, onChanged }) {
   const fy = financialYearShort(today());
   const fyStart = Number(`20${fy.slice(0, 2)}`);
   const nextGst = (prefix, kind) => `${prefix}/${fy}/${String(Number(s[`gst_seq_${kind}_${fyStart}`]) || 1).padStart(4, "0")}`;
-  const downloadReturns = async () => {
-    setReturns((r) => ({ ...r, busy: true, result: null }));
-    const out = await run(() => payHub(accountId, "gstr1", { from: returns.from, to: returns.to }));
-    setReturns((r) => ({ ...r, busy: false, result: out || null }));
-    if (out) { saveBase64File(out, "application/zip"); toast.success(t("settings.returns.downloaded", { invoices: out.summary.invoices, creditNotes: out.summary.credit_notes })); }
-  };
 
   return (
     <div className="grid max-w-3xl gap-6">
@@ -719,7 +728,11 @@ function SettingsTab({ accountId, status, onChanged }) {
           className="rounded-lg border border-line bg-surface-2 px-3 py-2"
         />
       )}
-      <SubAccountStripeConnect accountId={accountId} connection={status.connection} stripe={status.stripe} isAdmin={isAdmin} onChanged={onChanged} />
+      {byHand ? (
+        <Panel title={t("settings.online.title")} actions={<StatusPill tone="neutral" dot={false}>{t("settings.online.soon")}</StatusPill>}>
+          <p className="max-w-[72ch] text-[13px] text-ink-2">{t("settings.online.body")}</p>
+        </Panel>
+      ) : <SubAccountStripeConnect accountId={accountId} connection={status.connection} stripe={status.stripe} isAdmin={isAdmin} onChanged={onChanged} />}
 
       <Panel title={t("settings.business.title")} desc={t("settings.business.desc")} actions={saveBtn("biz", () => save("biz", { business: form.business }, t("settings.business.saved")))}>
         <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
@@ -730,7 +743,7 @@ function SettingsTab({ accountId, status, onChanged }) {
         </div>
       </Panel>
 
-      <Panel title="GST" desc={t("settings.gst.desc")}
+      {showGst && <Panel title="GST" desc={t("settings.gst.desc")}
         actions={saveBtn("gst", () => save("gst", { gst: g.enabled ? { ...g, gstin: g.gstin.trim().toUpperCase(), state_code: gstState || g.state_code, default_gst_rate: Number(g.default_gst_rate) } : { enabled: false } }, g.enabled ? t("settings.gst.saved") : t("settings.gst.turned_off")))}>
         <div className="space-y-3 border-t border-line pt-4">
           <label className="flex items-center justify-between gap-3 text-[13px] text-ink-2">
@@ -772,25 +785,7 @@ function SettingsTab({ accountId, status, onChanged }) {
             </div>
           )}
         </div>
-      </Panel>
-
-      {gstOn && isAdmin && (
-        <Panel title={t("settings.returns.title")} desc={t("settings.returns.desc")}>
-          <div className="flex flex-wrap items-end gap-3 border-t border-line pt-4">
-            <Field label={t("settings.returns.from")}><Input type="date" value={returns.from} onChange={(e) => setReturns({ ...returns, from: e.target.value })} /></Field>
-            <Field label={t("settings.returns.to")}><Input type="date" value={returns.to} onChange={(e) => setReturns({ ...returns, to: e.target.value })} /></Field>
-            <Button size="sm" onClick={downloadReturns} disabled={returns.busy || !returns.from || !returns.to}>
-              {returns.busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FileSpreadsheet aria-hidden="true" />} {t("settings.returns.download")}
-            </Button>
-          </div>
-          {returns.result && (
-            <div className="mt-3 space-y-1 text-[12.5px] text-ink-2">
-              <p>{t("settings.returns.summary", { taxable: money(returns.result.summary.taxable_minor, "inr"), cgst: money(returns.result.summary.cgst_minor, "inr"), sgst: money(returns.result.summary.sgst_minor, "inr"), igst: money(returns.result.summary.igst_minor, "inr") })}</p>
-              {returns.result.warnings.slice(0, 8).map((w) => <p key={w} className="text-amber-300">{w}</p>)}
-            </div>
-          )}
-        </Panel>
-      )}
+      </Panel>}
 
       <Panel title={t("settings.tax.title")} desc={gstOn ? t("settings.tax.desc_gst") : t("settings.tax.desc")}
         actions={saveBtn("tax", () => save("tax", { tax_rates: form.tax_rates.map((r) => ({ ...r, percent: Number(r.percent) })), default_tax_rate_id: form.default_tax_rate_id || null }, t("settings.tax.saved")))}>
@@ -839,6 +834,8 @@ function SettingsTab({ accountId, status, onChanged }) {
         </div>
       </Panel>
 
+      {/* Receipts of online payments and their retries: only where payments are taken online. */}
+      {!byHand && <>
       <Panel title={t("settings.receipts.title")} desc={t("settings.receipts.desc")}
         actions={saveBtn("rec", () => save("rec", { receipts: form.receipts }, t("settings.receipts.saved")))}>
         <div className="border-t border-line pt-4">
@@ -855,6 +852,7 @@ function SettingsTab({ accountId, status, onChanged }) {
           </div>
         )}
       </Panel>
+      </>}
     </div>
   );
 }
@@ -879,6 +877,7 @@ export default function AccountPayments() {
   if (status.error) return <Page><PageHeader title={t("page.title")} /><ErrorBox message={status.error} onRetry={status.reload} /></Page>;
   const { connection: c, stats, settings, is_admin: isAdmin } = status.data;
   const live = c.mode === "stripe" && c.connected;
+  const byHand = recordsByHand(c);
   const month = money(stats.month_cents, settings.currency);
 
   return (
@@ -890,16 +889,16 @@ export default function AccountPayments() {
         <StatCard label={t("page.stats.collected")} value={money(stats.gross_cents, settings.currency)} hint={stats.test_transactions ? t("page.stats.this_month_with_test", { amount: month, test: money(stats.test_gross_cents, settings.currency) }) : t("page.stats.this_month", { amount: month })} />
         <StatCard label={t("page.stats.outstanding")} value={money(stats.outstanding_cents, settings.currency)} hint={stats.overdue ? t("page.stats.overdue", { count: Number(stats.overdue) }) : t("page.stats.nothing_overdue")} />
         <StatCard label={t("page.stats.mrr")} value={money(stats.mrr_cents, settings.currency)} hint={t("page.stats.active_subscriptions", { count: Number(stats.active_subscriptions) || 0 })} />
-        <StatCard label={t("page.stats.gateway")} value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? t("page.gateway.connected") : c.connected ? t("shared.test_mode") : t("page.gateway.not_connected")}</span>}
-          hint={live ? (c.livemode ? t("page.gateway.live") : t("page.gateway.test_keys")) : c.connected ? t("page.gateway.no_real_money") : t("page.gateway.connect")} />
+        {byHand ? <StatCard label={t("page.stats.online")} value={<span className="text-[18px]">{t("settings.online.soon")}</span>} hint={t("page.gateway.by_hand")} /> : <StatCard label={t("page.stats.gateway")} value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? t("page.gateway.connected") : c.connected ? t("shared.test_mode") : t("page.gateway.not_connected")}</span>}
+          hint={live ? (c.livemode ? t("page.gateway.live") : t("page.gateway.test_keys")) : c.connected ? t("page.gateway.no_real_money") : t("page.gateway.connect")} />}
       </StatGrid>
       {tab === "transactions" && <TransactionsTab accountId={accountId} isAdmin={isAdmin} reloadStatus={status.reload} currency={settings.currency} />}
-      {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} reloadStatus={status.reload} />}
+      {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} byHand={byHand} reloadStatus={status.reload} />}
       {tab === "credit_notes" && <CreditNotesTab accountId={accountId} />}
       {tab === "estimates" && <EstimatesTab accountId={accountId} reloadStatus={status.reload} />}
       {tab === "products" && <ProductsTab accountId={accountId} settings={settings} />}
-      {tab === "links" && <LinksTab accountId={accountId} connected={c.connected} settings={settings} />}
-      {tab === "subscriptions" && <SubscriptionsTab accountId={accountId} reloadStatus={status.reload} />}
+      {tab === "links" && <LinksTab accountId={accountId} connected={c.connected} byHand={byHand} settings={settings} onInvoices={() => setTab("invoices")} />}
+      {tab === "subscriptions" && <SubscriptionsTab accountId={accountId} byHand={byHand} reloadStatus={status.reload} />}
       {tab === "coupons" && <CouponsTab accountId={accountId} isAdmin={isAdmin} currency={settings.currency} />}
       {tab === "settings" && <SettingsTab key={JSON.stringify(settings)} accountId={accountId} status={status.data} onChanged={status.reload} />}
     </Page>

@@ -42,8 +42,8 @@
   "form": {
     "sent": "Sent. You will be told here, in the bell and by email when we answer.",
     "plan": {
-      "base": "{{tier}} support. We reply within your plan's response times.",
-      "hours": "{{tier}} support: {{hours}}. We reply within your plan's response times.",
+      "base": "We reply within your plan's response times.",
+      "hours": "Support hours: {{hours}}. We reply within your plan's response times.",
       "grace_until": "Your payment is overdue: support continues until {{date}}, then new cases pause until it is paid.",
       "grace": "Your payment is overdue: support continues during the grace period, then new cases pause until it is paid."
     },

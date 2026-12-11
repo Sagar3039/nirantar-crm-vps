@@ -110,7 +110,7 @@
       "phone_hint": "With the country code.",
       "whatsapp": "WhatsApp number",
       "whatsapp_hint": "With the country code. Opens a chat on wa.me.",
-      "help_url": "Help centre link",
+      "help_url": "Help center link",
       "help_url_hint": "Starts with https://",
       "hours": "Support hours",
       "hours_placeholder": "Mon to Sat, 10:00 to 18:00 IST…"

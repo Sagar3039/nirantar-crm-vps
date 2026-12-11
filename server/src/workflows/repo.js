@@ -8,6 +8,7 @@ import { newId } from "../lib/ids.js";
 import { engine } from "./engine.js";
 import { AUTOMATION_SERVER_KEYS, automationDoc, logStep, trimSteps, finishCounters } from "./model.js";
 import { bumpStats, wakeScheduler } from "./enroll.js";
+import { unavailableSteps } from "./actions.js";
 
 export const DRAFT_FIELDS = ["triggers", "steps", "settings", "notes"];
 /** The fields that decide what a published workflow does (firestore.rules changesLiveWorkflow). */
@@ -135,6 +136,8 @@ export async function publishAutomation(db, row, uid, { content = null, expected
   try {
     const program = engine.compileProgram(engine.getSteps(next));
     if (!program.startId) throw new Error("It has no steps yet.");
+    const missing = unavailableSteps(program);
+    if (missing.length) throw new Error(`${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't available yet. Remove that step" : "aren't available yet. Remove those steps"}, then publish again.`);
   } catch (err) {
     throw Object.assign(new Error(`This workflow can't be published: ${err.message}`), { statusCode: 400, code: "failed-precondition" });
   }

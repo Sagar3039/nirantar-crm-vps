@@ -2,6 +2,11 @@
   "save": "Guardar",
   "admin_label": "Configuración de pagos",
   "admin_only": "Solo lectura. Solo los administradores de esta cuenta pueden cambiar la configuración de pagos: pide a uno que haga el cambio por ti o que te haga administrador.",
+  "online": {
+    "title": "Pagos con tarjeta en línea",
+    "soon": "Próximamente",
+    "body": "Hoy ya puedes enviar facturas y registrar los pagos tú mismo."
+  },
   "business": {
     "title": "Datos del negocio",
     "desc": "Se muestran en facturas, presupuestos, correos y la página de pago.",
@@ -34,15 +39,6 @@
     "lut": "Referencia LUT (exportaciones)",
     "lut_hint": "El ARN de tu carta de compromiso (LUT) de este ejercicio fiscal: se imprime en las facturas de exportación con tasa cero.",
     "export_igst": "Cobrar IGST en las exportaciones en lugar de usar una LUT"
-  },
-  "returns": {
-    "title": "Declaraciones de GST",
-    "desc": "Descarga tus facturas y notas de crédito de un período como archivos CSV de GSTR-1 (B2B, B2CL, B2CS, notas de crédito, exportaciones, resumen HSN, documentos emitidos) para tu contador o la herramienta sin conexión de GST.",
-    "from": "Desde",
-    "to": "Hasta",
-    "download": "Descargar GSTR-1",
-    "downloaded": "Archivos GSTR-1 descargados: facturas: {{invoices}}, notas de crédito: {{creditNotes}}.",
-    "summary": "Valor imponible {{taxable}} · CGST {{cgst}} · SGST {{sgst}} · IGST {{igst}} (después de notas de crédito)."
   },
   "tax": {
     "title": "Tasas de impuesto",

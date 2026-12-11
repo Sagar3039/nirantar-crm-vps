@@ -208,6 +208,12 @@ export function phoneExampleE164(countryCode = guessCountryCode()) {
   return `+${ex.dial} ${ex.national}`;
 }
 
+/** Placeholder of a phone field: an example number of that country (default: the visitor's), "" when we have none. */
+export function phonePlaceholder(countryCode) {
+  const code = String(countryCode || guessCountryCode()).toUpperCase();
+  return PHONE_EXAMPLES[code] ? phoneExampleE164(code) : "";
+}
+
 /*
  * Contacts never take the viewer's locale: a contact's country / time zone is its own, else inferred from its address,
  * else its sub-account's (src/lib/contactLocation.js). The former contactFormDefaults (viewer-based) is gone.

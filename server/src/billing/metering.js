@@ -19,6 +19,7 @@ import { ensureAccount, getAccount, getConfig, usageBase, agencyKey, subKey, cur
 const { whoPays, directionOf, mergePolicy } = whoPaysRules;
 export const STALE_AUTHORIZATION_MS = 30 * 60 * 1000;
 const AGENCY_LOW = "Your agency wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.";
+const trialLow = (n) => `Your free trial sends up to ${n} emails a day, and today's are used up. Sending carries on tomorrow, or choose a plan in Settings → Billing.`;
 const CLIENT_LOW = "Wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.";
 const ACTOR = { type: "system", id: "billing" };
 
@@ -47,6 +48,29 @@ export async function payerFor(db, accountId, now = Date.now()) {
   return { agencyId, agency, sub, rebill, markupPercent, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
 }
 
+/**
+ * Emails a free trial may send on the platform's account in 24 hours without touching the wallet. A new agency's wallet
+ * is empty, so without this nothing a trial customer tries would reach anybody (booking confirmations, invoices,
+ * replies). TRIAL_EMAILS_PER_DAY changes the number; 0 switches it off.
+ */
+export function trialEmailsPerDay(env = process.env) {
+  const n = Number(env.TRIAL_EMAILS_PER_DAY ?? 100);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** How many of those emails are left: null when there is no allowance (not an email, not on a running trial). */
+async function trialEmailsLeft(db, payer, category, now) {
+  const limit = trialEmailsPerDay();
+  if (category !== "email" || !limit || payer.agency?.status !== "trialing") return null;
+  if (payer.agency.trial_end && payer.agency.trial_end <= now) return null;
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n FROM usage_events WHERE agency_id = $1 AND period = ANY($2) AND category = 'email' AND reason = 'trial_allowance'
+        AND status <> 'voided' AND created_at > to_timestamp($3 / 1000.0)`,
+    [payer.agencyId, [...new Set([core.periodKey(now), core.periodKey(now - 86400000)])], now - 86400000],
+  );
+  return Math.max(limit - rows[0].n, 0);
+}
+
 /** Everything the posting needs, resolved before the transaction (configuration reads only, no money). */
 async function resolve(db, { accountId, category, units = 1, ref = null, meta = {}, account = null, direction = null, providerRef = null }, now) {
   if (!core.RATE_CARD[category]) throw new BillingError("invalid-argument", `Unknown usage category "${category}".`);
@@ -62,6 +86,8 @@ async function resolve(db, { accountId, category, units = 1, ref = null, meta = 
     const b = await usageBase(db, currency, category, n);
     if (b === null) { billed = false; reason = "no_rate"; } else if (b <= 0) { billed = false; reason = "free"; } else base = b;
   }
+  const trialLeft = billed ? await trialEmailsLeft(db, payer, category, now) : null;
+  if (trialLeft >= Math.max(n, 1)) { billed = false; reason = "trial_allowance"; base = 0; }
   const rebill = billed && payer.rebill;
   const key = ref ? String(ref) : `gen:${randomUUID()}`;
   const rate = core.RATE_CARD[category];
@@ -73,6 +99,7 @@ async function resolve(db, { accountId, category, units = 1, ref = null, meta = 
     markupPercent: rebill ? payer.markupPercent : null, rebill,
     agencyKey: agencyKey(payer.agencyId), subKey: subKey(accountId),
     description: `${rate.label}: ${n} ${rate.unit}${n === 1 ? "" : "s"}`,
+    agencyLow: trialLeft === null ? AGENCY_LOW : trialLow(trialEmailsPerDay()),
   };
 }
 
@@ -154,7 +181,7 @@ async function postTx(pool, spec, { mode, now }) {
       const debit = !strict && blocks && spec.direction === "outbound" ? Math.min(amount, Math.max(w.balance, 0)) : amount;
       return { debit, uncollected: amount - debit };
     };
-    const a = charges ? debitFrom(wallets[spec.agencyKey], spec.base, AGENCY_LOW) : null;
+    const a = charges ? debitFrom(wallets[spec.agencyKey], spec.base, spec.agencyLow) : null;
     const s = charges && spec.rebill ? debitFrom(wallets[spec.subKey], spec.clientCharge, CLIENT_LOW) : null;
     const earnings = s ? Math.max(s.debit - spec.base, 0) : 0;
     const period = existing?.period || core.periodKey(now);
@@ -303,6 +330,7 @@ export async function assertCanSend(pool, accountId, { wallet = true, service = 
   if (service) {
     billed = whoPays(service, { account, policy: await usagePolicy(pool) }).billed;
     if (billed) need = (await usageBase(pool, curOf(payer.agency), service, units)) || 0;
+    if (billed && (await trialEmailsLeft(pool, payer, service, now)) >= Math.max(units, 1)) billed = false;
   }
   if (!wallet || !billed) return { billed, wallet_checked: false };
   const ag = await walletState(pool, agencyKey(payer.agencyId), need);

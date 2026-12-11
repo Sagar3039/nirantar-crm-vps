@@ -1,8 +1,8 @@
 {
   "color": {
-    "pick": "Pick colour",
+    "pick": "Pick color",
     "theme_default": "Theme default",
-    "use_theme": "Use theme colour"
+    "use_theme": "Use theme color"
   },
   "image": {
     "wrong_type": "Choose an image file (PNG, JPG, WebP or GIF).",

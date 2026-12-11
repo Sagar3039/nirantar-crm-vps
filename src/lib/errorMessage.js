@@ -4,6 +4,7 @@
  *
  * Pure: no DOM or Firebase, importable from Node tests.
  */
+import { lt } from "./libText.js";
 
 // The Firebase callable SDK appends the HTTP status to every error message: "AI agents is not included ... [403]",
 // and "[0]" when there was no answer at all ("internal [0]").
@@ -52,32 +53,47 @@ const PROVIDER_INTERNALS = /\barn:aws|amazonaws\.com/i;
 const PROVIDER_OUTAGE = /(credits? exceeded|quota|rate limit|too many requests|temporarily|unavailable|ECONN|ETIMEDOUT|ENOTFOUND|socket hang up|timed? ?out|service error|bad gateway|internal server error)/i;
 const PROVIDER_AUTH = /(api key|unauthori[sz]ed|forbidden|authenticat|permission to send|mail send permission|invalid credentials|20003)/i;
 const PROVIDER_SENDER = /(verified sender|sender identity|not verified|from address)/i;
+// nothing is connected yet (no Twilio, no number, no email sender): not a fault, just a missing set-up step
+const NOT_SET_UP = /twilio is not (configured|connected)|no twilio phone number|no whatsapp sender|e-?mail sending isn't set up/i;
 
 /**
  * Message for a failed send from a composer (email / SMS / WhatsApp). Plain server messages written for people
  * ("This contact has no email address.", wallet / plan messages) pass through; raw provider errors are replaced by
- * an explanation of what happened and who can fix it.
+ * an explanation of what happened and who can fix it. Nothing connected yet (no phone number, no email) says so.
  *   channel: "email" | "sms" | "whatsapp"
  * Returns { message, detail } - `detail` is the cleaned original, for the console / support.
  */
 export function friendlySendError(err, channel = "email") {
   const detail = stripStatusSuffix(typeof err === "string" ? err : err?.message);
-  const what = channel === "email" ? "This email" : channel === "whatsapp" ? "This WhatsApp message" : "This message";
-  const service = channel === "email" ? "email service" : "messaging service";
-  const settings = channel === "email" ? "Settings → Email Services" : "Settings → Phone Integration";
-  const fromProvider = PROVIDER_PREFIX.test(detail) || PROVIDER_INTERNALS.test(detail);
+  // the server's English text decides what it is; `detail` may already be translated (serverErrorText.js)
+  const said = stripStatusSuffix((typeof err === "object" && err?.serverMessage) || detail);
+  const kind = channel === "email" || channel === "whatsapp" ? channel : "sms";
+  const words = {
+    what: lt(`errorMessage.what.${kind}`, {}, { email: "This email", whatsapp: "This WhatsApp message", sms: "This message" }[kind]),
+    service: lt(`errorMessage.service.${kind === "email" ? "email" : "messaging"}`, {}, kind === "email" ? "email service" : "messaging service"),
+    settings: lt(`errorMessage.settings.${kind === "email" ? "email" : "phone"}`, {}, kind === "email" ? "Settings → Email Services" : "Settings → Phone System"),
+  };
+  const fromProvider = PROVIDER_PREFIX.test(said) || PROVIDER_INTERNALS.test(said);
 
-  if (!detail || /^(internal|unknown)$/i.test(detail)) {
-    return { message: `${what} couldn't be sent. Try again in a moment.`, detail };
+  if (!said || /^(internal|unknown)$/i.test(said)) {
+    return { message: lt("errorMessage.try_again", words, "{{what}} couldn't be sent. Try again in a moment."), detail };
   }
-  if (PROVIDER_SENDER.test(detail) && (fromProvider || channel === "email")) {
-    return { message: `${what} couldn't be sent because the sender address isn't verified with the ${service} yet. Ask your workspace admin to verify it in ${settings}.`, detail };
+  if (NOT_SET_UP.test(said)) {
+    const text = {
+      email: "Emails can't be sent yet because email isn't set up. Set it up in Settings → Email Services, or ask your admin to.",
+      whatsapp: "WhatsApp messages can't be sent yet because no WhatsApp number is connected. Connect one in Settings → WhatsApp, or ask your admin to.",
+      sms: "Texts can't be sent yet because no phone number is connected. Connect one in Settings → Phone System, or ask your admin to.",
+    }[kind];
+    return { message: lt(`errorMessage.not_set_up.${kind}`, {}, text), detail };
   }
-  if (PROVIDER_AUTH.test(detail) && (fromProvider || /api key/i.test(detail))) {
-    return { message: `${what} couldn't be sent because the ${service} isn't connected correctly. Ask your workspace admin to check ${settings}.`, detail };
+  if (PROVIDER_SENDER.test(said) && (fromProvider || kind === "email")) {
+    return { message: lt("errorMessage.sender", words, "{{what}} couldn't be sent because the sender address isn't verified with the {{service}} yet. Ask your admin to verify it in {{settings}}."), detail };
   }
-  if (fromProvider || PROVIDER_OUTAGE.test(detail)) {
-    return { message: `${what} couldn't be sent because the ${service} is unavailable right now. Try again later, or ask your workspace admin to check ${settings}.`, detail };
+  if (PROVIDER_AUTH.test(said) && (fromProvider || /api key/i.test(said))) {
+    return { message: lt("errorMessage.auth", words, "{{what}} couldn't be sent because the {{service}} isn't connected correctly. Ask your admin to check {{settings}}."), detail };
+  }
+  if (fromProvider || PROVIDER_OUTAGE.test(said)) {
+    return { message: lt("errorMessage.outage", words, "{{what}} couldn't be sent because the {{service}} is unavailable right now. Try again later, or ask your admin to check {{settings}}."), detail };
   }
   return { message: detail, detail };
 }

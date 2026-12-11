@@ -146,16 +146,36 @@ export function canUseComposerChannel(channel, contact, thread) {
 /**
  * Which channel the composer starts on when a conversation is opened: the channel of the contact's latest message
  * (so a Facebook message is answered on Facebook), else the current choice if it still works for this contact, else
- * SMS / Email / the first chat channel the contact can be reached on.
+ * SMS / Email / the first chat channel the contact can be reached on. smsOff (textingSetup): the sub-account has no
+ * phone number to text from, so Email takes the place of SMS when the contact has an address.
  */
-export function defaultComposerChannel(contact, thread, current = "SMS") {
+export function defaultComposerChannel(contact, thread, current = "SMS", { smsOff = false } = {}) {
+  const usable = (ch) => (smsOff && ch === "SMS" && contact?.email ? "Email" : ch);
   const inbound = latestInboundReplyable(thread);
-  if (inbound) return composerChannelFor(inbound.type);
-  if (current && current !== "Note" && canUseComposerChannel(current, contact, thread)) return current;
-  if (contact?.phone) return "SMS";
+  if (inbound) return usable(composerChannelFor(inbound.type));
+  if (current && current !== "Note" && canUseComposerChannel(current, contact, thread)) return usable(current);
+  if (contact?.phone) return usable("SMS");
   if (contact?.email) return "Email";
   const chat = reachableChatChannels(contact, thread)[0];
   return chat ? composerChannelFor(chat) : "SMS";
+}
+
+/** Is this error "no phone service is connected here" (and not a hiccup, which says nothing about it)? */
+export function isNoPhoneError(err) {
+  return /twilio is not (configured|connected)/i.test(String(err?.serverMessage || err?.message || ""));
+}
+
+/**
+ * Can this sub-account text yet? From useTwilioNumbers ({ numbers, allNumbers, loading, error }) and the SMS provider
+ * (MSG91 sends texts without a number). -> { smsOff, phoneOff }: no way to send SMS / no phone service at all (WhatsApp
+ * through Twilio needs one). Only a known "nothing connected" may stop anyone from sending: both stay false while it
+ * is loading, when it could not be read, and when the phone account has numbers but none is this sub-account's own
+ * (it may text from its agency's number).
+ */
+export function textingSetup({ loading = false, error = null, numbers = [], allNumbers = [], msg91 = false, providerLoading = false } = {}) {
+  const phoneOff = !loading && isNoPhoneError(error);
+  const noNumber = !loading && !error && !(numbers || []).length && !(allNumbers || []).length;
+  return { phoneOff, smsOff: (phoneOff || noNumber) && !msg91 && !providerLoading };
 }
 
 /**

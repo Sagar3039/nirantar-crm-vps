@@ -152,8 +152,8 @@
         "action": "Create Workflow"
       },
       "email_settings": {
-        "title": "Verify an email sender",
-        "description": "Set the verified sender address used for notifications and email campaigns.",
+        "title": "Send emails from your own address",
+        "description": "Verify your own domain, or connect your own mailbox, so people see your address on your emails.",
         "category": "Email",
         "action": "Set Up Email"
       },
@@ -181,6 +181,7 @@
       "workflow": "Workflow set up",
       "noWorkflow": "No workflow yet",
       "noSender": "No sender yet",
+      "ourSender": "Using our address for now",
       "team_one": "{{n}} team member",
       "team_other": "{{n}} team members",
       "noTeam": "No team members yet"
@@ -213,7 +214,6 @@
       "opportunities": "Opportunities"
     },
     "stepsTitle": "Setup Steps",
-    "stepsBody": "Click the circle to mark a step done yourself.",
     "empty": {
       "noneDone": "No steps done yet",
       "allDone": "Every step is done",
@@ -224,6 +224,7 @@
     "done": "Done",
     "notDone": "Not done yet",
     "next": "Next",
+    "optional": "Optional",
     "detected": "Detected",
     "task": {
       "needTitle": "Please enter a task title",

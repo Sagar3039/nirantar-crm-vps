@@ -8,5 +8,9 @@
     "unsubscribed": "Unsubscribed",
     "failed": "Failed to send",
     "skipped": "Skipped (opted out / no address)"
+  },
+  "notes": {
+    "opens": "Opens are an estimate: email apps that block images are not counted, and some apps load images automatically.",
+    "none": "No recipients yet - statistics appear after the campaign is sent."
   }
 }

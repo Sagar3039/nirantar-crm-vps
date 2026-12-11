@@ -67,10 +67,10 @@ export function createSendGridTransport({ apiKey, defaultFrom = "" }, { fetchImp
     provider: "sendgrid",
     defaultFrom,
     defaultName: "",
-    async send({ from, fromName, to, replyTo, subject, html, text, headers = {}, tags = {}, attachments = [] }) {
+    async send({ from, fromName, to, cc = [], bcc = [], replyTo, subject, html, text, headers = {}, tags = {}, attachments = [] }) {
       const customArgs = Object.fromEntries(Object.entries(tags).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => [k, String(v).slice(0, 200)]));
       const body = {
-        personalizations: [{ to: [{ email: to }], ...(Object.keys(customArgs).length ? { custom_args: customArgs } : {}) }],
+        personalizations: [{ to: [{ email: to }], ...(cc.length ? { cc: cc.map((email) => ({ email })) } : {}), ...(bcc.length ? { bcc: bcc.map((email) => ({ email })) } : {}), ...(Object.keys(customArgs).length ? { custom_args: customArgs } : {}) }],
         from: { email: from || defaultFrom, ...(fromName ? { name: String(fromName).replace(/["\r\n<>]/g, "") } : {}) },
         ...(replyTo ? { reply_to: { email: replyTo } } : {}),
         subject,

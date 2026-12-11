@@ -1,6 +1,6 @@
 {
   "title": "Historial de versiones",
-  "description": "Se toman instantáneas antes de los cambios de configuración y de las acciones masivas de contactos. Restaura una para volver atrás.",
+  "description": "Guarda una copia de tu configuración o tus contactos antes de un cambio grande. Si algo sale mal, restáurala.",
   "capture": "Capturar instantánea",
   "capturing": "Capturando…",
   "admin_only_delete": "Solo los administradores de la cuenta pueden eliminar instantáneas",
@@ -14,8 +14,8 @@
   },
   "empty": {
     "title": "Aún no hay instantáneas",
-    "body_admin": "Se guarda una instantánea cada vez que cambias la configuración. Captura una ahora para conservar el estado actual.",
-    "body_member": "Las instantáneas se guardan cuando un administrador de la cuenta cambia la configuración o ejecuta una acción masiva de contactos."
+    "body_admin": "Captura una ahora para guardar una copia de cómo está todo hoy.",
+    "body_member": "Los administradores de la cuenta guardan copias aquí antes de un cambio grande."
   },
   "row": {
     "settings": "Instantánea de configuración",

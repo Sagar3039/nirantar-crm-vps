@@ -144,6 +144,6 @@
     "disconnect": "Desconectar",
     "default_mailbox": "Buzón de salida predeterminado",
     "default_hint": "Se preselecciona cuando redactas un correo",
-    "tokens_note": "Los tokens se cifran (AES-256-GCM) en el servidor. {{brand}} nunca pide la contraseña de tu buzón."
+    "tokens_note": "Tu acceso se guarda cifrado. {{brand}} nunca pide la contraseña de tu buzón."
   }
 }

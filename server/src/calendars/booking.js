@@ -91,15 +91,19 @@ export async function hitLimit(db, bucket, key, limit, windowMs, message) {
 
 /* ---- loading a calendar ----------------------------------------------------------------------------------------- */
 
+/** A person's name as visitors may see it: someone who never gave a name is stored under their email address, which stays private. */
+export const publicName = (name) => (String(name || "").includes("@") ? "" : String(name || ""));
+
 async function hydrateMembers(db, members) {
   const docs = await repo.usersByIds(db, members.map((m) => m.uid));
   return members.map((m) => {
     const d = docs[m.uid];
-    if (!d || (m.email && m.name)) return m;
+    const given = publicName(m.name); // a calendar made before the person had a name kept their email address instead
+    if (!d || (m.email && given)) return m;
     return {
       ...m,
       email: m.email || String(d.email || "").toLowerCase(),
-      name: m.name || d.display_name || d.full_name || d.name || `${d.first_name || ""} ${d.last_name || ""}`.trim() || d.email || "Host",
+      name: given || d.display_name || d.full_name || d.name || `${d.first_name || ""} ${d.last_name || ""}`.trim() || d.email || "Host",
       avatar_url: d.photo_url || d.avatar_url || null,
     };
   });
@@ -387,7 +391,7 @@ export async function performBooking(cc, { cfg, members, subAccount, resolvedAcc
     duration_minutes: cfg.duration_minutes,
     location: synced.meeting_url ? "" : appt.location,
     meeting_url: synced.meeting_url || "",
-    host_name: owner.name || "",
+    host_name: publicName(owner.name),
     manage_token: token,
     contact: { name: appt.contact_name, email: input.email, phone: input.phone },
   };
@@ -429,8 +433,8 @@ export function publicCalendarView(cfg, members, subAccount) {
     sub_account_id: cfg.sub_account_id,
     business: { id: cfg.sub_account_id, name: subAccount?.name || subAccount?.business_name || "", logo_url: subAccount?.logo_url || subAccount?.logo || null, website: subAccount?.website || "" },
     host: {
-      name: cfg.calendar_type === "personal" || cfg.calendar_type === "collective" ? host.name || "" : subAccount?.name || subAccount?.business_name || "Our team",
-      team: cfg.calendar_type === "collective" ? members.map((m) => m.name).filter(Boolean) : undefined,
+      name: cfg.calendar_type === "personal" || cfg.calendar_type === "collective" ? publicName(host.name) : subAccount?.name || subAccount?.business_name || "Our team",
+      team: cfg.calendar_type === "collective" ? members.map((m) => publicName(m.name)).filter(Boolean) : undefined,
       avatar_url: cfg.calendar_type === "personal" ? host.avatar_url || null : null,
     },
   };
@@ -545,7 +549,7 @@ export function publicAppointmentView(appt, loaded, now = Date.now()) {
     location: appt.meeting_url ? "" : appt.location || "",
     meeting_url: appt.meeting_url || "",
     contact_name: appt.contact_name || "",
-    host_name: loaded?.members?.find((m) => m.uid === appt.owner_uid)?.name || "",
+    host_name: publicName(loaded?.members?.find((m) => m.uid === appt.owner_uid)?.name),
     business: { name: loaded?.subAccount?.name || loaded?.subAccount?.business_name || "", logo_url: loaded?.subAccount?.logo_url || null },
     cancel_reason: appt.cancel_reason || "",
     can_reschedule: Boolean(loaded && upcoming && noticeOk && cfg.allow_reschedule && loaded.cfg.active !== false),

@@ -18,7 +18,8 @@
     "mrr": "Monthly Recurring",
     "active_subscriptions_one": "{{count}} active subscription",
     "active_subscriptions_other": "{{count}} active subscriptions",
-    "gateway": "Gateway"
+    "gateway": "Gateway",
+    "online": "Online card payments"
   },
   "gateway": {
     "connected": "Connected",
@@ -26,6 +27,7 @@
     "live": "Live payments",
     "test_keys": "Test keys",
     "no_real_money": "No real money moves",
-    "connect": "Connect in Settings"
+    "connect": "Connect in Settings",
+    "by_hand": "Send invoices and record payments yourself"
   }
 }

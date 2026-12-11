@@ -974,12 +974,14 @@ export default function NavSearchBar({
   const listboxId = `nav-search-results-${scope}`;
   const optionId = (idx) => `${listboxId}-opt-${idx}`;
 
+  // Phones have room for a button only: it opens over the top bar, so the typed words can be seen.
   return (
-    <div ref={containerRef} className="relative w-full min-w-0 max-w-[200px] sm:max-w-none sm:w-72 lg:w-[360px]">
+    <div ref={containerRef} className={cn("relative w-full min-w-9 max-w-[200px] sm:max-w-none sm:w-72 lg:w-[360px]", isOpen && "max-sm:absolute max-sm:inset-x-3 max-sm:top-3 max-sm:z-40 max-sm:w-auto max-sm:max-w-none")}>
       {/* Search Input on the Navigation Bar */}
       <div
+        onClick={() => { if (!isOpen) { inputRef.current?.focus(); setIsOpen(true); } }}
         className={cn(
-          "flex h-8 items-center gap-2 rounded-lg border px-2.5 transition-colors",
+          "flex h-8 cursor-text items-center gap-2 rounded-lg border px-2.5 transition-colors",
           isOpen
             ? "border-primary/60 bg-surface-2"
             : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"

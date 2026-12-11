@@ -28,15 +28,17 @@ import { newId, isId } from "../lib/ids.js";
 import { checkStaffBox } from "../auth/permissions.js";
 import * as R from "./render.js";
 import { emailKey, isValidEmail } from "./service.js";
-import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience, resolveAttachments, schedule } from "./sending.js";
+import { AudienceError, BULK_MAX_RECIPIENTS, SKIP_LABELS, buildCampaignAudience, countCampaignAudience, resolveAttachments, schedule } from "./sending.js";
 import { SelectionError, audienceCounts, describeSkips, insertEmailAudience, readSelection, skippedSample } from "../conversations/bulkAudience.js";
 import { addSuppression } from "./events.js";
+import { failureReasons } from "./failureReasons.js";
 import { assertJobQuota, jobDoc } from "../repo/jobs.js";
 import { rescheduleJob } from "../conversations/bulk.js";
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null);
 const COUNTERS = ["total_recipients", "sent_count", "failed_count", "skipped_count", "delivered_count", "open_count", "click_count", "bounce_count", "hard_bounce_count", "spam_count", "unsubscribe_count"];
 const CAMPAIGN_TEXT = ["name", "subject", "preview_text", "from_name", "from_email", "content"];
+const SMS_CAMPAIGN = "Text messages are not sent from campaigns. To text many people, open Contacts, select them and choose Send SMS.";
 const CONSENT_STATEMENT = "Everyone in this list has consented to hear from us, we have contacted them within the past year, and the list is not from a third party.";
 
 export function campaignDoc(r) {
@@ -142,7 +144,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
   api.post("/accounts/:accountId/campaigns", async (req, reply) => {
     const ctx = await guard(req, req.params.accountId, M("create"));
     const { cols, extra } = campaignInput(req.body || {});
-    const status = cols.scheduled_at && cols.status === "scheduled" ? "scheduled" : "draft";
+    const status = cols.scheduled_at && cols.status === "scheduled" && cols.type !== "sms" ? "scheduled" : "draft";
     const row = await tx(ctx, async (db) => (await db.query(
       `INSERT INTO campaigns (id, sub_account_id, agency_id, type, name, status, subject, preview_text, from_name, from_email, content, target, ab_test, scheduled_at, owner_uid, extra)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
@@ -168,6 +170,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
       need(c.status !== "sending", 409, "failed-precondition", "This campaign is being sent. Pause it first.");
       if (cols.status !== undefined) {
         need(["draft", "scheduled", "paused"].includes(cols.status), 400, "invalid-argument", "status can be draft, scheduled or paused.");
+        need(cols.status !== "scheduled" || (cols.type || c.type) !== "sms", 412, "failed-precondition", SMS_CAMPAIGN);
         need(cols.status !== "scheduled" || cols.scheduled_at || c.scheduled_at, 400, "invalid-argument", "Pick the date and time to send.");
         need(!["completed", "active"].includes(c.status) || cols.status === c.status, 409, "failed-precondition", "This campaign has already been sent. Duplicate it to send again.");
       }
@@ -204,7 +207,7 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     const out = await tx(ctx, async (db) => {
       const c = await loadCampaign(db, ctx.accountId, req.params.id, { lock: true });
       need(c, 404, "not-found", "Campaign not found.");
-      need(c.type === "email", 412, "failed-precondition", c.type === "sms" ? "SMS campaigns are not sent by the VPS yet." : "Only email campaigns can be sent.");
+      need(c.type === "email", 412, "failed-precondition", c.type === "sms" ? SMS_CAMPAIGN : "Only email campaigns can be sent.");
       need(c.status !== "sending", 409, "failed-precondition", "This campaign is already being sent.");
       need(!["completed", "active"].includes(c.status), 409, "failed-precondition", "This campaign has already been sent. Duplicate it to send again.");
       let a;
@@ -247,6 +250,14 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
     return sendTest(ctx, { subject: `[Test] ${R.renderSubject(c.subject || c.name || "", s)}`, html, text: R.renderPlain(R.htmlToText(c.content || ""), s), fromName: c.from_name, fromEmail: c.from_email });
   });
 
+  /** How many people Send now would reach: { total, eligible }. */
+  api.get("/accounts/:accountId/campaigns/:id/audience", async (req) => {
+    const ctx = await guard(req, req.params.accountId, VIEW);
+    const c = await loadCampaign(pool, ctx.accountId, req.params.id);
+    need(c, 404, "not-found", "Campaign not found.");
+    return countCampaignAudience(pool, c);
+  });
+
   api.get("/accounts/:accountId/campaigns/:id/stats", async (req) => {
     const ctx = await guard(req, req.params.accountId, VIEW);
     const c = await loadCampaign(pool, ctx.accountId, req.params.id);
@@ -261,7 +272,9 @@ export function emailRoutes(api, { pool, guard, HttpError, email, apiUrl = "", f
       [c.id],
     );
     const abTest = c.ab_test ? Object.fromEntries(Object.entries(c.ab_test).filter(([k]) => k !== "sender")) : null;
-    return { campaign: { id: c.id, name: c.name, type: c.type, status: c.status }, ...rows[0], ab_test: abTest };
+    // why some (or all) were not sent, in plain words: { code, text, count, status }, most common first
+    const reasons = rows[0].failed || rows[0].skipped ? await failureReasons(pool, c.id) : [];
+    return { campaign: { id: c.id, name: c.name, type: c.type, status: c.status }, ...rows[0], ab_test: abTest, reasons };
   });
 
   /* ---- email templates ---- */

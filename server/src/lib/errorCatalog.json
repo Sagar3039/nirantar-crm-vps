@@ -58,6 +58,7 @@
     "Account deletion is not set up on this server.": "account_deletion_not_set_up_on",
     "Add 1 to 50 lines.": "add_1_50_lines",
     "Add a card to start your free trial first (Settings → Billing).": "add_card_start_free_trial_first",
+    "Add a subject.": "add_subject",
     "Add at least one item.": "add_at_least_one_item",
     "Add at least one website, for example example.com.": "add_at_least_one_website_for",
     "Add up to 20 tax rates.": "add_up_20_tax_rates",
@@ -252,7 +253,6 @@
     "Folder not found.": "folder_not_found",
     "Form not found.": "form_not_found",
     "GSTIN is invalid.": "gstin_invalid",
-    "GSTR-1 export isn't available on the VPS yet.": "gstr_1_export_not_available_on",
     "Give a reason for the adjustment.": "give_reason_for_adjustment",
     "Give a reason to close an open case (merged, duplicate, spam or no response).": "give_reason_close_open_case_merged",
     "Give a reason.": "give_reason",
@@ -351,7 +351,7 @@
     "One of the contacts no longer exists. Refresh and try again.": "one_contacts_no_longer_exists_refresh",
     "One of the custom fields you picked no longer exists. Pick it again.": "one_custom_fields_picked_no_longer",
     "One of these numbers is already in another pool.": "one_these_numbers_already_in_another",
-    "Online payment of payment links needs the Razorpay connection (not connected yet).": "online_payment_payment_links_needs_razorpay",
+    "Online card payments aren't available yet. You can send invoices and record payments yourself.": "online_card_payments_not_available_yet",
     "Online payments are not connected yet. Pay by bank transfer / UPI; the platform records the payment and your wallet or invoice is updated.": "online_payments_not_connected_yet_pay",
     "Only Platform Admins and Agency Owners can add new team members.": "only_platform_admins_and_agency_owners",
     "Only Platform Admins can assign the Platform Admin role.": "only_platform_admins_can_assign_platform",
@@ -471,7 +471,6 @@
     "SMS was not turned off automatically for this contact.": "sms_was_not_turned_off_automatically",
     "SaaS mode requires the Agency or Enterprise plan. Upgrade in Settings → Billing.": "saas_mode_requires_agency_or_enterprise",
     "Say why the change is made without a code (at least a few words).": "say_why_change_made_without_code",
-    "Scheduled emails are not available for this sub-account yet (email moves to the VPS with the email module).": "scheduled_emails_not_available_for_this",
     "Scheduled message not found.": "scheduled_message_not_found",
     "Select at least one case.": "select_at_least_one_case",
     "Select at least one contact.": "select_at_least_one_contact",
@@ -501,7 +500,6 @@
     "Someone else saved this site in the meantime. Reload it to see their changes.": "someone_else_saved_this_site_in",
     "Staff member not found.": "staff_member_not_found",
     "Start the calling session first.": "start_calling_session_first",
-    "Stripe is not used on the VPS. Payments are recorded by hand until Razorpay is connected.": "stripe_not_used_on_vps_payments",
     "Sub-account admins can only grant Sub-Account Admin, Staff, or Viewer roles.": "sub_account_admins_can_only_grant",
     "Sub-account name is required.": "sub_account_name_required",
     "Sub-account phone settings are under /v1/accounts/:accountId/phone.": "sub_account_phone_settings_under_v1",
@@ -540,6 +538,7 @@
     "That is already the main email.": "that_already_main_email",
     "That is already the main phone.": "that_already_main_phone",
     "That is the platform's own sending domain. Use your business domain.": "that_platform_s_own_sending_domain",
+    "That isn't available yet. Contact support if you need it.": "that_not_available_yet_contact_support",
     "That lead form isn't on this Facebook Page.": "that_lead_form_not_on_this",
     "That link opens a web page, not a file. Open the picture or file itself and copy its address.": "that_link_opens_web_page_not",
     "That number is not assigned to this sub-account.": "that_number_not_assigned_this_sub",
@@ -580,6 +579,7 @@
     "The AI wrote no text. Change the instructions and try again.": "ai_wrote_no_text_change_instructions",
     "The API key is not valid.": "api_key_not_valid",
     "The Account SID starts with AC and has 34 characters.": "account_sid_starts_with_ac_and",
+    "The GSTR-1 download isn't available yet.": "gstr_1_download_not_available_yet",
     "The HubSpot private app is missing permissions. Add its read scopes in HubSpot and try again.": "hubspot_private_app_missing_permissions_add",
     "The SLA breach reasons must be a list.": "sla_breach_reasons_must_list",
     "The WhatsApp template can't be used.": "whatsapp_template_ca_not_used",
@@ -655,7 +655,6 @@
     "There's no import to continue for this form. Start one first.": "there_s_no_import_continue_for",
     "This API key was revoked.": "this_api_key_was_revoked",
     "This Auth Token does not belong to that Twilio Account SID.": "this_auth_token_does_not_belong",
-    "This From address is not on a verified domain of this sub-account. Pick one from the list.": "this_from_address_not_on_verified",
     "This SLA was not breached.": "this_sla_was_not_breached",
     "This account is paused or locked, so nothing can be changed right now.": "this_account_paused_or_locked_so",
     "This account is scheduled for deletion. Undo the deletion first, then place the hold: a recording on legal hold has to stay reachable.": "this_account_scheduled_for_deletion_undo",
@@ -695,6 +694,7 @@
     "This chat does not exist or you are not in it.": "this_chat_does_not_exist_or",
     "This connection link has expired or was already used. Please try again.": "this_connection_link_has_expired_or",
     "This contact already has 50 scheduled messages.": "this_contact_already_has_50_scheduled",
+    "This contact has no email address.": "this_contact_has_no_email_address",
     "This contact has no phone number.": "this_contact_has_no_phone_number",
     "This contact is already done in this calling session.": "this_contact_already_done_in_this",
     "This contact replied STOP. SMS stays off until they reply START.": "this_contact_replied_stop_sms_stays",
@@ -708,6 +708,7 @@
     "This email address already belongs to another login. Sign in the way you signed in before, or ask your administrator to add this login.": "this_email_address_already_belongs_another",
     "This email already belongs to another account. Ask the person to sign up themselves, or use a different email.": "this_email_already_belongs_another_account",
     "This email is already registered to a different phone number.": "this_email_already_registered_different_phone",
+    "This email is too long.": "this_email_too_long",
     "This estimate has expired.": "this_estimate_has_expired",
     "This estimate was already turned into an invoice.": "this_estimate_was_already_turned_into",
     "This export has expired. Export again.": "this_export_has_expired_export_again",
@@ -720,9 +721,12 @@
     "This import is already being reverted.": "this_import_already_being_reverted",
     "This import is no longer taking rows.": "this_import_no_longer_taking_rows",
     "This import was already started or stopped.": "this_import_was_already_started_or",
+    "This invitation is no longer valid. Ask for a new one.": "this_invitation_no_longer_valid_ask",
     "This invitation link has been revoked by an administrator.": "this_invitation_link_has_revoked_by",
     "This invitation link has expired.": "this_invitation_link_has_expired",
+    "This invitation link has expired. Ask for a new one.": "this_invitation_link_has_expired_ask",
     "This invitation link has reached its maximum number of uses.": "this_invitation_link_has_reached_maximum",
+    "This invitation was already used. Log in with the login that was made for it.": "this_invitation_was_already_used_log",
     "This invoice cannot take a payment.": "this_invoice_cannot_take_payment",
     "This invoice does not repeat.": "this_invoice_does_not_repeat",
     "This invoice has already been fully credited.": "this_invoice_has_already_fully_credited",
@@ -732,6 +736,7 @@
     "This is not available right now. Try again later.": "this_not_available_right_now_try",
     "This key belongs to another sub-account.": "this_key_belongs_another_sub_account",
     "This lesson is not unlocked yet.": "this_lesson_not_unlocked_yet",
+    "This link can't be paid online yet. Contact the business to pay.": "this_link_ca_not_paid_online",
     "This link has expired. Open the file again from the app.": "this_link_has_expired_open_file",
     "This list is for platform admins and agency owners.": "this_list_for_platform_admins_and",
     "This login has no email address to change.": "this_login_has_no_email_address",
@@ -899,6 +904,7 @@
     "You can only see opportunities assigned to you, so you cannot delete pipelines.": "can_only_see_opportunities_assigned_so_2",
     "You can only see opportunities assigned to you, so you cannot give this one to someone else.": "can_only_see_opportunities_assigned_so_3",
     "You can only see opportunities assigned to you, so you cannot move whole pipelines.": "can_only_see_opportunities_assigned_so_4",
+    "You can only switch plans this way during a free trial.": "can_only_switch_plans_this_way",
     "You can rate the support once the case is resolved.": "can_rate_support_once_case_resolved",
     "You can't delete your own login here.": "ca_not_delete_own_login_here",
     "You can't disable yourself or remove your own admin role. Ask another admin.": "ca_not_disable_yourself_or_remove",
@@ -918,7 +924,7 @@
     "Your agency subscription is inactive.": "agency_subscription_inactive",
     "Your free trial has already been used. Choose a plan to continue.": "free_trial_has_already_used_choose",
     "Your name is required.": "name_required",
-    "Your plan includes help articles and the assistant. Upgrade to Gold or Platinum to open support cases.": "plan_includes_help_articles_and_assistant",
+    "Your plan includes help articles and the assistant. Choose a paid plan to open support cases.": "plan_includes_help_articles_and_assistant_2",
     "Your plan's payment is overdue, so support cases are paused. Help articles and the assistant are still available.": "plan_s_payment_overdue_so_support",
     "Your profile has not been created yet.": "profile_has_not_created_yet",
     "Your subscription is inactive. Reactivate it in Settings → Billing to continue.": "subscription_inactive_reactivate_in_settings_billing"
@@ -1490,14 +1496,6 @@
       ]
     },
     {
-      "key": "billing_action_action_not_available_on",
-      "english": "Billing action \"{{action}}\" isn't available on the VPS yet.",
-      "regex": "^Billing action \"([\\s\\S]+?)\" isn't available on the VPS yet\\.$",
-      "params": [
-        "action"
-      ]
-    },
-    {
       "key": "give_article_title_at_least_title",
       "english": "Give the article a title of at least {{titleMin}} characters.",
       "regex": "^Give the article a title of at least ([\\s\\S]+?) characters\\.$",
@@ -1577,6 +1575,15 @@
       "regex": "^These fields can only be changed by an admin: ([\\s\\S]+?)\\.$",
       "params": [
         "bad"
+      ]
+    },
+    {
+      "key": "this_invitation_for_mask_email_signed",
+      "english": "This invitation is for {{maskEmail}}. You are signed in as {{email}}.",
+      "regex": "^This invitation is for ([\\s\\S]+?)\\. You are signed in as ([\\s\\S]+?)\\.$",
+      "params": [
+        "maskEmail",
+        "email"
       ]
     },
     {

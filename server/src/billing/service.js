@@ -8,7 +8,7 @@ import { withTx } from "../db/tx.js";
 import { core, gst, bad, precondition, curOf, isoOrNull, fmtMoney, MICROS_PER_MINOR, whoPaysRules } from "./core.js";
 import { ensureAccount, getAccount, saveAccount, patchAccount, logEvent, priceBook, getConfig, setConfig, trialDays, agencyKey, subKey } from "./accounts.js";
 import { createInvoice, payInvoice, listInvoices, invoiceIdFor, invoiceView, LOCK_CLEAR } from "./invoices.js";
-import { payerFor, usagePolicy } from "./metering.js";
+import { payerFor, trialEmailsPerDay, usagePolicy } from "./metering.js";
 import { syncBillingLock } from "./locks.js";
 import { emitPlatformEvent } from "../platformEvents/emit.js";
 
@@ -57,11 +57,11 @@ export async function summaryOf(db, acc, now = Date.now()) {
     interval: acc.interval, currency: curOf(acc).toUpperCase(),
     price_cents: amountOrNull(base), addons_cents: amountOrNull(addons),
     price_snapshot: acc.price_snapshot || null, platform_suspended: Boolean(acc.platform_suspended), founding_member: Boolean(acc.founding_member),
-    trial_end: isoOrNull(acc.trial_end), current_period_start: isoOrNull(acc.current_period_start), current_period_end: isoOrNull(acc.current_period_end),
+    trial_end: isoOrNull(acc.trial_end), trial_restartable: trialRestartable(acc, now), current_period_start: isoOrNull(acc.current_period_start), current_period_end: isoOrNull(acc.current_period_end),
     cancel_at_period_end: Boolean(acc.cancel_at_period_end), addons: Object.keys(acc.addons || {}), credit_cents: acc.credit_cents || 0,
     default_payment_method_id: acc.default_payment_method_id || null, attempt_count: acc.attempt_count || 0,
     next_retry_at: isoOrNull(acc.next_retry_at), last_failure: acc.last_failure || null, billing_details: acc.billing_details || {},
-    wallet: walletView(acc), rebilling: acc.rebilling || { enabled: false, markup_percent: 0 }, earnings_micros: acc.earnings_micros || 0,
+    wallet: walletView(acc), trial_emails_per_day: acc.scope === "agency" && acc.status === "trialing" ? trialEmailsPerDay() : 0, rebilling: acc.rebilling || { enabled: false, markup_percent: 0 }, earnings_micros: acc.earnings_micros || 0,
     stripe_connect: { connected: false }, entitlements: core.entitlementsFor(acc, now), past_due_since: isoOrNull(acc.past_due_since),
     pause: acc.pause ? { active: Boolean(acc.pause.active), since: isoOrNull(acc.pause.since), resume_plan_id: acc.pause.resume_plan_id || null } : null,
     pause_price_cents: amountOrNull((b) => b.pause()), open_invoice_id: acc.open_invoice_id || null,
@@ -134,6 +134,46 @@ export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, 
       { agencyId: acc.owner_id || acc.agency_id || null, dedupeKey: `trial.started:${key}:${now}` });
     return saved;
   });
+  await syncBillingLock(pool, key, now);
+  return { ok: true, account: await summaryOf(pool, next, now) };
+}
+
+/**
+ * Try another plan during the free trial (Settings > Billing): nothing to pay. The trial lasts as long as that plan's
+ * trial would have, counted from the day this one started, so switching never makes a trial longer than choosing the
+ * plan at sign-up. `preview` only says what it would do: { plan_id, trial_end, price_minor, blocked_reason }.
+ */
+export async function switchTrial(pool, key, { planId, interval = "monthly", preview = false, now = Date.now() } = {}) {
+  const plan = core.getPlan(planId);
+  if (!plan || plan.legacy) throw bad("Unknown plan.");
+  if (!core.INTERVALS.includes(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
+  const normalDays = await trialDays(pool);
+  await ensureAccount(pool, key, now);
+  const work = async (tx) => {
+    const acc = await getAccount(tx, key, { forUpdate: !preview });
+    if (acc.scope !== "agency" || acc.status !== "trialing") throw precondition("You can only switch plans this way during a free trial.");
+    if (acc.platform_suspended) throw precondition("This account is suspended. Contact support.");
+    const started = Date.parse(acc.trial_started_at || "") || acc.current_period_start || now;
+    const offer = core.trialOfferAt(started);
+    const onOffer = offer?.plan_id === plan.id;
+    const trialEnd = started + (onOffer ? offer.trial_days : normalDays) * core.DAY;
+    const q = await planQuote(tx, acc, plan, interval, now);
+    let blocked = null;
+    if (acc.plan_id === plan.id) blocked = "You are already on this plan.";
+    else if (trialEnd <= now) blocked = `The free trial of the ${plan.name} plan has ended. Subscribe to use it.`;
+    else try { q.check(); } catch (e) { blocked = e.message; }
+    if (preview) return { plan_id: plan.id, interval, trial_end: isoOrNull(trialEnd), price_minor: q.price, currency: curOf(acc).toUpperCase(), blocked_reason: blocked };
+    if (blocked) throw precondition(blocked);
+    const snap = { plan_id: plan.id, interval, currency: curOf(acc), amount_minor: q.price, plan_version: q.book.version(plan.id), at: new Date(now).toISOString() };
+    const saved = await saveAccount(tx, {
+      ...acc, plan_id: plan.id, interval, trial_end: trialEnd, current_period_end: trialEnd, trial_started_at: new Date(started).toISOString(),
+      trial_offer: onOffer ? offer.id : null, price_snapshot: snap, price_minor: snap.amount_minor, plan_version: snap.plan_version,
+    }, now);
+    await logEvent(tx, "customer.subscription.updated", saved, { plan: plan.id, interval, from: acc.plan_id, trial: true });
+    return saved;
+  };
+  if (preview) return work(pool);
+  const next = await withTx(pool, ACTOR, work);
   await syncBillingLock(pool, key, now);
   return { ok: true, account: await summaryOf(pool, next, now) };
 }
@@ -240,7 +280,7 @@ export async function cancelSubscription(pool, key, { immediately = false, reaso
     if (!acc) throw precondition("No billing account.");
     if (["canceled", "trial_expired", "unpaid", "expired"].includes(acc.status)) throw precondition("This subscription has already ended.");
     const patch = immediately || acc.status !== "active"
-      ? { status: "canceled", canceled_at: now, terminated_at: now, cancel_at_period_end: false, cancel_reason: reason }
+      ? { status: "canceled", canceled_at: now, terminated_at: now, cancel_at_period_end: false, cancel_reason: reason, canceled_from: acc.status }
       : { cancel_at_period_end: true, cancel_requested_at: now, cancel_reason: reason };
     const saved = await saveAccount(tx, { ...acc, ...patch }, now);
     await logEvent(tx, patch.status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", saved, { reason, immediately: Boolean(immediately) });
@@ -250,12 +290,25 @@ export async function cancelSubscription(pool, key, { immediately = false, reaso
   return { ok: true, account: await summaryOf(pool, next, now) };
 }
 
+const trialRestartable = (acc, now) => acc.scope === "agency" && acc.status === "canceled" && acc.canceled_from === "trialing"
+  && acc.cancel_reason === "user_canceled" && Number(acc.trial_end) > now && !acc.platform_suspended;
+
 export async function resumeSubscription(pool, key, { now = Date.now() } = {}) {
   const acc = await getAccount(pool, key);
   if (!acc) throw precondition("No billing account.");
   if (acc.status === "active" && acc.cancel_at_period_end) {
     const next = await withTx(pool, ACTOR, (tx) => patchAccount(tx, key, { cancel_at_period_end: false, cancel_requested_at: null }, now));
     await logEvent(pool, "customer.subscription.updated", next, { resumed: true });
+    return { ok: true, account: await summaryOf(pool, next, now) };
+  }
+  // A free trial its owner cancelled early can be taken up again until the day it would have ended.
+  if (trialRestartable(acc, now)) {
+    const next = await withTx(pool, ACTOR, (tx) => patchAccount(tx, key, (cur) => {
+      if (!trialRestartable(cur, now)) throw precondition("Nothing to resume.");
+      return { status: "trialing", canceled_at: null, terminated_at: null, cancel_reason: null, canceled_from: null };
+    }, now));
+    await logEvent(pool, "customer.subscription.updated", next, { resumed: true, trial: true });
+    await syncBillingLock(pool, key, now);
     return { ok: true, account: await summaryOf(pool, next, now) };
   }
   // A locked account reactivates by choosing a plan (an invoice to pay).

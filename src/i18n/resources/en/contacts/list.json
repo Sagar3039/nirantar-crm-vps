@@ -186,9 +186,13 @@
   },
   "reviews": {
     "sending": "Sending review requests to {{count}} contacts…",
-    "sent_one": "Review request sent to {{count}} contact{{skipped}}",
-    "sent_other": "Review request sent to {{count}} contacts{{skipped}}",
-    "skipped": " ({{count}} skipped)",
+    "sent_one": "Review request sent to {{count}} contact.",
+    "sent_other": "Review request sent to {{count}} contacts.",
+    "skipped_one": "{{count}} skipped.",
+    "skipped_other": "{{count}} skipped.",
+    "not_sent_one": "{{count}} could not be sent.",
+    "not_sent_other": "{{count}} could not be sent.",
+    "no_phone": "Texts can't be sent until you connect a phone. <a>Connect a phone</a>",
     "failed": "Could not send the review requests.",
     "title": "Request Reviews",
     "description_one": "Send a review request to {{count}} contact. The message and review link come from your Reputation settings.",
@@ -228,7 +232,7 @@
   },
   "page": {
     "title": "Contacts",
-    "description": "Leads, patients and customers, each with their full history."
+    "description": "Everyone you do business with, each with their full history."
   },
   "menu": {
     "more": "More contact actions",

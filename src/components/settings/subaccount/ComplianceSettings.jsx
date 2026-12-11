@@ -290,12 +290,13 @@ const REGIONS = [{ key: "india" }, { key: "us" }];
  * Settings → Compliance: carrier registration for business SMS. India (DLT entity, sender headers and approved
  * templates, used to check every SMS sent through MSG91: DltRegistry.jsx) and US A2P 10DLC (A2pComplianceForm above).
  */
-export default function ComplianceSettings({ accountId, canEdit }) {
+export default function ComplianceSettings({ accountId, canEdit, india = false }) {
   const { t } = useTranslation("settings");
-  const [region, setRegion] = useState("india");
+  const [picked, setRegion] = useState(null);
+  const region = india ? picked || "india" : "us";
   return (
     <div className="space-y-6">
-      <Segmented aria-label={t("compliance.regions_label")} items={REGIONS.map((r) => ({ key: r.key, label: t(`compliance.regions.${r.key}`) }))} value={region} onChange={setRegion} />
+      {india && <Segmented aria-label={t("compliance.regions_label")} items={REGIONS.map((r) => ({ key: r.key, label: t(`compliance.regions.${r.key}`) }))} value={region} onChange={setRegion} />}
       {region === "india" ? <DltRegistry accountId={accountId} canEdit={canEdit} /> : (
         <>
           <A2pComplianceForm accountId={accountId} canEdit={canEdit} />

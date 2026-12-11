@@ -42,7 +42,13 @@
     "role": "Rol",
     "status": "Estado",
     "email": "Correo electrónico",
-    "phone": "Teléfono"
+    "phone": "Teléfono",
+    "first_name": "Nombre",
+    "last_name": "Apellido",
+    "save_name": "Guardar nombre",
+    "name_saved": "Nombre guardado",
+    "name_needed": "Escribe tu nombre.",
+    "name_failed": "No se pudo guardar tu nombre. Inténtalo de nuevo."
   },
   "tabs": {
     "pipelines": {
@@ -66,7 +72,8 @@
     },
     "compliance": {
       "title": "Cumplimiento",
-      "description": "Registro ante operadores para los SMS comerciales de esta subcuenta: plantillas DLT de India y datos de A2P 10DLC de EE. UU."
+      "description": "Registro ante operadores para los SMS comerciales de esta subcuenta: plantillas DLT de India y datos de A2P 10DLC de EE. UU.",
+      "description_us": "Las operadoras telefónicas de Estados Unidos piden que un negocio se registre antes de enviar mensajes a sus clientes. Guarda aquí los datos de tu registro."
     },
     "media": {
       "title": "Uso del almacenamiento de medios",

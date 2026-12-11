@@ -81,8 +81,8 @@
   "card": {
     "load_failed": "No se pudo cargar Lead Ads.",
     "checking": "Comprobando Lead Ads…",
-    "no_app": "Facebook aún no está configurado en esta plataforma. El administrador de la plataforma debe terminar de configurar la app de Meta.",
-    "not_enabled": "Lead Ads aún no está activado en esta plataforma. El administrador de la plataforma lo activa en la configuración de la plataforma.",
+    "no_app": "Facebook aún no está disponible.",
+    "not_enabled": "Lead Ads aún no está disponible.",
     "connect_hint": "Conecta la página de Facebook donde se publican tus anuncios para clientes potenciales. Los prospectos de sus formularios de Facebook e Instagram se convierten aquí en contactos.",
     "ask_admin": "No conectado. Pide a un administrador de la subcuenta que conecte tu página de Facebook.",
     "pages_label": "Páginas de Facebook que envían prospectos",

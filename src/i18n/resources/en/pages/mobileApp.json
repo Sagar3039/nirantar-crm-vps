@@ -1,0 +1,55 @@
+{
+  "title": "Mobile App",
+  "description": "Use {{app}} on your phone like any other app, with push notifications for new leads, messages and bookings.",
+  "this_device": "Install on this device",
+  "wrong_address": "Installing isn't available on this web address. Open the app from its main address (the one you sign in at) to install it.",
+  "installed": "Installed",
+  "installed_body": "You're using the installed app on this device. Switch on push notifications below to get alerts when it's closed.",
+  "installed_toast": "{{app}} is installed. Open it from your home screen or app list.",
+  "add_body": "Add {{app}} to this device. It opens in its own window, straight from your home screen or app list.",
+  "install": "Install {{app}}",
+  "lead": {
+    "ios-safari": "On this iPhone or iPad:",
+    "ios-other": "On iPhone and iPad, Safari installs apps most reliably (other browsers can on iOS 16.4 or later, from their Share menu):",
+    "android": "Your browser didn't offer its install button just now (it may already be installed). To install from the menu:",
+    "desktop": "In Chrome or Edge on this computer:",
+    "desktop-safari": "In Safari on this Mac: File > Add to Dock (macOS Sonoma or later).",
+    "unsupported": "This browser can't install web apps. Open this page in Chrome or Edge to install it, or keep using it in a tab."
+  },
+  "steps": {
+    "android": {
+      "title": "Android phone or tablet",
+      "1": "Open this site in Chrome (or Samsung Internet, Edge).",
+      "2": "Tap the menu button (⋮) at the top right.",
+      "3": "Tap “Install app” or “Add to Home screen”, then confirm."
+    },
+    "ios": {
+      "title": "iPhone or iPad",
+      "1": "Open this site in Safari.",
+      "2": "Tap the Share button (the square with an arrow) in the toolbar.",
+      "3": "Scroll down, tap “Add to Home Screen”, then tap Add.",
+      "4": "Open the app from your Home Screen. Push notifications need iOS 16.4 or later and only work from there."
+    },
+    "desktop": {
+      "title": "Computer",
+      "1": "Chrome or Edge: click the install icon at the right end of the address bar, or open the browser menu and choose Install (Edge: Apps > Install this site as an app).",
+      "2": "Safari on a Mac (macOS Sonoma or later): File > Add to Dock.",
+      "3": "Firefox can't install web apps: use it in a tab, or install from Chrome or Edge."
+    }
+  },
+  "notify": {
+    "title": "Get notified on your phone",
+    "body": "Open the app on your phone, go to Notifications and switch on “Push on this device”. You choose which alerts you get; each phone or computer is switched on separately.",
+    "open": "Open notification settings"
+  },
+  "stores": {
+    "title": "App store app",
+    "description": "Your agency also publishes {{app}} in the app stores. Sign in with the same account you use here.",
+    "ios": "Download on the",
+    "android": "Get it on"
+  },
+  "others": {
+    "title": "Other phones and computers",
+    "description": "Open this page's address on the device, then follow the steps for it."
+  }
+}

@@ -167,7 +167,7 @@
     "embed_copied": "Código para insertar copiado",
     "copy_code": "Copiar código",
     "automations_title": "Automatizaciones",
-    "automations_description": "Cada envío crea un registro FormSubmission. Los flujos de trabajo con el disparador “Formulario enviado” empiezan a partir de él.",
+    "automations_description": "¿Quieres que pase algo después de cada respuesta, como un correo de agradecimiento o un mensaje? Crea un flujo de trabajo que empiece con “Formulario enviado”.",
     "open_automations": "Abrir Automatizaciones"
   },
   "field_types": {

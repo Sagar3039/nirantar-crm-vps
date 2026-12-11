@@ -28,6 +28,10 @@ describe('invitation form', () => {
     });
   }
 
+  it('invited staff land on the dashboard; the setup checklist is for admins', () => {
+    assert.match(src, /isSubAccountAdminRole\(invite\.role\) \? "launchpad" : "dashboard"/);
+  });
+
   it('no form label is left without an input', () => {
     assert.equal((src.match(/<label(?![^>]*htmlFor)[^>]*>/g) || []).length, 0);
   });

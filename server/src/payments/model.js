@@ -79,6 +79,15 @@ export function couponProblem(coupon, nowMs) {
   return null;
 }
 
+/**
+ * How a customer pays a business that takes no payments online (the public invoice page): straight to the business.
+ * UPI is only named for rupees. A payment link has no number to mention, so its name stands in.
+ */
+export function payOfflineNote({ business, doc, type = "invoice" }) {
+  const how = String(doc.currency || "").toLowerCase() === "inr" ? "bank transfer, UPI or cash" : "bank transfer, check or cash";
+  return `Pay ${business.name} directly (${how}) and mention ${type === "link" ? doc.name || "what you are paying for" : doc.number || "this invoice"}.`;
+}
+
 /** The reminder offset (days from the due date) due today and not sent yet; only the most recent missed one. */
 export function reminderDue({ due_date: due, reminders_sent: sent = [] }, offsets, nowMs) {
   if (!due) return null;
@@ -99,8 +108,11 @@ const dayText = (ymd) => (/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ""))
   : "");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/** The e-mail and the text message for an invoice / estimate / reminder (same wording as Firebase, plain layout). */
-export function documentEmail({ kind, business, doc, url, reminder = null }) {
+/**
+ * The e-mail and the text message for an invoice / estimate / reminder (same wording as Firebase, plain layout).
+ * `online`: the customer can pay on the page the link opens; without it the page only says how to pay the business.
+ */
+export function documentEmail({ kind, business, doc, url, reminder = null, online = false }) {
   const label = kind === "estimate" ? "Estimate" : doc.gst ? gst.docTitle(doc.gst) : "Invoice";
   const cur = doc.currency || "usd";
   const owed = kind === "estimate" ? doc.total_cents : invoiceDue(doc);
@@ -116,7 +128,8 @@ export function documentEmail({ kind, business, doc, url, reminder = null }) {
   if (doc.tax_cents) rows.push([doc.gst ? "GST" : doc.tax_name || "Tax", money(doc.tax_cents, cur)]);
   rows.push(["Total", money(doc.total_cents, cur)]);
   if (kind !== "estimate" && Number(doc.amount_paid_cents) > 0) rows.push(["Balance due", money(owed, cur)]);
-  const button = kind === "estimate" ? "Review Estimate" : "Pay Invoice";
+  const button = kind === "estimate" ? "Review Estimate" : online ? "Pay Invoice" : "View Invoice";
+  const verb = kind === "estimate" ? "Review" : online ? "Pay" : "View it";
   const text = [`Hi ${doc.customer_name || "there"},`, `${lead}${due ? ` ${due}.` : ""}`, "", ...rows.map(([a, b]) => `${a}: ${b}`), "", `${button}: ${url}`,
     doc.notes ? `\n${doc.notes}` : "", `Questions? Reply to this email${business.phone ? ` or call ${business.phone}` : ""}.`].join("\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222;max-width:560px">
@@ -128,7 +141,7 @@ ${doc.notes ? `<p style="color:#555">${esc(doc.notes)}</p>` : ""}<p style="color
     ? (reminder > 0 ? `Overdue: invoice ${doc.number} from ${business.name}` : `Reminder: invoice ${doc.number} from ${business.name}`)
     : `${label} ${doc.number || ""} from ${business.name}`;
   const sms = reminder != null
-    ? `${business.name}: ${reminder > 0 ? `invoice ${doc.number} is overdue` : `reminder, invoice ${doc.number} is due${reminder === 0 ? " today" : ` in ${-reminder}d`}`} (${money(doc.total_cents, cur)}). Pay here: ${url}`
-    : `${business.name}: ${kind === "estimate" ? "estimate" : "invoice"} ${doc.number} for ${money(doc.total_cents, cur)}. ${kind === "estimate" ? "Review" : "Pay"} here: ${url}`;
+    ? `${business.name}: ${reminder > 0 ? `invoice ${doc.number} is overdue` : `reminder, invoice ${doc.number} is due${reminder === 0 ? " today" : ` in ${-reminder}d`}`} (${money(doc.total_cents, cur)}). ${verb} here: ${url}`
+    : `${business.name}: ${kind === "estimate" ? "estimate" : "invoice"} ${doc.number} for ${money(doc.total_cents, cur)}. ${verb} here: ${url}`;
   return { subject: subject.slice(0, 200), html, text, sms };
 }

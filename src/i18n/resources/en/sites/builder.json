@@ -146,10 +146,10 @@
   },
   "style": {
     "title": "Style",
-    "button": "Button colour",
-    "button_text": "Button text colour",
+    "button": "Button color",
+    "button_text": "Button text color",
     "background": "Background",
-    "text": "Text colour"
+    "text": "Text color"
   },
   "share": {
     "link_title": "Public Link",
@@ -165,7 +165,7 @@
     "embed_copied": "Embed code copied",
     "copy_code": "Copy Code",
     "automations_title": "Automations",
-    "automations_description": "Every submission writes a FormSubmission record. Workflows with the “Form Submitted” trigger start from it.",
+    "automations_description": "Want something to happen after each answer, like a thank-you email or a text? Build a workflow that starts with “Form Submitted”.",
     "open_automations": "Open Automations"
   },
   "field_types": {

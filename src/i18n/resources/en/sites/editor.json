@@ -105,8 +105,8 @@
   "style": {
     "background": "Background",
     "background_image": "Background image",
-    "text_color": "Text colour",
-    "accent_color": "Button / accent colour",
+    "text_color": "Text color",
+    "accent_color": "Button / accent color",
     "spacing": "Spacing",
     "width": "Width",
     "alignment": "Alignment",
@@ -147,7 +147,7 @@
     "type_hint": "Funnels show steps in order and “Next step” buttons move forward. Websites show a menu of pages.",
     "funnel": "Funnel",
     "website": "Website",
-    "brand_color": "Brand colour",
+    "brand_color": "Brand color",
     "page_background": "Page background"
   },
   "domain": {

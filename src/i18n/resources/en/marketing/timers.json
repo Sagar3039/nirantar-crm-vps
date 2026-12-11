@@ -16,7 +16,7 @@
   "create": "Create Timer",
   "stats": {
     "total": "Total Timers",
-    "active": "Active Campaigns",
+    "active": "Active Timers",
     "expired": "Expired Timers"
   },
   "loading": "Loading countdown timers…",

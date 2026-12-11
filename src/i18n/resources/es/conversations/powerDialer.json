@@ -17,6 +17,10 @@
     "empty_title": "Aún no hay sesiones de llamadas",
     "empty_body": "Inicia una aquí con una etiqueta o una lista inteligente, o selecciona contactos en la página Contactos."
   },
+  "no_phone": {
+    "body": "Necesitas un número de teléfono para llamar desde aquí.",
+    "connect": "Conectar un teléfono"
+  },
   "session_status": {
     "active": "En curso",
     "paused": "En pausa",
@@ -194,7 +198,7 @@
     "failed": "Algo salió mal. Inténtalo de nuevo.",
     "busy": "Tu teléfono está ocupado. Termina primero la otra llamada.",
     "no_phone": "El teléfono aún no está listo. Espera un momento e inténtalo de nuevo.",
-    "no_number": "Esta subcuenta no tiene un número para llamar.",
+    "no_number": "Necesitas un número de teléfono para llamar desde aquí.",
     "call_failed": "No se pudo hacer la llamada."
   }
 }

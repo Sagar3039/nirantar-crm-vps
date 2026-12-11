@@ -23,7 +23,7 @@
   },
   "invoices": {
     "title": "Facturas",
-    "description": "Cada intento de cobro de esta cuenta. Los pagos fallidos quedan pendientes hasta que se paguen.",
+    "description": "Todo lo que te hemos facturado. Una factura sigue abierta hasta que se paga.",
     "paid_named": "Factura {{number}} pagada",
     "paid": "Factura pagada",
     "payment_succeeded": "Pago realizado",
@@ -116,7 +116,10 @@
     "pay_with": "Pagar con",
     "add_card_first": "Agrega primero una tarjeta",
     "continue_to_pay": "Continuar para pagar {{amount}}",
-    "pay": "Pagar {{amount}}"
+    "pay": "Pagar {{amount}}",
+    "trial_emails_one": "Tu prueba gratuita incluye {{n}} correo al día, así que aún no necesitas agregar dinero.",
+    "trial_emails_many": "Tu prueba gratuita incluye {{n}} correos al día, así que aún no necesitas agregar dinero.",
+    "trial_emails_other": "Tu prueba gratuita incluye {{n}} correos al día, así que aún no necesitas agregar dinero."
   },
   "usage": {
     "period": "Periodo",
@@ -157,7 +160,7 @@
     "city": "Ciudad",
     "state": "Estado",
     "postal_code": "Código postal",
-    "country": "País (código de 2 letras)",
+    "country": "País",
     "gst_title": "Datos de GST",
     "gst_hint": "Se imprimen en tus facturas fiscales. Con un GSTIN recibes una factura B2B y puedes reclamar el crédito fiscal; el estado decide si aplica CGST + SGST o IGST.",
     "legal_name": "Razón social (como figura en el registro de GST)",
@@ -176,7 +179,8 @@
     "rate_option": "{{rate}} %",
     "lut": "Referencia LUT (exportaciones)",
     "numbers_look_like": "Los números se ven como {{example}} y se reinician cada abril.",
-    "save": "Guardar datos"
+    "save": "Guardar datos",
+    "choose_country": "Elige un país"
   },
   "gst_returns": {
     "downloaded": "Archivos GSTR-1 descargados: {{invoices}} facturas, {{notes}} notas de crédito.",

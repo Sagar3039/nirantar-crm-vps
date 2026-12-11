@@ -145,7 +145,7 @@
       "reasonPh": "Reason for blocking time (e.g. personal appointment, team event, focus time)…",
       "noCalendar": "No booking calendar (internal event)",
       "apptTitle": "Appointment Title *",
-      "apptTitlePh": "e.g. Discovery Call with Sagar",
+      "apptTitlePh": "e.g. Free consultation",
       "date": "Date *",
       "slot": "Available time *",
       "slotsLoading": "Loading times…",
@@ -314,6 +314,7 @@
       "cancelledReason": "Cancelled: {{reason}}",
       "notes": "Notes",
       "status": "Appointment status"
-    }
+    },
+    "zoneNote": "Times shown are your own time ({{mine}}). This account is on {{account}} time."
   }
 }

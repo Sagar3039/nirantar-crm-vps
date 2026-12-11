@@ -54,7 +54,7 @@ async function buildNotification(pool, s, appUrl) {
  * Dispatcher step: claims up to `limit` pending submissions and sends their notifications. -> number of rows handled.
  * `email` is the email service (null = SES not set up: the rows fail with that reason, like Firebase without a sender).
  */
-export async function sendFormNotifications({ pool, email, appUrl = process.env.PUBLIC_BASE_URL || "", env = process.env, limit = 10, staleMs = STALE_MS, log = () => {} }) {
+export async function sendFormNotifications({ pool, email, appUrl = process.env.APP_ORIGIN || process.env.PUBLIC_BASE_URL || "", env = process.env, limit = 10, staleMs = STALE_MS, log = () => {} }) {
   const { rows } = await pool.query(
     `UPDATE form_submissions f SET notification = 'sending', notification_at = now() FROM (
        SELECT id FROM form_submissions

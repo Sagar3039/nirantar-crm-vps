@@ -335,6 +335,7 @@ export default function Layout() {
           </nav>
           <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
             {renderNavItem(settingsItem, true)}
+            <div className="flex gap-1.5 sm:hidden"><ThemeToggle /><LanguageMenu /></div>
           </div>
         </SheetContent>
       </Sheet>
@@ -347,7 +348,7 @@ export default function Layout() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
+              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
               aria-label={t("layout.open_nav_menu")}
             >
               <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
@@ -426,8 +427,8 @@ export default function Layout() {
             <RunningBulkIndicator />
             <NotificationBell />
             <HelpMenu supportPath="/support" suggestionsPath="/ideas" />
-            <ThemeToggle />
-            <LanguageMenu />
+            {/* On phones these are in the menu: the top bar has no room for them. */}
+            <span className="hidden sm:contents"><ThemeToggle /><LanguageMenu /></span>
 
             {user && (
               <DropdownMenu>

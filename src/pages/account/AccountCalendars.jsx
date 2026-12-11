@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useOutletContext } from "react-router-dom";
+import { browserTimeZone } from "@/lib/localeDefaults";
+import { zoneMismatch } from "@/components/calendar/calendarModel";
 import {
   Calendar as CalendarIcon,
   Plus,
@@ -156,6 +158,10 @@ const bookingUrl = (accountId, cal) => `${typeof window !== "undefined" ? window
 export default function AccountCalendars() {
   const { t } = useTranslation("calendar");
   const { accountId } = useParams();
+  // The calendar shows the viewer's own time; say so when the account is in another time zone.
+  const { account } = useOutletContext() || {};
+  const otherZone = zoneMismatch(browserTimeZone(), account?.timezone);
+  const cityOf = (zone) => String(zone || "").split("/").pop().replace(/_/g, " ");
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
@@ -806,6 +812,7 @@ export default function AccountCalendars() {
   // All-day events (Google / Outlook) have no meaningful clock time: "All day", not "5:30 AM".
   const whenLabel = (ev) => (ev.all_day ? "All day" : fmtTime(ev.start_time));
   const calendarSettingsPath = `/account/${accountId}/settings-account?tab=calendars`;
+  const newCalendarPath = `${calendarSettingsPath}&new=1`; // opens the New Calendar dialog (CalendarSettingsTab)
   const goPrev = () => {
     if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
     else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() - 86400000));
@@ -919,7 +926,7 @@ export default function AccountCalendars() {
                     <DropdownMenuContent align="end" className="w-64">
                       <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">{t("page.bookingPages")}</DropdownMenuLabel>
                       {activeCalendars.length === 0 ? (
-                        <DropdownMenuItem onClick={() => navigate(calendarSettingsPath)}>
+                        <DropdownMenuItem onClick={() => navigate(newCalendarPath)}>
                           <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
                           {t("page.createBooking")}
                         </DropdownMenuItem>
@@ -944,6 +951,9 @@ export default function AccountCalendars() {
                   </Button>
                 </div>
               </Toolbar>
+              {otherZone && (
+                <p className="px-4 pb-2 text-[12px] text-ink-3">{t("page.zoneNote", { mine: cityOf(otherZone.scheduleZone), account: cityOf(otherZone.accountZone) })}</p>
+              )}
 
               {/* MONTH VIEW: one hairline grid */}
               {viewMode === "month" && (
@@ -1272,7 +1282,7 @@ export default function AccountCalendars() {
                     title={t("page.empty.calendars")}
                     body={t("page.empty.calendarsBody")}
                     action={
-                      <Button size="sm" variant="outline" onClick={() => navigate(calendarSettingsPath)}>
+                      <Button size="sm" variant="outline" onClick={() => navigate(newCalendarPath)}>
                         <Plus aria-hidden="true" />
                         {t("page.newCalendar")}
                       </Button>

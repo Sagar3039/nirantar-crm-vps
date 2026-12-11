@@ -15,6 +15,9 @@ import { JOB_HANDLERS } from "../src/jobs/handlers.js";
 import { createWorker } from "../src/events/worker.js";
 import { createSecretBox } from "../src/lib/secretBox.js";
 import { createConversationsContext } from "../src/conversations/context.js";
+import { createConversationEmailSender } from "../src/records/conversationEmail.js";
+import { createEmailService } from "../src/email/service.js";
+import { createFakeTransport } from "../src/email/transport.js";
 import { CONVERSATION_JOB_HANDLERS } from "../src/conversations/routes.js";
 import { createScheduledRunner, messageLastActivityHandler, conversationsHousekeeping } from "../src/conversations/scheduler.js";
 import { twilioSignature, validTwilioSignature, voiceAccessToken } from "../src/conversations/twilio.js";
@@ -567,6 +570,38 @@ describe("scheduled messages", () => {
     assert.equal(a.body, "due Sched");
     assert.equal(a.sender_id, "convStaff");
     assert.equal((await db.pool.query("SELECT status FROM scheduled_messages WHERE id = $1", [lost.id])).rows[0].status, "failed");
+  });
+  test("a scheduled email goes out like a live one: subject, rich text, CC, merge fields; a busy provider is tried again", async () => {
+    const noMail = await call("POST", "/v1/accounts/S1/scheduled-messages", "agencyOwner", { channel: "email", contactId: c.id, subject: "Hi", body: "x", send_at: inAnHour() });
+    assert.equal(noMail.statusCode, 412, "this contact has no email address");
+    const e = await makeContact({ first_name: "Mail", phone: "+15551237001", email: "mail@example.test" });
+    assert.equal((await call("POST", "/v1/accounts/S1/scheduled-messages", "agencyOwner", { channel: "email", contactId: e.id, body: "no subject", send_at: inAnHour() })).statusCode, 400);
+    assert.equal((await call("POST", "/v1/accounts/S1/scheduled-messages", "agencyOwner", { channel: "email", contactId: e.id, subject: "Hi", body: "x", cc: "nope", send_at: inAnHour() })).statusCode, 400);
+    const s = await ok("POST", "/v1/accounts/S1/scheduled-messages", { channel: "email", contactId: e.id, subject: "Hello {{contact.first_name}}", body: "Hi Mail", html: "<p>Hi <b>{{contact.first_name}}</b></p>", cc: ["lee@example.test"], send_at: inAnHour() }, "agencyOwner", 201);
+    const edited = await ok("POST", "/v1/accounts/S1/scheduled-messages", { channel: "email", contactId: e.id, subject: "Two", body: "first words", html: "<p>first words</p>", send_at: inAnHour() }, "agencyOwner", 201);
+    await ok("PATCH", `/v1/accounts/S1/scheduled-messages/${edited.id}`, { body: "new words", subject: "Two, edited" }, "agencyOwner");
+    const listed = (await ok("GET", `/v1/accounts/S1/scheduled-messages?contact_id=${e.id}`)).scheduled.find((m) => m.id === s.id);
+    assert.deepEqual([listed.channel, listed.to, listed.subject, listed.cc], ["email", "mail@example.test", "Hello {{contact.first_name}}", ["lee@example.test"]]);
+    assert.equal(listed.email_options, undefined);
+
+    let busy = true;
+    const fake = createFakeTransport({ script: () => { if (busy) throw Object.assign(new Error("Maximum sending rate exceeded"), { retryable: true }); return null; } });
+    const mailer = createConversationEmailSender({ pool: db.pool, email: createEmailService({ pool: db.pool, transport: fake, env: { EMAIL_MAX_RATE: "1000" } }) });
+    const emailRunner = createScheduledRunner({ cx: createConversationsContext({ pool: db.pool, config }), sendEmail: mailer });
+    const later = new Date(Date.now() + 2 * 3600000);
+    assert.equal((await emailRunner.runOnce({ now: later })).retried, 2);
+    busy = false;
+    assert.equal((await emailRunner.runOnce({ now: later })).sent, 2);
+    const first = fake.sent.find((m) => m.subject === "Hello Mail");
+    assert.deepEqual([first.to, first.cc], ["mail@example.test", ["lee@example.test"]]);
+    assert.match(first.html, /Hi <b>Mail<\/b>/);
+    const second = fake.sent.find((m) => m.subject === "Two, edited");
+    assert.equal(second.text, "new words");
+    assert.equal(second.html, null, "the old rich text is not sent");
+    const row = (await db.pool.query("SELECT * FROM scheduled_messages WHERE id = $1", [s.id])).rows[0];
+    assert.equal(row.status, "sent");
+    const a = await act(row.activity_id);
+    assert.deepEqual([a.type, a.title, a.data.scheduled_message_id], ["email", "Hello Mail", s.id]);
   });
 });
 

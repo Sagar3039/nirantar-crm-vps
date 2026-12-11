@@ -15,7 +15,7 @@
   "mailbox_name": "Your Mailbox (Gmail / Outlook)",
   "mailbox_connect": "Connect under Email Synchronization.",
   "routing_title": "How Messages Are Sent",
-  "routing_description": "The routing Conversations uses today. The SMS service is chosen in Settings → SMS Provider; the rest is automatic.",
+  "routing_description": "How your messages go out today. It is automatic.",
   "routing_msg91": "SMS goes through MSG91, and only when it matches an approved DLT template (Settings → SMS Provider, Compliance). WhatsApp and calls go through Twilio.",
   "routing_twilio": "SMS, MMS, WhatsApp and calls go through Twilio.",
   "routing_email": "Email goes from the sender's own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through this sub-account's email service (Settings → Email Services).",

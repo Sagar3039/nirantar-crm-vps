@@ -1058,7 +1058,7 @@ export default function SubAccountStaffManager({ accountId }) {
                             <td className="py-2.5 px-4">
                               <div className="space-y-0.5">
                                 <p className="text-ink font-medium">{member.email}</p>
-                                <div className="flex items-center gap-1 text-[11px] text-ink-3 font-mono">
+                                {member.pending_signup ? <p className="text-[11px] text-amber-400">{t("staff.row.waiting")}</p> : <div className="flex items-center gap-1 text-[11px] text-ink-3 font-mono">
                                   <span>{member.id}</span>
                                   <button
                                     type="button"
@@ -1072,7 +1072,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                       <Copy aria-hidden="true" className="w-3 h-3" />
                                     )}
                                   </button>
-                                </div>
+                                </div>}
                               </div>
                             </td>
 

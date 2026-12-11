@@ -19,7 +19,6 @@ import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components
 import { bookingPageTimezone, isSlotGoneMessage } from "@/components/calendar/calendarModel";
 import { useNoIndex, usePageHead } from "@/hooks/usePageHead";
 import { NOINDEX, INDEX } from "@/lib/seo";
-import { phoneExampleE164 } from "@/lib/localeDefaults";
 import { usePublicTranslation } from "@/i18n/usePublicTranslation";
 import { formatDate, formatTime as formatClock } from "@/i18n/format";
 
@@ -36,11 +35,6 @@ function NotFound({ message }) {
         </div>
         <h1 className="text-[15px] font-semibold text-ink">{t("publicBooking.not_found.title")}</h1>
         <p className="mt-1 text-[13px] text-ink-3">{message || t("publicBooking.not_found.body")}</p>
-        <div className="pt-5">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/">{t("publicBooking.not_found.home")}</Link>
-          </Button>
-        </div>
       </div>
     </div>
   );
@@ -363,7 +357,7 @@ export default function PublicBooking() {
                   <Input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </Field>
                 <Field label={t("publicBooking.form.phone")} hint={t("publicBooking.form.phone_hint")}>
-                  <Input type="tel" autoComplete="tel" placeholder={phoneExampleE164()} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  <Input type="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </Field>
                 {(cal.form_fields || []).map((f) =>
                   f.type === "checkbox" ? (

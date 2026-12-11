@@ -14,6 +14,10 @@ x-app: &app
   environment:
     TZ: Asia/Kolkata
     NODE_ENV: production
+    # The address people use the app at (deploy/.env, e.g. https://crm.inasuitcase.com): links in emails, booking and
+    # signing links, where Gmail / Outlook / Facebook sign-ins come back to, and the only page the website chat accepts
+    # messages from. Without it the API only knows PUBLIC_BASE_URL (the server's own name) and refuses every visitor.
+    APP_ORIGIN: ${APP_ORIGIN:-}
   networks: [backend]
   stop_grace_period: 15s
   # Logs: JSON lines (pino) to the systemd journal, so they outlive the container (every release makes a new one) and

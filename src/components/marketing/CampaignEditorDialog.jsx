@@ -1,5 +1,6 @@
 /**
- * Create / edit an email or SMS campaign. Drafts, scheduled and paused (and failed) campaigns can be edited;
+ * Create / edit an email campaign (a text message campaign from before opens too, but cannot be sent: texts go out
+ * from Contacts > Send SMS). Drafts, scheduled and paused (and failed) campaigns can be edited;
  * sent campaigns open read-only (duplicate them to send again).
  *
  * Email content is either the block builder (content_blocks + design, generated HTML in `content`) or
@@ -7,6 +8,7 @@
  */
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
@@ -114,7 +116,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
     if (f.targetMode === "tagged" && !f.targetTag.trim()) errs.target = t("campaigns.editor.errors.tag");
     if (f.targetMode === "ids" && !f.targetContacts.length) errs.target = t("campaigns.editor.errors.contacts");
     let scheduledIso = null;
-    if (f.scheduled) {
+    if (isEmail && f.scheduled) {
       const when = new Date(f.scheduled); // datetime-local is in the browser's time zone
       if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 60000) errs.scheduled = t("campaigns.editor.errors.scheduled");
       else scheduledIso = when.toISOString();
@@ -176,7 +178,7 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
       title={readOnly ? t("campaigns.editor.titleSent", { name: campaign?.name || t("campaigns.stats.campaign") }) : editing ? t("campaigns.editor.titleEdit") : t("campaigns.list.create")}
       description={readOnly ? t("campaigns.editor.descSent") : t("campaigns.editor.desc")}
       onSubmit={readOnly ? undefined : save}
-      submitText={f.scheduled ? t("campaigns.editor.saveSchedule") : editing ? t("common:actions.save_changes") : t("campaigns.editor.saveDraft")}
+      submitText={f.scheduled && f.type === "email" ? t("campaigns.editor.saveSchedule") : editing ? t("common:actions.save_changes") : t("campaigns.editor.saveDraft")}
       submitting={saving}
       cancelText={readOnly ? t("common:actions.close") : t("common:actions.cancel")}
     >
@@ -185,22 +187,24 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
           <input type="text" className={inputCls} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("campaigns.editor.fields.namePlaceholder")} />
         </Field>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t("campaigns.editor.fields.channel")}>
-            <NativeSelect value={f.type} onChange={(e) => set({ type: e.target.value })} disabled={editing}>
-              <option value="email">{t("campaigns.editor.fields.email")}</option>
-              <option value="sms">SMS</option>
+        {f.type === "sms" ? (
+          <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">
+            {t("campaigns.editor.smsNotice")} <Link to={`/account/${accountId}/contacts`} className="font-medium underline">{t("campaigns.editor.openContacts")}</Link>
+          </p>
+        ) : !editing ? (
+          <p className="text-[12.5px] text-ink-3">
+            {t("campaigns.editor.textHint")} <Link to={`/account/${accountId}/contacts`} className="font-medium text-primary hover:underline">{t("campaigns.editor.openContacts")}</Link>
+          </p>
+        ) : null}
+
+        {f.type === "email" && templates.length > 0 && !readOnly ? (
+          <Field label={t("campaigns.editor.fields.template")} hint={onNavigateToTemplates ? undefined : t("campaigns.editor.fields.templateHint")}>
+            <NativeSelect value="" onChange={(e) => loadTemplate(e.target.value)}>
+              <option value="">{t("campaigns.editor.fields.templateChoose")}</option>
+              {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
             </NativeSelect>
           </Field>
-          {f.type === "email" && templates.length > 0 && !readOnly ? (
-            <Field label={t("campaigns.editor.fields.template")} hint={onNavigateToTemplates ? undefined : t("campaigns.editor.fields.templateHint")}>
-              <NativeSelect value="" onChange={(e) => loadTemplate(e.target.value)}>
-                <option value="">{t("campaigns.editor.fields.templateChoose")}</option>
-                {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
-              </NativeSelect>
-            </Field>
-          ) : null}
-        </div>
+        ) : null}
 
         {f.type === "email" ? (
           <>
@@ -303,9 +307,11 @@ export default function CampaignEditorDialog({ open, onOpenChange, accountId, ca
           ) : null}
         </div>
 
-        <Field label={t("campaigns.editor.sendTime")} error={errors.scheduled} hint={t("campaigns.editor.sendTimeHint")}>
-          <DateTimePicker aria-label={t("campaigns.editor.sendTimeAria")} value={f.scheduled} placeholder={t("campaigns.editor.notScheduled")} onChange={(scheduled) => set({ scheduled })} />
-        </Field>
+        {f.type === "email" ? (
+          <Field label={t("campaigns.editor.sendTime")} error={errors.scheduled} hint={t("campaigns.editor.sendTimeHint")}>
+            <DateTimePicker aria-label={t("campaigns.editor.sendTimeAria")} value={f.scheduled} placeholder={t("campaigns.editor.notScheduled")} onChange={(scheduled) => set({ scheduled })} />
+          </Field>
+        ) : null}
       </fieldset>
     </FormDialog>
   );

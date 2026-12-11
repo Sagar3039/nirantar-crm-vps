@@ -120,7 +120,7 @@
     "checking": "Verificando…",
     "connect_number": "Conectar número",
     "unavailable_title": "Aún no disponible",
-    "unavailable_body": "Enviar WhatsApp a través de la API de Cloud de Meta requiere la app de Meta de la plataforma. Pide al administrador de la plataforma que la configure en Configuración de la plataforma; mientras tanto, WhatsApp pasa por Twilio.",
+    "unavailable_body": "Conectar directamente con WhatsApp aún no está disponible. Mientras tanto, los mensajes de WhatsApp pasan por Twilio.",
     "checked_warning": "Número verificado, con una advertencia",
     "checked_ok": "Conexión verificada: todo funciona",
     "check_failed": "No se pudo verificar la conexión.",

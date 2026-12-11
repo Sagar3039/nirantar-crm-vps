@@ -214,6 +214,33 @@ describe("email", () => {
     assert.equal(await balance(), 0, "the platform's own account emails are not metered or blocked");
   });
 
+  test("a free trial sends a number of emails a day with an empty wallet, then is told why it stopped", async () => {
+    const key = agencyKey("A1");
+    const trial = async (trialEnd) => {
+      const base = newAccountDoc(key, { agencyId: "A1", now: Date.now() });
+      await db.pool.query("DELETE FROM billing_accounts WHERE id = $1", [key]);
+      await insertAccount(db.pool, { ...base, status: "trialing", plan_id: "unlimited", trial_end: trialEnd });
+    };
+    const mail = { accountId: "S1", to: "lead@example.test", subject: "Hi", text: "Hello", category: "workflow" };
+    process.env.TRIAL_EMAILS_PER_DAY = "2";
+    try {
+      await trial(Date.now() + 5 * 86400000);
+      await make().send(mail);
+      await assert.rejects(make(true).send(mail), /MessageRejected/); // given back: does not use up the allowance
+      await make().send(mail);
+      assert.equal(await balance(), 0, "nothing charged");
+      await assert.rejects(make().send(mail), /free trial sends up to 2 emails a day/i);
+      await trial(Date.now() - 1000);
+      process.env.TRIAL_EMAILS_PER_DAY = "50";
+      await assert.rejects(make().send(mail), /wallet balance is too low/i, "a trial that ended has no allowance");
+      await wallet(0);
+      await assert.rejects(make().send(mail), /wallet balance is too low/i, "a paying agency uses its wallet");
+    } finally {
+      delete process.env.TRIAL_EMAILS_PER_DAY;
+      await wallet(0);
+    }
+  });
+
   test("EMAIL_BILLING_ACCOUNT=customer: metered with charge 0", async () => {
     await wallet(0);
     const r = await make(false, { EMAIL_BILLING_ACCOUNT: "customer" }).send({ accountId: "S1", to: "lead2@example.test", subject: "Hi", text: "Hello", category: "bulk" });

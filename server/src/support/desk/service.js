@@ -126,7 +126,7 @@ export function createDesk({ pool, store, emit = async () => null, alerts = asyn
     if (!e.capabilities.open_case) {
       throw new M.DeskError("failed-precondition", e.status === "downgraded"
         ? "Your plan's payment is overdue, so support cases are paused. Help articles and the assistant are still available."
-        : "Your plan includes help articles and the assistant. Upgrade to Gold or Platinum to open support cases.", { upgrade: true, tier: e.tier });
+        : "Your plan includes help articles and the assistant. Choose a paid plan to open support cases.", { upgrade: true, tier: e.tier });
     }
     return e;
   }

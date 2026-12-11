@@ -57,7 +57,7 @@
     "help_center": "Centro de ayuda",
     "case_open": "El caso #{{number}} está abierto.",
     "sent_to_team": "Enviado a nuestro equipo de soporte.",
-    "no_handoff": "Hablar con una persona está incluido en el soporte Gold y Platinum. Pregunta a tu agencia por una mejora de plan o consulta los artículos de ayuda."
+    "no_handoff": "Hablar con una persona está incluido en los planes de pago. Pregunta a tu agencia por su plan o consulta los artículos de ayuda."
   },
   "vote": {
     "question": "¿Te resultó útil?",

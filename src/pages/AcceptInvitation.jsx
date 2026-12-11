@@ -18,6 +18,7 @@ import {
 import { auth } from "@/lib/firebase";
 import { sendVerificationEmail } from "@/lib/accountEmails";
 import { userErrorMessage } from "@/lib/errorMessage";
+import { isSubAccountAdminRole } from "@/lib/permissions";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
@@ -71,6 +72,9 @@ export default function AcceptInvitation() {
         const res = await getInviteFn({ token });
         if (res.data?.valid) {
           setInvite(res.data);
+          // The link of an invitation e-mail knows who it is for: the name and address are filled in.
+          if (res.data.email) setAuthEmail(res.data.email);
+          if (res.data.name) setAuthName(res.data.name);
           setLoading(false);
           return;
         } else if (res.data?.reason) {
@@ -158,9 +162,10 @@ export default function AcceptInvitation() {
         forgetInvite();
         toast.success(t("invite.welcome", { name: invite.sub_account_name || t("invite.the_sub_account") }));
         await refreshUserProfile?.();
-        // Redirect to launchpad or dashboard
+        // The setup checklist (Launchpad) is for the people who run the account; staff go to the dashboard.
         const accId = res.data.subAccountId || invite.sub_account_id;
-        navigate(`/account/${accId}/launchpad`, { replace: true });
+        if (!accId) navigate("/dashboard", { replace: true });
+        else navigate(`/account/${accId}/${isSubAccountAdminRole(invite.role) ? "launchpad" : "dashboard"}`, { replace: true });
       } else {
         throw new Error(res.data?.message || t("invite.accept_failed"));
       }
@@ -455,6 +460,7 @@ export default function AcceptInvitation() {
                       type="email"
                       autoComplete="email"
                       value={authEmail}
+                      readOnly={Boolean(invite.email)}
                       onChange={(e) => setAuthEmail(e.target.value)}
                       placeholder={invite.email_restricted ? t("invite.email_restricted_ph", { hint: invite.restrict_email_hint || "" }) : t("invite.email_ph")}
                                             required

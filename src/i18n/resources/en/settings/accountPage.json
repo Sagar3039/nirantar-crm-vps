@@ -42,7 +42,13 @@
     "role": "Role",
     "status": "Status",
     "email": "Email",
-    "phone": "Phone"
+    "phone": "Phone",
+    "first_name": "First name",
+    "last_name": "Last name",
+    "save_name": "Save Name",
+    "name_saved": "Name saved",
+    "name_needed": "Enter your first name.",
+    "name_failed": "Your name couldn't be saved. Try again."
   },
   "tabs": {
     "pipelines": {
@@ -66,7 +72,8 @@
     },
     "compliance": {
       "title": "Compliance",
-      "description": "Carrier registration for this sub-account's business SMS: India DLT templates and US A2P 10DLC details."
+      "description": "Carrier registration for this sub-account's business SMS: India DLT templates and US A2P 10DLC details.",
+      "description_us": "Phone companies in the United States ask a business to register before it texts customers. Keep your registration details here."
     },
     "media": {
       "title": "Media Storage Usage",
@@ -98,7 +105,7 @@
     },
     "brand_boards": {
       "title": "Brand Boards",
-      "description": "Brand colours, fonts and logo used across this sub-account's templates and pages."
+      "description": "Brand colors, fonts and logo used across this sub-account's templates and pages."
     }
   }
 }

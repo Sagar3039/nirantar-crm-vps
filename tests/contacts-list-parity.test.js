@@ -106,6 +106,12 @@ describe('import history', () => {
     assert.deepEqual([r.file, r.object, r.rows, r.created, r.updated, r.failed, r.by, r.hasErrors], ['leads.csv', 'contacts', 10, 6, 2, 2, 'Priya', true]);
     const co = importHistoryRow({ ...job, id: 'j2', type: 'companies_import', status: 'completed', stats: {}, errors: [] });
     assert.equal(co.object, 'companies');
+    // "Undo import": a finished contact import that created contacts, once
+    const undo = (o) => importHistoryRow({ ...job, id: 'job_1', runner: 'server', ...o });
+    assert.deepEqual([undo({}).canUndo, undo({}).undone], [true, false]);
+    assert.equal(undo({ status: 'in_progress' }).canUndo, false);
+    assert.deepEqual([undo({ params: { reverted_by_job: 'job_2' } }).canUndo, undo({ params: { reverted_by_job: 'job_2' } }).undone], [false, true]);
+    assert.equal(co.canUndo, false);
     assert.deepEqual(filterImportRows([r, co], { object: 'companies' }).map((x) => x.id), ['j2']);
     assert.deepEqual(filterImportRows([r, co], { status: 'with_errors' }).map((x) => x.id), ['j1']);
     assert.deepEqual(filterImportRows([r, co], { status: 'completed' }).map((x) => x.id), ['j2']);

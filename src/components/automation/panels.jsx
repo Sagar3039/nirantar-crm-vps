@@ -4,10 +4,10 @@ import { toast } from "sonner";
 import { workflowCallable } from "@/lib/workflowsApi";
 import { functions } from "@/lib/firebase";
 import {
-  ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS,
+  TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS,
   buildWebhookUrl, newWebhookSecret, newId, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
   FORMATTER_OPERATIONS, OPPORTUNITY_STATUSES, OPPORTUNITY_CHANGE_FIELDS, CONTACT_OWNER, upgradeOpportunityConfig,
-  countSteps, isValidTimeZone, GOAL_EVENT_OPTIONS,
+  countSteps, isValidTimeZone, isUnavailableStep, offeredActions, GOAL_EVENT_OPTIONS,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TagField, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
@@ -109,10 +109,7 @@ export function StepPicker({ onPick, onClose, dragApi }) {
   const { user } = useAuth();
   // Agency-only actions (Copy contact to sub-account) are offered to agency owners only (the server checks the owner too).
   const agencyLevel = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
-  const catalog = useMemo(
-    () => (agencyLevel ? ACTION_CATALOG : ACTION_CATALOG.map((g) => ({ ...g, items: g.items.filter((i) => !i.agencyOnly) })).filter((g) => g.items.length)),
-    [agencyLevel],
-  );
+  const catalog = useMemo(() => offeredActions({ agencyLevel }), [agencyLevel]);
   return (
     <PanelShell title={t("builder.panel.addAction")} subtitle={t("builder.panel.addActionBody")} onClose={onClose}>
       <CatalogList catalog={catalog} onPick={onPick} placeholder={t("builder.panel.searchActions")} dragApi={dragApi} />
@@ -410,6 +407,8 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
     );
   } else if (step.kind === "if_else") {
     body = <IfElseConfig step={step} lookups={lookups} onChange={onChange} />;
+  } else if (isUnavailableStep(step)) {
+    body = <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-300">{t("builder.step.unavailable")}</p>;
   } else {
     body = <ActionFields step={step} config={config} setConfig={setConfig} lookups={lookups} workflowId={workflowId} />;
   }

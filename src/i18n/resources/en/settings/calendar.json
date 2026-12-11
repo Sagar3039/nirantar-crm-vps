@@ -134,6 +134,13 @@
       "teams": "Microsoft Teams (Outlook / Microsoft 365 connection)",
       "none": "None, use the location below"
     },
+    "video_warning": {
+      "google": "Google isn't connected yet, so people who book won't get a link to join. Connect Google, or choose a phone call.",
+      "google_host": "{{name}} hasn't connected Google yet, so people who book won't get a link to join. They can connect it under Settings > Calendars > Connections.",
+      "teams": "Outlook / Microsoft 365 isn't connected yet, so people who book won't get a link to join. Connect it under Settings > Calendars > Connections, or choose a phone call.",
+      "no_link": "People who book won't get a link to join. Paste your meeting link below.",
+      "connect_failed": "Google could not be connected. Please try again."
+    },
     "distribution": {
       "availability": "Optimize for availability (show every open time; higher priority first)",
       "equal": "Optimize for equal distribution (offer the least-booked member first)"
@@ -382,8 +389,8 @@
       "connect_google": "Connect Google Calendar",
       "teams_hint": "A Teams meeting is created with the Outlook event. Needs a work or school Microsoft 365 account; personal Outlook.com accounts get no Teams link.",
       "connect_outlook": "Connect Outlook",
-      "zoom_hint": "Not set up on this workspace. Zoom needs a Zoom OAuth app: your administrator adds ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET to the server, then Zoom can be connected here. Until then use Google Meet, Teams, or paste a fixed Zoom link as the calendar's location.",
-      "zoom_disabled": "Needs a Zoom OAuth app on the server",
+      "zoom_hint": "Connecting Zoom isn't available yet. Use Google Meet or Teams, or paste your own Zoom link as the calendar's location.",
+      "zoom_disabled": "Not available yet",
       "connect_zoom": "Connect Zoom",
       "organic_title": "Google Organic Booking",
       "organic_description": "Let people who find your business on Google Search and Maps book an appointment from there.",

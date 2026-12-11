@@ -142,8 +142,8 @@
     "unicode": "Emoji or special characters make every segment shorter ({{n}} characters).",
     "selectMessage": "Select a message…",
     "noSms": "No SMS snippets yet. Create one under Conversations → Snippets or Marketing → Templates.",
-    "waMedia": "Pictures, PDFs, audio or video, sent by URL from Media Storage.",
-    "mms": "Pictures turn the text into an MMS (supported in the US and Canada).",
+    "waMedia": "Pictures, PDFs, audio or video from Media Storage. Up to 5 files of 5 MB.",
+    "mms": "Pictures turn the text into an MMS (supported in the US and Canada). Up to 5 files of 5 MB.",
     "dlt": "Sent through MSG91 from the DLT sender header of the matching template, as text only. If the message (after merge tags are filled in) matches no approved DLT template, the step fails and nothing is sent.",
     "waNote": "Sent through the WhatsApp provider in Settings → WhatsApp (Twilio or the WhatsApp Business Platform). WhatsApp only delivers free-form messages within 24 hours of the contact's last message; use “Send WhatsApp template” to reach contacts outside that window. Skipped for contacts with WhatsApp Do Not Disturb.",
     "smsDnd": "Skipped for contacts with SMS Do Not Disturb turned on.",
@@ -164,14 +164,15 @@
     "emailTemplate": "Email template",
     "selectTemplate": "Select a template…",
     "noEmailTemplates": "No email templates yet. Create one under Marketing → Templates.",
-    "emailFiles": "Files from Media Storage, up to 10 MB in total (Outlook mailboxes: 3 MB).",
+    "emailFiles": "Up to 5 files from Media Storage, 5 MB each and 10 MB in total (Outlook mailboxes: 3 MB).",
     "fromName": "From name (optional)",
     "fromNameHint": "Blank: the sub-account's sender name from Email Settings, else the agency default.",
     "fromNamePlaceholder": "e.g. Acme Support",
     "fromEmail": "From email (optional)",
     "fromEmailHint": "Used when the email goes through the sub-account's email service (no connected mailbox). Must be on the verified sending domain.",
     "fromEmailPlaceholder": "e.g. hello@yourdomain.com",
-    "emailNote": "Sent from the workflow owner's connected Gmail / Outlook mailbox; without one, through the sub-account's (or agency's) email service. Skipped for contacts with email Do Not Disturb turned on."
+    "emailNote": "Sent from the workflow owner's connected Gmail / Outlook mailbox; without one, through the sub-account's (or agency's) email service. Skipped for contacts with email Do Not Disturb turned on.",
+    "fileTooBig": "“{{name}}” is too big. Each file can be up to {{max}}."
   },
   "x": {
     "contactOwner": "The contact's assigned user",
@@ -390,5 +391,23 @@
   },
   "end": {
     "note": "The contact leaves this workflow here - nothing after this step runs for them. Nothing to configure."
+  },
+  "contact": {
+    "first_name": "First name",
+    "last_name": "Last name",
+    "email": "Email",
+    "phone": "Phone",
+    "tags": "Tags",
+    "nextSteps": "Run the next steps for",
+    "nextStepsHint": "Who the rest of this workflow messages and updates.",
+    "sameContact": "The contact already in this workflow",
+    "newContact": "The contact this step adds",
+    "foundContact": "The contact this step finds",
+    "duplicates": "If someone already has this email, their details are updated. If someone already has this phone number, they are kept as they are. No duplicate is added.",
+    "findHint": "Type an email or phone number, or insert a field from the menu. The email is tried first.",
+    "notFound": "If nobody is found",
+    "notFoundEnd": "End the workflow",
+    "notFoundContinue": "Carry on with the next step",
+    "deleteNote": "The contact moves to the Recycle Bin, where you can restore them, and this workflow ends for them. Steps after this one do not run."
   }
 }

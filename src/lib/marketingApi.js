@@ -120,6 +120,7 @@ export const pgDeleteCampaign = (accountId, id) => request("DELETE", `${acc(acco
 export const pgDispatchCampaign = async (accountId, id) => dispatchResult(await request("POST", `${acc(accountId)}/campaigns/${enc(id)}/send`, { body: {} }));
 export const pgPauseCampaign = (accountId, id) => request("POST", `${acc(accountId)}/campaigns/${enc(id)}/pause`, { body: {} });
 export const pgSendCampaignTest = (accountId, id) => request("POST", `${acc(accountId)}/campaigns/${enc(id)}/test`, { body: {} });
+export const pgCampaignAudience = (accountId, id) => request("GET", `${acc(accountId)}/campaigns/${enc(id)}/audience`);
 export const pgCampaignStats = (accountId, id) => request("GET", `${acc(accountId)}/campaigns/${enc(id)}/stats`);
 
 export const pgListEmailTemplates = async (accountId) => (await request("GET", `${acc(accountId)}/email-templates`)).templates || [];

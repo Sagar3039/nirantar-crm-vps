@@ -199,7 +199,8 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
         if (lg.uid !== owner.uid) owner = { ...owner, uid: lg.uid, pendingSignIn: false, loginCreated: true };
         setPasswordUrl = lg.setPasswordUrl;
       }
-      const r = await team.accessMail({ accountId: id, subAccount: { ...doc, id }, email: ownerEmail, fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: owner.isNew ? "new" : "added", setPasswordUrl }).catch(() => ({ sent: false }));
+      const joinUrl = owner.isNew && !setPasswordUrl ? await team.joinLink(owner.uid, c) : undefined;
+      const r = await team.accessMail({ accountId: id, subAccount: { ...doc, id }, email: ownerEmail, fullName, role: ROLES.SUB_ACCOUNT_ADMIN, kind: owner.isNew ? "new" : "added", setPasswordUrl, joinUrl }).catch(() => ({ sent: false }));
       owner = { ...owner, emailSent: Boolean(r?.sent) };
     }
     onBackendChange();
@@ -697,8 +698,11 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
         out.owner = { uid: owner.uid || null, isNew: Boolean(owner.isNew), previousOwnerKeptAsStaff: demoted, ...(owner.pendingSignIn ? { pendingSignIn: true } : {}) };
         if (current.email) notices.push([current.email, { heading: "The main email was changed", intro: `${who} changed the main email of ${subName(sub)}. The new address now owns the sub-account; you keep access as staff.`,
           rows: [["New main email", maskEmail(email)], ["Confirmed by", how.override ? "Agency override" : how.channel === "email" ? "Code to this address" : "Code to the main phone"]] }]);
-        notices.push([email, owner.isNew || owner.pendingSignIn
-          ? { heading: "You are now the admin", intro: `${who} made this address the main email of ${subName(sub)}. Create your login with this email address (or sign in with Google using it) to open it.`, cta: { label: "Create your login", url: `${String(appUrl).replace(/\/+$/, "")}/login?signup=1` } }
+        const site = String(appUrl).replace(/\/+$/, "");
+        notices.push([email, owner.isNew
+          ? { heading: "You are now the admin", intro: `${who} made this address the main email of ${subName(sub)}. Choose a password to open it, or sign in with Google using this address.`, cta: { label: "Create your login", url: `${site}/signup` }, joinId: owner.uid }
+          : owner.pendingSignIn
+          ? { heading: "You are now the admin", intro: `${who} made this address the main email of ${subName(sub)}. Log in with this email address to open it.`, cta: { label: "Log in", url: `${site}/login` } }
           : { heading: "You are now the admin", intro: `${who} made this address the main email of ${subName(sub)}, so you are now its admin.`, rows: [["Sub-account", subName(sub)]] }]);
       } else {
         const phone = e164(data.phone, sub);
@@ -718,7 +722,10 @@ export function createAccounts({ pool, mail, sms, team, appUrl = "", now = () =>
       });
       return out;
     });
-    for (const [to, spec] of notices) await sendMail(accountId, to, { subject: `${subName(sub)}: ${spec.heading.toLowerCase()}`, footer: "If you did not expect this, contact your agency right away.", ...spec }, "security_notice", subName(sub));
+    for (const [to, { joinId, ...spec }] of notices) {
+      if (joinId && team?.joinLink) spec.cta = { ...spec.cta, url: await team.joinLink(joinId, c) };
+      await sendMail(accountId, to, { subject: `${subName(sub)}: ${spec.heading.toLowerCase()}`, footer: "If you did not expect this, contact your agency right away.", ...spec }, "security_notice", subName(sub));
+    }
     return done({ ok: true, ...result });
   }
 

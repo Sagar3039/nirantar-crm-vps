@@ -30,6 +30,7 @@ import * as repo from "./repo.js";
 import * as M from "./model.js";
 import { loadSlaConfig, withSla } from "./inbox.js";
 import { performSmsSend, SendError } from "./send.js";
+import { copyRecipients } from "../email/service.js";
 import { callControl, voiceToken } from "./voice.js";
 import { auditPlayback } from "../recordings/index.js";
 import { canUseSubAccount, writeNotification } from "../admin/extras.js";
@@ -259,18 +260,24 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
       const c = await getContact(db, ctx.accountId, b.contactId);
       if (!c) throw new HttpError(404, "not-found", "Contact not found in this sub-account.");
       if (M.isChannelDnd(c, v.channel)) throw new SendError(412, "failed-precondition", M.dndRefusalMessage(c, v.channel));
-      const phone = String(c.phone || "").trim();
-      if (!phone) throw new SendError(412, "failed-precondition", "This contact has no phone number.");
+      const isEmail = v.channel === "email";
+      const address = String((isEmail ? c.email : c.phone) || "").trim();
+      if (!address) throw isEmail ? new SendError(412, "failed-precondition", "This contact has no email address.") : new SendError(412, "failed-precondition", "This contact has no phone number.");
+      const emailOptions = isEmail ? M.scheduledEmailOptions(b) : null;
+      if (isEmail) {
+        try { copyRecipients({ to: address, cc: emailOptions.cc, bcc: emailOptions.bcc }); } catch (err) { throw new SendError(400, "invalid-argument", err.message); }
+      }
       const pending = await db.query("SELECT count(*)::int AS n FROM scheduled_messages WHERE sub_account_id = $1 AND contact_id = $2 AND status = 'scheduled'", [ctx.accountId, c.id]);
       if (pending.rows[0].n >= 50) throw new SendError(429, "resource-exhausted", "This contact already has 50 scheduled messages.");
       const email = ctx.profile?.email || ctx.token?.email || "";
       const { rows } = await db.query(
         `INSERT INTO scheduled_messages (id, sub_account_id, agency_id, contact_id, contact_name, channel, to_address, from_number, body, attachments, send_at,
-                                         created_by, created_by_name, created_by_email)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
-        [newId(), ctx.accountId, ctx.subAccount?.agency_id || null, c.id, `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "", v.channel, phone,
+                                         created_by, created_by_name, created_by_email, subject, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
+        [newId(), ctx.accountId, ctx.subAccount?.agency_id || null, c.id, `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || "", v.channel, address,
           v.channel === "sms" && typeof b.from === "string" ? b.from.slice(0, 40) : null, v.body, JSON.stringify(attachments), v.sendAtIso, ctx.uid,
-          ctx.profile?.display_name || ctx.profile?.name || ctx.profile?.full_name || (email ? email.split("@")[0] : "Agent"), email],
+          ctx.profile?.display_name || ctx.profile?.name || ctx.profile?.full_name || (email ? email.split("@")[0] : "Agent"), email,
+          v.subject || null, JSON.stringify(emailOptions ? { email_options: emailOptions } : {})],
       );
       return rows[0];
     });
@@ -297,11 +304,15 @@ export function conversationsRoutes(api, { pool, HttpError, guard, cx }) {
       if (why) throw new HttpError(403, "permission-denied", why);
       if (cur.status !== "scheduled") throw new SendError(412, "failed-precondition", `This message is already ${cur.status}.`);
       const b = req.body || {};
-      const v = M.validateSchedule({ channel: cur.channel, body: b.body ?? cur.body, send_at: b.send_at ?? cur.send_at, attachments: b.attachments ?? cur.attachments });
+      const v = M.validateSchedule({ channel: cur.channel, body: b.body ?? cur.body, subject: b.subject ?? cur.subject, send_at: b.send_at ?? cur.send_at, attachments: b.attachments ?? cur.attachments });
       const attachments = b.attachments !== undefined ? M.cleanAttachments(b.attachments, ctx.accountId, { fileOrigins: cx.fileOrigins }) : cur.attachments;
+      // the edit box is plain text: an email whose words changed is sent as they read now, without the old rich text
+      const newWords = cur.channel === "email" && v.body !== cur.body;
       const { rows } = await db.query(
-        "UPDATE scheduled_messages SET body = $3, send_at = $4, attachments = $5, updated_at = now(), updated_by = $6 WHERE sub_account_id = $1 AND id = $2 RETURNING *",
-        [ctx.accountId, cur.id, v.body, v.sendAtIso, JSON.stringify(attachments), ctx.uid],
+        `UPDATE scheduled_messages SET body = $3, send_at = $4, attachments = $5, updated_at = now(), updated_by = $6, subject = $7,
+                data = CASE WHEN $8 THEN coalesce(data, '{}'::jsonb) #- '{email_options,html}' ELSE data END
+          WHERE sub_account_id = $1 AND id = $2 RETURNING *`,
+        [ctx.accountId, cur.id, v.body, v.sendAtIso, JSON.stringify(attachments), ctx.uid, v.subject ?? cur.subject, newWords],
       );
       return rows[0];
     });

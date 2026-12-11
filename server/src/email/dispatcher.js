@@ -5,6 +5,7 @@
  *   createEmailDispatcher({ pool, email, files, apiUrl, owner, batchSize, staleMs, log }) -> { runOnce(), drain(), start(), stop() }
  *
  * Every tick:
+ *   0. scheduled text message campaigns (made before the option was removed) become drafts that say how to text people
  *   1. scheduled campaigns that are due: audience built, status "sending"; scheduled bulk email due: "in_progress"
  *   2. rows left in "sending" by a worker that died (claimed > staleMs ago): never sent again (failed, interrupted;
  *      "sent" when SES already reported about them) - marketing.interruptedPatch
@@ -32,10 +33,12 @@ import { contactsByIds } from "./render.js";
 import { emailKey, isValidEmail } from "./service.js";
 import { sendFormNotifications } from "../events/formNotify.js";
 import { createHealthCache } from "./senderHealth.js";
+import { failureReasons } from "./failureReasons.js";
 
 const SYSTEM = { type: "system", id: "email", name: "Email dispatcher", source: "email" };
 const INTERRUPTED = "Interrupted (server restart) - not retried to avoid a duplicate message.";
 const MAX_ATTEMPTS = 8;
+const SMS_CAMPAIGN_NOTE = "Text messages are not sent from campaigns. To text many people, open Contacts, select them and choose Send SMS.";
 
 /**
  * Sender-reputation breakers of one campaign / bulk email job (marketing.sendRows breaker + a complaint breaker).
@@ -73,7 +76,7 @@ export function breakerVerdict({ sent = 0, hard = 0, spam = 0 } = {}, kind = "Ca
 
 const isDnd = (c) => Boolean(c?.dnd || c?.dnd_settings?.all || c?.dnd_settings?.email);
 
-export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", appUrl = process.env.PUBLIC_BASE_URL || "", env = process.env, owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, healthTtlMs = 5 * 60 * 1000, log = () => {} }) {
+export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", appUrl = process.env.APP_ORIGIN || process.env.PUBLIC_BASE_URL || "", env = process.env, owner = `e_${process.pid}_${randomBytes(3).toString("hex")}`, batchSize = 10, staleMs = 10 * 60 * 1000, healthTtlMs = 5 * 60 * 1000, log = () => {} }) {
   let stopped = false;
   let timer = null;
   let running = null;
@@ -83,6 +86,7 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
 
   /* 1. due campaigns / bulk jobs */
   async function startDue() {
+    await pool.query("UPDATE campaigns SET status = 'draft', last_error = $1, updated_at = now() WHERE status = 'scheduled' AND type = 'sms'", [SMS_CAMPAIGN_NOTE]);
     const { rows: due } = await pool.query("SELECT id FROM campaigns WHERE status = 'scheduled' AND type = 'email' AND scheduled_at <= now() ORDER BY scheduled_at LIMIT 5");
     for (const { id } of due) {
       await tx(async (db) => {
@@ -281,13 +285,19 @@ export function createEmailDispatcher({ pool, email, files = null, apiUrl = "", 
         continue;
       }
       const testing = c.ab_status === "sending" && held[0].n > 0 && sentAny;
+      // nothing sent: the campaign says why (what stopped most people; a refusal says more than someone left out)
+      const reasons = sentAny ? [] : await failureReasons(pool, c.id);
+      const why = reasons.find((r) => r.status === "failed") || reasons[0] || null;
+      const lastError = sentAny ? null : `No email was sent. ${why?.text || ""}`.trim().slice(0, 500);
+      const info = why?.code ? { last_error_info: { text: lastError, code: why.code } } : {};
       const hours = ab.normalizeAbTest(c.ab_test)?.winner_after_hours || 4;
       await pool.query(
         `UPDATE campaigns SET status = $2, last_dispatched_at = now(), last_error = $3, updated_at = now(),
                 ab_status = CASE WHEN $4 THEN 'testing' WHEN ab_status = 'sending' THEN $5 ELSE ab_status END,
-                ab_test = CASE WHEN $4 THEN ab_test || jsonb_build_object('status', 'testing', 'decide_at', now() + ($6::float8 * interval '1 hour')) ELSE ab_test END
+                ab_test = CASE WHEN $4 THEN ab_test || jsonb_build_object('status', 'testing', 'decide_at', now() + ($6::float8 * interval '1 hour')) ELSE ab_test END,
+                extra = coalesce(extra, '{}'::jsonb) || $7::jsonb
           WHERE id = $1`,
-        [c.id, sentAny ? "completed" : "failed", sentAny ? null : "Nothing could be sent - see the recipient errors.", testing, sentAny ? "done" : "failed", hours],
+        [c.id, sentAny ? "completed" : "failed", lastError, testing, sentAny ? "done" : "failed", hours, JSON.stringify(info)],
       );
     }
     const { rows: jobs } = await pool.query(`SELECT p.* FROM jobs p WHERE p.type = 'send_email' AND p.status = 'in_progress' AND NOT EXISTS (${left})`);

@@ -58,6 +58,8 @@ function SearchBox({ initial = "", large = false }) {
 
 function Shell({ children }) {
   const { t } = useTranslation("public");
+  // Back in the CRM, the browser tab must not keep the article's name.
+  useEffect(() => () => { document.title = BRAND.name; }, []);
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="border-b border-line">

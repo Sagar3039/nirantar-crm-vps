@@ -72,7 +72,8 @@
     "delete": "Delete step",
     "name": "Step name",
     "nameHint": "Shown on the canvas and in execution logs. Optional.",
-    "unknown": "Unknown step type “{{type}}”."
+    "unknown": "Unknown step type “{{type}}”.",
+    "unavailable": "This step isn't available yet, so it can't do anything. Delete it, then publish the workflow."
   },
   "action": {
     "tagName": "Tag name",
@@ -315,7 +316,8 @@
   },
   "issues": {
     "fix": "Fix these before publishing.",
-    "none": "No issues found. This workflow is ready to publish."
+    "none": "No issues found. This workflow is ready to publish.",
+    "warnings": "Not set up yet"
   },
   "search": {
     "trigger": "Trigger",
@@ -515,5 +517,10 @@
     "delete": "Delete note",
     "text": "Note text",
     "placeholder": "Write a note for your team…"
+  },
+  "warn": {
+    "texts": "This workflow sends texts, but no phone number is connected yet. Connect one in Settings > Phone System.",
+    "calls": "This workflow plans calls, but no phone number is connected yet. Connect one in Settings > Phone System.",
+    "webhooks": "This workflow has a Webhook step, which needs the Workflow Premium Actions add-on. Until your agency adds it, that step fails."
   }
 }

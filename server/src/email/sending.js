@@ -75,6 +75,34 @@ async function campaignContacts(db, accountId, target, max) {
 export class AudienceError extends Error {}
 
 /**
+ * How many people a campaign goes to now, for the "Send now" box: counted in the database, so an account with tens of
+ * thousands of contacts is not read. The send itself decides person by person (buildCampaignAudience). -> { total, eligible }
+ */
+export async function countCampaignAudience(db, campaign) {
+  const target = campaign.target || {};
+  const mode = target.mode || "all";
+  const args = [campaign.sub_account_id];
+  let where = "";
+  if (mode === "ids") {
+    args.push([...new Set((Array.isArray(target.contactIds) ? target.contactIds : []).map(String).filter(Boolean))].slice(0, 50000));
+    where = "AND c.id = ANY ($2::text[])";
+  } else if (mode === "tagged") {
+    if (!String(target.tag || "").trim()) return { total: 0, eligible: 0 };
+    args.push(String(target.tag).trim());
+    where = "AND c.tag_keys @> ARRAY[crm_tag_key($2)]";
+  }
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS total,
+            count(DISTINCT c.email_key) FILTER (WHERE c.email_key ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' AND c.dnd IS NOT TRUE
+              AND coalesce(c.dnd_settings->>'all', 'false') IN ('false', '') AND coalesce(c.dnd_settings->>'email', 'false') IN ('false', '')
+              AND NOT EXISTS (SELECT 1 FROM email_suppressions s WHERE s.sub_account_id = c.sub_account_id AND s.email_key = c.email_key))::int AS eligible
+       FROM contacts c WHERE c.sub_account_id = $1 AND c.deleted_at IS NULL ${where}`,
+    args,
+  );
+  return rows[0];
+}
+
+/**
  * Writes the campaign's recipient rows (marketing.buildAudience): one per contact, deterministic id, so a second
  * Send after a pause never sends anyone twice; whoever got it keeps their row, failed / skipped ones go in line again.
  * A/B: the test groups get variant A / B, the rest waits ("held_for_winner"). -> { total, eligible, skipped, abActive }
@@ -147,9 +175,14 @@ export async function loadParent(db, kind, id) {
   if (kind === "Campaign") {
     const c = (await db.query("SELECT * FROM campaigns WHERE id = $1", [id])).rows[0];
     if (!c) return null;
+    // Settings > Email Services: the sender name of the account, else of its agency.
+    const own = c.from_name ? null : (await db.query(
+      `SELECT sender_name FROM email_sender_settings WHERE sender_name <> '' AND sub_account_id IN ($1, 'agency_default:' || $2::text) ORDER BY (sub_account_id = $1) DESC LIMIT 1`,
+      [c.sub_account_id, c.agency_id],
+    )).rows[0];
     return {
       kind, id, row: c, accountId: c.sub_account_id, subject: c.subject || c.name || "", subjectB: c.ab_test?.subject_b || null, body: c.content || "", format: "auto",
-      preview: c.preview_text || "", fromName: c.from_name || "", fromEmail: c.from_email || "", attachments: [], sender: c.sender || {}, category: "campaign",
+      preview: c.preview_text || "", fromName: c.from_name || own?.sender_name || "", fromEmail: c.from_email || "", attachments: [], sender: c.sender || {}, category: "campaign",
     };
   }
   if (kind === "BulkAction") {

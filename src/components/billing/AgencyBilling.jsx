@@ -43,7 +43,7 @@ const modulesAdded = (plans, i) => {
 const limitLabel = (t, v, kind) => (v === -1 ? t(`agency.limits.${kind}_unlimited`) : kind === "contacts" ? t("agency.limits.contacts_per_sub", { n: formatNumber(v) }) : t(`agency.limits.${kind}`, { count: v, n: formatNumber(v) }));
 
 /* ================================================================== plan tab */
-function PlanTab({ target, account, methods, catalog, reload, provider = null, currency = "USD", planCurrency = "USD", invoices = [] }) {
+function PlanTab({ target, account, methods, catalog, reload, provider = null, currency = "USD", planCurrency = "USD", invoices = [], onOpenInvoices }) {
   const { t } = useTranslation("billing");
   const [interval, setInterval_] = useState(account.interval || "monthly");
   const [confirm, setConfirm] = useState(null); // { plan, quote }
@@ -54,9 +54,11 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
   const [cancelOpen, setCancelOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [trialSwitch, setTrialSwitch] = useState(null); // { plan, quote }: trying another plan during the free trial
   const live = account.status === "active";
   const rz = isRazorpay(provider);
   const manual = provider?.name === "manual"; // an invoice is issued and paid by bank transfer
+  const { refresh: refreshEntitlements } = useEntitlements();
   const setupUi = paymentSetupUi(provider);
   const money = (minor) => fmtMoney(minor, currency);
   const payNowRef = useRef(null);
@@ -78,16 +80,37 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
     } catch (e) { toast.error(e.message); } finally { setQuoting(null); }
   };
 
+  const openTrialSwitch = async (plan) => {
+    setQuoting(`try_${plan.id}`);
+    try {
+      const quote = await bill(target, "switch_trial", { planId: plan.id, interval, preview: true });
+      setTrialSwitch({ plan, quote });
+    } catch (e) { toast.error(e.message); } finally { setQuoting(null); }
+  };
+
+  const doTrialSwitch = async () => {
+    setPaying(true);
+    try {
+      await bill(target, "switch_trial", { planId: trialSwitch.plan.id, interval });
+      toast.success(t("agency.trial_switch.done", { plan: trialSwitch.plan.name }));
+      setTrialSwitch(null);
+      await reload();
+      refreshEntitlements?.();
+    } catch (e) { toast.error(e.message); } finally { setPaying(false); }
+  };
+
   const doSubscribe = async () => {
     setPaying(true);
     try {
       const res = await bill(target, "subscribe", { planId: confirm.plan.id, interval });
       const ok = live ? t("agency.plan.toasts.switched", { plan: confirm.plan.name }) : t("agency.plan.toasts.subscribed", { plan: confirm.plan.name });
       if (!rz) {
-        if (res?.status === "payment_due") toast(res.message);
+        const due = res?.status === "payment_due";
+        if (due) toast.success(t("agency.plan.toasts.invoice_ready", { number: res.invoice?.number || "" }));
         else toast.success(ok);
         setConfirm(null);
         await reload();
+        if (due) onOpenInvoices?.();
         return;
       }
       // Razorpay: the debit can settle later (pending) or need the customer's approval (above ₹15,000).
@@ -116,6 +139,9 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
       {payInv.busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {payInv.busy ? STAGE_LABEL[payInv.stage] : t("agency.plan.pay_now", { amount: money(due.total_cents) })}
     </Button>
   );
+
+  /** No card: the unpaid invoice is under Invoices, with how to pay it. */
+  const seeInvoiceButton = () => <Button size="sm" variant="outline" onClick={() => onOpenInvoices?.()}>{t("agency.plan.see_invoice")}</Button>;
 
   /** Plan actions. Dialogs close once the server answers; a payment it asks for opens in Razorpay after that. */
   const act = async (action, ok, data, { returnFocusTo } = {}) => {
@@ -146,24 +172,26 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
         </Notice>
       )}
       {account.status === "past_due" && (
-        <Notice tone="amber" icon={AlertTriangle} title={rz && due?.status === "requires_action" ? t("agency.plan.past_due.title_approval") : t("agency.plan.past_due.title_failed")}
-          action={rz && due ? payNowButton() : <Button size="sm" variant="outline" onClick={() => act("retry_payment", t("agency.plan.toasts.payment_succeeded"))} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("agency.plan.retry_payment")}</Button>}>
-          {rz && due?.status === "requires_action"
+        <Notice tone="amber" icon={AlertTriangle} title={manual ? t("agency.plan.past_due.title_overdue") : rz && due?.status === "requires_action" ? t("agency.plan.past_due.title_approval") : t("agency.plan.past_due.title_failed")}
+          action={manual ? seeInvoiceButton() : rz && due ? payNowButton() : <Button size="sm" variant="outline" onClick={() => act("retry_payment", t("agency.plan.toasts.payment_succeeded"))} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("agency.plan.retry_payment")}</Button>}>
+          {manual ? t("agency.plan.past_due.overdue_body") : rz && due?.status === "requires_action"
             ? t("agency.plan.past_due.approval_each_time", { limit: autopayLimit })
             : account.last_failure?.message || (rz ? t("agency.plan.past_due.autopay_failed") : t("agency.plan.past_due.card_failed"))}{" "}
-          {!(rz && due) && <>{account.next_retry_at ? t("agency.plan.past_due.retry_on", { date: fmtDate(account.next_retry_at) }) : t("agency.plan.past_due.retry_soon")}{" "}</>}
+          {!manual && !(rz && due) && <>{account.next_retry_at ? t("agency.plan.past_due.retry_on", { date: fmtDate(account.next_retry_at) }) : t("agency.plan.past_due.retry_soon")}{" "}</>}
           {ent.state === "restricted"
             ? <b className="font-semibold">{t("agency.plan.past_due.locked_until_paid")}</b>
-            : <><Trans t={t} i18nKey="agency.plan.past_due.grace" values={dayCount(ent.grace_days_left)} components={{ b: <b className="font-semibold" /> }} /> {rz ? t("agency.plan.past_due.pay_to_keep") : t("agency.plan.past_due.update_to_keep")}</>}
+            : <><Trans t={t} i18nKey="agency.plan.past_due.grace" values={dayCount(ent.grace_days_left)} components={{ b: <b className="font-semibold" /> }} /> {rz || manual ? t("agency.plan.past_due.pay_to_keep") : t("agency.plan.past_due.update_to_keep")}</>}
         </Notice>
       )}
       {["unpaid", "canceled", "trial_expired"].includes(account.status) && (
         <Notice tone="red" icon={AlertTriangle}
-          title={account.status === "trial_expired" ? t("agency.plan.locked.title_trial_expired") : account.status === "canceled" ? t("agency.plan.locked.title_canceled") : t("agency.plan.locked.title_unpaid")}
-          action={account.status === "unpaid" ? (rz && due ? payNowButton("destructive") : <Button size="sm" variant="destructive" onClick={() => act("retry_payment", t("agency.plan.toasts.payment_succeeded_welcome"))} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("agency.plan.pay_invoice")}</Button>) : null}>
+          title={account.status === "trial_expired" ? t("agency.plan.locked.title_trial_expired") : account.trial_restartable ? t("agency.plan.locked.title_trial_canceled") : account.status === "canceled" ? t("agency.plan.locked.title_canceled") : t("agency.plan.locked.title_unpaid")}
+          action={account.status === "unpaid" ? (manual ? seeInvoiceButton() : rz && due ? payNowButton("destructive") : <Button size="sm" variant="destructive" onClick={() => act("retry_payment", t("agency.plan.toasts.payment_succeeded_welcome"))} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("agency.plan.pay_invoice")}</Button>) : account.trial_restartable ? (
+            <Button size="sm" disabled={busy} onClick={() => act("resume", t("agency.plan.toasts.trial_restarted"))}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {t("agency.plan.restart_trial")}</Button>
+          ) : null}>
           {t("agency.plan.locked.body")}
           {ent.deletion_at ? <>{" "}<Trans t={t} i18nKey="agency.plan.locked.deletion" values={{ date: fmtDate(ent.deletion_at), ...dayCount(ent.deletion_days_left) }} components={{ b: <b className="font-semibold" /> }} /></> : null}
-          {" "}{account.status === "unpaid" ? t("agency.plan.locked.reactivate_unpaid") : t("agency.plan.locked.reactivate_choose")}
+          {" "}{account.status === "unpaid" ? t("agency.plan.locked.reactivate_unpaid") : account.trial_restartable ? t("agency.plan.locked.restart_trial", { date: fmtDate(account.trial_end) }) : t("agency.plan.locked.reactivate_choose")}
         </Notice>
       )}
       {account.status === "suspended" && (
@@ -194,7 +222,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {account.cancel_at_period_end && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("resume", t("agency.plan.toasts.resumed"))}>{t("agency.plan.resume_subscription")}</Button>}
-            {account.status === "active" && !account.cancel_at_period_end && (
+            {account.status === "active" && !account.cancel_at_period_end && !manual && (
               <Button size="sm" variant="outline" onClick={() => setPauseOpen(true)}>{t("agency.plan.pause_account")}</Button>
             )}
             {["active", "trialing", "past_due", "paused"].includes(account.status) && !account.cancel_at_period_end && (
@@ -270,7 +298,13 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <span className="text-[12.5px] text-ink-3">{t("agency.plan.per_month")}</span>
                 </p>
                 <p className="mt-1 min-h-5 text-[12px] text-ink-3 tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(p, planCurrency, { trimZeros: true }) })}</p>
-                <Button className="mt-4 w-full" variant={!current && popular && account.status !== "trialing" ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
+                {account.status === "trialing" && !onTrial && (
+                  <Button className="mt-4 w-full" variant={popular ? "default" : "outline"} disabled={quoting === `try_${plan.id}`} onClick={() => openTrialSwitch(plan)}>
+                    {quoting === `try_${plan.id}` && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
+                    {t("agency.trial_switch.button")}
+                  </Button>
+                )}
+                <Button className={cn("w-full", account.status === "trialing" && !onTrial ? "mt-2" : "mt-4")} variant={account.status === "trialing" && !onTrial ? "ghost" : !current && popular && account.status !== "trialing" ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
                   {quoting === plan.id && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
                   {current ? t("agency.plan.current_plan_button") : live ? (p / cycleMonths(interval) > account.price_cents / cycleMonths(account.interval) ? t("agency.plan.upgrade_to", { plan: plan.name }) : t("agency.plan.switch_to", { plan: plan.name })) : account.status === "trialing" ? t(manual ? "agency.plan.subscribe_early" : "agency.plan.subscribe_now") : t("agency.plan.choose_named", { plan: plan.name })}
                 </Button>
@@ -278,8 +312,8 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.sub_accounts, "sub_accounts")}</li>
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.users, "users")}</li>
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.contacts, "contacts")}</li>
-                  <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{idx === 0 ? t("agency.plan.core_tools") : t("agency.plan.everything_in", { plan: catalog.plans[idx - 1].name })}</li>
-                  <li className="-mt-1 pl-5 text-[12px] leading-5 text-ink-3">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ") || "-"}</li>
+                  <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{idx === 0 ? t("agency.plan.core_tools") : t(modulesAdded(catalog.plans, idx).length ? "agency.plan.everything_in" : "agency.plan.everything_in_only", { plan: catalog.plans[idx - 1].name })}</li>
+                  {modulesAdded(catalog.plans, idx).length > 0 && <li className="-mt-1 pl-5 text-[12px] leading-5 text-ink-3">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ")}</li>}
                   {FEATURE_KEYS.map((k) => (
                     <li key={k} className={cn("flex gap-2", !plan.features[k] && "text-ink-4")}>
                       {plan.features[k]
@@ -343,14 +377,38 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
             <DialogTitle>{account.status === "trialing" ? t("agency.cancel.title_trial") : t("agency.cancel.title_subscription")}</DialogTitle>
             <DialogDescription>
               {account.status === "active" ? t("agency.cancel.keep_access_until", { date: fmtDate(account.current_period_end) }) : t("agency.cancel.lose_access_now")}
+              {account.status === "trialing" && <> {t("agency.cancel.can_restart", { date: fmtDate(account.trial_end) })}</>}
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] leading-5 text-red-200">
-            <Trans t={t} i18nKey="agency.cancel.data_deletion" values={{ price: money(account.pause_price_cents || 2700) }} components={{ b: <b className="font-semibold" /> }} />
+            <Trans t={t} i18nKey={manual ? "agency.cancel.data_deletion_only" : "agency.cancel.data_deletion"} values={{ price: money(account.pause_price_cents || 2700) }} components={{ b: <b className="font-semibold" /> }} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCancelOpen(false)}>{t("agency.cancel.keep_plan")}</Button>
             <Button variant="destructive" disabled={busy} onClick={() => act("cancel", account.status === "active" ? t("agency.plan.toasts.cancellation_scheduled") : t("agency.plan.toasts.canceled"))}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {account.status === "trialing" ? t("agency.plan.cancel_trial") : t("agency.plan.cancel_subscription")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(trialSwitch)} onOpenChange={(v) => !v && !paying && setTrialSwitch(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("agency.trial_switch.title", { plan: trialSwitch?.plan.name })}</DialogTitle>
+            <DialogDescription>{t("agency.trial_switch.description")}</DialogDescription>
+          </DialogHeader>
+          {trialSwitch && (trialSwitch.quote.blocked_reason
+            ? <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{trialSwitch.quote.blocked_reason}</p>
+            : (
+              <ul className="list-disc space-y-1.5 pl-4 text-[12.5px] text-ink-2">
+                <li>{t("agency.trial_switch.ends", { plan: trialSwitch.plan.name, date: fmtDate(trialSwitch.quote.trial_end) })}</li>
+                {Date.parse(trialSwitch.quote.trial_end) < Date.parse(account.trial_end) && <li className="text-amber-200">{t("agency.trial_switch.shorter", { date: fmtDate(account.trial_end) })}</li>}
+                <li>{t(`agency.trial_switch.price_${interval}`, { price: fmtMoney(trialSwitch.quote.price_minor, planCurrency, { trimZeros: true }) })}</li>
+                <li>{t("agency.trial_switch.back")}</li>
+              </ul>
+            ))}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTrialSwitch(null)} disabled={paying}>{t("common:actions.cancel")}</Button>
+            <Button onClick={doTrialSwitch} disabled={paying || Boolean(trialSwitch?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {t("agency.trial_switch.confirm", { plan: trialSwitch?.plan.name })}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -390,7 +448,7 @@ function PlanUsage() {
   const rows = [
     { key: "sub_accounts", name: t("agency.usage.sub_accounts"), used: ent.usage.sub_accounts },
     { key: "users", name: t("agency.usage.users"), used: ent.usage.users },
-  ];
+  ].filter((r) => Number.isFinite(r.used));
   return (
     <Section title={t("agency.usage.title")} description={t("agency.usage.description")}>
       <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
@@ -420,6 +478,7 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
   const { t } = useTranslation("billing");
   const [busy, setBusy] = useState(null);
   const planCurrency = catalogCurrency(catalog, provider || { currency: account?.currency });
+  const manual = provider?.name === "manual"; // no card to charge: our support team switches add-ons on
   // Enabling an add-on charges the prorated price: with Razorpay that can need Checkout or still be processing.
   const charge = useChargeAction({ target, provider, onDone: () => reload() });
   const processing = stillProcessing(charge.pendingInvoice, invoices);
@@ -452,11 +511,11 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
               <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
                 <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> {account.interval === "yearly" ? t("agency.addons.per_yr") : account.interval === "quarterly" ? t("agency.addons.per_qtr") : t("agency.addons.per_mo")}</span></span>
-                <Button size="sm" variant={on ? "outline" : "default"} disabled={!canBuy} {...busyButtonProps(busy === a.id)}
+                {manual ? <LockedAction lock={{ reason: t("agency.addons.ask_reason"), help: t("agency.addons.ask_help") }} label={on ? t("agency.addons.remove") : t("agency.addons.enable")} variant={on ? "outline" : "default"}>{on ? t("agency.addons.remove") : t("agency.addons.enable")}</LockedAction> : <Button size="sm" variant={on ? "outline" : "default"} disabled={!canBuy} {...busyButtonProps(busy === a.id)}
                   onClick={(e) => toggle(a, !on, e.currentTarget)}>
                   {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   {busy === a.id && charge.paying ? STAGE_LABEL[charge.stage] : on ? t("agency.addons.remove") : t("agency.addons.enable")}
-                </Button>
+                </Button>}
               </div>
             </div>
           );
@@ -718,7 +777,7 @@ export default function AgencyBilling({ initialTab = "plan" }) {
         tabs: <PageTabs items={visibleTabs.map((x) => ({ key: x.id, label: t(x.labelKey) }))} value={activeTab} onChange={setTab} />,
       })}
       <TestModeNotice provider={provider} />
-      {tab === "plan" && <PlanTab {...common} />}
+      {tab === "plan" && <PlanTab {...common} onOpenInvoices={() => setTab("history")} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} />}
       {tab === "wallet" && <WalletPanel {...common} isAgency walletLimits={cat.prices?.wallet || null} canChangeSpendBlock={Boolean(user?.isPlatformAdmin)} />}

@@ -80,6 +80,19 @@ export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
                   </ul>
                 </div>
               )}
+              {view.reasons.length > 0 && (
+                <div className="rounded-xl border border-line">
+                  <p className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-amber-300">{t("campaigns.stats.whyNotSent")}</p>
+                  <ul className="divide-y divide-line">
+                    {view.reasons.map((r) => (
+                      <li key={`${r.status}-${r.code || r.text}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-[13px]">
+                        <span className="min-w-0 break-words text-ink-2">{r.code ? t(`campaigns.reasons.${r.code}`) : r.text}</span>
+                        <span className="shrink-0 font-medium tabular-nums text-ink">{formatNumber(r.count)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {ab && (
                 <div className="rounded-xl border border-line">
                   <p className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-2">

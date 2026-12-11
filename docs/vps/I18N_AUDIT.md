@@ -10,29 +10,27 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 | Files scanned | Files with no hard-coded strings | Files using translations | Hard-coded strings | Translated strings | Coverage |
 |---:|---:|---:|---:|---:|---:|
-| 972 | 955 | 546 | 288 | 21643 | 98.7% |
+| 981 | 966 | 551 | 249 | 21763 | 98.9% |
 
 ## Dictionaries (key coverage against English)
 
 | Language | English keys | Present | Coverage | Same as English | Missing plural forms | Placeholder mismatches |
 |---|---:|---:|---:|---:|---:|---:|
-| es | 24019 | 24019 | 100% | 282 | 0 | 0 |
+| es | 24179 | 24179 | 100% | 280 | 0 | 0 |
 
 ## Modules
 
 | Module | Files | Clean files | Hard-coded | Translated | Coverage |
 |---|---:|---:|---:|---:|---:|
-| pages | 27 | 26 | 116 | 1296 | 91.8% |
+| pages | 27 | 26 | 116 | 1287 | 91.7% |
 | snapshots | 1 | 0 | 30 | 0 | 0% |
-| account:AccountPhoneSystem | 1 | 0 | 20 | 0 | 0% |
 | account:AccountAppMarketplace | 1 | 0 | 19 | 0 | 0% |
-| account:AccountMobileApp | 1 | 0 | 19 | 0 | 0% |
 | agency | 1 | 0 | 19 | 0 | 0% |
 | sms | 1 | 0 | 17 | 0 | 0% |
 | account:AccountDocuments | 1 | 0 | 13 | 0 | 0% |
 | customFields | 1 | 0 | 13 | 0 | 0% |
 | platformMessages | 3 | 1 | 8 | 0 | 0% |
-| hooks | 11 | 10 | 5 | 0 | 0% |
+| hooks | 13 | 12 | 5 | 0 | 0% |
 | import | 3 | 2 | 3 | 64 | 95.5% |
 | account:AccountReporting | 1 | 0 | 2 | 0 | 0% |
 | pwa | 1 | 0 | 2 | 0 | 0% |
@@ -40,55 +38,56 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | account:Opportunities | 1 | 0 | 1 | 0 | 0% |
 | access | 6 | 6 | 0 | 75 | 100% |
 | account:AccountAIAgents | 1 | 1 | 0 | 89 | 100% |
-| account:AccountAutomation | 1 | 1 | 0 | 176 | 100% |
+| account:AccountAutomation | 1 | 1 | 0 | 177 | 100% |
 | account:AccountCalendars | 1 | 1 | 0 | 234 | 100% |
 | account:AccountDashboard | 1 | 1 | 0 | 83 | 100% |
 | account:AccountMarketing | 1 | 1 | 0 | 4 | 100% |
 | account:AccountMediaStorage | 1 | 1 | 0 | 0 | 100% |
 | account:AccountMemberships | 1 | 1 | 0 | 50 | 100% |
-| account:AccountPayments | 1 | 1 | 0 | 434 | 100% |
+| account:AccountMobileApp | 1 | 1 | 0 | 21 | 100% |
+| account:AccountPayments | 1 | 1 | 0 | 441 | 100% |
 | account:AccountRecordings | 1 | 1 | 0 | 107 | 100% |
 | account:AccountReputation | 1 | 1 | 0 | 157 | 100% |
-| account:AccountSettings | 1 | 1 | 0 | 69 | 100% |
+| account:AccountSettings | 1 | 1 | 0 | 70 | 100% |
 | account:AccountSites | 1 | 1 | 0 | 119 | 100% |
 | account:AccountWorkflowBuilder | 1 | 1 | 0 | 143 | 100% |
 | account:InvoiceEditorPage | 1 | 1 | 0 | 94 | 100% |
-| account:Launchpad | 1 | 1 | 0 | 145 | 100% |
+| account:Launchpad | 1 | 1 | 0 | 146 | 100% |
 | account:PowerDialer | 1 | 1 | 0 | 18 | 100% |
 | ai | 9 | 9 | 0 | 114 | 100% |
 | aiCampaigns | 2 | 2 | 0 | 95 | 100% |
 | app | 6 | 6 | 0 | 24 | 100% |
-| app-shell | 17 | 17 | 0 | 451 | 100% |
+| app-shell | 17 | 17 | 0 | 453 | 100% |
 | audit | 5 | 5 | 0 | 90 | 100% |
-| auth | 8 | 8 | 0 | 153 | 100% |
-| automation | 35 | 35 | 0 | 1074 | 100% |
-| billing | 13 | 13 | 0 | 655 | 100% |
+| auth | 8 | 8 | 0 | 154 | 100% |
+| automation | 36 | 36 | 0 | 1095 | 100% |
+| billing | 13 | 13 | 0 | 690 | 100% |
 | brand | 1 | 1 | 0 | 0 | 100% |
 | bulk | 7 | 7 | 0 | 88 | 100% |
 | calendar | 7 | 7 | 0 | 74 | 100% |
 | common | 3 | 3 | 0 | 8 | 100% |
-| contacts | 47 | 47 | 0 | 2157 | 100% |
+| contacts | 47 | 47 | 0 | 2161 | 100% |
 | contactWorkspace | 16 | 16 | 0 | 197 | 100% |
-| conversations | 52 | 52 | 0 | 1425 | 100% |
+| conversations | 53 | 53 | 0 | 1441 | 100% |
 | dashboard | 9 | 9 | 0 | 185 | 100% |
 | documents | 35 | 35 | 0 | 805 | 100% |
 | help | 1 | 1 | 0 | 9 | 100% |
 | i18n | 2 | 2 | 0 | 4 | 100% |
-| landing | 6 | 6 | 0 | 0 | 100% |
-| lib | 253 | 253 | 0 | 857 | 100% |
-| marketing | 51 | 51 | 0 | 1901 | 100% |
+| landing | 7 | 7 | 0 | 0 | 100% |
+| lib | 256 | 256 | 0 | 873 | 100% |
+| marketing | 51 | 51 | 0 | 1910 | 100% |
 | notifications | 10 | 10 | 0 | 114 | 100% |
 | onboarding | 2 | 2 | 0 | 76 | 100% |
 | payments | 5 | 5 | 0 | 120 | 100% |
 | pipeline | 53 | 53 | 0 | 1095 | 100% |
 | platform | 21 | 21 | 0 | 791 | 100% |
 | portal | 4 | 4 | 0 | 83 | 100% |
-| powerDialer | 5 | 5 | 0 | 131 | 100% |
+| powerDialer | 6 | 6 | 0 | 133 | 100% |
 | public | 9 | 9 | 0 | 195 | 100% |
 | recordings | 5 | 5 | 0 | 109 | 100% |
 | reports | 6 | 6 | 0 | 141 | 100% |
 | search | 3 | 3 | 0 | 101 | 100% |
-| settings | 75 | 75 | 0 | 3415 | 100% |
+| settings | 75 | 75 | 0 | 3407 | 100% |
 | sites | 10 | 10 | 0 | 345 | 100% |
 | snippets | 5 | 5 | 0 | 161 | 100% |
 | subaccounts | 3 | 3 | 0 | 146 | 100% |
@@ -96,7 +95,7 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 | support | 20 | 20 | 0 | 606 | 100% |
 | theme | 2 | 2 | 0 | 0 | 100% |
 | ui-primitives | 51 | 51 | 0 | 30 | 100% |
-| utils | 9 | 9 | 0 | 7 | 100% |
+| utils | 10 | 10 | 0 | 7 | 100% |
 | whatsapp | 4 | 4 | 0 | 33 | 100% |
 
 ## Files with hard-coded strings
@@ -119,27 +118,11 @@ Coverage = translated / (translated + hard-coded). Plan and rules: docs/vps/I18N
 
 </details>
 
-<details><summary>account:AccountPhoneSystem: 20 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountPhoneSystem.jsx | 20 | 0 | baseline |
-
-</details>
-
 <details><summary>account:AccountAppMarketplace: 19 in 1 files</summary>
 
 | File | Hard-coded | Translated | |
 |---|---:|---:|---|
 | src/pages/account/AccountAppMarketplace.jsx | 19 | 0 | baseline |
-
-</details>
-
-<details><summary>account:AccountMobileApp: 19 in 1 files</summary>
-
-| File | Hard-coded | Translated | |
-|---|---:|---:|---|
-| src/pages/account/AccountMobileApp.jsx | 19 | 0 | baseline |
 
 </details>
 

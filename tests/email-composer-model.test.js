@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  parseEmailList,
   linkHref, absoluteUrl, textToHtml, addressOn, fromChoices, allowedWorkspaceFrom, initialFrom, fromPayload, loadLastFrom, rememberFrom,
 } from "../src/lib/emailComposerModel.js";
 
@@ -57,4 +58,10 @@ test("From: remembered per person and sub-account; the start choice; what the se
   assert.deepEqual(fromPayload(start), { transport: "workspace", from: "sales@brand.test", senderName: "Sales" });
   assert.deepEqual(fromPayload({ kind: "mailbox", provider: "google", email: "me@gmail.test", name: "" }), { mailboxProvider: "google" });
   assert.deepEqual(fromPayload(null), {});
+});
+
+test("CC / BCC: a typed list becomes addresses, without repeats; what is not an address is named", () => {
+  assert.deepEqual(parseEmailList("a@x.com, b@y.com;A@x.com <c@z.com>"), { emails: ["a@x.com", "b@y.com", "c@z.com"], bad: [] });
+  assert.deepEqual(parseEmailList("a@x.com, nope"), { emails: ["a@x.com"], bad: ["nope"] });
+  assert.deepEqual(parseEmailList(""), { emails: [], bad: [] });
 });

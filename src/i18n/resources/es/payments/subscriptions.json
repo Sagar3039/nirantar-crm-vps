@@ -1,6 +1,10 @@
 {
   "title": "Suscripciones",
   "desc": "Cobros recurrentes iniciados desde enlaces de pago. Las renovaciones fallidas se reintentan según la programación de Configuración.",
+  "by_hand": {
+    "desc": "Clientes con cobro recurrente. Se les envía una factura en cada periodo.",
+    "none_body": "Para cobrar a un cliente de forma recurrente hoy, crea una factura y activa «Repetir esta factura»."
+  },
   "filter_label": "Filtrar suscripciones",
   "filter": {
     "live": "Activas, de prueba, vencidas",

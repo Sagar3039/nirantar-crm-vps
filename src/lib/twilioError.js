@@ -41,7 +41,7 @@ export function describeTwilioError(err) {
     parts.push(
       "\n\nCall Declined (31603): The call was rejected before connecting. Common causes:" +
       "\n• Trial account — you can only call numbers verified in the Twilio Console (Phone Numbers → Verified Caller IDs)" +
-      "\n• The TwiML App Voice URL returned an error instead of valid TwiML — check Cloud Functions logs for 'voiceOutbound'" +
+      "\n• The call could not be set up on our side — try again in a minute, and contact support if it keeps happening" +
       "\n• The 'From' number is not owned by your Twilio account" +
       "\n• The recipient's carrier blocked the call"
     );

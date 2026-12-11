@@ -3,6 +3,12 @@
   "desc": "Share a link anywhere (text, email, social, your site) and get paid. Recurring products start a subscription.",
   "new": "New Link",
   "not_connected": "Connect your payment gateway (or turn on Test mode) in Settings before sharing payment links.",
+  "by_hand": {
+    "desc": "Links your customers pay by card.",
+    "title": "Payment links are coming soon",
+    "body": "Online card payment isn't connected yet, so nobody can pay through a payment link. Send an invoice instead and record the payment when it arrives.",
+    "invoices": "Go to Invoices"
+  },
   "empty": {
     "none": "No payment links yet",
     "none_body": "Create a link for a product or a custom amount and share it with customers."

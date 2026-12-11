@@ -30,7 +30,7 @@ import { getInvoice, listInvoices, payInvoice, voidInvoice, invoicePdf, invoiceV
 import { syncBillingLock } from "./locks.js";
 import { billingSweep } from "./lifecycle.js";
 
-const AGENCY_ONLY = new Set(["start_trial", "subscribe", "preview_plan_change", "cancel", "resume", "pause", "admin_cancel", "set_addon", "set_rebilling", "events", "sandbox", "gstr1_export"]);
+const AGENCY_ONLY = new Set(["start_trial", "switch_trial", "subscribe", "preview_plan_change", "cancel", "resume", "pause", "admin_cancel", "set_addon", "set_rebilling", "events", "sandbox", "gstr1_export"]);
 const CONFIG_IDS = new Set(["prices", "usage_policy", "trial_policy", "tax_profile"]);
 const KEY_RE = /^(agency|sub)_[A-Za-z0-9_-]{1,128}$/;
 
@@ -104,6 +104,7 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
       }
       case "start_trial": return svc.startTrial(pool, key, { planId: data.planId, interval: data.interval || "monthly", now: at });
       case "subscribe": return svc.subscribe(pool, key, { planId: data.planId, interval: data.interval || "monthly", by: t.caller.uid, now: at });
+      case "switch_trial": return svc.switchTrial(pool, key, { planId: data.planId, interval: data.interval || "monthly", preview: data.preview === true, now: at });
       case "preview_plan_change": return svc.previewPlanChange(pool, key, { planId: data.planId, interval: data.interval || "monthly", now: at });
       case "cancel": return svc.cancelSubscription(pool, key, { immediately: Boolean(data.immediately), reason: data.reason || "user_canceled", now: at });
       case "admin_cancel": if (!admin) throw new HttpError(403, "permission-denied", "Only platform admins can do this."); return svc.cancelSubscription(pool, key, { immediately: data.immediately !== false, reason: data.reason || "admin_action", now: at });
@@ -155,7 +156,7 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
       case "top_up": case "top_up_start": case "invoice_pay_start": case "payment_method_setup_start": case "add_card":
         throw new HttpError(400, "failed-precondition", "Online payments are not connected yet. Pay by bank transfer / UPI; the platform records the payment and your wallet or invoice is updated.");
       default:
-        throw new HttpError(400, "unimplemented", `Billing action "${action}" isn't available on the VPS yet.`);
+        throw new HttpError(400, "unimplemented", "That isn't available yet. Contact support if you need it.");
     }
   }
 
@@ -184,8 +185,12 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
     if (!wide && res.state === "restricted" && !String(res.lock_reason || "").startsWith("saas_") && !String(res.lock_reason || "").startsWith("subaccount_")) res.lock_reason = "agency_inactive";
     res.can_manage_billing = wide || (Boolean(accountId) && isAdminOf(p, c.uid, accountId, c.subAccount));
     if (!accountId && wide) {
-      const { rows } = await pool.query("SELECT count(*)::int AS n FROM sub_accounts WHERE agency_id = $1", [agencyId]);
-      res.usage = { sub_accounts: rows[0].n };
+      const { rows } = await pool.query(
+        `SELECT (SELECT count(*) FROM sub_accounts WHERE agency_id = $1)::int AS subs,
+                (SELECT count(*) FROM users WHERE agency_id = $1 AND coalesce(status, 'active') = 'active')::int AS users`,
+        [agencyId],
+      );
+      res.usage = { sub_accounts: rows[0].subs, users: rows[0].users };
     }
     return { ...res, platform_admin: isPlatformAdmin(p), agency_wide: wide };
   }

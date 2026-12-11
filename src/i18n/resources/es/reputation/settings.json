@@ -51,8 +51,8 @@
   },
   "gbp": {
     "desc": "Importa reseñas de Google y respóndelas desde aquí.",
-    "body": "No conectado. Para importar y responder reseñas de Google se necesita una app OAuth de Google Cloud aprobada para la API de Business Profile, que este espacio de trabajo aún no tiene. Mientras tanto, agrega las reseñas de Google con Agregar reseña y responde directamente en Google.",
-    "needs_access": "Requiere acceso a la API de Google Business Profile",
+    "body": "Conectar tus reseñas de Google aún no está disponible. Por ahora, agrégalas aquí con Agregar reseña y respóndelas en Google.",
+    "needs_access": "Aún no disponible",
     "connect": "Conectar Google Business Profile"
   }
 }

@@ -533,6 +533,10 @@ export const AuthProvider = ({ children }) => {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       if (displayName && userCredential.user) {
         await updateProfile(userCredential.user, { displayName });
+        // The profile was created the moment the login was, from a token that had no name yet (the team list and the
+        // public booking page would show the email address): a fresh token carries the name and the server fills it in.
+        await userCredential.user.getIdToken(true);
+        vpsCallable('ensureUserProfile')(profileRequest()).catch((err) => console.warn('Could not save the name on the profile:', err));
       }
       return userCredential.user;
     } catch (error) {

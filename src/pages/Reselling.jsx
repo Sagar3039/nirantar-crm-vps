@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Loader2, Rocket, ExternalLink, Crown, PackageOpen, Users, Check } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Rocket, ExternalLink, Crown, PackageOpen, Users, Check, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -172,6 +172,9 @@ export default function Reselling() {
   // The VPS answers stripe_connect: null (Stripe is not used there); reading .connected on it crashed the page.
   const connected = Boolean(ov.stripe_connect?.connected);
   const ready = allowed && connected;
+  // Selling plans runs on Stripe, which only the older (Firebase) server has. Elsewhere one line says why there is nothing
+  // to set up here, with no Stripe screen and no button that cannot work; plans and clients already there stay usable.
+  const selling = cat.payment_mode === "stripe" || cat.payment_mode === "test";
   const { stats } = ov;
 
   const savePlan = async (input) => { await saas(target, "save_plan", { plan: input, planId: editing?.id || null }); toast.success(t("reselling.plan_saved")); await reload(); };
@@ -193,10 +196,17 @@ export default function Reselling() {
   return (
     <Page>
       {header(
-        <Button size="sm" disabled={!ready} onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t("reselling.add_saas_client")}</Button>
+        selling && <Button size="sm" disabled={!ready} onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t("reselling.add_saas_client")}</Button>
       )}
 
-      {!allowed && (
+      {!selling && (
+        <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3 text-[13px] text-ink-2">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
+          <p>{t("reselling.not_yet")}</p>
+        </div>
+      )}
+
+      {selling && !allowed && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
           <Crown className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="min-w-0 flex-1 text-[13px]">
@@ -207,7 +217,7 @@ export default function Reselling() {
         </div>
       )}
 
-      {allowed && !connected && <ConnectCard target={target} status={ov.stripe_connect} onChanged={reload} />}
+      {selling && allowed && !connected && <ConnectCard target={target} status={ov.stripe_connect} onChanged={reload} />}
 
       <PageTabs
         value={tab}
@@ -216,8 +226,8 @@ export default function Reselling() {
           { key: "overview", label: t("reselling.tab_overview") },
           { key: "plans", label: t("reselling.tab_plans"), count: ov.plans.length },
           { key: "subscribers", label: t("reselling.tab_clients"), count: ov.subscriptions.length },
-          { key: "stripe", label: "Stripe" }, // i18n-ignore: brand
-        ]}
+          selling && { key: "stripe", label: "Stripe" }, // i18n-ignore: brand
+        ].filter(Boolean)}
       />
 
       {tab === "overview" && (
@@ -228,7 +238,7 @@ export default function Reselling() {
             <StatCard label={t("reselling.active")} value={stats.active} hint={t("reselling.active_hint", { trialing: stats.trialing, past_due: stats.past_due })} />
             <StatCard label={t("reselling.earnings")} value={fmtMicros(stats.rebilling_earnings_micros, 2)} hint={t("reselling.earnings_hint")} />
           </StatGrid>
-          <Section
+          {selling && <Section
             title={t("reselling.start")}
             description={t("reselling.start_desc")}
             actions={<span className="text-[12.5px] text-ink-3 tabular-nums">{t("reselling.done_of", { done: doneCount, total: steps.length })}</span>}
@@ -253,7 +263,7 @@ export default function Reselling() {
                 </li>
               ))}
             </ol>
-          </Section>
+          </Section>}
         </>
       )}
 
@@ -261,14 +271,14 @@ export default function Reselling() {
         <Section
           title={t("reselling.plans")}
           description={t("reselling.plans_desc")}
-          actions={<Button size="sm" disabled={!ready} onClick={() => setEditing(blankPlan(cat.saas_features))}><Plus aria-hidden="true" /> {t("reselling.create_plan")}</Button>}
+          actions={selling && <Button size="sm" disabled={!ready} onClick={() => setEditing(blankPlan(cat.saas_features))}><Plus aria-hidden="true" /> {t("reselling.create_plan")}</Button>}
           flush={ov.plans.length === 0}
         >
           {ov.plans.length === 0 ? (
             <EmptyState
               icon={PackageOpen}
               title={t("reselling.no_plans")}
-              body={ready ? t("reselling.no_plans_ready") : t("reselling.no_plans_setup")}
+              body={!selling ? undefined : ready ? t("reselling.no_plans_ready") : t("reselling.no_plans_setup")}
             />
           ) : (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -339,8 +349,8 @@ export default function Reselling() {
               <EmptyState
                 icon={Users}
                 title={t("reselling.no_clients")}
-                body={t("reselling.no_clients_body")}
-                action={<Button size="sm" disabled={!ready || ov.plans.length === 0} onClick={() => setAdding(true)}><Rocket aria-hidden="true" /> {t("reselling.add_saas_client")}</Button>}
+                body={selling ? t("reselling.no_clients_body") : undefined}
+                action={selling && <Button size="sm" disabled={!ready || ov.plans.length === 0} onClick={() => setAdding(true)}><Rocket aria-hidden="true" /> {t("reselling.add_saas_client")}</Button>}
               />
             ) : (
               <div className="overflow-x-auto border-t border-line">
@@ -396,7 +406,7 @@ export default function Reselling() {
         </>
       )}
 
-      {tab === "stripe" && <div className="max-w-2xl"><ConnectCard target={target} status={ov.stripe_connect} onChanged={reload} /></div>}
+      {selling && tab === "stripe" && <div className="max-w-2xl"><ConnectCard target={target} status={ov.stripe_connect} onChanged={reload} /></div>}
 
       {editing && <PlanDialog open key={editing.id || "new"} initial={editing} features={cat.saas_features} onClose={() => setEditing(null)} onSave={savePlan} />}
       <AddClientDialog open={adding} onClose={() => setAdding(false)} plans={ov.plans} testCards={cat.test_cards}

@@ -72,7 +72,8 @@
     "delete": "Eliminar paso",
     "name": "Nombre del paso",
     "nameHint": "Se muestra en el lienzo y en los registros de ejecución. Opcional.",
-    "unknown": "Tipo de paso desconocido “{{type}}”."
+    "unknown": "Tipo de paso desconocido “{{type}}”.",
+    "unavailable": "Este paso aún no está disponible, así que no puede hacer nada. Elimínalo y luego publica el flujo de trabajo."
   },
   "action": {
     "tagName": "Nombre de la etiqueta",
@@ -316,7 +317,8 @@
   },
   "issues": {
     "fix": "Corrígelos antes de publicar.",
-    "none": "No se encontraron problemas. Este flujo de trabajo está listo para publicarse."
+    "none": "No se encontraron problemas. Este flujo de trabajo está listo para publicarse.",
+    "warnings": "Aún sin configurar"
   },
   "search": {
     "trigger": "Disparador",
@@ -519,5 +521,10 @@
     "delete": "Eliminar nota",
     "text": "Texto de la nota",
     "placeholder": "Escribe una nota para tu equipo…"
+  },
+  "warn": {
+    "texts": "Este flujo de trabajo envía mensajes de texto, pero aún no hay ningún número de teléfono conectado. Conecta uno en Configuración > Sistema telefónico.",
+    "calls": "Este flujo de trabajo programa llamadas, pero aún no hay ningún número de teléfono conectado. Conecta uno en Configuración > Sistema telefónico.",
+    "webhooks": "Este flujo de trabajo tiene un paso Webhook, que necesita el complemento Workflow Premium Actions. Ese paso fallará hasta que tu agencia lo agregue."
   }
 }

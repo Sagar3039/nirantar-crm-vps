@@ -30,7 +30,6 @@ const CSV = [
 let closed = false;
 await mount(h(t.React.Fragment, null, h(MemoryRouter, null,
   h(ImportWizard, { variant: 'page', accountId: ACCOUNT, onClose: () => { closed = true; }, onComplete: () => {} })), h(ConfirmHost)));
-await click(btn('Continue'));
 const input = document.querySelector('input[type="file"]');
 const file = new w.File([CSV], 'leads.csv', { type: 'text/csv' });
 Object.defineProperty(input, 'files', { value: [file], configurable: true });

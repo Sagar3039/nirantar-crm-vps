@@ -149,7 +149,7 @@
       "reasonPh": "Motivo del bloqueo (p. ej., cita personal, evento del equipo, tiempo de concentración)…",
       "noCalendar": "Sin calendario de reservas (evento interno)",
       "apptTitle": "Título de la cita *",
-      "apptTitlePh": "p. ej., Llamada de descubrimiento con Ana",
+      "apptTitlePh": "p. ej., Consulta gratuita",
       "date": "Fecha *",
       "slot": "Hora disponible *",
       "slotsLoading": "Cargando horas…",
@@ -320,6 +320,7 @@
       "cancelledReason": "Cancelada: {{reason}}",
       "notes": "Notas",
       "status": "Estado de la cita"
-    }
+    },
+    "zoneNote": "Las horas son las tuyas ({{mine}}). Esta cuenta usa la hora de {{account}}."
   }
 }

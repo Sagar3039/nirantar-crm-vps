@@ -23,6 +23,7 @@ import { startLeadAdsSweep } from "./routes/intake.js";
 import { startLeadAdsImportSweep } from "./leadAds/api.js";
 import { startCalendarWorker } from "./calendars/index.js";
 import { startEmailWorker } from "./email/register.js";
+import { createConversationEmailSender } from "./records/conversationEmail.js";
 import { startBillingWorker } from "./billing/register.js";
 import { membershipEventHandlers } from "./memberships/handlers.js";
 import { MEMBERSHIP_JOB_HANDLERS } from "./memberships/jobs.js";
@@ -74,7 +75,7 @@ const email = await startEmailWorker({ pool, connect, log: (m) => console.warn(`
 const workflows = createWorkflowScheduler({ pool, services: workflowServices(), log: (m) => console.warn(`[workflows] ${m}`) });
 await workflows.start({ connect });
 // Conversations: "Schedule send" messages (src/conversations/scheduler.js).
-const scheduled = createScheduledRunner({ cx: conversationsCx, log: (m) => console.warn(`[scheduled] ${m}`) });
+const scheduled = createScheduledRunner({ cx: conversationsCx, sendEmail: createConversationEmailSender({ pool, email: email.cx.email, files: email.cx.files, mailbox: email.cx.mailboxMail, inbound: email.cx.inbound }), log: (m) => console.warn(`[scheduled] ${m}`) });
 // Phone System: hourly webhook check + repair of the numbers of sub-accounts on PostgreSQL (src/phone/health.js).
 const phoneHealth = startPhoneHealth(conversationsCx, { log: (m) => console.warn(m) });
 scheduled.start();

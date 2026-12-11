@@ -37,14 +37,39 @@ describe('Phone System callables -> VPS API', () => {
     assert.equal(phoneCallableRoute('validateTwilioCredentials', { accountId: 'validate' }), null);
     assert.equal(callableRoute('listTwilioStatuses', { accountId: 'acc1' }), null);
   });
-  it('the phone page and AccountPhoneSystem go through the routed service, never httpsCallable for numbers', () => {
+  it('the phone page goes through the routed service, never httpsCallable for numbers; the old page is gone', () => {
     const page = readFileSync(new URL('../src/components/settings/SubAccountPhoneSystem.jsx', import.meta.url), 'utf8');
     assert.doesNotMatch(page, /httpsCallable\(functions, "getTwilioNumbers"\)/);
     assert.match(page, /getTwilioNumbers\(accountId\)/);
-    const old = readFileSync(new URL('../src/pages/account/AccountPhoneSystem.jsx', import.meta.url), 'utf8');
-    assert.doesNotMatch(old, /httpsCallable/);
+    const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+    assert.match(app, /<Route path="phone-system" element=\{<AccountSettingsRedirect tab="phone" \/>\} \/>/);
+    assert.match(app, /<Route path="settings" element=\{<AccountSettingsRedirect \/>\} \/>/);
     const svc = readFileSync(new URL('../src/lib/twilioCredentialsService.js', import.meta.url), 'utf8');
     assert.match(svc, /callConversations\(name, payload\)/);
+  });
+});
+
+describe('calling without a phone number', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  it('the dialer says so and offers "Connect a phone"; it never leaves the page by itself', () => {
+    const src = read('src/components/Dialer.jsx');
+    const ask = src.slice(src.indexOf('const askForNumber'), src.indexOf('// `ref`: the power dialer'));
+    assert.match(ask, /action: \{ label: t\("dialer\.toasts\.connect_phone"\), onClick: goToPhoneSettings \}/);
+    assert.doesNotMatch(ask, /navigate\(/);
+    assert.match(src, /settings-account\?tab=phone/);
+  });
+  it('the power dialer says it before the first call', () => {
+    assert.match(read('src/pages/account/PowerDialer.jsx'), /\{phoneOff && <NoPhoneBanner accountId=\{accountId\} \/>\}/);
+    assert.match(read('src/components/powerDialer/SessionRunner.jsx'), /const noCall = busy \|\| phoneOff/);
+  });
+  it('a Twilio subaccount is offered only when the agency has a Twilio to make it under', () => {
+    assert.match(read('src/components/settings/PhoneSystemVps.jsx'), /canConnectTwilio && status\?\.shared_from && \(/);
+  });
+  it('a bulk review request that reached nobody is an error, and the contacts stay selected', () => {
+    const src = read('src/pages/account/AccountContacts.jsx');
+    assert.match(src, /\(sent \? toast\.success : toast\.error\)/);
+    assert.match(src, /if \(!sent\) return;/);
+    assert.match(src, /const channel = smsOff \? "email" : picked \|\| "sms"/);
   });
 });
 

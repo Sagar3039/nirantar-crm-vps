@@ -7,7 +7,7 @@ description: Short answers to common questions about Inasuitcase - users and con
 
 ## Is there a limit on users or contacts?
 
-No. Every plan includes unlimited users and contacts. Plans differ in the number of sub-accounts and in features. See [plans](/settings/agency-settings-and-billing/#plans).
+Every plan includes unlimited users. Solo holds up to 100,000 contacts in each sub-account and Team up to 200,000; Agency and Enterprise have no contact limit. Plans also differ in the number of sub-accounts and in features. See [plans](/settings/agency-settings-and-billing/#plans).
 
 ## Can one client see another client's data?
 
@@ -31,7 +31,7 @@ Not yet. Email is sent through the platform, or from your own verified domain or
 
 ## Can customers pay online?
 
-Online card and UPI payments are coming soon. Today you can send invoices and payment links and record payments received by bank transfer, UPI, cash or cheque. See [payments](/payments/invoices-and-payments/).
+Online card and UPI payments are coming soon. Today you can send invoices and record payments received by bank transfer, UPI, cash or cheque. See [payments](/payments/invoices-and-payments/).
 
 ## Does the AI send messages by itself?
 

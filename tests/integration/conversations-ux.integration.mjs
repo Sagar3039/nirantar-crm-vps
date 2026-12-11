@@ -333,7 +333,15 @@ seed(); sessionStorage.setItem(TAB_KEY, 'Recent');
 await mount();
 const sendAs = () => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].map((b) => b.textContent.trim());
 check('C.1 composer channels: SMS, WhatsApp, Email and Internal Note', ['SMS', 'WhatsApp', 'Email', 'Internal Note'].every((c) => sendAs().includes(c)), JSON.stringify(sendAs()));
-check('C.2 composer tools: emoji, snippet, merge field, attachment, more send options (Schedule Send)', ['Insert emoji', 'Insert snippet', 'Insert merge field', 'Attach file', 'More send options'].every((l) => document.querySelector(`button[aria-label="${l}"]`)), ['Insert emoji', 'Insert snippet', 'Insert merge field', 'Attach file', 'More send options'].filter((l) => !document.querySelector(`button[aria-label="${l}"]`)).join(','));
+check('C.2 composer tools: emoji, snippet, contact details, attachment, more send options (Schedule Send)', ['Insert emoji', 'Insert snippet', 'Insert contact details', 'Attach file', 'More send options'].every((l) => document.querySelector(`button[aria-label="${l}"]`)), ['Insert emoji', 'Insert snippet', 'Insert contact details', 'Attach file', 'More send options'].filter((l) => !document.querySelector(`button[aria-label="${l}"]`)).join(','));
+check('C.2b no phone number connected: the composer opens on Email; SMS says what to do and cannot be sent', await (async () => {
+  const on = (label) => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].find((b) => b.textContent.trim() === label);
+  const startsOnEmail = on('Email').getAttribute('aria-checked') === 'true' && !document.querySelector('[data-needs-number]');
+  await click(on('SMS'));
+  const notice = document.querySelector('[data-needs-number]');
+  const send = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Send');
+  return startsOnEmail && /phone number/.test(notice?.textContent || '') && send?.disabled === true;
+})());
 const radioC = (label) => [...document.querySelectorAll('[role="radiogroup"][aria-label="Send as"] [role="radio"]')].find((b) => b.textContent.trim() === label);
 await click(radioC('Email'));
 check('C.3 email: subject and CC / BCC', Boolean(document.querySelector('input[aria-label="Email subject"]')) && [...document.querySelectorAll('button')].some((b) => /CC \/ BCC/.test(b.textContent)));

@@ -261,7 +261,6 @@ export function renderMergeTags(text, { contact = {}, user = {}, location = {} }
 export function validateSchedule(input, nowMs = Date.now()) {
   const channel = String(input?.channel || "").toLowerCase();
   if (!["sms", "whatsapp", "email"].includes(channel)) throw new InputError("channel must be sms, whatsapp or email.");
-  if (channel === "email") throw new InputError("Scheduled emails are not available for this sub-account yet (email moves to the VPS with the email module).");
   const sendAt = new Date(input?.send_at || input?.sendAt || "");
   if (Number.isNaN(sendAt.getTime())) throw new InputError("Pick a valid date and time to send.");
   if (sendAt.getTime() < nowMs + 60000) throw new InputError("Pick a time at least 1 minute from now.");
@@ -269,8 +268,32 @@ export function validateSchedule(input, nowMs = Date.now()) {
   const body = String(input?.body ?? "").trim();
   const hasAttachments = Array.isArray(input?.attachments) && input.attachments.length > 0;
   if (!body && !hasAttachments) throw new InputError("Write a message to schedule.");
+  if (channel === "email") {
+    const subject = String(input?.subject ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 998);
+    if (!subject) throw new InputError("Add a subject.");
+    if (body.length > 200000) throw new InputError("This email is too long.");
+    return { channel, sendAtIso: sendAt.toISOString(), body, subject };
+  }
   if (body.length > 1600) throw new InputError("Message is too long (max 1600 characters).");
   return { channel, sendAtIso: sendAt.toISOString(), body };
+}
+
+/** The composer's email choices kept with a scheduled email (scheduled_messages.data.email_options): the body of a live send. */
+export function scheduledEmailOptions(input = {}) {
+  const out = {};
+  const text = (key, max) => { if (typeof input[key] === "string" && input[key].trim()) out[key] = input[key].slice(0, max); };
+  text("html", 500000);
+  text("from", 320);
+  text("replyTo", 320);
+  text("senderName", 200);
+  text("senderPhoto", 500);
+  text("transport", 20);
+  text("mailboxProvider", 20);
+  for (const key of ["cc", "bcc"]) {
+    const list = (Array.isArray(input[key]) ? input[key] : String(input[key] ?? "").split(/[,;\s]+/)).slice(0, 50).map((v) => String(v ?? "").trim().slice(0, 320)).filter(Boolean);
+    if (list.length) out[key] = list;
+  }
+  return out;
 }
 
 /* ---- inbound calls (voiceWebhooks.ringTargets) ----------------------------------------------------------------- */

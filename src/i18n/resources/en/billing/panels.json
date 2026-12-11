@@ -23,7 +23,7 @@
   },
   "invoices": {
     "title": "Invoices",
-    "description": "Every charge attempt for this account. Failed payments stay open until paid.",
+    "description": "Everything we've billed you for. An invoice stays open until it's paid.",
     "paid_named": "Invoice {{number}} paid",
     "paid": "Invoice paid",
     "payment_succeeded": "Payment succeeded",
@@ -115,7 +115,9 @@
     "pay_with": "Pay with",
     "add_card_first": "Add a Card First",
     "continue_to_pay": "Continue to Pay {{amount}}",
-    "pay": "Pay {{amount}}"
+    "pay": "Pay {{amount}}",
+    "trial_emails_one": "Your free trial includes {{n}} email a day, so you don't need to add money yet.",
+    "trial_emails_other": "Your free trial includes {{n}} emails a day, so you don't need to add money yet."
   },
   "usage": {
     "period": "Period",
@@ -154,7 +156,7 @@
     "city": "City",
     "state": "State",
     "postal_code": "Postal code",
-    "country": "Country (2-letter code)",
+    "country": "Country",
     "gst_title": "GST details",
     "gst_hint": "Printed on your tax invoices. With a GSTIN you get a B2B invoice and can claim input tax credit; the state decides CGST + SGST or IGST.",
     "legal_name": "Legal name (as on the GST registration)",
@@ -173,7 +175,8 @@
     "rate_option": "{{rate}}%",
     "lut": "LUT reference (exports)",
     "numbers_look_like": "Numbers look like {{example}} and restart every April.",
-    "save": "Save Details"
+    "save": "Save Details",
+    "choose_country": "Choose a country"
   },
   "gst_returns": {
     "downloaded": "GSTR-1 files downloaded: {{invoices}} invoices, {{notes}} credit notes.",

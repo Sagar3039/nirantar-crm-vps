@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bot, CalendarClock, CreditCard, FileText, Target } from "lucide-react";
 import { getThreadActivities } from "@/lib/inboxApi";
+import { messageTimeMs } from "@/lib/messageInfoModel";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 
@@ -33,8 +34,7 @@ export function useThreadActivities(accountId, contactId, { enabled = true } = {
 export function mergeThreadActivities(messages, activities, kind = "all") {
   const acts = kind === "all" ? activities : activities.filter((a) => a._activity.kind === kind);
   if (!acts.length) return messages;
-  const time = (m) => Date.parse(m.timestamp || m.created_date || m.time || 0) || 0;
-  return [...messages, ...acts].sort((a, b) => time(a) - time(b));
+  return [...messages, ...acts].sort((a, b) => messageTimeMs(a) - messageTimeMs(b));
 }
 
 const money = (cents, currency) => {

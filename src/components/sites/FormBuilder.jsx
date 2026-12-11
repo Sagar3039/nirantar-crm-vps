@@ -14,7 +14,7 @@ import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 import FormRenderer from "./FormRenderer";
 import FormSubmissions from "./FormSubmissions";
-import { FIELD_TYPES, OPTION_TYPES, STANDARD_MAP, embedSnippet, fieldsBefore, fieldsBeforeStep, newField, newStep, uid } from "./formModel";
+import { FIELD_TYPES, OPTION_TYPES, STANDARD_MAP, embedSnippet, fieldsBefore, fieldsBeforeStep, mappableCustomFields, newField, newStep, uid } from "./formModel";
 import { ColorInput, TextArea, TextInput, Toggle, copyText, inputCls, areaCls } from "./editorControls";
 import { useTranslation, Trans } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
@@ -48,9 +48,10 @@ function ConditionEditor({ id, rule, sources, onChange }) {
   );
 }
 
-function FieldInspector({ form, field, customFields, onChange, onRemove }) {
+function FieldInspector({ form, field, customFields: allCustomFields, onChange, onRemove }) {
   const { t } = useTranslation("sites");
   const set = (patch) => onChange({ ...field, ...patch });
+  const customFields = mappableCustomFields(allCustomFields, field.map_to);
   const fid = `ff-${field.id}`;
   return (
     <div className="space-y-4">

@@ -1,0 +1,24 @@
+{
+  "what": {
+    "email": "This email",
+    "whatsapp": "This WhatsApp message",
+    "sms": "This message"
+  },
+  "service": {
+    "email": "email service",
+    "messaging": "messaging service"
+  },
+  "settings": {
+    "email": "Settings → Email Services",
+    "phone": "Settings → Phone System"
+  },
+  "try_again": "{{what}} couldn't be sent. Try again in a moment.",
+  "not_set_up": {
+    "email": "Emails can't be sent yet because email isn't set up. Set it up in Settings → Email Services, or ask your admin to.",
+    "whatsapp": "WhatsApp messages can't be sent yet because no WhatsApp number is connected. Connect one in Settings → WhatsApp, or ask your admin to.",
+    "sms": "Texts can't be sent yet because no phone number is connected. Connect one in Settings → Phone System, or ask your admin to."
+  },
+  "sender": "{{what}} couldn't be sent because the sender address isn't verified with the {{service}} yet. Ask your admin to verify it in {{settings}}.",
+  "auth": "{{what}} couldn't be sent because the {{service}} isn't connected correctly. Ask your admin to check {{settings}}.",
+  "outage": "{{what}} couldn't be sent because the {{service}} is unavailable right now. Try again later, or ask your admin to check {{settings}}."
+}

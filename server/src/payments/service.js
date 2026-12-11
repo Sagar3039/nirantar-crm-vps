@@ -18,7 +18,7 @@ import { insertContact } from "../repo/contacts.js";
 import { gst, documentPdf, BillingError } from "../billing/core.js";
 import {
   DAY, CURRENCIES, INTERVALS, EMAIL_RE, SETTLED, inIndia, invoiceOwed, invoiceDue, addInterval, nthPeriod, monthlyValue,
-  computeTotals, gstTotals, docTotals, couponProblem, reminderDue, money, documentEmail,
+  computeTotals, gstTotals, docTotals, couponProblem, reminderDue, money, documentEmail, payOfflineNote,
 } from "./model.js";
 
 const bad = (m) => new BillingError("invalid-argument", m);
@@ -284,6 +284,14 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       name: s.business.name || d.name || "Business", email: s.business.email || d.email || "", phone: s.business.phone || d.phone || "",
       address: s.business.address || [x.address, d.city, x.state, x.postal_code || x.zip, d.country].filter(Boolean).join(", "), logo_url: d.logo_url || x.logo || "",
     };
+  }
+
+  /** GST is Indian: its settings are offered to a business in India, one that bills in rupees, or one already using it. */
+  async function gstAvailable(accountId, settings = null) {
+    const s = settings || await getSettings(accountId);
+    if (s.gst?.enabled || s.currency === "inr") return true;
+    const sa = (await pool.query("SELECT country, timezone FROM sub_accounts WHERE id = $1", [accountId])).rows[0];
+    return Boolean(sa && inIndia(sa));
   }
 
   async function connection(accountId, settings = null) {
@@ -556,7 +564,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
     const settings = await getSettings(accountId);
     const business = await businessFor(accountId, settings);
     const url = publicUrl(kind, doc.public_token);
-    const msg = documentEmail({ kind, business, doc, url, reminder });
+    const msg = documentEmail({ kind, business, doc, url, reminder, online: kind === "invoice" && (await connection(accountId, settings)).online_checkout });
     const out = { url };
     let phone = doc.customer_phone;
     let email = doc.customer_email;
@@ -988,8 +996,8 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
       coupon: coupon || (doc.coupon_code ? { code: doc.coupon_code, discount_cents: doc.coupon_discount_cents || 0 } : null), business_address: business.address || "",
       customer_gstin: doc.customer_gstin || "", gst: gstView({ ...doc, ...totals }, g, type === "estimate" ? "estimate" : "invoice"),
       currency: doc.currency || "usd", status, due_date: doc.due_date || null, expires_on: doc.expires_on || null, notes: doc.notes || "", terms: doc.terms || "", issue_date: doc.issue_date || null,
-      payments_ready: conn.online_checkout, mode: conn.mode, test_mode: !conn.livemode, online_checkout: conn.online_checkout,
-      pay_offline_note: conn.online_checkout ? null : `Pay ${business.name} directly (bank transfer, UPI or cash) and mention ${doc.number || "this invoice"}.`,
+      payments_ready: conn.online_checkout, mode: conn.mode, test_mode: conn.online_checkout && !conn.livemode, online_checkout: conn.online_checkout,
+      pay_offline_note: conn.online_checkout ? null : payOfflineNote({ business, doc, type }),
       allow_coupons: type === "link" ? Boolean(doc.allow_coupons) : false, collect_phone: Boolean(doc.collect_phone), recurring: recurring.length > 0, recurring_items: recurring,
       accepted_at: doc.accepted_at || null, accepted_name: doc.accepted_name || null, invoice_paid_at: doc.paid_at || null,
       ...(type === "invoice" ? { amount_paid_cents: Number(doc.amount_paid_cents) || 0, amount_due_cents: invoiceDue(doc), on_hold: doc.review_reason === "currency_mismatch" } : {}),
@@ -1027,7 +1035,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
 
   /** Online checkout (Razorpay when configured for the sub-account), else failed-precondition. */
   async function createCheckout(type, tokenValue, { payer = {} } = {}) {
-    if (type !== "invoice") throw pre("Online payment of payment links needs the Razorpay connection (not connected yet).");
+    if (type !== "invoice") throw pre("This link can't be paid online yet. Contact the business to pay.");
     const doc = await findByToken("invoice", tokenValue);
     if (["paid", "void", "refunded", "partially_refunded", "draft"].includes(doc.status)) throw pre(`This invoice is ${doc.status.replace("_", " ")}.`);
     const due = invoiceDue(doc);
@@ -1138,7 +1146,7 @@ export function createPaymentsService({ pool, providers, notify = {}, appUrl = "
   const pdfPublic = async (type, tokenValue) => pdfFor(type, await findByToken(type, tokenValue));
 
   return {
-    getSettings, saveSettings, settingsView, connection, list, getOwned, save, preview, remove, deliver, invoiceAction, settleInvoice, issueCreditNote, recordManual, refund,
+    getSettings, saveSettings, settingsView, connection, gstAvailable, list, getOwned, save, preview, remove, deliver, invoiceAction, settleInvoice, issueCreditNote, recordManual, refund,
     estimateAction, estimateRespond, cancelSubscription, resumeSubscription, createSubscription, stats, findByToken, getPublic, createCheckout, confirmCheckout,
     processProviderEvent, createPaymentLinkForContact, payerContactId, pdfOwned, pdfPublic, reserveNumber, businessFor, writeDoc: (db, type, id, doc) => writeDoc(db, type, id, doc),
     getDocTx: (db, type, id) => getDoc(db, type, id, { forUpdate: true }), tx, publicUrl,

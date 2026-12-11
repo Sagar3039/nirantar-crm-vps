@@ -9,9 +9,9 @@
     "email": "Correo"
   },
   "key_missing": {
-    "title": "Agrega tu clave de API de Anthropic para activar las respuestas de IA",
-    "body": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que el administrador de la plataforma guarde la clave como el secreto de Cloud Functions <code>ANTHROPIC_API_KEY</code>.",
-    "body_sdk": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que el administrador de la plataforma guarde la clave como el secreto de Cloud Functions <code>ANTHROPIC_API_KEY</code> e instale el SDK de Anthropic en Cloud Functions."
+    "title": "Las respuestas de IA aún no están activadas",
+    "body": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que se active la IA en este sistema. Contacta con soporte para activarla.",
+    "body_sdk": "Ya puedes configurar agentes, pero no se redacta ni se envía ninguna respuesta hasta que se active la IA en este sistema. Contacta con soporte para activarla."
   },
   "plan_locked": {
     "title": "Los agentes de IA no están incluidos en el plan de esta cuenta",

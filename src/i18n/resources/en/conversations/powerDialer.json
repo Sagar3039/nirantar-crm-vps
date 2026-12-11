@@ -17,6 +17,10 @@
     "empty_title": "No calling sessions yet",
     "empty_body": "Start one here with a tag or a smart list, or select contacts on the Contacts page."
   },
+  "no_phone": {
+    "body": "You need a phone number before you can call from here.",
+    "connect": "Connect a phone"
+  },
   "session_status": {
     "active": "In progress",
     "paused": "Paused",
@@ -184,7 +188,7 @@
     "failed": "Something went wrong. Please try again.",
     "busy": "Your phone is busy. Finish the other call first.",
     "no_phone": "The phone is not ready yet. Wait a moment and try again.",
-    "no_number": "This sub-account has no phone number to call from.",
+    "no_number": "You need a phone number before you can call from here.",
     "call_failed": "The call could not be placed."
   }
 }

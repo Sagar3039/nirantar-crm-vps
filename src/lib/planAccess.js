@@ -71,7 +71,7 @@ export const MODULE_BLURB = {
 
 /** One plain sentence per plan feature: the "What you get with ..." line on upgrade walls. */
 export const FEATURE_BLURB = {
-  white_label: "Put your own brand, domain and sender emails on the platform.",
+  white_label: "Use your own brand, web address, menu links and email wording.",
   api_access: "Connect your own tools and code to your agency with API keys.",
   snapshots: "Save an account's setup as a template and reuse it for every new client.",
   rebilling: "Charge clients for the SMS, calls and email they use.",

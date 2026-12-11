@@ -49,6 +49,8 @@ console.log('modules loaded');
 const Page = Conversations; const R = React;
 const h = R.createElement;
 const { store, log, control } = mock;
+// a connected phone number, so the composer opens on SMS (without one it starts on Email)
+mock.callables.getTwilioNumbers = () => ({ assigned: ['+18005550100'], defaultNumber: '+18005550100' });
 const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 const seed = () => {

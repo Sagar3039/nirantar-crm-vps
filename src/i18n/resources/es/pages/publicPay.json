@@ -110,5 +110,12 @@
     "test_notice": "Modo de prueba: no se mueve dinero real y se rechazan las tarjetas reales.",
     "test_any_expiry": "Cualquier fecha de vencimiento futura y cualquier CVC.",
     "stripe_notice": "Terminarás de pagar en la página de pago segura de Stripe. {{business}} nunca ve los datos de tu tarjeta."
+  },
+  "direct": {
+    "title": "Cómo pagar",
+    "amount_due": "Importe pendiente",
+    "how": "Paga directamente a {{business}} (transferencia bancaria, cheque o efectivo) e indica {{reference}}.",
+    "how_inr": "Paga directamente a {{business}} (transferencia bancaria, UPI o efectivo) e indica {{reference}}.",
+    "questions": "¿No sabes dónde pagar? Contáctalos:"
   }
 }

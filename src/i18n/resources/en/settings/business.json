@@ -11,7 +11,7 @@
     "location_id_hint": "Unique identifier for this sub-account location",
     "copy_location_id": "Copy Location ID",
     "friendly_name": "Friendly Business Name",
-    "friendly_name_placeholder": "e.g. F2 Franchising",
+    "friendly_name_placeholder": "e.g. Bright Smile Dental",
     "legal_name": "Legal Business Name",
     "legal_name_tooltip": "Enter the registered legal name of the entity",
     "legal_name_hint": "Enter the exact legal business name, as registered with the EIN",
@@ -63,9 +63,11 @@
     "city": "City",
     "postal_code": "Postal/Zip Code",
     "state": "State / Prov / Region",
-    "state_pick": "Choose state…",
+    "state_pick": "Select a state",
     "country": "Country",
-    "time_zone": "Time Zone"
+    "time_zone": "Time Zone",
+    "street_placeholder": "123 Main Street",
+    "postal_placeholder": "Postal code"
   },
   "rep": {
     "title": "Authorized Representative",

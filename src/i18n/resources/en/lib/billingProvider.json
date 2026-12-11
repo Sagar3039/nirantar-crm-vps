@@ -9,6 +9,12 @@
   },
   "invoice_actions": {
     "pay_now": "Pay Now",
-    "retry": "Retry Payment"
+    "retry": "Retry Payment",
+    "how_to_pay": "How to Pay"
+  },
+  "manual": {
+    "desc": "You don't need a card. We send you an invoice, and you pay it by bank transfer.",
+    "title": "No card needed",
+    "body": "Your invoices are in the Invoices tab. Open Customer Support and ask us how to pay one."
   }
 }

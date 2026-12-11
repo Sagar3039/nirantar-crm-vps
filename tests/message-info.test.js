@@ -330,6 +330,15 @@ describe('chat channels, notes, calls, legacy and optimistic messages', () => {
   });
 });
 
+describe('when a thread message happened', () => {
+  it('the real time fields win over the text made for people', () => {
+    assert.equal(I.messageTimeMs({ timestamp: T0, time: '11/12/2026, 3:07:00 pm' }), T0);
+    assert.equal(I.messageTimeMs({ rawDate: iso(T0), time: '11/12/2026' }), T0);
+    assert.equal(I.messageTimeMs({ created_date: iso(T0) }), T0);
+    assert.equal(I.messageTimeMs({}), 0);
+  });
+});
+
 describe('times in the viewer\'s time zone', () => {
   it('formats with the zone name and copes with Firestore timestamps', () => {
     const s = I.formatInfoTime(T0, 'Asia/Kolkata');

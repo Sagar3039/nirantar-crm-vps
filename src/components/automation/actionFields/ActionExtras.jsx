@@ -655,6 +655,67 @@ function CopyContactFields({ config, setConfig }) {
   );
 }
 
+// ---- Create / find / delete contact -----------------------------------------------------------
+
+/** "Run the next steps for": the contact already in the workflow, or the one this step created / found. */
+function NextStepsFor({ config, setConfig, label }) {
+  const { t } = useTranslation("automation");
+  return (
+    <Field label={t("actions.contact.nextSteps")} hint={t("actions.contact.nextStepsHint")}>
+      <NativeSelect value={config.use_contact ? "new" : "same"} onChange={(e) => setConfig({ use_contact: e.target.value === "new" })}>
+        <option value="same">{t("actions.contact.sameContact")}</option>
+        <option value="new">{label}</option>
+      </NativeSelect>
+    </Field>
+  );
+}
+
+function ContactInput({ name, config, setConfig, lookups }) {
+  const { t } = useTranslation("automation");
+  const label = t(`actions.contact.${name}`);
+  return (
+    <Group label={label}>
+      <TaggedInput value={config[name]} onChange={(v) => setConfig({ [name]: v })} customFields={lookups.customFields} ariaLabel={label} maxLength={200} />
+    </Group>
+  );
+}
+
+function CreateContactFields({ config, setConfig, lookups }) {
+  const { t } = useTranslation("automation");
+  return (
+    <div className="space-y-4">
+      {["first_name", "last_name", "email", "phone"].map((name) => <ContactInput key={name} name={name} config={config} setConfig={setConfig} lookups={lookups} />)}
+      <Field label={t("actions.contact.tags")} hint={t("actions.copy.commaSeparated")}>
+        <TextInput placeholder={t("actions.copy.tagPlaceholder")} value={Array.isArray(config.tags) ? config.tags.join(", ") : config.tags || ""} onChange={(e) => setConfig({ tags: e.target.value })} />
+      </Field>
+      <NextStepsFor config={config} setConfig={setConfig} label={t("actions.contact.newContact")} />
+      <Note>{t("actions.contact.duplicates")}</Note>
+    </div>
+  );
+}
+
+function FindContactFields({ config, setConfig, lookups }) {
+  const { t } = useTranslation("automation");
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-ink-3">{t("actions.contact.findHint")}</p>
+      {["email", "phone"].map((name) => <ContactInput key={name} name={name} config={config} setConfig={setConfig} lookups={lookups} />)}
+      <NextStepsFor config={config} setConfig={setConfig} label={t("actions.contact.foundContact")} />
+      <Field label={t("actions.contact.notFound")}>
+        <NativeSelect value={config.if_not_found === "end" ? "end" : "continue"} onChange={(e) => setConfig({ if_not_found: e.target.value })}>
+          <option value="end">{t("actions.contact.notFoundEnd")}</option>
+          <option value="continue">{t("actions.contact.notFoundContinue")}</option>
+        </NativeSelect>
+      </Field>
+    </div>
+  );
+}
+
+function DeleteContactFields() {
+  const { t } = useTranslation("automation");
+  return <Note tone="warn">{t("actions.contact.deleteNote")}</Note>;
+}
+
 function CustomValueFields({ config, setConfig, lookups }) {
   const { t } = useTranslation("automation");
   const { customValues, loading } = useExtraLookups(["customValues"]);
@@ -696,6 +757,9 @@ export const EXTRA_ACTION_FIELDS = {
   send_document: SendDocumentFields,
   drip: DripFields,
   copy_contact: CopyContactFields,
+  create_contact: CreateContactFields,
+  find_contact: FindContactFields,
+  delete_contact: DeleteContactFields,
   update_custom_value: CustomValueFields,
   end_workflow: EndWorkflowFields,
 };
