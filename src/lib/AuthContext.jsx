@@ -13,6 +13,7 @@ import {
   clearProfileSynced, canRenderFromStoredProfile,
 } from '@/lib/authBoot';
 import { forgetPushOnSignOut } from '@/lib/push/signOut';
+import { forgetSignedIn, rememberSignedIn } from '@/lib/signedInHint';
 
 const safeSession = () => { try { return window.sessionStorage; } catch { return null; } };
 const safeLocal = () => { try { return window.localStorage; } catch { return null; } };
@@ -298,6 +299,14 @@ export const AuthProvider = ({ children }) => {
       return null;
     }
   }, []);
+
+  // The public website's navbar shows who is signed in (src/lib/signedInHint.js).
+  const signedInName = isAuthenticated ? user?.displayName || user?.email || user?.phoneNumber || '' : '';
+  useEffect(() => {
+    if (isLoadingAuth) return;
+    if (signedInName) rememberSignedIn(signedInName);
+    else forgetSignedIn();
+  }, [isLoadingAuth, signedInName]);
 
   useEffect(() => {
     let unsubsDoc = null;

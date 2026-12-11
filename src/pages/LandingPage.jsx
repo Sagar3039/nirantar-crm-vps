@@ -6,6 +6,7 @@ import { MARKETING_PAGES } from "./landing/pages";
 import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
+import { initAccountNav } from "@/lib/signedInHint";
 import { initCalculators } from "./landing/calculator";
 import { initOffer, initPricing } from "./landing/pricing.js";
 import { t as tr } from "@/i18n";
@@ -145,6 +146,7 @@ export function MarketingPage({ path = "/" }) {
   useEffect(() => {
     const host = hostRef.current;
     if (!ready || !host) return undefined;
+    initAccountNav(host);
     const offPricing = initPricing(host);
     const offCalc = initCalculators(host);
     initOffer(host);

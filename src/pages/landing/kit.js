@@ -106,6 +106,10 @@ main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 1
 /* sections below the first screen are laid out when they come near the viewport: a faster first paint on slow
    phones; "auto" keeps the measured height once rendered, so scrolling and #anchors stay put */
 main > section:not(:first-of-type), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+/* navbar: the person who is signed in */
+.nav__account { display: inline-flex; align-items: center; gap: 10px; }
+.nav__avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--p-brand); color: #1b1503; font: 600 14px/1 var(--font-text); }
+.nav__account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* prices: the Monthly / Quarterly / Annual switch and the four package cards */
 [data-pricing] [hidden], [data-offer-ends] [hidden], .offer-strip[hidden] { display: none !important; }
 .cycle { display: inline-flex; align-self: center; width: max-content; max-width: 100%; margin: 0 auto; padding: 4px; gap: 2px; border: 1px solid var(--line-strong, rgba(255,255,255,.16)); border-radius: 999px; background: var(--p-surface); }
