@@ -30,6 +30,8 @@ export function readSignedIn(cookie = document.cookie, loc = window.location) {
 }
 
 export function rememberSignedIn(name, doc = document, loc = window.location) {
+  // The CRM is only on its own address: a sign-in left on the website's from before must not replace the CRM's.
+  if (loc.hostname === PARENT) return;
   const value = encodeURIComponent(JSON.stringify({ n: String(name || "").slice(0, 80), o: loc.origin }));
   doc.cookie = `${HINT_COOKIE}=${value}${tail(loc, MAX_AGE_S)}`;
 }
@@ -38,6 +40,27 @@ export function rememberSignedIn(name, doc = document, loc = window.location) {
 export function forgetSignedIn(doc = document, loc = window.location) {
   const cur = readSignedIn(doc.cookie, loc);
   if (cur && cur.origin === loc.origin) doc.cookie = `${HINT_COOKIE}=${tail(loc, 0)}`;
+}
+
+/**
+ * initAccountNav now and whenever the person comes back to this tab (they may have signed in or out in another one, or
+ * pressed Back). -> stop()
+ */
+export function watchAccountNav(host, win = window) {
+  let shown = readSignedIn(win.document.cookie, win.location)?.name || "";
+  initAccountNav(host, readSignedIn(win.document.cookie, win.location));
+  const again = () => {
+    if (win.document.visibilityState === "hidden") return;
+    const who = readSignedIn(win.document.cookie, win.location);
+    const name = who?.name || "";
+    if (name === shown) return;
+    shown = name;
+    if (who) initAccountNav(host, who);
+    else win.location.reload(); // signed out: the page's own buttons are back
+  };
+  win.addEventListener("pageshow", again);
+  win.document.addEventListener("visibilitychange", again);
+  return () => { win.removeEventListener("pageshow", again); win.document.removeEventListener("visibilitychange", again); };
 }
 
 /** Navbar of the marketing pages: "Sign in / Start a free trial" become the person's name and "Open the app". */
