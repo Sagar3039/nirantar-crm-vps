@@ -76,7 +76,7 @@ test('headers: embeddable pages stay frameable and there is no site-wide script 
     assert.doesNotMatch(block.source, /^\/(book|booking|f|widget|s|pay|appointment|sign)\b/, block.source);
     for (const h of block.headers.filter((x) => /content-security-policy/i.test(x.key))) assert.equal(h.value, "frame-ancestors 'self'", block.source);
   }
-  assert.deepEqual(framing.map((b) => b.source).sort(), ['/', '/@(pricing|integrations|faq|privacy|terms|features|compare)', '/portal/**', '/product/*'].sort());
+  assert.deepEqual(framing.map((b) => b.source).sort(), ['/', '/@(pricing|holiday-offer|integrations|faq|privacy|terms|features|compare)', '/portal/**', '/product/*'].sort());
 });
 
 // ---------------------------------------------------------------- After sign-in: ?next= stays inside the app
