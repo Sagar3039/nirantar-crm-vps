@@ -384,7 +384,7 @@ describe("routes", () => {
     assert.equal(s.json().account.wallet.balance_cents, 250);
     assert.equal(s.json().account.provider.name, "manual");
     assert.equal((await call("/v1/callables/billing", { action: "summary", scope: "agency" }, "staff")).statusCode, 403);
-    assert.equal((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.map((p) => p.id), ["package_1", "package_2", "package_3", "package_4"]);
+    assert.deepEqual((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.map((p) => p.id), ["package_1", "package_2", "package_3", "package_4"]);
     const t = await call("/v1/callables/billing", { action: "top_up", scope: "agency", amountCents: 1000 });
     assert.equal(t.statusCode, 400);
     assert.equal(t.json().error.code, "failed-precondition");
