@@ -17,6 +17,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "@playwright/test";
 import { BRAND, BRAND_MARK_PATHS, brandMarkSvg } from "../src/lib/brand.js";
+import { MARKETING_META } from "../src/pages/landing/meta.js";
+
+// The lowest price, read from the pricing page's own title so the picture cannot fall behind it.
+const fromPrice = MARKETING_META["/pricing"].title.match(/from \$\d+ a month/i)?.[0];
+if (!fromPrice) throw new Error("no \"from $N a month\" in the pricing page title");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const font = pathToFileURL(path.join(root, "src/assets/fonts/manrope-latin.woff2")).href;
@@ -35,7 +40,7 @@ p{margin-top:24px;font-size:30px;line-height:1.4;color:#a3a8b1;max-width:900px;p
 <div class="lock">${brandMarkSvg({ size: 64 })}<span>${BRAND.name}</span></div>
 <h1>Your whole agency, <em>packed in one place</em></h1>
 <p>A sub-account per client with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls.</p>
-<div class="pills"><span>14-day free trial</span><span>From $97 a month</span></div></body>`;
+<div class="pills"><span>14-day free trial</span><span>${fromPrice.replace(/^f/, "F")}</span></div></body>`;
 
 const logo = `<!doctype html><meta charset="utf-8"><style>${base}
 body{width:512px;height:512px;display:grid;place-items:center;background:#ffffff}</style><body>${brandMarkSvg({ size: 400 })}</body>`;

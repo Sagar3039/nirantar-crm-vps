@@ -8,11 +8,11 @@
  * Kept DOM-free at module level and free of app imports: the Vite config imports it in Node.
  */
 import { BRAND } from "./brand.js";
-import { APP_ORIGIN } from "./appUrls.js";
+import { SITE_ORIGIN } from "./appUrls.js";
 
 export const SITE_NAME = BRAND.name;
-/** The canonical origin (VITE_APP_ORIGIN, default https://crm.inasuitcase.com; see appUrls.js). */
-export const SITE_ORIGIN = APP_ORIGIN;
+/** The website's canonical origin (default https://inasuitcase.com; see appUrls.js). */
+export { SITE_ORIGIN };
 export const DEFAULT_OG_IMAGE = "/og/nirantar-og.png";
 export const DEFAULT_OG_IMAGE_ALT = `${BRAND.name}: CRM for marketing agencies and their clients`;
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
@@ -22,7 +22,7 @@ export const INDEX = "index, follow, max-image-preview:large, max-snippet:-1, ma
 /** Marks every head element this module manages (the custom-domain guard in main.jsx strips them). */
 const MARK = "data-seo";
 
-/** "/pricing" -> "https://crm.inasuitcase.com/pricing" (with the default origin). Absolute URLs pass through. */
+/** "/pricing" -> "https://inasuitcase.com/pricing" (with the default origin). Absolute URLs pass through. */
 export function absoluteUrl(pathOrUrl = "/", origin = SITE_ORIGIN) {
   const value = String(pathOrUrl || "/");
   if (/^https?:\/\//i.test(value)) return value;

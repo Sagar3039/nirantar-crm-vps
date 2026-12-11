@@ -10,7 +10,7 @@
  *  - dist/login.html, dist/signup.html: their own head tags (the screens themselves are rendered by the app).
  *  - dist/404.html: the real 404 page for URLs that look like files and do not exist (see firebase.json rewrites).
  *  - dist/robots.txt, dist/sitemap.xml, dist/llms.txt: copied from public/ by Vite, then rewritten to the build's
- *    VITE_APP_ORIGIN (src/lib/appUrls.js). With the default origin they are left exactly as copied.
+ *    website origin (siteOrigin, src/lib/appUrls.js). With the default origin they are left exactly as copied.
  *  - Every HTML file preloads Manrope (latin) and runs a tiny guard that hides prerendered content when the page is
  *    opened on a customer's own domain (that domain shows the customer's published site instead, see main.jsx).
  */
@@ -20,7 +20,7 @@ import { isAppHost } from "./src/lib/publicPaths.js";
 import { headHtml, SITE_ORIGIN } from "./src/lib/seo.js";
 import { BRAND } from "./src/lib/brand.js";
 import { themeBootScript } from "./src/lib/themeModel.js";
-import { appOrigin, ORIGIN_FILES, withOrigin } from "./src/lib/appUrls.js";
+import { ORIGIN_FILES, siteOrigin, withOrigin } from "./src/lib/appUrls.js";
 import { MARKETING_META, AUTH_META, marketingHead, authHead } from "./src/pages/landing/meta.js";
 import { pageBody } from "./src/pages/landing/chrome.js";
 import { TOKENS, HTML_ATTRS, KIT_META } from "./src/pages/landing/kit.js";
@@ -163,7 +163,7 @@ export default function seoPlugin({ appHosts = "" } = {}) {
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
       // VITE_APP_ORIGIN from the shell or the .env files (config.env has both); an invalid value fails the build.
-      origin = appOrigin(config.env);
+      origin = siteOrigin(config.env);
     },
     // dev server: /boot.js from memory (the build writes it to dist/ in writeBundle)
     configureServer(server) {

@@ -1,7 +1,7 @@
 /**
- * The app's canonical public origin: canonical / Open Graph URLs and JSON-LD of the marketing pages, sitemap.xml,
- * robots.txt and llms.txt (rewritten by vite-plugin-seo.js at build time), canonical links of published /s/ sites and
- * the chat window's origin on customers' own domains.
+ * The app's canonical public origin: canonical links of published /s/ sites and the chat window's origin on customers'
+ * own domains. The public website has its own origin (siteOrigin below): canonical / Open Graph URLs and JSON-LD of the
+ * marketing pages, sitemap.xml, robots.txt and llms.txt (rewritten by vite-plugin-seo.js at build time).
  *
  *   VITE_APP_ORIGIN  e.g. https://app.example.com (shell or .env.production.local). Default: the VPS production origin (crm.inasuitcase.com; Firebase Hosting is retired).
  *                    The functions counterpart is APP_ORIGIN (functions/src/lib/appUrls.js); set both to the same value.
@@ -49,12 +49,27 @@ export const APP_ORIGIN = (() => {
 })();
 
 /**
- * The public files that carry the origin (copied from public/ as they are), with every DEFAULT_APP_ORIGIN replaced by
+ * The public website's origin. With the default app origin it is the apex: crm.inasuitcase.com/ redirects to the sign-in
+ * page, so naming it as the home page's address would point Google and link previews at sign-in. A build with its own
+ * VITE_APP_ORIGIN serves the website and the app from that one origin.
+ */
+export const DEFAULT_SITE_ORIGIN = "https://inasuitcase.com";
+
+export function siteOrigin(env = buildEnv()) {
+  const app = appOrigin(env);
+  return app === DEFAULT_APP_ORIGIN ? DEFAULT_SITE_ORIGIN : app;
+}
+
+/** The website origin for this build. */
+export const SITE_ORIGIN = APP_ORIGIN === DEFAULT_APP_ORIGIN ? DEFAULT_SITE_ORIGIN : APP_ORIGIN;
+
+/**
+ * The public files that carry the origin (copied from public/ as they are), with every DEFAULT_SITE_ORIGIN replaced by
  * `origin`. Used by the build; the source files keep the default so `vite dev` and the tests read real URLs.
  */
 export const ORIGIN_FILES = ["robots.txt", "sitemap.xml", "llms.txt"];
 
-export function withOrigin(text, origin = APP_ORIGIN) {
-  const target = String(origin || DEFAULT_APP_ORIGIN).replace(/\/+$/, "");
-  return target === DEFAULT_APP_ORIGIN ? String(text) : String(text).split(DEFAULT_APP_ORIGIN).join(target);
+export function withOrigin(text, origin = SITE_ORIGIN) {
+  const target = String(origin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, "");
+  return target === DEFAULT_SITE_ORIGIN ? String(text) : String(text).split(DEFAULT_SITE_ORIGIN).join(target);
 }

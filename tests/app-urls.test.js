@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_APP_ORIGIN, APP_ORIGIN, ORIGIN_FILES, appOrigin, normalizeOrigin, withOrigin } from '../src/lib/appUrls.js';
+import { DEFAULT_APP_ORIGIN, DEFAULT_SITE_ORIGIN, APP_ORIGIN, ORIGIN_FILES, appOrigin, normalizeOrigin, siteOrigin, withOrigin } from '../src/lib/appUrls.js';
 import { SITE_ORIGIN, absoluteUrl, headHtml } from '../src/lib/seo.js';
 import { MARKETING_META, authHead, marketingHead } from '../src/pages/landing/meta.js';
 import seoPlugin, { renderAuthPage, renderMarketingPage, rewriteOriginFiles } from '../vite-plugin-seo.js';
@@ -19,17 +19,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const pageHtml = (route) => read(path.join('src/pages/landing', MARKETING_META[route].file));
-const TODAY = 'https://crm.inasuitcase.com';
+const APP = 'https://crm.inasuitcase.com';
+// The public website. crm.inasuitcase.com/ redirects to the sign-in page, so it must not be a website page's address.
+const TODAY = 'https://inasuitcase.com';
 const CUSTOM = 'https://app.example.com';
 
 describe('appUrls: the canonical origin', () => {
   it('defaults to today\'s production origin', () => {
-    assert.equal(DEFAULT_APP_ORIGIN, TODAY);
-    assert.equal(appOrigin({}), TODAY);
-    assert.equal(appOrigin({ VITE_APP_ORIGIN: '  ' }), TODAY);
-    assert.equal(APP_ORIGIN, TODAY, 'the test run sets no VITE_APP_ORIGIN');
+    assert.equal(DEFAULT_APP_ORIGIN, APP);
+    assert.equal(appOrigin({}), APP);
+    assert.equal(appOrigin({ VITE_APP_ORIGIN: '  ' }), APP);
+    assert.equal(APP_ORIGIN, APP, 'the test run sets no VITE_APP_ORIGIN');
+  });
+
+  it('the website has its own origin: the apex, or the one origin of a custom build', () => {
+    assert.equal(DEFAULT_SITE_ORIGIN, TODAY);
     assert.equal(SITE_ORIGIN, TODAY);
-    assert.equal(absoluteUrl('/pricing'), 'https://crm.inasuitcase.com/pricing');
+    assert.equal(siteOrigin({}), TODAY);
+    assert.equal(siteOrigin({ VITE_APP_ORIGIN: APP }), TODAY, 'the VPS build sets VITE_APP_ORIGIN to the app host');
+    assert.equal(siteOrigin({ VITE_APP_ORIGIN: CUSTOM }), CUSTOM);
+    assert.equal(absoluteUrl('/pricing'), 'https://inasuitcase.com/pricing');
   });
 
   it('VITE_APP_ORIGIN is reduced to an origin, and an invalid one is refused', () => {
@@ -48,12 +57,12 @@ describe('appUrls: prerendered pages', () => {
 
   it('the default build writes today\'s literal URLs into canonical, Open Graph and JSON-LD', () => {
     const html = renderMarketingPage(shell, '/pricing', pageHtml('/pricing'));
-    assert.ok(html.includes('<link rel="canonical" href="https://crm.inasuitcase.com/pricing" data-seo />'));
-    assert.ok(html.includes('<meta property="og:url" content="https://crm.inasuitcase.com/pricing" data-seo />'));
-    assert.ok(html.includes('<meta property="og:image" content="https://crm.inasuitcase.com/og/nirantar-og.png" data-seo />'));
-    assert.ok(html.includes('"@id":"https://crm.inasuitcase.com/#organization"'));
+    assert.ok(html.includes('<link rel="canonical" href="https://inasuitcase.com/pricing" data-seo />'));
+    assert.ok(html.includes('<meta property="og:url" content="https://inasuitcase.com/pricing" data-seo />'));
+    assert.ok(html.includes('<meta property="og:image" content="https://inasuitcase.com/og/nirantar-og.png" data-seo />'));
+    assert.ok(html.includes('"@id":"https://inasuitcase.com/#organization"'));
     assert.equal(renderMarketingPage(shell, '/pricing', pageHtml('/pricing'), TODAY), html);
-    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://crm.inasuitcase.com/login" data-seo />'));
+    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://inasuitcase.com/login" data-seo />'));
   });
 
   it('a configured origin replaces every URL in the head', () => {
@@ -75,9 +84,9 @@ describe('appUrls: robots.txt, sitemap.xml, llms.txt', () => {
   const files = Object.fromEntries(ORIGIN_FILES.map((f) => [f, read(path.join('public', f))]));
 
   it('public/ keeps today\'s origin (vite dev serves these files as they are)', () => {
-    assert.ok(files['robots.txt'].includes('Sitemap: https://crm.inasuitcase.com/sitemap.xml'));
-    assert.ok(files['sitemap.xml'].includes('<loc>https://crm.inasuitcase.com/</loc>'));
-    assert.ok(files['llms.txt'].includes('https://crm.inasuitcase.com/pricing'));
+    assert.ok(files['robots.txt'].includes('Sitemap: https://inasuitcase.com/sitemap.xml'));
+    assert.ok(files['sitemap.xml'].includes('<loc>https://inasuitcase.com/</loc>'));
+    assert.ok(files['llms.txt'].includes('https://inasuitcase.com/pricing'));
   });
 
   it('the default origin leaves them byte for byte unchanged', () => {

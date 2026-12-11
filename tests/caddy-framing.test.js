@@ -34,6 +34,13 @@ test('sign-in and staff pages may not be framed by other sites', () => {
   }
 });
 
+test('the home page is the prerendered index.html, not the empty app shell', () => {
+  const route = caddy.slice(caddy.indexOf('# The Vite app'), caddy.indexOf('handle_errors 404'));
+  const home = route.search(/^\s*rewrite \/ \/index\.html\s*$/m);
+  assert.ok(home > 0, '"/" must be rewritten to /index.html (Google and link previews read it)');
+  assert.ok(home < route.indexOf('rewrite @spa /app.html'), 'the home page must be picked before the app shell');
+});
+
 test('visitor pages that customers embed stay frameable', () => {
   for (const p of ['/f/form1', '/book/cal', '/booking/x', '/pay/inv1', '/appointment/a1', '/sign/doc1', '/widget/chat.js', '/s/site']) {
     assert.ok(!matches(p), `${p} is embeddable and must not be in @staff`);

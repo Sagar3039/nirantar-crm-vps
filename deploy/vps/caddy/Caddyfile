@@ -194,6 +194,9 @@
 
 			@app path_regexp app ^/(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|book|booking|join|invite)/
 			rewrite @app /app.html
+			# The home page. "/" never matches @found (a file matcher ignores the root folder), so without this line it fell
+			# through to the empty app shell and search engines and link previews saw a blank page (tests/caddy-framing.test.js).
+			rewrite / /index.html
 			@found file {path} {path}.html
 			rewrite @found {file_match.relative}
 			@spa {
