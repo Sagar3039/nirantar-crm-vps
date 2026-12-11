@@ -58,12 +58,13 @@ export const TOKENS = `:root {
    home page's showcase), a text hero under the fixed nav, and alternate sections on the surface tone */
 main.page > :is(section, .section) { height: auto; min-height: 0; padding: clamp(56px, 6vw, 88px) 0; }
 main.page > :is(section, .section) > .wrap { height: auto; }
-main.page > .section:nth-of-type(even) { background: var(--p-surface); }
 main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 104px)); padding-bottom: clamp(40px, 5vw, 72px); }
 .page-hero h1 { max-width: 20ch; }
 .page-hero .btn-row { margin-top: var(--s-3, 12px); }
 .card > .link { align-self: flex-start; }
-.nav a[aria-current="page"] { color: var(--p-ink); }
+.nav a[aria-current="page"] { color: inherit; }
+.nav .menu-col a[aria-current="page"] { background: rgba(28, 21, 11, .07); }
+.nav :is(.nav__link, .nav__logo, .nav__toggle, .nav__expand, .btn):focus-visible { outline-color: var(--nav-ink); }
 .footer a[aria-current="page"] { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .footer__legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 /* plan comparison table */
@@ -105,13 +106,13 @@ main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 1
 .stages .card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* sections below the first screen are laid out when they come near the viewport: a faster first paint on slow
    phones; "auto" keeps the measured height once rendered, so scrolling and #anchors stay put */
-main > section:not(:first-of-type), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+main > section:not(:first-of-type, .pg-s), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 /* navbar: the person who is signed in */
 .nav__account { display: inline-flex; align-items: center; gap: 10px; }
 .nav__avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--p-brand); color: #1b1503; font: 600 14px/1 var(--font-text); }
 .nav__account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* prices: the Monthly / Quarterly / Annual switch and the four package cards */
-[data-pricing] [hidden], [data-offer-ends] [hidden], .offer-bar[hidden] { display: none !important; }
+[data-pricing] [hidden], [data-offer-ends] [hidden], [data-offer-ends][hidden] { display: none !important; }
 .cycle { display: inline-flex; align-self: center; width: max-content; max-width: 100%; margin: 0 auto; padding: 4px; gap: 2px; border: 1px solid var(--line-strong, rgba(255,255,255,.16)); border-radius: 999px; background: var(--p-surface); }
 .cycle button { min-height: 44px; padding: 0 clamp(14px, 2.4vw, 24px); border: 0; border-radius: 999px; background: transparent; color: var(--p-muted); font: 500 15px/1 var(--font-text); cursor: pointer; transition: background-color .15s, color .15s; }
 .cycle button:hover { color: var(--p-ink); }
@@ -132,48 +133,10 @@ main > section:not(:first-of-type), .taste-page > .footer { content-visibility: 
 .cmp__table--num tbody th { width: auto; color: var(--p-ink); font-weight: 500; }
 .cmp__save { color: #4ade80; }
 @media (max-width: 639px) { .cmp__table .cmp__sub { display: none; } }
-.offer-bar { position: relative; z-index: 2; margin-top: var(--nav); background: #0d2b20; border-bottom: 1px solid rgba(233,196,106,.35); color: #f7f1e1; }
-.offer-bar a { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding-block: 8px; color: inherit; text-decoration: none; font-size: 15px; line-height: 1.35; }
-.offer-bar strong { color: #e9c46a; font-weight: 600; }
-.offer-bar__end { display: inline-flex; align-items: center; gap: 16px; flex: none; }
-.offer-bar__go { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; font-weight: 600; }
-.offer-bar a:hover .offer-bar__go { color: #e9c46a; }
-.offer-bar a:focus-visible { outline: 2px solid #e9c46a; outline-offset: -2px; }
-.offer-bar:not([hidden]) ~ main { margin-top: calc(-1 * var(--nav)); }
-@media (max-width: 767px) { .offer-bar__more, .offer-bar__left { display: none; } }
 /* what a trial costs, said next to the button that starts it */
 .hero__note { margin: 16px 0 0; font-size: 15px; color: var(--p-muted); }
 .badge.badge--offer { background: #e9c46a; color: #1b1503; border-color: transparent; }
-.account-note { margin: 0; }
-/* /holiday-offer: evergreen ground with snow, a cream gift box, gold actions */
-main.page--holiday ~ .footer .closing__cta { display: none; }
-main.page > .section.holiday-hero, main.page > .section.holiday-end { background:
-    radial-gradient(circle at 12% 22%, rgba(255,255,255,.5) 0 1.5px, transparent 2px), radial-gradient(circle at 71% 64%, rgba(255,255,255,.35) 0 1px, transparent 1.6px),
-    radial-gradient(circle at 43% 84%, rgba(255,255,255,.4) 0 2px, transparent 2.6px), radial-gradient(circle at 88% 14%, rgba(255,255,255,.3) 0 1.5px, transparent 2px),
-    radial-gradient(120% 90% at 80% 0%, #17523b 0%, #0d2b20 55%, #09180f 100%);
-  background-size: 220px 220px, 160px 160px, 300px 300px, 260px 260px, 100% 100%; }
-.holiday-hero__grid { align-items: center; row-gap: var(--s-8, 48px); }
-.holiday-hero h1, .holiday-over { max-width: 15ch; }
-.holiday-over { font-size: clamp(36px, 5vw, 60px); }
-.page--holiday .muted, .holiday-hero .t-lead, .holiday-end .t-lead { color: #cfdcd3; }
-.holiday-hero .hero__kicker { color: #f7f1e1; }
-.holiday-hero .hero__kicker .dot { background: #e9c46a; }
-.holiday-left:not(:empty) { margin-left: 6px; color: #e9c46a; font-weight: 600; white-space: nowrap; }
-.btn.holiday-btn { background: #e9c46a; color: #1b1503; border-color: transparent; }
-.btn.holiday-btn:hover { background: #f3d58a; }
-.gift { position: relative; padding: 76px clamp(24px, 3vw, 40px) 36px; border-radius: 16px; background: #fbf5e6; color: #1d2b22; box-shadow: 0 24px 60px rgba(0,0,0,.4); }
-.gift__ribbon { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(#b3261e, #b3261e) 0 30px / 100% 18px no-repeat; }
-.gift__bow { position: absolute; top: -22px; left: 50%; width: 132px; margin-left: -66px; fill: #b3261e; stroke: #8c1a14; stroke-width: 2; stroke-linejoin: round; }
-.gift p { color: inherit; margin: 0; }
-.gift__label { font-weight: 600; color: #12402d; }
-.gift .gift__price { margin-top: 6px; font-size: clamp(20px, 2vw, 24px); font-weight: 500; }
-.gift__price span { font-size: clamp(52px, 6vw, 76px); font-weight: 600; letter-spacing: -.04em; line-height: 1; color: #12402d; }
-.gift .gift__then { margin-top: 6px; color: #4b5a50; }
-.gift__list { list-style: none; margin: 20px 0 0; padding: 20px 0 0; border-top: 1px dashed #c9bd9d; display: grid; gap: 10px; }
-.gift__list li { position: relative; padding-left: 28px; line-height: 1.45; }
-.gift__list li::before { content: ""; position: absolute; left: 4px; top: .3em; width: 7px; height: 12px; border: solid #b3261e; border-width: 0 2.5px 2.5px 0; transform: rotate(40deg); }
-.holiday-end .wrap { align-items: center; text-align: center; }
-.holiday-end .btn-row { justify-content: center; }`;
+.account-note { margin: 0; }`;
 
 export const HTML_ATTRS = { lang: "en", "data-type": "software", "data-radius": "soft", "data-buttons": "solid", "data-ground": "sky", "data-motion": "" };
 export const KIT_META = [

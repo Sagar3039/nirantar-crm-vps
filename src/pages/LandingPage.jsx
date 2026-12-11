@@ -10,6 +10,9 @@ import { watchAccountNav } from "@/lib/signedInHint";
 import { rightAddress } from "@/lib/brandAddress";
 import { initCalculators } from "./landing/calculator";
 import { initOffer, initPricing } from "./landing/pricing.js";
+import { carryOnOpening, initMotion } from "./landing/motion.js";
+import { initNav } from "./landing/nav.js";
+import { initHoliday } from "./landing/holiday.js";
 import { t as tr } from "@/i18n";
 
 /**
@@ -32,6 +35,7 @@ let prerenderedRoute = typeof document === "undefined" ? null : document.getElem
 const takePrerendered = (path) => {
   const hit = prerenderedRoute !== null && prerenderedRoute === path && document.querySelector("style[data-taste-tokens]") !== null;
   prerenderedRoute = null;
+  if (hit) carryOnOpening();
   return hit;
 };
 
@@ -135,12 +139,13 @@ export function MarketingPage({ path = "/" }) {
     if (!ready || !host) return;
     markCurrent(host, path);
     const id = decodeURIComponent((location.hash || "").slice(1));
-    const target = id && document.getElementById(id);
+    const named = id && document.getElementById(id);
+    const target = named && (named.closest("main > section") || named); // a heading is shown with the space above it, clear of the navbar
     const keep = keepScroll.current;
     keepScroll.current = false;
     if (keep && (!target || window.scrollY > 0)) return;
     if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
-    else window.scrollTo(0, 0);
+    else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [ready, path, location.hash]);
 
   // Interactive bits written as plain markup (the /compare calculator).
@@ -151,7 +156,10 @@ export function MarketingPage({ path = "/" }) {
     const offPricing = initPricing(host);
     const offCalc = initCalculators(host);
     initOffer(host);
-    return () => { offAccount(); offPricing(); offCalc(); };
+    const offMotion = initMotion(host);
+    const offNav = initNav(host);
+    const offHoliday = initHoliday(host);
+    return () => { offAccount(); offPricing(); offCalc(); offMotion(); offNav(); offHoliday(); };
   }, [ready, path]);
 
   // In-app links (other pages, /login, /signup) go through the router instead of reloading the app.
@@ -166,7 +174,10 @@ export function MarketingPage({ path = "/" }) {
       const elsewhere = rightAddress({ hostname: window.location.hostname, pathname: url.pathname, search: url.search, hash: url.hash });
       e.preventDefault();
       if (elsewhere) window.location.assign(elsewhere);
-      else navigate(a.getAttribute("href"));
+      else {
+        document.documentElement.style.removeProperty("--hm-t0"); // the next page's opening plays from its start
+        navigate(a.getAttribute("href"));
+      }
     };
     host.addEventListener("click", onClick);
     return () => host.removeEventListener("click", onClick);

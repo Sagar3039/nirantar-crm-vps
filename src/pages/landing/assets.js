@@ -19,6 +19,12 @@ export const STYLES = [
   "ui/stat/fragment.css",
   "ui/toggles/fragment.css",
   "ui/checklist/fragment.css",
+  "home/home.css",
+  "home/chrome.css",
+  "home/pages.css",
+  "home/motion.css",
+  "home/pages-motion.css",
+  "home/holiday.css",
 ];
 
 /** Entry modules the page starts. */

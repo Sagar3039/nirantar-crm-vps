@@ -1,16 +1,17 @@
-<section class="section page-hero" data-enter aria-labelledby="page-h">
-  <div class="wrap stack-5">
-    <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Questions</p>
-    <h1 id="page-h">Questions</h1>
-    <p class="t-lead measure">Trials and billing, your clients&rsquo; accounts, and your data.</p>
+<section class="section page-hero pg-s pg-hero pg-g--blue" aria-labelledby="page-h">
+  <div class="wrap pg-hero__grid">
+    <div class="pg-hero__words">
+      <h1 id="page-h">Questions</h1>
+      <p class="t-lead">Trials and billing, your clients&rsquo; accounts, and your data.</p>
+    </div>
+    <div class="pg-art" aria-hidden="true"><svg viewBox="0 0 600 520" aria-hidden="true"><g transform="translate(150 290)"><g class="a-up"><rect x="111" y="-33.3" width="78" height="66.6" rx="18.3" fill="none" stroke="#b45309" stroke-width="10.5"/><rect x="0" y="0" width="300" height="208" rx="35.4" fill="#f59e0b"/><path d="M17.7 193.4H282.3a35.4 35.4 0 0 1 -17.7 14.6H35.4a35.4 35.4 0 0 1 -17.7 -14.6z" fill="#000" opacity=".14"/><rect x="39" y="0" width="19.5" height="208" rx="0" fill="#000" opacity=".17"/><rect x="241.5" y="0" width="19.5" height="208" rx="0" fill="#000" opacity=".17"/><rect x="84.1" y="40" width="131.8" height="128" rx="32" fill="#fffaf0"/><text x="150" y="126.4" font-size="64" font-weight="600" fill="#1c150b" text-anchor="middle">?</text></g></g><g transform="translate(10 152)"><g class="a-out" style="--d:600ms"><g class="l-float" style="--w:1;"><rect x="0" y="0" width="214" height="64" rx="20" fill="#fff"/><text x="22" y="38.8" font-size="19" font-weight="500" fill="#1c150b">Do I need a card?</text></g></g></g><g transform="translate(318 102)"><g class="a-out" style="--d:900ms"><g class="l-float" style="--w:2.3;"><rect x="0" y="0" width="262" height="64" rx="20" fill="#14171c"/><text x="22" y="38.8" font-size="19" font-weight="500" fill="#fff">Can my clients sign in?</text></g></g></g><g transform="translate(150 30)"><g class="a-out" style="--d:1200ms"><g class="l-float" style="--w:0.2;"><rect x="0" y="0" width="190" height="64" rx="20" fill="#fffaf0"/><text x="22" y="38.8" font-size="19" font-weight="500" fill="#1c150b">Can I pause it?</text></g></g></g></svg></div>
   </div>
 </section>
 
-<section class="section" id="trial" aria-labelledby="trial-h">
+<section class="section pg-s pg-g--paper" id="trial" aria-labelledby="trial-h">
   <div class="wrap">
-    <div class="grid grid--top">
-      <h2 class="span-4" id="trial-h">Trial and billing</h2>
-      <div class="faq span-7 start-6">
+    <div class="pg-head"><h2 id="trial-h">Trial and billing</h2></div>
+    <div class="faq pg-ask">
         <div class="faq__item"><h3>Do I need a card for the 14-day trial?</h3><p>No. Pick a package and start. Nothing is due for 14 days, and you can cancel before then in Settings, Billing.</p></div>
         <div class="faq__item"><h3>What happens when the trial ends?</h3><p>You get an invoice for the package you picked, and your agency keeps running. If it is not paid, the payment rules below apply.</p></div>
         <div class="faq__item"><h3>What if a plan payment fails?</h3><p>Everything keeps working for 21 days. After that the agency is locked until the invoice is paid.</p></div>
@@ -18,36 +19,31 @@
         <div class="faq__item"><h3>Is it cheaper to pay for longer?</h3><p>Yes. Paying every 3 months costs less than paying monthly, and paying for the year at once costs the least. <a class="link" href="/pricing">See prices</a></p></div>
         <div class="faq__item"><h3>Can I pause my plan instead of cancelling?</h3><p>Yes. The pause plan costs $27 a month: nobody can sign in, and every contact, site and setting is kept.</p></div>
         <div class="faq__item"><h3>How are texts, calls and emails paid for?</h3><p>Texts and calls run on your own Twilio account (a phone service), and Twilio bills you for them. Emails and AI come out of your agency wallet, a prepaid balance, at the <a class="link" href="/pricing#usage">usage prices</a>. Sending pauses when the wallet is empty.</p></div>
-      </div>
     </div>
   </div>
 </section>
 
-<section class="section" id="clients" aria-labelledby="clients-h">
+<section class="section pg-s pg-g--pine" id="clients" aria-labelledby="clients-h">
   <div class="wrap">
-    <div class="grid grid--top">
-      <h2 class="span-4" id="clients-h">Your clients</h2>
-      <div class="faq span-7 start-6">
+    <div class="pg-head"><h2 id="clients-h">Your clients</h2></div>
+    <div class="faq pg-ask">
         <div class="faq__item"><h3>Can my clients sign in to the CRM?</h3><p>Yes. Invite them as admins, staff or viewers of their own sub-account. They never see your other clients. <a class="link" href="/product/team-roles">Team roles</a></p></div>
         <div class="faq__item"><h3>Does each client need its own phone and card services?</h3><p>To text and call, yes: each client account connects Twilio, a phone service. To take card payments it connects Stripe. Both are separate sign-ups, so the client&rsquo;s messages and money stay theirs. <a class="link" href="/integrations">Integrations</a></p></div>
         <div class="faq__item"><h3>Which address do our emails come from?</h3><p>Team members who connect Gmail or Outlook send from their own mailbox. Otherwise email goes out through our own mail service.</p></div>
         <div class="faq__item"><h3>Can I charge clients for the software?</h3><p>Yes, on Agency and Enterprise. SaaS mode lets you create your own plans, bill clients through your own Stripe and resell usage with your markup. <a class="link" href="/product/saas-mode">SaaS mode</a></p></div>
         <div class="faq__item"><h3>Can I set up a new client quickly?</h3><p>On Team and bigger packages, account snapshots copy a ready-made setup into a new sub-account.</p></div>
-      </div>
     </div>
   </div>
 </section>
 
-<section class="section" id="data" aria-labelledby="data-h">
+<section class="section pg-s pg-g--night" id="data" aria-labelledby="data-h">
   <div class="wrap">
-    <div class="grid grid--top">
-      <h2 class="span-4" id="data-h">Your data</h2>
-      <div class="faq span-7 start-6">
+    <div class="pg-head"><h2 id="data-h">Your data</h2></div>
+    <div class="faq pg-ask">
         <div class="faq__item"><h3>What happens to our data if we cancel a plan?</h3><p>It is kept for 90 days after access ends. Reactivate before then and everything is back; after that it is deleted.</p></div>
         <div class="faq__item"><h3>Do you store our email passwords?</h3><p>No. Gmail and Outlook are connected through Google&rsquo;s and Microsoft&rsquo;s own sign-in, and the access tokens are stored encrypted.</p></div>
         <div class="faq__item"><h3>Do you see our customers&rsquo; card numbers?</h3><p>No. Customers pay on Stripe&rsquo;s hosted checkout; card details never reach the CRM.</p></div>
         <div class="faq__item"><h3>Where can I read the full terms?</h3><p>In the <a class="link" href="/terms">terms of service</a> and the <a class="link" href="/privacy">privacy policy</a>.</p></div>
-      </div>
     </div>
   </div>
 </section>

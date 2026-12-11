@@ -1,26 +1,38 @@
-<section class="section page-hero page-hero--price" data-enter aria-labelledby="page-h">
-  <div class="wrap stack-5">
-    <h1 id="page-h">Four packages. Pay yearly, pay the least.</h1>
-    <p class="t-lead measure">Try any package free for 14 days, with no card. Prices are for your whole agency, however many people use it. A client account is a separate space for one client or brand.</p>
+<section class="section page-hero pg-s pg-hero pg-g--night" aria-labelledby="page-h">
+  <div class="wrap pg-hero__grid">
+    <div class="pg-hero__words">
+      <h1 id="page-h">Four packages. Pay yearly, pay the least.</h1>
+      <p class="t-lead">Try any package free for 14 days, with no card. Prices are for your whole agency, however many people use it. A client account is a separate space for one client or brand.</p>
+      <div class="btn-row">
+        <a class="btn btn--primary" href="#plans">See the packages</a>
+        <a class="btn btn--secondary" href="#compare">Compare packages</a>
+      </div>
+    </div>
+    <div class="pg-art" aria-hidden="true"><svg viewBox="0 196 600 284" aria-hidden="true"><rect x="0" y="462" width="600" height="8" rx="4" fill="#363c45"/><g transform="translate(0 390)"><g class="a-drop" style="--d:200ms"><rect x="34" y="-14" width="26" height="28" rx="7.7" fill="none" stroke="#d9c8a2" stroke-width="5"/><rect x="0" y="0" width="94" height="72" rx="12.2" fill="#fffaf0"/><path d="M6.1 67H87.9a12.2 12.2 0 0 1 -6.1 5H12.2a12.2 12.2 0 0 1 -6.1 -5z" fill="#000" opacity=".14"/><rect x="12.2" y="0" width="6.1" height="72" rx="0" fill="#000" opacity=".17"/><rect x="75.7" y="0" width="6.1" height="72" rx="0" fill="#000" opacity=".17"/><rect x="15.2" y="19" width="63.6" height="34" rx="8.5" fill="#fffaf0"/><text x="47" y="42" font-size="17" font-weight="600" fill="#1c150b" text-anchor="middle">Solo</text></g></g><g transform="translate(106 358)"><g class="a-drop" style="--d:460ms"><rect x="45.1" y="-16.6" width="31.7" height="33.3" rx="9.2" fill="none" stroke="#b45309" stroke-width="5"/><rect x="0" y="0" width="122" height="104" rx="17.7" fill="#f59e0b"/><path d="M8.8 96.7H113.2a17.7 17.7 0 0 1 -8.8 7.3H17.7a17.7 17.7 0 0 1 -8.8 -7.3z" fill="#000" opacity=".14"/><rect x="15.9" y="0" width="7.9" height="104" rx="0" fill="#000" opacity=".17"/><rect x="98.2" y="0" width="7.9" height="104" rx="0" fill="#000" opacity=".17"/><rect x="25.5" y="33" width="71.1" height="38" rx="9.5" fill="#fffaf0"/><text x="61" y="58.6" font-size="19" font-weight="600" fill="#1c150b" text-anchor="middle">Team</text></g></g><g transform="translate(242 320)"><g class="a-drop" style="--d:720ms"><rect x="55.5" y="-22.7" width="39" height="45.4" rx="12.5" fill="none" stroke="#173f9e" stroke-width="5.3"/><rect x="0" y="0" width="150" height="142" rx="24.1" fill="#2563eb"/><path d="M12.1 132.1H137.9a24.1 24.1 0 0 1 -12.1 9.9H24.1a24.1 24.1 0 0 1 -12.1 -9.9z" fill="#000" opacity=".14"/><rect x="19.5" y="0" width="9.8" height="142" rx="0" fill="#000" opacity=".17"/><rect x="120.8" y="0" width="9.8" height="142" rx="0" fill="#000" opacity=".17"/><rect x="24" y="50" width="102.1" height="42" rx="10.5" fill="#fffaf0"/><text x="75" y="78.3" font-size="21" font-weight="600" fill="#1c150b" text-anchor="middle">Agency</text></g></g><g transform="translate(406 266)"><g class="a-drop" style="--d:980ms"><rect x="68.8" y="-31.4" width="48.4" height="62.7" rx="17.2" fill="none" stroke="#7c2e08" stroke-width="6.5"/><rect x="0" y="0" width="186" height="196" rx="31.6" fill="#b4460f"/><path d="M15.8 182.3H170.2a31.6 31.6 0 0 1 -15.8 13.7H31.6a31.6 31.6 0 0 1 -15.8 -13.7z" fill="#000" opacity=".14"/><rect x="24.2" y="0" width="12.1" height="196" rx="0" fill="#000" opacity=".17"/><rect x="149.7" y="0" width="12.1" height="196" rx="0" fill="#000" opacity=".17"/><rect x="14.9" y="76" width="156.2" height="44" rx="11" fill="#fffaf0"/><text x="93" y="105.7" font-size="22" font-weight="600" fill="#1c150b" text-anchor="middle">Enterprise</text></g></g></svg></div>
   </div>
 </section>
 
-<section class="section" id="plans" aria-labelledby="plans-h">
-  <div class="wrap" data-pricing>
-    <h2 class="sr-only" id="plans-h">Packages</h2>
+<section class="section pg-s pg-g--paper pg-plans" id="plans" aria-labelledby="plans-h">
+  <div class="wrap">
+    <div data-pricing>
+    <div class="pg-plans__head">
+    <h2 id="plans-h">Pick your suitcase</h2>
+    <div class="pg-plans__cycle">
     <div class="cycle" role="group" aria-label="How often you pay" data-cycle-switch>
       <button type="button" data-cycle="monthly" aria-pressed="false">Monthly</button>
       <button type="button" data-cycle="quarterly" aria-pressed="false">Quarterly</button>
       <button type="button" data-cycle="yearly" aria-pressed="true">Annual</button>
     </div>
     <p class="cycle__note t-small">Pay for the year at once and save up to 29%</p>
-    <div class="grid plan-grid">
-    <article class="card card--plan plan-card span-3">
-      <div class="plan-card__top" data-offer-ends="2027-01-01T08:00:00.000Z"><h3>Solo</h3><span class="badge badge--offer" data-offer-live>2 months free</span></div>
-      <p class="t-small muted plan-card__for">For a new agency with one or two clients</p>
+    </div>
+    </div>
+    <div class="pg-suits">
+    <article class="pg-suit">
+      <div class="pg-suit__top" data-offer-ends="2027-01-01T08:00:00.000Z"><h3>Solo</h3><span class="badge badge--offer" data-offer-live>2 months free</span></div>
+      <p class="t-small pg-suit__for">For a new agency with one or two clients</p>
       <p class="price"><span class="t-stat" data-cycle-monthly="$69" data-cycle-quarterly="$59" data-cycle-yearly="$49">$49</span><span class="t-small muted">a month</span></p>
-      <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 14%" data-cycle-yearly="Save 29%">Save 29%</span></p>
-      <div data-offer-ends="2027-01-01T08:00:00.000Z"><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-live>Get 2 months free</a><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-over hidden>Try Solo free</a></div>
+      <p class="t-small pg-suit__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 14%" data-cycle-yearly="Save 29%">Save 29%</span></p>
+      <div data-offer-ends="2027-01-01T08:00:00.000Z"><a class="btn btn--primary" href="/signup?plan=solo" data-offer-live>Get 2 months free</a><a class="btn btn--primary" href="/signup?plan=solo" data-offer-over hidden>Try Solo free</a></div>
       <ul class="checks">
         <li>2 client accounts</li>
         <li>Unlimited users</li>
@@ -29,11 +41,11 @@
         <li>Workflows, email campaigns and websites</li>
       </ul>
     </article>
-    <article class="card card--plan plan-card span-3 is-featured">
-      <div class="plan-card__top"><h3>Team</h3><span class="badge">Most popular</span></div>
-      <p class="t-small muted plan-card__for">For an agency that is adding clients</p>
+    <article class="pg-suit pg-suit--best">
+      <div class="pg-suit__top"><h3>Team</h3><span class="badge">Most popular</span></div>
+      <p class="t-small pg-suit__for">For an agency that is adding clients</p>
       <p class="price"><span class="t-stat" data-cycle-monthly="$119" data-cycle-quarterly="$109" data-cycle-yearly="$99">$99</span><span class="t-small muted">a month</span></p>
-      <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
+      <p class="t-small pg-suit__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
       <a class="btn btn--primary" href="/signup?plan=team">Try Team free</a>
       <ul class="checks">
         <li>5 client accounts</li>
@@ -45,12 +57,12 @@
         <li>Courses and memberships</li>
       </ul>
     </article>
-    <article class="card card--plan plan-card span-3">
-      <div class="plan-card__top"><h3>Agency</h3></div>
-      <p class="t-small muted plan-card__for">For an agency that resells the software</p>
+    <article class="pg-suit pg-suit--blue">
+      <div class="pg-suit__top"><h3>Agency</h3></div>
+      <p class="t-small pg-suit__for">For an agency that resells the software</p>
       <p class="price"><span class="t-stat" data-cycle-monthly="$239" data-cycle-quarterly="$219" data-cycle-yearly="$199">$199</span><span class="t-small muted">a month</span></p>
-      <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
-      <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency free</a>
+      <p class="t-small pg-suit__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
+      <a class="btn btn--primary" href="/signup?plan=agency">Try Agency free</a>
       <ul class="checks">
         <li>20 client accounts</li>
         <li>Unlimited users</li>
@@ -61,12 +73,12 @@
         <li>AI agents included</li>
       </ul>
     </article>
-    <article class="card card--plan plan-card span-3">
-      <div class="plan-card__top"><h3>Enterprise</h3></div>
-      <p class="t-small muted plan-card__for">For a large agency, with no limits</p>
+    <article class="pg-suit pg-suit--night">
+      <div class="pg-suit__top"><h3>Enterprise</h3></div>
+      <p class="t-small pg-suit__for">For a large agency, with no limits</p>
       <p class="price"><span class="t-stat" data-cycle-monthly="$499" data-cycle-quarterly="$449" data-cycle-yearly="$399">$399</span><span class="t-small muted">a month</span></p>
-      <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 10%" data-cycle-yearly="Save 20%">Save 20%</span></p>
-      <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise free</a>
+      <p class="t-small pg-suit__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 10%" data-cycle-yearly="Save 20%">Save 20%</span></p>
+      <a class="btn btn--primary" href="/signup?plan=enterprise">Try Enterprise free</a>
       <ul class="checks">
         <li>Unlimited client accounts</li>
         <li>Unlimited users</li>
@@ -75,12 +87,13 @@
       </ul>
     </article>
     </div>
+    </div>
   </div>
 </section>
 
-<section class="section" id="cycles" aria-labelledby="cycles-h">
+<section class="section pg-s pg-g--blue" id="cycles" aria-labelledby="cycles-h">
   <div class="wrap">
-    <div class="section-head"><h2 id="cycles-h">What a year costs, each way of paying</h2></div>
+    <div class="pg-head"><h2 id="cycles-h">What a year costs, each way of paying</h2></div>
     <div class="cmp" role="region" aria-labelledby="cycles-h" tabindex="0">
       <table class="cmp__table cmp__table--num">
         <thead><tr><th scope="col">Package</th><th scope="col">Monthly</th><th scope="col">Quarterly</th><th scope="col">Annual</th><th scope="col">Annual saves</th></tr></thead>
@@ -95,9 +108,9 @@
   </div>
 </section>
 
-<section class="section" id="compare" aria-labelledby="compare-h">
+<section class="section pg-s pg-g--white" id="compare" aria-labelledby="compare-h">
   <div class="wrap">
-    <div class="section-head"><h2 id="compare-h">Compare packages</h2></div>
+    <div class="pg-head"><h2 id="compare-h">Compare packages</h2></div>
     <div class="cmp" role="region" aria-labelledby="compare-h" tabindex="0">
       <table class="cmp__table">
         <thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col">Solo</th><th scope="col">Team</th><th scope="col">Agency</th><th scope="col">Enterprise</th></tr></thead>
@@ -122,59 +135,44 @@
   </div>
 </section>
 
-<section class="section" id="addons" aria-labelledby="addons-h">
+<section class="section pg-s pg-g--pine" id="addons" aria-labelledby="addons-h">
   <div class="wrap">
-    <div class="grid grid--top">
-      <div class="span-5 stack-5">
-        <h2 id="addons-h">Add-ons and pause</h2>
-        <p>Add-ons are billed with your package, prorated from the day you add them.</p>
-      </div>
-      <div class="span-6 start-7">
-        <ul class="rows">
-          <li><span class="rows__name">Conversation AI <span class="t-small muted">AI agents that answer SMS, WhatsApp and email</span></span><span class="rows__value">$99 a month</span></li>
-          <li><span class="rows__name">Workflow Premium Actions <span class="t-small muted">Webhook steps in workflows</span></span><span class="rows__value">$10 a month</span></li>
-          <li><span class="rows__name">Pause plan <span class="t-small muted">Nobody can sign in; every contact, site and setting is kept</span></span><span class="rows__value">$27 a month</span></li>
-        </ul>
-      </div>
-    </div>
+    <div class="pg-head"><h2 id="addons-h">Add-ons and pause</h2><p>Add-ons are billed with your package, prorated from the day you add them.</p></div>
+    <ul class="pg-rows">
+      <li><span class="pg-ico" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5v3M4 8h12v6.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 4 14.5zM4 8a2.5 2.5 0 0 1 2.5-2.5h7A2.5 2.5 0 0 1 16 8"/><path d="M8 11.5v1M12 11.5v1"/></svg></span><h3>Conversation AI</h3><p><strong>$99 a month</strong><br>AI agents that answer SMS, WhatsApp and email</p></li>
+      <li><span class="pg-ico" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5 4.5 11H9l-.5 6.5L15.5 9H11z"/></svg></span><h3>Workflow Premium Actions</h3><p><strong>$10 a month</strong><br>Webhook steps in workflows</p></li>
+      <li><span class="pg-ico" aria-hidden="true"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/></svg></span><h3>Pause plan</h3><p><strong>$27 a month</strong><br>Nobody can sign in; every contact, site and setting is kept</p></li>
+    </ul>
   </div>
 </section>
 
-<section class="section" id="usage" aria-labelledby="usage-h">
+<section class="section pg-s pg-g--clay" id="usage" aria-labelledby="usage-h">
   <div class="wrap">
-    <div class="grid grid--top">
-      <div class="span-5 stack-5">
-        <h2 id="usage-h">Usage prices</h2>
-        <p>Emails and AI are paid from your agency wallet, a prepaid balance. Texts and calls run on your own Twilio account, so Twilio bills you for those; the prices here are its usual US rates.</p>
-        <a class="link" href="/product/saas-mode">How rebilling works</a>
-      </div>
-      <div class="span-6 start-7">
-        <ul class="rows rows--spec">
-          <li><span class="rows__name">SMS, sent or received</span><span class="rows__value">$0.0079 a segment</span></li>
-          <li><span class="rows__name">MMS sent</span><span class="rows__value">$0.02 a segment</span></li>
-          <li><span class="rows__name">MMS received</span><span class="rows__value">$0.01 a segment</span></li>
-          <li><span class="rows__name">WhatsApp</span><span class="rows__value">$0.005 a message</span></li>
-          <li><span class="rows__name">Outbound calls</span><span class="rows__value">$0.018 a minute</span></li>
-          <li><span class="rows__name">Inbound calls</span><span class="rows__value">$0.0085 a minute</span></li>
-          <li><span class="rows__name">Call recording</span><span class="rows__value">$0.0025 a minute</span></li>
-          <li><span class="rows__name">Email</span><span class="rows__value">$0.675 per 1,000</span></li>
-          <li><span class="rows__name">Workflow premium action</span><span class="rows__value">$0.01 a run</span></li>
-          <li><span class="rows__name">Conversation AI message</span><span class="rows__value">$0.02 a message</span></li>
-        </ul>
-      </div>
-    </div>
+    <div class="pg-head"><h2 id="usage-h">Usage prices</h2><p>Emails and AI are paid from your agency wallet, a prepaid balance. Texts and calls run on your own Twilio account, so Twilio bills you for those; the prices here are its usual US rates. <a class="link" href="/product/saas-mode">How rebilling works</a></p></div>
+    <div class="pg-board pg-board--wide"><dl class="pg-board__in">
+          <div class="pg-board__row"><dt><span class="sr-only">SMS</span><span aria-hidden="true"><b style="--c:0">S</b><b style="--c:1">M</b><b style="--c:2">S</b></span></dt><dd>$0.0079 a segment, sent or received</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">MMS sent</span><span aria-hidden="true"><b style="--c:0">M</b><b style="--c:1">M</b><b style="--c:2">S</b></span><span aria-hidden="true"><b style="--c:4">s</b><b style="--c:5">e</b><b style="--c:6">n</b><b style="--c:7">t</b></span></dt><dd>$0.02 a segment</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">MMS received</span><span aria-hidden="true"><b style="--c:0">M</b><b style="--c:1">M</b><b style="--c:2">S</b></span><span aria-hidden="true"><b style="--c:4">r</b><b style="--c:5">e</b><b style="--c:6">c</b><b style="--c:7">e</b><b style="--c:8">i</b><b style="--c:9">v</b><b style="--c:10">e</b><b style="--c:11">d</b></span></dt><dd>$0.01 a segment</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">WhatsApp</span><span aria-hidden="true"><b style="--c:0">W</b><b style="--c:1">h</b><b style="--c:2">a</b><b style="--c:3">t</b><b style="--c:4">s</b><b style="--c:5">A</b><b style="--c:6">p</b><b style="--c:7">p</b></span></dt><dd>$0.005 a message</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">Outbound calls</span><span aria-hidden="true"><b style="--c:0">O</b><b style="--c:1">u</b><b style="--c:2">t</b><b style="--c:3">b</b><b style="--c:4">o</b><b style="--c:5">u</b><b style="--c:6">n</b><b style="--c:7">d</b></span><span aria-hidden="true"><b style="--c:9">c</b><b style="--c:10">a</b><b style="--c:11">l</b><b style="--c:12">l</b><b style="--c:13">s</b></span></dt><dd>$0.018 a minute</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">Inbound calls</span><span aria-hidden="true"><b style="--c:0">I</b><b style="--c:1">n</b><b style="--c:2">b</b><b style="--c:3">o</b><b style="--c:4">u</b><b style="--c:5">n</b><b style="--c:6">d</b></span><span aria-hidden="true"><b style="--c:8">c</b><b style="--c:9">a</b><b style="--c:10">l</b><b style="--c:11">l</b><b style="--c:12">s</b></span></dt><dd>$0.0085 a minute</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">Call recording</span><span aria-hidden="true"><b style="--c:0">C</b><b style="--c:1">a</b><b style="--c:2">l</b><b style="--c:3">l</b></span><span aria-hidden="true"><b style="--c:5">r</b><b style="--c:6">e</b><b style="--c:7">c</b><b style="--c:8">o</b><b style="--c:9">r</b><b style="--c:10">d</b><b style="--c:11">i</b><b style="--c:12">n</b><b style="--c:13">g</b></span></dt><dd>$0.0025 a minute</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">Email</span><span aria-hidden="true"><b style="--c:0">E</b><b style="--c:1">m</b><b style="--c:2">a</b><b style="--c:3">i</b><b style="--c:4">l</b></span></dt><dd>$0.675 per 1,000</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">Premium action</span><span aria-hidden="true"><b style="--c:0">P</b><b style="--c:1">r</b><b style="--c:2">e</b><b style="--c:3">m</b><b style="--c:4">i</b><b style="--c:5">u</b><b style="--c:6">m</b></span><span aria-hidden="true"><b style="--c:8">a</b><b style="--c:9">c</b><b style="--c:10">t</b><b style="--c:11">i</b><b style="--c:12">o</b><b style="--c:13">n</b></span></dt><dd>$0.01 a workflow run</dd></div>
+          <div class="pg-board__row"><dt><span class="sr-only">AI message</span><span aria-hidden="true"><b style="--c:0">A</b><b style="--c:1">I</b></span><span aria-hidden="true"><b style="--c:3">m</b><b style="--c:4">e</b><b style="--c:5">s</b><b style="--c:6">s</b><b style="--c:7">a</b><b style="--c:8">g</b><b style="--c:9">e</b></span></dt><dd>$0.02 a message</dd></div>
+        </dl></div>
   </div>
 </section>
 
-<section class="section" id="billing-terms" aria-labelledby="terms-h">
+<section class="section pg-s pg-g--sky" id="billing-terms" aria-labelledby="terms-h">
   <div class="wrap">
-    <div class="section-head"><h2 id="terms-h">How billing works</h2></div>
-    <dl class="stats" data-moment="counter-rolls">
-      <div><dt class="t-small muted">due today on a trial</dt><dd class="t-stat">$0</dd></div>
-      <div><dt class="t-small muted">days of free trial</dt><dd class="t-stat">14</dd></div>
-      <div><dt class="t-small muted">days of full access after a failed payment</dt><dd class="t-stat">21</dd></div>
-      <div><dt class="t-small muted">days your data is kept after access ends</dt><dd class="t-stat">90</dd></div>
+    <div class="pg-head"><h2 id="terms-h">How billing works</h2></div>
+    <dl class="pg-counts" data-moment="counter-rolls">
+      <div><dt>due today on a trial</dt><dd class="t-stat">$0</dd></div>
+      <div><dt>days of free trial</dt><dd class="t-stat">14</dd></div>
+      <div><dt>days of full access after a failed payment</dt><dd class="t-stat">21</dd></div>
+      <div><dt>days your data is kept after access ends</dt><dd class="t-stat">90</dd></div>
     </dl>
-    <p class="measure" style="margin-top:var(--s-6)">You do not need a card to start. When the trial ends you get an invoice for the package you picked, unless you cancel first in Settings, Billing. Upgrades are prorated. You can move to a smaller package once your agency is within its sub-account limit. At the contact limit you cannot add or import more contacts, but new leads from texts, calls, forms and bookings still come in. <a class="link" href="/faq">More questions</a></p>
+    <p class="pg-note">You do not need a card to start. When the trial ends you get an invoice for the package you picked, unless you cancel first in Settings, Billing. Upgrades are prorated. You can move to a smaller package once your agency is within its sub-account limit. At the contact limit you cannot add or import more contacts, but new leads from texts, calls, forms and bookings still come in. <a class="link" href="/faq">More questions</a></p>
   </div>
 </section>

@@ -1,0 +1,115 @@
+/* How the home page moves (src/pages/landing/motion.js starts the parts below the first screen). Only transform,
+   opacity and clip-path are animated, so it stays smooth; with "reduce motion" on, nothing here applies. */
+
+/* ---------- hover, focus and press */
+.hm-pack a, .hm-pack a::before, .hm-pack a::after, .hm-ticket__main, .hm-ticket__stub, .hm-chip { transition: transform .35s cubic-bezier(.2, .8, .2, 1), background-color .25s; }
+.hm-case__lid { opacity: 0; pointer-events: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.taste-page) { scroll-behavior: smooth; }
+
+  @media (hover: hover) {
+    .hm-pack a:hover { transform: translateX(8px); }
+    .hm-pack a:hover::after { transform: rotate(-8deg) scale(1.18); }
+    .hm-rail > li:hover .hm-chip { transform: translateY(-6px) rotate(-1deg); }
+    .hm-ticket:hover .hm-ticket__stub { transform: translateX(9px) rotate(1.1deg); }
+    .hm-ticket:hover .hm-ticket__main { transform: translateX(-3px); }
+    .taste-page .btn { transition: transform .25s cubic-bezier(.2, .8, .2, 1), background-color .2s, border-color .2s, box-shadow .25s; }
+    .taste-page .btn:hover { transform: translateY(-2px); }
+    .taste-page .btn--primary:hover { box-shadow: 0 10px 24px rgba(0, 0, 0, .28); }
+    .taste-page .btn:active { transform: translateY(0) scale(.98); }
+  }
+
+  /* ---------- 1 the suitcase opens, then fills up; it carries on where it was when the app takes over (--hm-t0) */
+  .hm-case { perspective: 1800px; perspective-origin: 50% 40%; --tx: 0; --ty: 0; }
+  .hm-case__shell { transform: rotateX(calc(var(--ty) * -2.2deg)) rotateY(calc(var(--tx) * 3deg)); }
+  .hm-case__handle { translate: calc(var(--tx) * -4px) 0; }
+  .hm-case__lid { animation: hm-lid 1.05s cubic-bezier(.62, .02, .2, 1) both; animation-delay: calc(450ms + var(--hm-t0, 0ms)); }
+  @keyframes hm-lid { 0% { opacity: 1; transform: rotateX(0); } 12% { transform: rotateX(-2.5deg); } 84% { opacity: 1; } 100% { opacity: 0; transform: rotateX(102deg); } }
+  .hm-tile { animation: hm-drop .8s cubic-bezier(.2, 1.15, .3, 1) both; animation-delay: calc(1180ms + var(--i) * 95ms + var(--hm-t0, 0ms)); }
+  @keyframes hm-drop { from { opacity: 0; transform: translateY(-90px) rotate(calc((var(--i) - 2.5) * 2.4deg)) scale(.94); } to { opacity: 1; transform: none; } }
+  .hm-tile .hm-bub, .hm-week b { animation: hm-pop .5s cubic-bezier(.2, 1.3, .4, 1) both; animation-delay: calc(var(--at) + var(--hm-t0, 0ms)); }
+  .hm-tile--inbox .hm-bub { --at: 1900ms; transform-origin: 0 100%; } .hm-tile--inbox .hm-bub--me { --at: 2700ms; transform-origin: 100% 100%; } .hm-tile--inbox .hm-bub--me + .hm-bub { --at: 3900ms; }
+  .hm-week b { --at: 3100ms; }
+  @keyframes hm-pop { from { opacity: 0; transform: scale(.6) translateY(10px); } to { opacity: 1; transform: none; } }
+  .hm-flow li { animation: hm-lit .5s ease both; animation-delay: calc(2500ms + var(--l, 0) * 550ms + var(--hm-t0, 0ms)); }
+  .hm-flow li:nth-child(2) { --l: 1; } .hm-flow li:nth-child(3) { --l: 2; }
+  @keyframes hm-lit { from { opacity: .4; } to { opacity: 1; } }
+  .hm-board .is-won { animation: hm-won .8s cubic-bezier(.3, 1, .3, 1) both; animation-delay: calc(4500ms + var(--hm-t0, 0ms)); }
+  @keyframes hm-won { 0% { transform: translateX(-112%); background: #fff; } 60% { transform: none; background: #fff; } 80% { transform: scale(1.08); } 100% { transform: none; background: #c9f2d8; } }
+  .hm-tile .hm-stars svg { animation: hm-rate 1s steps(5) both; animation-delay: calc(5200ms + var(--hm-t0, 0ms)); }
+  @keyframes hm-rate { from { clip-path: inset(-2px 100% -2px 0); } to { clip-path: inset(-2px 0 -2px 0); } }
+
+  /* ---------- the parts below wait for the visitor, then play once */
+  .hm-wait, .hm-wait *, .hm-wait::before, .hm-wait::after, .hm-wait *::before, .hm-wait *::after { animation-play-state: paused !important; }
+  :is(.hm-wait, .hm-in) { --n: 0; }
+  :is(.hm-list__head, .hm-day__head, .hm-inbox__head, .hm-fares__head, .hm-ask__head, .hm-ask__list, .hm-tags__foot, .closing__cta .section-head--split) > :is(.hm-wait, .hm-in), .hm-tags h2:is(.hm-wait, .hm-in) { animation: hm-rise .9s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--n) * 90ms); }
+  @keyframes hm-rise { from { opacity: 0; transform: translateY(44px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- 2 things go into the case one by one, and each is ticked off */
+  .hm-pack > li:is(.hm-wait, .hm-in) { animation: hm-slide .7s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--n) * 60ms); }
+  @keyframes hm-slide { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+  .hm-pack > li:is(.hm-wait, .hm-in) a::after { animation: hm-tick .38s cubic-bezier(.5, 0, .2, 1) both; animation-delay: calc(var(--n) * 110ms + 420ms); }
+  @keyframes hm-tick { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+  /* ---------- 3 the stairs build themselves and a suitcase climbs them */
+  .hm-rail > li:is(.hm-wait, .hm-in) { --d: calc(var(--n) * 720ms); }
+  .hm-rail > li:is(.hm-wait, .hm-in)::after { animation: hm-draw-x .5s cubic-bezier(.5, 0, .2, 1) both; animation-delay: var(--d); }
+  .hm-rail > li:is(.hm-wait, .hm-in)::before { animation: hm-draw-y .2s linear both; animation-delay: calc(var(--d) - 160ms); }
+  .hm-rail > li:is(.hm-wait, .hm-in) > * { animation: hm-rise .7s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--d) + 220ms); }
+  .hm-rail > li:is(.hm-wait, .hm-in) > .hm-chip { animation: hm-pop .7s cubic-bezier(.2, 1.2, .35, 1) both; animation-delay: calc(var(--d) + 420ms); transform-origin: 20% 0; }
+  .hm-rail > li:is(.hm-wait, .hm-in) .hm-slot__times .is-on { animation: hm-pop .5s cubic-bezier(.2, 1.4, .4, 1) both; animation-delay: calc(var(--d) + 1000ms); }
+  .hm-rail > li:is(.hm-wait, .hm-in) .hm-bub--me { animation: hm-pop .5s cubic-bezier(.2, 1.4, .4, 1) both; animation-delay: calc(var(--d) + 1000ms); transform-origin: 100% 100%; }
+  .hm-rail > li:is(.hm-wait, .hm-in) .hm-stars svg { animation: hm-rate 1s steps(5) both; animation-delay: calc(var(--d) + 900ms); }
+  @keyframes hm-draw-x { from { transform: scaleX(0); } to { transform: none; } }
+  @keyframes hm-draw-y { from { transform: scaleY(0); } to { transform: none; } }
+  .hm-rail__bag:is(.hm-wait, .hm-in) { animation: hm-climb 3.6s both; animation-delay: 420ms; }
+  @keyframes hm-climb {
+    0% { translate: calc(var(--col) * -4) calc(var(--up) * 4 - 60px); scale: .4; opacity: 0; animation-timing-function: cubic-bezier(.4, 0, .8, 1); }
+    7% { translate: calc(var(--col) * -4) calc(var(--up) * 4); scale: 1; opacity: 1; }
+    14% { translate: calc(var(--col) * -4) calc(var(--up) * 4); scale: 1.12 .84; animation-timing-function: cubic-bezier(.2, .7, .5, 1); }
+    20% { translate: calc(var(--col) * -3.5) calc(var(--up) * 3 - 56px); scale: .94 1.08; animation-timing-function: cubic-bezier(.5, 0, .8, .3); }
+    26% { translate: calc(var(--col) * -3) calc(var(--up) * 3); scale: 1; }
+    34% { translate: calc(var(--col) * -3) calc(var(--up) * 3); scale: 1.12 .84; animation-timing-function: cubic-bezier(.2, .7, .5, 1); }
+    40% { translate: calc(var(--col) * -2.5) calc(var(--up) * 2 - 56px); scale: .94 1.08; animation-timing-function: cubic-bezier(.5, 0, .8, .3); }
+    46% { translate: calc(var(--col) * -2) calc(var(--up) * 2); scale: 1; }
+    54% { translate: calc(var(--col) * -2) calc(var(--up) * 2); scale: 1.12 .84; animation-timing-function: cubic-bezier(.2, .7, .5, 1); }
+    60% { translate: calc(var(--col) * -1.5) calc(var(--up) * 1 - 56px); scale: .94 1.08; animation-timing-function: cubic-bezier(.5, 0, .8, .3); }
+    66% { translate: calc(var(--col) * -1) var(--up); scale: 1; }
+    74% { translate: calc(var(--col) * -1) var(--up); scale: 1.12 .84; animation-timing-function: cubic-bezier(.2, .7, .5, 1); }
+    80% { translate: calc(var(--col) * -.5) -56px; scale: .94 1.08; animation-timing-function: cubic-bezier(.5, 0, .8, .3); }
+    88% { translate: 0 0; scale: 1.14 .82; }
+    100% { translate: 0 0; scale: 1; opacity: 1; }
+  }
+
+  /* ---------- 5 the tags are hung up and swing to rest */
+  .hm-tag:is(.hm-wait, .hm-in) { animation: hm-hang 2s both; animation-delay: calc(var(--n) * 160ms); }
+  @keyframes hm-hang {
+    0% { transform: translateY(-460px) rotate(16deg); opacity: 0; animation-timing-function: cubic-bezier(.3, 0, .4, 1); }
+    24% { transform: translateY(0) rotate(-11deg); opacity: 1; animation-timing-function: ease-in-out; }
+    44% { transform: rotate(8deg); animation-timing-function: ease-in-out; }
+    64% { transform: rotate(-5deg); animation-timing-function: ease-in-out; }
+    82% { transform: rotate(3deg); animation-timing-function: ease-in-out; }
+    100% { transform: rotate(var(--r, 0deg)); opacity: 1; }
+  }
+  .hm-tag { transition: transform .7s cubic-bezier(.3, 1.9, .5, 1); }
+
+  /* ---------- 6 each ticket comes together from its two pieces */
+  .hm-ticket:is(.hm-wait, .hm-in) > div { animation: hm-join .85s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: calc(var(--n) * 120ms); }
+  .hm-ticket:is(.hm-wait, .hm-in) > .hm-ticket__stub { --from: translateX(90px) rotate(7deg); animation-delay: calc(var(--n) * 120ms + 140ms); }
+  @keyframes hm-join { from { opacity: 0; transform: var(--from, translateX(-70px)); } to { opacity: 1; transform: none; } }
+
+  /* ---------- the close: the name is packed letter by letter */
+  .close__word:is(.hm-wait, .hm-in) > span { animation: hm-letter .9s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--i) * 45ms); }
+  @keyframes hm-letter { from { transform: translateY(105%) rotate(7deg); } to { transform: none; } }
+
+  /* ---------- tied to the scroll: each screen slides over the one before, and the inbox stands up as it arrives */
+  @supports (animation-timeline: view()) {
+    @media (min-width: 1024px) {
+      main > .section:is(.hm-list, .hm-day, .hm-inbox, .hm-tags, .hm-fares, .hm-ask), main > .hero.hm-hero { animation: hm-under linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }
+      @keyframes hm-under { from { transform: none; } to { transform: translateY(18vh); } }
+    }
+    .hm-inbox .app.ui { transform-origin: 50% 0; animation: hm-stand linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
+    @keyframes hm-stand { from { transform: perspective(1500px) translateY(70px) rotateX(24deg) scale(.92); } to { transform: perspective(1500px) translateY(0) rotateX(0) scale(1); } }
+  }
+}

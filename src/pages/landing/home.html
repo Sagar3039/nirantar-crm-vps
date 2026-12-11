@@ -1,82 +1,185 @@
-<!-- type: software
-     deal: hero split, nav nav-mega (src/pages/landing/chrome.js), close close-word, footer footer-statement (chrome.js), rhythm space, buttons solid (dealt pill;
-           overridden by the client's Linear-style DESIGN.md: CTAs are 8px, never pill), mark wordmark, grounds none
-     palette: brand (client): Linear-style dark ladder #08090a / #0f1011 with the client's own Electric Blue #2563eb
-     type: manrope (Manrope + JetBrains Mono)
-     moments: line-carries-colour on #integrations (its own ground), counter-rolls on the plain facts in #questions
-     voice: technical-dry; the product is the subject; prices and terms exactly as the billing code states them -->
+<!-- The home page: one idea, the suitcase, told a different way on every screen (2026-12-11). No two neighbours share a
+     layout or a ground: the open case (dark), the packing list (paper), one lead's day (blue), the inbox in the app's
+     own light theme, luggage tags (dark), tickets for prices (light), questions (dark), the close (amber, chrome.js).
+     Styles: public/taste/assets/home/home.css, every class starts with hm-. Prices and terms exactly as billing states. -->
 
 
-  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
-    <div class="wrap"><div class="hero-text grid hero__grid">
-      <div class="hero__text span-5">
-        <p class="hero__kicker" data-offer-ends="2027-01-01T08:00:00.000Z"><span class="dot" aria-hidden="true"></span><span data-offer-live>2 months free, then $49 a month</span><span data-offer-over hidden>14-day free trial, then from $49 a month</span></p>
-        <h1 id="hero-h">Your whole agency, <span class="brand-em">packed in one place</span></h1>
-        <p class="hero__lead">Inasuitcase is the CRM for marketing agencies. Each of your clients gets their own account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. You run all of them from one agency login.</p>
-        <div class="btn-row" data-offer-ends="2027-01-01T08:00:00.000Z">
-          <a class="btn btn--primary" href="/signup?plan=solo" data-offer-live>Get 2 months free<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-          <a class="btn btn--primary" href="/signup" data-offer-over hidden>Start a free trial</a>
-          <a class="btn btn--secondary" href="#pricing">See prices</a>
-        </div>
-        <p class="hero__note">No card needed. Cancel any time.</p>
-      </div>
-      <div class="hero__media frame frame--lit span-6 start-7" role="img" aria-label="New leads from three client accounts, each texted and booked">
-        <div class="stage stage--fade-b"><div class="at-corner to-edge" style="--ax:40px;--ay:40px" data-ui-loop>
-          <div class="ui ui-panel ui-win" data-ui="window" data-open="New lead" data-work="Texting" data-done="Booked">
-            <div class="ui-win__bar">
-              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="ui-win__crumb">All clients <i>/</i> <b>New leads</b></span>
-              <span class="ui-spacer"></span>
-              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+  <section class="hero hm-hero" data-enter aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-text hm-hero__in">
+        <div class="hm-hero__words">
+          <div class="hm-hero__head">
+            <!--offer--><p class="hero__kicker" data-offer-ends="2027-01-01T08:00:00.000Z" data-offer-over hidden><span class="dot" aria-hidden="true"></span>14-day free trial, then from $49 a month</p>
+            <h1 id="hero-h">Your whole agency, <span class="brand-em">packed in one place</span></h1>
+          </div>
+          <div class="hm-hero__side">
+            <p class="hero__lead">Inasuitcase is the CRM for marketing agencies. Each client gets their own account. You run them all from one login.</p>
+            <div class="btn-row" data-offer-ends="2027-01-01T08:00:00.000Z">
+              <a class="btn btn--primary" href="/signup?plan=solo" data-offer-live>Get 2 months free<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+              <a class="btn btn--primary" href="/signup" data-offer-over hidden>Start a free trial</a>
+              <a class="btn btn--secondary" href="#pricing">See prices</a>
             </div>
-            <div class="ui-win__body">
-              <nav class="ui-win__side" aria-hidden="true">
-                <span class="ui-win__nav is-on">Leads<em>12</em></span>
-                <span class="ui-win__nav">Inbox<em>5</em></span>
-                <span class="ui-win__nav">Calendar</span>
-                <span class="ui-win__nav">Pipeline</span>
-                <span class="ui-win__label">Clients</span>
-                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Riverside Dental</span>
-                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Northgate Gym</span>
-                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Alder Roofing</span>
-              </nav>
-              <div class="ui-win__main">
-                <div class="ui-win__cols" aria-hidden="true"><span>Lead</span><span>Client and source</span><span>Status</span><span>Age</span></div>
-                <ul class="ui-win__rows">
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">MC</span><span class="ui-win__who">Mira Chen</span><span class="ui-win__sub">Riverside Dental · Booking page</span><span class="ui-win__st" data-st>New lead</span><span class="ui-win__age">1m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">DO</span><span class="ui-win__who">Dev Okoye</span><span class="ui-win__sub">Northgate Gym · Website form</span><span class="ui-win__st" data-st>New lead</span><span class="ui-win__age">4m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">SB</span><span class="ui-win__who">Sam Brook</span><span class="ui-win__sub">Alder Roofing · Missed call</span><span class="ui-win__st" data-st>New lead</span><span class="ui-win__age">9m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">LV</span><span class="ui-win__who">Lea Varga</span><span class="ui-win__sub">Riverside Dental · SMS</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">22m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">JT</span><span class="ui-win__who">Jon Tate</span><span class="ui-win__sub">Northgate Gym · WhatsApp</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">35m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">RP</span><span class="ui-win__who">Rita Pace</span><span class="ui-win__sub">Alder Roofing · Email</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">48m</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">KL</span><span class="ui-win__who">Kai Lund</span><span class="ui-win__sub">Northgate Gym · Booking page</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">1h</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">HN</span><span class="ui-win__who">Hana Novak</span><span class="ui-win__sub">Alder Roofing · Booking page</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">2h</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">EM</span><span class="ui-win__who">Eli Moss</span><span class="ui-win__sub">Riverside Dental · Website form</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">3h</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">YS</span><span class="ui-win__who">Yara Saleh</span><span class="ui-win__sub">Northgate Gym · SMS</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">4h</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">CD</span><span class="ui-win__who">Cole Dunn</span><span class="ui-win__sub">Alder Roofing · Missed call</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">5h</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">IW</span><span class="ui-win__who">Iris Webb</span><span class="ui-win__sub">Riverside Dental · WhatsApp</span><span class="ui-win__st is-done" data-st>Booked</span><span class="ui-win__age">6h</span></li>
-                </ul>
+            <p class="hero__note">No card needed. Cancel any time.</p>
+          </div>
+        </div>
+
+        <div class="hm-case" role="img" aria-label="An open suitcase packed with the parts of the CRM: the inbox, the calendar, the pipeline, an invoice, a workflow and a review request">
+          <span class="hm-case__handle" aria-hidden="true"></span>
+          <div class="hm-case__shell" aria-hidden="true">
+            <i class="hm-case__latch"></i><i class="hm-case__latch hm-case__latch--r"></i>
+            <div class="hm-case__in">
+
+              <div class="hm-tile hm-tile--inbox" style="--i:0">
+                <p class="hm-tile__top"><b>Inbox</b><span>SMS</span></p>
+                <p class="hm-tile__who"><span class="hm-face">MC</span>Mira Chen</p>
+                <p class="hm-bub">Hi, can I move my cleaning to Thursday?</p>
+                <p class="hm-bub hm-bub--me">Yes. Thursday at 4:15 pm is yours.</p>
+                <p class="hm-bub">Perfect, thank you.</p>
+                <p class="hm-tile__reply">Reply by SMS<i></i></p>
               </div>
+
+              <div class="hm-tile hm-tile--cal" style="--i:1">
+                <p class="hm-tile__top"><b>Calendar</b><span>This week</span></p>
+                <div class="hm-week">
+                  <span>Mon<i style="--t:30%;--h:26%"></i></span>
+                  <span>Tue<i style="--t:12%;--h:20%"></i><i style="--t:58%;--h:24%"></i></span>
+                  <span>Wed<i style="--t:40%;--h:30%"></i></span>
+                  <span class="is-on">Thu<i style="--t:8%;--h:18%"></i><b style="--t:44%;--h:42%">4:15</b></span>
+                  <span>Fri<i style="--t:24%;--h:36%"></i></span>
+                </div>
+              </div>
+
+              <div class="hm-tile hm-tile--pipe" style="--i:2">
+                <p class="hm-tile__top"><b>Pipeline</b><span>$18,400 open</span></p>
+                <div class="hm-board">
+                  <div><em>New</em><i></i><i></i><i></i></div>
+                  <div><em>Quoted</em><i></i><i></i></div>
+                  <div><em>Won</em><i class="is-won">$2,400</i></div>
+                </div>
+              </div>
+
+              <div class="hm-tile hm-tile--flow" style="--i:3">
+                <p class="hm-tile__top"><b>Workflow</b><span>On</span></p>
+                <ol class="hm-flow"><li>Form filled in</li><li>Text in 5 minutes</li><li>Task for sales</li></ol>
+              </div>
+
+              <div class="hm-tile hm-tile--inv" style="--i:4">
+                <p class="hm-tile__top"><b>Invoice</b><span>INV-1042</span></p>
+                <p class="hm-inv">$120.00</p>
+                <p class="hm-inv__line"><span>Teeth cleaning</span><span>Sent</span></p>
+              </div>
+
+              <div class="hm-tile hm-tile--rev" style="--i:5">
+                <p class="hm-tile__top"><b>Reviews</b></p>
+                <p class="hm-stars"><svg viewBox="0 0 100 18"><g fill="currentColor"><path id="hm-star" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(20.5)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(41)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(61.5)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(82)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/></g></svg></p>
+                <p class="hm-tile__sub">How was your visit?</p>
+              </div>
+
             </div>
           </div>
-        </div></div>
+          <span class="hm-case__lid" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11.5 10V7.5A3.5 3.5 0 0 1 15 4h2a3.5 3.5 0 0 1 3.5 3.5V10" fill="none" stroke="#8a4a0b" stroke-width="3"/><rect x="3" y="9" width="26" height="20" rx="5.5" fill="#8a4a0b"/><circle cx="16" cy="14.3" r="2.2" fill="#fbb53f"/><rect x="14.2" y="18.6" width="3.6" height="6.8" rx="1.8" fill="#fbb53f"/></svg></span>
+        </div>
       </div>
-    </div></div>
+    </div>
   </section>
 
-  <section class="section" id="inbox" aria-labelledby="inbox-h">
+  <section class="section hm-list" id="features" aria-labelledby="features-h">
     <div class="wrap">
-      <div class="grid grid--top">
-        <h2 class="span-5" id="inbox-h">One CRM inbox for every client conversation</h2>
-        <div class="span-6 start-7 stack-4">
-          <p>Texts, WhatsApp messages, emails and recorded calls land in the client&rsquo;s sub-account. Pick a thread on the left and reply on the right; the contact&rsquo;s history stays with it.</p>
-          <div style="display:flex;flex-wrap:wrap;gap:var(--s-4) var(--s-6)">
-            <a class="link" href="/product/inbox">More about the inbox</a>
-            <a class="link" href="#features">See what else a sub-account holds</a>
-          </div>
+      <div class="hm-list__grid">
+        <div class="hm-list__head">
+          <h2 id="features-h">The packing list</h2>
+          <p>What&rsquo;s inside every client account. Take what each client needs and leave the rest switched off.</p>
+          <a class="link" href="/features">See every feature</a>
         </div>
+        <ul class="hm-pack">
+          <li><a href="/product/inbox"><b>One inbox</b><span>Texts, WhatsApp, email and calls</span></a></li>
+          <li><a href="/product/bookings"><b>Booking pages</b><span>A public link for every calendar</span></a></li>
+          <li><a href="/product/crm"><b>Contacts</b><span>Bring yours in from a spreadsheet</span></a></li>
+          <li><a href="/product/crm"><b>Sales pipeline</b><span>Drag deals from new to won</span></a></li>
+          <li><a href="/product/workflows"><b>Workflows</b><span>Texts and emails that send themselves</span></a></li>
+          <li><a href="/product/marketing"><b>Email campaigns</b><span>To one list or everyone</span></a></li>
+          <li><a href="/product/sites"><b>Websites</b><span>On the client&rsquo;s own domain</span></a></li>
+          <li><a href="/product/sites#forms"><b>Forms</b><span>Every answer becomes a contact</span></a></li>
+          <li><a href="/features#leads"><b>Website chat</b><span>Lands in the same inbox</span></a></li>
+          <li><a href="/product/payments"><b>Invoices</b><span>Sent by text or email</span></a></li>
+          <li><a href="/product/documents"><b>Contracts</b><span>Signed on a phone</span></a></li>
+          <li><a href="/product/reputation"><b>Review requests</b><span>Asked for after every visit</span></a></li>
+          <li><a href="/product/reporting"><b>Reports</b><span>Leads, calls and sales</span></a></li>
+          <li><a href="/product/memberships"><b>Courses</b><span>With the Team plan and up</span></a></li>
+        </ul>
       </div>
-      <div class="ui app fill" role="img" aria-label="The Riverside Dental inbox: a list of conversations beside an open SMS thread about moving a cleaning" data-ui-pause-host>
+    </div>
+  </section>
+
+  <section class="section hm-day" id="story" aria-labelledby="story-h">
+    <div class="wrap">
+      <div class="hm-day__head">
+        <h2 id="story-h">One website lead, start to finish</h2>
+        <p>Mira fills in a form on a dentist&rsquo;s website one evening. The office is closed. It still gets the booking.</p>
+      </div>
+      <div class="hm-stairs">
+      <span class="hm-rail__bag" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M11.5 10V7.5A3.5 3.5 0 0 1 15 4h2a3.5 3.5 0 0 1 3.5 3.5V10" fill="none" stroke="#f59e0b" stroke-width="3"/><rect x="3" y="9" width="26" height="20" rx="5.5" fill="#f59e0b"/><circle cx="16" cy="14.3" r="2.2" fill="#23150a"/><rect x="14.2" y="18.6" width="3.6" height="6.8" rx="1.8" fill="#23150a"/></svg></span>
+      <ol class="hm-rail">
+        <li>
+          <p class="hm-rail__when">8:52 pm</p>
+          <h3>She fills in the form</h3>
+          <div class="hm-chip hm-chip--form" aria-hidden="true">
+            <span class="hm-chip__label">Name</span><span class="hm-chip__field">Mira Chen</span>
+            <span class="hm-chip__label">Phone</span><span class="hm-chip__field">555 0142</span>
+            <span class="hm-chip__btn">Ask for a time</span>
+          </div>
+        </li>
+        <li>
+          <p class="hm-rail__when">8:53 pm</p>
+          <h3>She gets a text</h3>
+          <div class="hm-chip hm-chip--text" aria-hidden="true">
+            <span class="hm-bub">Hi Mira, it&rsquo;s Riverside Dental. Want to pick a time for your cleaning?</span>
+            <span class="hm-bub hm-bub--me">Yes please</span>
+          </div>
+        </li>
+        <li>
+          <p class="hm-rail__when">8:55 pm</p>
+          <h3>She books online</h3>
+          <div class="hm-chip hm-chip--slot" aria-hidden="true">
+            <span class="hm-slot__day">Thu</span><span class="hm-slot__num">17</span>
+            <span class="hm-slot__times"><i>3:30</i><i class="is-on">4:15</i><i>5:00</i></span>
+          </div>
+        </li>
+        <li>
+          <p class="hm-rail__when">Wednesday</p>
+          <h3>She gets a reminder</h3>
+          <div class="hm-chip hm-chip--note" aria-hidden="true">
+            <span class="hm-note__top"><b>Riverside Dental</b><em>now</em></span>
+            <span>See you tomorrow at 4:15 pm. Need a new time? Tap to change it.</span>
+          </div>
+        </li>
+        <li>
+          <p class="hm-rail__when">Friday</p>
+          <h3>She&rsquo;s asked for a review</h3>
+          <div class="hm-chip hm-chip--rate" aria-hidden="true">
+            <span class="hm-stars"><svg viewBox="0 0 100 18"><g fill="currentColor"><path d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(20.5)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(41)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(61.5)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/><path transform="translate(82)" d="m9 0 2.6 5.8 6.4.7-4.8 4.2 1.4 6.3L9 13.7 3.4 17l1.4-6.3L0 6.5l6.4-.7z"/></g></svg></span>
+            <span>How was your visit?</span>
+            <span class="hm-chip__btn">Leave a review</span>
+          </div>
+        </li>
+      </ol>
+      </div>
+      <p class="hm-day__foot"><a class="link" href="/product/workflows">How workflows do this</a></p>
+    </div>
+  </section>
+
+  <section class="section ground-inverse hm-inbox" id="inbox" aria-labelledby="inbox-h">
+    <div class="wrap">
+      <div class="hm-inbox__head">
+        <h2 id="inbox-h">Every message a client gets, in one CRM inbox</h2>
+        <ul class="hm-via" aria-label="Works with">
+          <li><img src="/taste/assets/icons/twilio.svg" alt="" width="20" height="20">Twilio texts and calls</li>
+          <li><img src="/taste/assets/icons/whatsapp.svg" alt="" width="20" height="20">WhatsApp</li>
+          <li><img src="/taste/assets/icons/gmail.svg" alt="" width="20" height="20">Gmail and Outlook</li>
+          <li><a class="link" href="/integrations">All integrations</a></li>
+        </ul>
+      </div>
+      <div class="ui app" role="img" aria-label="The Riverside Dental inbox: a list of conversations beside an open SMS thread about moving a cleaning" data-ui-pause-host>
         <div class="app__pane app__pane--list">
           <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="Open" data-work="Replying" data-done="Replied">
             <div class="ui-win__bar">
@@ -147,292 +250,117 @@
     </div>
   </section>
 
-  <section class="section g2" id="features" aria-labelledby="features-h">
+  <section class="section hm-tags" id="clients" aria-labelledby="clients-h">
     <div class="wrap">
-      <div class="group">
-        <div class="section-head">
-          <h2 id="features-h">Each sub-account runs the client&rsquo;s front desk. <span class="muted">Bookings, payments, follow-ups and roles.</span></h2>
-        </div>
-        <div class="grid">
-          <article class="card card--row span-6">
-            <h3>Takes bookings on a public page</h3>
-            <p>Every calendar gets a booking link. The slot lands in the calendar and the contact gets a text reminder. <a class="link" href="/product/bookings">Bookings</a></p>
-            <div class="panel panel--flush">
-              <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:calc(100% - 180px);--ay-sm:calc(100% - 180px)">
-                <div class="ui ui-notify" data-ui="notify">
-                  <ul class="ui-notify__list" data-notify-list>
-                    <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="1">MC</span><span class="ui-note__text"><span class="ui-note__title">New booking<time>now</time></span><span class="ui-note__body">Cleaning, Thu 4:15 pm</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Open</span></li>
-                    <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Reminder texted<time>1d</time></span><span class="ui-note__body">Lea Varga, Fri 9:00 am</span></span></li>
-                    <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="5">JT</span><span class="ui-note__text"><span class="ui-note__title">Rescheduled<time>2d</time></span><span class="ui-note__body">Trial session moved to Mon</span></span></li>
-                  </ul>
-                </div>
-              </div></div>
-            </div>
-          </article>
-          <article class="card card--row span-6">
-            <h3>Sends invoices and payment links</h3>
-            <p>Send an invoice or a payment link by text or email; the client is paid by card through Stripe. <a class="link" href="/product/payments">Payments</a></p>
-            <div class="panel panel--flush">
-              <div class="stage stage--fade-b"><div class="at-rise to-edge" style="--w:400px;--ax:max(24px, 50% - 200px);--ay:56px;--ay-sm:24px">
-                <div class="ui ui-panel ui-stat" data-ui="stat" data-ui-opts='{"fill":true}' data-from="3120" data-to="4280" data-prefix="$">
-                  <div class="ui-stat__head">
-                    <div class="ui-stat__top">
-                      <span class="ui-stat__label">Paid by card</span>
-                      <span class="ui-stat__range">This month</span>
-                    </div>
-                    <div class="ui-stat__line">
-                      <span class="ui-stat__num" data-stat-num>$4,280</span>
-                      <span class="ui-stat__sub">from 23 invoices</span>
-                    </div>
-                  </div>
-                  <div class="ui-stat__chart">
-                    <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
-                      <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
-                      <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
-                      <g class="ui-stat__bars"><rect rx="3" x="0" y="70" width="21" height="50"/><rect rx="3" x="29" y="62" width="21" height="58"/><rect rx="3" x="58" y="74" width="21" height="46"/><rect rx="3" x="87" y="55" width="21" height="65"/><rect rx="3" x="116" y="60" width="21" height="60"/><rect rx="3" x="145" y="48" width="21" height="72"/><rect rx="3" x="174" y="52" width="21" height="68"/><rect rx="3" x="203" y="41" width="21" height="79"/><rect rx="3" x="232" y="45" width="21" height="75"/><rect rx="3" x="261" y="36" width="21" height="84"/><rect rx="3" x="290" y="39" width="21" height="81"/><rect rx="3" x="319" y="30" width="21" height="90"/><rect rx="3" x="348" y="33" width="21" height="87"/><rect rx="3" x="377" y="24" width="21" height="96"/></g>
-                    </svg>
-                    <div class="ui-stat__axis" aria-hidden="true"><span>Mar 1</span><span>Mar 15</span><span>Today</span></div>
-                  </div>
-                </div>
-              </div></div>
-            </div>
-          </article>
-        </div>
-      </div>
-      <div class="grid">
-        <article class="card card--row span-6">
-          <h3>Follows up on every new lead</h3>
-          <p>A workflow starts when a form is filled: a text within 5 minutes, an email the next day, a task for sales. <a class="link" href="/product/workflows">Workflows</a></p>
-          <div class="panel panel--flush">
-            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:56px;--ay-sm:24px" data-ui-loop>
-              <div class="ui ui-panel ui-checks" data-ui="checklist">
-                <div class="ui-checks__head">
-                  <div class="ui-title">Workflow: new website lead</div>
-                  <span class="ui-spacer"></span>
-                  <div class="ui-meta" data-checks-count>3 of 4</div>
-                </div>
-                <div class="ui-checks__bar"><i data-checks-bar style="--k:0.75"></i></div>
-                <ul class="ui-checks__list">
-                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Text the lead within 5 minutes</span></li>
-                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Add the tag Website lead</span></li>
-                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Create a task for sales</span></li>
-                  <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Email the price list next day</span></li>
-                </ul>
-              </div>
-            </div></div>
-          </div>
-        </article>
-        <article class="card card--row span-6">
-          <h3>Sets what each person can do</h3>
-          <p>Invite the client&rsquo;s staff as admins, staff or viewers; they only ever see their own sub-account. <a class="link" href="/product/team-roles">Team roles</a></p>
-          <div class="panel panel--flush">
-            <div class="stage stage--fade-b"><div class="at-right to-edge" style="--ax:32px;--ay:56px">
-              <div class="ui ui-panel ui-toggles" data-ui="toggles">
-                <div class="ui-head">
-                  <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
-                  <div class="ui-title">Front desk staff</div>
-                  <span class="ui-spacer"></span>
-                  <div class="ui-meta" data-tg-count>3 of 5 on</div>
-                </div>
-                <ul class="ui-toggles__list">
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Edit contacts</span><span class="ui-tg__sub">Add notes, tags and fields</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Edit contacts" tabindex="-1"><i></i></button></li>
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Delete contacts</span><span class="ui-tg__sub">Off unless you turn it on</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="Delete contacts" tabindex="-1"><i></i></button></li>
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Reply in conversations</span><span class="ui-tg__sub">SMS, WhatsApp and email</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Reply in conversations" tabindex="-1"><i></i></button></li>
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Take payments</span><span class="ui-tg__sub">Invoices and payment links</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Take payments" tabindex="-1"><i></i></button></li>
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">See reports</span><span class="ui-tg__sub">Revenue and calls</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="See reports" tabindex="-1"><i></i></button></li>
-                </ul>
-              </div>
-            </div></div>
-          </div>
-        </article>
+      <h2 id="clients-h">One agency login. A separate account for every client.</h2>
+      <ul class="hm-rack">
+        <li class="hm-tag hm-tag--amber">
+          <p class="hm-tag__code" aria-hidden="true">RSD</p>
+          <h3>Riverside Dental</h3>
+          <dl><div><dt>Dr. Shah</dt><dd>Admin</dd></div><div><dt>Front desk</dt><dd>Staff</dd></div></dl>
+        </li>
+        <li class="hm-tag hm-tag--white">
+          <p class="hm-tag__code" aria-hidden="true">NGY</p>
+          <h3>Northgate Gym</h3>
+          <dl><div><dt>Coach Tate</dt><dd>Admin</dd></div><div><dt>Reception</dt><dd>Viewer</dd></div></dl>
+        </li>
+        <li class="hm-tag hm-tag--blue">
+          <p class="hm-tag__code" aria-hidden="true">ALR</p>
+          <h3>Alder Roofing</h3>
+          <dl><div><dt>Sam Brook</dt><dd>Admin</dd></div><div><dt>Site crew</dt><dd>Staff</dd></div></dl>
+        </li>
+        <li class="hm-tag hm-tag--new">
+          <p class="hm-tag__code" aria-hidden="true">+</p>
+          <h3>Your next client</h3>
+          <dl><div><dt>Ready in</dt><dd>A few questions</dd></div></dl>
+        </li>
+      </ul>
+      <div class="hm-tags__foot">
+        <p><strong>They see only theirs.</strong> Staff sign in to their own account and never to another client&rsquo;s. <a class="link" href="/product/team-roles">Team roles</a></p>
+        <p><strong>It can carry your name.</strong> From the Team plan, the app shows your logo. From Agency, you sell it as your own. <a class="link" href="/product/saas-mode">SaaS mode</a></p>
       </div>
     </div>
   </section>
 
-  <section class="section" id="platform" aria-labelledby="platform-h">
+  <section class="section ground-inverse hm-fares" id="pricing" aria-labelledby="pricing-h">
     <div class="wrap">
-      <div class="section-head section-head--split">
-        <div>
-          <h2 id="platform-h">Everything a client account needs. <span class="muted">From the first visit to the repeat customer.</span></h2>
-        </div>
-        <a class="link" href="/features">See every feature</a>
-      </div>
-      <div class="stages">
-        <div class="tabs" role="tablist" aria-label="Stages of a customer">
-          <button class="tab" type="button" role="tab" id="stage-tab-capture" aria-controls="stage-capture" aria-selected="true">Capture</button>
-          <button class="tab" type="button" role="tab" id="stage-tab-nurture" aria-controls="stage-nurture" aria-selected="false">Nurture</button>
-          <button class="tab" type="button" role="tab" id="stage-tab-close" aria-controls="stage-close" aria-selected="false">Close</button>
-          <button class="tab" type="button" role="tab" id="stage-tab-keep" aria-controls="stage-keep" aria-selected="false">Keep</button>
-          <button class="tab" type="button" role="tab" id="stage-tab-run" aria-controls="stage-run" aria-selected="false">Run the agency</button>
-        </div>
-        <div role="tabpanel" id="stage-capture" aria-labelledby="stage-tab-capture">
-          <div class="grid">
-            <article class="card span-4 stack-3"><h3><a href="/product/sites">Websites and funnels</a></h3><p>Pages built from sections, published on a link or the client&rsquo;s own domain.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/sites#forms">Forms</a></h3><p>Every submission creates or updates a contact, with UTM source kept.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/features#leads">Chat widget</a></h3><p>A chat bubble for the client&rsquo;s website that lands in the same inbox.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/bookings">Booking pages</a></h3><p>A public page per calendar that turns visitors into appointments.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/inbox">Missed-call text back</a></h3><p>A missed call can start a workflow that texts the caller back.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/crm">Contact import</a></h3><p>Bring existing lists in from CSV, mapped to fields and tags.</p></article>
-          </div>
-        </div>
-        <div role="tabpanel" id="stage-nurture" aria-labelledby="stage-tab-nurture" hidden>
-          <div class="grid">
-            <article class="card span-4 stack-3"><h3><a href="/product/inbox">One inbox</a></h3><p>SMS, WhatsApp, email and calls on one thread per contact.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/marketing">Email and SMS campaigns</a></h3><p>Send to a filtered list, with Do Not Disturb respected per channel.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/workflows">Workflows</a></h3><p>Texts, emails, tags and waits that run on their own.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/ai-agents">AI agents</a></h3><p>Answer SMS, WhatsApp and email from the client&rsquo;s business info and FAQs, or suggest replies.</p></article>
-          </div>
-        </div>
-        <div role="tabpanel" id="stage-close" aria-labelledby="stage-tab-close" hidden>
-          <div class="grid">
-            <article class="card span-4 stack-3"><h3><a href="/product/crm">Pipelines</a></h3><p>Opportunities on a drag-and-drop board, with values and stages per pipeline.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/documents">Proposals and contracts</a></h3><p>Send a document for e-signature, with reminders and an audit trail.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/payments">Invoices and payment links</a></h3><p>Paid by card through the client&rsquo;s own Stripe account.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/bookings">Appointments</a></h3><p>Reminders, and self-service rescheduling from the confirmation.</p></article>
-          </div>
-        </div>
-        <div role="tabpanel" id="stage-keep" aria-labelledby="stage-tab-keep" hidden>
-          <div class="grid">
-            <article class="card span-4 stack-3"><h3><a href="/product/reputation">Review requests</a></h3><p>Ask for a review by text or email, and show the best on the website.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/memberships">Courses and memberships</a></h3><p>Drip lessons and paid access in a member portal.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/payments">Subscriptions</a></h3><p>Recurring payments and coupons for repeat customers.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/reporting">Reporting</a></h3><p>Where leads came from, calls, appointments and sales, per client.</p></article>
-          </div>
-        </div>
-        <div role="tabpanel" id="stage-run" aria-labelledby="stage-tab-run" hidden>
-          <div class="grid">
-            <article class="card span-4 stack-3"><h3><a href="/product/team-roles">Team roles</a></h3><p>Admin, staff or viewer per sub-account, module by module.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/features#agency">Snapshots</a></h3><p>Copy a ready-made setup into a new client account.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/features#agency">White-label</a></h3><p>Your name, logo and colours on the app your clients see.</p></article>
-            <article class="card span-4 stack-3"><h3><a href="/product/saas-mode">SaaS mode</a></h3><p>Sell your own plans and resell usage with your markup.</p></article>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section ground-inverse" id="integrations" aria-labelledby="integrations-h" data-moment="line-carries-colour" data-moment-opts='{"from": "base"}'>
-    <div class="wrap">
-      <div class="grid grid--top">
-        <div class="span-5 stack-6">
-          <h2 id="integrations-h">Works with Twilio, Stripe and your mailbox</h2>
-          <p class="t-lead">Each sub-account connects its own Twilio number for SMS, WhatsApp and calls, Stripe for card payments, and Gmail or Outlook for email.</p>
-          <ul class="rows">
-            <li><span class="rows__name">SMS</span><span class="rows__value">$0.0079 a segment</span></li>
-            <li><span class="rows__name">Outbound calls</span><span class="rows__value">$0.018 a minute</span></li>
-            <li><span class="rows__name">Email</span><span class="rows__value">$0.675 per 1,000</span></li>
-          </ul>
-          <div style="display:flex;flex-wrap:wrap;gap:var(--s-4) var(--s-6)">
-            <a class="link" href="/integrations">All integrations</a>
-            <a class="link" href="/pricing#usage">All usage prices</a>
-          </div>
-        </div>
-        <div class="frame frame--split frame--lit span-6 start-7">
-          <div class="dg" data-diagram='{"layout":"hub","alt":"Inasuitcase connects Twilio, WhatsApp, Stripe, Gmail, SendGrid and Google Calendar.","center":{"label":"Inasuitcase","icon":"ui:layers"},"spokes":[{"label":"Twilio","icon":"twilio"},{"label":"WhatsApp","icon":"whatsapp"},{"label":"Stripe","icon":"stripe"},{"label":"Gmail","icon":"gmail"},{"label":"SendGrid","icon":"sendgrid"},{"label":"Google Calendar","icon":"google-calendar"}]}'></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="pricing" aria-labelledby="pricing-h">
-    <div class="wrap">
-      <div class="section-head">
-        <h2 id="pricing-h">Prices per agency. <span class="muted">Try any package free for 14 days.</span></h2>
-        <a class="link" href="/pricing#compare">Compare plans in detail</a>
-      </div>
       <div data-pricing>
-        <div class="cycle" role="group" aria-label="How often you pay" data-cycle-switch>
-          <button type="button" data-cycle="monthly" aria-pressed="false">Monthly</button>
-          <button type="button" data-cycle="quarterly" aria-pressed="false">Quarterly</button>
-          <button type="button" data-cycle="yearly" aria-pressed="true">Annual</button>
+        <div class="hm-fares__head">
+          <h2 id="pricing-h">Pick your plan. Try it free.</h2>
+          <div class="hm-fares__cycle">
+            <div class="cycle" role="group" aria-label="How often you pay" data-cycle-switch>
+              <button type="button" data-cycle="monthly" aria-pressed="false">Monthly</button>
+              <button type="button" data-cycle="quarterly" aria-pressed="false">Quarterly</button>
+              <button type="button" data-cycle="yearly" aria-pressed="true">Annual</button>
+            </div>
+            <p class="t-small">Pay for the year at once and save up to 29%</p>
+          </div>
         </div>
-        <p class="cycle__note t-small">Pay for the year at once and save up to 29%</p>
-        <div class="grid plan-grid">
-        <article class="card card--plan plan-card span-3">
-          <div class="plan-card__top" data-offer-ends="2027-01-01T08:00:00.000Z"><h3>Solo</h3><span class="badge badge--offer" data-offer-live>2 months free</span></div>
-          <p class="t-small muted plan-card__for">For a new agency with one or two clients</p>
-          <p class="price"><span class="t-stat" data-cycle-monthly="$69" data-cycle-quarterly="$59" data-cycle-yearly="$49">$49</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 14%" data-cycle-yearly="Save 29%">Save 29%</span></p>
-          <div data-offer-ends="2027-01-01T08:00:00.000Z"><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-live>Get 2 months free</a><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-over hidden>Try Solo free</a></div>
-          <ul class="checks">
-            <li>2 client accounts</li>
-            <li>Unlimited users</li>
-            <li>Up to 100,000 contacts in each</li>
-            <li>Inbox, calendars, pipelines and payments</li>
-            <li>Workflows, email campaigns and websites</li>
-          </ul>
-        </article>
-        <article class="card card--plan plan-card span-3 is-featured">
-          <div class="plan-card__top"><h3>Team</h3><span class="badge">Most popular</span></div>
-          <p class="t-small muted plan-card__for">For an agency that is adding clients</p>
-          <p class="price"><span class="t-stat" data-cycle-monthly="$119" data-cycle-quarterly="$109" data-cycle-yearly="$99">$99</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
-          <a class="btn btn--primary" href="/signup?plan=team">Try Team free</a>
-          <ul class="checks">
-            <li>5 client accounts</li>
-            <li>Unlimited users</li>
-            <li>Up to 200,000 contacts in each</li>
-            <li>Everything in Solo</li>
-            <li>Your own name and logo on the app</li>
-            <li>Copy a ready-made setup to new clients</li>
-            <li>Courses and memberships</li>
-          </ul>
-        </article>
-        <article class="card card--plan plan-card span-3">
-          <div class="plan-card__top"><h3>Agency</h3></div>
-          <p class="t-small muted plan-card__for">For an agency that resells the software</p>
-          <p class="price"><span class="t-stat" data-cycle-monthly="$239" data-cycle-quarterly="$219" data-cycle-yearly="$199">$199</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
-          <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency free</a>
-          <ul class="checks">
-            <li>20 client accounts</li>
-            <li>Unlimited users</li>
-            <li>Unlimited contacts</li>
-            <li>Everything in Team</li>
-            <li>Sell the software as your own plans</li>
-            <li>Set your own prices for messages and calls</li>
-            <li>AI agents included</li>
-          </ul>
-        </article>
-        <article class="card card--plan plan-card span-3">
-          <div class="plan-card__top"><h3>Enterprise</h3></div>
-          <p class="t-small muted plan-card__for">For a large agency, with no limits</p>
-          <p class="price"><span class="t-stat" data-cycle-monthly="$499" data-cycle-quarterly="$449" data-cycle-yearly="$399">$399</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 10%" data-cycle-yearly="Save 20%">Save 20%</span></p>
-          <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise free</a>
-          <ul class="checks">
-            <li>Unlimited client accounts</li>
-            <li>Unlimited users</li>
-            <li>Unlimited contacts</li>
-            <li>Everything in Agency</li>
-          </ul>
-        </article>
-        </div>
+        <ul class="hm-tickets">
+          <li class="hm-ticket">
+            <div class="hm-ticket__main">
+              <div class="hm-ticket__name"><h3>Solo</h3><p>For a new agency with one or two clients</p></div>
+              <p class="hm-ticket__seats"><b>2</b> client accounts</p>
+              <p class="hm-ticket__bag">Inbox, calendars, pipelines, invoices, workflows, email campaigns and websites. Up to 100,000 contacts in each account.</p>
+            </div>
+            <div class="hm-ticket__stub">
+              <p class="hm-ticket__price"><span class="t-stat" data-cycle-monthly="$69" data-cycle-quarterly="$59" data-cycle-yearly="$49">$49</span><span>a month</span></p>
+              <p class="hm-ticket__billed"><span data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span></p>
+              <div data-offer-ends="2027-01-01T08:00:00.000Z"><a class="btn btn--secondary" href="/signup?plan=solo" data-offer-live>Get 2 months free</a><a class="btn btn--secondary" href="/signup?plan=solo" data-offer-over hidden>Try Solo free</a></div>
+            </div>
+          </li>
+          <li class="hm-ticket hm-ticket--best">
+            <div class="hm-ticket__main">
+              <div class="hm-ticket__name"><h3>Team <span class="badge">Most popular</span></h3><p>For an agency that is adding clients</p></div>
+              <p class="hm-ticket__seats"><b>5</b> client accounts</p>
+              <p class="hm-ticket__bag">Everything in Solo, your own name and logo, ready-made setups for new clients, and courses. Up to 200,000 contacts in each.</p>
+            </div>
+            <div class="hm-ticket__stub">
+              <p class="hm-ticket__price"><span class="t-stat" data-cycle-monthly="$119" data-cycle-quarterly="$109" data-cycle-yearly="$99">$99</span><span>a month</span></p>
+              <p class="hm-ticket__billed"><span data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span></p>
+              <a class="btn btn--primary" href="/signup?plan=team">Try Team free</a>
+            </div>
+          </li>
+          <li class="hm-ticket">
+            <div class="hm-ticket__main">
+              <div class="hm-ticket__name"><h3>Agency</h3><p>For an agency that resells the software</p></div>
+              <p class="hm-ticket__seats"><b>20</b> client accounts</p>
+              <p class="hm-ticket__bag">Everything in Team, AI agents, your own plans to sell, and your own prices for messages and calls. Unlimited contacts.</p>
+            </div>
+            <div class="hm-ticket__stub">
+              <p class="hm-ticket__price"><span class="t-stat" data-cycle-monthly="$239" data-cycle-quarterly="$219" data-cycle-yearly="$199">$199</span><span>a month</span></p>
+              <p class="hm-ticket__billed"><span data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span></p>
+              <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency free</a>
+            </div>
+          </li>
+          <li class="hm-ticket">
+            <div class="hm-ticket__main">
+              <div class="hm-ticket__name"><h3>Enterprise</h3><p>For a large agency, with no limits</p></div>
+              <p class="hm-ticket__seats"><b>No limit</b> on client accounts</p>
+              <p class="hm-ticket__bag">Everything in Agency, for as many clients and contacts as you like.</p>
+            </div>
+            <div class="hm-ticket__stub">
+              <p class="hm-ticket__price"><span class="t-stat" data-cycle-monthly="$499" data-cycle-quarterly="$449" data-cycle-yearly="$399">$399</span><span>a month</span></p>
+              <p class="hm-ticket__billed"><span data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span></p>
+              <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise free</a>
+            </div>
+          </li>
+        </ul>
+        <p class="hm-fares__foot">Unlimited users on every plan. You pay for texts, calls and email as you use them. <a class="link" href="/pricing#usage">Usage prices</a> <a class="link" href="/pricing#compare">Compare plans</a></p>
       </div>
     </div>
   </section>
 
-  <section class="section" id="questions" aria-labelledby="questions-h">
+  <section class="section hm-ask" id="questions" aria-labelledby="questions-h">
     <div class="wrap">
-      <div class="grid grid--top">
-        <div class="span-5 stack-6">
-          <h2 id="questions-h">Questions</h2>
-          <p>Trials, failed payments, pausing and your data.</p>
-          <a class="link" href="/faq">All questions</a>
-          <dl class="stats" data-moment="counter-rolls">
-            <div><dt class="t-small muted">due today on a trial</dt><dd class="t-stat">$0</dd></div>
-            <div><dt class="t-small muted">days of free trial</dt><dd class="t-stat">14</dd></div>
-            <div><dt class="t-small muted">days of full access after a failed payment</dt><dd class="t-stat">21</dd></div>
-          </dl>
-        </div>
-        <div class="faq span-6 start-7">
-          <div class="faq__item"><h3>Do I need a card to try it?</h3><p>No. Pick a package and start. Nothing is due for 14 days, or for 60 days with the <a class="link" href="/holiday-offer">holiday offer</a>, and you can cancel before then.</p></div>
-          <div class="faq__item"><h3>What if a plan payment fails?</h3><p>Everything keeps working for 21 days. After that the agency is locked until the invoice is paid.</p></div>
-          <div class="faq__item"><h3>Is it hard to set up?</h3><p>No. There is no code to write: you answer a few questions and it builds your first account. <a class="link" href="/help-desk">The help center</a> has the steps for everything else.</p></div>
-          <div class="faq__item"><h3>Can I pause my plan instead of cancelling?</h3><p>Yes. The pause plan costs $27 a month: nobody can sign in, and every contact, site and setting is kept.</p></div>
-          <div class="faq__item"><h3>What happens to our data if we cancel a plan?</h3><p>It is kept for 90 days after access ends. Reactivate before then and everything is back; after that it is deleted.</p></div>
-          <div class="faq__item"><h3>Can my clients sign in to the CRM?</h3><p>Yes. Invite them as admins, staff or viewers of their own sub-account. They never see your other clients.</p></div>
-        </div>
+      <div class="hm-ask__head"><h2 id="questions-h">Questions people ask first</h2><a class="link" href="/faq">All questions</a></div>
+      <div class="hm-ask__list">
+        <div class="faq__item"><h3>Do I need a card to try it?</h3><p>No. Pick a plan and start. Nothing is due for 14 days, or for 60 days with the <a class="link" href="/holiday-offer">holiday offer</a>, and you can cancel before then.</p></div>
+        <div class="faq__item"><h3>Is it hard to set up?</h3><p>No. You answer a few questions and it builds your first account. <a class="link" href="/help-desk">The help center</a> has the steps for everything else.</p></div>
+        <div class="faq__item"><h3>Can my clients sign in?</h3><p>Yes. Invite them as admins, staff or viewers of their own account. They never see your other clients.</p></div>
+        <div class="faq__item"><h3>What if a payment fails?</h3><p>Everything keeps working for 21 days. After that the agency is locked until the invoice is paid.</p></div>
+        <div class="faq__item"><h3>Can I pause instead of cancelling?</h3><p>Yes. Pausing costs $27 a month. Nobody can sign in, and every contact, site and setting is kept.</p></div>
+        <div class="faq__item"><h3>What happens to our data if we leave?</h3><p>It is kept for 90 days after access ends. Come back before then and everything is there; after that it is deleted.</p></div>
       </div>
     </div>
   </section>

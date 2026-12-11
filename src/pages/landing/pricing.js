@@ -4,6 +4,8 @@
  * and the offer as it stands.
  */
 
+const lessMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+
 /** [data-pricing]: the Monthly / Quarterly / Annual switch fills every element with data-cycle-* texts. */
 export function initPricing(host) {
   const offs = [];
@@ -12,7 +14,12 @@ export function initPricing(host) {
     const onClick = (e) => {
       const cycle = e.currentTarget.getAttribute("data-cycle");
       buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-cycle") === cycle)));
-      box.querySelectorAll("[data-cycle-monthly]").forEach((el) => { el.textContent = el.getAttribute(`data-cycle-${cycle}`); });
+      box.querySelectorAll("[data-cycle-monthly]").forEach((el) => {
+        const text = el.getAttribute(`data-cycle-${cycle}`);
+        if (el.textContent === text) return;
+        el.textContent = text;
+        if (!lessMotion()) el.animate?.([{ opacity: 0, transform: "translateY(.45em)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      });
     };
     buttons.forEach((b) => b.addEventListener("click", onClick));
     offs.push(() => buttons.forEach((b) => b.removeEventListener("click", onClick)));

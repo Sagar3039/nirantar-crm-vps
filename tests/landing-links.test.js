@@ -66,6 +66,10 @@ describe('marketing pages: no dead links', () => {
         }
         const [pq, hash] = href.split('#');
         const p = pq.split('?')[0];
+        if (p.startsWith('/taste/assets/')) { // a picture inside a drawing: <image href>
+          assert.ok(fs.existsSync(path.join(__dirname, '../public', p)), `${route}: ${href} is not a file`);
+          continue;
+        }
         if (APP_LINKS.has(p) || EXTERNAL_LINKS.has(href)) continue;
         assert.ok(isMarketingPath(p), `${route}: ${href} is not a page`);
         if (hash) assert.ok(ids(fullHtml(p)).has(hash), `${route}: ${href} - no #${hash} on ${p}`);
