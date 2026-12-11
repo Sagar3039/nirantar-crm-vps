@@ -21,6 +21,7 @@ export function readSignedIn(cookie = document.cookie, loc = window.location) {
     const v = JSON.parse(decodeURIComponent(raw.slice(HINT_COOKIE.length + 1)));
     const name = String(v?.n || "").trim().slice(0, 80);
     const u = new URL(v?.o);
+    if (u.hostname === PARENT) return null; // left from when people could sign in on the website's own address
     const ours = u.origin === loc.origin || (u.protocol === "https:" && domainOf(u.hostname) !== "" && domainOf(loc.hostname) !== "");
     return name && ours ? { name, origin: u.origin } : null;
   } catch {

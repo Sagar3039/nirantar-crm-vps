@@ -315,10 +315,10 @@ status = { configured: false, enabled: true, plan: { included: true }, available
 await getAiStatus('acc1', { force: true });
 await mount(h(() => { const [v, setV] = React.useState('Hi'); return h(AiAssistMenu, { value: v, onChange: setV, label: 'AI' }); }));
 const b = btn('AI');
-check('not set up: the button stays visible and says why', Boolean(b) && /not set up/.test(b.getAttribute('title') || ''), b?.getAttribute('title'));
+check('not set up: the button stays visible and says why', Boolean(b) && /isn't available right now/.test(b.getAttribute('title') || ''), b?.getAttribute('title'));
 const before = runs().length;
 await click(b, 'AI');
-check('the panel explains instead of offering actions; no request is made', /not set up/.test(text(panel())) && !btn('Shorten', panel()) && runs().length === before, text(panel()).slice(0, 200));
+check('the panel explains instead of offering actions; no request is made', /isn't available right now/.test(text(panel())) && !btn('Shorten', panel()) && runs().length === before, text(panel()).slice(0, 200));
 await unmount();
 
 check('no React errors or unhandled rejections', errors.length === 0, errors.join(' | '));

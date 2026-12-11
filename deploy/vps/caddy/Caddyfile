@@ -283,6 +283,21 @@
 	}
 	redir @statusRoot /status 302
 
+	# Two addresses: the public website is on the apex, the CRM (sign-in included) on crm.*. A page opened on the other
+	# one moves there. 302, so browsers do not remember it. The app does the same while moving around inside it
+	# (src/lib/brandAddress.js; tests/brand-address.test.js keeps the two lists in step). Pages customers' customers open
+	# (/book, /f, /pay, /sign, /s, /portal ...), /help-desk and /api stay on whichever address they were opened.
+	@appElsewhere {
+		host {$BRAND_APEX} support.{$BRAND_APEX} status.{$BRAND_APEX}
+		path /login /login/* /signup /signup/* /join/* /invite/* /no-access /account/* /platform /platform/* /dashboard /dashboard/* /launchpad /launchpad/* /sub-accounts /sub-accounts/* /contacts /contacts/* /pipelines /pipelines/* /campaigns /campaigns/* /automations /automations/* /reports /reports/* /team /team/* /snapshots /snapshots/* /reselling /reselling/* /add-ons /add-ons/* /affiliate /affiliate/* /templates /templates/* /ideas /ideas/* /suggestions /suggestions/* /support /support/* /notifications /notifications/* /settings /settings/* /custom/* /prospecting /partners /university /mobile-app /desktop-app /marketplace
+	}
+	redir @appElsewhere https://crm.{$BRAND_APEX}{uri} 302
+	@siteOnCrm {
+		host crm.{$BRAND_APEX}
+		path /pricing /holiday-offer /integrations /faq /privacy /terms /features /compare /product/*
+	}
+	redir @siteOnCrm https://{$BRAND_APEX}{uri} 302
+
 	# Help site: static files of the docs release (docs-site/build.mjs). Pretty URLs are folders with index.html
 	# (/contacts/tags -> /contacts/tags/ by file_server); hashed /assets/* are immutable; a missing page gets the
 	# site's own 404.html with status 404. The docs host serves only the help site: this handle wins over app_site's

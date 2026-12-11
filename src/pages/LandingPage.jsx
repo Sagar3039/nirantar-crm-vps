@@ -7,6 +7,7 @@ import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
 import { initAccountNav } from "@/lib/signedInHint";
+import { rightAddress } from "@/lib/brandAddress";
 import { initCalculators } from "./landing/calculator";
 import { initOffer, initPricing } from "./landing/pricing.js";
 import { t as tr } from "@/i18n";
@@ -160,8 +161,12 @@ export function MarketingPage({ path = "/" }) {
     const onClick = (e) => {
       const a = e.target.closest?.("a[href^='/']");
       if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      // The CRM has its own address: let the browser go there.
+      const url = new URL(a.getAttribute("href"), window.location.origin);
+      const elsewhere = rightAddress({ hostname: window.location.hostname, pathname: url.pathname, search: url.search, hash: url.hash });
       e.preventDefault();
-      navigate(a.getAttribute("href"));
+      if (elsewhere) window.location.assign(elsewhere);
+      else navigate(a.getAttribute("href"));
     };
     host.addEventListener("click", onClick);
     return () => host.removeEventListener("click", onClick);

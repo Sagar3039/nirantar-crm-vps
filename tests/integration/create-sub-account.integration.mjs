@@ -163,7 +163,7 @@ check('step 2: business details', Boolean(document.getElementById('cw-address'))
 check('time zone starts at the default', document.getElementById('cw-timezone').value === 'Asia/Kolkata');
 await setValue(document.getElementById('cw-country'), 'Australia');
 check('the country sets the time zone', document.getElementById('cw-timezone').value === 'Australia/Sydney', document.getElementById('cw-timezone').value);
-check('the time zone shows the default phone number', text().includes('Sets the default phone number: AU, area code 2 (New South Wales).'), text().slice(0, 300));
+check('the time zone shows the default phone number', text().includes('New phone numbers come from AU, area code 2 (New South Wales).'), text().slice(0, 300));
 await setValue(document.getElementById('cw-timezone'), 'America/Chicago');
 await setValue(document.getElementById('cw-country'), 'United States');
 check('a time zone the person picked is kept when the country changes', document.getElementById('cw-timezone').value === 'America/Chicago');

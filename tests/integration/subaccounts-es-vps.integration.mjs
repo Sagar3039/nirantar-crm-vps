@@ -76,7 +76,7 @@ await act(async () => { const s = byId('cw-country'); s.value = 'United States';
 await settle(3);
 await act(async () => { const s = byId('cw-timezone'); s.value = 'America/Chicago'; s.dispatchEvent(new t.w.Event('change', { bubbles: true })); });
 await settle(3);
-check('step 2: the time zone hint in Spanish', /Define el número de teléfono predeterminado: US, código de área 312/.test(text()), text().slice(0, 700));
+check('step 2: the time zone hint in Spanish', /Los números nuevos serán de US, código de área 312/.test(text()), text().slice(0, 700));
 await typeInto(byId('cw-bemail'), 'not-an-email');
 await click(btn('Siguiente'));
 check('step 2: the e-mail error in Spanish', text().includes('Esa dirección de correo no parece válida.'), text().slice(0, 600));

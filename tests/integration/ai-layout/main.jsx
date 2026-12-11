@@ -26,6 +26,8 @@ installStoreApi({ mock, auth, window }); // Firebase-zero: the contact / phone r
 const t0 = Date.now() - 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 mock.store.clear();
+// a connected phone number, so the composer opens on SMS (without one it starts on Email)
+mock.callables.getTwilioNumbers = () => ({ assigned: ["+18005550100"], defaultNumber: "+18005550100" });
 mock.store.set("SubAccount/acc1", { name: "Acme", timezone: "Asia/Kolkata" });
 mock.store.set("Users/u1", { display_name: "Agent", email: "agent@example.com" });
 mock.store.set("Contact/c1", { sub_account_id: "acc1", first_name: "Asha", last_name: "Rao", phone: "+919800000001", email: "asha@x.com", created_date: iso(t0) });

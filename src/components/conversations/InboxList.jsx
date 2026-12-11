@@ -217,6 +217,7 @@ export default function InboxList({
               <button
                 type="button"
                 onClick={onOpenGroups}
+                aria-label={t("inbox.list.group_by_question")}
                 className="relative inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                 title={t("inbox.list.group_hint")}
               >

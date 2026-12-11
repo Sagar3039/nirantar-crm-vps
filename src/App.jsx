@@ -1,4 +1,4 @@
-import { useState, Suspense } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import lazyWithRetry from '@/lib/lazyWithRetry';
 import PageLoader from '@/components/PageLoader';
 import { Toaster } from "@/components/ui/toaster"
@@ -25,6 +25,7 @@ import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths';
+import { rightAddress } from '@/lib/brandAddress';
 import '@/lib/errorReportingIdentity';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
@@ -127,6 +128,17 @@ const OnboardingGate = ({ show, onDone }) => {
       <OnboardingWizard onComplete={onDone} onDismiss={onDone} />
     </Suspense>
   );
+};
+
+/** The CRM is on crm.inasuitcase.com and the website on inasuitcase.com: a page opened on the other one moves. */
+const OnRightAddress = ({ children }) => {
+  const { pathname, search, hash } = useLocation();
+  const target = rightAddress({ hostname: window.location.hostname, pathname, search, hash });
+  // "/" on the CRM's address is its own sign-in page: no need to load the app again for it.
+  const here = target && target.startsWith(`${window.location.origin}/`);
+  useEffect(() => { if (target && !here) window.location.replace(target); }, [target, here]);
+  if (here) return <Navigate to={target.slice(window.location.origin.length)} replace />;
+  return target ? <PageLoader fullScreen /> : children;
 };
 
 const AuthenticatedApp = () => {
@@ -353,7 +365,7 @@ function App() {
         <Router>
           <ThemeHost />
           <LanguageHost />
-          <AuthenticatedApp />
+          <OnRightAddress><AuthenticatedApp /></OnRightAddress>
           <PwaHost />
         </Router>
         <Toaster />

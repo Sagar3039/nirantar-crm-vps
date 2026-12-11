@@ -96,6 +96,7 @@ const waveFiles = [
   'marketing-backend.test.js',
   'billing-backend.test.js',
   'app-origin-compose.test.js',
+  'brand-address.test.js',
   'business-profile.test.js',
   'no-online-payments.test.js',
   'opportunity-import.test.js',

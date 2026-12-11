@@ -120,7 +120,7 @@ check('landing: connect section with Major networks and Also available', text().
 const cards = [...document.querySelectorAll('[data-network]')].map((el) => el.getAttribute('data-network'));
 check('landing: nine network cards in the GHL order, no Community card', JSON.stringify(cards) === JSON.stringify(['facebook', 'instagram', 'linkedin', 'tiktok', 'youtube', 'pinterest', 'threads', 'bluesky', 'gbp']) && !text().includes('Community'), JSON.stringify(cards));
 const card = (id) => document.querySelector(`[data-network="${id}"]`);
-check('landing: a network the platform admin has not set up says so, with no Connect button', text(card('linkedin')).includes('Not set up by the platform admin') && !btn('Connect LinkedIn'));
+check('landing: a network the platform admin has not set up says so, with no Connect button', text(card('linkedin')).includes('Coming soon') && !btn('Connect LinkedIn'));
 check('landing: set-up networks offer Connect', Boolean(btn('Connect Facebook')) && Boolean(btn('Connect Bluesky')));
 check('landing: the client invite banner', text().includes('Need your client to connect accounts for you?') && Boolean(btn('Send social connect invite')));
 check('landing: the four feature cards', ['Bulk Scheduling with CSV', 'Evergreen Queue Post', 'Recurring Post', 'Generate Feed from RSS Post'].every((t) => text().includes(t)));

@@ -62,7 +62,7 @@ describe('appUrls: prerendered pages', () => {
     assert.ok(html.includes('<meta property="og:image" content="https://inasuitcase.com/og/nirantar-og.png" data-seo />'));
     assert.ok(html.includes('"@id":"https://inasuitcase.com/#organization"'));
     assert.equal(renderMarketingPage(shell, '/pricing', pageHtml('/pricing'), TODAY), html);
-    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://inasuitcase.com/login" data-seo />'));
+    assert.ok(renderAuthPage(shell, '/login').includes('<link rel="canonical" href="https://crm.inasuitcase.com/login" data-seo />'));
   });
 
   it('a configured origin replaces every URL in the head', () => {

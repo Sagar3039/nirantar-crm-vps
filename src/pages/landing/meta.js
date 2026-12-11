@@ -9,6 +9,7 @@
  * i18n: deliberately English (// i18n-ignore below): SEO head tags of the public marketing site and /login, /signup (prerendered at build, inLanguage "en"), not signed-in app text.
  */
 import { LANDING_PRICES } from "../../lib/landingPlanPrices.js";
+import { DEFAULT_APP_ORIGIN, DEFAULT_SITE_ORIGIN } from "../../lib/appUrls.js";
 import { SITE_NAME, SITE_ORIGIN, absoluteUrl, breadcrumbLd, headTags, organizationLd, websiteLd } from "../../lib/seo.js";
 
 export const MARKETING_META = {
@@ -242,8 +243,9 @@ export function marketingHead(path, html = "", origin = SITE_ORIGIN) {
 /** Head tags for /login and /signup. */
 export function authHead(path, origin = SITE_ORIGIN) {
   const m = AUTH_META[path];
-  return headTags({ title: m.title, description: m.description, path, origin });
+  // Sign-in is on the CRM's own address (src/lib/brandAddress.js).
+  return headTags({ title: m.title, description: m.description, path, origin: origin === DEFAULT_SITE_ORIGIN ? DEFAULT_APP_ORIGIN : origin });
 }
 
-/** Every URL that belongs in sitemap.xml. */
-export const SITEMAP_PATHS = [...Object.keys(MARKETING_META), "/signup", "/login"];
+/** Every URL that belongs in sitemap.xml (sign-in and sign-up are on the CRM's address). */
+export const SITEMAP_PATHS = Object.keys(MARKETING_META);

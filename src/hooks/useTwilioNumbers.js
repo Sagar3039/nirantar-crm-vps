@@ -50,7 +50,9 @@ export default function useTwilioNumbers(accountId) {
     } catch (err) {
       // Leaving the page cancels the call; that is not an error worth reporting.
       if (!alive.current) return;
-      console.error("Failed to load Twilio numbers:", err);
+      // No phone service connected yet is the normal start of a new account, not a fault.
+      const notConnected = err?.status === 412 || /failed-precondition$/.test(err?.code || "");
+      (notConnected ? console.debug : console.error)("Failed to load Twilio numbers:", err);
       setError(err);
     } finally {
       setLoading(false);

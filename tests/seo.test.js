@@ -53,7 +53,9 @@ describe('seo: page metadata', () => {
   it('canonical, og:url and twitter tags agree and are absolute', () => {
     for (const [route, head] of Object.entries(heads)) {
       const t = tagsOf(head);
-      assert.equal(t.canonical, absoluteUrl(route), route);
+      // sign-in and sign-up are on the CRM's own address
+      const auth = route === '/login' || route === '/signup';
+      assert.equal(t.canonical, auth ? `https://crm.inasuitcase.com${route}` : absoluteUrl(route), route);
       assert.equal(t['og:url'], t.canonical, route);
       assert.equal(t['og:title'], head.title, route);
       assert.equal(t['twitter:title'], head.title, route);

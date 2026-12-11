@@ -36,7 +36,7 @@ export async function startVpsPage({ path = `/account/${ACCOUNT}/dashboard`, qui
   w.HTMLElement.prototype.hasPointerCapture = () => false; w.HTMLElement.prototype.releasePointerCapture = () => {};
   w.requestAnimationFrame ??= (cb) => setTimeout(cb, 0); globalThis.requestAnimationFrame ??= w.requestAnimationFrame;
   const errors = [];
-  console.error = (...a) => { const m = String(a[0]); if (!quietErrors.some((q) => m.includes(q))) errors.push(m.slice(0, 300)); };
+  console.error = (...a) => { const m = String(a[0]); if (!quietErrors.some((q) => (q instanceof RegExp ? q.test(m) : m.includes(q)))) errors.push(m.slice(0, 300)); };
   console.warn = () => {};
   process.on('unhandledRejection', (e) => { errors.push(`unhandled: ${String(e?.message || e).slice(0, 200)}`); });
 

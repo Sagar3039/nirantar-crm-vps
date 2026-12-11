@@ -11,6 +11,8 @@
 import { JSDOM } from 'jsdom';
 import { fileURLToPath } from 'node:url';
 
+process.env.TZ = 'Asia/Kolkata'; // a visitor in India: a number typed without its country code is read as +91
+
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/settings', pretendToBeVisual: true });
 const w = dom.window;
 for (const k of Object.getOwnPropertyNames(w)) { if (!(k in globalThis)) { try { Object.defineProperty(globalThis, k, { get: () => w[k], set() {}, configurable: true }); } catch { /* ignore */ } } }
