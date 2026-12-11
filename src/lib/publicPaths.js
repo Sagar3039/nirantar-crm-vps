@@ -34,6 +34,7 @@ export const MARKETING_PATHS = [
   '/product/reporting',
   '/integrations',
   '/pricing',
+  '/holiday-offer',
   '/faq',
   '/privacy',
   '/terms',

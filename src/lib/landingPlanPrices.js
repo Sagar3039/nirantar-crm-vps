@@ -1,10 +1,11 @@
 /**
- * Prices shown on the public landing page, in whole dollars. The billing source of truth is PLANS in
- * functions/src/billing/core.js (cents; yearly = 10 months' price). tests/landing-pricing.test.js fails if these
- * ever stop matching it, so the page cannot advertise a price that checkout will not charge.
+ * Prices shown on the public pages, in whole dollars a month for each way of paying. The billing source of truth is
+ * PLANS in functions/src/billing/core.js (cents, whole cycle). tests/landing-pricing.test.js fails if these ever stop
+ * matching it, so the page cannot advertise a price that checkout will not charge.
  */
 export const LANDING_PRICES = {
-  starter: { monthly: 97, annual: 81 },
-  unlimited: { monthly: 297, annual: 248 },
-  agency_pro: { monthly: 497, annual: 414 },
+  solo: { monthly: 69, quarterly: 59, annual: 49 },
+  team: { monthly: 119, quarterly: 109, annual: 99 },
+  agency: { monthly: 239, quarterly: 219, annual: 199 },
+  enterprise: { monthly: 499, quarterly: 449, annual: 399 },
 };

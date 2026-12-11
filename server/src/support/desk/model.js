@@ -146,8 +146,8 @@ const CAPS = { docs: "bool", chatbot: "bool", open_case: "bool", live_chat: ["no
  * The support plan of each subscription plan (billing core.cjs PLANS), set in Support Desk > Settings. A plan not in the
  * list gets `default_tier`.
  */
-export const DEFAULT_BILLING_PLANS = Object.freeze({ starter: "gold", unlimited: "gold", agency_pro: "platinum" });
-export const BILLING_PLAN_LABELS = Object.freeze({ starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" });
+export const DEFAULT_BILLING_PLANS = Object.freeze({ solo: "gold", team: "gold", agency: "platinum", enterprise: "platinum", starter: "gold", unlimited: "gold", agency_pro: "platinum" });
+export const BILLING_PLAN_LABELS = Object.freeze({ solo: "Solo", team: "Team", agency: "Agency", enterprise: "Enterprise", starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" });
 /** Subscriptions that ended: Free support. */
 const ENDED_BILLING = new Set(["canceled", "expired", "trial_expired", "suspended"]);
 /** Billing accounts that never had a subscription: the support plan is the admin's (or the default). */

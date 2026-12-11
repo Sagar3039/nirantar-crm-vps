@@ -14,6 +14,7 @@ import teamRoles from "./pages/team-roles.html?raw";
 import saasMode from "./pages/saas-mode.html?raw";
 import integrations from "./pages/integrations.html?raw";
 import pricing from "./pages/pricing.html?raw";
+import holidayOffer from "./pages/holiday-offer.html?raw";
 import faq from "./pages/faq.html?raw";
 import privacy from "./pages/privacy.html?raw";
 import terms from "./pages/terms.html?raw";
@@ -39,6 +40,7 @@ const HTML_BY_FILE = {
   "pages/saas-mode.html": saasMode,
   "pages/integrations.html": integrations,
   "pages/pricing.html": pricing,
+  "pages/holiday-offer.html": holidayOffer,
   "pages/faq.html": faq,
   "pages/privacy.html": privacy,
   "pages/terms.html": terms,

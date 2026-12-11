@@ -81,7 +81,7 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
     const data = req.body || {};
     const action = String(data.action || "");
     const at = now();
-    if (action === "catalog") { await caller(req); return svc.catalog(pool); }
+    if (action === "catalog") { await caller(req); return svc.catalog(pool, at); }
     if (action === "card_setup") return { mode: "manual" };
     if (["tax_profile", "tax_profile_save", "trial_policy", "trial_policy_save"].includes(action)) {
       const c = await platformAdmin(req);
@@ -104,11 +104,7 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
       }
       case "start_trial": return svc.startTrial(pool, key, { planId: data.planId, interval: data.interval || "monthly", now: at });
       case "subscribe": return svc.subscribe(pool, key, { planId: data.planId, interval: data.interval || "monthly", by: t.caller.uid, now: at });
-      case "preview_plan_change": {
-        const plan = core.getPlan(data.planId);
-        if (!plan) throw new HttpError(400, "invalid-argument", "Unknown plan.");
-        return { plan_id: plan.id, interval: data.interval || "monthly", amount_cents: core.planPrice(plan, data.interval === "yearly" ? "yearly" : "monthly"), payment_mode: "manual" };
-      }
+      case "preview_plan_change": return svc.previewPlanChange(pool, key, { planId: data.planId, interval: data.interval || "monthly", now: at });
       case "cancel": return svc.cancelSubscription(pool, key, { immediately: Boolean(data.immediately), reason: data.reason || "user_canceled", now: at });
       case "admin_cancel": if (!admin) throw new HttpError(403, "permission-denied", "Only platform admins can do this."); return svc.cancelSubscription(pool, key, { immediately: data.immediately !== false, reason: data.reason || "admin_action", now: at });
       case "resume": return svc.resumeSubscription(pool, key, { now: at });

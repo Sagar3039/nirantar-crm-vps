@@ -1,3 +1,4 @@
+import { SIGNUP_PLAN_KEY } from '@/lib/planCycles';
 import React, { useState, useEffect, useRef } from 'react';
 import { vpsCallable } from "@/lib/vpsCallable";
 import { useAuth, REFERRAL_KEY } from '@/lib/AuthContext';
@@ -120,6 +121,10 @@ export default function Login({ defaultMode = 'login' }) {
 
   // Affiliate links: /signup?ref=CODE. Kept until the first profile is created (AuthContext sends and clears it).
   useEffect(() => {
+    const plan = new URLSearchParams(location.search).get('plan');
+    if (plan && /^[a-z_]{2,20}$/.test(plan)) {
+      try { localStorage.setItem(SIGNUP_PLAN_KEY, plan); } catch { /* storage unavailable */ }
+    }
     const ref = new URLSearchParams(location.search).get('ref');
     if (ref && /^[A-Za-z0-9]{4,32}$/.test(ref)) {
       try { localStorage.setItem(REFERRAL_KEY, ref.toUpperCase()); } catch { /* storage unavailable */ }

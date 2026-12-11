@@ -17,7 +17,7 @@ const microsToCents = (m) => Math.round((Number(m) || 0) / MICROS_PER_CENT);
 const TRIAL_DAYS = 14;
 const FOUNDING_DAYS = 365; // founding members: a free year, no card at signup
 const FOUNDING_SEATS = 100;
-const DEFAULT_TRIAL_PLAN = "unlimited";
+const DEFAULT_TRIAL_PLAN = "team";
 // GoHighLevel: a failed payment keeps FULL access for 21 days, retries continue for
 // up to 30 days, then the account is locked (help article 48001208376).
 const GRACE_DAYS = 21;
@@ -48,10 +48,70 @@ const STARTER_MODULES = [
 const UNLIMITED_MODULES = [...STARTER_MODULES, "memberships", "app_marketplace"];
 const PRO_MODULES = [...UNLIMITED_MODULES, "ai_agents"];
 
-/** Agency plans (GoHighLevel-style three-tier catalog). Platform admin editable later. */
+/**
+ * Agency plans. Prices are the whole amount paid at once for that billing cycle (1, 3 or 12 months); the longer the
+ * cycle, the less a month costs. `legacy` plans are no longer sold: agencies already on one keep it at its price.
+ */
 const PLANS = [
   {
+    id: "solo",
+    name: "Solo",
+    tagline: "For a new agency with one or two clients",
+    price_monthly: 6900, // $69 a month
+    price_quarterly: 17700, // $59 a month
+    price_yearly: 58800, // $49 a month
+    limits: { sub_accounts: 2, users: -1, contacts: 100000, media_storage_gb: -1 }, // contacts: per sub-account
+    modules: STARTER_MODULES,
+    features: {
+      white_label: false, api_access: false, saas_mode: false, snapshots: false,
+      rebilling: false, rebilling_markup: false, unlimited_sub_accounts: false, priority_support: false,
+    },
+  },
+  {
+    id: "team",
+    name: "Team",
+    tagline: "For an agency that is adding clients",
+    price_monthly: 11900, // $119
+    price_quarterly: 32700, // $109
+    price_yearly: 118800, // $99
+    limits: { sub_accounts: 5, users: -1, contacts: 200000, media_storage_gb: -1 },
+    modules: UNLIMITED_MODULES,
+    features: {
+      white_label: true, api_access: true, saas_mode: false, snapshots: true,
+      rebilling: true, rebilling_markup: false, unlimited_sub_accounts: false, priority_support: false,
+    },
+  },
+  {
+    id: "agency",
+    name: "Agency",
+    tagline: "For an agency that resells the software",
+    price_monthly: 23900, // $239
+    price_quarterly: 65700, // $219
+    price_yearly: 238800, // $199
+    limits: { sub_accounts: 20, users: -1, contacts: -1, media_storage_gb: -1 },
+    modules: PRO_MODULES,
+    features: {
+      white_label: true, api_access: true, saas_mode: true, rebilling_markup: true, snapshots: true,
+      rebilling: true, unlimited_sub_accounts: false, priority_support: true,
+    },
+  },
+  {
+    id: "enterprise",
+    name: "Enterprise",
+    tagline: "For a large agency, with no limits",
+    price_monthly: 49900, // $499
+    price_quarterly: 134700, // $449
+    price_yearly: 478800, // $399
+    limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 },
+    modules: PRO_MODULES,
+    features: {
+      white_label: true, api_access: true, saas_mode: true, rebilling_markup: true, snapshots: true,
+      rebilling: true, unlimited_sub_accounts: true, priority_support: true,
+    },
+  },
+  {
     id: "starter",
+    legacy: true,
     name: "Starter",
     tagline: "Everything you need to run one business",
     price_monthly: 9700,
@@ -65,6 +125,7 @@ const PLANS = [
   },
   {
     id: "unlimited",
+    legacy: true,
     name: "Unlimited",
     tagline: "Unlimited sub-accounts for growing agencies",
     price_monthly: 29700,
@@ -78,6 +139,7 @@ const PLANS = [
   },
   {
     id: "agency_pro",
+    legacy: true,
     name: "Agency Pro",
     tagline: "SaaS mode, rebilling and full white-label",
     price_monthly: 49700,
@@ -130,14 +192,28 @@ const SAAS_FEATURES = [
 
 const getPlan = (id) => PLANS.find((p) => p.id === id) || null;
 const getAddon = (id) => ADDONS.find((a) => a.id === id) || null;
-const planPrice = (plan, interval) => (interval === "yearly" ? plan.price_yearly : plan.price_monthly);
+/** Billing cycles -> months. */
+const INTERVAL_MONTHS = { monthly: 1, quarterly: 3, yearly: 12 };
+const INTERVALS = Object.keys(INTERVAL_MONTHS);
+const intervalMonths = (interval) => INTERVAL_MONTHS[interval] || 1;
+/** The whole amount of one billing cycle in cents; null when the plan is not sold for that cycle. */
+const planPrice = (plan, interval) => plan[`price_${INTERVAL_MONTHS[interval] ? interval : "monthly"}`] ?? null;
+/** The plans a new customer can choose. */
+const PLANS_ON_SALE = PLANS.filter((p) => !p.legacy);
+
+/**
+ * Holiday offer (/holiday-offer): a new agency that starts its free trial on this plan before ends_at gets a longer
+ * one. After it the plan's normal prices apply (src/pages/landing/pages/holiday-offer.html says the same).
+ */
+const TRIAL_OFFER = { id: "holiday-2026", plan_id: "solo", trial_days: 60, ends_at: "2027-01-01T08:00:00.000Z" }; // the end of 31 December in US Pacific time
+const trialOfferAt = (now = Date.now()) => (now < Date.parse(TRIAL_OFFER.ends_at) ? TRIAL_OFFER : null);
 
 // ---------------------------------------------------------------- time ----
 const DAY = 86400000;
 function addPeriod(fromMs, interval) {
   const d = new Date(fromMs);
   if (interval === "yearly") d.setUTCFullYear(d.getUTCFullYear() + 1);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
+  else d.setUTCMonth(d.getUTCMonth() + intervalMonths(interval));
   return d.getTime();
 }
 const periodKey = (ms) => {
@@ -245,7 +321,7 @@ function prorate({ oldPrice, newPrice, periodStart, periodEnd, now }) {
 function accountBasePrice(account) {
   if (account.plan_kind === "saas") return Number(account.price_cents) || 0;
   const plan = getPlan(account.plan_id);
-  return plan ? planPrice(plan, account.interval) : 0;
+  return plan ? planPrice(plan, account.interval) ?? 0 : 0;
 }
 
 // ---------------------------------------------------------------- usage ----
@@ -507,7 +583,7 @@ module.exports = {
   GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, SELF_DELETION_GRACE_DAYS, AGENCY_DELETION_GRACE_DAYS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
   PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
-  getPlan, getAddon, planPrice, addPeriod, periodKey,
+  getPlan, getAddon, planPrice, PLANS_ON_SALE, INTERVALS, intervalMonths, TRIAL_OFFER, trialOfferAt, addPeriod, periodKey,
   digitsOnly, luhnValid, cardBrand, validateCard, attachFailure, chargeOutcome,
   prorate, accountBasePrice, usageCost, smsSegments, smsEncoding, callMinutes, withMarkup, entitlementsFor, accessFor, subAccountAccess,
 };

@@ -105,7 +105,62 @@ main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 1
 .stages .card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* sections below the first screen are laid out when they come near the viewport: a faster first paint on slow
    phones; "auto" keeps the measured height once rendered, so scrolling and #anchors stay put */
-main > section:not(:first-of-type), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }`;
+main > section:not(:first-of-type), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+/* prices: the Monthly / Quarterly / Annual switch and the four package cards */
+[data-pricing] [hidden], [data-offer-ends] [hidden], .offer-strip[hidden] { display: none !important; }
+.cycle { display: inline-flex; align-self: center; width: max-content; max-width: 100%; margin: 0 auto; padding: 4px; gap: 2px; border: 1px solid var(--line-strong, rgba(255,255,255,.16)); border-radius: 999px; background: var(--p-surface); }
+.cycle button { min-height: 44px; padding: 0 clamp(14px, 2.4vw, 24px); border: 0; border-radius: 999px; background: transparent; color: var(--p-muted); font: 500 15px/1 var(--font-text); cursor: pointer; transition: background-color .15s, color .15s; }
+.cycle button:hover { color: var(--p-ink); }
+.cycle button[aria-pressed="true"] { background: var(--p-ink); color: var(--p-bg); }
+.cycle button:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+[data-pricing] { display: flex; flex-direction: column; }
+.cycle__note { align-self: center; margin: var(--s-3, 12px) 0 var(--s-6, 32px); color: var(--p-brand); text-align: center; }
+.plan-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.plan-card__for { min-height: 3em; }
+.plan-card .price { flex-wrap: wrap; }
+.plan-card__billed { min-height: 3em; font-variant-numeric: tabular-nums; }
+.plan-card__save { color: #4ade80; white-space: nowrap; }
+.plan-card__save:not(:empty)::before { content: "\\00b7\\00a0"; color: var(--p-muted); }
+@media (min-width: 640px) and (max-width: 1179px) { .plan-grid > .plan-card { grid-column: auto / span 6; } }
+@media (max-width: 639px) { .plan-card__for, .plan-card__billed { min-height: 0; } }
+.cmp__table--num { font-variant-numeric: tabular-nums; }
+.cmp__table .cmp__sub { display: block; font-size: 13px; color: var(--p-muted); }
+.cmp__table--num tbody th { width: auto; color: var(--p-ink); font-weight: 500; }
+.cmp__save { color: #4ade80; }
+@media (max-width: 639px) { .cmp__table .cmp__sub { display: none; } }
+.offer-strip { margin: 0; font-size: 15px; }
+.offer-strip a { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; padding: 10px 16px; border: 1px solid rgba(233,196,106,.4); border-radius: 12px; background: #0d2b20; color: #f7f1e1; text-decoration: none; }
+.offer-strip strong { color: #e9c46a; font-weight: 600; }
+.offer-strip span { text-decoration: underline; text-underline-offset: 3px; }
+/* /holiday-offer: evergreen ground with snow, a cream gift box, gold actions */
+main.page--holiday ~ .footer .closing__cta { display: none; }
+main.page > .section.holiday-hero, main.page > .section.holiday-end { background:
+    radial-gradient(circle at 12% 22%, rgba(255,255,255,.5) 0 1.5px, transparent 2px), radial-gradient(circle at 71% 64%, rgba(255,255,255,.35) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 43% 84%, rgba(255,255,255,.4) 0 2px, transparent 2.6px), radial-gradient(circle at 88% 14%, rgba(255,255,255,.3) 0 1.5px, transparent 2px),
+    radial-gradient(120% 90% at 80% 0%, #17523b 0%, #0d2b20 55%, #09180f 100%);
+  background-size: 220px 220px, 160px 160px, 300px 300px, 260px 260px, 100% 100%; }
+.holiday-hero__grid { align-items: center; row-gap: var(--s-8, 48px); }
+.holiday-hero h1, .holiday-over { max-width: 15ch; }
+.holiday-over { font-size: clamp(36px, 5vw, 60px); }
+.page--holiday .muted, .holiday-hero .t-lead, .holiday-end .t-lead { color: #cfdcd3; }
+.holiday-hero .hero__kicker { color: #f7f1e1; }
+.holiday-hero .hero__kicker .dot { background: #e9c46a; }
+.holiday-left:not(:empty) { margin-left: 6px; color: #e9c46a; font-weight: 600; white-space: nowrap; }
+.btn.holiday-btn { background: #e9c46a; color: #1b1503; border-color: transparent; }
+.btn.holiday-btn:hover { background: #f3d58a; }
+.gift { position: relative; padding: 76px clamp(24px, 3vw, 40px) 36px; border-radius: 16px; background: #fbf5e6; color: #1d2b22; box-shadow: 0 24px 60px rgba(0,0,0,.4); }
+.gift__ribbon { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(#b3261e, #b3261e) 0 30px / 100% 18px no-repeat; }
+.gift__bow { position: absolute; top: -22px; left: 50%; width: 132px; margin-left: -66px; fill: #b3261e; stroke: #8c1a14; stroke-width: 2; stroke-linejoin: round; }
+.gift p { color: inherit; margin: 0; }
+.gift__label { font-weight: 600; color: #12402d; }
+.gift .gift__price { margin-top: 6px; font-size: clamp(20px, 2vw, 24px); font-weight: 500; }
+.gift__price span { font-size: clamp(52px, 6vw, 76px); font-weight: 600; letter-spacing: -.04em; line-height: 1; color: #12402d; }
+.gift .gift__then { margin-top: 6px; color: #4b5a50; }
+.gift__list { list-style: none; margin: 20px 0 0; padding: 20px 0 0; border-top: 1px dashed #c9bd9d; display: grid; gap: 10px; }
+.gift__list li { position: relative; padding-left: 28px; line-height: 1.45; }
+.gift__list li::before { content: ""; position: absolute; left: 4px; top: .3em; width: 7px; height: 12px; border: solid #b3261e; border-width: 0 2.5px 2.5px 0; transform: rotate(40deg); }
+.holiday-end .wrap { align-items: center; text-align: center; }
+.holiday-end .btn-row { justify-content: center; }`;
 
 export const HTML_ATTRS = { lang: "en", "data-type": "software", "data-radius": "soft", "data-buttons": "solid", "data-ground": "sky", "data-motion": "" };
 export const KIT_META = [

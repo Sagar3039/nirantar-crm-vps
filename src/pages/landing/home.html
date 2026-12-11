@@ -10,7 +10,7 @@
   <section class="hero hero--split" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text grid hero__grid">
       <div class="hero__text span-5">
-        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>14-day free trial, then from $97 a month</p>
+        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>14-day free trial, then from $49 a month</p>
         <h1 id="hero-h">Your whole agency, <span class="brand-em">packed in one place</span></h1>
         <p class="hero__lead">Inasuitcase is the CRM for marketing agencies. Each of your clients gets a sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. You run all of them from one agency login.</p>
         <div class="btn-row">
@@ -335,50 +335,76 @@
   <section class="section" id="pricing" aria-labelledby="pricing-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="pricing-h">Prices per agency. <span class="muted">Try any plan free for 14 days.</span></h2>
+        <h2 id="pricing-h">Prices per agency. <span class="muted">Try any package free for 14 days.</span></h2>
         <a class="link" href="/pricing#compare">Compare plans in detail</a>
       </div>
-      <div class="grid">
-        <article class="card card--plan span-4">
-          <h3>Starter</h3>
-          <p class="t-small muted">For agencies with up to 3 clients</p>
-          <p class="price"><span class="t-stat">$97</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $970 a year, 2 months free</p>
-          <a class="btn btn--secondary" href="/signup">Try Starter</a>
+      <div data-pricing>
+        <div class="cycle" role="group" aria-label="How often you pay" data-cycle-switch>
+          <button type="button" data-cycle="monthly" aria-pressed="false">Monthly</button>
+          <button type="button" data-cycle="quarterly" aria-pressed="false">Quarterly</button>
+          <button type="button" data-cycle="yearly" aria-pressed="true">Annual</button>
+        </div>
+        <p class="cycle__note t-small">Pay for the year at once and save up to 29%</p>
+        <div class="grid plan-grid">
+        <article class="card card--plan plan-card span-3">
+          <div class="plan-card__top"><h3>Solo</h3></div>
+          <p class="t-small muted plan-card__for">For a new agency with one or two clients</p>
+          <p class="price"><span class="t-stat" data-cycle-monthly="$69" data-cycle-quarterly="$59" data-cycle-yearly="$49">$49</span><span class="t-small muted">a month</span></p>
+          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 14%" data-cycle-yearly="Save 29%">Save 29%</span></p>
+          <a class="btn btn--secondary" href="/signup?plan=solo">Try Solo</a>
           <ul class="checks">
-            <li>3 client sub-accounts</li>
-            <li>Unlimited team users and contacts</li>
+            <li>2 sub-accounts</li>
+            <li>Unlimited users</li>
+            <li>Up to 100,000 contacts in each sub-account</li>
             <li>Inbox, calendars, pipelines and payments</li>
-            <li>Workflows and email campaigns</li>
+            <li>Workflows, email campaigns and websites</li>
           </ul>
         </article>
-        <article class="card card--plan is-featured span-4">
-          <span class="badge">Most popular</span>
-          <h3>Unlimited</h3>
-          <p class="t-small muted">For agencies adding clients every month</p>
-          <p class="price"><span class="t-stat">$297</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $2,970 a year, 2 months free</p>
-          <a class="btn btn--primary" href="/signup">Try Unlimited</a>
+        <article class="card card--plan plan-card span-3 is-featured">
+          <div class="plan-card__top"><h3>Team</h3><span class="badge">Most popular</span></div>
+          <p class="t-small muted plan-card__for">For an agency that is adding clients</p>
+          <p class="price"><span class="t-stat" data-cycle-monthly="$119" data-cycle-quarterly="$109" data-cycle-yearly="$99">$99</span><span class="t-small muted">a month</span></p>
+          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
+          <a class="btn btn--primary" href="/signup?plan=team">Try Team</a>
           <ul class="checks">
-            <li>Unlimited client sub-accounts</li>
-            <li>API access and white-label branding</li>
-            <li>Account snapshots for new clients</li>
-            <li>Wallet rebilling at cost</li>
+            <li>5 sub-accounts</li>
+            <li>Unlimited users</li>
+            <li>Up to 200,000 contacts in each sub-account</li>
+            <li>Everything in Solo</li>
+            <li>White-label branding and API access</li>
+            <li>Account snapshots and memberships</li>
           </ul>
         </article>
-        <article class="card card--plan span-4">
-          <h3>Agency Pro</h3>
-          <p class="t-small muted">For agencies that resell the software</p>
-          <p class="price"><span class="t-stat">$497</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $4,970 a year, 2 months free</p>
-          <a class="btn btn--secondary" href="/signup">Try Agency Pro</a>
+        <article class="card card--plan plan-card span-3">
+          <div class="plan-card__top"><h3>Agency</h3></div>
+          <p class="t-small muted plan-card__for">For an agency that resells the software</p>
+          <p class="price"><span class="t-stat" data-cycle-monthly="$239" data-cycle-quarterly="$219" data-cycle-yearly="$199">$199</span><span class="t-small muted">a month</span></p>
+          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
+          <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency</a>
           <ul class="checks">
-            <li>Everything in Unlimited</li>
+            <li>20 sub-accounts</li>
+            <li>Unlimited users</li>
+            <li>Unlimited contacts</li>
+            <li>Everything in Team</li>
             <li>SaaS mode: sell your own plans</li>
-            <li>Rebilling with your own markup</li>
+            <li>Usage resold with your markup</li>
             <li>AI agents included</li>
           </ul>
         </article>
+        <article class="card card--plan plan-card span-3">
+          <div class="plan-card__top"><h3>Enterprise</h3></div>
+          <p class="t-small muted plan-card__for">For a large agency, with no limits</p>
+          <p class="price"><span class="t-stat" data-cycle-monthly="$499" data-cycle-quarterly="$449" data-cycle-yearly="$399">$399</span><span class="t-small muted">a month</span></p>
+          <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 10%" data-cycle-yearly="Save 20%">Save 20%</span></p>
+          <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise</a>
+          <ul class="checks">
+            <li>Unlimited sub-accounts</li>
+            <li>Unlimited users</li>
+            <li>Unlimited contacts</li>
+            <li>Everything in Agency</li>
+          </ul>
+        </article>
+        </div>
       </div>
     </div>
   </section>

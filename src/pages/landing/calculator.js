@@ -9,11 +9,15 @@
 import { LANDING_PRICES } from "../../lib/landingPlanPrices.js";
 
 /**
- * The cheapest plan that covers the setup: Starter has 3 client sub-accounts and no memberships; above that, or
- * with a tool marked needs="unlimited", Unlimited (prices from landingPlanPrices.js).
+ * The cheapest package that covers the setup, at its monthly price: by sub-accounts (2, 5, 20, no limit); memberships
+ * (a tool marked needs="team") start at Team.
  */
-export function planFor(clients, needsUnlimited = false) {
-  return clients <= 3 && !needsUnlimited ? { name: "Starter", price: LANDING_PRICES.starter.monthly } : { name: "Unlimited", price: LANDING_PRICES.unlimited.monthly };
+export function planFor(clients, needsTeam = false) {
+  const pick = (id, name) => ({ name, price: LANDING_PRICES[id].monthly });
+  if (clients <= 2 && !needsTeam) return pick("solo", "Solo");
+  if (clients <= 5) return pick("team", "Team");
+  if (clients <= 20) return pick("agency", "Agency");
+  return pick("enterprise", "Enterprise");
 }
 
 /** tools: [{ cost, on, needs }] (monthly price per client). Returns the monthly totals. */
@@ -22,7 +26,7 @@ export function calcTotals(clients, tools) {
   const used = tools.filter((t) => t.on);
   const perClient = used.reduce((s, t) => s + Math.max(0, Number(t.cost) || 0), 0);
   const separate = perClient * n;
-  const plan = planFor(n, used.some((t) => t.needs === "unlimited"));
+  const plan = planFor(n, used.some((t) => t.needs === "team"));
   return { clients: n, perClient, separate, plan, saving: Math.max(0, separate - plan.price), yearly: Math.max(0, separate - plan.price) * 12 };
 }
 

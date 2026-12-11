@@ -11,6 +11,7 @@ import { CardDialog, fmtDate, fmtMoney, Loading } from "./shared";
 import { AutoPayExplainer, LockedAction, ProcessingNotice, STAGE_LABEL, TestModeNotice, busyButtonProps, useMandateSetup } from "./razorpay";
 import { Segmented, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { CYCLES, SIGNUP_PLAN_KEY, bestSaving, cyclePrice, monthlyPrice } from "@/lib/planCycles";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import LegalLinks from "@/components/app/LegalLinks";
 import { Trans, useTranslation } from "@/i18n/react";
@@ -30,8 +31,8 @@ export default function StartTrialScreen() {
   const { accountId = null } = useParams();
   const ent = useEntitlements();
   const [cat, setCat] = useState(null);
-  const [planId, setPlanId] = useState("unlimited");
-  const [interval, setInterval_] = useState("monthly");
+  const [planId, setPlanId] = useState(() => { try { return localStorage.getItem(SIGNUP_PLAN_KEY) || "team"; } catch { return "team"; } }) /* chosen on the website: /signup?plan= */;
+  const [interval, setInterval_] = useState("yearly");
   const [cardOpen, setCardOpen] = useState(false);
   const canStart = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
 
@@ -75,12 +76,14 @@ export default function StartTrialScreen() {
   }
   if (!cat) return <Loading label={t("trial.loading")} />;
 
-  const plan = cat.plans.find((p) => p.id === planId) || cat.plans[0];
-  const price = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
-  const trialDays = cat.trial_days || 14;
+  const plan = cat.plans.find((p) => p.id === planId) || cat.plans.find((p) => p.id === "team") || cat.plans[0];
+  const price = cyclePrice(plan, interval);
+  const offer = cat.trial_offer?.plan_id === plan.id ? cat.trial_offer : null;
+  const trialDays = offer?.trial_days || cat.trial_days || 14;
   const firstCharge = new Date(Date.now() + trialDays * 86400000).toISOString();
 
   const rz = isRazorpay(provider);
+  const noCard = provider?.name === "manual"; // invoices are paid by bank transfer: nothing to set up now
   const setupUi = paymentSetupUi(provider);
   const planCurrency = catalogCurrency(cat, provider);
   const busy = starting || mandate.busy;
@@ -125,6 +128,12 @@ export default function StartTrialScreen() {
     }
   };
 
+  const startNoCard = async () => {
+    if (starting) return;
+    setStarting(true);
+    try { await start(); } catch (e) { toast.error(e.message); } finally { setStarting(false); }
+  };
+
   const joinFounding = async () => {
     setJoining(true);
     try {
@@ -137,7 +146,7 @@ export default function StartTrialScreen() {
 
   return (
     <div className="flex min-h-[80vh] items-center justify-center px-5 py-10">
-      <div className="w-full max-w-[880px]">
+      <div className="w-full max-w-[1080px]">
         {showFounding && (
           <div className="panel mb-8 flex flex-col items-start justify-between gap-4 border-primary/40 p-5 sm:flex-row sm:items-center">
             <div className="text-[13px] text-ink-2">
@@ -154,23 +163,23 @@ export default function StartTrialScreen() {
           <p className="mt-2 text-[13.5px] leading-6 text-ink-3">
             {rz
               ? t("trial.intro_autopay", { date: fmtDate(firstCharge) })
-              : t("trial.intro_card", { zero: fmtMoney(0, planCurrency, { trimZeros: true }), date: fmtDate(firstCharge) })}
+              : t(noCard ? "trial.intro_no_card" : "trial.intro_card", { zero: fmtMoney(0, planCurrency, { trimZeros: true }), date: fmtDate(firstCharge) })}
           </p>
           <div className="mt-5 flex justify-center">
             <Segmented
               value={interval}
               onChange={setInterval_}
-              items={[{ key: "monthly", label: t("agency.plan.monthly") }, { key: "yearly", label: t("agency.plan.yearly_free_months", { count: cat.yearly_discount_months, n: formatNumber(cat.yearly_discount_months) }) }]}
+              items={CYCLES.map((c) => ({ key: c, label: t(`agency.plan.${c}`) }))}
             />
           </div>
+          <p className="mt-2 min-h-5 text-[12.5px] text-emerald-300" aria-live="polite">{bestSaving(cat.plans, interval) > 0 ? t("agency.plan.save_up_to", { percent: formatNumber(bestSaving(cat.plans, interval)) }) : ""}</p>
         </div>
 
         <TestModeNotice provider={provider} className="mt-6" />
 
-        <div role="radiogroup" aria-label={t("trial.plan")} className="mt-8 grid gap-3 md:grid-cols-3">
+        <div role="radiogroup" aria-label={t("trial.plan")} className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {cat.plans.map((p) => {
             const selected = p.id === plan.id;
-            const amt = interval === "yearly" ? p.price_yearly : p.price_monthly;
             return (
               <button key={p.id} type="button" role="radio" aria-checked={selected} onClick={() => setPlanId(p.id)}
                 className={cn(
@@ -179,16 +188,19 @@ export default function StartTrialScreen() {
                 )}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="text-[15px] font-semibold text-ink">{p.name}</span>
-                  {p.id === "unlimited" && <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill>}
+                  {p.id === "team" && <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill>}
                 </span>
                 <span className="mt-1 min-h-10 text-[12.5px] text-ink-3">{p.tagline}</span>
                 <span className="mt-4 flex items-baseline gap-1">
-                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(amt, planCurrency, { trimZeros: true })}</span>
-                  <span className="text-[12.5px] text-ink-3">{interval === "yearly" ? t("trial.per_year_after") : t("trial.per_month_after")}</span>
+                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(monthlyPrice(p, interval), planCurrency, { trimZeros: true })}</span>
+                  <span className="text-[12.5px] text-ink-3">{t("agency.plan.per_month")}</span>
                 </span>
+                <span className="mt-1 min-h-5 text-[12px] text-ink-3 tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(cyclePrice(p, interval), planCurrency, { trimZeros: true }) })}</span>
+                {cat.trial_offer?.plan_id === p.id && <span className="mt-1 text-[12px] font-medium text-emerald-300">{t("trial.offer", { days: formatNumber(cat.trial_offer.trial_days) })}</span>}
                 <span className="mt-4 flex flex-col gap-1.5 border-t border-line pt-4 text-[12.5px] text-ink-2">
                   <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.sub_accounts === -1 ? t("agency.limits.sub_accounts_unlimited") : t("trial.up_to_sub_accounts", { count: p.limits.sub_accounts, n: formatNumber(p.limits.sub_accounts) })}</span>
-                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{t("trial.unlimited_users_contacts")}</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{t("agency.limits.users_unlimited")}</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.contacts === -1 ? t("agency.limits.contacts_unlimited") : t("agency.limits.contacts_per_sub", { n: formatNumber(p.limits.contacts) })}</span>
                 </span>
               </button>
             );
@@ -197,12 +209,14 @@ export default function StartTrialScreen() {
 
         <div className="panel mt-6 flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
           <div className="text-[13px] text-ink-2">
-            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{interval === "yearly" ? t("agency.plan.price_per_year", { price: fmtMoney(price, planCurrency) }) : t("agency.plan.price_per_month", { price: fmtMoney(price, planCurrency) })}</span></p>
+            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(price, planCurrency) })}</span></p>
             <p className="mt-0.5 text-[12.5px] text-ink-3"><Trans t={t} i18nKey={rz ? "trial.due_today_plan" : "trial.due_today"} values={{ amount: fmtMoney(0, planCurrency), date: fmtDate(firstCharge) }} components={{ n: <span className="text-ink tabular-nums" /> }} /></p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button variant="ghost" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-4 h-4" /> {t("trial.log_out")}</Button>
-            {!rz ? (
+            {noCard ? (
+              <Button onClick={startNoCard} {...busyButtonProps(starting)}>{starting ? t("trial.starting") : t("trial.start_free_trial")}</Button>
+            ) : !rz ? (
               <Button onClick={() => setCardOpen(true)}>{t("trial.add_card_and_start")}</Button>
             ) : setupUi.locked && !existingMethodId ? (
               <LockedAction lock={setupUi.locked} label={t("razorpay.set_up_autopay_label")} variant="default" size="default">{t("trial.autopay_and_start")}</LockedAction>
@@ -224,13 +238,13 @@ export default function StartTrialScreen() {
             <p className="flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.razorpay_opens")}</p>
             <AutoPayExplainer />
           </div>
-        ) : (
+        ) : noCard ? null : (
           <p className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> {t("trial.card_verified")}</p>
         )}
       </div>
       <LegalLinks lead={t("trial.legal_lead")} className="mt-4 text-center" />
 
-      {!rz && (
+      {!rz && !noCard && (
         <CardDialog open={cardOpen} onClose={() => setCardOpen(false)} onSubmit={start} testCards={cat.test_cards}
           title={t("trial.title", { days: trialDays })} cta={t("trial.start_free_trial")} />
       )}

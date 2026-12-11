@@ -130,6 +130,7 @@ describe('validation', () => {
         if (s.type === 'send_sms') return { ...s, config: { ...s.config, template_id: 't1' } };
         if (s.type === 'send_email') return { ...s, config: { ...s.config, template_id: 'e1' } };
         if (s.type === 'internal_notification') return { ...s, config: { ...s.config, recipients: s.config?.recipients?.length ? s.config.recipients : ['a@b.com'] } };
+        if (s.type === 'create_update_opportunity') return { ...s, config: { ...s.config, pipeline_id: 'p1' } };
         if (s.type === 'assign_user') return { ...s, config: { ...s.config, user: s.config?.user || 'u1' } };
         if (s.kind === 'wait' && s.config?.mode === 'click') return { ...s, config: { ...s.config, link_id: s.config.link_id || 'l1' } };
         return s;

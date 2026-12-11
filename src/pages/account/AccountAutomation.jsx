@@ -37,6 +37,7 @@ import { buildImportDocs, describeUnresolved, exportBundle, exportFileName } fro
 import { createWorkflowDocs, downloadJson, failedRunsByWorkflow, newAutomationId, useRecentRuns, useTeam } from "@/components/automation/list/workflowData";
 import { NumCell, RowMenu, SortTh, TableSkeleton, thClass } from "@/components/automation/list/ListUi";
 import RecipePicker from "@/components/automation/list/RecipePicker";
+import { pgCreatePipeline, pgListPipelines } from "@/lib/opportunitiesApi";
 import AiWorkflowButton from "@/components/automation/AiWorkflowButton";
 import { workflowFromDraft } from "@/components/automation/aiWorkflowModel";
 import { DeleteFolderDialog, FolderNameDialog, FolderPickerDialog } from "@/components/automation/list/FolderDialogs";
@@ -229,7 +230,15 @@ export default function AccountAutomation() {
   const createWorkflow = guard(async (recipe) => {
     const tz = lookups.timezone || undefined;
     const base = emptyWorkflow({ name: recipe?.name || defaultWorkflowName(new Date(), { timeZone: tz }), subAccountId: accountId, ownerUid: uid, folderId, timezone: tz });
-    const body = recipe ? recipe.build() : {};
+    let pipelineId = "";
+    if (recipe?.pipeline) {
+      // The recipe comes with its pipeline: reuse the one of that name, else add it. Without the right to add one, the step asks for a pipeline.
+      try {
+        const have = (await pgListPipelines(accountId)).find((p) => p.name === recipe.pipeline.name);
+        pipelineId = (have || await pgCreatePipeline(accountId, recipe.pipeline))?.id || "";
+      } catch { pipelineId = ""; }
+    }
+    const body = recipe ? recipe.build(pipelineId) : {};
     const full = {
       ...base, ...body,
       settings: { ...defaultSettings(tz), ...(recipe?.settings || {}) },

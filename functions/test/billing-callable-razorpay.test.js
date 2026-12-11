@@ -22,7 +22,7 @@ const { billing } = require("../src/billing/api");
 
 const call = (uid, data) => billing.run({ auth: { uid, token: {} }, data });
 const put = (k, v) => db.store.set(k, JSON.parse(JSON.stringify(v)));
-const PRICES = { INR: { starter: { month: 800000, year: 8000000 }, unlimited: { month: 1200000, year: 12000000 }, agency_pro: { month: 1400000, year: 14000000 }, addons: { workflow_premium: 50000, conversation_ai: 300000 }, pause: 150000, wallet: { topup_min: 50000, topup_max: 1500000 } } };
+const PRICES = { INR: { solo: { month: 600000, year: 6000000 }, team: { month: 1200000, year: 12000000 }, agency: { month: 1400000, year: 14000000 }, enterprise: { month: 1400000, year: 14000000 }, starter: { month: 800000, year: 8000000 }, unlimited: { month: 1200000, year: 12000000 }, agency_pro: { month: 1400000, year: 14000000 }, addons: { workflow_premium: 50000, conversation_ai: 300000 }, pause: 150000, wallet: { topup_min: 50000, topup_max: 1500000 } } };
 
 test.before(() => {
   put("Agency/A", { name: "Agency A", owner_email: "o@a.com" });

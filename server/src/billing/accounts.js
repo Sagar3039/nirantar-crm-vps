@@ -181,7 +181,9 @@ export const USD_BOOK = {
   plan: (id, interval) => {
     const p = core.getPlan(id);
     if (!p) throw bad("Unknown plan.");
-    return core.planPrice(p, interval);
+    const price = core.planPrice(p, interval);
+    if (price === null) throw bad(`The ${p.name} plan has no ${interval} price.`);
+    return price;
   },
   addon: (id) => core.getAddon(id)?.price_monthly ?? null,
   version: () => "code-v1",
@@ -203,7 +205,7 @@ export function makeBook(currency, table) {
     available: Boolean(table),
     plan(id, interval) {
       if (!core.getPlan(id)) throw bad("Unknown plan.");
-      const n = amount(table?.[id], interval === "yearly" ? "year" : "month");
+      const n = amount(table?.[id], { yearly: "year", quarterly: "quarter" }[interval] || "month");
       if (n === null) throw missing();
       return n;
     },

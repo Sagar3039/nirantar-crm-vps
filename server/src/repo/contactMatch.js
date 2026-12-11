@@ -12,6 +12,7 @@ import { DEFAULT_MATCH_ORDER, decideMatch, matchEmailKey, matchOrderOf, matchPho
 import { getSubAccountDoc } from "./tenancy.js";
 import { contactDoc, parseContactInput } from "../lib/contactModel.js";
 import { insertContact, updateContact } from "./contacts.js";
+import { assertContactRoom } from "../billing/contactLimit.js";
 
 export async function findMatchingContact(db, accountId, { email, phone } = {}, { lock = false, order = null, useSettings = false } = {}) {
   // useSettings: duplicate prevention (forms, Add Contact, the API) follows the sub-account's "match by" choice.
@@ -129,6 +130,7 @@ export async function createOrMatchContact(db, { accountId, agencyId = null, act
       return { row: row || contact, created: false, matchedBy: "email" };
     }
   }
+  await assertContactRoom(db, accountId); // the plan's contact limit
   const row = await insertContact(db, { accountId, agencyId, actorUid, source, input: input || parseContactInput(doc) });
   return { row, created: true, matchedBy: null };
 }

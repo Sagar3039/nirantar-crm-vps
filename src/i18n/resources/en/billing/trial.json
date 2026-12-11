@@ -21,11 +21,8 @@
   "intro_autopay": "Pick a plan and set up AutoPay. Your plan isn’t charged until {{date}}, and you can cancel any time before then.",
   "intro_card": "Pick a plan and add a card. You pay {{zero}} today and can cancel any time before {{date}}.",
   "plan": "Plan",
-  "per_year_after": "/ year after trial",
-  "per_month_after": "/ month after trial",
   "up_to_sub_accounts_one": "Up to {{n}} sub-account",
   "up_to_sub_accounts_other": "Up to {{n}} sub-accounts",
-  "unlimited_users_contacts": "Unlimited users and contacts",
   "due_today_plan": "Due today for the plan: <n>{{amount}}</n>. First charge on {{date}} unless you cancel. Your wallet pays for usage (SMS, calls, email).",
   "due_today": "Due today: <n>{{amount}}</n>. First charge on {{date}} unless you cancel. Your wallet pays for usage (SMS, calls, email).",
   "add_card_and_start": "Add Card and Start Trial",
@@ -34,5 +31,7 @@
   "autopay_pending": "Payment processing — we’ll update this when your bank confirms. Once AutoPay is confirmed, press Start Free Trial.",
   "razorpay_opens": "Razorpay opens to set up AutoPay with a card, UPI or netbanking. It shows any amount your bank needs to verify AutoPay before you approve.",
   "card_verified": "We verify your card but do not charge it until your trial ends.",
-  "legal_lead": "By starting the trial you agree to the"
+  "legal_lead": "By starting the trial you agree to the",
+  "intro_no_card": "Pick a plan. You pay {{zero}} today and can cancel any time before {{date}}. No card needed.",
+  "offer": "Holiday offer: {{days}} days free"
 }

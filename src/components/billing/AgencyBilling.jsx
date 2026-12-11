@@ -27,6 +27,7 @@ import {
 } from "./razorpay";
 import { Page, PageHeader as KitPageHeader, PageTabs, Section, Segmented, StatCard, StatusPill, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { CYCLES, bestSaving, cycleMonths, cyclePrice, monthlyPrice } from "@/lib/planCycles";
 import LegalLinks from "@/components/app/LegalLinks";
 import { Trans, useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
@@ -39,7 +40,7 @@ const modulesAdded = (plans, i) => {
   return plans[i].modules.filter((m) => !prev.includes(m));
 };
 /** "Unlimited contacts" / "5,000 contacts". kind: sub_accounts | users | contacts. */
-const limitLabel = (t, v, kind) => (v === -1 ? t(`agency.limits.${kind}_unlimited`) : t(`agency.limits.${kind}`, { count: v, n: formatNumber(v) }));
+const limitLabel = (t, v, kind) => (v === -1 ? t(`agency.limits.${kind}_unlimited`) : kind === "contacts" ? t("agency.limits.contacts_per_sub", { n: formatNumber(v) }) : t(`agency.limits.${kind}`, { count: v, n: formatNumber(v) }));
 
 /* ================================================================== plan tab */
 function PlanTab({ target, account, methods, catalog, reload, provider = null, currency = "USD", planCurrency = "USD", invoices = [] }) {
@@ -55,6 +56,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
   const [busy, setBusy] = useState(false);
   const live = account.status === "active";
   const rz = isRazorpay(provider);
+  const manual = provider?.name === "manual"; // an invoice is issued and paid by bank transfer
   const setupUi = paymentSetupUi(provider);
   const money = (minor) => fmtMoney(minor, currency);
   const payNowRef = useRef(null);
@@ -82,7 +84,8 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
       const res = await bill(target, "subscribe", { planId: confirm.plan.id, interval });
       const ok = live ? t("agency.plan.toasts.switched", { plan: confirm.plan.name }) : t("agency.plan.toasts.subscribed", { plan: confirm.plan.name });
       if (!rz) {
-        toast.success(ok);
+        if (res?.status === "payment_due") toast(res.message);
+        else toast.success(ok);
         setConfirm(null);
         await reload();
         return;
@@ -212,7 +215,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                 <div>
                   <dt className="text-[12px] text-ink-3">{t("agency.plan.price")}</dt>
                   <dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">
-                    {account.interval === "yearly" ? t("agency.plan.price_per_year", { price: money(price) }) : t("agency.plan.price_per_month", { price: money(price) })}
+                    {account.interval === "yearly" ? t("agency.plan.price_per_year", { price: money(price) }) : account.interval === "quarterly" ? t("agency.plan.price_per_quarter", { price: money(price) }) : t("agency.plan.price_per_month", { price: money(price) })}
                     {account.addons.length > 0 && <span className="text-ink-3"> · {t("agency.plan.incl_addons", { count: account.addons.length, n: formatNumber(account.addons.length) })}</span>}
                   </dd>
                 </div>
@@ -220,7 +223,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <dt className="text-[12px] text-ink-3">{account.cancel_at_period_end ? t("agency.plan.cancels_on") : t("agency.plan.renews_on")}</dt>
                   <dd className={cn("mt-0.5 text-[13.5px] tabular-nums", account.cancel_at_period_end ? "text-red-300" : "text-ink")}>{fmtDate(account.current_period_end)}</dd>
                 </div>
-                <div><dt className="text-[12px] text-ink-3">{t("agency.plan.billing_cycle")}</dt><dd className="mt-0.5 text-[13.5px] text-ink">{account.interval === "yearly" ? t("agency.plan.yearly") : t("agency.plan.monthly")}</dd></div>
+                <div><dt className="text-[12px] text-ink-3">{t("agency.plan.billing_cycle")}</dt><dd className="mt-0.5 text-[13.5px] text-ink">{t(`agency.plan.${account.interval || "monthly"}`)}</dd></div>
               </>
             )}
           </dl>
@@ -244,15 +247,16 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
           <Segmented
             value={interval}
             onChange={setInterval_}
-            items={[{ key: "monthly", label: t("agency.plan.monthly") }, { key: "yearly", label: t("agency.plan.yearly_free_months", { count: catalog.yearly_discount_months, n: formatNumber(catalog.yearly_discount_months) }) }]}
+            items={CYCLES.map((c) => ({ key: c, label: t(`agency.plan.${c}`) }))}
           />
         }
       >
-        <div className="grid gap-3 lg:grid-cols-3">
+        {bestSaving(catalog.plans, interval) > 0 && <p className="mb-3 text-[12.5px] text-emerald-300">{t("agency.plan.save_up_to", { percent: formatNumber(bestSaving(catalog.plans, interval)) })}</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {catalog.plans.map((plan, idx) => {
             const current = ["active", "past_due"].includes(account.status) && account.plan_id === plan.id && account.interval === interval;
-            const p = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
-            const popular = plan.id === "unlimited";
+            const p = cyclePrice(plan, interval);
+            const popular = plan.id === "team";
             return (
               <div key={plan.id} className={cn("flex flex-col rounded-xl border p-5", popular ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
                 <div className="flex items-center justify-between gap-2">
@@ -261,12 +265,13 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                 </div>
                 <p className="mt-1 min-h-10 text-[12.5px] text-ink-3">{plan.tagline}</p>
                 <p className="mt-4 flex items-baseline gap-1">
-                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(p, planCurrency, { trimZeros: true })}</span>
-                  <span className="text-[12.5px] text-ink-3">{interval === "yearly" ? t("agency.plan.per_year") : t("agency.plan.per_month")}</span>
+                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(monthlyPrice(plan, interval), planCurrency, { trimZeros: true })}</span>
+                  <span className="text-[12.5px] text-ink-3">{t("agency.plan.per_month")}</span>
                 </p>
+                <p className="mt-1 min-h-5 text-[12px] text-ink-3 tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(p, planCurrency, { trimZeros: true }) })}</p>
                 <Button className="mt-4 w-full" variant={!current && popular ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
                   {quoting === plan.id && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
-                  {current ? t("agency.plan.current_plan_button") : live ? (p > (account.interval === interval ? account.price_cents : 0) ? t("agency.plan.upgrade_to", { plan: plan.name }) : t("agency.plan.switch_to", { plan: plan.name })) : account.status === "trialing" ? t("agency.plan.subscribe_now") : t("agency.plan.choose_named", { plan: plan.name })}
+                  {current ? t("agency.plan.current_plan_button") : live ? (p / cycleMonths(interval) > account.price_cents / cycleMonths(account.interval) ? t("agency.plan.upgrade_to", { plan: plan.name }) : t("agency.plan.switch_to", { plan: plan.name })) : account.status === "trialing" ? t("agency.plan.subscribe_now") : t("agency.plan.choose_named", { plan: plan.name })}
                 </Button>
                 <ul className="mt-5 flex-1 space-y-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.sub_accounts, "sub_accounts")}</li>
@@ -293,7 +298,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{confirm?.quote.mode === "change" ? t("agency.confirm.title_change") : t("agency.confirm.title_subscribe")}</DialogTitle>
-            <DialogDescription>{confirm?.plan.name} · {interval === "yearly" ? t("agency.plan.yearly") : t("agency.plan.monthly")}</DialogDescription>
+            <DialogDescription>{confirm?.plan.name} · {t(`agency.plan.${interval}`)}</DialogDescription>
           </DialogHeader>
           {confirm && (
             <div className="space-y-3">
@@ -308,7 +313,9 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
               </div>
               <p className="text-[12.5px] text-ink-3">{t("agency.confirm.next_renewal", { date: fmtDate(confirm.quote.period_end) })}</p>
               {confirm.quote.blocked_reason && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{confirm.quote.blocked_reason}</p>}
-              {account.default_payment_method_id ? (
+              {manual ? (
+                <p className="text-[12.5px] text-ink-2">{t("agency.confirm.manual_note")}</p>
+              ) : account.default_payment_method_id ? (
                 <p className="text-[12.5px] text-ink-2">{t("agency.confirm.charged_to", { method: defaultMethod ? describePaymentMethod(defaultMethod, currency).label : rz ? t("agency.confirm.your_autopay_method") : t("agency.confirm.your_default_card") })}</p>
               ) : rz ? (
                 setupUi.locked
@@ -324,7 +331,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)} disabled={paying}>{t("common:actions.cancel")}</Button>
-            <Button onClick={doSubscribe} disabled={paying || mandate.busy || !account.default_payment_method_id || Boolean(confirm?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {paying ? t("agency.confirm.processing") : t("agency.confirm.confirm_and_pay")}</Button>
+            <Button onClick={doSubscribe} disabled={paying || mandate.busy || (!manual && !account.default_payment_method_id) || Boolean(confirm?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {paying ? t("agency.confirm.processing") : manual ? t("agency.confirm.get_invoice") : t("agency.confirm.confirm_and_pay")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -366,7 +373,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
         </DialogContent>
       </Dialog>
 
-      {!rz && (
+      {!rz && !manual && (
         <CardDialog open={addCard} onClose={() => setAddCard(false)} testCards={catalog.test_cards}
           onSubmit={async (card) => { await bill(target, "add_card", { card, makeDefault: true }); toast.success(t("agency.plan.toasts.card_added")); await reload(); }} />
       )}
@@ -434,7 +441,7 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {catalog.addons.map((a) => {
           const on = account.addons.includes(a.id);
-          const price = a.price_monthly * (account.interval === "yearly" ? 12 : 1);
+          const price = a.price_monthly * cycleMonths(account.interval);
           return (
             <div key={a.id} className={cn("flex flex-col rounded-xl border p-5", on ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
               <div className="flex items-start justify-between gap-2">
@@ -443,7 +450,7 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
               </div>
               <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
-                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> {account.interval === "yearly" ? t("agency.addons.per_yr") : t("agency.addons.per_mo")}</span></span>
+                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> {account.interval === "yearly" ? t("agency.addons.per_yr") : account.interval === "quarterly" ? t("agency.addons.per_qtr") : t("agency.addons.per_mo")}</span></span>
                 <Button size="sm" variant={on ? "outline" : "default"} disabled={!canBuy} {...busyButtonProps(busy === a.id)}
                   onClick={(e) => toggle(a, !on, e.currentTarget)}>
                   {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}

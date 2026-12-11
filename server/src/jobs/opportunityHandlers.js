@@ -4,6 +4,7 @@
  * renames, moving a whole pipeline) and importJob.js (CSV import). Each run(tx, job, items) works inside the chunk's
  * transaction; every deal write goes through repo/deals.js so the outbox trigger emits deal.* events.
  */
+import { assertContactRoom } from "../billing/contactLimit.js";
 import { createHash } from "node:crypto";
 import { parseContactInput } from "../lib/contactModel.js";
 import { parseDealInput } from "../lib/dealModel.js";
@@ -262,6 +263,7 @@ export async function importRows(tx, job, items, { onSaved = null } = {}) {
         const { rows } = await tx.query("SELECT id FROM contacts WHERE sub_account_id = $1 AND id = $2", [job.sub_account_id, cid]);
         if (rows[0]) contactId = cid;
         else {
+          await assertContactRoom(tx, job.sub_account_id);
           const dta = item.contact.data || {};
           const [first, ...rest] = String(dta.name || "").trim().split(/\s+/);
           const input = parseContactInput({ first_name: first || null, last_name: rest.join(" ") || null, email: dta.email || null, phone: dta.phone || null, company: dta.company || null, status: "lead", source: "Opportunity import", created_source: "import", import_batch_id: p.import_batch_id, ...(p.skip_automation ? { skip_automation: true } : {}) });

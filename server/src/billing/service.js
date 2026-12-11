@@ -26,7 +26,7 @@ export function moduleGateMessage(access, module, label, { feature = false } = {
     return `${what} is switched off in ${plan} your agency set up for this sub-account. Ask your agency to switch ${what} on for that plan.`;
   }
   const has = (p) => (feature ? Boolean(p.features?.[module]) : (p.modules || []).includes(module));
-  const plans = core.PLANS.filter(has).map((p) => p.name);
+  const plans = core.PLANS_ON_SALE.filter(has).map((p) => p.name);
   const unlocks = (a) => (feature ? core.ADDON_UNLOCKS[a.id]?.features : core.ADDON_UNLOCKS[a.id]?.modules) || [];
   const addons = core.ADDONS.filter((a) => unlocks(a).includes(module)).map((a) => `the ${a.name} add-on`);
   const ways = [...(plans.length ? [`the ${plans.join(" or ")} plan`] : []), ...addons];
@@ -50,7 +50,7 @@ export async function summaryOf(db, acc, now = Date.now()) {
   const amountOrNull = (fn) => { if (!book) return null; try { return fn(book); } catch { return null; } };
   const plan = acc.plan_kind === "saas" ? null : core.getPlan(acc.plan_id);
   const base = (b) => (acc.plan_kind === "saas" ? Number(acc.price_minor ?? acc.price_cents) || 0 : acc.price_snapshot?.amount_minor ?? (plan ? b.plan(plan.id, acc.interval) : 0));
-  const addons = (b) => Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id) ? acc.addons[id]?.price_minor ?? b.addon(id) ?? 0 : 0), 0) * (acc.interval === "yearly" ? 12 : 1);
+  const addons = (b) => Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id) ? acc.addons[id]?.price_minor ?? b.addon(id) ?? 0 : 0), 0) * core.intervalMonths(acc.interval);
   return {
     key: acc.id, scope: acc.scope, agency_id: acc.agency_id, customer_id: acc.customer_id || null,
     status: acc.status, plan_kind: acc.plan_kind, plan_id: acc.plan_id, plan_name: plan?.name || acc.plan_name || null,
@@ -98,11 +98,11 @@ export async function getAccess(db, { agencyId, accountId = null, now = Date.now
   return result;
 }
 
-export async function catalog(db) {
+export async function catalog(db, now = Date.now()) {
   const policy = await usagePolicy(db);
   return {
     currency: "USD", usage_billing: whoPaysRules.describePolicy(Object.keys(core.RATE_CARD), policy),
-    plans: core.PLANS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: [], saas_features: core.SAAS_FEATURES,
+    plans: core.PLANS_ON_SALE, trial_offer: core.trialOfferAt(now), addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: [], saas_features: core.SAAS_FEATURES,
     trial_days: await trialDays(db), yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS, payment_mode: "manual",
     provider: PROVIDER_INFO("usd"), prices: (await getConfig(db, "prices")) || {},
   };
@@ -112,8 +112,10 @@ export async function catalog(db) {
 export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", now = Date.now() } = {}) {
   const plan = core.getPlan(planId);
   if (!plan) throw bad("Unknown plan.");
-  if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
-  const days = await trialDays(pool);
+  if (plan.legacy) throw precondition("This plan is no longer available. Choose one of the current plans.");
+  if (!core.INTERVALS.includes(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
+  const offer = core.trialOfferAt(now);
+  const days = offer?.plan_id === plan.id ? offer.trial_days : await trialDays(pool);
   await ensureAccount(pool, key, now);
   const next = await withTx(pool, ACTOR, async (tx) => {
     const acc = await getAccount(tx, key, { forUpdate: true });
@@ -125,7 +127,7 @@ export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, 
     try { snap = { plan_id: plan.id, interval, currency: curOf(acc), amount_minor: book.plan(plan.id, interval), plan_version: book.version(plan.id), at: new Date(now).toISOString() }; } catch { snap = null; }
     const saved = await saveAccount(tx, {
       ...acc, status: "trialing", plan_id: plan.id, interval, trial_end: now + days * core.DAY, current_period_start: now, current_period_end: now + days * core.DAY,
-      trial_started_at: new Date(now).toISOString(), ...(snap ? { price_snapshot: snap, price_minor: snap.amount_minor, plan_version: snap.plan_version } : {}),
+      trial_started_at: new Date(now).toISOString(), ...(offer?.plan_id === plan.id ? { trial_offer: offer.id } : {}), ...(snap ? { price_snapshot: snap, price_minor: snap.amount_minor, plan_version: snap.plan_version } : {}),
     }, now);
     await logEvent(tx, "customer.subscription.created", saved, { plan: plan.id, interval, trial: true });
     await emitPlatformEvent(tx, "trial.started", { scope: "agency", plan: { name: plan.name || plan.id }, trial: { days_left: days, end_date: new Date(now + days * core.DAY).toISOString().slice(0, 10) } },
@@ -137,41 +139,84 @@ export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, 
 }
 
 /**
- * Subscribe / change plan. Manual mode: an invoice for the plan (start: full period; change while active: the
- * prorated difference, core.prorate) is issued; paying it (payInvoice) applies the plan. -> { ok:false, status:"payment_due", invoice }
+ * What choosing `plan` on `interval` costs now, for both the preview and the invoice.
+ * A change while active charges the prorated difference (same cycle), or a whole new cycle less the unused time of
+ * the current one (longer cycle). A shorter cycle waits for the end of what is already paid: `blocked`.
+ */
+async function planQuote(db, acc, plan, interval, now) {
+  const book = await priceBook(db, curOf(acc));
+  const changing = acc.status === "active" && acc.current_period_end > now;
+  if (plan.legacy && acc.plan_id !== plan.id) throw precondition("This plan is no longer available. Choose one of the current plans.");
+  const price = book.plan(plan.id, interval);
+  let blocked = null;
+  let used = 0;
+  if (changing && acc.plan_id === plan.id && acc.interval === interval) blocked = "already";
+  else if (changing && core.intervalMonths(interval) < core.intervalMonths(acc.interval)) {
+    blocked = "paid";
+  }
+  // Downgrades are refused until the agency fits the smaller plan's sub-account limit.
+  const limit = plan.limits.sub_accounts;
+  if (!blocked && limit >= 0) {
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM sub_accounts WHERE agency_id = $1 AND coalesce(lifecycle_status, 'active') <> 'pending_deletion'", [acc.agency_id]);
+    if (rows[0].n > limit) { blocked = "limit"; used = rows[0].n; }
+  }
+  const check = () => {
+    const date = new Date(acc.current_period_end || 0).toISOString().slice(0, 10);
+    const n = used;
+    const name = plan.name;
+    if (blocked === "already") throw precondition("You are already on this plan.");
+    if (blocked === "paid") throw precondition(`You have already paid until ${date}. You can choose a shorter billing cycle after that date.`);
+    if (blocked === "limit") throw precondition(`The ${name} plan allows ${limit} sub-accounts; you have ${n}. Remove some first.`);
+  };
+  const sameCycle = changing && acc.interval === interval;
+  const lines = [];
+  if (changing) {
+    const oldPrice = acc.price_snapshot?.amount_minor ?? book.plan(acc.plan_id, acc.interval);
+    const p = core.prorate({ oldPrice, newPrice: price, periodStart: acc.current_period_start, periodEnd: acc.current_period_end, now });
+    lines.push({ description: `Unused time on ${core.getPlan(acc.plan_id)?.name || "current plan"}`, amount_cents: -p.credit });
+    if (sameCycle) lines.push({ description: `Remaining time on ${plan.name}`, amount_cents: p.charge });
+  }
+  if (!sameCycle) lines.push({ description: `${plan.name} (${interval})`, amount_cents: price });
+  return { book, changing, sameCycle, price, lines, check, period_end: sameCycle ? acc.current_period_end : core.addPeriod(now, interval) };
+}
+
+/** The confirm window of Settings > Billing: what the change costs today (before tax), and why it can't be done. */
+export async function previewPlanChange(pool, key, { planId, interval = "monthly", now = Date.now() } = {}) {
+  const plan = core.getPlan(planId);
+  if (!plan) throw bad("Unknown plan.");
+  if (!core.INTERVALS.includes(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
+  const acc = await ensureAccount(pool, key, now);
+  const q = await planQuote(pool, acc, plan, interval, now);
+  let blocked = null;
+  try { q.check(); } catch (e) { blocked = e.message; }
+  return {
+    plan_id: plan.id, interval, amount_cents: q.price, payment_mode: "manual", mode: q.changing ? "change" : "start", lines: q.lines,
+    net_cents: q.lines.reduce((s, l) => s + l.amount_cents, 0), credit_cents: acc.credit_cents || 0, tax_minor: 0,
+    period_end: isoOrNull(q.period_end), blocked_reason: blocked,
+  };
+}
+
+/**
+ * Subscribe / change plan. Manual mode: an invoice for the plan (planQuote) is issued; paying it (payInvoice) applies
+ * the plan. -> { ok:false, status:"payment_due", invoice }
  */
 export async function subscribe(pool, key, { planId, interval = "monthly", by = null, now = Date.now() } = {}) {
   const plan = core.getPlan(planId);
   if (!plan) throw bad("Unknown plan.");
-  if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+  if (!core.INTERVALS.includes(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
   await ensureAccount(pool, key, now);
   const out = await withTx(pool, ACTOR, async (tx) => {
     const acc = await getAccount(tx, key, { forUpdate: true });
     if (acc.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
     if (acc.platform_suspended || acc.status === "suspended") throw precondition("This account is suspended. Contact support.");
-    const book = await priceBook(tx, curOf(acc));
-    const price = book.plan(plan.id, interval);
-    const snap = { plan_id: plan.id, interval, currency: curOf(acc), amount_minor: price, plan_version: book.version(plan.id), at: new Date(now).toISOString() };
-    const changing = acc.status === "active" && acc.current_period_end > now;
-    if (changing && acc.plan_id === plan.id && acc.interval === interval) throw precondition("You are already on this plan.");
-    // Downgrades are refused until the agency fits the smaller plan's sub-account limit.
-    const limit = plan.limits.sub_accounts;
-    if (limit >= 0) {
-      const { rows } = await tx.query("SELECT count(*)::int AS n FROM sub_accounts WHERE agency_id = $1 AND coalesce(lifecycle_status, 'active') <> 'pending_deletion'", [acc.agency_id]);
-      if (rows[0].n > limit) throw precondition(`The ${plan.name} plan allows ${limit} sub-accounts; you have ${rows[0].n}. Remove some first.`);
-    }
-    let lines;
-    let patch;
-    if (changing && acc.interval === interval) {
-      const oldPrice = acc.price_snapshot?.amount_minor ?? book.plan(acc.plan_id, acc.interval);
-      const p = core.prorate({ oldPrice, newPrice: price, periodStart: acc.current_period_start, periodEnd: acc.current_period_end, now });
-      lines = [{ description: `Unused time on ${core.getPlan(acc.plan_id)?.name || "current plan"}`, amount_cents: -p.credit }, { description: `Remaining time on ${plan.name}`, amount_cents: p.charge }];
-      patch = { plan_id: plan.id, interval, status: "active", price_snapshot: snap, price_minor: price, plan_version: snap.plan_version };
-    } else {
-      const end = core.addPeriod(now, interval);
-      lines = [{ description: `${plan.name} (${interval})`, amount_cents: price }];
-      patch = { plan_id: plan.id, interval, current_period_start: now, current_period_end: end, status: "active", price_snapshot: snap, price_minor: price, plan_version: snap.plan_version };
-    }
+    const q = await planQuote(tx, acc, plan, interval, now);
+    q.check();
+    const { changing, lines, price } = q;
+    const snap = { plan_id: plan.id, interval, currency: curOf(acc), amount_minor: price, plan_version: q.book.version(plan.id), at: new Date(now).toISOString() };
+    const patch = {
+      plan_id: plan.id, interval, status: "active", price_snapshot: snap, price_minor: price, plan_version: snap.plan_version,
+      ...(q.sameCycle ? {} : { current_period_start: now, current_period_end: q.period_end }),
+    };
     const { invoice } = await createInvoice(tx, acc, {
       id: invoiceIdFor("sub", key, planId, interval, acc.status, acc.plan_id, acc.interval, acc.current_period_start, acc.current_period_end),
       type: changing ? "proration" : "subscription", description: changing ? `Plan change to ${plan.name}` : `${plan.name} subscription`, lines,
@@ -222,8 +267,8 @@ export async function setRebilling(pool, key, { enabled, markup_percent: markup 
   const acc = await ensureAccount(pool, key, now);
   const access = await agencyAccess(pool, acc.agency_id, acc, now);
   const m = Math.round(Number(markup) || 0);
-  if (enabled && !access.features.rebilling) throw precondition("Rebilling needs the Unlimited or Agency Pro plan.");
-  if (m > 0 && !access.features.rebilling_markup) throw precondition("A markup needs the Agency Pro plan. Unlimited rebills at cost.");
+  if (enabled && !access.features.rebilling) throw precondition("Rebilling is not part of your plan. Choose the Team plan or a bigger one to use it.");
+  if (m > 0 && !access.features.rebilling_markup) throw precondition("A markup needs the Agency or Enterprise plan. Your plan rebills at cost.");
   if (!(m >= 0 && m <= 1000)) throw bad("Markup must be 0 to 1000%.");
   const next = await withTx(pool, ACTOR, (tx) => patchAccount(tx, key, { rebilling: { enabled: Boolean(enabled), markup_percent: enabled ? m : 0 } }, now));
   await logEvent(pool, "rebilling.updated", next, { enabled: Boolean(enabled), markup_percent: m });
@@ -352,7 +397,7 @@ export async function createManualInvoice(pool, key, { lines, description = "", 
 export async function adminSetPlan(pool, key, { status, planId, interval, periodEnd = null, trialEnd = null, reason = "", by = null }, now = Date.now()) {
   if (status && !core.VALID_STATUSES.includes(status)) throw bad(`Unknown status ${status}.`);
   if (planId && !core.getPlan(planId)) throw bad("Unknown plan.");
-  if (interval && !["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+  if (interval && !core.INTERVALS.includes(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
   if (String(reason || "").trim().length < 3) throw bad("Give a reason.");
   await ensureAccount(pool, key, now);
   const next = await withTx(pool, ACTOR, async (tx) => {

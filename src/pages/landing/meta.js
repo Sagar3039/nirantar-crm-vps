@@ -51,7 +51,7 @@ export const MARKETING_META = {
   "/product/saas-mode": {
     file: "pages/saas-mode.html",
     title: `SaaS mode: sell your own plans | ${SITE_NAME}`, // i18n-ignore
-    description: "On Agency Pro, create your own plans, bill clients through your Stripe and resell usage with your markup.", // i18n-ignore
+    description: "On Agency and Enterprise, create your own plans, bill clients through your Stripe and resell usage with your markup.", // i18n-ignore
     crumb: "SaaS mode",
   },
   "/product/sites": {
@@ -122,9 +122,15 @@ export const MARKETING_META = {
   },
   "/pricing": {
     file: "pages/pricing.html",
-    title: `Pricing: plans from $97 a month | ${SITE_NAME}`, // i18n-ignore
-    description: "Starter $97, Unlimited $297 and Agency Pro $497 a month, with a 14-day free trial, add-ons and usage prices.", // i18n-ignore
+    title: `Pricing: packages from $49 a month | ${SITE_NAME}`, // i18n-ignore
+    description: "Solo, Team, Agency and Enterprise packages from $49 a month. Pay yearly and pay the least. 14-day free trial.", // i18n-ignore
     crumb: "Pricing",
+  },
+  "/holiday-offer": {
+    file: "pages/holiday-offer.html",
+    title: `Holiday offer: 2 months free | ${SITE_NAME}`, // i18n-ignore
+    description: "Use the whole Inasuitcase CRM free for 60 days, then $49 a month on the yearly Solo package. Start by December 31, 2026.", // i18n-ignore
+    crumb: "Holiday offer",
   },
   "/faq": {
     file: "pages/faq.html",
@@ -158,9 +164,9 @@ export const AUTH_META = {
   },
 };
 
-const PLAN_NAMES = { starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" };
+const PLAN_NAMES = { solo: "Solo", team: "Team", agency: "Agency", enterprise: "Enterprise" };
 
-/** schema.org SoftwareApplication with the three plans as offers (prices from landingPlanPrices.js). */
+/** schema.org SoftwareApplication with the packages as offers (prices from landingPlanPrices.js). */
 export function softwareLd(origin = SITE_ORIGIN) {
   const offers = Object.entries(LANDING_PRICES).map(([id, p]) => ({
     "@type": "Offer",

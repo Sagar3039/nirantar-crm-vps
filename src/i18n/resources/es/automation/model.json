@@ -511,6 +511,10 @@
     "is_not_empty": "no está vacío",
     "is_not_in_workflow": "no está en el flujo de trabajo",
     "is_on": "es el",
-    "starts_with": "empieza por"
+    "starts_with": "empieza por",
+    "for_franchise_consultants_tag_franchise_1bj36nt": "Para consultores de franquicias. Al agregar la etiqueta “franchise-prospect” → correo, luego una llamada con mensaje de voz y luego un SMS, con un día entre cada uno. Quien responde avanza en el pipeline y tú agendas la llamada. Todos los textos ya están escritos; se agrega un pipeline por ti.",
+    "qualify_franchise_prospects_email_voicem_gfkf9s": "Calificar prospectos de franquicia (correo, mensaje de voz, SMS, cita)",
+    "qualify_prospects_email_voicemail_text_b_op0phb": "Calificar prospectos (correo, mensaje de voz, SMS, cita)",
+    "tag_qualify_added_email_then_a_call_with_1l47g4q": "Al agregar la etiqueta “qualify” → correo, luego una llamada con mensaje de voz y luego un SMS, con un día entre cada uno. Quien responde avanza en el pipeline y tu equipo agenda la llamada. Todos los textos ya están escritos; se agrega un pipeline por ti."
   }
 }

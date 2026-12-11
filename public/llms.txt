@@ -1,6 +1,6 @@
 # Inasuitcase
 
-> Inasuitcase is a CRM for marketing agencies and their clients. Each client gets its own sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. Plans start at $97 a month, with a 14-day free trial.
+> Inasuitcase is a CRM for marketing agencies and their clients. Each client gets its own sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. Packages start at $49 a month when paid yearly, with a 14-day free trial.
 
 Agencies run every client from one login; clients can be invited into their own sub-account as admins, staff or viewers and never see other clients. Each sub-account connects its own Twilio number and its own Stripe account, so a client's messages and money stay theirs.
 
@@ -11,7 +11,7 @@ Agencies run every client from one login; clients can be invited into their own 
 - [Payments](https://crm.inasuitcase.com/product/payments): invoices, estimates, payment links, subscriptions and coupons, paid by card through each client's own Stripe account.
 - [Workflows](https://crm.inasuitcase.com/product/workflows): automations started by forms, replies, missed calls, bookings and payments that text, email, tag, wait and branch.
 - [Team roles](https://crm.inasuitcase.com/product/team-roles): admin, user and viewer roles per sub-account, module-by-module permissions and invitation links.
-- [SaaS mode](https://crm.inasuitcase.com/product/saas-mode): on Agency Pro, create your own plans, bill clients through your Stripe and resell usage with your markup.
+- [SaaS mode](https://crm.inasuitcase.com/product/saas-mode): on Agency and Enterprise, create your own plans, bill clients through your Stripe and resell usage with your markup.
 - [Sites and funnels](https://crm.inasuitcase.com/product/sites): Build client websites and funnels from ready sections, publish on their domain, and send every form lead into the CRM.
 - [Marketing](https://crm.inasuitcase.com/product/marketing): Email and SMS campaigns per client: audiences by tag, scheduling, drip sends, A/B subject tests and open and click stats.
 - [CRM and pipelines](https://crm.inasuitcase.com/product/crm): Contacts, smart lists, custom fields, CSV import and drag-and-drop pipelines in a separate sub-account for each client.
@@ -26,7 +26,8 @@ Agencies run every client from one login; clients can be invited into their own 
 
 - [All features](https://crm.inasuitcase.com/features): every feature in one list.
 - [Compare](https://crm.inasuitcase.com/compare): a calculator comparing separate tools per client with one Inasuitcase plan.
-- [Pricing](https://crm.inasuitcase.com/pricing): Starter $97, Unlimited $297 and Agency Pro $497 a month (yearly billing costs ten months), plus add-ons and usage prices for texts, calls and emails paid from an agency wallet.
+- [Pricing](https://crm.inasuitcase.com/pricing): Solo $69, Team $119, Agency $239 and Enterprise $499 a month, less when paid quarterly or yearly (yearly: $49, $99, $199 and $399 a month), plus add-ons and usage prices for texts, calls and emails paid from an agency wallet.
+- [Holiday offer](https://crm.inasuitcase.com/holiday-offer): until December 31, 2026, 60 days free on the Solo package.
 - [Questions](https://crm.inasuitcase.com/faq): the free trial, billing, failed payments, pausing, client access and your data.
 
 ## Legal

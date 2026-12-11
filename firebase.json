@@ -310,7 +310,7 @@
         ]
       },
       {
-        "source": "/@(pricing|integrations|faq|privacy|terms|features|compare)",
+        "source": "/@(pricing|holiday-offer|integrations|faq|privacy|terms|features|compare)",
         "headers": [
           {
             "key": "X-Frame-Options",

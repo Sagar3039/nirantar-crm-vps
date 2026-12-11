@@ -23,6 +23,7 @@ const GOOD = { number: "4242 4242 4242 4242", exp_month: 12, exp_year: 2099, cvc
 // Test fixtures only: the engine never has INR prices of its own (BillingConfig/prices is set by the owner).
 const INR_PRICES = {
   INR: {
+    team: { month: 1200000, year: 12000000 },
     starter: { month: 800000, year: 8000000 },
     unlimited: { month: 1200000, year: 12000000 },
     agency_pro: { month: 2000000, year: 20000000 }, // above the INR 15,000 automatic-debit limit

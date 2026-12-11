@@ -37,10 +37,8 @@
     "users_many": "{{n}} usuarios del equipo",
     "users_other": "{{n}} usuarios del equipo",
     "users_unlimited": "Usuarios del equipo ilimitados",
-    "contacts_one": "{{n}} contacto",
-    "contacts_many": "{{n}} contactos",
-    "contacts_other": "{{n}} contactos",
-    "contacts_unlimited": "Contactos ilimitados"
+    "contacts_unlimited": "Contactos ilimitados",
+    "contacts_per_sub": "Hasta {{n}} contactos por subcuenta"
   },
   "plan": {
     "pay_now": "Pagar {{amount}} ahora",
@@ -118,9 +116,6 @@
     "subscribe_ends_trial_autopay": "Suscribirte termina tu prueba gratuita y cobra hoy a tu método de AutoPay.",
     "subscribe_ends_trial_card": "Suscribirte termina tu prueba gratuita y cobra hoy a tu tarjeta predeterminada.",
     "prices_exclude_usage": "Los precios no incluyen el uso, como respuestas de IA, acciones premium de flujos de trabajo y correos enviados a través de la plataforma, que paga tu billetera. Los SMS y llamadas por tu propio Twilio los factura Twilio.",
-    "yearly_free_months_one": "Anual · {{n}} mes gratis",
-    "yearly_free_months_many": "Anual · {{n}} meses gratis",
-    "yearly_free_months_other": "Anual · {{n}} meses gratis",
     "current": "Actual",
     "most_popular": "Más popular",
     "per_year": "/ año",
@@ -144,7 +139,13 @@
       "canceled": "Cancelada",
       "paused": "Cuenta en pausa",
       "card_added": "Tarjeta agregada"
-    }
+    },
+    "quarterly": "Trimestral",
+    "price_per_quarter": "{{price}} / trimestre",
+    "billed_monthly": "Se cobra cada mes",
+    "billed_quarterly": "{{price}} cada 3 meses",
+    "billed_yearly": "{{price}} una vez al año",
+    "save_up_to": "Ahorra hasta un {{percent}} % frente al pago mensual"
   },
   "confirm": {
     "title_change": "Confirmar cambio de plan",
@@ -164,7 +165,9 @@
     "add_payment_method": "Agregar método de pago",
     "above_limit": "Este pago supera {{limit}}, así que Razorpay te pide aprobarlo después de confirmar.",
     "processing": "Procesando…",
-    "confirm_and_pay": "Confirmar y pagar"
+    "confirm_and_pay": "Confirmar y pagar",
+    "manual_note": "Te enviamos una factura que pagas por transferencia bancaria. El plan empieza cuando se paga.",
+    "get_invoice": "Obtener factura"
   },
   "cancel": {
     "title_trial": "¿Cancelar tu prueba?",
@@ -201,7 +204,8 @@
     "per_yr": "/ año",
     "per_mo": "/ mes",
     "remove": "Quitar complemento",
-    "enable": "Activar complemento"
+    "enable": "Activar complemento",
+    "per_qtr": "/ trimestre"
   },
   "rebilling": {
     "saved": "Configuración de refacturación guardada",
@@ -216,11 +220,11 @@
     "agency_wallet_hint": "Siempre paga la tarifa base, con o sin refacturación",
     "title": "Refacturación del uso",
     "description": "Si está activada, cada subcuenta también paga su uso desde su propia billetera a tu precio con margen, mientras la billetera de tu agencia paga la tarifa base. Te quedas con la diferencia. El uso en tu propia cuenta de Twilio o de correo no lo cobra la billetera.",
-    "not_in_plan": "La refacturación no está en tu plan actual. Mejora a Unlimited o Agency Pro para activarla.",
+    "not_in_plan": "La refacturación no está en tu plan actual. Mejora al plan Team o superior para activarla.",
     "rebill_all": "Refacturar todas las subcuentas",
     "rebill_all_hint": "Las subcuentas ven una billetera y deben mantenerla con fondos.",
     "global_markup": "Margen global sobre las tarifas base",
-    "at_cost_hint": "Tu plan refactura al costo. Agregar un margen requiere Agency Pro.",
+    "at_cost_hint": "Tu plan refactura al costo. Agregar un margen requiere el plan Agency o Enterprise.",
     "global_markup_hint": "Porcentaje predeterminado que se suma a todos los servicios.",
     "col_service": "Servicio de uso",
     "col_base_rate": "Tarifa base",

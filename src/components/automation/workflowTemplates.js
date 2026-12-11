@@ -8,7 +8,7 @@ import { localizeTexts } from "./modelText.js";
  * SMS / email template, which team members, which trigger link) is left empty: the builder and the list's
  * "Needs review" flag it, and the workflow cannot be published until it is filled in.
  *
- * Recipe shape: { id, name, desc, category, settings?, build() -> { triggers, steps } }.
+ * Recipe shape: { id, name, desc, category, settings?, pipeline?, build(pipelineId?) -> { triggers, steps } }.
  * `id`s are stable (never rename one: nothing stores them today, but links and analytics may).
  */
 
@@ -34,6 +34,39 @@ const ifReplied = (yes, no) => ({
   branches: [{ id: newId("brn"), name: "Replied", match: "all", conditions: [{ field: "workflow.last_wait_result", operator: "equals", value: "replied" }], steps: yes }],
   else_steps: no,
 });
+
+/**
+ * "Qualify prospects": email, then a call with a voicemail, then a text; anyone who replies moves on in the pipeline
+ * and the team books the call. Every message is written already (edit it in the builder).
+ * `pipeline` (made by the Workflows page when the recipe is used, see createWorkflow there) fills in pipeline_id;
+ * without it the step asks for one.
+ */
+const QUALIFY_STAGES = [["New prospect", "#3b82f6"], ["Contacted", "#0ea5e9"], ["Replied", "#8b5cf6"], ["Call booked", "#f59e0b"], ["Qualified", "#10b981"], ["Not a fit", "#64748b"]]
+  .map(([name, color], order) => ({ name, color, order }));
+const qualify = ({ tagName, subject, emailBody, voicemail, text }) => (pipelineId = "") => {
+  const stage = (name) => action("create_update_opportunity", { v: 2, pipeline_id: pipelineId, stage_id: "", stage: pipelineId ? name : "", title: "", value: "", status: "", lost_reason: "", source: "", owner: "", allow_backward: false, allow_duplicate: false }, `Pipeline: ${name}`);
+  const replied = () => [
+    stage("Replied"),
+    notify("{{full_name}} replied", "{{full_name}} replied ({{phone}} · {{email}}). Answer them and book the call."),
+    task("Book a call with {{first_name}}", "They replied. Ask your qualifying questions and put the call on your calendar.", 1),
+  ];
+  const next = (steps) => [waitForReply(1, "days"), ifReplied(replied(), steps)];
+  return {
+    triggers: [trigger("tag_added", { tag: tagName })],
+    steps: [
+      stage("New prospect"),
+      action("send_email", { mode: "inline", subject, body: emailBody, body_format: "text", template_id: "", attachments: [] }, "1. Email: first hello"),
+      stage("Contacted"),
+      ...next([
+        action("create_task", { title: "Call {{first_name}} and leave a voicemail", description: voicemail, task_type: "call", assignee: "", due_amount: 0, due_unit: "days" }, "2. Voicemail: personal follow-up"),
+        ...next([
+          action("send_sms", { mode: "inline", body: text, template_id: "", from: "", attachments: [] }, "3. Text: quick reply"),
+          ...next([tag("no-reply")]),
+        ]),
+      ]),
+    ],
+  };
+};
 
 export const RECIPE_CATEGORIES = ["Lead nurture", "Appointments", "Sales", "Conversations", "Customer care", "Marketing", "Payments", "Integrations"];
 
@@ -71,6 +104,34 @@ export const WORKFLOW_TEMPLATES = [
           [sms("Follow-up text"), wait(2, "days"), email("Follow-up email")],
         ),
       ],
+    }),
+  },
+  {
+    id: "qualify-prospects",
+    category: "Lead nurture",
+    name: "Qualify prospects (email, voicemail, text, booking)",
+    desc: "Tag “qualify” added → email, then a call with a voicemail, then a text, a day apart. Whoever replies moves on in the pipeline and your team books the call. All the words are written; a pipeline is added for you.",
+    pipeline: { name: "Prospect qualification", stages: QUALIFY_STAGES },
+    build: qualify({
+      tagName: "qualify",
+      subject: "{{first_name}}, a quick question",
+      emailBody: "Hi {{first_name}},\n\nThanks for your interest. I'd like to find out if we're a good fit before taking up your time.\n\nCould you reply with two things?\n1. What are you hoping to get done?\n2. When would you like to start?\n\nI'll answer with the next step.\n\nTalk soon",
+      voicemail: "Voicemail: Hi {{first_name}}, I sent you an email yesterday about your request. I'd like to hear what you need and tell you how we can help. Call me back at this number, or just reply to my email. Thanks!",
+      text: "Hi {{first_name}}, I emailed and called about your request. Is now still a good time to talk? Reply with a day that suits you and I'll set up a short call.",
+    }),
+  },
+  {
+    id: "qualify-franchise-prospects",
+    category: "Lead nurture",
+    name: "Qualify franchise prospects (email, voicemail, text, booking)",
+    desc: "For franchise consultants. Tag “franchise-prospect” added → email, then a call with a voicemail, then a text, a day apart. Whoever replies moves on in the pipeline and you book the call. All the words are written; a pipeline is added for you.",
+    pipeline: { name: "Franchise prospects", stages: QUALIFY_STAGES },
+    build: qualify({
+      tagName: "franchise-prospect",
+      subject: "{{first_name}}, your franchise search",
+      emailBody: "Hi {{first_name}},\n\nThanks for looking into owning a franchise. A few questions first, so I only show you brands that fit.\n\nCould you reply with:\n1. How much you could put in (a rough range is fine)\n2. The area where you'd like to open\n3. When you'd like to start\n\nThen we'll set up a short call.\n\nTalk soon",
+      voicemail: "Voicemail: Hi {{first_name}}, this is about your interest in owning a franchise. I sent you an email with three short questions. Once I know your budget and area, I can show you brands that fit. Call me back at this number, or just reply to the email. Thanks!",
+      text: "Hi {{first_name}}, are you still thinking about owning a franchise? Reply with a day that suits you and I'll set up a 20-minute call.",
     }),
   },
   {

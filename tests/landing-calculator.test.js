@@ -38,11 +38,13 @@ describe('compare calculator', () => {
   });
 
   it('picks the cheapest plan that covers the setup', () => {
-    assert.deepEqual(planFor(3), { name: 'Starter', price: LANDING_PRICES.starter.monthly });
-    assert.deepEqual(planFor(4), { name: 'Unlimited', price: LANDING_PRICES.unlimited.monthly });
-    assert.equal(planFor(2, true).name, 'Unlimited', 'memberships need Unlimited');
-    assert.equal(calcTotals(2, [{ on: true, cost: 10, needs: 'unlimited' }]).plan.name, 'Unlimited');
-    assert.equal(calcTotals(2, [{ on: false, cost: 10, needs: 'unlimited' }]).plan.name, 'Starter');
+    assert.deepEqual(planFor(2), { name: 'Solo', price: LANDING_PRICES.solo.monthly });
+    assert.deepEqual(planFor(5), { name: 'Team', price: LANDING_PRICES.team.monthly });
+    assert.deepEqual(planFor(20), { name: 'Agency', price: LANDING_PRICES.agency.monthly });
+    assert.deepEqual(planFor(21), { name: 'Enterprise', price: LANDING_PRICES.enterprise.monthly });
+    assert.equal(planFor(2, true).name, 'Team', 'memberships need Team');
+    assert.equal(calcTotals(2, [{ on: true, cost: 10, needs: 'team' }]).plan.name, 'Team');
+    assert.equal(calcTotals(2, [{ on: false, cost: 10, needs: 'team' }]).plan.name, 'Solo');
   });
 
   it('never shows a negative saving and clamps silly inputs', () => {

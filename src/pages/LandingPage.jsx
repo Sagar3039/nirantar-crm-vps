@@ -7,6 +7,7 @@ import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
 import { initCalculators } from "./landing/calculator";
+import { initOffer, initPricing } from "./landing/pricing.js";
 import { t as tr } from "@/i18n";
 
 /**
@@ -144,7 +145,10 @@ export function MarketingPage({ path = "/" }) {
   useEffect(() => {
     const host = hostRef.current;
     if (!ready || !host) return undefined;
-    return initCalculators(host);
+    const offPricing = initPricing(host);
+    const offCalc = initCalculators(host);
+    initOffer(host);
+    return () => { offPricing(); offCalc(); };
   }, [ready, path]);
 
   // In-app links (other pages, /login, /signup) go through the router instead of reloading the app.

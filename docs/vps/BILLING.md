@@ -91,3 +91,10 @@ Outbox suppressed (no workflows), idempotent, `--sub-account` aware. Stripe-mana
 - Premium workflow actions (custom webhook step) are metered as `workflow_premium` (MESSAGING_GAPS.md section 7).
 - Purge does not delete Firebase Auth logins (no Admin credentials) and is off by default.
 - Sub-account create / pause / delete (lifecycle callable) stays on Firebase with the tenancy writes.
+
+## Packages (2026-12)
+
+Sold to agencies: Solo, Team, Agency and Enterprise (`core.cjs` PLANS), each paid monthly, every 3 months or yearly. A price is the whole amount of one cycle. `legacy: true` plans (Starter, Unlimited, Agency Pro) are not sold any more; agencies already on one keep it.
+
+- Contact limit (`limits.contacts`, per sub-account): `contactLimit.js` refuses contacts added by hand, through the API or by an import; leads from texts, calls, forms and bookings always come in.
+- Holiday offer (`TRIAL_OFFER`): 60 free days on Solo for a trial started before `ends_at`; the page is /holiday-offer.

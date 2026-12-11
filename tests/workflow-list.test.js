@@ -58,7 +58,7 @@ describe('recipes', () => {
   });
 
   it('are fully valid once those choices are made', () => {
-    const lookups = { ...emptyLookups, smsTemplates: [{ id: 's1' }], emailTemplates: [{ id: 'e1' }], triggerLinks: [{ id: 'l1' }] };
+    const lookups = { ...emptyLookups, smsTemplates: [{ id: 's1' }], emailTemplates: [{ id: 'e1' }], triggerLinks: [{ id: 'l1' }], pipelines: [{ id: 'p1', name: 'P', stages: [] }] };
     const ctx = validationContext(lookups);
     for (const r of WORKFLOW_TEMPLATES) {
       const body = r.build();
@@ -67,6 +67,7 @@ describe('recipes', () => {
         if (s.type === 'send_email') s.config.template_id = 'e1';
         if (s.type === 'internal_notification') s.config.recipients = ['a@x.com'];
         if (s.type === 'assign_user') s.config.user = 'Ann';
+        if (s.type === 'create_update_opportunity') s.config.pipeline_id = 'p1';
       };
       walk(body.steps, fill);
       body.triggers.forEach((t) => { if (t.type === 'trigger_link_clicked') t.config.link_id = 'l1'; });

@@ -384,7 +384,7 @@ describe("routes", () => {
     assert.equal(s.json().account.wallet.balance_cents, 250);
     assert.equal(s.json().account.provider.name, "manual");
     assert.equal((await call("/v1/callables/billing", { action: "summary", scope: "agency" }, "staff")).statusCode, 403);
-    assert.equal((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.length, 3);
+    assert.equal((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.length, 4);
     const t = await call("/v1/callables/billing", { action: "top_up", scope: "agency", amountCents: 1000 });
     assert.equal(t.statusCode, 400);
     assert.equal(t.json().error.code, "failed-precondition");
@@ -434,17 +434,79 @@ describe("routes", () => {
 
   test("subscribe issues an invoice; paying it applies the plan", async () => {
     await account(agencyKey("A1"), { status: "incomplete", plan_id: "unlimited" });
-    const tr = await call("/v1/callables/billing", { action: "start_trial", scope: "agency", planId: "starter" });
+    const tr = await call("/v1/callables/billing", { action: "start_trial", scope: "agency", planId: "solo" });
     assert.equal(tr.statusCode, 200, tr.body);
     assert.equal(tr.json().account.status, "trialing");
-    const sub = await call("/v1/callables/billing", { action: "subscribe", scope: "agency", planId: "agency_pro", interval: "yearly" });
+    const sub = await call("/v1/callables/billing", { action: "subscribe", scope: "agency", planId: "agency", interval: "yearly" });
     assert.equal(sub.json().status, "payment_due");
     const id = sub.json().invoice.id;
     const pay = await call(`/v1/admin/billing/invoices/${id}/pay`, { method: "bank_transfer", reference: "UTR9" }, "platform");
     assert.equal(pay.statusCode, 200, pay.body);
     const acc = await getAccount(db.pool, agencyKey("A1"));
-    assert.deepEqual([acc.status, acc.plan_id, acc.interval, acc.trial_end], ["active", "agency_pro", "yearly", null]);
+    assert.deepEqual([acc.status, acc.plan_id, acc.interval, acc.trial_end], ["active", "agency", "yearly", null]);
     assert.ok((await db.pool.query("SELECT 1 FROM billing_notices WHERE id = $1", [`receipt:${id}`])).rows[0]);
+  });
+
+  test("packages: three billing cycles, the shorter cycle waits, old plans are not sold", async () => {
+    const bill = (b) => call("/v1/callables/billing", { scope: "agency", ...b });
+    const cat = (await bill({ action: "catalog" })).json();
+    assert.deepEqual(cat.plans.map((p) => p.id), ["solo", "team", "agency", "enterprise"]);
+    assert.equal((await bill({ action: "subscribe", planId: "unlimited" })).statusCode, 400, "an old plan cannot be bought");
+    // On Agency yearly (the test above): monthly waits for the end of the paid year.
+    const short = (await bill({ action: "preview_plan_change", planId: "agency", interval: "monthly" })).json();
+    assert.match(short.blocked_reason, /already paid until/);
+    const same = (await bill({ action: "preview_plan_change", planId: "agency", interval: "yearly" })).json();
+    assert.match(same.blocked_reason, /already on this plan/);
+    const up = (await bill({ action: "preview_plan_change", planId: "enterprise", interval: "yearly" })).json();
+    assert.equal(up.mode, "change");
+    assert.equal(up.lines.length, 2);
+    assert.ok(up.net_cents > 0 && up.net_cents <= 478800 - 238800);
+    // From monthly to quarterly: a new three-month cycle, less what is left of the month.
+    const acc = await getAccount(db.pool, agencyKey("A1"));
+    const now = Date.now();
+    await db.pool.query("UPDATE billing_accounts SET plan_id = 'team', doc = doc || $2 WHERE id = $1", [acc.id || agencyKey("A1"), JSON.stringify({ interval: "monthly", current_period_start: now - 15 * DAY, current_period_end: now + 15 * DAY, price_snapshot: { amount_minor: 11900 } })]);
+    const q = (await bill({ action: "preview_plan_change", planId: "team", interval: "quarterly" })).json();
+    assert.equal(q.blocked_reason, null);
+    assert.ok(Math.abs(q.net_cents - (32700 - 5950)) <= 5, String(q.net_cents));
+    assert.ok(Date.parse(q.period_end) - now > 88 * DAY);
+  });
+
+  test("contact limit: by hand is refused when the sub-account is full, leads still come in", async () => {
+    const limits = core.getPlan("team").limits;
+    const before = limits.contacts;
+    const doc = (n) => ({ first_name: "Lim", email: `lim${n}@example.test` });
+    const { createOrMatchContact } = await import("../src/repo/contactMatch.js");
+    const { insertContact } = await import("../src/repo/contacts.js");
+    const { parseContactInput } = await import("../src/lib/contactModel.js");
+    const { contactRoom } = await import("../src/billing/contactLimit.js");
+    try {
+      const n = (await db.pool.query("SELECT count(*)::int AS n FROM contacts WHERE sub_account_id = 'S1' AND deleted_at IS NULL")).rows[0].n;
+      limits.contacts = n + 1;
+      assert.equal((await contactRoom(db.pool, "S1")).left, 1);
+      const client = await db.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await createOrMatchContact(client, { accountId: "S1", agencyId: "A1", doc: doc(1) });
+        await assert.rejects(createOrMatchContact(client, { accountId: "S1", agencyId: "A1", doc: doc(2) }), (e) => e.statusCode === 403 && /Team plan's limit/.test(e.message));
+        assert.equal((await createOrMatchContact(client, { accountId: "S1", agencyId: "A1", doc: { ...doc(1), last_name: "X" } })).created, false, "an existing contact is still updated");
+        await insertContact(client, { accountId: "S1", agencyId: "A1", source: "intake", input: parseContactInput(doc(3)) });
+        await client.query("ROLLBACK");
+      } finally { client.release(); }
+      limits.contacts = -1;
+      assert.equal((await contactRoom(db.pool, "S1")).left, Infinity);
+    } finally { limits.contacts = before; }
+  });
+
+  test("holiday offer: 60 days on Solo until its last day, 14 days after", async () => {
+    const { startTrial } = await import("../src/billing/service.js");
+    const end = Date.parse(core.TRIAL_OFFER.ends_at);
+    for (const [planId, now, days] of [["solo", end - 1000, 60], ["solo", end + 1000, 14], ["team", end - 1000, 14]]) {
+      await db.pool.query("DELETE FROM billing_accounts WHERE id = $1", [agencyKey("A1")]);
+      const r = await startTrial(db.pool, agencyKey("A1"), { planId, now });
+      assert.equal(r.account.status, "trialing");
+      const a = await getAccount(db.pool, agencyKey("A1"));
+      assert.equal((a.trial_end - now) / DAY, days, `${planId} ${days}`);
+    }
   });
 });
 

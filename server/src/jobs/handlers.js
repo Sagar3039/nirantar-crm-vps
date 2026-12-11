@@ -5,6 +5,7 @@
  * contacts/importJob.js, contacts/companyImport.js. Workflow enrolment, smart lists and the import's Activity entry
  * live in Firestore and are not done here (see docs/vps/DESIGN.md "Writes").
  */
+import { contactRoom, contactLimitMessage } from "../billing/contactLimit.js";
 import { getSubAccountDoc } from "../repo/tenancy.js";
 import { InputError, parseContactInput, parseCompanyInput, contactDoc } from "../lib/contactModel.js";
 import { cleanTags, tagKey, splitTagCell, canonicalTags } from "../lib/tags.js";
@@ -261,8 +262,14 @@ export async function importContacts(tx, job, rows, { onSaved = null } = {}) {
   const saved = (row, id, outcome) => { if (onSaved && id) onSaved(row, id, outcome); };
   const createdIds = new Map(); // plan entry -> the new contact's id
   let i = 0;
+  const room = creates.size ? await contactRoom(tx, accountId) : null; // the plan's contact limit: the rows above it fail
   for (const [step, c] of creates) {
     const row = step.row;
+    if (counts.created >= room.left) {
+      counts.failed += 1 + c.folded.length;
+      for (const x of [row, ...c.folded]) problems.push({ row: x._row, label: M.rowLabel(x), reason: contactLimitMessage(room), outcome: "failed" });
+      continue;
+    }
     const data = { ...c.data, created_source: "import", source: c.data.source || "import", import_file: c.data.import_file || fileName, created_bulk_action_id: job.id };
     const createdAt = data.created_date || data.created_at || null;
     delete data.created_date;
