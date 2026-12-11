@@ -20,12 +20,16 @@ export function initPricing(host) {
   return () => offs.forEach((off) => off());
 }
 
-/** "20 days left", "Last day" or null when the offer is over. */
+/** "20 days left", "1 day left", "Last day" or null when the offer is over. */
 export function offerTimeLeft(endsAt, now = Date.now()) {
-  const ms = Date.parse(endsAt) - now;
-  if (!(ms > 0)) return null;
-  const days = Math.ceil(ms / 86400000);
-  return days === 1 ? "Last day" : `${days} days left`;
+  const end = Date.parse(endsAt);
+  if (!(end > now)) return null;
+  // Counted on the visitor's calendar to the date the page names (the offer ends at midnight in the last US time
+  // zone, so twelve hours before the end is that date everywhere we show it).
+  const last = new Date(end - 12 * 3600000);
+  const today = new Date(now);
+  const days = Math.round((Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+  return days < 1 ? "Last day" : days === 1 ? "1 day left" : `${days} days left`;
 }
 
 /**

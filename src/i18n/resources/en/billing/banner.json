@@ -26,5 +26,9 @@
     "working": "Working…",
     "undo_delete": "Undo Delete",
     "resume": "Resume Sub-account"
-  }
+  },
+  "trial_ends_invoice_one": "Your free trial ends in {{n}} day. We then email you an invoice for {{plan}}, unless you cancel.",
+  "trial_ends_invoice_other": "Your free trial ends in {{n}} days. We then email you an invoice for {{plan}}, unless you cancel.",
+  "grace_invoice_one": "Your invoice is not paid yet. Pay it within {{n}} day to keep access to your agency and sub-accounts.",
+  "grace_invoice_other": "Your invoice is not paid yet. Pay it within {{n}} days to keep access to your agency and sub-accounts."
 }

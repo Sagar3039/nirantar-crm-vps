@@ -9,10 +9,9 @@
     "first_name": "Escribe tu nombre.",
     "email": "Escribe un correo electrónico válido.",
     "password_length": "Usa al menos 8 caracteres en tu contraseña.",
-    "password_match": "Las dos contraseñas no coinciden.",
     "email_in_use": "Ya existe una cuenta con este correo. Inicia sesión o restablece tu contraseña con un código.",
     "weak_password": "Esa contraseña es demasiado débil. Usa al menos 8 caracteres con letras y números.",
-    "signup_off": "El registro por correo está desactivado en esta app. Pide al administrador que active Correo/Contraseña en Firebase Authentication.",
+    "signup_off": "Ahora mismo no se pueden crear cuentas con correo. Usa Google.",
     "create_failed": "No se pudo crear tu cuenta.",
     "phone": "Escribe un número de teléfono válido.",
     "email_or_phone": "Escribe tu correo electrónico o tu número de teléfono.",
@@ -22,12 +21,14 @@
     "code_length": "Escribe el código de verificación completo de 6 dígitos.",
     "code_invalid": "El código de verificación no es válido o ha caducado. Inténtalo de nuevo.",
     "resend": "No se pudo reenviar el código.",
-    "google": "Falló la autenticación con Google.",
+    "google": "No pudimos iniciar sesión con Google. Inténtalo de nuevo o usa tu correo.",
     "password": "Escribe tu contraseña.",
     "sign_in": "No se pudo iniciar sesión. Revisa tu correo y tu contraseña.",
     "bad_credentials_code": "Correo o contraseña incorrectos. Revísalos o inicia sesión con un código.",
     "bad_credentials": "Correo o contraseña incorrectos. Revisa tus datos.",
-    "too_many_tries": "El acceso está desactivado temporalmente por muchos intentos fallidos. Restablece tu contraseña o inténtalo más tarde."
+    "too_many_tries": "El acceso está desactivado temporalmente por muchos intentos fallidos. Restablece tu contraseña o inténtalo más tarde.",
+    "popup_blocked": "Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes de este sitio o usa tu correo.",
+    "offline": "No pudimos conectar con el servidor. Revisa tu conexión a internet e inténtalo de nuevo."
   },
   "method": {
     "signup_password": "Registrarse con contraseña",
@@ -39,13 +40,15 @@
   "hero": {
     "link_1": "Vincula tu",
     "link_2": "número de teléfono",
-    "signup_1": "Empieza",
-    "signup_2": "con nosotros",
+    "signup_1": "Pruébalo gratis",
+    "signup_2": "durante 14 días",
     "login_1": "Bienvenido",
     "login_2": "de nuevo al CRM",
     "link_desc": "Verifica y vincula tu número de teléfono para proteger tu cuenta y acceder a tu CRM.",
-    "signup_desc": "Completa estos sencillos pasos para registrarte y lanzar tu espacio de trabajo multiagencia.",
-    "login_desc": "Inicia sesión para acceder a tu agencia y tus subcuentas."
+    "signup_desc": "Crea una cuenta, elige un paquete y empieza. Se tarda unos minutos y no necesitas tarjeta.",
+    "login_desc": "Inicia sesión para acceder a tu agencia y tus subcuentas.",
+    "offer": "{{days}} días gratis",
+    "offer_desc": "Tu oferta navideña. Crea una cuenta y empieza. Se tarda unos minutos y no necesitas tarjeta."
   },
   "steps": {
     "google": "Cuenta de Google",
@@ -53,9 +56,9 @@
     "details": "Escribe tus datos",
     "verify_phone": "Verificar teléfono",
     "verify_otp": "Verificar código",
-    "setup": "Configurar cuenta",
+    "setup": "Elegir paquete",
     "verify_code": "Verificar código",
-    "access": "Acceder al CRM"
+    "access": "Empezar a usarlo"
   },
   "head": {
     "code": "Escribe el código de verificación",
@@ -66,7 +69,7 @@
     "code_sms": "Escribe el código SMS de 6 dígitos enviado al {{phone}}",
     "code_unknown": "Si este correo tiene una cuenta con número de teléfono, enviamos un código de 6 dígitos a ese número.",
     "linking": "Conectado como {{email}}. Escribe tu número de teléfono para completar la verificación.",
-    "signup_desc": "Escribe tus datos para crear tu cuenta.",
+    "signup_desc": "Se tarda más o menos un minuto.",
     "otp_desc": "Escribe tu correo o tu teléfono y te enviaremos un código por SMS.",
     "email_desc": "Escribe tu correo y te enviaremos un código.",
     "password_desc": "Inicia sesión con tu correo y tu contraseña."
@@ -78,7 +81,7 @@
   "reset_with_code": "Restablecer la contraseña con un código →",
   "phone_required": "Se requiere verificar el teléfono",
   "phone_required_body": "Verifica tu teléfono una vez para proteger tu agencia. Te enviaremos un código de 6 dígitos por SMS.",
-  "or_credentials": "O continúa con tus datos de acceso",
+  "or_credentials": "o usa tu correo",
   "email_label": "Correo electrónico",
   "email_label_req": "Correo electrónico *",
   "email_ph": "colega@tuempresa.com",
@@ -94,18 +97,15 @@
   "first_req": "Nombre *",
   "last": "Apellido",
   "first": "Nombre",
-  "first_ph": "p. ej., Juan",
-  "last_ph": "p. ej., García",
-  "work_email_req": "Correo de trabajo *",
-  "work_email_ph": "p. ej., juan@tuagencia.com",
+  "first_ph": "Juan",
+  "last_ph": "García",
+  "work_email_req": "Correo *",
+  "work_email_ph": "tu@tunegocio.com",
   "password_req": "Contraseña *",
   "password_new_ph": "Al menos 8 caracteres",
-  "confirm_req": "Confirmar contraseña *",
-  "confirm_ph": "Repítela",
-  "show_password": "Mostrar contraseña",
-  "trial_note": "A continuación elegirás un plan y empezarás tu prueba gratuita de 14 días. Hoy no se cobra nada.",
+  "trial_note": "Después eliges un paquete y empiezas tus 14 días gratis. Hoy no pagas nada y no necesitas tarjeta.",
   "creating": "Creando tu cuenta…",
-  "create": "Crear cuenta",
+  "create": "Crear mi cuenta gratis",
   "signup_email_ph": "p. ej., juangarcia@gmail.com",
   "login_email_ph": "p. ej., alex@empresa.com (o escribe tu teléfono abajo)",
   "phone_label_req": "Número de teléfono *",
@@ -137,5 +137,8 @@
   "mfa_desc_named": "Escribe el código de 6 dígitos de tu app de autenticación ({{name}}).",
   "mfa_label": "Código de autenticación",
   "verify": "Verificar",
-  "tagline": "Todo tu negocio, en un solo lugar."
+  "tagline": "Todo tu negocio, en un solo lugar.",
+  "google": "Continuar con Google",
+  "trial_note_offer": "Después pulsas Iniciar prueba gratuita. Hoy no pagas nada y no necesitas tarjeta.",
+  "offer_note": "<b>Oferta navideña: {{days}} días gratis</b> en el paquete Solo."
 }

@@ -20,8 +20,8 @@
   "toasts": {
     "missed_call_failed": "Couldn't save the missed-call text back setting. You can change it later in the sub-account settings.",
     "recording_notice_failed": "Couldn't save the call recording notice. You can change it later in the call recording settings.",
-    "agency_name_required": "Please enter an agency name.",
-    "sub_account_name_required": "Please enter a name for your first sub-account.",
+    "agency_name_required": "Please enter your business name.",
+    "sub_account_name_required": "Please enter a client or business name.",
     "sub_account_edit_failed": "Couldn't save the changes to the sub-account. You can edit it later in its settings.",
     "agency_missing": "Your agency is not set up yet. Please reload the page and try again.",
     "sub_account_created": "Sub-account \"{{name}}\" created successfully!",
@@ -29,8 +29,8 @@
     "pipeline_failed": "Couldn't add the pipeline. You can add it later in Opportunities."
   },
   "steps": {
-    "agency": "Agency",
-    "sub_account": "First sub-account",
+    "agency": "Your business",
+    "sub_account": "First client",
     "calls": "Calls and messaging",
     "pipeline": "Pipeline",
     "done": "Done"
@@ -42,15 +42,15 @@
     "progress": "Setup progress"
   },
   "agency": {
-    "eyebrow": "Agency",
-    "title": "Name your agency workspace",
-    "body": "The agency workspace is where you manage clients, branding and each client's sub-account.",
-    "name": "Agency name",
+    "eyebrow": "Your business",
+    "title": "What's your business called?",
+    "body": "This is your main account. You look after every client from here.",
+    "name": "Business name",
     "name_placeholder": "Apex Growth Agency",
     "timezone": "Timezone",
     "currency": "Currency",
     "separate_title": "Each client is kept separate",
-    "separate_body": "Every sub-account has its own contacts, deals, calendars, phone numbers and automations. Nothing is shared between them."
+    "separate_body": "Every client account (sub-account) has its own contacts, deals, calendars, phone numbers and automations. Nothing is shared between them."
   },
   "currencies": {
     "usd": "USD ($ - US Dollar)",
@@ -61,10 +61,10 @@
   },
   "contact_phone": "Contact phone",
   "sub_account": {
-    "eyebrow": "Sub-account",
-    "title": "Create your first sub-account",
-    "body": "A sub-account is a separate CRM space for one client, brand or branch.",
-    "name": "Business name",
+    "eyebrow": "First client",
+    "title": "Add your first client",
+    "body": "Each client gets a separate account, called a sub-account. Only running your own business? Enter its name here.",
+    "name": "Client or business name",
     "name_placeholder": "Downtown Dental",
     "industry": "Industry",
     "email": "Contact email"
@@ -72,7 +72,7 @@
   "calls": {
     "eyebrow": "Calls and messaging",
     "title": "Calls, SMS and email",
-    "body": "Each sub-account can call from the browser and message leads through Twilio.",
+    "body": "To text and call from here you connect Twilio, a phone service. You can do that later: for now, just pick your settings.",
     "dialer": {
       "title": "Browser dialer",
       "body": "Make and take calls in the browser, with recording and call notes.",
@@ -102,16 +102,16 @@
   },
   "done": {
     "title": "You're set up",
-    "body": "The agency workspace <b>“{{agency}}”</b> and the sub-account <b>“{{subAccount}}”</b> are ready.",
+    "body": "<b>“{{agency}}”</b> and <b>“{{subAccount}}”</b> are ready. Next, add your contacts.",
     "default_sub_account": "Default Sub-Account",
-    "launchpad": "Open Launchpad",
-    "launchpad_hint": "Setup checklist for the sub-account",
+    "launchpad": "Setup Checklist",
+    "launchpad_hint": "A few short steps to get going",
     "dashboard": "Agency Dashboard",
-    "dashboard_hint": "Manage sub-accounts and your team"
+    "dashboard_hint": "See all your clients and your team"
   },
   "footer": {
     "finishing": "Finishing…",
-    "finish": "Finish Setup"
+    "finish": "Get Started"
   },
   "launchpad": {
     "steps": {
@@ -122,8 +122,8 @@
         "action": "Edit Profile"
       },
       "twilio_phone": {
-        "title": "Assign a phone number",
-        "description": "Use a Twilio number to make and receive browser calls and send 2-way SMS.",
+        "title": "Connect a phone number",
+        "description": "Sign up with Twilio, a phone service, to text and call from here. It has its own small charges.",
         "category": "Voice & SMS",
         "action": "Set Up Phone"
       },

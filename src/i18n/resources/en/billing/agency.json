@@ -139,7 +139,10 @@
     "billed_monthly": "Billed every month",
     "billed_quarterly": "{{price}} billed every 3 months",
     "billed_yearly": "{{price}} billed once a year",
-    "save_up_to": "Save up to {{percent}}% compared with paying monthly"
+    "save_up_to": "Save up to {{percent}}% compared with paying monthly",
+    "trial_nothing_to_do": "Your free trial runs until {{date}}, and you don't have to do anything. If you subscribe early we send you an invoice, and the trial carries on until it is paid.",
+    "your_trial": "Your free trial",
+    "subscribe_early": "Subscribe Early"
   },
   "confirm": {
     "title_change": "Confirm Plan Change",

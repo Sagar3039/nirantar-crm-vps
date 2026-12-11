@@ -228,7 +228,6 @@ await mount(h(Login, { defaultMode: 'signup' }), '/signup', '/signup');
 await setValue(document.getElementById('su-first'), 'Pat');
 await setValue(document.getElementById('su-email'), 'pat@corp.com');
 await setValue(document.getElementById('su-pass'), NEW_PW);
-await setValue(document.getElementById('su-pass2'), NEW_PW);
 await submit(document.getElementById('su-email').closest('form'));
 check('sign-up: an email with an account says so and offers a reset', text().includes('An account with this email already exists') && Boolean(btn('Reset password with a code →')), text().slice(0, 600));
 await click(btn('Reset password with a code →'));

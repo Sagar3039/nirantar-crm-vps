@@ -17,5 +17,12 @@ export const bestSaving = (plans, interval) => Math.max(0, ...(plans || []).map(
   const m = monthlyPrice(p, interval);
   return m === null || !p.price_monthly ? 0 : Math.round((1 - m / p.price_monthly) * 100);
 }));
+/**
+ * The free-trial offer running now, or null. The same offer as functions/src/billing/core.js TRIAL_OFFER (the server
+ * is what grants it); here so the sign-up page can say it before anyone is signed in. tests/landing-pricing.test.js
+ * keeps the two the same.
+ */
+export const TRIAL_OFFER = { plan_id: "solo", trial_days: 60, ends_at: "2027-01-01T08:00:00.000Z" };
+export const runningOffer = (now = Date.now()) => (now < Date.parse(TRIAL_OFFER.ends_at) ? TRIAL_OFFER : null);
 /** localStorage: the plan picked on the website (/signup?plan=solo), preselected when the trial starts. */
 export const SIGNUP_PLAN_KEY = "signup_plan";

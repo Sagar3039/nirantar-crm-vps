@@ -10,13 +10,15 @@
   <section class="hero hero--split" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text grid hero__grid">
       <div class="hero__text span-5">
-        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>14-day free trial, then from $49 a month</p>
+        <p class="hero__kicker" data-offer-ends="2027-01-01T08:00:00.000Z"><span class="dot" aria-hidden="true"></span><span data-offer-live>2 months free, then $49 a month</span><span data-offer-over hidden>14-day free trial, then from $49 a month</span></p>
         <h1 id="hero-h">Your whole agency, <span class="brand-em">packed in one place</span></h1>
-        <p class="hero__lead">Inasuitcase is the CRM for marketing agencies. Each of your clients gets a sub-account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. You run all of them from one agency login.</p>
-        <div class="btn-row">
-          <a class="btn btn--primary" href="/signup">Start a free trial<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        <p class="hero__lead">Inasuitcase is the CRM for marketing agencies. Each of your clients gets their own account with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls. You run all of them from one agency login.</p>
+        <div class="btn-row" data-offer-ends="2027-01-01T08:00:00.000Z">
+          <a class="btn btn--primary" href="/signup?plan=solo" data-offer-live>Get 2 months free<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--primary" href="/signup" data-offer-over hidden>Start a free trial</a>
           <a class="btn btn--secondary" href="#pricing">See prices</a>
         </div>
+        <p class="hero__note">No card needed. Cancel any time.</p>
       </div>
       <div class="hero__media frame frame--lit span-6 start-7" role="img" aria-label="New leads from three client accounts, each texted and booked">
         <div class="stage stage--fade-b"><div class="at-corner to-edge" style="--ax:40px;--ay:40px" data-ui-loop>
@@ -347,15 +349,15 @@
         <p class="cycle__note t-small">Pay for the year at once and save up to 29%</p>
         <div class="grid plan-grid">
         <article class="card card--plan plan-card span-3">
-          <div class="plan-card__top"><h3>Solo</h3></div>
+          <div class="plan-card__top" data-offer-ends="2027-01-01T08:00:00.000Z"><h3>Solo</h3><span class="badge badge--offer" data-offer-live>2 months free</span></div>
           <p class="t-small muted plan-card__for">For a new agency with one or two clients</p>
           <p class="price"><span class="t-stat" data-cycle-monthly="$69" data-cycle-quarterly="$59" data-cycle-yearly="$49">$49</span><span class="t-small muted">a month</span></p>
           <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$177 every 3 months" data-cycle-yearly="$588 once a year">$588 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 14%" data-cycle-yearly="Save 29%">Save 29%</span></p>
-          <a class="btn btn--secondary" href="/signup?plan=solo">Try Solo</a>
+          <div data-offer-ends="2027-01-01T08:00:00.000Z"><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-live>Get 2 months free</a><a class="btn btn--secondary plan-card__go" href="/signup?plan=solo" data-offer-over hidden>Try Solo free</a></div>
           <ul class="checks">
-            <li>2 sub-accounts</li>
+            <li>2 client accounts</li>
             <li>Unlimited users</li>
-            <li>Up to 100,000 contacts in each sub-account</li>
+            <li>Up to 100,000 contacts in each</li>
             <li>Inbox, calendars, pipelines and payments</li>
             <li>Workflows, email campaigns and websites</li>
           </ul>
@@ -365,14 +367,15 @@
           <p class="t-small muted plan-card__for">For an agency that is adding clients</p>
           <p class="price"><span class="t-stat" data-cycle-monthly="$119" data-cycle-quarterly="$109" data-cycle-yearly="$99">$99</span><span class="t-small muted">a month</span></p>
           <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$327 every 3 months" data-cycle-yearly="$1,188 once a year">$1,188 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
-          <a class="btn btn--primary" href="/signup?plan=team">Try Team</a>
+          <a class="btn btn--primary" href="/signup?plan=team">Try Team free</a>
           <ul class="checks">
-            <li>5 sub-accounts</li>
+            <li>5 client accounts</li>
             <li>Unlimited users</li>
-            <li>Up to 200,000 contacts in each sub-account</li>
+            <li>Up to 200,000 contacts in each</li>
             <li>Everything in Solo</li>
-            <li>White-label branding and API access</li>
-            <li>Account snapshots and memberships</li>
+            <li>Your own name and logo on the app</li>
+            <li>Copy a ready-made setup to new clients</li>
+            <li>Courses and memberships</li>
           </ul>
         </article>
         <article class="card card--plan plan-card span-3">
@@ -380,14 +383,14 @@
           <p class="t-small muted plan-card__for">For an agency that resells the software</p>
           <p class="price"><span class="t-stat" data-cycle-monthly="$239" data-cycle-quarterly="$219" data-cycle-yearly="$199">$199</span><span class="t-small muted">a month</span></p>
           <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$657 every 3 months" data-cycle-yearly="$2,388 once a year">$2,388 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 8%" data-cycle-yearly="Save 17%">Save 17%</span></p>
-          <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency</a>
+          <a class="btn btn--secondary" href="/signup?plan=agency">Try Agency free</a>
           <ul class="checks">
-            <li>20 sub-accounts</li>
+            <li>20 client accounts</li>
             <li>Unlimited users</li>
             <li>Unlimited contacts</li>
             <li>Everything in Team</li>
-            <li>SaaS mode: sell your own plans</li>
-            <li>Usage resold with your markup</li>
+            <li>Sell the software as your own plans</li>
+            <li>Set your own prices for messages and calls</li>
             <li>AI agents included</li>
           </ul>
         </article>
@@ -396,9 +399,9 @@
           <p class="t-small muted plan-card__for">For a large agency, with no limits</p>
           <p class="price"><span class="t-stat" data-cycle-monthly="$499" data-cycle-quarterly="$449" data-cycle-yearly="$399">$399</span><span class="t-small muted">a month</span></p>
           <p class="t-small muted plan-card__billed"><span class="" data-cycle-monthly="billed every month" data-cycle-quarterly="$1,347 every 3 months" data-cycle-yearly="$4,788 once a year">$4,788 once a year</span> <span class="plan-card__save" data-cycle-monthly="" data-cycle-quarterly="Save 10%" data-cycle-yearly="Save 20%">Save 20%</span></p>
-          <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise</a>
+          <a class="btn btn--secondary" href="/signup?plan=enterprise">Try Enterprise free</a>
           <ul class="checks">
-            <li>Unlimited sub-accounts</li>
+            <li>Unlimited client accounts</li>
             <li>Unlimited users</li>
             <li>Unlimited contacts</li>
             <li>Everything in Agency</li>
@@ -423,8 +426,9 @@
           </dl>
         </div>
         <div class="faq span-6 start-7">
-          <div class="faq__item"><h3>Do I need a card for the 14-day trial?</h3><p>Yes. Nothing is charged for 14 days, and you can cancel before then in Settings, Billing.</p></div>
-          <div class="faq__item"><h3>What if a plan payment fails?</h3><p>Everything keeps working for 21 days while the card is retried. After that the agency is locked until the invoice is paid.</p></div>
+          <div class="faq__item"><h3>Do I need a card to try it?</h3><p>No. Pick a package and start. Nothing is due for 14 days, or for 60 days with the <a class="link" href="/holiday-offer">holiday offer</a>, and you can cancel before then.</p></div>
+          <div class="faq__item"><h3>What if a plan payment fails?</h3><p>Everything keeps working for 21 days. After that the agency is locked until the invoice is paid.</p></div>
+          <div class="faq__item"><h3>Is it hard to set up?</h3><p>No. There is no code to write: you answer a few questions and it builds your first account. <a class="link" href="/help-desk">The help center</a> has the steps for everything else.</p></div>
           <div class="faq__item"><h3>Can I pause my plan instead of cancelling?</h3><p>Yes. The pause plan costs $27 a month: nobody can sign in, and every contact, site and setting is kept.</p></div>
           <div class="faq__item"><h3>What happens to our data if we cancel a plan?</h3><p>It is kept for 90 days after access ends. Reactivate before then and everything is back; after that it is deleted.</p></div>
           <div class="faq__item"><h3>Can my clients sign in to the CRM?</h3><p>Yes. Invite them as admins, staff or viewers of their own sub-account. They never see your other clients.</p></div>

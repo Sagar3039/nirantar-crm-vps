@@ -33,5 +33,6 @@
   "card_verified": "We verify your card but do not charge it until your trial ends.",
   "legal_lead": "By starting the trial you agree to the",
   "intro_no_card": "Pick a plan. You pay {{zero}} today and can cancel any time before {{date}}. No card needed.",
-  "offer": "Holiday offer: {{days}} days free"
+  "offer": "Holiday offer: {{days}} days free",
+  "due_today_no_card": "You pay <n>{{amount}}</n> today. If you stay, we email you an invoice on {{date}}. If not, cancel before then in Settings, Billing."
 }

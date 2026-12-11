@@ -101,7 +101,10 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
   </div>
 </footer>`;
 
+/** The running offer, on every page but its own: under the navbar, gone by itself when the offer ends (initOffer). */
+const OFFER_BAR_HTML = `<aside class="offer-bar" aria-label="Holiday offer" data-offer-ends="2027-01-01T08:00:00.000Z" data-offer-live><a class="wrap" href="/holiday-offer"><span><strong>Holiday offer: 2 months free</strong><span class="offer-bar__more"> on the Solo package. No card needed.</span></span><span class="offer-bar__end"><span class="offer-bar__left" data-offer-left></span><span class="offer-bar__go">See the offer</span></span></a></aside>`;
+
 /** A page's markup between the navbar and footer: what MarketingPage shows and what the build prerenders. */
 export function pageBody(path, html) {
-  return `${NAV_HTML}<main id="top"${path === "/" ? "" : path === "/holiday-offer" ? ' class="page page--holiday"' : ' class="page"'}>${html}</main>${FOOTER_HTML}`;
+  return `${NAV_HTML}${path === "/holiday-offer" ? "" : OFFER_BAR_HTML}<main id="top"${path === "/" ? "" : path === "/holiday-offer" ? ' class="page page--holiday"' : ' class="page"'}>${html}</main>${FOOTER_HTML}`;
 }

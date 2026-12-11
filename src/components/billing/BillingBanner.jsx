@@ -40,20 +40,22 @@ export default function BillingBanner() {
   const e = acc.entitlements || {};
   const left = e.trial_days_left ?? 0;
   const days = (n) => ({ count: n, n: formatNumber(n) });
-  const autopay = acc.provider_name === "razorpay"; // Razorpay accounts pay by AutoPay (card, UPI or eMandate)
+  // Razorpay accounts pay by AutoPay (card, UPI or eMandate); "manual" ones get an invoice and have no card at all.
+  const how = acc.provider_name === "razorpay" ? "autopay" : acc.provider_name === "manual" ? "invoice" : "card";
   const deletion = e.deletion_at ? ` ${t("banner.deletion", days(e.deletion_days_left))}` : "";
   let tone = null;
   let text = null;
   let Icon = Clock;
   if (s === "incomplete") return null; // the start-trial screen already says what to do
   if (e.lock_reason === "platform_suspended" || s === "suspended") { tone = TONE.red; Icon = XCircle; text = t("banner.suspended"); }
-  else if (s === "trialing" && left <= 7) { tone = TONE.blue; text = t(autopay ? "banner.trial_ends_autopay" : "banner.trial_ends_card", { ...days(left), plan: acc.plan_name || t("banner.your_plan") }); }
-  else if (s === "past_due" && e.state === "grace") { tone = TONE.amber; Icon = AlertTriangle; text = t(autopay ? "banner.grace_autopay" : "banner.grace_card", days(e.grace_days_left)); }
+  else if (s === "trialing" && left <= 7) { tone = TONE.blue; text = t(`banner.trial_ends_${how}`, { ...days(left), plan: acc.plan_name || t("banner.your_plan") }); }
+  else if (s === "past_due" && e.state === "grace") { tone = TONE.amber; Icon = AlertTriangle; text = t(`banner.grace_${how}`, days(e.grace_days_left)); }
   else if (s === "past_due" || s === "unpaid") { tone = TONE.red; Icon = XCircle; text = `${t("banner.locked")}${deletion}`; }
   else if (s === "paused") { tone = TONE.neutral; text = t("banner.paused"); }
   else if (["canceled", "trial_expired"].includes(s)) { tone = TONE.red; Icon = XCircle; text = `${s === "trial_expired" ? t("banner.trial_ended") : t("banner.cancelled")}${deletion}`; }
   else if (acc.cancel_at_period_end) { tone = TONE.amber; Icon = AlertTriangle; text = t("banner.ends_on", { date: formatDate(acc.current_period_end) }); }
-  else if (acc.wallet && acc.wallet.balance_micros <= 0 && acc.wallet.block_on_empty) { tone = TONE.amber; Icon = AlertTriangle; text = t("banner.wallet_empty"); }
+  // Not on a free trial: every new customer starts with an empty wallet, and what needs one says so when it is used.
+  else if (s !== "trialing" && acc.wallet && acc.wallet.balance_micros <= 0 && acc.wallet.block_on_empty) { tone = TONE.amber; Icon = AlertTriangle; text = t("banner.wallet_empty"); }
   if (!tone) return null;
 
   return (

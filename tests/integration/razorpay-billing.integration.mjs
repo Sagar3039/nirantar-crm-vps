@@ -285,7 +285,7 @@ check('trial screen asks for AutoPay, not a card', Boolean(btn('Set Up AutoPay a
 await click(btn('Set Up AutoPay and Start Trial'));
 await pay('m1');
 const trial = callsOf('start_trial')[0];
-check('the trial starts with the new AutoPay method', trial?.data?.paymentMethodId === 'pm_1' && trial?.data?.planId === 'unlimited', JSON.stringify(trial?.data));
+check('the trial starts with the new AutoPay method', trial?.data?.paymentMethodId === 'pm_1' && trial?.data?.planId === 'starter', JSON.stringify(trial?.data));
 check('trial start is announced', toasts('success').some((t) => t.textContent.includes('14-day free trial has started')));
 void trialDb;
 

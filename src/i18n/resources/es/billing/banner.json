@@ -31,5 +31,11 @@
     "working": "Procesando…",
     "undo_delete": "Deshacer eliminación",
     "resume": "Reanudar subcuenta"
-  }
+  },
+  "trial_ends_invoice_one": "Tu prueba gratuita termina en {{n}} día. Después te enviaremos por correo una factura de {{plan}}, salvo que canceles.",
+  "grace_invoice_one": "Tu factura aún no está pagada. Págala en {{n}} día para no perder el acceso a tu agencia y subcuentas.",
+  "trial_ends_invoice_many": "Tu prueba gratuita termina en {{n}} días. Después te enviaremos por correo una factura de {{plan}}, salvo que canceles.",
+  "grace_invoice_many": "Tu factura aún no está pagada. Págala en {{n}} días para no perder el acceso a tu agencia y subcuentas.",
+  "trial_ends_invoice_other": "Tu prueba gratuita termina en {{n}} días. Después te enviaremos por correo una factura de {{plan}}, salvo que canceles.",
+  "grace_invoice_other": "Tu factura aún no está pagada. Págala en {{n}} días para no perder el acceso a tu agencia y subcuentas."
 }

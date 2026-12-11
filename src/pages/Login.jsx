@@ -1,4 +1,4 @@
-import { SIGNUP_PLAN_KEY } from '@/lib/planCycles';
+import { SIGNUP_PLAN_KEY, runningOffer } from '@/lib/planCycles';
 import React, { useState, useEffect, useRef } from 'react';
 import { vpsCallable } from "@/lib/vpsCallable";
 import { useAuth, REFERRAL_KEY } from '@/lib/AuthContext';
@@ -38,6 +38,7 @@ const COUNTRY_CODES = COUNTRIES.map((c) => ({
 // Sign-up refused because the email or phone already has an account: offer a password reset instead of a dead end.
 const ALREADY_REGISTERED = /already (registered|associated|belongs)/i;
 
+const readPickedPlan = () => { try { return localStorage.getItem(SIGNUP_PLAN_KEY); } catch { return null; } };
 const readReferral = () => { try { return localStorage.getItem(REFERRAL_KEY) || undefined; } catch { return undefined; } };
 
 export default function Login({ defaultMode = 'login' }) {
@@ -77,7 +78,6 @@ export default function Login({ defaultMode = 'login' }) {
   // Method: 'password' | 'email' (emailed code, sign-in only) | 'otp' (texted code)
   const [loginMethod, setLoginMethod] = useState('password');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
@@ -220,6 +220,10 @@ export default function Login({ defaultMode = 'login' }) {
   }
 
   const isSignUp = authMode === 'signup';
+  // What they clicked on the website: the running offer, or a package (/signup?plan=).
+  const pickedPlan = new URLSearchParams(location.search).get('plan') || readPickedPlan();
+  const offer = runningOffer();
+  const showOffer = isSignUp && !isGoogleLinking && offer && (!pickedPlan || pickedPlan === offer.plan_id);
   const methods = isSignUp
     ? [['password', t("login.method.signup_password"), Lock], smsEnabled && ['otp', t("login.method.signup_otp"), Phone]].filter(Boolean)
     : [['password', t('login.method.password'), Lock], emailCodeEnabled && ['email', t("login.method.email"), Mail], smsEnabled && ['otp', t("login.method.otp"), Phone]].filter(Boolean);
@@ -235,7 +239,6 @@ export default function Login({ defaultMode = 'login' }) {
     if (!firstName.trim()) { setError(t("login.err.first_name")); return; }
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError(t("login.err.email")); return; }
     if (password.length < 8) { setError(t("login.err.password_length")); return; }
-    if (password !== confirmPassword) { setError(t("login.err.password_match")); return; }
     setLoading(true);
     try {
       setOfferReset(false);
@@ -249,7 +252,9 @@ export default function Login({ defaultMode = 'login' }) {
         code === 'auth/email-already-in-use' ? t("login.err.email_in_use")
           : code === 'auth/weak-password' ? t("login.err.weak_password")
           : code === 'auth/operation-not-allowed' ? t("login.err.signup_off")
-          : err?.message || t('login.err.create_failed')
+          : code === 'auth/network-request-failed' ? t('login.err.offline')
+          : code === 'auth/invalid-email' ? t('login.err.email')
+          : t('login.err.create_failed')
       );
     } finally {
       setLoading(false);
@@ -435,7 +440,8 @@ export default function Login({ defaultMode = 'login' }) {
       await loginWithGoogle();
     } catch (err) {
       if (startSecondFactor(err)) return;
-      setError(err.message || t('login.err.google'));
+      if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(err?.code)) return; // they closed Google's window
+      setError(err?.code === 'auth/popup-blocked' ? t('login.err.popup_blocked') : err?.code === 'auth/network-request-failed' ? t('login.err.offline') : t('login.err.google'));
     } finally {
       setLoading(false);
     }
@@ -497,42 +503,42 @@ export default function Login({ defaultMode = 'login' }) {
       <div className="relative mx-auto flex w-full max-w-[980px] flex-col overflow-hidden rounded-2xl border border-[#23252a]/90 bg-[#0f1011] shadow-2xl shadow-black/40 md:flex-row md:min-h-[580px]">
         
         {/* Left Column: Solid Slate-50 Hero Banner */}
-        <div className="relative flex flex-col justify-between overflow-hidden bg-[#0b0c0d] p-8 md:w-[48%] md:p-10 border-b md:border-b-0 md:border-r border-[#23252a]">
+        <div className="relative flex flex-col justify-between overflow-hidden bg-[#0b0c0d] px-6 py-5 md:w-[48%] md:p-10 border-b md:border-b-0 md:border-r border-[#23252a]">
           
           {/* Radial Ambient Glows */}
           <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-amber-500/15 blur-[100px]" />
           <div className="pointer-events-none absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-400/10 blur-[120px]" />
 
           {/* Heading and Subtitle */}
-          <div className="relative z-10 pt-4">
-            <div className="mb-6 flex items-center gap-2.5" data-brand-lockup="">
+          <div className="relative z-10 md:pt-4">
+            <a href="/" className="mb-4 inline-flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 md:mb-6" data-brand-lockup="">
               <BrandMark size={30} />
               <span className="text-[20px] font-semibold tracking-[-0.02em] text-[#f7f8f8]">{BRAND.name}</span>
-            </div>
-            <p className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#b45309]/40 bg-[#b45309]/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#f59e0b]">
+            </a>
+            <p className="mb-4 hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#b45309]/40 bg-[#b45309]/15 px-3 py-1 text-[11px] font-bold tracking-wide text-[#f59e0b]">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>{t("login.tagline", { defaultValue: BRAND.tagline })}</span>
             </p>
-            <p className="text-3xl font-semibold tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
+            <p className="hidden text-3xl font-semibold tracking-tight text-[#f7f8f8] md:block md:text-4xl leading-tight">
               {isGoogleLinking ? (
                 <>{t('login.hero.link_1')}<br />{t('login.hero.link_2')}</>
               ) : isSignUp ? (
-                <>{t('login.hero.signup_1')}<br />{t('login.hero.signup_2')}</>
+                showOffer ? t('login.hero.offer', { days: offer.trial_days }) : <>{t('login.hero.signup_1')}<br />{t('login.hero.signup_2')}</>
               ) : (
                 <>{t('login.hero.login_1')}<br />{t('login.hero.login_2')}</>
               )}
             </p>
-            <p className="mt-3 text-xs font-medium text-[#d0d6e0] leading-relaxed max-w-[300px]">
+            <p className="mt-3 hidden text-[14px] text-[#d0d6e0] leading-relaxed max-w-[320px] md:block">
               {isGoogleLinking
                 ? t("login.hero.link_desc")
                 : isSignUp
-                ? t("login.hero.signup_desc")
+                ? t(showOffer ? "login.hero.offer_desc" : "login.hero.signup_desc", { days: offer?.trial_days })
                 : t("login.hero.login_desc")}
             </p>
           </div>
 
           {/* 3 Step Cards at Bottom */}
-          <div className="relative z-10 grid grid-cols-3 gap-2.5 pt-12 md:pt-16">
+          <div className={cn("relative z-10 hidden grid-cols-3 gap-2.5 pt-12 md:pt-16", (isSignUp || isGoogleLinking || step === 'otp') && "md:grid")}>
             {/* Step 1 */}
             <div className={`flex flex-col justify-between rounded-[8px] p-3.5 transition-[color,background-color,border-color,opacity,transform,width] ${
               step === 'form'
@@ -576,7 +582,7 @@ export default function Login({ defaultMode = 'login' }) {
             {/* Step 3 */}
             <div className="flex flex-col justify-between rounded-[8px] bg-[#0f1011]/60 p-3.5 text-[#8a8f98] border border-[#23252a]">
               <div className="flex items-center justify-between">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#23252a] text-[11px] font-bold text-[#d0d6e0]">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#23252a] text-[13px] font-medium text-[#d0d6e0]">
                   3
                 </div>
               </div>
@@ -588,7 +594,7 @@ export default function Login({ defaultMode = 'login' }) {
         </div>
 
         {/* Right Column: Clean Light Form */}
-        <div className="relative flex flex-col justify-center bg-[#0f1011] p-8 md:w-[52%] md:p-10">
+        <div className="relative flex flex-col justify-center bg-[#0f1011] px-6 py-7 md:w-[52%] md:p-10">
           
           {/* Header Title & Subtitle */}
           <div className="mb-6">
@@ -601,7 +607,7 @@ export default function Login({ defaultMode = 'login' }) {
                 ? t("login.head.signup")
                 : t("login.head.login")}
             </h1>
-            <p className="mt-1 text-xs text-[#8a8f98] font-medium">
+            <p className="mt-1 text-[13.5px] text-[#8a8f98]">
               {step === 'otp'
                 ? codeChannel === 'email'
                   ? t('login.head.code_email', { email: email.trim() })
@@ -618,6 +624,12 @@ export default function Login({ defaultMode = 'login' }) {
             </p>
           </div>
 
+          {showOffer && step === 'form' && !signupsClosed && (
+            <p className="mb-5 rounded-[8px] border border-[#e9c46a]/40 bg-[#0d2b20] px-3.5 py-2.5 text-[13px] leading-5 text-[#f7f1e1]">
+              <Trans t={t} i18nKey="login.offer_note" values={{ days: offer.trial_days }} components={{ b: <strong className="font-semibold text-[#e9c46a]" /> }} />
+            </p>
+          )}
+
           {platform?.maintenanceMode && (
             <div role="status" className="mb-4 rounded-[8px] border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
               <p className="font-semibold">{t('login.maintenance')}</p>
@@ -630,7 +642,7 @@ export default function Login({ defaultMode = 'login' }) {
             </div>
           )}
           {error && (
-            <div className="mb-4 rounded-[8px] bg-red-500/10 border border-red-500/30 p-3 text-xs text-red-300 animate-in fade-in">
+            <div role="alert" className="mb-4 rounded-[8px] bg-red-500/10 border border-red-500/30 p-3 text-[13px] text-red-300 animate-in fade-in">
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500" />
                 <div className="flex-1 space-y-1.5">
@@ -678,7 +690,7 @@ export default function Login({ defaultMode = 'login' }) {
                       type="button"
                       onClick={handleGoogleLogin}
                       disabled={loading}
-                      className="flex h-11 items-center justify-center gap-2 rounded-[8px] border border-[#23252a] bg-[#141516] hover:bg-[#18191a] px-4 text-xs font-bold text-[#f7f8f8] hover:text-white transition-[color,background-color,border-color,opacity,transform,width] disabled:opacity-50 shadow-2xs cursor-pointer"
+                      className="flex h-11 items-center justify-center gap-2 rounded-[8px] border border-[#23252a] bg-[#141516] hover:bg-[#18191a] px-4 text-[14px] font-semibold text-[#f7f8f8] hover:text-white transition-[color,background-color,border-color,opacity,transform,width] disabled:opacity-50 shadow-2xs cursor-pointer"
                     >
                       <svg className="h-4 w-4" viewBox="0 0 24 24">
                         <path
@@ -698,7 +710,7 @@ export default function Login({ defaultMode = 'login' }) {
                           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                         />
                       </svg>
-                      <span>Google</span>
+                      <span>{t('login.google')}</span>
                     </button>
                   </div>
 
@@ -707,7 +719,7 @@ export default function Login({ defaultMode = 'login' }) {
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t border-[#23252a]" />
                     </div>
-                    <div className="relative flex justify-center text-[10px] uppercase font-bold">
+                    <div className="relative flex justify-center text-[12px]">
                       <span className="bg-[#0f1011] px-3 text-[#8a8f98]">{t('login.or_credentials')}</span>
                     </div>
                   </div>
@@ -741,33 +753,34 @@ export default function Login({ defaultMode = 'login' }) {
               {!isSignUp && !isGoogleLinking && method === 'password' ? (
                 <form onSubmit={handlePasswordLogin} className="space-y-3.5">
                   <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
+                    <Label htmlFor="email" className="text-[13px] font-medium text-[#d0d6e0]">
                       {t('login.email_label')}
                     </Label>
                     <div className="relative">
                       <Input
                         id="email"
                         type="email"
+                        autoComplete="username"
                         placeholder={t("login.email_ph")}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
                         disabled={loading}
-                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                        className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
-                      <Mail className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
+                      <Mail className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3.5 pointer-events-none" />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="password" className="text-[11px] font-bold text-[#d0d6e0]">
+                      <Label htmlFor="password" className="text-[13px] font-medium text-[#d0d6e0]">
                         {t('login.password_label')}
                       </Label>
                       <button
                         type="button"
                         onClick={() => openReset(email.trim())}
-                        className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
+                        className="text-[13px] text-[#7aa2ff] hover:underline font-medium cursor-pointer"
                       >
                         {t('login.forgot')}
                       </button>
@@ -776,19 +789,20 @@ export default function Login({ defaultMode = 'login' }) {
                       <Input
                         id="password"
                         type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
                         placeholder={t("login.password_ph")}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
                         disabled={loading}
-                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-10 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                        className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-10 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
-                      <Lock className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
+                      <Lock className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3.5 pointer-events-none" />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
                         aria-label={showPassword ? t('login.hide_password_label') : t('login.show_password_label')}
-                        className="absolute right-3 top-2.5 text-[#8a8f98] hover:text-[#d0d6e0] cursor-pointer"
+                        className="absolute right-1 top-0 grid h-11 w-10 place-items-center text-[#8a8f98] hover:text-[#d0d6e0] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -797,8 +811,8 @@ export default function Login({ defaultMode = 'login' }) {
 
                   <button
                     type="submit"
-                    disabled={loading || !email.trim() || !password}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                    disabled={loading}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-semibold text-[14px] text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <span className="flex items-center gap-2">
@@ -814,7 +828,7 @@ export default function Login({ defaultMode = 'login' }) {
                 /* Emailed code */
                 <form onSubmit={handleSendEmailCode} className="space-y-3.5">
                   <div className="space-y-1.5">
-                    <Label htmlFor="code-email" className="text-[11px] font-bold text-[#d0d6e0]">
+                    <Label htmlFor="code-email" className="text-[13px] font-medium text-[#d0d6e0]">
                       {t('login.email_label')}
                     </Label>
                     <div className="relative">
@@ -827,18 +841,18 @@ export default function Login({ defaultMode = 'login' }) {
                         onChange={(e) => setEmail(e.target.value)}
                         required
                         disabled={loading}
-                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                        className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
-                      <Mail aria-hidden="true" className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
+                      <Mail aria-hidden="true" className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3.5 pointer-events-none" />
                     </div>
                   </div>
-                  <p className="text-[10px] text-[#8a8f98] pt-0.5">
+                  <p className="text-[12.5px] text-[#8a8f98] pt-0.5">
                     {t('login.email_code_hint')}
                   </p>
                   <button
                     type="submit"
-                    disabled={loading || !email.trim()}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                    disabled={loading}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-semibold text-[14px] text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <span className="flex items-center gap-2">
@@ -855,36 +869,32 @@ export default function Login({ defaultMode = 'login' }) {
                 <form onSubmit={handlePasswordSignup} className="space-y-3.5">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-first" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.first_req')}</Label>
-                      <Input id="su-first" type="text" autoComplete="given-name" placeholder={t("login.first_ph")} value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-first" className="text-[13px] font-medium text-[#d0d6e0]">{t('login.first_req')}</Label>
+                      <Input id="su-first" type="text" autoComplete="given-name" required placeholder={t("login.first_ph")} value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={loading} className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="su-last" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.last')}</Label>
-                      <Input id="su-last" type="text" autoComplete="family-name" placeholder={t("login.last_ph")} value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <Label htmlFor="su-last" className="text-[13px] font-medium text-[#d0d6e0]">{t('login.last')}</Label>
+                      <Input id="su-last" type="text" autoComplete="family-name" placeholder={t("login.last_ph")} value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={loading} className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="su-email" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.work_email_req')}</Label>
-                    <Input id="su-email" type="email" autoComplete="email" placeholder={t("login.work_email_ph")} value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    <Label htmlFor="su-email" className="text-[13px] font-medium text-[#d0d6e0]">{t('login.work_email_req')}</Label>
+                    <Input id="su-email" type="email" autoComplete="email" placeholder={t("login.work_email_ph")} value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading} className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="su-pass" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.password_req')}</Label>
-                      <Input id="su-pass" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder={t("login.password_new_ph")} value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="su-pass2" className="text-[11px] font-bold text-[#d0d6e0]">{t('login.confirm_req')}</Label>
-                      <Input id="su-pass2" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder={t("login.confirm_ph")} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="su-pass" className="text-[13px] font-medium text-[#d0d6e0]">{t('login.password_req')}</Label>
+                    <div className="relative">
+                      <Input id="su-pass" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} placeholder={t("login.password_new_ph")} value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading} className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] pl-3.5 pr-11 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                      <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? t('login.hide_password_label') : t('login.show_password_label')} className="absolute inset-y-0 right-0 grid w-11 place-items-center text-[#8a8f98] hover:text-[#d0d6e0] cursor-pointer">
+                        {showPassword ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
-                  <label className="flex items-center gap-2 text-[11px] text-[#8a8f98] cursor-pointer">
-                    <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} /> {t('login.show_password')}
-                  </label>
-                  <p className="text-[10px] text-[#8a8f98]">{t('login.trial_note')}</p>
+                  <p className="text-[13px] leading-5 text-[#8a8f98]">{t(showOffer ? 'login.trial_note_offer' : 'login.trial_note')}</p>
                   <button
                     type="submit"
-                    disabled={loading || !firstName.trim() || !email.trim() || !password || !confirmPassword}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                    disabled={loading}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-semibold text-[14px] text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-white" />{t('login.creating')}</span>
@@ -898,7 +908,7 @@ export default function Login({ defaultMode = 'login' }) {
                 {isSignUp && !isGoogleLinking && (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="firstName" className="text-[11px] font-bold text-[#d0d6e0]">
+                      <Label htmlFor="firstName" className="text-[13px] font-medium text-[#d0d6e0]">
                         {t('login.first')}
                       </Label>
                       <Input
@@ -908,11 +918,11 @@ export default function Login({ defaultMode = 'login' }) {
                         value={firstName}
                         onChange={(e) => setFirstName(e.target.value)}
                         disabled={loading}
-                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                        className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="lastName" className="text-[11px] font-bold text-[#d0d6e0]">
+                      <Label htmlFor="lastName" className="text-[13px] font-medium text-[#d0d6e0]">
                         {t('login.last')}
                       </Label>
                       <Input
@@ -922,7 +932,7 @@ export default function Login({ defaultMode = 'login' }) {
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
                         disabled={loading}
-                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                        className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
                     </div>
                   </div>
@@ -931,7 +941,7 @@ export default function Login({ defaultMode = 'login' }) {
                 {/* Email Field */}
                 {!isGoogleLinking && (
                   <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
+                    <Label htmlFor="email" className="text-[13px] font-medium text-[#d0d6e0]">
                       {isSignUp ? t("login.email_label_req") : t('login.email_label')}
                     </Label>
                     <Input
@@ -942,14 +952,14 @@ export default function Login({ defaultMode = 'login' }) {
                       onChange={(e) => setEmail(e.target.value)}
                       required={isSignUp}
                       disabled={loading}
-                      className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                      className="h-11 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-[16px] md:text-[14px] text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                     />
                   </div>
                 )}
 
                 {/* Phone Number Field (with Country Selector) */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="phone" className="text-[11px] font-bold text-[#d0d6e0]">
+                  <Label htmlFor="phone" className="text-[13px] font-medium text-[#d0d6e0]">
                     {isSignUp || isGoogleLinking ? t("login.phone_label_req") : t('login.phone_label')}
                   </Label>
                   <div className="flex items-center gap-2">
@@ -976,12 +986,12 @@ export default function Login({ defaultMode = 'login' }) {
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       required={isSignUp || isGoogleLinking}
                       disabled={loading}
-                      className="h-10 flex-1 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
+                      className="h-10 flex-1 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-[#7d828b] focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                     />
                   </div>
                 </div>
 
-                <p className="text-[10px] text-[#8a8f98] pt-0.5">
+                <p className="text-[12.5px] text-[#8a8f98] pt-0.5">
                   {t('login.sms_hint')}
                 </p>
 
@@ -996,7 +1006,7 @@ export default function Login({ defaultMode = 'login' }) {
                       ? !email.trim() || !phoneNumber.trim() || !firstName.trim()
                       : !email.trim() && !phoneNumber.trim())
                   }
-                  className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-semibold text-[14px] text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -1074,7 +1084,7 @@ export default function Login({ defaultMode = 'login' }) {
               <button
                 type="submit"
                 disabled={loading || otp.length !== 6}
-                className="flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                className="flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-semibold text-[14px] text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
@@ -1123,7 +1133,7 @@ export default function Login({ defaultMode = 'login' }) {
           {!isGoogleLinking && (
             <div className="mt-6 text-center">
               {isSignUp ? (
-                <p className="text-[11px] text-[#8a8f98] font-medium">
+                <p className="text-[13px] text-[#8a8f98]">
                   {t('login.have_account')}{' '}
                   <button
                     type="button"
@@ -1134,7 +1144,7 @@ export default function Login({ defaultMode = 'login' }) {
                   </button>
                 </p>
               ) : signupsClosed ? null : (
-                <p className="text-[11px] text-[#8a8f98] font-medium">
+                <p className="text-[13px] text-[#8a8f98]">
                   {t('login.no_account')}{' '}
                   <button
                     type="button"

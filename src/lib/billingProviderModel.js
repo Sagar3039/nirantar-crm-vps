@@ -60,7 +60,7 @@ export function catalogCurrency(catalog, provider) {
 
 /** "Payments are in test mode" note: only when the server says so (no guessing for older servers). */
 export function testModeNotice(provider) {
-  if (!provider?.known || provider.live) return null;
+  if (!provider?.known || provider.live || isManual(provider)) return null; // bank transfers are real money
   return isRazorpay(provider)
     ? {
       title: lt("billingProvider.test_mode.title", {}, "Payments are in test mode"),
@@ -76,6 +76,12 @@ const NOT_SWITCHED_ON = {
   reason: "Online payments aren't switched on for this account yet.",
   help: "Your platform admin needs to finish the Razorpay setup; there is nothing to change on your side.",
 };
+/** "manual": invoices are paid by bank transfer, so there is no card form or checkout to open. */
+const BANK_TRANSFER_ONLY = {
+  reason: "Paying online isn't available yet.",
+  help: "Open Customer Support and ask us how to pay. We add the money to your wallet, or mark your invoice as paid, when it arrives.",
+};
+const isManual = (provider) => provider?.name === "manual";
 const adminOnly = (what, requestKey) => ({
   reason: `Only billing admins can ${what}.`,
   help: "Whoever manages billing for this account can do it, or you can ask them.",
@@ -111,6 +117,7 @@ export function paymentSetupUi(provider, { canManage = true } = {}) {
   let locked = null;
   if (!canManage) locked = adminOnly("change payment methods", "billing:payment_methods");
   else if (razorpay && provider.known && !provider.keyId) locked = NOT_SWITCHED_ON;
+  else if (isManual(provider)) locked = BANK_TRANSFER_ONLY;
   return { ...base, locked };
 }
 
@@ -118,6 +125,7 @@ export function paymentSetupUi(provider, { canManage = true } = {}) {
 export function checkoutLock(provider, { canManage = true } = {}) {
   if (!canManage) return adminOnly("make payments for this account", "billing:pay");
   if (isRazorpay(provider) && provider.known && !provider.keyId) return NOT_SWITCHED_ON;
+  if (isManual(provider)) return BANK_TRANSFER_ONLY;
   return null;
 }
 

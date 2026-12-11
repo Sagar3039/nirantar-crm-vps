@@ -159,8 +159,8 @@ export const AUTH_META = {
     description: `Sign in to ${SITE_NAME}, the CRM for marketing agencies and their clients.`, // i18n-ignore
   },
   "/signup": {
-    title: `Start a 14-day free trial | ${SITE_NAME}`, // i18n-ignore
-    description: `Create your ${SITE_NAME} agency account: a CRM sub-account per client, with a 14-day free trial on any plan.`, // i18n-ignore
+    title: `Create your account | ${SITE_NAME}`, // i18n-ignore
+    description: `Create your ${SITE_NAME} account and try any package free. No card needed.`, // i18n-ignore
   },
 };
 

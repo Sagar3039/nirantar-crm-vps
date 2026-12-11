@@ -20,8 +20,8 @@
   "toasts": {
     "missed_call_failed": "No se pudo guardar la respuesta por SMS a llamadas perdidas. Puedes cambiarla más tarde en la configuración de la subcuenta.",
     "recording_notice_failed": "No se pudo guardar el aviso de grabación de llamadas. Puedes cambiarlo más tarde en la configuración de grabación de llamadas.",
-    "agency_name_required": "Ingresa un nombre para la agencia.",
-    "sub_account_name_required": "Ingresa un nombre para tu primera subcuenta.",
+    "agency_name_required": "Escribe el nombre de tu negocio.",
+    "sub_account_name_required": "Escribe el nombre de un cliente o negocio.",
     "sub_account_edit_failed": "No se pudieron guardar los cambios de la subcuenta. Puedes editarla más tarde en su configuración.",
     "agency_missing": "Tu agencia aún no está configurada. Vuelve a cargar la página e inténtalo de nuevo.",
     "sub_account_created": "¡Subcuenta \"{{name}}\" creada correctamente!",
@@ -29,8 +29,8 @@
     "pipeline_failed": "No se pudo agregar el embudo. Puedes agregarlo más tarde en Oportunidades."
   },
   "steps": {
-    "agency": "Agencia",
-    "sub_account": "Primera subcuenta",
+    "agency": "Tu negocio",
+    "sub_account": "Primer cliente",
     "calls": "Llamadas y mensajes",
     "pipeline": "Embudo",
     "done": "Listo"
@@ -42,15 +42,15 @@
     "progress": "Progreso de la configuración"
   },
   "agency": {
-    "eyebrow": "Agencia",
-    "title": "Ponle nombre a tu espacio de agencia",
-    "body": "El espacio de agencia es donde administras clientes, la marca y la subcuenta de cada cliente.",
-    "name": "Nombre de la agencia",
+    "eyebrow": "Tu negocio",
+    "title": "¿Cómo se llama tu negocio?",
+    "body": "Esta es tu cuenta principal. Desde aquí atiendes a todos tus clientes.",
+    "name": "Nombre del negocio",
     "name_placeholder": "Apex Growth Agency",
     "timezone": "Zona horaria",
     "currency": "Moneda",
     "separate_title": "Cada cliente se mantiene por separado",
-    "separate_body": "Cada subcuenta tiene sus propios contactos, negocios, calendarios, números de teléfono y automatizaciones. No se comparte nada entre ellas."
+    "separate_body": "Cada cuenta de cliente (subcuenta) tiene sus propios contactos, negocios, calendarios, números de teléfono y automatizaciones. No se comparte nada entre ellas."
   },
   "currencies": {
     "usd": "USD ($ - Dólar estadounidense)",
@@ -61,10 +61,10 @@
   },
   "contact_phone": "Teléfono de contacto",
   "sub_account": {
-    "eyebrow": "Subcuenta",
-    "title": "Crea tu primera subcuenta",
-    "body": "Una subcuenta es un espacio de CRM independiente para un cliente, marca o sucursal.",
-    "name": "Nombre de la empresa",
+    "eyebrow": "Primer cliente",
+    "title": "Agrega tu primer cliente",
+    "body": "Cada cliente tiene una cuenta aparte, llamada subcuenta. ¿Solo llevas tu propio negocio? Escribe aquí su nombre.",
+    "name": "Nombre del cliente o negocio",
     "name_placeholder": "Clínica Dental Centro",
     "industry": "Sector",
     "email": "Correo electrónico de contacto"
@@ -72,7 +72,7 @@
   "calls": {
     "eyebrow": "Llamadas y mensajes",
     "title": "Llamadas, SMS y correo electrónico",
-    "body": "Cada subcuenta puede llamar desde el navegador y enviar mensajes a prospectos a través de Twilio.",
+    "body": "Para enviar mensajes y llamar desde aquí conectas Twilio, un servicio de telefonía. Puedes hacerlo después: por ahora, elige tus ajustes.",
     "dialer": {
       "title": "Marcador en el navegador",
       "body": "Haz y recibe llamadas en el navegador, con grabación y notas de llamada.",
@@ -102,16 +102,16 @@
   },
   "done": {
     "title": "Todo listo",
-    "body": "El espacio de agencia <b>“{{agency}}”</b> y la subcuenta <b>“{{subAccount}}”</b> están listos.",
+    "body": "<b>“{{agency}}”</b> y <b>“{{subAccount}}”</b> están listos. Ahora agrega tus contactos.",
     "default_sub_account": "Subcuenta predeterminada",
-    "launchpad": "Abrir Launchpad",
-    "launchpad_hint": "Lista de configuración de la subcuenta",
+    "launchpad": "Lista de configuración",
+    "launchpad_hint": "Unos pasos cortos para empezar",
     "dashboard": "Panel de la agencia",
-    "dashboard_hint": "Administra subcuentas y tu equipo"
+    "dashboard_hint": "Mira todos tus clientes y tu equipo"
   },
   "footer": {
     "finishing": "Finalizando…",
-    "finish": "Finalizar configuración"
+    "finish": "Empezar"
   },
   "launchpad": {
     "steps": {
@@ -122,8 +122,8 @@
         "action": "Editar perfil"
       },
       "twilio_phone": {
-        "title": "Asigna un número de teléfono",
-        "description": "Usa un número de Twilio para hacer y recibir llamadas desde el navegador y enviar SMS bidireccionales.",
+        "title": "Conecta un número de teléfono",
+        "description": "Regístrate en Twilio, un servicio de telefonía, para enviar mensajes y llamar desde aquí. Tiene sus propios cargos, que son pequeños.",
         "category": "Voz y SMS",
         "action": "Configurar teléfono"
       },

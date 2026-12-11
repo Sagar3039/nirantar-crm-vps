@@ -35,5 +35,6 @@
   "card_verified": "Verificamos tu tarjeta, pero no la cobramos hasta que termine tu prueba.",
   "legal_lead": "Al iniciar la prueba aceptas los siguientes documentos:",
   "intro_no_card": "Elige un plan. Hoy pagas {{zero}} y puedes cancelar cuando quieras antes del {{date}}. Sin tarjeta.",
-  "offer": "Oferta navideña: {{days}} días gratis"
+  "offer": "Oferta navideña: {{days}} días gratis",
+  "due_today_no_card": "Hoy pagas <n>{{amount}}</n>. Si te quedas, te enviaremos una factura por correo el {{date}}. Si no, cancela antes en Ajustes, Facturación."
 }

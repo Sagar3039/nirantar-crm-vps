@@ -242,7 +242,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
 
       <Section
         title={live ? t("agency.plan.change_plan") : t("agency.plan.choose_plan")}
-        description={account.status === "trialing" ? (rz ? t("agency.plan.subscribe_ends_trial_autopay") : t("agency.plan.subscribe_ends_trial_card")) : t("agency.plan.prices_exclude_usage")}
+        description={account.status === "trialing" ? (rz ? t("agency.plan.subscribe_ends_trial_autopay") : manual ? t("agency.plan.trial_nothing_to_do", { date: fmtDate(account.trial_end) }) : t("agency.plan.subscribe_ends_trial_card")) : t("agency.plan.prices_exclude_usage")}
         actions={
           <Segmented
             value={interval}
@@ -257,11 +257,12 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
             const current = ["active", "past_due"].includes(account.status) && account.plan_id === plan.id && account.interval === interval;
             const p = cyclePrice(plan, interval);
             const popular = plan.id === "team";
+            const onTrial = account.status === "trialing" && account.plan_id === plan.id;
             return (
               <div key={plan.id} className={cn("flex flex-col rounded-xl border p-5", popular ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[15px] font-semibold text-ink">{plan.name}</h3>
-                  {current ? <StatusPill tone="blue">{t("agency.plan.current")}</StatusPill> : popular ? <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill> : null}
+                  {current ? <StatusPill tone="blue">{t("agency.plan.current")}</StatusPill> : onTrial ? <StatusPill tone="blue">{t("agency.plan.your_trial")}</StatusPill> : popular ? <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill> : null}
                 </div>
                 <p className="mt-1 min-h-10 text-[12.5px] text-ink-3">{plan.tagline}</p>
                 <p className="mt-4 flex items-baseline gap-1">
@@ -269,9 +270,9 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <span className="text-[12.5px] text-ink-3">{t("agency.plan.per_month")}</span>
                 </p>
                 <p className="mt-1 min-h-5 text-[12px] text-ink-3 tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(p, planCurrency, { trimZeros: true }) })}</p>
-                <Button className="mt-4 w-full" variant={!current && popular ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
+                <Button className="mt-4 w-full" variant={!current && popular && account.status !== "trialing" ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
                   {quoting === plan.id && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
-                  {current ? t("agency.plan.current_plan_button") : live ? (p / cycleMonths(interval) > account.price_cents / cycleMonths(account.interval) ? t("agency.plan.upgrade_to", { plan: plan.name }) : t("agency.plan.switch_to", { plan: plan.name })) : account.status === "trialing" ? t("agency.plan.subscribe_now") : t("agency.plan.choose_named", { plan: plan.name })}
+                  {current ? t("agency.plan.current_plan_button") : live ? (p / cycleMonths(interval) > account.price_cents / cycleMonths(account.interval) ? t("agency.plan.upgrade_to", { plan: plan.name }) : t("agency.plan.switch_to", { plan: plan.name })) : account.status === "trialing" ? t(manual ? "agency.plan.subscribe_early" : "agency.plan.subscribe_now") : t("agency.plan.choose_named", { plan: plan.name })}
                 </Button>
                 <ul className="mt-5 flex-1 space-y-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.sub_accounts, "sub_accounts")}</li>

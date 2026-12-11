@@ -145,7 +145,10 @@
     "billed_monthly": "Se cobra cada mes",
     "billed_quarterly": "{{price}} cada 3 meses",
     "billed_yearly": "{{price}} una vez al año",
-    "save_up_to": "Ahorra hasta un {{percent}} % frente al pago mensual"
+    "save_up_to": "Ahorra hasta un {{percent}} % frente al pago mensual",
+    "trial_nothing_to_do": "Tu prueba gratuita dura hasta el {{date}} y no tienes que hacer nada. Si te suscribes antes, te enviaremos una factura y la prueba sigue hasta que la pagues.",
+    "your_trial": "Tu prueba gratuita",
+    "subscribe_early": "Suscribirme antes"
   },
   "confirm": {
     "title_change": "Confirmar cambio de plan",

@@ -24,6 +24,7 @@ import { ONBOARDING_INDUSTRIES } from "@/utils/businessTypes";
 /** The Business Profile industry for a wizard choice (saved as business_industry, never in business_type). */
 const industryOfChoice = (id) => ONBOARDING_INDUSTRIES.find((i) => i.id === id)?.industry || "Other";
 import PhoneInput from "@/components/ui/phone-input";
+import { browserTimeZone, defaultCurrency, timeZoneAbbr } from "@/lib/localeDefaults";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import { canManageRecordings, loadRecordingSettings, saveRecordingSettings } from "@/lib/recordingService";
@@ -82,6 +83,13 @@ const PIPELINE_PRESETS = [
   },
 ];
 
+/** The visitor's own zone is added on top (and picked) when it is not one of these. */
+const ZONES = [
+  "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu",
+  "America/Toronto", "America/Vancouver", "Europe/London", "Europe/Paris", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney",
+];
+const CURRENCIES = ["USD", "INR", "EUR", "GBP", "AED"];
+
 export default function OnboardingWizard({ onComplete, onDismiss }) {
   const navigate = useNavigate();
   const { user, refreshUserProfile } = useAuth();
@@ -95,8 +103,9 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
     user?.displayName ? t("defaults.agency_of", { name: user.displayName.split(" ")[0] }) : t("defaults.agency")
   );
   const [agencyPhone, setAgencyPhone] = useState(user?.phoneNumber || "");
-  const [timezone, setTimezone] = useState("Asia/Kolkata");
-  const [currency, setCurrency] = useState("USD");
+  const [timezone, setTimezone] = useState(browserTimeZone);
+  const [currency, setCurrency] = useState(() => (CURRENCIES.includes(defaultCurrency()) ? defaultCurrency() : "USD"));
+  const [zones] = useState(() => [...new Set([timezone, ...ZONES])]);
 
   // Step 2: First Sub-Account Info
   const [subAccountName, setSubAccountName] = useState("");
@@ -425,7 +434,6 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                   <PhoneInput
                     value={agencyPhone}
                     onChange={(e) => setAgencyPhone(e.target.value)}
-                    placeholder="98765 43210"
                     size="md"
                     className="h-9 rounded-lg"
                   />
@@ -433,18 +441,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 <div>
                   <label htmlFor="onb-tz" className={LBL}>{t("agency.timezone")}</label>
                   <select id="onb-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} className={FIELD}>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="Asia/Kolkata">Asia/Kolkata (IST +5:30)</option>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="America/New_York">America/New York (EST -5:00)</option>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="America/Los_Angeles">America/Los Angeles (PST -8:00)</option>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="Europe/London">Europe/London (GMT +0:00)</option>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="Asia/Dubai">Asia/Dubai (GST +4:00)</option>
-                    {/* i18n-ignore: time zone ids */}
-                    <option value="Asia/Singapore">Asia/Singapore (SGT +8:00)</option>
+                    {zones.map((z) => <option key={z} value={z}>{`${z.replace(/_/g, " ")} (${timeZoneAbbr(z, { locale: "en-US" })})`}</option>)}
                   </select>
                 </div>
                 <div>
@@ -537,7 +534,6 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                     <PhoneInput
                       value={subAccountPhone}
                       onChange={(e) => setSubAccountPhone(e.target.value)}
-                      placeholder="98765 43210"
                       size="md"
                       className="h-9 rounded-lg"
                     />
@@ -731,7 +727,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 )}
               </Button>
             ) : (
-              <Button type="button" onClick={() => handleCompleteOnboarding("dashboard")} disabled={saving}>
+              <Button type="button" onClick={() => handleCompleteOnboarding(createdSubAccountId ? "subaccount" : "dashboard")} disabled={saving}>
                 {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
                 {saving ? t("footer.finishing") : t("footer.finish")}
               </Button>

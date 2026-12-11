@@ -111,7 +111,7 @@ main > section:not(:first-of-type), .taste-page > .footer { content-visibility: 
 .nav__avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--p-brand); color: #1b1503; font: 600 14px/1 var(--font-text); }
 .nav__account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* prices: the Monthly / Quarterly / Annual switch and the four package cards */
-[data-pricing] [hidden], [data-offer-ends] [hidden], .offer-strip[hidden] { display: none !important; }
+[data-pricing] [hidden], [data-offer-ends] [hidden], .offer-bar[hidden] { display: none !important; }
 .cycle { display: inline-flex; align-self: center; width: max-content; max-width: 100%; margin: 0 auto; padding: 4px; gap: 2px; border: 1px solid var(--line-strong, rgba(255,255,255,.16)); border-radius: 999px; background: var(--p-surface); }
 .cycle button { min-height: 44px; padding: 0 clamp(14px, 2.4vw, 24px); border: 0; border-radius: 999px; background: transparent; color: var(--p-muted); font: 500 15px/1 var(--font-text); cursor: pointer; transition: background-color .15s, color .15s; }
 .cycle button:hover { color: var(--p-ink); }
@@ -132,10 +132,19 @@ main > section:not(:first-of-type), .taste-page > .footer { content-visibility: 
 .cmp__table--num tbody th { width: auto; color: var(--p-ink); font-weight: 500; }
 .cmp__save { color: #4ade80; }
 @media (max-width: 639px) { .cmp__table .cmp__sub { display: none; } }
-.offer-strip { margin: 0; font-size: 15px; }
-.offer-strip a { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; padding: 10px 16px; border: 1px solid rgba(233,196,106,.4); border-radius: 12px; background: #0d2b20; color: #f7f1e1; text-decoration: none; }
-.offer-strip strong { color: #e9c46a; font-weight: 600; }
-.offer-strip span { text-decoration: underline; text-underline-offset: 3px; }
+.offer-bar { position: relative; z-index: 2; margin-top: var(--nav); background: #0d2b20; border-bottom: 1px solid rgba(233,196,106,.35); color: #f7f1e1; }
+.offer-bar a { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding-block: 8px; color: inherit; text-decoration: none; font-size: 15px; line-height: 1.35; }
+.offer-bar strong { color: #e9c46a; font-weight: 600; }
+.offer-bar__end { display: inline-flex; align-items: center; gap: 16px; flex: none; }
+.offer-bar__go { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; font-weight: 600; }
+.offer-bar a:hover .offer-bar__go { color: #e9c46a; }
+.offer-bar a:focus-visible { outline: 2px solid #e9c46a; outline-offset: -2px; }
+.offer-bar:not([hidden]) ~ main { margin-top: calc(-1 * var(--nav)); }
+@media (max-width: 767px) { .offer-bar__more, .offer-bar__left { display: none; } }
+/* what a trial costs, said next to the button that starts it */
+.hero__note { margin: 16px 0 0; font-size: 15px; color: var(--p-muted); }
+.badge.badge--offer { background: #e9c46a; color: #1b1503; border-color: transparent; }
+.account-note { margin: 0; }
 /* /holiday-offer: evergreen ground with snow, a cream gift box, gold actions */
 main.page--holiday ~ .footer .closing__cta { display: none; }
 main.page > .section.holiday-hero, main.page > .section.holiday-end { background:

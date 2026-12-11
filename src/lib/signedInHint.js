@@ -63,4 +63,11 @@ export function initAccountNav(host, who = readSignedIn()) {
   open.href = href;
   open.textContent = "Open the app";
   box.replaceChildren(chip, open);
+  // Every "start a trial" button on the page: this person already has an account.
+  host.querySelectorAll("a[href^='/signup']").forEach((a) => {
+    a.setAttribute("href", href);
+    const word = [...a.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (word) word.textContent = "Open the app";
+  });
+  host.querySelectorAll("[data-new-accounts]").forEach((el) => { el.textContent = `You're signed in as ${who.name}. This offer is for new accounts.`; });
 }

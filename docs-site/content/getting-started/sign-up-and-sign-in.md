@@ -7,10 +7,10 @@ description: Create your Inasuitcase agency, start the free trial, finish the se
 
 ## Create your agency
 
-1. Go to the sign-up page and enter your first name, email and a password (at least 8 characters, typed twice).
-2. Pick a plan on **Start Your Free Trial**. The trial is 14 days. Choose **Monthly**, or **Yearly** for some months free.
-3. Every plan includes unlimited users and contacts. Plans differ in how many sub-accounts you can create and which features are included.
-4. Confirm the trial. Nothing is due today. Usage such as SMS, calls and email is paid from your [wallet](/settings/agency-settings-and-billing/#wallet).
+1. Go to the sign-up page and enter your first name, email and a password (at least 8 characters). You can also press **Continue with Google**.
+2. Pick a package and press **Start Free Trial**. The trial is 14 days, or longer when an offer is running. You pay nothing today and no card is needed.
+3. Every package includes unlimited users. Packages differ in how many sub-accounts you can create, how many contacts fit in each, and which features are included.
+4. Texts and calls run on your own Twilio account. Email sent through Inasuitcase and AI are paid from your [wallet](/settings/agency-settings-and-billing/#wallet).
 
 The person who signs up becomes the **Agency Owner**.
 
@@ -21,12 +21,12 @@ The person who signs up becomes the **Agency Owner**.
 
 After the trial starts, **Set up Inasuitcase** walks you through four steps. You can **Skip Setup** at any time.
 
-1. **Agency info** - name, phone, time zone and currency.
-2. **First sub-account** - the business name, contact email and phone of your first client.
-3. **Telephony and automation defaults** - for example missed-call text-back.
+1. **Your business** - name, phone, time zone and currency.
+2. **First client** - the name, contact email and phone of your first client, or of your own business. This makes the first sub-account.
+3. **Calls and messaging** - for example missed-call text-back.
 4. **Pipeline** - a starting pipeline for your industry (for example Digital Marketing Agency, Real Estate, or Healthcare & Clinics).
 
-Click **Finish Setup** to open your agency.
+Click **Get Started** to open the setup checklist.
 
 ## Sign in
 

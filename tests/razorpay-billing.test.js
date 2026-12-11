@@ -436,6 +436,9 @@ describe('what each provider shows', () => {
     assert.equal(testModeNotice(RAZORPAY_LIVE), null);
     assert.equal(testModeNotice(STRIPE), null);
     assert.equal(testModeNotice(MOCK).title, 'Payments are in test mode');
+    const manual = normalizeProvider({ name: 'manual', live: false });
+    assert.equal(testModeNotice(manual), null, 'bank transfers are real money');
+    assert.match(paymentSetupUi(manual).locked.reason, /isn't available yet/);
     assert.equal(testModeNotice(LEGACY), null, 'older servers: nothing new is shown');
   });
 

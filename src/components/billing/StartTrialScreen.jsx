@@ -31,7 +31,7 @@ export default function StartTrialScreen() {
   const { accountId = null } = useParams();
   const ent = useEntitlements();
   const [cat, setCat] = useState(null);
-  const [planId, setPlanId] = useState(() => { try { return localStorage.getItem(SIGNUP_PLAN_KEY) || "team"; } catch { return "team"; } }) /* chosen on the website: /signup?plan= */;
+  const [planId, setPlanId] = useState(() => { try { return localStorage.getItem(SIGNUP_PLAN_KEY); } catch { return null; } }); // chosen on the website: /signup?plan=
   const [interval, setInterval_] = useState("yearly");
   const [cardOpen, setCardOpen] = useState(false);
   const canStart = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
@@ -76,7 +76,7 @@ export default function StartTrialScreen() {
   }
   if (!cat) return <Loading label={t("trial.loading")} />;
 
-  const plan = cat.plans.find((p) => p.id === planId) || cat.plans.find((p) => p.id === "team") || cat.plans[0];
+  const plan = cat.plans.find((p) => p.id === (planId || cat.trial_offer?.plan_id)) || cat.plans.find((p) => p.id === "team") || cat.plans[0];
   const price = cyclePrice(plan, interval);
   const offer = cat.trial_offer?.plan_id === plan.id ? cat.trial_offer : null;
   const trialDays = offer?.trial_days || cat.trial_days || 14;
@@ -145,7 +145,7 @@ export default function StartTrialScreen() {
   const showFounding = founding?.enabled && founding.left > 0;
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-5 py-10">
+    <div className="flex min-h-[80vh] flex-col items-center justify-center px-5 py-10">
       <div className="w-full max-w-[1080px]">
         {showFounding && (
           <div className="panel mb-8 flex flex-col items-start justify-between gap-4 border-primary/40 p-5 sm:flex-row sm:items-center">
@@ -207,13 +207,14 @@ export default function StartTrialScreen() {
           })}
         </div>
 
-        <div className="panel mt-6 flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+        {/* Stays on screen while the packages scroll: on a phone the button would otherwise be two screens down. */}
+        <div className="panel sticky bottom-3 z-10 mt-6 flex flex-col items-start justify-between gap-3 p-4 shadow-[0_-8px_32px_rgba(0,0,0,0.35)] sm:flex-row sm:items-center sm:gap-4 sm:p-5">
           <div className="text-[13px] text-ink-2">
             <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{t(`agency.plan.billed_${interval}`, { price: fmtMoney(price, planCurrency) })}</span></p>
-            <p className="mt-0.5 text-[12.5px] text-ink-3"><Trans t={t} i18nKey={rz ? "trial.due_today_plan" : "trial.due_today"} values={{ amount: fmtMoney(0, planCurrency), date: fmtDate(firstCharge) }} components={{ n: <span className="text-ink tabular-nums" /> }} /></p>
+            <p className="mt-0.5 text-[12.5px] text-ink-3"><Trans t={t} i18nKey={rz ? "trial.due_today_plan" : noCard ? "trial.due_today_no_card" : "trial.due_today"} values={{ amount: fmtMoney(0, planCurrency), date: fmtDate(firstCharge) }} components={{ n: <span className="text-ink tabular-nums" /> }} /></p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-4 h-4" /> {t("trial.log_out")}</Button>
+          <div className="flex w-full shrink-0 items-center gap-2 max-sm:[&>*:last-child]:flex-1 sm:w-auto">
+            <Button variant="ghost" className="max-sm:hidden" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-4 h-4" /> {t("trial.log_out")}</Button>
             {noCard ? (
               <Button onClick={startNoCard} {...busyButtonProps(starting)}>{starting ? t("trial.starting") : t("trial.start_free_trial")}</Button>
             ) : !rz ? (
