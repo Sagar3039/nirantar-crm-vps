@@ -18,7 +18,7 @@
  *   - never purges before purge_at, and never when the recorded window is shorter than the rule allows (24 h for a
  *     sub-account the agency deleted, 7 days for one that deleted itself, 14 days for an agency) or when the request
  *     time is missing: such rows are reported as `refused` and left alone;
- *   - apply false (BILLING_PURGE is not "on"): a dry run, the due rows are only listed (`due`);
+ *   - apply false (REQUESTED_DELETIONS=off): a dry run, the due rows are only listed (`due`);
  *   - apply true: purge_started_at is stamped first (no undo from then on; a run that dies half-way is carried on by
  *     the next one), every table row of the workspace goes (src/billing/purge.js, accounting records kept), then its
  *     file folders, and an audit entry is written (subaccount.purge_started / subaccount.purged / agency.purged,

@@ -6,6 +6,8 @@
  *   APP_ORIGIN                  web app origin for links in e-mails (/pay/..., Settings -> Billing); default PUBLIC_BASE_URL
  *   BILLING_BRAND               sender / product name in billing e-mails (default BRAND.name, server/src/lib/brand.cjs)
  *   BILLING_PURGE=on            the daily sweep really deletes data after the retention period (default: listed only)
+ *   REQUESTED_DELETIONS=off     the daily sweep only lists sub-accounts / agencies people asked to delete (default: it
+ *                               deletes them once their undo window is over)
  *   BILLING_SWEEP_HOUR_IST      hour of the daily billing + payments sweep (default 2)
  *   PAYMENTS_RAZORPAY_ENABLED, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET   (payments/providers.js; off by default)
  * E-mail goes through the workflow SES service (WORKFLOW_EMAIL_FROM + AWS credentials), SMS through the registered
@@ -93,7 +95,7 @@ export function startBillingWorker(pool, { config = {}, log = () => {}, env = pr
       try {
         const done = await client.query("SELECT data FROM billing_config WHERE id = 'sweep_state'");
         if (done.rows[0]?.data?.day === day) { lastDay = day; return; }
-        const b = await billingSweep(pool, { purge: env.BILLING_PURGE === "on", brand: c.brand, appUrl: c.appUrl, log, files: { ...filesConfig(env), ...(config.files || {}) } });
+        const b = await billingSweep(pool, { purge: env.BILLING_PURGE === "on", purgeRequested: env.REQUESTED_DELETIONS !== "off", brand: c.brand, appUrl: c.appUrl, log, files: { ...filesConfig(env), ...(config.files || {}) } });
         const p = await paymentsSweep(pool, c.payments, { log });
         await client.query("INSERT INTO billing_config (id, data) VALUES ('sweep_state', $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()", [{ day, at: new Date().toISOString(), billing: { ...b, results: b.results.length }, payments: p }]);
         lastDay = day;

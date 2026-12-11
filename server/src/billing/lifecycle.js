@@ -15,7 +15,9 @@
  *                                      reminders at 60 / 30 / 5 days left; never deleted without the final reminder at
  *                                      least 5 days old; then "agency.purge_due". The purge itself (purge.js) only
  *                                      runs with BILLING_PURGE=on; otherwise it is listed for the platform admin.
- *   sub-account pending_deletion    -> purged after its purge_at (same BILLING_PURGE switch)
+ *   sub-account / agency someone asked to delete -> purged once its undo window is over (REQUESTED_DELETIONS=off stops
+ *                                      it). Its own switch: BILLING_PURGE is about customers who stopped paying, and while
+ *                                      one switch ruled both, accounts people had deleted stayed in their lists for good.
  *   trial ending in 7 / 3 / 1 days, wallet empty -> notices
  * Every transition writes billing_events and is idempotent: a second run the same day changes nothing.
  */
@@ -194,11 +196,12 @@ async function retentionStep(pool, acc, now, ctx, purgeEnabled, log, files = nul
 }
 
 /**
- * The whole sweep. opts: { now, purge (bool, default env BILLING_PURGE=on), brand, appUrl, pageSize, log, files (the
+ * The whole sweep. opts: { now, purge (bool, default env BILLING_PURGE=on), purgeRequested (bool, default on: what people
+ * asked to delete; env REQUESTED_DELETIONS=off), brand, appUrl, pageSize, log, files (the
  * files store config: a purge removes the workspace's folders too) }.
  * -> counts (and per-account results for the admin "run sweep" button).
  */
-export async function billingSweep(pool, { now = Date.now(), purge = process.env.BILLING_PURGE === "on", brand, appUrl, pageSize = 500, log = () => {}, files = null } = {}) {
+export async function billingSweep(pool, { now = Date.now(), purge = process.env.BILLING_PURGE === "on", purgeRequested = process.env.REQUESTED_DELETIONS !== "off", brand, appUrl, pageSize = 500, log = () => {}, files = null } = {}) {
   const ctx = { brand, appUrl };
   const out = { checked: 0, results: [], locks: 0, retention: {}, trial_notices: 0, low_balance: 0, sub_accounts_purged: 0, sub_accounts_purge_due: 0, agencies_purged: 0, agencies_purge_due: 0, deletion_refused: 0, errors: 0 };
   // 1. renewals / dunning / cancel at period end
@@ -251,14 +254,14 @@ export async function billingSweep(pool, { now = Date.now(), purge = process.env
     }
   }
   // 3. sub-accounts whose undo window passed, agencies whose owner asked for deletion (src/billing/accountDeletion.js:
-  //    grace checked, audited; without purge a dry run that only counts them)
+  //    grace checked, audited; without purgeRequested a dry run that only counts them)
   try {
     const { deletionSweep } = await import("./accountDeletion.js");
-    const d = await deletionSweep(pool, { now, apply: purge, files, log });
+    const d = await deletionSweep(pool, { now, apply: purgeRequested, files, log });
     out.sub_accounts_purged = d.sub_accounts.purged.length;
-    out.sub_accounts_purge_due = purge ? d.sub_accounts.partial.length : d.sub_accounts.due.length;
+    out.sub_accounts_purge_due = purgeRequested ? d.sub_accounts.partial.length : d.sub_accounts.due.length;
     out.agencies_purged = d.agencies.purged.length;
-    out.agencies_purge_due = purge ? d.agencies.partial.length : d.agencies.due.length;
+    out.agencies_purge_due = purgeRequested ? d.agencies.partial.length : d.agencies.due.length;
     out.deletion_refused = d.sub_accounts.refused.length + d.agencies.refused.length;
     for (const r of d.sub_accounts.results) await logEvent(pool, r.complete ? "sub_account.purged" : "sub_account.purge_partial", { id: `sub_${r.id}`, agency_id: r.agency_id }, { complete: r.complete, deleted: r.deleted, blocked: r.blocked });
     for (const r of d.agencies.results) await logEvent(pool, r.complete ? "agency.purged" : "agency.purge_partial", { id: `agency_${r.agency_id}`, agency_id: r.agency_id }, r);

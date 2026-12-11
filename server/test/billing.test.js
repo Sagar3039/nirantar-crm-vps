@@ -341,11 +341,17 @@ describe("lifecycle sweep (manual payments)", () => {
     await db.pool.query("INSERT INTO sub_accounts (id, agency_id, name, lifecycle_status, data) VALUES ('GONE', 'A1', 'Gone', 'pending_deletion', '{\"purge_at\":\"2026-01-01T00:00:00Z\",\"deletion_requested_at\":\"2025-12-31T00:00:00Z\"}')");
     await db.pool.query("INSERT INTO contacts (id, sub_account_id, first_name) VALUES ('c_gone', 'GONE', 'X')");
     await db.pool.query("INSERT INTO wallet_transactions (id, account_key, sub_account_id, type, amount_micros, balance_after_micros) VALUES ('wt_gone', 'sub_GONE', 'GONE', 'usage', -1, -1)");
-    const off = await billingSweep(db.pool, { now: T0, purge: false });
+    const off = await billingSweep(db.pool, { now: T0, purge: false, purgeRequested: false });
     assert.equal(off.sub_accounts_purge_due, 1);
-    const r = await purgeSubAccount(db.pool, "GONE");
-    assert.equal(r.complete, true);
-    assert.equal(r.deleted.contacts, 1);
+    assert.equal((await db.pool.query("SELECT 1 FROM sub_accounts WHERE id = 'GONE'")).rows.length, 1);
+    // Someone deleted it and its undo window is over: it goes, whatever BILLING_PURGE says about unpaid agencies.
+    await db.pool.query("INSERT INTO sub_accounts (id, agency_id, name, lifecycle_status, data) VALUES ('WAIT', 'A1', 'Wait', 'pending_deletion', jsonb_build_object('purge_at', $1::text, 'deletion_requested_at', $2::text))", [new Date(T0 + 3600000).toISOString(), new Date(T0 - 23 * 3600000).toISOString()]);
+    const on = await billingSweep(db.pool, { now: T0, purge: false });
+    assert.deepEqual([on.sub_accounts_purged, on.sub_accounts_purge_due, on.agencies_purged], [1, 0, 0]);
+    assert.equal((await db.pool.query("SELECT 1 FROM contacts WHERE id = 'c_gone'")).rows.length, 0);
+    assert.equal((await db.pool.query("SELECT 1 FROM sub_accounts WHERE id = 'WAIT'")).rows.length, 1, "still inside its undo window");
+    await db.pool.query("DELETE FROM sub_accounts WHERE id = 'WAIT'");
+    assert.equal((await purgeSubAccount(db.pool, "GONE")).complete, true, "repeating it finds nothing more to do");
     assert.equal((await db.pool.query("SELECT 1 FROM sub_accounts WHERE id = 'GONE'")).rows.length, 0);
     assert.equal((await db.pool.query("SELECT 1 FROM wallet_transactions WHERE id = 'wt_gone'")).rows.length, 1);
   });

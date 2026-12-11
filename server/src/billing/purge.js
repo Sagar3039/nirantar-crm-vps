@@ -162,6 +162,12 @@ export async function purgeAgency(pool, agencyId, { log = () => {}, files = null
     removed++;
   }
   await pool.query("DELETE FROM tenant_locks WHERE id = $1", [`agency_${agencyId}`]);
+  // Its billing record stays (accounting), retired: the daily sweep neither bills it again nor writes to its old owner.
+  await pool.query(
+    `UPDATE billing_accounts SET status = 'incomplete', version = version + 1, updated_at = now(),
+            doc = doc || jsonb_build_object('status', 'incomplete', 'next_retry_at', NULL, 'past_due_since', NULL, 'purged_at', now()::text) WHERE id = $1`,
+    [`agency_${agencyId}`],
+  );
   await pool.query("DELETE FROM agencies WHERE id = $1", [agencyId]);
   return { complete: true, sub_accounts: rows.length, users: removed, users_kept_elsewhere: kept, auth_logins_left: loginsLeft };
 }

@@ -69,7 +69,7 @@ refund.processed) at `https://<site>/api/v1/hooks/payments/razorpay`, and switch
 
 `startBillingWorker` (worker.js): notices every 2 min, stale usage authorizations every 10 min, the daily billing +
 payments sweep at `BILLING_SWEEP_HOUR_IST` (default 2) under an advisory lock, state in `billing_config.sweep_state`.
-`BILLING_PURGE=on` makes the sweep delete data after retention (every table with `sub_account_id`, batched, outbox
+`BILLING_PURGE=on` makes the sweep delete the data of agencies that stopped paying after retention (accounts people asked to delete go once their undo window is over, unless `REQUESTED_DELETIONS=off`) (every table with `sub_account_id`, batched, outbox
 suppressed; billing records kept). Off by default: due purges are listed (`agency.purge_due` events).
 
 ## Importer
