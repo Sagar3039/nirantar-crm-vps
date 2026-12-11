@@ -29,6 +29,7 @@ import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid, Pagination } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
 import { fetchCompactContacts } from "@/lib/contactsServer";
@@ -93,6 +94,7 @@ export default function CompaniesView({
     return () => { alive = false; };
   }, [large, accountId, version, compactReload]);
   const contacts = large ? compact.rows : givenContacts;
+  const grouping = large && compact.loading && !compact.rows.length; // the companies are not known yet
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [assignSearch, setAssignSearch] = useState("");
@@ -731,10 +733,10 @@ export default function CompaniesView({
 
       {/* Metrics */}
       <StatGrid>
-        <StatCard label={t("companies.view.stats.companies")} value={metrics.totalBiz} />
-        <StatCard label={t("companies.view.stats.linked")} value={metrics.totalContactsLinked} />
-        <StatCard label={t("companies.view.stats.per_company")} value={metrics.avgContacts} />
-        <StatCard label={t("companies.view.stats.top_industry")} value={<span className="block truncate text-[18px] leading-8">{metrics.topIndustry}</span>} />
+        <StatCard label={t("companies.view.stats.companies")} value={grouping ? <SkeletonInline /> : metrics.totalBiz} />
+        <StatCard label={t("companies.view.stats.linked")} value={grouping ? <SkeletonInline /> : metrics.totalContactsLinked} />
+        <StatCard label={t("companies.view.stats.per_company")} value={grouping ? <SkeletonInline /> : metrics.avgContacts} />
+        <StatCard label={t("companies.view.stats.top_industry")} value={grouping ? <SkeletonInline className="w-24" /> : <span className="block truncate text-[18px] leading-8">{metrics.topIndustry}</span>} />
       </StatGrid>
 
       <div className="flex flex-col gap-3">
@@ -814,12 +816,19 @@ export default function CompaniesView({
         <Section flush>
           <EmptyState icon={Building2} title={t("companies.view.load_failed_title")} body={compact.error} action={<Button variant="outline" size="sm" onClick={() => setCompactReload((n) => n + 1)}>{t("common:actions.try_again")}</Button>} />
         </Section>
-      ) : large && compact.loading && !compact.rows.length ? (
-        <Section flush>
-          <p className="px-5 py-12 text-center text-[13px] text-ink-3" role="status">
-            {compact.total ? t("companies.view.grouping_progress", { done: formatNumber(compact.done), total: formatNumber(compact.total) }) : t("companies.view.grouping")}
-          </p>
-        </Section>
+      ) : grouping ? (
+        <>
+          {compact.total ? (
+            <p className="text-[12.5px] tabular-nums text-ink-3" role="status">{t("companies.view.grouping_progress", { done: formatNumber(compact.done), total: formatNumber(compact.total) })}</p>
+          ) : null}
+          {viewMode === "table" ? (
+            <Section flush className="overflow-hidden">
+              <SkeletonTable rows={8} cols={5} checkbox label={t("companies.view.grouping")} />
+            </Section>
+          ) : (
+            <SkeletonCards count={6} lines={3} grid="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" label={t("companies.view.grouping")} />
+          )}
+        </>
       ) : filteredBusinesses.length === 0 ? (
         <Section flush>
           {filtering ? (

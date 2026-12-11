@@ -4,6 +4,7 @@ import { Cloud, CloudOff, Loader2, AlertTriangle, PenLine, Table2, Receipt, Imag
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { DOCUMENT_KINDS } from "../documentModel";
 import {
   STATUS_TONE, statusLabel, statusOf, RECIPIENT_STATUS_LABEL, RECIPIENT_STATUS_TONE, recipientProgress, toMillis, stripHtml,
@@ -137,10 +138,21 @@ class RenderBoundary extends Component {
   }
 }
 
+/** Where a document is about to be: a sheet of paper (white in the dark theme too) with grey lines. */
+export function PaperSkeleton({ label }) {
+  return (
+    <SkeletonGroup label={label} data-theme="light" className="mx-auto w-full max-w-[816px] rounded-md bg-white px-5 py-10 sm:px-12">
+      <Skeleton className="h-6 w-1/2" />
+      {["w-full", "w-11/12", "w-4/5", "w-full", "w-10/12", "w-2/3", "w-full", "w-3/4"].map((w, i) => <Skeleton key={i} className={cn("h-3", w, i % 3 === 0 ? "mt-8" : "mt-3")} />)}
+      <div className="mt-12 flex gap-8"><Skeleton className="h-12 w-40" /><Skeleton className="h-12 w-40" /></div>
+    </SkeletonGroup>
+  );
+}
+
 export function DocumentPreview({ doc, values }) {
   return (
     <RenderBoundary>
-      <Suspense fallback={<div className="flex items-center justify-center py-16" role="status" aria-label={tr("documents:manage.previewLoading")}><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-ink-3" /></div>}>
+      <Suspense fallback={<PaperSkeleton label={tr("documents:manage.previewLoading")} />}>
         <DocumentView doc={doc} values={values || {}} />
       </Suspense>
     </RenderBoundary>

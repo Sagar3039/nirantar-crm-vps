@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { SkeletonCards, SkeletonInline } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 
@@ -178,6 +179,8 @@ export default function CountdownTimersView({ accountId }) {
 
   const expiredCount = timers.length - activeCount;
 
+  const tile = (value) => (loading && !timers.length ? <SkeletonInline className="w-10" /> : value);
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header & Stats */}
@@ -193,14 +196,14 @@ export default function CountdownTimersView({ accountId }) {
 
       {/* KPI Cards */}
       <StatGrid className="lg:grid-cols-3">
-        <StatCard label={t("timers.stats.total")} value={timers.length} />
-        <StatCard label={t("timers.stats.active")} icon={Flame} value={activeCount} />
-        <StatCard label={t("timers.stats.expired")} icon={Clock} value={expiredCount} />
+        <StatCard label={t("timers.stats.total")} value={tile(timers.length)} />
+        <StatCard label={t("timers.stats.active")} icon={Flame} value={tile(activeCount)} />
+        <StatCard label={t("timers.stats.expired")} icon={Clock} value={tile(expiredCount)} />
       </StatGrid>
 
       {/* Loading state or Empty State or Timers Grid */}
       {loading ? (
-        <p className="py-12 text-center text-[13px] text-ink-3">{t("timers.loading")}</p>
+        <SkeletonCards count={3} lines={4} grid="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3" label={t("timers.loading")} />
       ) : timers.length === 0 ? (
         <section className="panel">
           <EmptyState

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, ExternalLink, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm, SkeletonLines } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Section, Field, NativeSelect, StatusPill, Segmented } from "@/components/app/kit";
@@ -130,7 +131,16 @@ function A2pComplianceForm({ accountId, canEdit }) {
     if (await persist({ status: "draft", submitted_at: null, submitted_by: null })) toast.success(t("compliance.moved_to_draft"));
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Section title={t("compliance.status_title")}><SkeletonLines lines={2} label={t("common:status.loading")} /></Section>
+        <Section title={t("compliance.business_title")} description={t("compliance.business_description")}>
+          <SkeletonForm fields={8} cols={2} label={t("common:status.loading")} />
+        </Section>
+      </div>
+    );
+  }
 
   const submitted = form.status === "submitted";
   const dis = !canEdit;

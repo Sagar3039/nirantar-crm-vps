@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   RECORDING_MODES,
@@ -91,11 +92,28 @@ export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSav
   }
   if (!settings) {
     return (
-      <div className="space-y-3" role="status">
-        <span className="sr-only">{t("settings.loading")}</span>
-        <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-surface-2" />
-        <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-surface-2" />
-      </div>
+      <SkeletonGroup label={t("settings.loading")} className="flex flex-col gap-6">
+        <div>
+          <Skeleton className="mb-3 h-3 w-40" />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {["w-1/4", "w-2/5", "w-1/2", "w-1/3"].map((w) => (
+              <div key={w} className="flex items-start gap-3 rounded-lg border border-line px-3 py-2.5">
+                <Skeleton className="mt-0.5 h-4 w-4 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-2.5 py-1"><Skeleton className={cn("h-3", w)} /><Skeleton className="h-2.5 w-4/5 opacity-60" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-3 rounded-lg border border-line p-4">
+          <Skeleton className="h-3 w-48" />
+          <Skeleton className="h-2.5 w-4/5 opacity-60" />
+          <Skeleton className="h-14 w-full rounded-lg" />
+        </div>
+        <div>
+          <Skeleton className="h-3 w-32" />
+          <Skeleton className="mt-2.5 h-9 w-44 rounded-lg" />
+        </div>
+      </SkeletonGroup>
     );
   }
 

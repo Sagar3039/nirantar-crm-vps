@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonTable } from "@/components/ui/skeleton";
 import FieldPicker from "@/components/import/FieldPicker";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
 import { cn } from "@/lib/utils";
@@ -598,11 +599,23 @@ export default function ImportOpportunitiesModal({
             <>
               <FileBar file={file} rows={dataRows.length} />
               {existing.loading || !plan ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
-                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  {t("import.checking")}
-                  {lookUp && contactMatch.total > 0 && <span className="tabular-nums">{t("import.of", { n: formatNumber(contactMatch.done), total: formatNumber(contactMatch.total) })}</span>}
-                </div>
+                <>
+                  {lookUp && contactMatch.total > 0 && (
+                    <p className="flex flex-wrap gap-2 text-[13px] text-ink-3">
+                      {t("import.checking")}
+                      <span className="tabular-nums">{t("import.of", { n: formatNumber(contactMatch.done), total: formatNumber(contactMatch.total) })}</span>
+                    </p>
+                  )}
+                  <SkeletonGroup label={t("import.checking")} className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <div key={i} className="rounded-lg border border-line bg-surface-1 px-3 py-2.5">
+                        <Skeleton className="h-2.5 w-16 opacity-60" />
+                        <Skeleton className="mt-3 h-4 w-8" />
+                      </div>
+                    ))}
+                  </SkeletonGroup>
+                  <SkeletonTable rows={5} cols={5} label={t("import.checking")} className="rounded-xl border border-line" />
+                </>
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">

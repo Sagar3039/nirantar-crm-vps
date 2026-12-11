@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { insertMention, memberName, mentionQuery, mentionSuggestions, mentionedUids } from "@/lib/noteMentions";
 import { formatBytes } from "@/lib/conversationMessaging";
 import { formatDateTime } from "@/i18n/format";
@@ -132,6 +133,28 @@ export function MessageScroller({ lastKey, label, hasMore, loadingMore, onLoadMo
         </div>
       )}
       {children}
+    </div>
+  );
+}
+
+/**
+ * The messages of a chat that is opening, shaped like ChatMessage. In a box of its own: the messages then take its place
+ * at once instead of fading in one after the other.
+ */
+export function MessagesSkeleton() {
+  return (
+    <div>
+      <SkeletonGroup>
+        {["w-[46%]", "w-[68%]", "w-[34%]", "w-[58%]", "w-[41%]"].map((w) => (
+          <div key={w} className="flex gap-2.5 px-4 py-1.5">
+            <Skeleton className="mt-0.5 h-8 w-8 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-2.5 py-1">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className={cn("h-3 opacity-60", w)} />
+            </div>
+          </div>
+        ))}
+      </SkeletonGroup>
     </div>
   );
 }

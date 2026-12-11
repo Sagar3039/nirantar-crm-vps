@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { SkeletonForm, SkeletonInline, SkeletonList, SkeletonTable } from "@/components/ui/skeleton";
 import {
   Page, PageHeader, PageTabs, Section, StatCard, StatGrid, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput, Segmented,
 } from "@/components/app/kit";
@@ -239,8 +240,8 @@ export default function AccountReputation() {
   });
 
   const tabs = [
-    { key: "reviews", label: t("page.tabs.reviews"), count: reviews.length },
-    { key: "requests", label: t("page.tabs.requests"), count: requests.length },
+    { key: "reviews", label: t("page.tabs.reviews"), count: loading ? null : reviews.length },
+    { key: "requests", label: t("page.tabs.requests"), count: loading ? null : requests.length },
     { key: "settings", label: t("page.tabs.settings") },
   ];
 
@@ -260,10 +261,10 @@ export default function AccountReputation() {
       </PageHeader>
 
       <StatGrid>
-        <StatCard label={t("page.stats.average")} icon={Star} value={stats.avg} hint={stats.count ? t("page.stats.out_of_5") : t("reviews.empty.none")} />
-        <StatCard label={t("page.stats.reviews")} icon={MessageSquare} value={formatNumber(stats.count)} hint={t("page.stats.replied", { n: formatNumber(stats.replied) })} />
-        <StatCard label={t("page.stats.sent")} icon={Send} value={formatNumber(stats.sent)} hint={stats.failed ? t("page.stats.not_sent", { n: formatNumber(stats.failed) }) : t("page.stats.all_delivered")} />
-        <StatCard label={t("page.stats.response_rate")} icon={Percent} value={stats.responseRate} hint={t("page.stats.response_rate_hint")} />
+        <StatCard label={t("page.stats.average")} icon={Star} value={loading ? <SkeletonInline className="w-14" /> : stats.avg} hint={loading ? <SkeletonInline className="w-24 opacity-60" /> : stats.count ? t("page.stats.out_of_5") : t("reviews.empty.none")} />
+        <StatCard label={t("page.stats.reviews")} icon={MessageSquare} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(stats.count)} hint={loading ? <SkeletonInline className="w-24 opacity-60" /> : t("page.stats.replied", { n: formatNumber(stats.replied) })} />
+        <StatCard label={t("page.stats.sent")} icon={Send} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(stats.sent)} hint={loading ? <SkeletonInline className="w-24 opacity-60" /> : stats.failed ? t("page.stats.not_sent", { n: formatNumber(stats.failed) }) : t("page.stats.all_delivered")} />
+        <StatCard label={t("page.stats.response_rate")} icon={Percent} value={loading ? <SkeletonInline className="w-14" /> : stats.responseRate} hint={t("page.stats.response_rate_hint")} />
       </StatGrid>
 
       {!loading && !reviewLink && tab !== "settings" ? (
@@ -273,7 +274,7 @@ export default function AccountReputation() {
       ) : null}
 
       {tab === "reviews" ? (
-        <Section flush title={t("page.tabs.reviews")} description={loading ? t("page.loading") : t("reviews.shown", { shown: formatNumber(visibleReviews.length), total: formatNumber(reviews.length) })}>
+        <Section flush title={t("page.tabs.reviews")} description={loading ? <SkeletonInline className="w-32" /> : t("reviews.shown", { shown: formatNumber(visibleReviews.length), total: formatNumber(reviews.length) })}>
           <Toolbar className="border-b border-line px-5 py-3">
             <SearchInput size="sm" value={search} onChange={setSearch} placeholder={t("reviews.search")} className="max-w-xs" />
             <NativeSelect size="sm" aria-label={t("reviews.filter_label")} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-40">
@@ -284,14 +285,7 @@ export default function AccountReputation() {
             </NativeSelect>
           </Toolbar>
           {loading ? (
-            <ul className="divide-y divide-line">
-              {[0, 1, 2].map((i) => (
-                <li key={i} className="flex items-center gap-3 px-5 py-4">
-                  <div className="h-8 w-8 animate-pulse rounded-full bg-surface-3" />
-                  <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
-                </li>
-              ))}
-            </ul>
+            <SkeletonList rows={4} label={t("page.loading")} />
           ) : visibleReviews.length === 0 ? (
             <EmptyState
               icon={Star}
@@ -349,7 +343,7 @@ export default function AccountReputation() {
       {tab === "requests" ? (
         <Section flush title={t("requests.title")} description={t("requests.desc")}>
           {loading ? (
-            <p className="border-t border-line px-5 py-4 text-[13px] text-ink-3">{t("page.loading")}</p>
+            <SkeletonTable rows={5} cols={5} label={t("page.loading")} className="border-t border-line" />
           ) : requests.length === 0 ? (
             <EmptyState className="border-t border-line" icon={Inbox} title={t("requests.empty.none")} body={t("requests.empty.none_body")}
               action={<Button size="sm" variant="outline" onClick={() => setSendOpen(true)}><Send aria-hidden="true" />{t("requests.send.title")}</Button>} />
@@ -385,7 +379,7 @@ export default function AccountReputation() {
         </Section>
       ) : null}
 
-      {tab === "settings" && settings ? <SettingsPanel accountId={accountId} settings={settings} onSaved={(s) => setSettings(s)} /> : null}
+      {tab === "settings" && settings ? <SettingsPanel accountId={accountId} settings={settings} onSaved={(s) => setSettings(s)} /> : tab === "settings" && loading ? <Section><SkeletonForm fields={4} label={t("page.loading")} /></Section> : null}
 
       <FormDialog
         open={reviewOpen} onOpenChange={setReviewOpen} title={editing ? t("reviews.form.edit_title") : t("reviews.add")}

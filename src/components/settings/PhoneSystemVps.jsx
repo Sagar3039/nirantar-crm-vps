@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Loader2, Search, ShoppingCart, Trash2, Plus, X } from "lucide-react";
 import { Section, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import {
   buyTwilioNumber, createTwilioSubaccount, getCallSettings, releaseTwilioNumber, saveCallSettings, saveTwilioCredentials, searchTwilioNumbers,
@@ -282,12 +283,14 @@ export function CallHandlingSection({ accountId, canEdit }) {
   const [view, setView] = useState(null);
   const [f, setF] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    getCallSettings(accountId).then((v) => { if (live) { setView(v); setF(routingForm(v)); } }).catch((e) => toast.error(e.message || t("phone.calls.load_failed")));
+    setFailed(false);
+    getCallSettings(accountId).then((v) => { if (live) { setView(v); setF(routingForm(v)); } }).catch((e) => { if (live) setFailed(true); toast.error(e.message || t("phone.calls.load_failed")); });
     return () => { live = false; };
   }, [accountId]);
-  if (!f) return <Section title={t("phone.calls.title")}><div className="flex justify-center py-6"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" /><span className="sr-only">{t("common:status.loading")}</span></div></Section>;
+  if (!f) return <Section title={t("phone.calls.title")} description={t("phone.calls.description")}>{failed ? <p role="alert" className="text-[13px] text-amber-300">{t("phone.calls.load_failed")}</p> : <SkeletonForm fields={5} label={t("common:status.loading")} />}</Section>;
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
   const setDay = (d, k, v) => setF((p) => ({ ...p, hours: { ...p.hours, [d]: { ...p.hours[d], [k]: v } } }));
   const setOpt = (i, k, v) => setF((p) => ({ ...p, ivr_options: p.ivr_options.map((o, j) => (j === i ? { ...o, [k]: v } : o)) }));

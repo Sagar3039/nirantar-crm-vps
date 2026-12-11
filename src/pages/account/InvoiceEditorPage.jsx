@@ -14,12 +14,13 @@ import { ArrowLeft, ChevronDown, Download, Eye, LayoutTemplate, Loader2, Lock, S
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonGroup, SkeletonLines } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, NativeSelect, Page, PageHeader, Segmented, StatusPill } from "@/components/app/kit";
 import { promptText } from "@/components/app/confirm";
-import { ErrorBox, Loading, useAsync } from "@/components/billing/shared";
+import { ErrorBox, useAsync } from "@/components/billing/shared";
 import useAbandonGuard from "@/components/import/useAbandonGuard";
 import ContactSearch from "@/components/payments/ContactSearch";
 import InvoiceItems from "@/components/payments/InvoiceItems";
@@ -192,7 +193,7 @@ function InvoiceEditorPage({ kind }) {
   /* ---- screens ---- */
   const error = base.error || loadError;
   if (error) return <Page><PageHeader title={t(`shared.doc.default_title.${kind}`)} /><ErrorBox message={error} onRetry={() => { setLoadError(""); base.reload(); }} /></Page>;
-  if (!base.data || !edit) return <Page><Loading /></Page>;
+  if (!base.data || !edit) return <EditorSkeleton />;
 
   const invoice = kind === "invoice";
   const business = base.data.business;
@@ -215,6 +216,8 @@ function InvoiceEditorPage({ kind }) {
           <div className="mb-4 flex flex-wrap items-center gap-3"><BusinessMark d={preview.view} /></div>
           <CustomerView view={{ ...preview.view, number: preview.view.number || numberNote }} mobile={device === "mobile"} />
         </div>
+      ) : previewKey && !preview.error ? (
+        <div className="rounded-xl border border-line bg-canvas p-4 sm:p-6"><SkeletonLines lines={8} label={t("editor.preview.updating")} /></div>
       ) : <p className="rounded-xl border border-dashed border-line p-8 text-center text-[13px] text-ink-3">{preview.error || t("editor.preview.empty")}</p>}
       <p className="mt-2 text-[12px] text-ink-3">{t("editor.preview.hint")}</p>
     </section>
@@ -330,6 +333,43 @@ function InvoiceEditorPage({ kind }) {
       <SendDialog target={sending} onClose={() => setSending(null)} onSend={send} />
       {templatesOpen && <InvoiceTemplates accountId={accountId} kind={kind} onClose={() => setTemplatesOpen(false)} onUse={(tpl) => { setEdit((e) => withTemplate(e, tpl, { taxRates, currency })); setTemplatesOpen(false); }} />}
     </>
+  );
+}
+
+/** The editor before the document is here: the bar on top, then the page with its business, customer and item fields. */
+function EditorSkeleton() {
+  const field = (w) => <div className="space-y-2"><Skeleton className={cn("h-2.5", w)} /><Skeleton className="h-9 w-full rounded-lg" /></div>;
+  return (
+    <SkeletonGroup>
+      <div className="flex items-center gap-3 border-b border-line bg-canvas px-4 py-2.5 sm:px-6">
+        <Skeleton className="h-8 w-8 shrink-0 rounded-lg" />
+        <Skeleton className="h-4 w-40" />
+        <div className="ml-auto flex items-center gap-2"><Skeleton className="h-8 w-24 rounded-lg max-sm:hidden" /><Skeleton className="h-8 w-28 rounded-lg" /></div>
+      </div>
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
+        <div className="panel space-y-6 p-5 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-6">
+            <div className="space-y-2.5"><Skeleton className="h-9 w-32 rounded-lg" /><Skeleton className="h-3 w-48" /><Skeleton className="h-3 w-40" /></div>
+            <div className="w-full space-y-3 sm:w-[320px]">
+              {field("w-20")}
+              <div className="grid grid-cols-2 gap-3">{field("w-16")}{field("w-16")}</div>
+            </div>
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-3.5 w-20" />
+            <Skeleton className="h-9 w-full rounded-lg" />
+            <div className="grid gap-3 sm:grid-cols-3">{field("w-24")}{field("w-12")}{field("w-12")}</div>
+          </div>
+          <div className="space-y-3 border-t border-line pt-5">
+            {[0, 1].map((i) => <div key={i} className="flex gap-3"><Skeleton className="h-9 flex-1 rounded-lg" /><Skeleton className="h-9 w-20 rounded-lg" /><Skeleton className="h-9 w-28 rounded-lg" /></div>)}
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-24 w-full rounded-lg" />
+            <div className="space-y-3">{["w-full", "w-full", "w-3/4"].map((w, i) => <Skeleton key={i} className={cn("h-3.5", w)} />)}</div>
+          </div>
+        </div>
+      </div>
+    </SkeletonGroup>
   );
 }
 

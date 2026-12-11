@@ -5,6 +5,7 @@ import { readSubAccount } from "@/lib/tenancyWrites";
 import { useAuth } from "@/lib/AuthContext";
 import { Page, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import useAgencyBranding from "./useAgencyBranding";
 import { isSafeUrl } from "./customLinks";
 import { useTranslation } from "@/i18n/react";
@@ -40,7 +41,15 @@ export default function CustomLinkFrame() {
     : link.show_in === "agency" || link.show_in === "both");
 
   if (!subLoaded || loading) {
-    return <div className="p-8 text-[13px] text-ink-3">{t("common:status.loading")}</div>;
+    return (
+      <SkeletonGroup label={t("common:status.loading")} className="flex h-full min-h-[calc(100vh-56px)] flex-col">
+        <div className="flex h-10 flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+          <Skeleton className="h-3 w-32" />
+          <Skeleton className="h-3 w-24" />
+        </div>
+        <div className="flex flex-1 p-4"><Skeleton className="w-full flex-1 rounded-xl" /></div>
+      </SkeletonGroup>
+    );
   }
 
   if (!link || !allowedHere || !isSafeUrl(link.url)) {

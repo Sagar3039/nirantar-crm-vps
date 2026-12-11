@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Section, StatusPill } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { getEmailStatus } from "@/lib/emailService";
 import { emailSummary } from "@/lib/emailModel";
@@ -40,7 +41,13 @@ export default function ConversationProviders({ accountId }) {
     return () => { cancelled = true; };
   }, [accountId]);
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) {
+    return (
+      <Section flush title={t("providers.connected_title")} description={t("providers.connected_description")}>
+        <SkeletonList rows={4} avatar={false} label={t("common:status.loading")} />
+      </Section>
+    );
+  }
 
   const mail = emailSummary(email);
   const mailboxLabel = mailboxes.length

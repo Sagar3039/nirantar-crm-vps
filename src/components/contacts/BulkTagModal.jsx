@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
-import { Plus, Loader2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonChips } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { FormDialog, SearchInput } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -244,10 +245,7 @@ export default function BulkTagModal({
 
           <div role="group" aria-labelledby="bulk-tag-existing" className="max-h-[180px] overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
             {loadingTags ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-ink-3">
-                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-3" />
-                {t("bulk.tag.loading")}
-              </div>
+              <SkeletonChips count={8} label={t("bulk.tag.loading")} />
             ) : filteredAvailableTags.length === 0 ? (
               <p className="py-4 text-center text-[12.5px] text-ink-3">
                 {searchTag ? t("bulk.tag.no_match") : t("bulk.tag.none_yet")}

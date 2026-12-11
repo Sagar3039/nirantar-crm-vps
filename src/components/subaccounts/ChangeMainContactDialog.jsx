@@ -6,6 +6,7 @@ import { Trans, useTranslation } from "@/i18n/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
 const call = (data) => vpsCallable("subAccountContact")(data).then((r) => r.data);
@@ -92,7 +93,13 @@ export default function ChangeMainContactDialog({ accountId, field, open, onOpen
           </DialogDescription>
         </DialogHeader>
 
-        {!opts && !error ? <p role="status" className="text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 animate-spin" />{t("common:status.loading")}</p> : null}
+        {!opts && !error ? (
+          <SkeletonGroup label={t("common:status.loading")} className="flex flex-col gap-3">
+            <Skeleton className="h-3 w-56 max-w-full" />
+            <Skeleton className="h-2.5 w-24 opacity-60" />
+            <Skeleton className="h-9 w-full rounded-lg" />
+          </SkeletonGroup>
+        ) : null}
 
         {opts && step === "value" ? (
           <div className="space-y-3">

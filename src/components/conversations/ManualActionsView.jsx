@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Check, Trash2, Plus, CheckCircle2, Loader2, Play } from "lucide-react";
+import { Check, Trash2, Plus, CheckCircle2, Play } from "lucide-react";
 import ManualActionsQueue from "@/components/conversations/ManualActionsQueue";
 import { toast } from "sonner";
 import { _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
@@ -9,6 +9,7 @@ import { getContactsByIds, loadAccountContacts } from "@/lib/contactsData";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Toolbar, NativeSelect, EmptyState, StatusPill, Pagination, FormDialog, Field, SearchInput, fieldClass } from "@/components/app/kit";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { listAssignees } from "@/lib/crmApi";
 import { resolveAssignee } from "@/lib/assignees";
@@ -315,11 +316,7 @@ export default function ManualActionsView({ accountId, onOpenContact }) {
           </NativeSelect>
         </Toolbar>
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-14 text-[13px] text-ink-3" role="status">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {tr("tools.manual.loading")}
-          </div>
-        ) : paginated.length === 0 ? (
+        {!loading && paginated.length === 0 ? (
           <EmptyState
             icon={CheckCircle2}
             title={tasks.length ? tr("tools.manual.empty_filtered_title") : tr("tools.manual.empty_title")}
@@ -340,7 +337,7 @@ export default function ManualActionsView({ accountId, onOpenContact }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {paginated.map(t => (
+                {loading ? <SkeletonTableRows rows={8} cols={7} label={tr("tools.manual.loading")} /> : paginated.map(t => (
                   <tr key={t.id} className="transition-colors hover:bg-surface-2">
                     <td className={`${td} font-medium text-ink`}>{contactNameOf(t)}</td>
                     <td className={`${td} text-ink-2`}>{workflowLabel(workflowOf(t))}</td>

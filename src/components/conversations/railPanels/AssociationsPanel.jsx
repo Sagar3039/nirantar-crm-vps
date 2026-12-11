@@ -5,9 +5,10 @@
  * (POST /companies/:id/contacts, /contacts/unlink), so the company's contact list stays right.
  */
 import { useEffect, useState } from "react";
-import { Building2, Loader2, Unlink } from "lucide-react";
+import { Building2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { FormDialog, SearchInput, Segmented, Field, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { pgCreateCompany, pgLinkContacts, pgUnlinkContacts } from "@/lib/contactsApi";
 import { vpsRequest } from "@/lib/vpsRecords";
@@ -137,7 +138,9 @@ function LinkCompanyDialog({ accountId, contactId, onClose, onLinked }) {
         <div className="space-y-2">
           <SearchInput value={q} onChange={setQ} placeholder={t("rail.associations.search")} />
           {found.loading ? (
-            <div role="status" className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("rail.common.loading")}</div>
+            <SkeletonGroup label={t("rail.common.loading")} className="flex flex-col gap-1">
+              {["w-2/5", "w-3/5", "w-1/2", "w-1/3"].map((w) => <div key={w} className="flex h-9 items-center px-2.5"><Skeleton className={cn("h-3", w)} /></div>)}
+            </SkeletonGroup>
           ) : found.list.length === 0 ? (
             <p className="py-6 text-center text-[12.5px] text-ink-3">{q ? t("rail.common.no_match") : t("rail.associations.none")}</p>
           ) : (

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, FormDialog, NativeSelect, Section, StatusPill } from "@/components/app/kit";
@@ -230,7 +231,7 @@ export default function WhatsAppTemplatesManager({ accountId, canManage }) {
       {error ? (
         <p role="alert" className="px-5 py-4 text-[13px] text-red-300">{error}</p>
       ) : loading ? (
-        <p className="px-5 py-4 text-[13px] text-ink-3">{t("whatsapp.templates.loading")}</p>
+        <SkeletonList rows={3} avatar={false} label={t("whatsapp.templates.loading")} />
       ) : sorted.length === 0 ? (
         <EmptyState compact title={t("whatsapp.templates.empty_title")} body={canManage ? t("whatsapp.templates.empty_body_admin") : t("whatsapp.templates.empty_body")} />
       ) : (

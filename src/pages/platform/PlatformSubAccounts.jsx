@@ -25,6 +25,7 @@ const EMPTY_FORM = {
 };
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { subAccountLifecycle } from "@/lib/subAccountScope";
 import { useTranslation } from "@/i18n/react";
 
@@ -144,7 +145,7 @@ export default function PlatformSubAccounts() {
     <Page>
       <PageHeader
         title={t("subAccounts.title")}
-        description={t("subAccounts.description", { count: subAccounts.length })}
+        description={loading && subAccounts.length === 0 ? <SkeletonInline className="w-72 max-w-full" /> : t("subAccounts.description", { count: subAccounts.length })}
         actions={
           <>
             <Button
@@ -215,9 +216,7 @@ export default function PlatformSubAccounts() {
         </Toolbar>
 
         {loading ? (
-          <div className="space-y-px p-2" aria-busy="true" aria-label={t("subAccounts.loading")}>
-            {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
-          </div>
+          <SkeletonTable rows={8} cols={4} label={t("subAccounts.loading")} />
         ) : filteredAccounts.length === 0 ? (
           <EmptyState
             icon={Building2}

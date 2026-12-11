@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Page, PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import NotificationRow from "@/components/notifications/NotificationRow";
 import NotificationPreferences from "@/components/notifications/NotificationPreferences";
@@ -204,15 +205,11 @@ export default function Notifications() {
     </Button>
   );
 
-  // While the Unread query waits on its index, the effect above switches to filtering instead: keep the spinner.
+  // While the Unread query waits on its index, the effect above switches to filtering instead: keep the placeholder.
   const switchingToFallback = serverUnread && isIndexMissing(feed.error);
   let body;
   if (feed.loading || switchingToFallback) {
-    body = (
-      <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("notifications.loading")}
-      </div>
-    );
+    body = <SkeletonList rows={7} divided={false} label={t("notifications.loading")} />;
   } else if (feed.error) {
     body = (
       <EmptyState

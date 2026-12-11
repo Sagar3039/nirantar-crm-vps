@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SkeletonTable } from "@/components/ui/skeleton";
 
 export const thClass = "h-9 whitespace-nowrap px-3 text-left text-[12px] font-medium text-ink-3";
 
@@ -60,19 +61,7 @@ export function RowMenu({ label, items }) {
 /** Loading placeholder shaped like the table. */
 export function TableSkeleton({ rows = 6, cols = 8 }) {
   const { t } = useTranslation("automation");
-  return (
-    <div className="divide-y divide-line" aria-busy="true" aria-label={t("list.ui.loading")}>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-12 items-center gap-6 px-5">
-          <div className="h-3.5 w-3.5 rounded bg-surface-3" />
-          <div className="h-3 w-56 animate-pulse rounded bg-surface-3" />
-          {Array.from({ length: Math.max(0, cols - 2) }, (__, j) => (
-            <div key={j} className="hidden h-3 w-14 animate-pulse rounded bg-surface-3 md:block" />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
+  return <SkeletonTable rows={rows} cols={Math.max(1, cols - 1)} checkbox label={t("list.ui.loading")} />;
 }
 
 /** Number cell: tabular, dims zero. */

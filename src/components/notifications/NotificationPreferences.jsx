@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Section } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { desktopPermission, desktopSupported, playChime, requestDesktopPermission, testDesktopNotification } from "./notificationAlerts";
@@ -262,7 +263,14 @@ function AccountAlerts() {
   return (
     <Section title={t("prefs.account.title")} description={t("prefs.account.description")}>
       {status === "loading" || !prefs ? (
-        <p role="status" className="py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p>
+        <SkeletonGroup label={t("common:status.loading")}>
+          {["w-2/5", "w-1/3", "w-1/2", "w-1/4", "w-[45%]", "w-[30%]", "w-[55%]", "w-[35%]"].map((w) => (
+            <div key={w} className="flex items-start justify-between gap-4 border-b border-line py-2.5 last:border-b-0">
+              <div className="min-w-0 flex-1 space-y-2.5 py-1"><Skeleton className={cn("h-3", w)} /><Skeleton className="h-2.5 w-3/4 opacity-60" /></div>
+              <Skeleton className="mt-0.5 h-5 w-9 shrink-0 rounded-full" />
+            </div>
+          ))}
+        </SkeletonGroup>
       ) : (
         <div className="divide-y divide-line">
           {ACCOUNT_ITEMS.filter((item) => !item.adminOnly || isAdmin).map((item) => {

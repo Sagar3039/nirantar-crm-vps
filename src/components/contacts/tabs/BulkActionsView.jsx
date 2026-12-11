@@ -22,6 +22,7 @@ import {
 } from "@/lib/bulkActionModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
+import { SkeletonList, SkeletonTable, SkeletonTableRows } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, FormDialog, NativeSelect, SearchInput, Section, StatusPill, Toolbar, fieldClass } from "@/components/app/kit";
@@ -275,13 +276,7 @@ export default function BulkActionsView({ accountId: accountIdProp, contacts = [
             </thead>
             <tbody>
               {loading ? (
-                Array.from({ length: 4 }).map((_, i) => (
-                  <tr key={`sk-${i}`} aria-hidden="true">
-                    {Array.from({ length: 8 }).map((__, j) => (
-                      <td key={j} className="h-12 border-b border-line px-4">{j < 7 && <span className={cn("block h-2.5 animate-pulse rounded bg-surface-3", j === 0 ? "w-40" : "w-16")} />}</td>
-                    ))}
-                  </tr>
-                ))
+                <SkeletonTableRows rows={5} cols={8} />
               ) : shown.length === 0 ? (
                 <tr>
                   <td colSpan={8}>
@@ -593,7 +588,7 @@ function Recipients({ view, accountId }) {
       </div>
       <div className="max-h-56 overflow-y-auto rounded-lg border border-line">
         {rows === null ? (
-          <p className="p-4 text-center text-[12.5px] text-ink-3">{t("bulk.actions.recipients.loading")}</p>
+          <SkeletonList rows={4} avatar={false} dense label={t("bulk.actions.recipients.loading")} />
         ) : list.length === 0 ? (
           <p className="p-4 text-center text-[12.5px] text-ink-3">{t("bulk.actions.recipients.none")}</p>
         ) : (
@@ -665,7 +660,12 @@ function UndeliveredByReason({ view, accountId }) {
     }
   };
   if (error) return <p className="text-[12.5px] text-red-300">{t("bulk.actions.reasons.load_failed")}</p>;
-  if (!data) return null;
+  if (!data) return (
+    <section className="space-y-2">
+      <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.reasons.title")}</h3>
+      <SkeletonTable rows={2} cols={3} label={t("bulk.actions.reasons.loading")} className="overflow-hidden rounded-lg border border-line" />
+    </section>
+  );
   return (
     <section className="space-y-2" aria-label={t("bulk.actions.reasons.title")}>
       <h3 className="text-[13px] font-semibold text-ink">{t("bulk.actions.reasons.title")} {data.problems > 0 && <span className="font-normal tabular-nums text-ink-3">({formatNumber(data.problems)})</span>}</h3>
@@ -710,12 +710,13 @@ function UndeliveredByReason({ view, accountId }) {
           <table className="w-full border-collapse text-left text-[12.5px]">
             <thead><tr className="text-[11.5px] text-ink-3"><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.name")}</th><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.phone")}</th><th scope="col" className="py-1 font-medium">{t("bulk.actions.reasons.time", { tz: TZ })}</th></tr></thead>
             <tbody className="divide-y divide-line">
+              {list.loading && !list.rows.length ? <SkeletonTableRows rows={3} cols={3} label={t("bulk.actions.reasons.loading")} /> : null}
               {list.rows.map((r) => (
                 <tr key={r.id}><td className="py-1 text-ink">{r.contact_name || "—"}</td><td className="py-1 tabular-nums text-ink-2">{r.phone || "—"}</td><td className="py-1 tabular-nums text-ink-3">{when(Date.parse(r.at || r.sent_at || ""))}</td></tr>
               ))}
             </tbody>
           </table>
-          {list.loading && <p className="text-[12px] text-ink-3">{t("bulk.actions.reasons.loading")}</p>}
+          {list.loading && list.rows.length > 0 && <p className="text-[12px] text-ink-3">{t("bulk.actions.reasons.loading")}</p>}
           {list.next && !list.loading && <Button variant="outline" size="sm" onClick={() => load(open, list.next)}>{t("bulk.actions.reasons.load_more")}</Button>}
         </div>
       )}

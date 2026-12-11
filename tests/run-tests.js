@@ -225,6 +225,7 @@ const waveFiles = [
   // Conversations contact panel (GHL): every custom folder, field-level saves, DND patches, rail views, per-user prefs.
   'conversation-contact-panel.test.js',
   'page-tabs.test.js',
+  'page-skeletons.test.js',
   'design-round2.test.js',
   // Email (AWS SES): status in words, form checks, what is saved, DNS rows, IAM and trust policies, wording.
   'email-model.test.js',

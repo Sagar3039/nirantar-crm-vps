@@ -8,6 +8,7 @@ import { TriangleAlert } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import { readSurvey, sendSurvey } from "@/lib/supportPublicApi";
 import CaseRating from "@/components/support/desk/CaseRating";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 export default function HelpDeskFeedback() {
@@ -39,7 +40,11 @@ export default function HelpDeskFeedback() {
             <p className="mt-1 text-[13.5px] text-ink-3">{error}</p>
           </section>
         ) : !info ? (
-          <p className="py-16 text-center text-[13px] text-ink-3">{t("desk.feedback.loading")}</p>
+          <SkeletonGroup label={t("desk.feedback.loading")} className="panel px-5 py-8 sm:px-8">
+            <Skeleton className="h-5 w-56 max-w-full" />
+            <Skeleton className="mt-3.5 h-3 w-72 max-w-full opacity-60" />
+            <div className="mt-6 flex gap-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-9 w-9 rounded-lg" />)}</div>
+          </SkeletonGroup>
         ) : (
           <section className="panel px-5 py-8 sm:px-8">
             <h1 className="text-[20px] font-semibold">{t("desk.feedback.heading")}</h1>

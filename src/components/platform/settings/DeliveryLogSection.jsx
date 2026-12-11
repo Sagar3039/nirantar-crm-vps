@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 import { EmptyState, NativeSelect, SearchInput, Section, StatusPill, Toolbar } from "@/components/app/kit";
-import { LoadError, LoadingRows } from "./parts";
+import { SkeletonTable } from "@/components/ui/skeleton";
+import { LoadError } from "./parts";
 import { CHANNEL_LABELS, CHANNEL_ORDER, STATUS_LABELS, STATUS_TONES } from "@/lib/platformEventsModel";
 import { deliveryLog } from "@/lib/platformEventsApi";
 
@@ -64,7 +65,7 @@ export default function DeliveryLogSection({ api = null }) {
           {SOURCES.map((id) => <option key={id} value={id}>{t(`deliveryLog.sources.${id}`)}</option>)}
         </NativeSelect>
       </Toolbar>
-      {error ? <LoadError message={error} onRetry={() => load()} /> : !rows ? <LoadingRows /> : rows.length === 0 ? (
+      {error ? <LoadError message={error} onRetry={() => load()} /> : !rows ? <SkeletonTable rows={6} cols={6} className="border-t border-line" label={t("common:status.loading")} /> : rows.length === 0 ? (
         <EmptyState icon={Inbox} title={t("deliveryLog.empty.title")} body={t("deliveryLog.empty.body")} compact />
       ) : (
         <div className="overflow-x-auto border-t border-line">

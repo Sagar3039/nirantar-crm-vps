@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { StatusPill } from "@/components/app/kit";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
 import { callFn, staffCall } from "./membershipsApi";
@@ -183,7 +184,9 @@ export default function MemberDetailSheet({ open, onOpenChange, accountId, membe
         <section className="px-5 py-4" aria-labelledby="member-offers-h">
           <h3 id="member-offers-h" className="text-[13.5px] font-semibold text-ink">{t("memberships.detail.offers")}</h3>
           {activeGrants.length === 0 ? (
-            <p className="mt-1 text-[12.5px] text-ink-3">{loading ? t("common:status.loading") : t("memberships.detail.noOffers")}</p>
+            loading
+              ? <SkeletonLines lines={2} label={t("common:status.loading")} className="mt-3" />
+              : <p className="mt-1 text-[12.5px] text-ink-3">{t("memberships.detail.noOffers")}</p>
           ) : (
             <ul className="mt-1 divide-y divide-line">
               {activeGrants.map((g) => (
@@ -218,7 +221,9 @@ export default function MemberDetailSheet({ open, onOpenChange, accountId, membe
         <section className="border-t border-line px-5 py-4" aria-labelledby="member-progress-h">
           <h3 id="member-progress-h" className="text-[13.5px] font-semibold text-ink">{t("memberships.detail.courseProgress")}</h3>
           {progressIds.length === 0 ? (
-            <p className="mt-1 text-[12.5px] text-ink-3">{loading ? t("common:status.loading") : t("memberships.detail.noProgress")}</p>
+            loading
+              ? <SkeletonLines lines={2} label={t("common:status.loading")} className="mt-3" />
+              : <p className="mt-1 text-[12.5px] text-ink-3">{t("memberships.detail.noProgress")}</p>
           ) : (
             <ul className="mt-1 divide-y divide-line">
               {progressIds.map((id) => <CourseProgress key={id} title={courseTitle(id)} {...progress[id]} />)}

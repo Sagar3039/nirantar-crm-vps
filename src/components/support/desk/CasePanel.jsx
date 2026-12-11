@@ -12,7 +12,7 @@ import {
   CHANNEL_LABELS, MODULES, MODULE_LABELS, SEVERITIES, SEVERITY_LABELS, STATE_LABELS, TIER_LABELS, eventText, severityTone, slaCountdown, stateMeta,
 } from "@/lib/supportDeskModel";
 import MessageList, { withOlder } from "../MessageList";
-import { SkeletonRows, When } from "../parts";
+import { SkeletonRequest, When } from "../parts";
 import { useTranslation } from "@/i18n/react";
 
 function Block({ title, children, className = "" }) {
@@ -140,7 +140,7 @@ export default function CasePanel({ caseId, people = [], macros = [], onClose, o
           <>
             <SheetTitle className="sr-only">{t("casePanel.loading.sr_title")}</SheetTitle>
             <SheetDescription className="sr-only">{t("common:status.loading")}</SheetDescription>
-            <SkeletonRows count={5} label={t("casePanel.loading.label")} />
+            <SkeletonRequest messages={4} label={t("casePanel.loading.label")} />
           </>
         ) : (
           <>

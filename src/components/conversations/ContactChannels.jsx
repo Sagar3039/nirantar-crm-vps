@@ -6,10 +6,11 @@
  * Each channel has a "Reply" button that switches the composer to it.
  */
 import { useEffect, useState } from "react";
-import { MessagesSquare, Facebook, Instagram, ExternalLink, Loader2 } from "lucide-react";
+import { MessagesSquare, Facebook, Instagram, ExternalLink } from "lucide-react";
 import { loadChatSession } from "@/lib/appsLists";
 import { watchLive } from "@/lib/liveUpdates";
 import { chatSessionDetails, socialIdentity, composerChannelFor } from "@/lib/conversationChannels";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 
@@ -103,9 +104,14 @@ export default function ContactChannels({ contact, chatChannels = [], onReplyOn 
       {showChat && (
         <ChannelBlock icon={MessagesSquare} iconClass="text-violet-300" title={t("context.channels.website_chat")} onReply={reply("live_chat")} replyLabel={t("context.channels.reply_website_chat")}>
           {session.loading ? (
-            <p className="flex items-center gap-1.5 text-[12px] text-ink-4">
-              <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" /> {t("context.channels.loading_visitor")}
-            </p>
+            <SkeletonGroup label={t("context.channels.loading_visitor")} className="flex flex-col gap-1">
+              {["w-32", "w-24", "w-20"].map((w) => (
+                <div key={w} className="flex h-[19px] items-center justify-between gap-3">
+                  <Skeleton className="h-2.5 w-16 opacity-60" />
+                  <Skeleton className={`h-2.5 ${w}`} />
+                </div>
+              ))}
+            </SkeletonGroup>
           ) : s ? (
             <div className="space-y-1">
               {s.pageUrl && (

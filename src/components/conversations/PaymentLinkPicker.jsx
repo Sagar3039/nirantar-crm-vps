@@ -3,7 +3,7 @@
  * `payments` callable, then insert its PUBLIC hosted checkout URL (/pay/link/<token> or /pay/invoice/<token>).
  */
 import { useEffect, useState } from "react";
-import { Loader2, Link2, FileText } from "lucide-react";
+import { Link2, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { payHub } from "@/lib/billingApi";
 import { fmtMoney } from "@/components/billing/shared";
@@ -11,6 +11,7 @@ import { currencySymbol, toMinor } from "@/lib/money";
 import { defaultCurrency } from "@/lib/localeDefaults";
 import { payableInvoices, payItemAmount } from "@/lib/paymentDisplay";
 import { FormDialog, Field, Segmented, EmptyState, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 
@@ -104,7 +105,16 @@ export default function PaymentLinkPicker({ open, onOpenChange, accountId, conta
           </Field>
         </div>
       ) : loading ? (
-        <div role="status" className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("context.payment.loading")}</div>
+        <SkeletonGroup label={t("context.payment.loading")} className="flex flex-col gap-1.5">
+          <Skeleton className="my-1 h-2.5 w-24" />
+          {["w-3/5", "w-2/5", "w-1/2", "w-1/3"].map((w) => (
+            <div key={w} className="flex h-[42px] items-center gap-3 rounded-lg border border-line px-3">
+              <Skeleton className="h-4 w-4 shrink-0 rounded" />
+              <div className="min-w-0 flex-1"><Skeleton className={cn("h-3", w)} /></div>
+              <Skeleton className="h-3 w-14 shrink-0" />
+            </div>
+          ))}
+        </SkeletonGroup>
       ) : loadError ? (
         <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{loadError}</p>
       ) : links.length + invoices.length === 0 ? (

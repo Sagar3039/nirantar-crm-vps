@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /**
@@ -86,9 +87,15 @@ export default function BulkWorkflowModal({ open, onClose, accountId, contacts =
           )}
 
           {loading ? (
-            <div role="status" className="flex items-center justify-center gap-2 py-8 text-[13px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("inbox.bulk_workflow.loading")}
-            </div>
+            <SkeletonGroup label={t("inbox.bulk_workflow.loading")} className="flex flex-col gap-1">
+              <Skeleton className="mb-2 mt-0.5 h-3 w-20" />
+              {["w-2/5", "w-3/5", "w-1/2", "w-1/3"].map((w) => (
+                <div key={w} className="flex h-10 items-center gap-2.5 rounded-lg border border-line px-3">
+                  <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
+                  <Skeleton className={cn("h-3", w)} />
+                </div>
+              ))}
+            </SkeletonGroup>
           ) : loadError ? (
             <p role="alert" className="text-[12.5px] text-red-400">{loadError} {t("inbox.bulk_workflow.load_failed_hint")}</p>
           ) : workflows.length === 0 ? (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Copy, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { workflowCallable } from "@/lib/workflowsApi";
 import { functions } from "@/lib/firebase";
@@ -14,6 +14,7 @@ import ConditionsEditor from "./ConditionsEditor";
 import { EXTRA_FIELD_KINDS } from "./catalog/extraTriggerFields";
 import { confirmAction } from "@/components/app/confirm";
 import { Field as KitField, NativeSelect as KitSelect, Segmented, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import WaitFields from "./actionFields/WaitFields";
@@ -356,7 +357,7 @@ function WebhookInfo({ accountId, workflowId, canSee, notLiveYet, beforeFetch, o
     <div className="space-y-3 rounded-lg border border-blue-500/30 bg-blue-500/5 p-3">
       <Field label={t("builder.webhook.url")} hint={t("builder.webhook.urlHint")}>
         {state.loading ? (
-          <span className="flex h-9 items-center gap-2 text-xs text-ink-3"><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> {t("builder.webhook.loading")}</span>
+          <SkeletonGroup as="span" label={t("builder.webhook.loading")} className="block"><Skeleton className="h-9 w-full rounded-md" /></SkeletonGroup>
         ) : state.error ? (
           <span className="block text-xs text-red-300">{state.error}</span>
         ) : (

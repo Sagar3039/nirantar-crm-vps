@@ -3,6 +3,7 @@ import { Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Page, PageHeader, Section, Field, PageTabs, EmptyState, fieldClass } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useState } from "react";
@@ -87,7 +88,10 @@ export default function SystemEmailsSettings({ agencyId }) {
         }
       >
         {f.loading ? (
-          <p className="text-[13px] text-ink-3">{t("common:status.loading")}</p>
+          <SkeletonGroup label={t("common:status.loading")} className="space-y-4">
+            <div className="space-y-2"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-9 w-full rounded-lg" /></div>
+            <div className="space-y-2"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-[220px] w-full rounded-lg" /></div>
+          </SkeletonGroup>
         ) : (
           <div className="space-y-4">
             <Field label={t("agency.system_emails.subject")}>

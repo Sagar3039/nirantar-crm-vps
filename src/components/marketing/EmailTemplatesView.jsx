@@ -12,6 +12,7 @@ import { renderBlocksToHtml, starterBlocks } from "./emailBlocks";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { pgCreateEmailTemplate, pgDeleteEmailTemplate, pgListEmailTemplates, pgSendTemplateTest, pgUpdateEmailTemplate } from "@/lib/marketingApi";
 import { scopedList } from "@/lib/accountDocs";
@@ -414,9 +415,7 @@ export default function EmailTemplatesView({ accountId }) {
 
           {/* Templates List */}
           {loading ? (
-            <div className="flex items-center justify-center py-16 text-ink-3 text-sm">
-              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> {t("templates.loading")}
-            </div>
+            <SkeletonCards count={6} lines={4} grid="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" label={t("templates.loading")} />
           ) : filteredTemplates.length === 0 ? (
             <section className="panel">
               <EmptyState

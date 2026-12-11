@@ -9,7 +9,7 @@ import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState 
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  ArrowLeft, Eye, Send, Loader2, MoreHorizontal, Copy, FilePlus2, Download, Trash2, Info, PanelRight, LayoutTemplate, Lock,
+  ArrowLeft, Eye, Send, MoreHorizontal, Copy, FilePlus2, Download, Trash2, Info, PanelRight, LayoutTemplate, Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import AccessWall from "@/components/access/AccessWall";
@@ -21,6 +21,7 @@ import { confirmAction } from "@/components/app/confirm";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Skeleton, SkeletonForm, SkeletonGroup } from "@/components/ui/skeleton";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, isModuleEnabled } from "@/lib/permissions";
@@ -29,7 +30,7 @@ import { editorValueOf, isDraft, isSignDocument, canDeleteDocument, flattenField
 import { useLiveRecord, useLiveTemplates, useSubAccountInfo, useContactsById, softDeleteTemplate, updateDocument, updateTemplate } from "./documentsData";
 import { duplicateAction, saveAsTemplateAction, downloadAction, deleteAction } from "./documentActions";
 import { DocumentEditor } from "./external";
-import { DocStatusPill, SaveIndicator, PreviewDialog, fmtDate, KIND_LABEL } from "./ui";
+import { DocStatusPill, SaveIndicator, PaperSkeleton, PreviewDialog, fmtDate, KIND_LABEL } from "./ui";
 import SendDocumentDialog from "./SendDocumentDialog";
 import DocumentDetailDrawer from "./DocumentDetailDrawer";
 import NewDocumentDialog from "./NewDocumentDialog";
@@ -224,7 +225,17 @@ function DocumentEditorPage() {
     );
   }
   if (loadState === "loading" || (remote && !value)) {
-    return <Shell><div role="status" aria-label={t("manage.editor.loading")} className="flex items-center gap-2 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("manage.editor.loading")}…</div></Shell>;
+    return (
+      <div className="flex h-full min-h-[60vh] flex-col bg-canvas">
+        <SkeletonGroup label={t("manage.editor.loading")} className="flex shrink-0 items-center gap-3 border-b border-line bg-surface-1 px-3 py-2 sm:px-4">
+          <Skeleton className="h-8 w-24 rounded-lg" />
+          <Skeleton className="h-4 w-56 max-w-[40%]" />
+          <Skeleton className="ml-auto h-8 w-20 rounded-lg" />
+          <Skeleton className="h-8 w-20 rounded-lg" />
+        </SkeletonGroup>
+        <div className="min-h-0 flex-1 p-2 sm:p-3"><EditorSkeleton /></div>
+      </div>
+    );
   }
   if (loadState !== "ready" || !remote) {
     return (
@@ -362,7 +373,7 @@ function DocumentEditorPage() {
       {/* editor */}
       <main className="min-h-0 flex-1 overflow-auto p-2 sm:p-3" aria-label={isTemplate ? t("manage.editor.templateEditor") : t("manage.editor.documentEditor")}>
         <EditorBoundary>
-          <Suspense fallback={<div role="status" aria-label={t("manage.editor.loadingEditor")} className="flex items-center justify-center py-20"><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-ink-3" /></div>}>
+          <Suspense fallback={<EditorSkeleton label={t("manage.editor.loadingEditor")} />}>
             <DocumentEditor
               value={value}
               onChange={onChange}
@@ -425,6 +436,19 @@ function DocumentEditorPage() {
 
 function Shell({ children }) {
   return <div className="flex h-full min-h-[60vh] items-center justify-center bg-canvas p-6">{children}</div>;
+}
+
+/** The editor before it is there: the document, and its details on the right. */
+function EditorSkeleton({ label }) {
+  return (
+    <div className="flex h-full min-h-[600px] flex-col overflow-hidden rounded-xl border border-line bg-surface-1">
+      <SkeletonGroup label={label} className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2"><Skeleton className="h-8 w-36 rounded-lg" /><Skeleton className="h-8 w-16 rounded-lg" /></SkeletonGroup>
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-hidden bg-canvas px-3 py-6 sm:px-6 sm:py-10"><PaperSkeleton label={label} /></div>
+        <div className="hidden w-[320px] shrink-0 border-l border-line p-4 lg:block"><SkeletonForm fields={4} button={false} label={label} /></div>
+      </div>
+    </div>
+  );
 }
 
 /** A crash inside the editor keeps the header (and a way back) on screen. */

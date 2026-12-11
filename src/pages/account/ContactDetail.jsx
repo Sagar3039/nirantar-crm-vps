@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { friendlySendError } from "@/lib/errorMessage";
@@ -106,6 +107,7 @@ export default function ContactDetail() {
 
   // Core Data
   const [contact, setContact] = useState(null);
+  const [missing, setMissing] = useState(false); // the contact is not there (deleted), or could not be fetched
   const [form, setForm] = useState({});
   const [hideEmpty, setHideEmpty] = useState(false);
   const [activeTab, setActiveTab] = useState("Contact");
@@ -263,6 +265,7 @@ export default function ContactDetail() {
     // Another contact opened meanwhile: what is still loading for the previous one is dropped.
     const seq = ++loadSeqRef.current;
     const stale = () => loadSeqRef.current !== seq;
+    setMissing(false);
     try {
       // 1. This contact, shown as soon as it is there (the sub-account's other contacts are never loaded here)
       // The contact from the VPS API.
@@ -270,6 +273,7 @@ export default function ContactDetail() {
       if (stale()) return;
       const passed = location.state?.contact;
       const currentContact = stored || (passed?.id === contactId ? passed : null);
+      if (!currentContact) setMissing(true);
 
       // Previous / next: the list the person came from, else this contact's neighbours by date (one document each).
       // A VPS sub-account asks the server, with the list's filters and sort: "12 / 4,475" and across its pages.
@@ -1268,15 +1272,24 @@ export default function ContactDetail() {
       .sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0));
   }, [activities]);
 
-  if (!contact) {
+  if (missing && contact?.id !== contactId) {
     return (
-      <div className="flex h-full items-center justify-center bg-canvas" role="status">
-        <div className="flex flex-col items-center gap-3">
-          <div aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
-          <p className="text-[13px] text-ink-3">{t("detail.page.header.loading")}</p>
-        </div>
-      </div>
+      <EmptyState
+        icon={Users}
+        className="h-full min-h-[60vh] px-5"
+        title={t("detail.page.header.missing_title")}
+        body={t("detail.page.header.missing_body")}
+        action={
+          <>
+            <Button variant="outline" onClick={loadAll}>{t("common:actions.try_again")}</Button>
+            <Button asChild><Link to={`/account/${accountId}/contacts`}>{t("detail.page.header.all_contacts")}</Link></Button>
+          </>
+        }
+      />
     );
+  }
+  if (!contact) {
+    return <ContactSkeleton label={t("detail.page.header.loading")} />;
   }
 
   const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || t("detail.page.header.profile_fallback");
@@ -2390,7 +2403,7 @@ export default function ContactDetail() {
                 </div>
 
                 {payData.loading ? (
-                  <p className="py-8 text-center text-[13px] text-ink-3" role="status">{t("detail.page.payments.loading")}</p>
+                  <SkeletonList rows={4} avatar={false} label={t("detail.page.payments.loading")} className="panel" />
                 ) : payData.error ? (
                   <div className="panel"><EmptyState icon={DollarSign} title={t("detail.page.payments.unavailable")} body={payData.error} /></div>
                 ) : payData.invoices.length === 0 && payData.transactions.length === 0 && payments.length === 0 ? (
@@ -2637,6 +2650,46 @@ export default function ContactDetail() {
         <ContactAuditLogDialog accountId={accountId} contactId={contactId} contactName={fullName} onClose={() => setShowAuditLogs(false)} />
       )}
     </div>
+  );
+}
+
+/** The contact page before the contact is here: the header, the details on the left, the conversation and the icon rail. */
+function ContactSkeleton({ label }) {
+  return (
+    <SkeletonGroup label={label} className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
+      <div className="shrink-0 border-b border-line px-5 pb-4 pt-4 lg:px-8">
+        <div className="flex h-7 items-center justify-between gap-3"><Skeleton className="h-3 w-40" /><Skeleton className="h-6 w-14" /></div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <Skeleton className="h-11 w-11 shrink-0 rounded-full" />
+            <div className="space-y-2.5"><Skeleton className="h-5 w-48" /><Skeleton className="h-3 w-32 opacity-60" /></div>
+          </div>
+          <div className="flex items-center gap-2">
+            {["w-20", "w-16", "w-16"].map((w, i) => <Skeleton key={i} className={cn("h-8 rounded-lg", w)} />)}
+          </div>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="w-[28%] shrink-0 space-y-4 border-r border-line px-4 py-3 max-[1100px]:hidden">
+          <div className="flex items-center gap-3"><Skeleton className="h-10 w-10 shrink-0 rounded-full" /><div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3.5 w-3/5" /><Skeleton className="h-2.5 w-2/5 opacity-60" /></div></div>
+          <div className="grid grid-cols-2 gap-2.5">{[0, 1].map((i) => <div key={i} className="space-y-1.5"><Skeleton className="h-2.5 w-14" /><Skeleton className="h-8 w-full rounded-lg" /></div>)}</div>
+          <div className="flex gap-1.5"><Skeleton className="h-5 w-14 rounded-full" /><Skeleton className="h-5 w-20 rounded-full" /></div>
+          <div className="space-y-4 border-t border-line pt-4">
+            {["w-20", "w-16", "w-24", "w-14", "w-20", "w-16"].map((w, i) => <div key={i} className="space-y-1.5"><Skeleton className={cn("h-2.5 opacity-60", w)} /><Skeleton className="h-8 w-full rounded-lg" /></div>)}
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-10 shrink-0 items-center gap-6 border-b border-line px-5"><Skeleton className="h-3 w-24" /><Skeleton className="h-3 w-16" /></div>
+          <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 overflow-hidden p-5">
+            {["h-12 w-[46%]", "h-9 w-[30%]", "ml-auto h-14 w-[52%]", "h-9 w-[38%]", "ml-auto h-9 w-[34%]"].map((size) => <Skeleton key={size} className={cn("shrink-0 rounded-2xl", size)} />)}
+          </div>
+          <div className="shrink-0 border-t border-line p-4"><Skeleton className="h-20 w-full rounded-xl" /></div>
+        </div>
+        <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-line py-2 max-[1100px]:hidden">
+          {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className="grid h-9 w-9 place-items-center"><Skeleton className="h-[18px] w-[18px]" /></span>)}
+        </div>
+      </div>
+    </SkeletonGroup>
   );
 }
 

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import ContactPicker from "@/components/pipeline/modal/ContactPicker";
 import { contactDisplayName } from "@/components/pipeline/modal/opportunityForm";
 import { confirmAction } from "@/components/app/confirm";
@@ -180,7 +181,7 @@ export function useStepCounts(accountId, workflowId, { enabled = true, recent = 
 
 function Empty({ loading, error, children }) {
   const { t } = useTranslation("automation");
-  if (loading) return <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("common:status.loading")}</div>;
+  if (loading) return <SkeletonTable rows={6} cols={5} label={t("common:status.loading")} className="rounded-xl border border-line bg-surface-1" />;
   if (error) return <p className="py-16 text-center text-sm text-red-400">{error}</p>;
   return <p className="py-16 text-center text-sm text-ink-3">{children}</p>;
 }
@@ -215,7 +216,7 @@ function StatsHeader({ stats }) {
         <div key={i.label} className="panel p-4">
           <p className="text-[12.5px] font-medium text-ink-3">{i.label}</p>
           <p className={cn("mt-1.5 text-[22px] font-semibold tabular-nums leading-7 text-ink", i.tone)}>
-            {stats == null ? <Loader2 aria-label={t("common:status.loading")} className="h-4 w-4 animate-spin text-ink-4" /> : i.value == null ? "—" : formatNumber(Number(i.value))}
+            {stats == null ? <SkeletonInline className="w-12" label={t("common:status.loading")} /> : i.value == null ? "—" : formatNumber(Number(i.value))}
           </p>
           <p className="mt-0.5 truncate text-[12px] text-ink-4">{i.hint}</p>
         </div>

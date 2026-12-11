@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, NativeSelect } from "@/components/app/kit";
+import { SkeletonCards, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import CreateSubAccountWizard from "@/components/subaccounts/CreateSubAccountWizard";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
@@ -358,11 +359,12 @@ export default function SubAccounts() {
   );
 
   const usageLabel = `${subUsed} of ${subLimit} used`;
+  const waiting = loading && accounts.length === 0; // nothing has come yet: grey instead of zeros
 
   return (
     <Page>
       <PageHeader
-        title={<span className="inline-flex items-center gap-2">Sub-accounts <StatusPill tone="neutral" dot={false}>{scopedAccounts.length} Sub-account{scopedAccounts.length === 1 ? "" : "s"}</StatusPill></span>}
+        title={<span className="inline-flex items-center gap-2">Sub-accounts {waiting ? <SkeletonInline className="w-24" /> : <StatusPill tone="neutral" dot={false}>{scopedAccounts.length} Sub-account{scopedAccounts.length === 1 ? "" : "s"}</StatusPill>}</span>}
         description="Each client gets its own CRM workspace with contacts, pipelines, inbox and phone."
         actions={
           <>
@@ -393,15 +395,15 @@ export default function SubAccounts() {
       />
 
       <StatGrid>
-        <StatCard label="Total Accounts" value={scopedAccounts.length} hint={scopeHint} icon={Building2} />
+        <StatCard label="Total Accounts" value={waiting ? <SkeletonInline /> : scopedAccounts.length} hint={scopeHint} icon={Building2} />
         <StatCard
           label="Active"
-          value={activeCount}
-          hint={`${scopedAccounts.length ? Math.round((activeCount / scopedAccounts.length) * 100) : 0}% of these accounts`}
+          value={waiting ? <SkeletonInline /> : activeCount}
+          hint={waiting ? <SkeletonInline className="w-28" /> : `${scopedAccounts.length ? Math.round((activeCount / scopedAccounts.length) * 100) : 0}% of these accounts`}
           icon={CheckCircle2}
         />
-        <StatCard label="Trialing" value={trialCount} hint="Still onboarding" icon={Clock} />
-        <StatCard label="Suspended" value={stoppedCount} hint="Paused or suspended" icon={Shield} />
+        <StatCard label="Trialing" value={waiting ? <SkeletonInline /> : trialCount} hint="Still onboarding" icon={Clock} />
+        <StatCard label="Suspended" value={waiting ? <SkeletonInline /> : stoppedCount} hint="Paused or suspended" icon={Shield} />
       </StatGrid>
 
       <Section flush>
@@ -503,11 +505,9 @@ export default function SubAccounts() {
         )}
 
         {loading ? (
-          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading sub-accounts…">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[148px] animate-pulse rounded-xl border border-line bg-surface-2" />
-            ))}
-          </div>
+          viewMode === "grid"
+            ? <SkeletonCards count={6} lines={4} grid="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3" className="[&>.panel]:min-h-[190px]" label="Loading sub-accounts…" />
+            : <SkeletonTable rows={8} cols={6} label="Loading sub-accounts…" />
         ) : filteredAccounts.length === 0 ? (
           searchQuery || statusFilter !== "all" ? (
             <EmptyState

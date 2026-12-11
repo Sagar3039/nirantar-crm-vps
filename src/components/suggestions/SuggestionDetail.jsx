@@ -8,10 +8,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Section } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { LIMITS, shareUrl, statusMeta, withVote } from "@/lib/suggestionModel";
 import { addComment, deleteComment, deleteSuggestion, followSuggestion, getSuggestion, isCode, listComments, voteSuggestion } from "@/lib/suggestionsApi";
-import { MetaLine, SkeletonRows, SuggestionStatus, TagChip, TeamBadge, TimeAgo, VoteButton } from "./parts";
+import { MetaLine, SuggestionStatus, TagChip, TeamBadge, TimeAgo, VoteButton } from "./parts";
 
 const when = (at) => <TimeAgo at={at} />;
 
@@ -250,7 +251,26 @@ export default function SuggestionDetail({ ideaId, refresh = 0, onBack, onOpen, 
       </div>
     );
   }
-  if (!data) return <div className="flex flex-col gap-4">{back}<Section flush><SkeletonRows count={2} /></Section></div>;
+  if (!data) {
+    return (
+      <div className="flex flex-col gap-4">
+        {back}
+        <Section>
+          <SkeletonGroup label={t("shared.loading")} className="flex items-start gap-4">
+            <Skeleton className="h-[54px] w-14 flex-shrink-0 rounded-lg" />
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex gap-2"><Skeleton className="h-5 w-20 rounded-full" /><Skeleton className="mt-1 h-2.5 w-40 opacity-60" /></div>
+              <Skeleton className="h-4 w-3/5" />
+              <Skeleton className="h-3 w-full opacity-60" />
+              <Skeleton className="h-3 w-11/12 opacity-60" />
+              <Skeleton className="h-3 w-2/5 opacity-60" />
+              <div className="flex gap-2 pt-1"><Skeleton className="h-8 w-28 rounded-lg" /><Skeleton className="h-8 w-24 rounded-lg" /></div>
+            </div>
+          </SkeletonGroup>
+        </Section>
+      </div>
+    );
+  }
 
   const { idea, comments } = data;
   return (

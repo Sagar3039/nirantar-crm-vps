@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, ExternalLink, Loader2, Power, RefreshCw, RotateCcw, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { FormDialog, StatusPill } from "@/components/app/kit";
 import { callLeadAds } from "./leadAdsApi";
 import { TESTING_TOOL_URL, formStatusLabel, leadStatusView, pageFix, pageStateView, timeAgo } from "./leadAdsModel";
@@ -63,7 +64,7 @@ function FormsList({ accountId, canManage, onEdit, version }) {
   }, [accountId, version, t]);
 
   if (state.loading) {
-    return <p className="flex items-center gap-2 text-[13px] text-ink-3" role="status"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("leadAds.manager.forms_loading")}</p>;
+    return <SkeletonList rows={3} avatar={false} dense label={t("leadAds.manager.forms_loading")} className="rounded-lg border border-line" />;
   }
   if (state.error) return <p role="alert" className="text-[13px] text-red-300">{state.error}</p>;
   return (

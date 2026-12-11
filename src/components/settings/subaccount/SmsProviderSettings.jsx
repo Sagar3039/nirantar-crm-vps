@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Copy, Loader2, RefreshCw, PlugZap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Section, Field, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -148,7 +149,17 @@ export default function SmsProviderSettings({ accountId, canEdit }) {
       </Section>
     );
   }
-  if (!data) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (!data) {
+    return (
+      <Section title={t("sms.who_title")} description={t("sms.who_description")}>
+        <SkeletonGroup label={t("common:status.loading")} className="space-y-3">
+          <Skeleton className="h-8 w-56 max-w-full rounded-lg" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-2/3" />
+        </SkeletonGroup>
+      </Section>
+    );
+  }
 
   const m = data.msg91 || {};
   const isMsg91 = data.provider === "msg91";

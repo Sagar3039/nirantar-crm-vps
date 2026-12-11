@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Check, Info, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect } from "@/components/app/kit";
+import { Skeleton, SkeletonCards, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { searchStock, importStock, driveToken, importFromDrive, listCanvaDesigns, importFromCanva, disconnectSource } from "./mediaApi";
 import { connectSource, pickFromDrive } from "./integrations";
@@ -17,6 +18,10 @@ import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
 import { useAuth } from "@/lib/AuthContext";
 import { t as tr } from "@/i18n";
+
+/** Columns of the pictures; their placeholders use the same ones. */
+const PHOTOS = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4";
+const DESIGNS = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5";
 
 function NotSetUp({ which, body, missing = [] }) {
   const { t } = useTranslation("marketing");
@@ -76,7 +81,7 @@ export function StockPanel({ accountId, status, query, folder, folderLabel, canE
     return () => clearTimeout(t);
   }, [configured, query, load]);
 
-  if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
+  if (!status) return <div className="p-5"><SkeletonCards count={8} media lines={1} grid={PHOTOS} label={t("common:status.loading")} /></div>;
   if (!configured) return <NotSetUp which="stock" body={t("media.sourcesUi.stockBody")} missing={status.stock?.missing} />;
 
   const add = async (ids) => {
@@ -133,7 +138,8 @@ export function StockPanel({ accountId, status, query, folder, folderLabel, canE
           );
         })}
       </ul>
-      {loading ? <p className="flex items-center justify-center gap-2 py-4 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("media.sourcesUi.searching")}</p> : null}
+      {loading && !items.length ? <SkeletonCards count={8} media lines={1} grid={PHOTOS} label={t("media.sourcesUi.searching")} /> : null}
+      {loading && items.length ? <p className="flex items-center justify-center gap-2 py-4 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("media.sourcesUi.searching")}</p> : null}
       {hasMore && !loading ? <Button variant="outline" size="sm" className="self-center" onClick={() => load(query, page + 1)}>{t("common:actions.load_more")}</Button> : null}
       <p className="text-center text-[11.5px] text-ink-4"><a href="https://www.pexels.com" target="_blank" rel="noreferrer" className="hover:text-ink-3">{t("media.sourcesUi.pexels")}</a></p>
     </div>
@@ -225,7 +231,16 @@ export async function importWithDrivePicker({ accountId, folder, accept = "any",
 export function DrivePanel({ accountId, status, folder, folderLabel, accept, canEdit, refreshStatus, onImported }) {
   const { t } = useTranslation("marketing");
   const [busy, setBusy] = useState(false);
-  if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
+  if (!status) {
+    return (
+      <SkeletonGroup label={t("common:status.loading")} className="flex flex-col items-center gap-3 px-6 py-14">
+        <Skeleton className="h-8 w-8 rounded-lg" />
+        <Skeleton className="h-3.5 w-48" />
+        <Skeleton className="h-2.5 w-72 max-w-full opacity-60" />
+        <Skeleton className="mt-1 h-9 w-32 rounded-lg" />
+      </SkeletonGroup>
+    );
+  }
   const d = status.drive || {};
   if (!d.configured) return <NotSetUp which="drive" body={t("media.sourcesUi.driveBody")} missing={d.missing} />;
   const connect = () => runConnect(accountId, "drive", refreshStatus, setBusy);
@@ -300,7 +315,7 @@ export function CanvaPanel({ accountId, status, query, folder, folderLabel, canE
     return () => clearTimeout(t);
   }, [ready, query, load]);
 
-  if (!status) return <p className="px-5 py-12 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>;
+  if (!status) return <div className="p-5"><SkeletonCards count={10} media lines={1} grid={DESIGNS} label={t("common:status.loading")} /></div>;
   if (!c.configured) return <NotSetUp which="canva" body={t("media.sourcesUi.canvaBody")} missing={c.missing} />;
   const connect = () => runConnect(accountId, "canva", refreshStatus, setBusy);
   if (!c.connected) {
@@ -346,7 +361,7 @@ export function CanvaPanel({ accountId, status, query, folder, folderLabel, canE
       {ready ? (
         <>
           {!items.length && !loading && !error ? <EmptyState compact icon={Info} title={t("media.sourcesUi.noDesigns")} body={query.trim() ? t("media.sourcesUi.tryOther") : t("media.sourcesUi.designsHere")} /> : null}
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <ul className={DESIGNS}>
             {items.map((d) => {
               const on = picked.has(d.id);
               return (
@@ -359,7 +374,8 @@ export function CanvaPanel({ accountId, status, query, folder, folderLabel, canE
               );
             })}
           </ul>
-          {loading ? <p className="flex items-center justify-center gap-2 py-4 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("media.sourcesUi.loadingDesigns")}</p> : null}
+          {loading && !items.length ? <SkeletonCards count={10} media lines={1} grid={DESIGNS} label={t("media.sourcesUi.loadingDesigns")} /> : null}
+          {loading && items.length ? <p className="flex items-center justify-center gap-2 py-4 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("media.sourcesUi.loadingDesigns")}</p> : null}
           {next && !loading ? <Button variant="outline" size="sm" className="self-center" onClick={() => load(query, next)}>{t("common:actions.load_more")}</Button> : null}
         </>
       ) : null}

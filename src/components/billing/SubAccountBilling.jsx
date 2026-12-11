@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { subTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { billingCurrency, catalogCurrency, isRazorpay, normalizeProvider, providerFrom, stillProcessing } from "@/lib/billingProviderModel";
@@ -99,7 +100,21 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
     return { overview, cat, summary };
   }, [accountId]);
 
-  if (loading && !data) return <Loading label={t("agency.loading")} />;
+  const activeTab = tabs.some((x) => x.id === tab) ? tab : tabs[0].id;
+  const header = (
+    <KitPageHeader title={t("agency.title")} description={t("sub.description")}>
+      <PageTabs items={tabs.map((x) => ({ key: x.id, label: t(x.labelKey) }))} value={activeTab} onChange={setTab} />
+    </KitPageHeader>
+  );
+  if (loading && !data) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <SkeletonCards count={2} grid="grid gap-3 lg:grid-cols-2" label={t("agency.loading")} />
+        <Loading label={t("agency.loading")} />
+      </div>
+    );
+  }
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const { overview, cat, summary } = data;
   const account = overview.account;
@@ -110,12 +125,9 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
     provider, currency, canManage, accountId,
   };
 
-  const activeTab = tabs.some((x) => x.id === tab) ? tab : tabs[0].id;
   return (
     <div className="flex flex-col gap-6">
-      <KitPageHeader title={t("agency.title")} description={t("sub.description")}>
-        <PageTabs items={tabs.map((x) => ({ key: x.id, label: t(x.labelKey) }))} value={activeTab} onChange={setTab} />
-      </KitPageHeader>
+      {header}
       <TestModeNotice provider={provider} />
       {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>{t("sub.agency_pays")}</Notice>}
       {tab === "wallet" && <WalletPanel {...common} isAgency={false} walletLimits={cat.prices?.wallet || null} canChangeSpendBlock={Boolean(ent.agencyWide || ent.isPlatformAdmin)} />}

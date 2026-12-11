@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
 import { withHttps } from "@/lib/websiteUrl";
@@ -318,10 +319,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
       <>
         {header}
         <Section>
-          <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            {t("agency.company.loading")}
-          </p>
+          <SkeletonForm fields={8} cols={2} label={t("agency.company.loading")} />
         </Section>
       </>
     );

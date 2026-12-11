@@ -22,6 +22,7 @@ import { pgListPipelines } from "@/lib/opportunitiesApi";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney } from "@/lib/pipelineOps";
 import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Toolbar, Segmented, fieldClass } from "@/components/app/kit";
+import { SkeletonBoard, SkeletonChart, SkeletonStats } from "@/components/ui/skeleton";
 import { ChartLegend, DataTable, tick, tooltipProps } from "@/components/marketing/reporting/ReportViews";
 import {
   FORECAST_RANGES, resolveForecastRange, prepareStages, forecastReport, stageMovesByDeal, findStage, defaultPipelineOf,
@@ -252,10 +253,17 @@ export default function ForecastTab({
   }
   if (!usingBoard && !otherReady) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true">
+      <div className="flex flex-col gap-4">
         {controls}
-        <StatGrid>{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-[106px] animate-pulse" />)}</StatGrid>
-        <div className="grid gap-3 lg:grid-cols-2">{[0, 1].map((i) => <div key={i} className="panel h-64 animate-pulse" />)}</div>
+        {forecastView === "timeline" ? <SkeletonBoard columns={4} /> : (
+          <>
+            <SkeletonStats count={8} />
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+              <div className="panel p-5 lg:col-span-2"><SkeletonChart /></div>
+              <div className="panel p-5"><SkeletonChart bars={5} /></div>
+            </div>
+          </>
+        )}
       </div>
     );
   }

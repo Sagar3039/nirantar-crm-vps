@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { FileUp, Loader2, Pencil, Plus, Trash2, CheckCircle2, AlertTriangle, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm, SkeletonLines } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Section, Field, NativeSelect, StatusPill, Toolbar, SearchInput, Pagination, EmptyState, FormDialog } from "@/components/app/kit";
@@ -297,7 +298,16 @@ export default function DltRegistry({ accountId, canEdit }) {
       </Section>
     );
   }
-  if (!status) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (!status) {
+    return (
+      <div className="space-y-6">
+        <Section title={t("dlt.title")}><SkeletonLines lines={3} label={t("common:status.loading")} /></Section>
+        <Section title={t("dlt.registry_title")} description={t("dlt.registry_description")}>
+          <SkeletonForm fields={2} cols={2} label={t("common:status.loading")} />
+        </Section>
+      </div>
+    );
+  }
   const isMsg91 = status.provider === "msg91";
   const linked = active.filter((tpl) => tpl.msg91_template_id).length;
 

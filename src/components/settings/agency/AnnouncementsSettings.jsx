@@ -6,6 +6,7 @@ import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { useAuth } from "@/lib/AuthContext";
 import { Page, PageHeader, Section, Field, EmptyState, StatusPill, FormDialog, NativeSelect, fieldClass } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { confirmAction } from "@/components/app/confirm";
@@ -111,7 +112,7 @@ export default function AnnouncementsSettings({ agencyId }) {
       />
       <Section flush>
         {f.loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
+          <SkeletonList rows={3} avatar={false} label={t("common:status.loading")} />
         ) : list.length === 0 ? (
           <EmptyState icon={Bell} title={t("announcements.empty_title")} body={t("announcements.empty_body")} action={agencyId && <Button size="sm" variant="outline" onClick={openNew}><Plus aria-hidden="true" /> {t("announcements.new")}</Button>} />
         ) : (

@@ -13,6 +13,7 @@ import {
 import { vpsRequest } from "@/lib/vpsRecords";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { forgetContactCount, searchContacts } from "@/lib/contactsData";
 import { createContact, deleteContact } from "@/lib/contactsWrite";
@@ -170,7 +171,7 @@ export default function MarketingProspectingView({ accountId }) {
           <div>
             <h2 className="text-[14px] font-semibold text-ink">{t("prospecting.title")}</h2>
             <p className="text-xs text-ink-3">
-              {total !== null
+              {loading && !prospects.length ? <SkeletonInline className="w-24" /> : total !== null
                 ? t("prospecting.queueCapped", { count: total, n: formatNumber(total), max: formatNumber(PROSPECTS_MAX) })
                 : t("prospecting.queue", { count: prospects.length })}
             </p>
@@ -189,7 +190,7 @@ export default function MarketingProspectingView({ accountId }) {
 
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-10 text-center text-[13px] text-ink-3">{t("prospecting.loading")}</p>
+            <SkeletonTable rows={6} cols={5} label={t("prospecting.loading")} />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={UserSearch}

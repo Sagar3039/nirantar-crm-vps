@@ -13,6 +13,7 @@ import { EmptyState, Field, FormDialog, NativeSelect, Page, PageHeader, Segmente
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import SiteRenderer from "./SiteRenderer";
 import * as sitesPg from "@/lib/sitesApi";
 import { vpsDnsRecords } from "@/lib/sitesApiModel";
@@ -149,7 +150,28 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
   if (missing) {
     return <Page><EmptyState title={t("editor.not_found.title")} body={t("editor.not_found.body")} action={<Button variant="outline" size="sm" onClick={onBack}>{t("editor.not_found.back")}</Button>} /></Page>;
   }
-  if (!draft) return <Page width="full"><div className="h-[600px] animate-pulse rounded-xl bg-surface-1" aria-label={t("editor.loading")} /></Page>;
+  if (!draft) {
+    return (
+      <Page width="full" className="gap-4">
+        <SkeletonGroup label={t("editor.loading")} className="flex flex-col gap-4">
+          <div className="flex items-end justify-between gap-6">
+            <div className="space-y-2.5"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-6 w-56" /><Skeleton className="h-2.5 w-40 opacity-60" /></div>
+            <Skeleton className="h-8 w-40 rounded-lg" />
+          </div>
+          <div className="grid gap-4 xl:grid-cols-[260px_minmax(0,1fr)_340px]">
+            <div className="panel hidden space-y-3 p-3 xl:block">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}</div>
+            <div className="panel space-y-6 p-6">
+              <Skeleton className="mx-auto h-7 w-1/2" />
+              <Skeleton className="mx-auto h-3 w-2/3 opacity-60" />
+              <Skeleton className="h-64 w-full rounded-xl" />
+              <div className="grid grid-cols-3 gap-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
+            </div>
+            <div className="panel hidden space-y-5 p-5 xl:block">{[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-2.5 w-20" /><Skeleton className="h-9 w-full rounded-lg" /></div>)}</div>
+          </div>
+        </SkeletonGroup>
+      </Page>
+    );
+  }
 
   const page = draft.pages.find((p) => p.id === pageId) || draft.pages[0];
   const pageIdx = draft.pages.findIndex((p) => p.id === page.id);

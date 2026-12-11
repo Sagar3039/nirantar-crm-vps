@@ -9,6 +9,7 @@ import { AlertCircle, CalendarPlus, CalendarX2, CheckCircle2, Clock, Download, E
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookingErrorMessage, cancelAppointment, getAppointmentByToken, getRescheduleSlots, rescheduleAppointment } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
@@ -118,10 +119,16 @@ export default function AppointmentManage() {
   if (loading) {
     return (
       <Shell>
-        <div className="flex items-center justify-center gap-2 py-24 text-[13px] text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-          {t("appointment.loading")}
-        </div>
+        <SkeletonGroup label={t("appointment.loading")} className="panel">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-5">
+            <div className="space-y-3"><Skeleton className="h-2.5 w-28 opacity-60" /><Skeleton className="h-5 w-56 max-w-full" /></div>
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </div>
+          <div className="flex flex-col gap-6 px-6 py-5">
+            <div className="space-y-4"><Skeleton className="h-3 w-80 max-w-full" /><Skeleton className="h-3 w-52" /><Skeleton className="h-3 w-36 opacity-60" /></div>
+            <div className="flex flex-wrap gap-2"><Skeleton className="h-8 w-28 rounded-lg" /><Skeleton className="h-8 w-28 rounded-lg" /><Skeleton className="h-8 w-36 rounded-lg" /></div>
+          </div>
+        </SkeletonGroup>
       </Shell>
     );
   }

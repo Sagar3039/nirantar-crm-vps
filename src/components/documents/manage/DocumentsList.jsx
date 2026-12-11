@@ -13,6 +13,7 @@ import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { PageTabs, Toolbar, SearchInput, NativeSelect, EmptyState, Pagination } from "@/components/app/kit";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { RowMenu, SortTh, thClass } from "@/components/automation/list/ListUi";
 import { DOCUMENT_KINDS, STATUSES } from "../documentModel";
 import {
@@ -246,17 +247,5 @@ export default function DocumentsList({
 
 function ListSkeleton() {
   const { t } = useTranslation("documents");
-  return (
-    <div className="divide-y divide-line" aria-busy="true" aria-label={t("manage.list.loading")}>
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex h-14 items-center gap-6 px-5">
-          <div className="h-3 w-56 animate-pulse rounded bg-surface-3" />
-          <div className="hidden h-3 w-28 animate-pulse rounded bg-surface-3 md:block" />
-          <div className="h-4 w-16 animate-pulse rounded-full bg-surface-3" />
-          <div className="hidden h-3 w-20 animate-pulse rounded bg-surface-3 md:block" />
-          <div className="hidden h-3 w-14 animate-pulse rounded bg-surface-3 lg:block" />
-        </div>
-      ))}
-    </div>
-  );
+  return <SkeletonTable rows={6} cols={6} label={t("manage.list.loading")} />;
 }

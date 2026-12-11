@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Plus, Unplug, ShieldCheck, Clock, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { callInvite } from "@/components/marketing/social/socialApi";
 import { useConnector, TargetPickerDialog, BlueskyDialog } from "@/components/marketing/social/ConnectDialogs";
 import { NetworkTile, AccountAvatar } from "@/components/marketing/social/NetworkIcon";
@@ -45,7 +46,18 @@ export default function SocialConnectInvite() {
             <p className="mt-1 text-[13.5px] text-ink-3">{error}</p>
           </section>
         ) : !info ? (
-          <p className="py-16 text-center text-[13px] text-ink-3">{t("social.loading")}</p>
+          <SkeletonGroup label={t("social.loading")} className="panel px-5 py-8 sm:px-8">
+            <Skeleton className="mx-auto h-6 w-72 max-w-full" />
+            <Skeleton className="mx-auto mt-4 h-3 w-4/5 opacity-60" />
+            <Skeleton className="mx-auto mt-4 h-2.5 w-64 max-w-full opacity-60" />
+            <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="flex flex-col items-center rounded-xl border border-line px-3 py-4">
+                  <Skeleton className="h-11 w-11 rounded-xl" /><Skeleton className="mt-3 h-3 w-16" /><Skeleton className="mt-4 h-8 w-24 rounded-lg" />
+                </div>
+              ))}
+            </div>
+          </SkeletonGroup>
         ) : (
           <section className="panel px-5 py-8 sm:px-8">
             <h1 className="text-center text-[22px] font-semibold leading-7 tracking-[-0.02em]">{t("social.title")}</h1>

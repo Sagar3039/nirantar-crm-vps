@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { PhoneCall, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { EmptyState, Page, PageHeader, Section, Segmented, StatusPill } from "@/components/app/kit";
 import NewSessionDialog from "@/components/powerDialer/NewSessionDialog";
 import SessionRunner from "@/components/powerDialer/SessionRunner";
@@ -47,7 +48,7 @@ export default function PowerDialer() {
   const add = <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" /> {t("powerDialer.home.new")}</Button>;
   const list = () => {
     if (error) return <EmptyState icon={PhoneCall} title={error === "error" ? t("powerDialer.errors.failed") : error} action={<Button variant="outline" onClick={load}>{t("common:actions.retry")}</Button>} />;
-    if (sessions === null) return <p role="status" className="px-5 py-8 text-[13px] text-ink-3">{t("common:status.loading")}</p>;
+    if (sessions === null) return <SkeletonList rows={4} avatar={false} label={t("common:status.loading")} />;
     if (!sessions.length) return <EmptyState icon={PhoneCall} title={t("powerDialer.home.empty_title")} body={t("powerDialer.home.empty_body")} action={add} />;
     return (
       <ul className="divide-y divide-line">

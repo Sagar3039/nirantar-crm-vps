@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { isActiveSubAccount } from "@/lib/subAccountScope";
 import { useTranslation } from "@/i18n/react";
 
@@ -58,6 +59,8 @@ export default function PlatformDashboard() {
   const activeUsersCount = usersList.filter((u) => u.status === "active").length;
   const pendingUsersCount = usersList.filter((u) => u.status === "pending").length;
 
+  const waiting = loading && !(agencies.length || subAccounts.length || usersList.length); // nothing has come yet: grey instead of zeros
+
   const avatar = (name, fallback) => (
     <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold text-ink-2 ring-1 ring-line-2">
       {(name?.[0] || fallback).toUpperCase()}
@@ -93,31 +96,31 @@ export default function PlatformDashboard() {
       <StatGrid>
         <StatCard
           label={t("dashboard.stats.agencies")}
-          value={agencies.length}
-          hint={t("dashboard.stats.agencies_hint", { active: activeAgenciesCount, suspended: suspendedAgenciesCount })}
+          value={waiting ? <SkeletonInline /> : agencies.length}
+          hint={waiting ? <SkeletonInline className="w-32" /> : t("dashboard.stats.agencies_hint", { active: activeAgenciesCount, suspended: suspendedAgenciesCount })}
           icon={Shield}
           to="/platform/agencies"
         />
         <StatCard
           label={t("dashboard.stats.subaccounts")}
-          value={subAccounts.length}
-          hint={t("dashboard.stats.subaccounts_hint", { active: activeSubAccountsCount })}
+          value={waiting ? <SkeletonInline /> : subAccounts.length}
+          hint={waiting ? <SkeletonInline className="w-20" /> : t("dashboard.stats.subaccounts_hint", { active: activeSubAccountsCount })}
           icon={Building2}
           to="/platform/sub-accounts"
         />
         <StatCard
           label={t("dashboard.stats.users")}
-          value={usersList.length}
-          hint={t("dashboard.stats.users_hint", { active: activeUsersCount, pending: pendingUsersCount })}
+          value={waiting ? <SkeletonInline /> : usersList.length}
+          hint={waiting ? <SkeletonInline className="w-32" /> : t("dashboard.stats.users_hint", { active: activeUsersCount, pending: pendingUsersCount })}
           icon={Users}
           to="/platform/users"
         />
         <StatCard
           label={t("dashboard.stats.status")}
-          value={platformStatus === null ? "…" : platformStatus.maintenanceMode
+          value={platformStatus === null ? <SkeletonInline className="w-24" /> : platformStatus.maintenanceMode
             ? <span className="flex items-center gap-2 text-amber-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-400" />{t("dashboard.stats.maintenance")}</span>
             : <span className="flex items-center gap-2 text-emerald-300"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />{t("dashboard.stats.open")}</span>}
-          hint={platformStatus?.allowSelfRegistration === false ? t("dashboard.stats.signups_closed") : t("dashboard.stats.signups_open")}
+          hint={platformStatus === null ? <SkeletonInline className="w-28" /> : platformStatus.allowSelfRegistration === false ? t("dashboard.stats.signups_closed") : t("dashboard.stats.signups_open")}
           to="/platform/settings?section=access"
           icon={Zap}
         />
@@ -133,7 +136,9 @@ export default function PlatformDashboard() {
             </Link>
           }
         >
-          {agencies.length === 0 ? (
+          {waiting ? (
+            <SkeletonList rows={5} dense avatar="square" className="border-t border-line" label={t("common:status.loading")} />
+          ) : agencies.length === 0 ? (
             <EmptyState compact icon={Shield} title={t("dashboard.agencies_empty.title")} body={t("dashboard.agencies_empty.body")} />
           ) : (
             <ul className="divide-y divide-line border-t border-line">
@@ -175,7 +180,9 @@ export default function PlatformDashboard() {
             </Link>
           }
         >
-          {subAccounts.length === 0 ? (
+          {waiting ? (
+            <SkeletonList rows={5} dense avatar="square" className="border-t border-line" label={t("common:status.loading")} />
+          ) : subAccounts.length === 0 ? (
             <EmptyState compact icon={Building2} title={t("dashboard.subaccounts_empty.title")} body={t("dashboard.subaccounts_empty.body")} />
           ) : (
             <ul className="divide-y divide-line border-t border-line">

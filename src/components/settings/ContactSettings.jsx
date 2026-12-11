@@ -13,6 +13,7 @@ import { readSubAccount, writeSubAccount } from "@/lib/tenancyWrites";
 import { listSchemaRecords } from "@/lib/customSchema";
 import { addFormLayout, addFormToSave, LOCKED_ADD_FIELDS, moveAddField } from "@/lib/addContactFormModel";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm, SkeletonTable } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Section } from "@/components/app/kit";
 import ContactViews from "./ContactViews";
@@ -91,7 +92,18 @@ export default function ContactSettings({ accountId, canEdit = true }) {
     }
   };
 
-  if (loading) return <p className="p-5 text-[13px] text-ink-3" role="status">{t("contactSettings.loading")}</p>;
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <Section title={t("contactSettings.dedupe.title")} description={t("contactSettings.dedupe.description")}>
+          <SkeletonForm fields={2} cols={2} button={false} label={t("contactSettings.loading")} />
+        </Section>
+        <Section flush title={t("contactSettings.form.title")} description={t("contactSettings.form.description")}>
+          <SkeletonTable rows={8} cols={4} label={t("contactSettings.loading")} />
+        </Section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

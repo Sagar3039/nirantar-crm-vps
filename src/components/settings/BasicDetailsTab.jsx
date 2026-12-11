@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
 import ChangeMainContactDialog from "@/components/subaccounts/ChangeMainContactDialog";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -479,8 +480,15 @@ export default function BasicDetailsTab({ accountId, showHeader = true, canEdit 
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-32">
-        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
+      <div className="flex flex-col gap-6">
+        {showHeader && <PageHeader title={t("business.title")} description={t("business.description")} />}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <div className="panel p-5">
+            <h2 className="mb-5 border-b border-line pb-3 text-[14px] font-semibold text-ink">{t("business.general.title")}</h2>
+            <SkeletonForm fields={7} />
+          </div>
+          <div className="panel p-5"><SkeletonForm fields={6} /></div>
+        </div>
       </div>
     );
   }

@@ -5,6 +5,7 @@ import { Columns3, Phone, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, NativeSelect, Pagination, Section, Segmented, StatusPill, fieldClass } from "@/components/app/kit";
+import { SkeletonChart, SkeletonTable } from "@/components/ui/skeleton";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { tick, tooltipProps } from "@/components/marketing/reporting/ReportViews";
 import { formatDuration } from "@/components/marketing/reporting/reportData";
@@ -84,7 +85,7 @@ export default function CallReport({ accountId, range, fileDate }) {
     { key: "seconds", label: t("callReport.col.seconds") }, { key: (r) => (r.first_time ? t("callReport.yes") : t("callReport.no")), label: t("callReport.col.first_time") },
   ];
   const rows = list.data?.calls || [];
-  const nothing = summary.loading ? t("callReport.loading") : t("callReport.none");
+  const nothing = t("callReport.none");
 
   return (
     <>
@@ -122,8 +123,8 @@ export default function CallReport({ accountId, range, fileDate }) {
 
       <Segmented aria-label={t("callReport.col.direction")} items={dirs} value={direction} onChange={setDirection} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <DonutCard title={t("callReport.by_status")} slices={slicesOf(all)} total={all.total} footer={footer(all)} empty={nothing} />
-        <DonutCard title={t("callReport.first_by_status")} slices={slicesOf(first)} total={first.total} footer={footer(first)} empty={nothing} />
+        <DonutCard title={t("callReport.by_status")} slices={slicesOf(all)} total={all.total} footer={footer(all)} empty={nothing} loading={summary.loading} />
+        <DonutCard title={t("callReport.first_by_status")} slices={slicesOf(first)} total={first.total} footer={footer(first)} empty={nothing} loading={summary.loading} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -139,7 +140,8 @@ export default function CallReport({ accountId, range, fileDate }) {
                 <Bar dataKey="outbound" stackId="a" fill="#10b981" name={t("callReport.outgoing")} maxBarSize={28} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
-          ) : <p className="py-10 text-center text-[13px] text-ink-3">{nothing}</p>}
+          ) : summary.loading ? <SkeletonChart label={t("callReport.loading")} className="h-[220px]" />
+            : <p className="py-10 text-center text-[13px] text-ink-3">{nothing}</p>}
         </Section>
         <Section title={t("callReport.top_sources")} description={t("callReport.top_sources_body")} flush>
           {sources.length ? (
@@ -165,7 +167,8 @@ export default function CallReport({ accountId, range, fileDate }) {
                 </tbody>
               </table>
             </div>
-          ) : <p className="px-5 py-10 text-center text-[13px] text-ink-3">{nothing}</p>}
+          ) : summary.loading ? <SkeletonTable rows={4} cols={4} label={t("callReport.loading")} />
+            : <p className="px-5 py-10 text-center text-[13px] text-ink-3">{nothing}</p>}
         </Section>
       </div>
 
@@ -229,7 +232,7 @@ export default function CallReport({ accountId, range, fileDate }) {
               </tbody>
             </table>
           </div>
-        ) : list.loading ? <p className="py-10 text-center text-[13px] text-ink-3" role="status">{t("callReport.loading")}</p>
+        ) : list.loading ? <SkeletonTable rows={8} cols={6} label={t("callReport.loading")} />
           : <EmptyState compact icon={Phone} title={t("reports.empty.calls")} body={t("reports.empty.callsBody")} />}
         {list.data?.total ? <Pagination page={page} pageSize={pageSize} total={list.data.total} onPageChange={setPage} onPageSizeChange={setPageSize} /> : null}
       </Section>

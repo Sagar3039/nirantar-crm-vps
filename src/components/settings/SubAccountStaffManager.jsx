@@ -34,6 +34,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { PageHeader, PageTabs, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -995,12 +996,7 @@ export default function SubAccountStaffManager({ accountId }) {
                   </thead>
                   <tbody className="divide-y divide-line text-[13px]">
                     {loading ? (
-                      <tr>
-                        <td colSpan={5} className="text-center py-16 text-ink-3">
-                          <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
-                          <p className="text-xs">{t("staff.loading")}</p>
-                        </td>
-                      </tr>
+                      <SkeletonTableRows rows={6} cols={5} label={t("staff.loading")} />
                     ) : filteredStaff.length === 0 ? (
                       <tr>
                         <td colSpan={5}>
@@ -1186,12 +1182,7 @@ export default function SubAccountStaffManager({ accountId }) {
                   </thead>
                   <tbody className="divide-y divide-line text-[13px]">
                     {loadingInvites ? (
-                      <tr>
-                        <td colSpan={7} className="text-center py-16 text-ink-3">
-                          <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
-                          <p className="text-xs">{t("staff.invites.loading")}</p>
-                        </td>
-                      </tr>
+                      <SkeletonTableRows rows={4} cols={7} label={t("staff.invites.loading")} />
                     ) : invites.length === 0 ? (
                       <tr>
                         <td colSpan={7}>

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState, SearchInput, Section, StatusPill, Toolbar } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -314,9 +315,7 @@ export default function RecycleBinView({ accountId, canPurge = false, bulkAction
           <EmptyState icon={Trash2} title={t("recycleBin.load_failed_title")} body={error} action={<Button variant="outline" size="sm" onClick={refresh}>{t("recycleBin.try_again")}</Button>} />
         </div>
       ) : loading && !rows.length ? (
-        <p className="flex items-center justify-center gap-2 border-t border-line px-5 py-12 text-[13px] text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("recycleBin.loading")}
-        </p>
+        <SkeletonTable rows={6} cols={5} checkbox label={t("recycleBin.loading")} className="border-t border-line" />
       ) : rows.length === 0 ? (
         <div className="border-t border-line">
           <EmptyState

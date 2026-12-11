@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 
@@ -101,18 +102,7 @@ export function LoadError({ message, onRetry }) {
 /** Grey placeholder rows while a section loads. */
 export function LoadingRows({ rows = 3, label: labelProp }) {
   const { t } = useTranslation("platform");
-  const label = labelProp || t("common:status.loading");
-  return (
-    <div role="status" aria-label={label} className="space-y-3 px-5 py-5">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="space-y-2">
-          <div className="h-3 w-40 animate-pulse rounded bg-surface-3 motion-reduce:animate-none" />
-          <div className="h-9 w-full animate-pulse rounded-lg bg-surface-2 motion-reduce:animate-none" />
-        </div>
-      ))}
-      <span className="sr-only">{label}</span>
-    </div>
-  );
+  return <SkeletonForm fields={rows} button={false} label={labelProp || t("common:status.loading")} className="px-5 py-5" />;
 }
 
 // --------------------------------------------------------------------------------------------- secrets --

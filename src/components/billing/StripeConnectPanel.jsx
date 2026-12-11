@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill, payHub } from "@/lib/billingApi";
 import { confirmAction } from "@/components/app/confirm";
-import { Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
+import { Panel, ErrorBox, useAsync, fmtDate } from "./shared";
+import { SkeletonDetail } from "@/components/ui/skeleton";
 import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/components/app/kit";
 import { useTranslation } from "@/i18n/react";
 
@@ -201,7 +202,16 @@ export default function StripeConnectPanel() {
   }, []);
   const header = <KitPageHeader title="Stripe" description={t("connect.page_description")} />;
   if (!target.agencyId) return <Page width="narrow">{header}<ErrorBox message={t("connect.no_agency")} /></Page>;
-  if (loading && !data) return <Page width="narrow">{header}<Loading /></Page>;
+  if (loading && !data) {
+    return (
+      <Page width="narrow">
+        {header}
+        <Panel title={t("connect.title")} desc={t("connect.agency.description", { who: t("connect.agency.your_agency") })}>
+          <div className="border-t border-line pt-4"><SkeletonDetail rows={3} /></div>
+        </Panel>
+      </Page>
+    );
+  }
   if (error) return <Page width="narrow">{header}<ErrorBox message={error} onRetry={reload} /></Page>;
   return (
     <Page width="narrow">

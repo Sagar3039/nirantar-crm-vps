@@ -4,6 +4,7 @@ import { CalendarPlus, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { calList } from "@/lib/calendarsApi";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /** The public page a client books on (the same address the Calendars page shares). */
@@ -46,7 +47,9 @@ export default function QuickLinks({ accountId, onInsert, triggerClassName }) {
       <PopoverContent className="w-64 p-1.5" align="start" data-quick-links="">
         <p className="eyebrow px-2 pb-1 pt-1">{t("thread.composer.booking_links")}</p>
         {state.status === "loading" ? (
-          <p role="status" className="px-2 py-1.5 text-[12.5px] text-ink-3">{t("thread.composer.booking_loading")}</p>
+          <SkeletonGroup label={t("thread.composer.booking_loading")}>
+            {["w-3/5", "w-2/5"].map((w) => <div key={w} className="flex h-8 items-center px-2"><Skeleton className={`h-3 ${w}`} /></div>)}
+          </SkeletonGroup>
         ) : state.status === "failed" ? (
           <p role="alert" className="px-2 py-1.5 text-[12.5px] text-ink-3">{t("thread.composer.booking_failed")}</p>
         ) : state.calendars.length === 0 ? (

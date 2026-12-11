@@ -38,6 +38,7 @@ import { contactHeaderSubline } from "@/lib/contactHeaderModel";
 import { insertMention, memberName, mentionQuery, mentionSuggestions, mentionedUids } from "@/lib/noteMentions";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import AiAssistMenu from "@/components/ai/AiAssistMenu";
 import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import EmailFromPicker from "@/components/conversations/EmailFromPicker";
@@ -154,6 +155,29 @@ const STARTER_SNIPPETS = [
     folder: "General",
   },
 ];
+
+// [from us, size of the bubble]
+const SKELETON_MESSAGES = [
+  [false, "h-10 w-[38%]"], [true, "h-14 w-[46%]"], [false, "h-10 w-[30%]"], [false, "h-14 w-[50%]"],
+  [true, "h-10 w-[34%]"], [false, "h-10 w-[42%]"], [true, "h-14 w-[40%]"],
+];
+
+/** The messages that are on their way, shaped like ConversationBubble, the newest one at the bottom. Never scrolls. */
+function ThreadSkeleton({ label }) {
+  return (
+    <SkeletonGroup label={label} className="flex h-full flex-col justify-end gap-4">
+      {SKELETON_MESSAGES.map(([own, size], i) => (
+        <div key={i} className={cn("flex shrink-0 flex-col", own ? "items-end" : "items-start")}>
+          <div className={cn("mb-1.5 flex items-center gap-2", own && "flex-row-reverse")}>
+            <Skeleton className="h-6 w-6 shrink-0 rounded-full" />
+            <Skeleton className="h-2.5 w-24 opacity-60" />
+          </div>
+          <Skeleton className={cn("rounded-xl", own ? "mr-8 rounded-tr-md" : "ml-8 rounded-tl-md", size)} />
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
+}
 
 export default function ChatThread({
   contact,
@@ -1003,7 +1027,8 @@ export default function ChatThread({
             </div>
           )}
           {displayMessages.length === 0 && loadingMessages ? (
-            <p role="status" className="py-10 text-center text-[12.5px] text-ink-3">{t("thread.loading")}</p>
+            // A box of its own around the placeholder: the messages take its place at once, not faded in one after the other.
+            <div className="h-full"><ThreadSkeleton label={t("thread.loading")} /></div>
           ) : displayMessages.length === 0 ? (
             <EmptyState
               className="h-full"

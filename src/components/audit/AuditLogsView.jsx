@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Download, Eye, Lock, RefreshCw, ScrollText }
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect, PageHeader, PageTabs, SearchInput, Section, fieldClass } from "@/components/app/kit";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { resolveTimeZone } from "@/lib/localeDefaults";
 import catalog from "@/lib/auditCatalog";
@@ -209,16 +210,7 @@ export default function AuditLogsView({ scope = "sub_account", accountId, agency
           {error ? (
             <EmptyState compact icon={ScrollText} title={t("logs.error_title")} body={error} action={<Button size="sm" variant="outline" onClick={() => load(cursors[pageIndex])}>{t("logs.actions.try_again")}</Button>} />
           ) : loading ? (
-            <div>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <div key={i} className="flex h-14 items-center gap-4 border-b border-line px-5 last:border-0">
-                  <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
-                  <div className="h-3 w-24 animate-pulse rounded bg-surface-3" />
-                  <div className="ml-auto h-3 w-28 animate-pulse rounded bg-surface-3" />
-                </div>
-              ))}
-              <span className="sr-only">{t("logs.loading")}</span>
-            </div>
+            <SkeletonTable rows={8} cols={5} label={t("logs.loading")} />
           ) : data.items.length === 0 ? (
             <EmptyState
               compact

@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { tooltipProps } from "@/components/marketing/reporting/ReportViews";
 import { downloadCsv, toCsv } from "@/components/marketing/reporting/reportData";
 import { useTranslation } from "@/i18n/react";
@@ -33,7 +34,8 @@ export function LoadError({ error }) {
 }
 
 /** A donut with its total in the middle and a legend that gives every figure as text. slices: [{ key, label, n, color }]. */
-export function DonutCard({ title, slices, total, footer, empty }) {
+export function DonutCard({ title, slices, total, footer, empty, loading = false }) {
+  const { t } = useTranslation("marketing");
   return (
     <Section title={title}>
       {total ? (
@@ -60,6 +62,13 @@ export function DonutCard({ title, slices, total, footer, empty }) {
             ))}
           </ul>
         </div>
+      ) : loading ? (
+        <SkeletonGroup label={t("callReport.loading")} className="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
+          <div className="relative h-[170px] w-[170px] shrink-0 p-[7px]"><Skeleton className="h-full w-full rounded-full" /><span className="absolute inset-[31px] rounded-full bg-surface-1" /></div>
+          <div className="w-full max-w-[240px] space-y-3">
+            {["w-24", "w-16", "w-28", "w-20"].map((w) => <div key={w} className="flex items-center gap-2"><Skeleton className="h-2.5 w-2.5 rounded-sm" /><Skeleton className={`h-2.5 ${w}`} /><Skeleton className="ml-auto h-2.5 w-10" /></div>)}
+          </div>
+        </SkeletonGroup>
       ) : <p className="py-10 text-center text-[13px] text-ink-3">{empty}</p>}
       {total && footer ? <p className="mt-4 rounded-lg bg-surface-2 px-3 py-2 text-center text-[12.5px] text-ink-2">{footer}</p> : null}
     </Section>

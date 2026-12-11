@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MessageCircle, Plus, Trash2, Copy, ExternalLink, X, SendHorizontal, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonForm, SkeletonGroup } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -301,7 +302,14 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
     }
   };
 
-  if (loading && !form) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading && !form) {
+    return (
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Section><SkeletonForm fields={6} label={t("common:status.loading")} /></Section>
+        <Section><SkeletonGroup label={t("common:status.loading")}><Skeleton className="h-[420px] w-full rounded-xl" /></SkeletonGroup></Section>
+      </div>
+    );
+  }
 
   const lockProps = { accountId, requestKey: REQUEST_KEY, reason: t("chatWidget.viewer_reason") };
 

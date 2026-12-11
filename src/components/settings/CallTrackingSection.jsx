@@ -4,9 +4,10 @@
  */
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { FormDialog, Section, StatusPill, fieldClass } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { deleteNumberPool, getTracking, saveNumberPool, saveTrackingNumber } from "@/components/reports/reportsApi";
 import { useTranslation } from "@/i18n/react";
 
@@ -91,7 +92,12 @@ export default function CallTrackingSection({ accountId, canEdit, reloadKey }) {
   };
   return (
     <Section title={t("phone.tracking.title")} description={t("phone.tracking.body")}>
-      {failed ? <p role="alert" className="py-3 text-[13px] text-amber-300">{t("phone.tracking.load_failed")}</p> : !data ? <div className="flex justify-center py-6"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-3" /></div> : (
+      {failed ? <p role="alert" className="py-3 text-[13px] text-amber-300">{t("phone.tracking.load_failed")}</p> : !data ? (
+        <div className="pt-1">
+          <h3 className="mb-2 text-[13.5px] font-medium text-ink">{t("phone.tracking.numbers")}</h3>
+          <SkeletonList rows={3} avatar={false} dense className="rounded-lg border border-line" />
+        </div>
+      ) : (
         <div className="space-y-5 pt-1">
           <div>
             <h3 className="text-[13.5px] font-medium text-ink">{t("phone.tracking.numbers")}</h3>

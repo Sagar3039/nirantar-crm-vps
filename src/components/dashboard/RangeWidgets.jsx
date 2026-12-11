@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarClock, ListTodo, Target, TrendingUp, Trophy, XCircle } from "lucide-react";
 import { Section, Segmented, StatCard, StatGrid, NativeSelect } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonInline } from "@/components/ui/skeleton";
 import { pgRequest } from "@/lib/contactsApi";
 import { dashboardRange, RANGE_PRESETS } from "./rangeModel";
 import { useTranslation } from "@/i18n/react";
@@ -21,6 +22,18 @@ export async function loadDashboardRange(accountId, { from, to, tz, pipelineId =
   const r = await pgRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}/dashboard`, { query: { from, to, tz, ...(pipelineId ? { pipeline_id: pipelineId } : {}) } });
   return r.range || null;
 }
+
+/** Names with a bar under each: the funnel and the sources while they load. */
+const BarsLoading = () => (
+  <SkeletonGroup className="flex flex-col gap-2.5">
+    {["w-24", "w-32", "w-20", "w-28", "w-16"].map((w) => (
+      <div key={w} className="space-y-1.5">
+        <div className="flex justify-between gap-2"><Skeleton className={`h-2.5 ${w}`} /><Skeleton className="h-2.5 w-12" /></div>
+        <Skeleton className="h-1.5 w-full rounded-full opacity-60" />
+      </div>
+    ))}
+  </SkeletonGroup>
+);
 
 export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
   const { t } = useTranslation("dashboard");
@@ -42,6 +55,9 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
     return () => { alive = false; };
   }, [accountId, range?.from, range?.to, pipelineId]);
 
+  const waiting = !data && !error && Boolean(range); // nothing to show yet
+  const blank = waiting ? <SkeletonInline className="w-20" /> : "–";
+  const hint = waiting ? <SkeletonInline className="w-24 opacity-60" /> : "";
   const opp = data?.opportunities;
   const stages = (data?.funnel?.stages || []).filter((s) => s.show_in_funnel);
   const maxStage = Math.max(1, ...stages.map((s) => s.count));
@@ -66,10 +82,10 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
       {error && <p role="alert" className="text-[12.5px] text-red-300">{error}</p>}
 
       <StatGrid>
-        <StatCard label={t("range.newOpps")} icon={TrendingUp} value={opp ? formatNumber(opp.created.count) : "…"} hint={opp ? t("range.totalValue", { value: money(opp.created.value) }) : ""} to={`/account/${accountId}/opportunities`} />
-        <StatCard label={t("range.won")} icon={Trophy} value={opp ? money(opp.won.value) : "…"} hint={opp ? t("range.wonN", { count: opp.won.count, n: formatNumber(opp.won.count) }) : ""} />
-        <StatCard label={t("range.lost")} icon={XCircle} value={opp ? money(opp.lost.value) : "…"} hint={opp ? t("range.lostN", { count: opp.lost.count, n: formatNumber(opp.lost.count) }) : ""} />
-        <StatCard label={t("range.conversion")} icon={Target} value={opp ? (opp.conversion === null ? "–" : t("range.percent", { n: formatNumber(opp.conversion) })) : "…"} hint={t("range.conversionHint")} />
+        <StatCard label={t("range.newOpps")} icon={TrendingUp} value={opp ? formatNumber(opp.created.count) : blank} hint={opp ? t("range.totalValue", { value: money(opp.created.value) }) : hint} to={`/account/${accountId}/opportunities`} />
+        <StatCard label={t("range.won")} icon={Trophy} value={opp ? money(opp.won.value) : blank} hint={opp ? t("range.wonN", { count: opp.won.count, n: formatNumber(opp.won.count) }) : hint} />
+        <StatCard label={t("range.lost")} icon={XCircle} value={opp ? money(opp.lost.value) : blank} hint={opp ? t("range.lostN", { count: opp.lost.count, n: formatNumber(opp.lost.count) }) : hint} />
+        <StatCard label={t("range.conversion")} icon={Target} value={opp ? (opp.conversion === null ? "–" : t("range.percent", { n: formatNumber(opp.conversion) })) : blank} hint={t("range.conversionHint")} />
       </StatGrid>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -91,7 +107,7 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-[12.5px] text-ink-4">{t("range.noStages")}</p>}
+          ) : waiting ? <BarsLoading /> : <p className="text-[12.5px] text-ink-4">{t("range.noStages")}</p>}
         </Section>
 
         <Section title={t("range.sources")} description={t("range.sourcesBody")}>
@@ -104,7 +120,7 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-[12.5px] text-ink-4">{t("range.noContacts")}</p>}
+          ) : waiting ? <BarsLoading /> : <p className="text-[12.5px] text-ink-4">{t("range.noContacts")}</p>}
         </Section>
 
         <div className="space-y-3">
@@ -115,10 +131,14 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
                 <div><dt className="text-[11.5px] text-ink-4">{t("range.dueToday")}</dt><dd className="text-[18px] font-semibold tabular-nums">{tasks.today}</dd></div>
                 <div><dt className="text-[11.5px] text-ink-4">{t("range.upcoming")}</dt><dd className="text-[18px] font-semibold tabular-nums">{tasks.upcoming}</dd></div>
               </dl>
-            ) : <p className="text-[12.5px] text-ink-4">…</p>}
+            ) : waiting ? (
+              <SkeletonGroup className="grid grid-cols-3 gap-2">
+                {[0, 1, 2].map((i) => <div key={i} className="flex flex-col items-center gap-2.5 py-1"><Skeleton className="h-2.5 w-14 opacity-60" /><Skeleton className="h-4 w-6" /></div>)}
+              </SkeletonGroup>
+            ) : <p className="text-[12.5px] text-ink-4">–</p>}
             <Link to={`/account/${accountId}/contacts?tab=Tasks`} className="mt-2 inline-block text-[12.5px] text-blue-300 hover:underline">{t("range.openTasks")}</Link>
           </Section>
-          <Section title={t("range.appointments")} description={appts ? t("range.inPeriod", { n: formatNumber(appts.total) }) : ""} actions={<CalendarClock aria-hidden="true" className="h-4 w-4 text-ink-4" />}>
+          <Section title={t("range.appointments")} description={appts ? t("range.inPeriod", { n: formatNumber(appts.total) }) : hint} actions={<CalendarClock aria-hidden="true" className="h-4 w-4 text-ink-4" />}>
             {appts && Object.keys(appts.byStatus).length > 0 && (
               <p className="mb-2 text-[12px] text-ink-3" aria-label={t("range.apptsByStatus")}>
                 {Object.entries(appts.byStatus).map(([k, n]) => `${statusLabel(k)} ${formatNumber(n)}`).join(" · ")}
@@ -130,6 +150,10 @@ export default function RangeWidgets({ accountId, money = (v) => String(v) }) {
                   <li key={a.id} className="flex justify-between gap-2"><span className="truncate text-ink-2">{a.title || a.contact_name || t("range.appointment")}</span><span className="shrink-0 text-ink-4">{a.start_time ? formatDateTime(a.start_time, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}</span></li>
                 ))}
               </ul>
+            ) : waiting ? (
+              <SkeletonGroup className="flex flex-col gap-2.5">
+                {["w-1/2", "w-2/5", "w-3/5"].map((w) => <div key={w} className="flex items-center justify-between gap-2"><Skeleton className={`h-3 ${w}`} /><Skeleton className="h-2.5 w-16 opacity-60" /></div>)}
+              </SkeletonGroup>
             ) : <p className="text-[12.5px] text-ink-4">{t("range.noAppts")}</p>}
           </Section>
         </div>

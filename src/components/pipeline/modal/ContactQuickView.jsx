@@ -1,5 +1,6 @@
 import { Building2, ExternalLink, Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import { contactDisplayName, contactInitials } from "./opportunityForm";
 import { useTranslation } from "@/i18n/react";
 
@@ -9,7 +10,7 @@ export default function ContactQuickView({ contact, onOpen, onChange, loading = 
   if (!contact) return null;
   const name = contactDisplayName(contact);
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 p-3" aria-busy={loading || undefined}>
+    <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 p-3">
       <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-4 text-[12px] font-semibold text-ink-2">
         {contactInitials(contact)}
       </span>
@@ -37,7 +38,7 @@ export default function ContactQuickView({ contact, onOpen, onChange, loading = 
               <span className="truncate">{contact.company}</span>
             </li>
           ) : null}
-          {!contact.email && !contact.phone && !contact.company && <li>{t("modal.quick.none")}</li>}
+          {!contact.email && !contact.phone && !contact.company && <li>{loading && contact._stub ? <SkeletonInline className="w-40" /> : t("modal.quick.none")}</li>}
         </ul>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">

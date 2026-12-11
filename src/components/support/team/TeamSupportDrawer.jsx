@@ -12,7 +12,7 @@ import { LIMITS, PRIORITIES, STATUSES, messageError, statusMeta, topicLabel } fr
 import { team } from "@/lib/supportApi";
 import { useTranslation } from "@/i18n/react";
 import MessageList, { withOlder } from "../MessageList";
-import { RequestStatus, SkeletonRows, When } from "../parts";
+import { RequestStatus, SkeletonRequest, When } from "../parts";
 
 function Block({ title, hint, children }) {
   return (
@@ -121,7 +121,7 @@ export default function TeamSupportDrawer({ requestId, people = [], onClose, onS
           <>
             <SheetTitle className="sr-only">{t("team.sr.loading")}</SheetTitle>
             <SheetDescription className="sr-only">{t("common:status.loading")}</SheetDescription>
-            <div className="pt-10"><SkeletonRows label={t("team.loading")} /></div>
+            <div className="pt-8"><SkeletonRequest messages={4} label={t("team.loading")} /></div>
           </>
         ) : (
           <>

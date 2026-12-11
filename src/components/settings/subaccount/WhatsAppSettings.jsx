@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, MessageCircle, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Section, EmptyState, StatusPill, Field, NativeSelect } from "@/components/app/kit";
 import { getTwilioStatus, saveTwilioCredentials } from "@/lib/twilioCredentialsService";
@@ -81,7 +82,7 @@ export default function WhatsAppSettings({ accountId, canEdit }) {
     </div>
   );
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) return <Section><SkeletonForm fields={2} label={t("common:status.loading")} /></Section>;
   if (error) {
     return (
       <Section>

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
+import { SkeletonInline, SkeletonLines, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 // Labels: platform:users.roles.<value>.
@@ -105,7 +106,7 @@ function ChangeRoleDialog({ target, role, agencies, onClose, onSaved }) {
         {isScoped && agencyId ? (
           <fieldset className="max-h-64 overflow-y-auto rounded-lg border border-line p-2">
             <legend className="px-1 text-[12.5px] font-medium text-ink-2">{t("users.change_role.subaccounts")}</legend>
-            {loadingSubs ? <p role="status" className="px-1 py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p> : null}
+            {loadingSubs ? <SkeletonLines lines={4} className="px-1 py-2" label={t("common:status.loading")} /> : null}
             {!loadingSubs && subs.length === 0 ? <p className="px-1 py-2 text-[12.5px] text-ink-3">{t("users.change_role.no_subaccounts")}</p> : null}
             {subs.map((sub) => (
               <label key={sub.id} className="flex items-center gap-2 rounded px-1 py-1 text-[13px] text-ink hover:bg-surface-2">
@@ -205,7 +206,7 @@ export default function PlatformUsers() {
     <Page>
       <PageHeader
         title={t("users.title")}
-        description={t("users.description", { count: users.length })}
+        description={loading && users.length === 0 ? <SkeletonInline className="w-72 max-w-full" /> : t("users.description", { count: users.length })}
         actions={
           <Button
             variant="ghost"
@@ -250,9 +251,7 @@ export default function PlatformUsers() {
         </Toolbar>
 
         {loading ? (
-          <div className="space-y-px p-2" aria-busy="true" aria-label={t("users.loading")}>
-            {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
-          </div>
+          <SkeletonTable rows={8} cols={4} label={t("users.loading")} />
         ) : filteredUsers.length === 0 ? (
           <EmptyState icon={Users} title={t("users.empty.title")} body={t("users.empty.body")} />
         ) : (

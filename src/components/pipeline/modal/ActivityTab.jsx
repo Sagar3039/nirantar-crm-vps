@@ -3,7 +3,8 @@ import { ArrowRightLeft, CircleDot, History, Plus, Trophy, XCircle, PencilLine }
 import { EmptyState } from "@/components/app/kit";
 import { sortNewestFirst } from "./opportunityForm";
 import { pgDealActivity } from "@/lib/opportunitiesApi";
-import { TabLoading, TabError, formatWhen, errorText } from "./shared";
+import { SkeletonList } from "@/components/ui/skeleton";
+import { TabError, formatWhen, errorText } from "./shared";
 import { useTranslation } from "@/i18n/react";
 
 const iconFor = (a) => {
@@ -51,7 +52,7 @@ export default function ActivityTab({ accountId, deal }) {
   }, [items, deal, t]);
 
   if (error && !list?.length) return <TabError message={error} onRetry={load} />;
-  if (list === null) return <TabLoading label={t("modal.activity.loading")} />;
+  if (list === null) return <SkeletonList rows={4} dense divided={false} label={t("modal.activity.loading")} className="-mx-3" />;
   if (list.length === 0) {
     return <EmptyState compact icon={History} title={t("modal.activity.empty_title")} body={t("modal.activity.empty_body")} />;
   }

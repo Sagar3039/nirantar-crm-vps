@@ -9,7 +9,7 @@ import { LIMITS, messageError, topicLabel } from "@/lib/supportModel";
 import { getRequest, olderMessages, rateRequest, replyToRequest, solveRequest } from "@/lib/supportApi";
 import CaseRating from "./desk/CaseRating";
 import MessageList, { withOlder } from "./MessageList";
-import { FormError, RequestStatus, SkeletonRows, When } from "./parts";
+import { FormError, RequestStatus, SkeletonRequest, When } from "./parts";
 import { ScreenshotPicker, useScreenshots } from "./Screenshots";
 import { useTranslation } from "@/i18n/react";
 import { formatDate } from "@/i18n/format";
@@ -130,7 +130,7 @@ export default function RequestThread({ requestId, onBack }) {
       </div>
     );
   }
-  if (!data) return <div className="flex flex-col gap-4">{back}<Section flush><SkeletonRows label={t("request.thread.loading")} /></Section></div>;
+  if (!data) return <div className="flex flex-col gap-4">{back}<Section flush><SkeletonRequest label={t("request.thread.loading")} /></Section></div>;
 
   const { request, messages } = data;
   const kase = data.case || null; // the support desk's case (number, stage, reopen window, rating)

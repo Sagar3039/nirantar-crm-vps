@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/conversationMessaging";
 import { browserTimeZone } from "@/lib/localeDefaults";
 import { buildMessageInfo, formatInfoTime, messageSource, toMs } from "@/lib/messageInfoModel";
@@ -195,7 +196,16 @@ function InfoBody({ message, contactName, accountId }) {
               ))}
             </ol>
           )}
-          {extras.loading && <p className="mt-2 text-ink-4">{t("thread.info.loading_email")}</p>}
+          {extras.loading && (
+            <SkeletonGroup label={t("thread.info.loading_email")} className="mt-2.5 flex flex-col gap-2.5">
+              {["w-44", "w-36"].map((w) => (
+                <div key={w} className="flex h-[19px] items-center gap-2.5">
+                  <Skeleton className="h-2 w-2 shrink-0 rounded-full" />
+                  <Skeleton className={cn("h-2.5", w)} />
+                </div>
+              ))}
+            </SkeletonGroup>
+          )}
         </section>
 
         <section aria-labelledby="msg-info-details">

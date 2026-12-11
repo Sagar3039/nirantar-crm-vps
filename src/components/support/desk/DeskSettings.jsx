@@ -10,7 +10,7 @@ import { desk } from "@/lib/supportApi";
 import {
   LEVELS, MODULES, MODULE_LABELS, SEVERITIES, STATES, STATE_LABELS, TIERS, TIER_LABELS, BILLING_PLAN_LABELS, hoursToMinutes, minutesToHours,
 } from "@/lib/supportDeskModel";
-import { SkeletonRows } from "../parts";
+import { SkeletonForm, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -40,7 +40,7 @@ function Plans() {
   return (
     <Section title={t("deskSettings.plans.title")} description={t("deskSettings.plans.description", { plan: state ? TIER_LABELS[state.default_tier] : t("deskSettings.plans.the_default") })} flush>
       <div className="border-b border-line px-5 py-3"><SearchInput value={search} onChange={setSearch} placeholder={t("deskSettings.plans.search")} className="w-full sm:w-72" /></div>
-      {!state ? <SkeletonRows /> : (
+      {!state ? <SkeletonTable rows={6} cols={6} /> : (
         <table className="w-full border-collapse text-left text-[13px]" aria-label={t("deskSettings.plans.title")}>
           <thead><tr className="border-b border-line text-[12px] text-ink-3"><th scope="col" className="px-5 py-2 font-medium">{t("deskSettings.plans.cols.agency")}</th><th scope="col" className="px-2 font-medium">{t("deskSettings.plans.cols.plan")}</th><th scope="col" className="px-2 font-medium">{t("deskSettings.plans.cols.override")}</th><th scope="col" className="px-2 font-medium">{t("deskSettings.plans.cols.past_due")}</th><th scope="col" className="px-2 font-medium">{t("deskSettings.plans.cols.grace")}</th><th scope="col" className="px-2 font-medium">{t("deskSettings.plans.cols.now")}</th><th className="px-5" /></tr></thead>
           <tbody className="divide-y divide-line">
@@ -207,7 +207,7 @@ function Team() {
   const save = async (a) => {
     try { await desk.saveAgent(a); toast.success(t("deskSettings.team.saved")); load(); } catch (err) { toast.error(err.message); }
   };
-  if (!data) return <Section flush><SkeletonRows /></Section>;
+  if (!data) return <Section title={t("deskSettings.team.title")} description={t("deskSettings.team.description")} flush><SkeletonTable rows={4} cols={6} /></Section>;
   const missing = data.people.filter((p) => !data.agents.some((a) => a.uid === p.uid));
   return (
     <Section title={t("deskSettings.team.title")} description={t("deskSettings.team.description")} flush>
@@ -324,7 +324,7 @@ export default function DeskSettings() {
             <Button size="sm" disabled={!dirty || saving} onClick={save}>{saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Save aria-hidden="true" />} {t("deskSettings.save")}</Button>
           </div>
         </>
-      ) : <Section flush><SkeletonRows /></Section>)}
+      ) : <Section title={t("deskSettings.general.title")}><SkeletonForm fields={8} cols={2} button={false} /></Section>)}
       {tab === "team" && <Team />}
       {tab === "macros" && <Macros />}
     </div>

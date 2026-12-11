@@ -29,6 +29,7 @@ import {
   PopoverTrigger
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -1433,12 +1434,14 @@ export default function TagsManager({ accountId }) {
         {/* Table View */}
         <div className="flex-1 overflow-x-auto min-h-[380px]">
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-24 gap-3">
-              <Loader2 aria-hidden="true" className="w-7 h-7 animate-spin text-blue-400" />
-              <p className="text-xs text-ink-3 tabular-nums" role="status">
-                {counting ? t("tags.counting", { done: formatNumber(counting.done), total: formatNumber(counting.total) }) : t("tags.loading")}
-              </p>
-            </div>
+            <>
+              {counting && (
+                <p className="px-4 py-2.5 text-xs text-ink-3 tabular-nums" role="status">
+                  {t("tags.counting", { done: formatNumber(counting.done), total: formatNumber(counting.total) })}
+                </p>
+              )}
+              <SkeletonTable rows={8} cols={6} checkbox label={t("tags.loading")} />
+            </>
           ) : activeTab === "tags" ? (
             /* TAGS TABLE (Tree or Flat View) */
             <table className="w-full text-[13px] border-collapse">

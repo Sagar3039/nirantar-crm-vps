@@ -43,7 +43,13 @@ export const getTheme = () => theme;
 /** A theme the person clicked. */
 export function pickTheme(next) {
   pickedHere = true;
-  setTheme(next);
+  // Where the browser can, the whole screen melts from one look into the other instead of flashing.
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (calm || typeof document.startViewTransition !== "function") { setTheme(next); return; }
+  document.startViewTransition(() => {
+    setTheme(next);
+    return new Promise((done) => { window.setTimeout(done, 0); }); // React puts the new look on the page first
+  });
 }
 
 /** The theme saved on the profile of the person who signed in (nothing saved, or one picked here already: keep this). */

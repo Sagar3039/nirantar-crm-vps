@@ -14,6 +14,7 @@ import {
   updateCalendarSettings
 } from "@/lib/calendarSyncApi";
 import { confirmAction } from "@/components/app/confirm";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 
@@ -122,6 +123,7 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
           <div className="min-w-0">
             <h4 className="text-xs font-semibold text-ink flex items-center gap-2">
               {t("integrations.title")}
+              {loading && <SkeletonInline className="w-20" />}
               {connectedCount > 0 && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
                   <Check aria-hidden="true" className="w-3 h-3" /> {t("integrations.connected_count", { count: connectedCount })}
@@ -138,10 +140,11 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
             </p>
           </div>
         </div>
-        {loading ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <ChevronDown aria-hidden="true" className={cn("w-4 h-4 transition-transform", open && "rotate-180")} />}
+        <ChevronDown aria-hidden="true" className={cn("w-4 h-4 transition-transform", open && "rotate-180")} />
       </button>
 
-      {open && (
+      {open && loading && <SkeletonList rows={Object.keys(CALENDAR_PROVIDERS).length} avatar={false} className="border-t border-line" />}
+      {open && !loading && (
         <div className="border-t border-line divide-y divide-line">
           {Object.values(CALENDAR_PROVIDERS).map((p) => {
             const conn = byProvider[p.id];

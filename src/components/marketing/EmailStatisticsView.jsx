@@ -30,6 +30,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { SkeletonChart, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import {
   KPI_CARD_TOOLTIPS,
   calculateFunnelPercentages,
@@ -338,6 +339,8 @@ export default function EmailStatisticsView({
   const selectCls =
     "h-8 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink transition-colors hover:border-line-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
 
+  const firstLoad = loadingReal && !realCampaigns.length;
+
   return (
     <div className="flex flex-col gap-6">
       {/* Filters */}
@@ -415,11 +418,11 @@ export default function EmailStatisticsView({
                   </Tooltip>
                 </div>
                 <p className="stat-value mt-2 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">
-                  {Number(kpi.count || 0).toLocaleString()}
+                  {firstLoad ? <SkeletonInline className="w-16" /> : Number(kpi.count || 0).toLocaleString()}
                 </p>
                 <p className="mt-1 flex items-center gap-1.5 truncate text-[12px] text-ink-3">
                   <Icon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
-                  <span className="font-medium text-ink-2 tabular-nums">{kpi.rate}</span>
+                  <span className="font-medium text-ink-2 tabular-nums">{firstLoad ? null : kpi.rate}</span>
                   <span className="truncate">{kpi.subtext}</span>
                 </p>
               </div>
@@ -453,23 +456,24 @@ export default function EmailStatisticsView({
           <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
             <div>
               <dt className="text-[12px] text-ink-3">{t("stats.trend.average")}</dt>
-              <dd className="mt-0.5 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">{headlineMetrics.rate}</dd>
+              <dd className="mt-0.5 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">{firstLoad ? <SkeletonInline className="w-16" /> : headlineMetrics.rate}</dd>
             </div>
             <div>
               <dt className="text-[12px] text-ink-3">{headlineMetrics.primaryLabel}</dt>
               <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums">
-                {Number(headlineMetrics.primaryCount || 0).toLocaleString()}
+                {firstLoad ? <SkeletonInline className="w-10" /> : Number(headlineMetrics.primaryCount || 0).toLocaleString()}
               </dd>
             </div>
             <div>
               <dt className="text-[12px] text-ink-3">{headlineMetrics.secondaryLabel}</dt>
               <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums">
-                {Number(headlineMetrics.secondaryCount || 0).toLocaleString()}
+                {firstLoad ? <SkeletonInline className="w-10" /> : Number(headlineMetrics.secondaryCount || 0).toLocaleString()}
               </dd>
             </div>
           </dl>
 
           <div className="mt-4 h-[260px] w-full">
+            {firstLoad ? <SkeletonChart className="h-full" /> : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trendData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="hsl(var(--line))" vertical={false} />
@@ -505,6 +509,7 @@ export default function EmailStatisticsView({
                 />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </Section>
 
@@ -516,8 +521,8 @@ export default function EmailStatisticsView({
                 <div className="flex items-center justify-between text-[13px]">
                   <span className="text-ink-2">{stage.label}</span>
                   <span className="tabular-nums text-ink">
-                    {Number(stage.count || 0).toLocaleString()}
-                    <span className="ml-2 text-ink-3">{stage.percentage}%</span>
+                    {firstLoad ? <SkeletonInline className="w-16" /> : Number(stage.count || 0).toLocaleString()}
+                    {firstLoad ? null : <span className="ml-2 text-ink-3">{stage.percentage}%</span>}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
@@ -564,7 +569,9 @@ export default function EmailStatisticsView({
           </div>
         </Toolbar>
 
-        {tableCampaigns.length === 0 ? (
+        {firstLoad ? (
+          <SkeletonTable rows={5} cols={6} />
+        ) : tableCampaigns.length === 0 ? (
           <EmptyState
             compact
             icon={Send}

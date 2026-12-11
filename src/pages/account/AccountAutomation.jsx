@@ -17,6 +17,7 @@ import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, Toolbar, SearchInput, NativeSelect, Pagination, StatusPill as Pill } from "@/components/app/kit";
 import { useTranslation } from "@/i18n/react";
 import { StatusPill, TextInput, formatDateTime } from "@/components/automation/ui";
@@ -641,7 +642,7 @@ export default function AccountAutomation() {
               action={<Button variant="outline" size="sm" onClick={load}><RotateCcw aria-hidden="true" className="!size-3.5" /> {t("common:actions.try_again")}</Button>}
             />
           ) : listTab === "review" && !reviewMap ? (
-            <div className="py-14 text-center text-[13px] text-ink-3">{t("page.checkingYours")}</div>
+            <SkeletonTable rows={5} cols={6} label={t("page.checkingYours")} />
           ) : !pageRows.length && !subFolders.length ? (
             <EmptyState
               icon={needle ? Search : listTab === "deleted" ? Trash2 : listTab === "review" ? AlertTriangle : currentFolder ? Folder : Zap}

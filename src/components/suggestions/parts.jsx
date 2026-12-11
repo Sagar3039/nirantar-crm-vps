@@ -2,6 +2,7 @@ import { BRAND } from "@/lib/brand";
 import { BadgeCheck, ChevronUp, MessageSquare, Pin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { categoryLabel, relativeTime, statusMeta } from "@/lib/suggestionModel";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
@@ -136,16 +137,18 @@ export function SuggestionRow({ item, onVote, onOpen, onTag, activeTag, compact 
 export function SkeletonRows({ count = 4 }) {
   const { t } = useTranslation("suggestions");
   return (
-    <div className="divide-y divide-line" role="status" aria-label={t("shared.loading")}>
+    <SkeletonGroup label={t("shared.loading")}>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="flex items-center gap-4 px-5 py-4">
-          <div className="h-12 w-12 animate-pulse rounded-lg bg-surface-3" />
-          <div className="flex-1 space-y-2">
-            <div className="h-3 w-2/3 animate-pulse rounded bg-surface-3" />
-            <div className="h-3 w-1/3 animate-pulse rounded bg-surface-3" />
+        <div key={i} className="flex items-start gap-3 border-b border-line px-4 py-3.5 last:border-b-0 sm:gap-4 sm:px-5">
+          <Skeleton className="h-12 w-12 flex-shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-2.5 pt-1">
+            <Skeleton className={cn("h-3", ["w-1/2", "w-2/5", "w-3/5"][i % 3])} />
+            <Skeleton className="h-2.5 w-11/12 opacity-60" />
+            <Skeleton className="h-2.5 w-1/4 opacity-60" />
           </div>
+          <Skeleton className="h-5 w-20 flex-shrink-0 rounded-full" />
         </div>
       ))}
-    </div>
+    </SkeletonGroup>
   );
 }

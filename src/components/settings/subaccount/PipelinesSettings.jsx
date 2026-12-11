@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { GitBranch, Plus, Pencil, X, Loader2, Copy, Trash2, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm, SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect } from "@/components/app/kit";
@@ -155,7 +156,18 @@ export default function PipelinesSettings({ accountId, canEdit }) {
     }
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) {
+    return (
+      <>
+        <Section flush title={t("pipelines.title")} description={t("pipelines.description")}>
+          <SkeletonList rows={3} avatar={false} label={t("common:status.loading")} />
+        </Section>
+        <Section title={t("pipelines.settings_title")} description={t("pipelines.settings_description")}>
+          <SkeletonForm fields={3} button={false} label={t("common:status.loading")} />
+        </Section>
+      </>
+    );
+  }
 
   const defaultPipeline = pipelines.find((p) => p.is_default) || null;
   const countLabel = (id) => {

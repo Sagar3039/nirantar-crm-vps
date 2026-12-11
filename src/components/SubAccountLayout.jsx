@@ -1,7 +1,7 @@
 import { Outlet, Link, useLocation, useParams, useNavigate, Navigate } from "react-router-dom";
+import { ShellSkeleton } from "@/components/PageSkeleton";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
-import PageLoader from "@/components/PageLoader";
-import { Suspense } from "react";
+import PageLoader, { PageArea } from "@/components/PageLoader";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import UpgradeWall from "@/components/billing/UpgradeWall";
 import AccountLockScreen from "@/components/billing/AccountLockScreen";
@@ -90,7 +90,7 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
   const planModule = PATH_PLAN_MODULE[segment];
   const saasClient = ent.source === "saas";
   const { accountId } = useParams();
-  if (!ent.ready) return null;
+  if (!ent.ready) return <PageLoader />;
   if (!ent.permissive && ent.state === "setup_required") return <StartTrialScreen />;
   // Account admins may still open Settings (billing) to fix a SaaS payment; everyone else gets the lock screen.
   if (!ent.permissive && ent.state === "restricted" && !(segment === "settings-account" && ent.canManageBilling && ent.lockReason?.startsWith("saas_"))) {
@@ -118,7 +118,7 @@ function GatedSubOutlet({ roleLockFor, outletContext }) {
 
   if (planModule && !ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
   const roleLock = roleLockFor ? roleLockFor(segment) : null;
-  if (roleLock?.type === "pending") return null; // still finding out whether this person is an admin here
+  if (roleLock?.type === "pending") return <PageLoader />; // still finding out whether this person is an admin here
   if (roleLock) {
     return (
       <AccessWall
@@ -297,11 +297,7 @@ export default function SubAccountLayout() {
   const indiaSms = useIndiaSms(isSettingsRoute ? accountId : null, docReady ? account : null);
 
   if (checkingAccess) {
-    return (
-      <div role="status" aria-label={t("shell:layout.checking_access")} className="fixed inset-0 flex items-center justify-center bg-canvas">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
-      </div>
-    );
+    return <ShellSkeleton path={location.pathname} label={t("shell:layout.checking_access")} />;
   }
 
   if (!hasAccessToAccount) {
@@ -858,12 +854,12 @@ export default function SubAccountLayout() {
           <AnnouncementBanner announcements={announcements} dismissed={dismissed} onDismiss={dismiss} />
           <SubAccountStatusBanner accountId={accountId} />
           <VerifyContactBanner />
-          <main className="flex-1 overflow-y-auto bg-canvas">
+          <main data-page="" className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>
               <AiAssistProvider accountId={accountId}>
-                <Suspense fallback={<PageLoader />}>
+                <PageArea>
                   <GatedSubOutlet roleLockFor={roleLockFor} outletContext={outletContext} />
-                </Suspense>
+                </PageArea>
               </AiAssistProvider>
             </PageErrorBoundary>
           </main>

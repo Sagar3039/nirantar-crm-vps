@@ -3,6 +3,7 @@ import { Building2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SearchInput, EmptyState } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import useContactSearch from "@/components/conversations/useContactSearch";
 import { useTranslation } from "@/i18n/react";
 
@@ -37,7 +38,7 @@ export default function NewConversationModal({ accountId, contacts = [], contact
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {list.length === 0 && searching ? (
-            <p role="status" className="py-8 text-center text-[12.5px] text-ink-3">{t("inbox.new_conversation.searching")}</p>
+            <SkeletonList rows={4} dense divided={false} avatar={false} trailing={false} label={t("inbox.new_conversation.searching")} />
           ) : list.length === 0 ? (
             <EmptyState
               compact

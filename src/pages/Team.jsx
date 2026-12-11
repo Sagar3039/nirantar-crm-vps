@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { vpsCallable } from "@/lib/vpsCallable";
 import { listAgencyDocs, listSubAccountDocs } from "@/lib/tenancyApi";
 import { toast } from "sonner";
@@ -694,6 +695,8 @@ export default function Team({ inSettings = false }) {
     );
   }
 
+  const waiting = loading && members.length === 0; // nothing has come yet: grey instead of zeros
+
   return (
     <Page width="wide">
       <PageHeader
@@ -725,15 +728,15 @@ export default function Team({ inSettings = false }) {
       />
 
       <StatGrid>
-        <StatCard label={t("team.stats.members")} value={agencyMembers.length} hint={t("team.stats.admins", { count: adminCount })} icon={Users} />
+        <StatCard label={t("team.stats.members")} value={waiting ? <SkeletonInline /> : agencyMembers.length} hint={waiting ? <SkeletonInline className="w-20" /> : t("team.stats.admins", { count: adminCount })} icon={Users} />
         <StatCard
           label={t("team.stats.active")}
-          value={activeCount}
-          hint={t("team.stats.active_pct", { pct: formatNumber(agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0) })}
+          value={waiting ? <SkeletonInline /> : activeCount}
+          hint={waiting ? <SkeletonInline className="w-28" /> : t("team.stats.active_pct", { pct: formatNumber(agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0) })}
           icon={ShieldCheck}
         />
-        <StatCard label={t("team.stats.pending")} value={pendingCount} hint={pendingCount > 0 ? t("team.stats.needs_review") : t("team.stats.all_approved")} icon={Clock} />
-        <StatCard label={t("team.stats.sub_accounts")} value={agencySubAccounts.length} hint={t("team.stats.available")} icon={Building2} />
+        <StatCard label={t("team.stats.pending")} value={waiting ? <SkeletonInline /> : pendingCount} hint={waiting ? <SkeletonInline className="w-20" /> : pendingCount > 0 ? t("team.stats.needs_review") : t("team.stats.all_approved")} icon={Clock} />
+        <StatCard label={t("team.stats.sub_accounts")} value={waiting ? <SkeletonInline /> : agencySubAccounts.length} hint={t("team.stats.available")} icon={Building2} />
       </StatGrid>
 
       {error && (
@@ -810,15 +813,7 @@ export default function Team({ inSettings = false }) {
           </Toolbar>
 
           {loading ? (
-            <div className="divide-y divide-line" aria-busy="true" aria-label={t("team.roster.loading_aria")}>
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="flex h-11 items-center gap-3 px-4">
-                  <div className="h-7 w-7 rounded-full bg-surface-3" />
-                  <div className="h-3 w-40 rounded bg-surface-3" />
-                  <div className="ml-auto h-3 w-24 rounded bg-surface-3" />
-                </div>
-              ))}
-            </div>
+            <SkeletonTable rows={5} cols={5} label={t("team.roster.loading_aria")} />
           ) : filteredMembers.length === 0 ? (
             agencyMembers.length === 0 ? (
               <EmptyState

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, Lock, PlugZap, RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards, SkeletonLines } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Field, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
@@ -160,14 +161,23 @@ function EmailServices({ accountId, canEdit }) {
       <div className="flex flex-col gap-6">
         {header}
         {lockNote}
-        <Section>
-          {loadError ? (
+        {loadError ? (
+          <Section>
             <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-red-300">
               <span>{loadError}</span>
               <Button type="button" size="sm" variant="outline" onClick={reload}><RefreshCw aria-hidden="true" /> {t("email.services.try_again")}</Button>
             </div>
-          ) : <p role="status" className="text-[13px] text-ink-3">{t("common:status.loading")}</p>}
-        </Section>
+          </Section>
+        ) : (
+          <>
+            <Section title={t("email.services.recipients_title")}>
+              <SkeletonLines lines={4} label={t("common:status.loading")} />
+            </Section>
+            <Section title={t("email.services.how_title")}>
+              <SkeletonCards count={4} lines={1} grid="grid gap-2.5" label={t("common:status.loading")} />
+            </Section>
+          </>
+        )}
       </div>
     );
   }

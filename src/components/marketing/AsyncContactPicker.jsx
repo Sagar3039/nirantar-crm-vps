@@ -2,6 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { useTranslation } from "@/i18n/react";
+import { SkeletonList } from "@/components/ui/skeleton";
 
 const contactLabel = (c) =>
   `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.name || c?.email || c?.phone || c?.label || "Contact";
@@ -57,7 +58,7 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
       {show && (
         <div className="border border-line rounded-lg max-h-40 overflow-y-auto bg-surface-1">
           {loading ? (
-            <p className="text-xs text-ink-3 p-2">{t("pickers.contacts.searching")}</p>
+            <SkeletonList rows={3} dense avatar={false} trailing={false} divided={false} label={t("pickers.contacts.searching")} />
           ) : matches.length === 0 ? (
             <p className="text-xs text-ink-3 p-2">{t("pickers.contacts.none")}</p>
           ) : (

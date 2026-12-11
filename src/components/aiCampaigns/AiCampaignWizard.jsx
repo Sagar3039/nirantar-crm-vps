@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FormDialog, NativeSelect, Segmented } from "@/components/app/kit";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { ConsentCheckbox, MessageToolbar } from "@/components/bulk/BulkDialogParts";
 import { loadAiAgents } from "@/lib/appsLists";
@@ -282,7 +283,7 @@ export default function AiCampaignWizard({ open, onOpenChange, accountId, select
 
         {step === 3 ? (
           <>
-            {!estimate ? <p className="flex items-center gap-2 text-[13px] text-ink-3" role="status"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("campaigns.review.checking")}</p> : null}
+            {!estimate ? <SkeletonLines lines={4} label={t("campaigns.review.checking")} className="rounded-lg border border-line p-3" /> : null}
             {estimate?.error || estimate?.problem ? <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">{estimate.error || estimate.problem}</p> : null}
             {cost ? (
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-lg border border-line p-3 text-[13px] text-ink-2">

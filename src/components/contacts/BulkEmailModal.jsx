@@ -24,6 +24,7 @@ import { ActionNameField, ConsentCheckbox, MessageToolbar, SelectedAvatars } fro
 import MediaPicker from "@/components/marketing/MediaPicker";
 import { uploadToMediaStorage } from "@/components/marketing/media/uploadToLibrary";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/app/kit";
@@ -242,7 +243,7 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], s
               <div className="space-y-1.5">
                 <p className={LABEL}>{t("bulk.email.from_address")}</p>
                 <p className="flex h-9 items-center gap-1.5 truncate rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-ink-3">
-                  {mailboxes.loading ? t("common:status.loading") : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : mail.known ? <span className="text-amber-300">{t("bulk.email.no_sender")}</span> : t("bulk.email.workspace_sender")}
+                  {mailboxes.loading ? <SkeletonInline className="w-44" /> : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : mail.known ? <span className="text-amber-300">{t("bulk.email.no_sender")}</span> : t("bulk.email.workspace_sender")}
                 </p>
               </div>
             )}

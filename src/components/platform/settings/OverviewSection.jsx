@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { getPlatformHealth } from "@/lib/agencyApi";
 import { catalog as loadCatalog } from "@/lib/billingApi";
@@ -55,7 +56,11 @@ export default function OverviewSection({ onOpen }) {
               <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /> {state.error}
             </p>
           )}
-          {!state.loading && (
+          {state.loading ? (
+            <SkeletonGroup label={t("settings.overview.checking")} className="flex items-center gap-2 px-5 py-3.5">
+              <Skeleton className="h-4 w-4 rounded-full" /><Skeleton className="h-3 w-64 max-w-[70%]" />
+            </SkeletonGroup>
+          ) : (
             problems.length ? (
               <ul aria-label={t("settings.overview.needs_attention")} className="divide-y divide-line">
                 {problems.map((p) => (
@@ -85,12 +90,17 @@ export default function OverviewSection({ onOpen }) {
                 <span className="text-[12.5px] font-medium text-ink-3">{c.label}</span>
                 {c.section && <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />}
               </span>
-              <span className="mt-2 block">
-                {state.loading
-                  ? <span className="block h-5 w-24 animate-pulse rounded-full bg-surface-3 motion-reduce:animate-none" />
-                  : <StatusPill tone={c.tone}>{c.status}</StatusPill>}
-              </span>
-              <span className="mt-2 block text-[12.5px] leading-5 text-ink-3 [text-wrap:pretty]">{state.loading ? " " : c.detail}</span>
+              {state.loading ? (
+                <SkeletonGroup as="span" label={t("settings.overview.checking")} className="mt-2 block">
+                  <Skeleton className="h-5 w-24 rounded-full" />
+                  <Skeleton className="mb-1 mt-3.5 h-2.5 w-4/5 opacity-60" />
+                </SkeletonGroup>
+              ) : (
+                <>
+                  <span className="mt-2 block"><StatusPill tone={c.tone}>{c.status}</StatusPill></span>
+                  <span className="mt-2 block text-[12.5px] leading-5 text-ink-3 [text-wrap:pretty]">{c.detail}</span>
+                </>
+              )}
             </>
           );
           return (

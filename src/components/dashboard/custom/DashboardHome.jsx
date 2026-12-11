@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check, ChevronDown, Globe, LayoutDashboard, Lock, Plus, Users } from "lucide-react";
 import { Page, PageHeader } from "@/components/app/kit";
+import { SkeletonChart, SkeletonInline, SkeletonList, SkeletonStats } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createDashboard, listDashboards } from "@/lib/dashboardsApi";
@@ -109,7 +110,16 @@ export default function DashboardHome({ accountId, overview }) {
     );
   } else if (!asked && !list) {
     // the default dashboard is not known yet
-    page = <Page width="full"><PageHeader title={t("header.title")} description={t("common:status.loading")} /></Page>;
+    page = (
+      <Page width="full">
+        <PageHeader title={t("header.title")} description={<SkeletonInline className="w-56" label={t("common:status.loading")} />} />
+        <SkeletonStats />
+        <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
+          <div className="panel p-5"><SkeletonChart /></div>
+          <div className="panel py-2"><SkeletonList rows={4} divided={false} /></div>
+        </div>
+      </Page>
+    );
   } else page = overview(picker());
 
   return (

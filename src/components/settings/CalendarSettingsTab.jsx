@@ -50,6 +50,7 @@ import LockedButton from "@/components/access/LockedButton";
 import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { SkeletonList, SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -776,15 +777,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
                 </Toolbar>
 
                 {loadingCalendars ? (
-                  <div aria-busy="true" aria-label={t("calendar.settings.list.loading")} className="divide-y divide-line">
-                    {[0, 1, 2].map((i) => (
-                      <div key={i} className="flex h-11 items-center gap-4 px-5">
-                        <div className="h-3 w-40 animate-pulse rounded bg-surface-3" />
-                        <div className="h-3 w-16 animate-pulse rounded bg-surface-3" />
-                        <div className="ml-auto h-3 w-24 animate-pulse rounded bg-surface-3" />
-                      </div>
-                    ))}
-                  </div>
+                  <SkeletonTable rows={4} cols={6} label={t("calendar.settings.list.loading")} />
                 ) : calendars.length === 0 ? (
                   <EmptyState
                     icon={CalendarDays}
@@ -1457,10 +1450,7 @@ export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp })
         cancelText={t("common:actions.close")}
       >
         {loadingLogs ? (
-          <div aria-busy="true" className="flex flex-col items-center py-12 text-[13px] text-ink-3">
-            <Loader2 aria-hidden="true" className="mb-2 h-5 w-5 animate-spin text-ink-4" />
-            {t("calendar.settings.log.loading")}
-          </div>
+          <SkeletonList rows={4} avatar={false} label={t("calendar.settings.log.loading")} className="-mx-5" />
         ) : activityLogs.length === 0 ? (
           <EmptyState
             compact

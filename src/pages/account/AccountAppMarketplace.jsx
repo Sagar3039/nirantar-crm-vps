@@ -8,6 +8,7 @@ import { listMailboxConnections } from "@/lib/mailboxService";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
 import { payHub } from "@/lib/billingApi";
 import { Page, PageHeader, Section, EmptyState, StatusPill, Toolbar, SearchInput } from "@/components/app/kit";
+import { Skeleton, SkeletonInline } from "@/components/ui/skeleton";
 
 /**
  * Integrations that really exist in this app, each with its live connection status and a link to the
@@ -125,7 +126,7 @@ export default function AccountAppMarketplace() {
     <Page>
       <PageHeader
         title="App Marketplace"
-        description={loading ? "Checking connections…" : `${connected} of ${apps.length} integrations connected. Set each one up on its own settings page.`}
+        description={loading ? <SkeletonInline className="w-64" label="Checking connections…" /> : `${connected} of ${apps.length} integrations connected. Set each one up on its own settings page.`}
       />
       <Section flush>
         <Toolbar className="border-b border-line px-5 py-3">
@@ -148,7 +149,7 @@ export default function AccountAppMarketplace() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  {loading ? <StatusPill tone="neutral">Checking…</StatusPill> : <StatusPill tone={a.status.tone}>{a.status.label}</StatusPill>}
+                  {loading ? <Skeleton className="h-5 w-24 rounded-full" /> : <StatusPill tone={a.status.tone}>{a.status.label}</StatusPill>}
                   <Link to={a.to} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line-2 px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink">
                     Open {a.action} <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
                   </Link>

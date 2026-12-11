@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { subscribeAccount } from "@/lib/contactsApi";
@@ -68,9 +69,14 @@ export function PanelShell({
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
         {loading ? (
-          <div role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("rail.common.loading")}
-          </div>
+          <SkeletonGroup label={t("rail.common.loading")} className="flex flex-col gap-2">
+            {["w-3/5", "w-2/5", "w-1/2"].map((w) => (
+              <div key={w} className="flex h-[63px] flex-col justify-center gap-2.5 rounded-lg border border-line bg-surface-2/40 px-3">
+                <Skeleton className={cn("h-3", w)} />
+                <Skeleton className="h-2.5 w-1/3 opacity-60" />
+              </div>
+            ))}
+          </SkeletonGroup>
         ) : error ? (
           <div role="alert" className="space-y-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2.5 text-[12.5px] text-red-300">
             <p>{error}</p>

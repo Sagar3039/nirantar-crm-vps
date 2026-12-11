@@ -18,6 +18,7 @@ async function writeBrand(accountId, data) {
 }
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { useTranslation } from "@/i18n/react";
 
@@ -152,7 +153,32 @@ export default function BrandBoardsView({ accountId }) {
       )}
 
       {loading ? (
-        <p className="text-center py-10 text-xs text-ink-3">{t("brand.loading")}</p>
+        <SkeletonGroup label={t("brand.loading")} className="flex flex-col gap-6">
+          <div className="panel p-5 space-y-4">
+            <div className="space-y-2">
+              <Skeleton className="h-3.5 w-36" />
+              <Skeleton className="h-2.5 w-64 max-w-full opacity-60" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="border border-line rounded-xl p-3 bg-surface-2">
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                  <Skeleton className="mt-3 h-3 w-2/3" />
+                  <Skeleton className="mt-2 h-2.5 w-1/3 opacity-60" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {[0, 1].map((i) => (
+              <div key={i} className="panel p-5 space-y-4">
+                <Skeleton className="h-3.5 w-32" />
+                <Skeleton className="h-9 w-full rounded-xl" />
+                <Skeleton className="h-9 w-full rounded-xl" />
+              </div>
+            ))}
+          </div>
+        </SkeletonGroup>
       ) : (
         <>
           {/* Color Palette Section */}

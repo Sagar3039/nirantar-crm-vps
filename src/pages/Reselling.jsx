@@ -12,8 +12,9 @@ import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, saas, catalog as fetchCatalog } from "@/lib/billingApi";
 import { actionOutcome, newRequestId } from "@/lib/billingProviderModel";
 import { ConnectCard } from "@/components/billing/StripeConnectPanel";
-import { Loading, ErrorBox, StatusBadge, CardDialog, useAsync, fmtUsd, fmtMicros, fmtDate } from "@/components/billing/shared";
+import { ErrorBox, StatusBadge, CardDialog, useAsync, fmtUsd, fmtMicros, fmtDate } from "@/components/billing/shared";
 import { Page, PageHeader, PageTabs, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { SkeletonStats, SkeletonTable } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
@@ -164,7 +165,21 @@ export default function Reselling() {
   );
 
   if (!target.agencyId) return <Page>{header()}<ErrorBox message={t("reselling.pick_agency")} /></Page>;
-  if (loading && !data) return <Page>{header()}<Loading /></Page>;
+  if (loading && !data) return (
+    <Page>
+      {header()}
+      <PageTabs
+        value={tab}
+        onChange={setTab}
+        items={[
+          { key: "overview", label: t("reselling.tab_overview") },
+          { key: "plans", label: t("reselling.tab_plans") },
+          { key: "subscribers", label: t("reselling.tab_clients") },
+        ]}
+      />
+      {tab === "overview" ? <SkeletonStats /> : <div className="panel"><SkeletonTable rows={4} cols={4} header={false} /></div>}
+    </Page>
+  );
   if (error) return <Page>{header()}<ErrorBox message={error} onRetry={reload} /></Page>;
 
   const { ov, cat } = data;

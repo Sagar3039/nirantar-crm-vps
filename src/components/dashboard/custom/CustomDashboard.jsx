@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
 import { EmptyState, NativeSelect, Page, PageHeader, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonChart, SkeletonInline } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { deleteDashboard, duplicateDashboard, getDashboard, setDefaultDashboard, updateDashboard } from "@/lib/dashboardsApi";
 import { useTranslation } from "@/i18n/react";
@@ -158,11 +159,23 @@ export default function CustomDashboard({ accountId, id, picker, options, startE
       </Page>
     );
   }
+  const dates = (
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented aria-label={t("range.dateRange")} items={presets} value={preset} onChange={setPreset} />
+        {preset === "custom" && (
+          <>
+            <input type="date" aria-label={t("range.from")} value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} className={dateClass} />
+            <input type="date" aria-label={t("range.to")} value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} className={dateClass} />
+          </>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => setRefreshKey((n) => n + 1)}><RefreshCw aria-hidden="true" />{t("common:actions.refresh")}</Button>
+      </div>
+  );
   if (!dashboard) {
     return (
       <Page width="full">
-        <PageHeader title={t("header.title")} description={t("common:status.loading")} actions={picker()} />
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="panel h-[320px] animate-pulse" />)}</div>
+        <PageHeader title={t("header.title")} description={<SkeletonInline className="w-56" label={t("common:status.loading")} />} actions={picker()}>{dates}</PageHeader>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="panel h-[320px] p-5"><SkeletonChart className="h-full" /></div>)}</div>
       </Page>
     );
   }
@@ -202,16 +215,7 @@ export default function CustomDashboard({ accountId, id, picker, options, startE
           </>
         )}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented aria-label={t("range.dateRange")} items={presets} value={preset} onChange={setPreset} />
-          {preset === "custom" && (
-            <>
-              <input type="date" aria-label={t("range.from")} value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} className={dateClass} />
-              <input type="date" aria-label={t("range.to")} value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} className={dateClass} />
-            </>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setRefreshKey((n) => n + 1)}><RefreshCw aria-hidden="true" />{t("common:actions.refresh")}</Button>
-        </div>
+        {dates}
       </PageHeader>
 
       {conflict && (

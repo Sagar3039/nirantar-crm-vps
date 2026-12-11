@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { AlertTriangle, Facebook, Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/app/kit";
 import LockedButton from "@/components/access/LockedButton";
 import { callLeadAds } from "./leadAdsApi";
@@ -49,7 +50,7 @@ export function LeadAdsCard({ item, meta, leads }) {
   const ready = !leads.loading && !leads.error && leads.appConfigured && leads.leadAdsEnabled;
 
   let body = null;
-  if (leads.loading) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.checking")}</p>;
+  if (leads.loading) body = <SkeletonLines lines={2} label={t("leadAds.card.checking")} />;
   else if (leads.error) body = <p role="alert" className="text-[12.5px] text-red-300">{leads.error}</p>;
   else if (!leads.appConfigured) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.no_app")}</p>;
   else if (!leads.leadAdsEnabled) body = <p className="text-[12.5px] text-ink-3">{t("leadAds.card.not_enabled")}</p>;

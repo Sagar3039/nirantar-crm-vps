@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { PageHeader, PageTabs, Pagination, Segmented } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import {
   saveCustomField, saveFieldFolder, seedFieldDefaults, isDuplicateError, isGoneError, isDeniedError,
@@ -678,12 +679,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </thead>
               <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={totalColCount} className="text-center py-16">
-                    <div className="flex flex-col items-center gap-2">
-                      <div aria-hidden="true" className="w-5 h-5 border-2 border-ink-4 border-t-transparent rounded-full animate-spin" />
-                      <p className="text-xs text-ink-3">{t("customFields.loading_fields")}</p>
-                    </div>
-                  </td></tr>
+                  <SkeletonTableRows rows={8} cols={totalColCount} label={t("customFields.loading_fields")} />
                 ) : paginatedFields.length === 0 ? (
                   <tr><td colSpan={totalColCount} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2 text-ink-3">
@@ -762,7 +758,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </thead>
               <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={4} className="text-center py-16 text-xs text-ink-3">{t("customFields.loading_folders")}</td></tr>
+                  <SkeletonTableRows rows={5} cols={4} label={t("customFields.loading_folders")} />
                 ) : paginatedFolders.length === 0 ? (
                   <tr><td colSpan={4} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2 text-ink-3">

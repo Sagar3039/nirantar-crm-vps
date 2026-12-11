@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Facebook, Instagram, Loader2, RefreshCw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
@@ -152,7 +153,7 @@ export function MetaConnectCard({ kind, item, meta }) {
 
   let body;
   if (meta.loading) {
-    body = <p className="text-[12.5px] text-ink-3">{t("metaConnect.card.checking")}</p>;
+    body = <SkeletonLines lines={2} label={t("metaConnect.card.checking")} />;
   } else if (meta.error) {
     body = <p role="alert" className="text-[12.5px] text-red-300">{meta.error}</p>;
   } else if (!meta.appConfigured) {

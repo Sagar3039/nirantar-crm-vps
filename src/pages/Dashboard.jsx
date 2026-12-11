@@ -16,6 +16,7 @@ import { CONVERSATION_ACTIVITY_TYPES } from "@/lib/conversationChannels";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonChart, SkeletonGroup, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/pipelineOps";
 import { loadDealsForAccounts, seesEveryDeal, anyRestricted, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
 import { prepareStages, defaultPipelineOf, dealProbability, dealClosedAt, statusOf, inRange } from "@/components/pipeline/forecast/forecastMath";
@@ -449,16 +450,35 @@ export default function Dashboard() {
   if (loading) {
     return (
       <Page width="full">
-        <PageHeader title={t("dashboard.title")} description={t("dashboard.loading")} />
+        <PageHeader title={t("dashboard.title")} description={t("dashboard.desc")} />
         <StatGrid>
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="panel h-[106px] animate-pulse" />
+          {[
+            [t("dashboard.open_pipeline"), GitBranch],
+            [t("dashboard.revenue_won"), TrendingUp],
+            [t("dashboard.contacts"), Users],
+            [t("dashboard.sub_accounts"), Building2],
+          ].map(([label, icon]) => (
+            <StatCard key={label} label={label} icon={icon} value={<SkeletonInline className="w-20" />} hint={<SkeletonInline className="w-28" />} />
           ))}
         </StatGrid>
         <div className="grid gap-3 lg:grid-cols-3">
-          <div className="panel h-72 animate-pulse lg:col-span-2" />
-          <div className="panel h-72 animate-pulse" />
+          <Section title={t("dashboard.revenue")} description={t("dashboard.revenue_desc")} className="lg:col-span-2">
+            <SkeletonChart className="h-60" label={t("dashboard.loading")} />
+          </Section>
+          <Section title={t("dashboard.progress")} description={t("dashboard.progress_desc")}>
+            <SkeletonGroup>
+              <div className="flex h-36 items-end justify-center pb-4">
+                <Skeleton className="h-[84px] w-[168px] rounded-b-none rounded-t-full" />
+              </div>
+              <div className="mt-5 grid grid-cols-3 gap-2 border-t border-line pt-4">
+                {[0, 1, 2].map((i) => <div key={i} className="space-y-2.5"><Skeleton className="h-2.5 w-14 opacity-60" /><Skeleton className="h-3.5 w-8" /></div>)}
+              </div>
+            </SkeletonGroup>
+          </Section>
         </div>
+        <Section title={t("dashboard.by_account")} description={t("dashboard.by_account_desc")} flush>
+          <SkeletonTable rows={4} cols={5} />
+        </Section>
       </Page>
     );
   }

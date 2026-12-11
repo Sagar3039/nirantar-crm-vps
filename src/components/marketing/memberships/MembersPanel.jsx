@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput } from "@/components/app/kit";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import {
@@ -227,7 +228,7 @@ export default function MembersPanel({
     : <LockedButton size="sm" icon={FileUp} accountId={accountId} {...LOCK}>{t("memberships.members.importCsv")}</LockedButton>;
 
   const countLine = loading
-    ? t("memberships.members.loading")
+    ? <SkeletonInline className="w-28" label={t("memberships.members.loading")} />
     : filtered
       ? (hasMore ? t("memberships.members.matchesLoaded", { count: rows.length, n: nf.format(rows.length) }) : t("memberships.members.matches", { count: rows.length, n: nf.format(rows.length) }))
       : typeof total === "number"
@@ -271,7 +272,7 @@ export default function MembersPanel({
             {offers.map((o) => <option key={o.id} value={o.id}>{o.name}{o.status !== "active" ? ` ${t("memberships.members.inactive")}` : ""}</option>)}
           </NativeSelect>
           {filtered && <Button variant="ghost" size="sm" onClick={clearFilters}>{t("memberships.members.clearFilters")}</Button>}
-          <p className="ml-auto text-[12px] tabular-nums text-ink-3" role="status">{countLine}</p>
+          <p className="ml-auto text-[12px] tabular-nums text-ink-3" role={loading ? undefined : "status"}>{countLine}</p>
         </Toolbar>
 
         {!ordered && !loading && <p className="border-b border-line px-5 py-2 text-[12px] text-amber-300">{t("memberships.members.unordered")}</p>}
@@ -279,7 +280,7 @@ export default function MembersPanel({
         {lookup === "searching" && <p role="status" className="border-b border-line px-5 py-2 text-[12px] text-ink-3">{t("memberships.members.lookingUp", { q })}</p>}
 
         {loading || (offerFilter && (!offerMembers || offerMembers.loading || offerMembers.offerId !== offerFilter)) ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">{t("memberships.members.loading")}</p>
+          <SkeletonList rows={6} avatar={false} label={t("memberships.members.loading")} />
         ) : error && !members.length ? (
           <EmptyState compact icon={AlertTriangle} title={t("memberships.members.loadFailed")} body={error} action={<Button size="sm" onClick={onRetry}><RotateCw aria-hidden="true" />{t("common:actions.retry")}</Button>} />
         ) : rows.length === 0 ? (

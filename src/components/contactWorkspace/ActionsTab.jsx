@@ -4,7 +4,7 @@
  * contact's email: its status, an invite with an offer, a new login link). Everything is read for this contact only.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Loader2, Plus, RotateCcw, X } from "lucide-react";
+import { ExternalLink, Plus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 import { vpsList, vpsRequest } from "@/lib/vpsRecords";
@@ -12,6 +12,7 @@ import { callFn, findMemberByEmail, grantsForMembers, listDocs, portalUrl, staff
 import { useTranslation } from "@/i18n/react";
 import { formatDate } from "@/i18n/format";
 import { confirmAction } from "@/components/app/confirm";
+import { Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { PanelSection } from "./AllFieldsTab";
 
 const enc = encodeURIComponent;
@@ -91,7 +92,7 @@ export function WorkflowsBlock({ accountId, contactId }) {
   return (
     <div className="space-y-2" data-testid="panel-workflows">
       {runs === null ? (
-        <p role="status" className="flex items-center gap-1.5 text-[12px] text-ink-4"><Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />{t("panel.loading")}</p>
+        <SkeletonList rows={2} avatar={false} trailing={false} dense label={t("panel.loading")} className="rounded-lg border border-line" />
       ) : runs.length === 0 ? (
         <p className="text-[12px] text-ink-4">{t("panel.actions.no_workflows")}</p>
       ) : (
@@ -210,7 +211,12 @@ export function PortalBlock({ accountId, contact }) {
   };
 
   if (!email) return <p className="text-[12px] text-ink-4" data-testid="panel-portal">{t("panel.portal.needs_email")}</p>;
-  if (state.loading) return <p role="status" className="text-[12px] text-ink-4" data-testid="panel-portal">{t("panel.loading")}</p>;
+  if (state.loading) return (
+    <SkeletonGroup label={t("panel.loading")} className="space-y-2" data-testid="panel-portal">
+      <Skeleton className="h-3 w-40" />
+      <Skeleton className="h-7 w-28 rounded-lg" />
+    </SkeletonGroup>
+  );
 
   const { member, grants } = state;
   const activeGrants = (grants || []).filter((g) => !g.revoked_at && g.status !== "revoked");

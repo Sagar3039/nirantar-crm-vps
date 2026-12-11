@@ -12,6 +12,7 @@ import { Check, ChevronLeft, Layers, Loader2, Phone, Sparkles, X, ArrowRight, Bu
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Field, NativeSelect } from "@/components/app/kit";
 import PhoneInput from "@/components/ui/phone-input";
 import { cn } from "@/lib/utils";
@@ -215,7 +216,14 @@ export default function CreateSubAccountWizard({
                 {!canUseSnapshots ? (
                   <p className="text-[12.5px] text-ink-3">{t("wizard.start.not_in_plan")}</p>
                 ) : snapshots.loading ? (
-                  <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> {t("wizard.start.loading")}</p>
+                  <SkeletonGroup label={t("wizard.start.loading")} className="flex flex-col gap-2">
+                    {["w-1/2", "w-2/5", "w-3/5"].map((w) => (
+                      <div key={w} className="flex items-start gap-3 rounded-lg border border-line bg-surface-1 px-3 py-3">
+                        <Skeleton className="h-4 w-4 shrink-0" />
+                        <div className="min-w-0 flex-1 space-y-2"><Skeleton className={cn("h-3", w)} /><Skeleton className="h-2.5 w-4/5 opacity-60" /></div>
+                      </div>
+                    ))}
+                  </SkeletonGroup>
                 ) : (
                   <div className="space-y-2">
                     {groups.mine.map((s) => <SnapshotOption key={s.id} snap={s} tag={t("wizard.start.tag_mine")} selected={snapshotId === s.id} onSelect={() => setSnapshotId(s.id)} />)}

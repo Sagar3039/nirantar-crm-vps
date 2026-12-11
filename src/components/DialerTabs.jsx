@@ -20,6 +20,7 @@ import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState, SearchInput, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { readMessages as pgReadMessages } from "@/lib/conversationsApi";
 import { formatCallDuration } from "@/lib/callUtils";
 import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
@@ -64,10 +65,18 @@ function EmptyTab({ icon, label, body, action }) {
 function TabLoading({ label }) {
   const { t } = useTranslation("shell");
   return (
-    <div role="status" className="flex h-full items-center justify-center gap-2 text-[12.5px] text-ink-3">
-      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" />
-      {label || t("common:status.loading")}
-    </div>
+    <SkeletonGroup label={label || t("common:status.loading")} className="flex max-h-full flex-col gap-px">
+      {["w-2/5", "w-1/2", "w-1/3", "w-[45%]", "w-2/5", "w-1/2", "w-1/3"].map((w, i) => (
+        <div key={i} className="flex shrink-0 items-center gap-2.5 px-2 py-1.5">
+          <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+          <div className="flex h-[37.5px] min-w-0 flex-1 flex-col justify-center gap-2">
+            <Skeleton className={cn("h-3", w)} />
+            <Skeleton className="h-2.5 w-24 opacity-60" />
+          </div>
+          <Skeleton className="h-2.5 w-10 shrink-0 opacity-60" />
+        </div>
+      ))}
+    </SkeletonGroup>
   );
 }
 
@@ -81,13 +90,13 @@ const iconBtn =
 const avatar =
   "grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-ink-2 ring-1 ring-line";
 
-/** Section header used by the voicemail and queue tabs. */
+/** Section header used by the voicemail and queue tabs. Without a count while the list loads. */
 function TabHeader({ title, count, children }) {
   return (
-    <div className="mb-1 flex items-center justify-between gap-2 px-1 pb-2">
+    <div className="mb-1 flex min-h-9 items-center justify-between gap-2 px-1 pb-2">
       <div className="flex items-center gap-1.5">
         <h4 className="text-[13px] font-semibold text-ink">{title}</h4>
-        <span className="rounded-full bg-surface-3 px-1.5 text-[11px] leading-4 tabular-nums text-ink-3">{count}</span>
+        {count != null && <span className="rounded-full bg-surface-3 px-1.5 text-[11px] leading-4 tabular-nums text-ink-3">{count}</span>}
       </div>
       <div className="flex items-center gap-1">{children}</div>
     </div>
@@ -277,21 +286,19 @@ export function ContactsTab({ accountId, onDial, isExpanded }) {
   // The whole list of a small sub-account; the newest contacts and a search in a large one.
   const picker = useContactPicker(accountId, { query: q, match: matchesNameOrPhone, filter: hasPhone, max: SMALL_ACCOUNT_MAX });
 
-  if (picker.loading) return <TabLoading label={t("dialer.contacts.loading")} />;
-
   const filtered = picker.options;
 
   return (
     <div className="flex h-full flex-col">
       <div className="pb-2">
         <SearchInput value={q} onChange={setQ} placeholder={t("dialer.contacts.search_placeholder")} className="min-w-0" />
-        {!picker.complete && !q.trim() && filtered.length > 0 && (
+        {!picker.loading && !picker.complete && !q.trim() && filtered.length > 0 && (
           <p className="px-1 pt-1.5 text-[11.5px] text-ink-4">{t("dialer.contacts.newest_of", { total: totalLabel(picker) })}</p>
         )}
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {filtered.length === 0 && picker.searching ? (
-          <TabLoading label={t("dialer.searching")} />
+        {picker.loading || (filtered.length === 0 && picker.searching) ? (
+          <TabLoading label={picker.loading ? t("dialer.contacts.loading") : t("dialer.searching")} />
         ) : filtered.length === 0 ? (
           <EmptyTab
             icon={q.trim() ? Search : Users}
@@ -436,7 +443,14 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
     );
   }
 
-  if (voicemails === null) return <TabLoading label={t("dialer.voicemail.loading")} />;
+  if (voicemails === null) {
+    return (
+      <div className="flex h-full flex-col">
+        <TabHeader title={t("dialer.voicemail.title")} />
+        <div className="min-h-0 flex-1"><TabLoading label={t("dialer.voicemail.loading")} /></div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -674,7 +688,14 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
   };
 
 
-  if (loading) return <TabLoading label={t("dialer.queue.loading")} />;
+  if (loading) {
+    return (
+      <div className="flex h-full flex-col">
+        <TabHeader title={t("dialer.queue.title")} />
+        <div className="min-h-0 flex-1"><TabLoading label={t("dialer.queue.loading")} /></div>
+      </div>
+    );
+  }
 
   const closeAddDrawer = () => {
     setShowAddDrawer(false);

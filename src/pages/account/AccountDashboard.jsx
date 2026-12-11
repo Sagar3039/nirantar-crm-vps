@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { endOfDay, format, startOfDay, subDays, subMonths } from "date-fns";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonChart, SkeletonGroup, SkeletonInline, SkeletonStats } from "@/components/ui/skeleton";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, NativeSelect } from "@/components/app/kit";
 import { useAuth } from "@/lib/AuthContext";
 import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
@@ -407,15 +408,29 @@ function OverviewDashboard({ picker }) {
   if (loading) {
     return (
       <Page width="full">
-        <PageHeader title={t("header.title")} description={t("common:status.loading")} actions={picker} />
-        <StatGrid className="xl:grid-cols-5">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="panel h-[104px] animate-pulse" />
-          ))}
-        </StatGrid>
+        <PageHeader eyebrow={account?.name || <SkeletonInline className="w-28" />} title={t("header.title")} description={<SkeletonInline className="w-56" />} actions={picker} />
+        <SkeletonStats count={5} grid="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5" label={t("common:status.loading")} />
+        <div className="space-y-3">
+          <SkeletonGroup className="flex flex-wrap items-center justify-between gap-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-8 w-72 max-w-full rounded-lg" />
+          </SkeletonGroup>
+          <SkeletonStats count={4} />
+        </div>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <div className="panel h-[360px] animate-pulse lg:col-span-2" />
-          <div className="panel h-[360px] animate-pulse" />
+          <Section className="lg:col-span-2" title={t("revenue.title")} description={t("revenue.description")}>
+            <SkeletonChart className="h-64 sm:h-72" />
+          </Section>
+          <Section title={t("status.title")} description={<SkeletonInline className="w-32" />}>
+            <SkeletonGroup className="flex flex-col items-center gap-6">
+              <span aria-hidden="true" className="my-2 h-40 w-40 rounded-full border-[22px] border-surface-3" />
+              <div className="w-full space-y-3.5">
+                {["w-24", "w-16", "w-28", "w-20"].map((w) => (
+                  <div key={w} className="flex items-center justify-between"><Skeleton className={`h-3 ${w}`} /><Skeleton className="h-3 w-8" /></div>
+                ))}
+              </div>
+            </SkeletonGroup>
+          </Section>
         </div>
       </Page>
     );

@@ -12,6 +12,7 @@ import { useParams } from "react-router-dom";
 import { AlertCircle, ArrowDown, CheckCircle2, Clock, CreditCard, Download, FileX2, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import DocumentView from "@/components/documents/render/DocumentView";
 import { fieldsForRole } from "@/components/documents/documentModel";
 import {
@@ -263,10 +264,16 @@ export default function SignDocument() {
   if (phase.name === "loading") {
     return (
       <Shell>
-        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" />
-          <p className="text-[13.5px]">{t("sign.opening")}</p>
-        </div>
+        {/* The sheet is white paper in every theme, so its grey and its sheen are the light ones (a dark sheen of the
+            whole group would cross the paper: switched off). */}
+        <SkeletonGroup label={t("sign.opening")} className="after:content-none">
+          <div className="mb-4 space-y-3 px-1 sm:mb-6"><Skeleton className="h-2.5 w-40 opacity-60" /><Skeleton className="h-6 w-72 max-w-full" /></div>
+          <div data-theme="light" className="skeleton-group mx-auto max-w-[816px] space-y-4 rounded-md bg-white px-[18px] py-7 sm:px-16 sm:py-14">
+            <Skeleton className="h-6 w-1/2" />
+            {["w-full", "w-[94%]", "w-full", "w-3/5", "w-full", "w-[88%]", "w-full", "w-2/5"].map((w, i) => <Skeleton key={i} className={`h-3 ${w}`} />)}
+            <div className="flex gap-6 pt-6"><Skeleton className="h-14 w-full max-w-[240px]" /><Skeleton className="h-14 w-full max-w-[160px]" /></div>
+          </div>
+        </SkeletonGroup>
       </Shell>
     );
   }

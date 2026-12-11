@@ -1,7 +1,7 @@
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect } from "react";
 import { listAgencyDocs, listSubAccountDocs, docsSnap } from "@/lib/tenancyApi";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
-import PageLoader from "@/components/PageLoader";
+import { PageArea } from "@/components/PageLoader";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Building2, Shield, Users, Settings,
@@ -352,11 +352,11 @@ export default function PlatformLayout() {
         <PlatformStatusBanner isPlatformAdmin />
         <PlatformMessagesHost />
         <VerifyContactBanner />
-        <main className="flex-1 overflow-y-auto bg-canvas">
+        <main data-page="" className="flex-1 overflow-y-auto bg-canvas">
           <PageErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={<PageLoader />}>
+            <PageArea>
               <Outlet />
-            </Suspense>
+            </PageArea>
           </PageErrorBoundary>
         </main>
       </div>

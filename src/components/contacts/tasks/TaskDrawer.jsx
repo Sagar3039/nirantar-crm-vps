@@ -6,6 +6,7 @@ import {
   Undo2, Redo2, Check, User, Briefcase, Building2, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { browserTimeZone, defaultCurrency, timeZoneAbbr } from "@/lib/localeDefaults";
 import { formatMoney } from "@/lib/pipelineOps";
 import { Input } from "@/components/ui/input";
@@ -815,7 +816,7 @@ export default function TaskDrawer({
 
                   <ul className="max-h-44 divide-y divide-line overflow-y-auto">
                     {activeAssociateType === "contacts" && contactPicker.options.length === 0 && (contactPicker.loading || contactPicker.searching) && (
-                      <li role="status" className="px-3 py-2 text-[12.5px] text-ink-3">{contactPicker.loading ? t("tasks.drawer.associated.loading_contacts") : t("tasks.drawer.associated.searching")}</li>
+                      <li><SkeletonList rows={3} avatar={false} dense label={contactPicker.loading ? t("tasks.drawer.associated.loading_contacts") : t("tasks.drawer.associated.searching")} /></li>
                     )}
                     {activeAssociateType === "contacts" && !contactPicker.complete && !contactPicker.loading && !objectSearch.trim() && (
                       <li className="px-3 py-1.5 text-[12px] text-ink-4">{t("tasks.drawer.associated.newest_of", { total: totalLabel(contactPicker) })}</li>

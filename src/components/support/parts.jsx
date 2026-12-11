@@ -1,4 +1,5 @@
 import { StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { relativeTime } from "@/lib/suggestionModel";
 import { statusMeta } from "@/lib/supportModel";
 
@@ -16,16 +17,27 @@ export function UnreadDot({ label = "New reply" }) {
   return <span className="inline-flex flex-shrink-0 items-center"><span aria-hidden="true" title={label} className="h-2 w-2 rounded-full bg-primary" /><span className="sr-only">{label}</span></span>;
 }
 
-export function SkeletonRows({ count = 3, label = "Loading…" }) {
+/** Requests, cases and articles that are on their way. */
+export function SkeletonRows({ count = 3, label }) {
+  return <SkeletonList rows={count} avatar={false} label={label} />;
+}
+
+/** One request that is on its way: the subject, then the messages. */
+export function SkeletonRequest({ messages = 3, label }) {
   return (
-    <div className="divide-y divide-line" role="status" aria-label={label}>
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="space-y-2 px-5 py-4">
-          <div className="h-3 w-2/3 animate-pulse rounded bg-surface-3" />
-          <div className="h-3 w-1/3 animate-pulse rounded bg-surface-3" />
+    <SkeletonGroup label={label}>
+      <div className="px-5 py-5">
+        <Skeleton className="h-4 w-3/5" />
+        <Skeleton className="mt-3 h-2.5 w-2/5 opacity-60" />
+      </div>
+      {Array.from({ length: messages }, (_, i) => (
+        <div key={i} className="border-t border-line px-5 py-4">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="mt-3 h-3 w-11/12 opacity-60" />
+          <Skeleton className={i % 2 ? "mt-2.5 h-3 w-1/2 opacity-60" : "mt-2.5 h-3 w-3/4 opacity-60"} />
         </div>
       ))}
-    </div>
+    </SkeletonGroup>
   );
 }
 

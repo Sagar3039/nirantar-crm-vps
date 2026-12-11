@@ -6,6 +6,7 @@
 import { Suspense } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "@/i18n/react";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { railComponent } from "./railRegistry";
 
 export function RailPlaceholder({ title }) {
@@ -35,7 +36,7 @@ export default function RailPanelHost({ view, accountId, contactId, conversation
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {Theirs ? (
-          <Suspense fallback={<p role="status" className="p-4 text-[12px] text-ink-4">{t("panel.loading")}</p>}>
+          <Suspense fallback={<SkeletonList rows={5} avatar={false} dense label={t("panel.loading")} />}>
             <Theirs accountId={accountId} contactId={contactId} conversationId={conversationId} onClose={onClose} />
           </Suspense>
         ) : fallback || <RailPlaceholder title={title} />}

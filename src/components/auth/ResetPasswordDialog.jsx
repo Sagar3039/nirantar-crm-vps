@@ -4,6 +4,7 @@ import { Mail, MessageSquare, Link2 } from "lucide-react";
 import { FormDialog, Field } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { requestPasswordReset } from "@/lib/accountEmails";
 import {
@@ -228,7 +229,12 @@ export default function ResetPasswordDialog({ open, onOpenChange, mode = "public
               />
             </Field>
           )}
-          {self && mine === null && <p className="text-[12.5px] text-ink-3">{t("common:status.loading")}</p>}
+          {self && mine === null && (
+            <SkeletonGroup label={t("common:status.loading")} className="flex flex-col gap-2">
+              <Skeleton className="mb-0.5 h-3 w-28" />
+              {["w-48", "w-40"].map((w) => <div key={w} className="flex h-[42px] items-center gap-2.5 rounded-lg border border-line px-3"><Skeleton className="h-3.5 w-3.5 rounded-full" /><Skeleton className={cn("h-3", w)} /></div>)}
+            </SkeletonGroup>
+          )}
           {self && mine && choices.length === 0 && (
             <p role="status" className="text-[12.5px] text-ink-3">
               {t("reset.no_channels")}

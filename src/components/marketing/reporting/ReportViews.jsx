@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatCard, StatGrid, EmptyState, NativeSelect, fieldClass } from "@/components/app/kit";
+import { SkeletonChart, SkeletonStats } from "@/components/ui/skeleton";
 import { RANGE_PRESETS, resolveRange, toCsv, downloadCsv, formatDuration, fmtCurrency, fmtCents } from "./reportData";
 import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
@@ -389,8 +390,8 @@ export function ReportBody({ tab, report, prefix = "report", linkBase = null }) 
 export function ReportSkeleton() {
   return (
     <>
-      <StatGrid>{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-[106px] animate-pulse" />)}</StatGrid>
-      <div className="grid gap-3 lg:grid-cols-2">{[0, 1].map((i) => <div key={i} className="panel h-72 animate-pulse" />)}</div>
+      <SkeletonStats count={4} />
+      <div className="grid gap-3 lg:grid-cols-2">{[0, 1].map((i) => <div key={i} className="panel p-5"><SkeletonChart /></div>)}</div>
     </>
   );
 }

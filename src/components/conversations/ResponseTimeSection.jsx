@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Timer } from "lucide-react";
 import { StatCard, Section, EmptyState, Segmented } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { getResponseStats } from "@/lib/inboxApi";
 import { slaDuration } from "@/lib/inboxSla";
 import { useTranslation } from "@/i18n/react";
@@ -55,6 +56,7 @@ export default function ResponseTimeSection({ accountId, members = [] }) {
     return m?.name || m?.display_name || m?.email || t("tools.response.team_member");
   };
   const totals = data?.totals;
+  const pending = error ? "—" : <SkeletonInline className="w-16" />;
 
   return (
     <Section
@@ -81,15 +83,20 @@ export default function ResponseTimeSection({ accountId, members = [] }) {
       <div className="space-y-4" data-response-stats="">
         {error && <p role="alert" className="text-[12.5px] text-red-300">{error}</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label={t("tools.response.first_response")} value={data ? time(totals.first_response_ms) : "…"} hint={t("tools.response.first_response_hint")} />
-          <StatCard label={t("tools.response.avg_response")} value={data ? time(totals.avg_response_ms) : "…"} />
-          <StatCard label={t("tools.response.overdue")} value={data ? formatNumber(totals.overdue) : "…"} hint={t("tools.response.overdue_hint")} />
-          <StatCard label={t("tools.response.unanswered")} value={data ? formatNumber(totals.unanswered) : "…"} />
+          <StatCard label={t("tools.response.first_response")} value={data ? time(totals.first_response_ms) : pending} hint={t("tools.response.first_response_hint")} />
+          <StatCard label={t("tools.response.avg_response")} value={data ? time(totals.avg_response_ms) : pending} />
+          <StatCard label={t("tools.response.overdue")} value={data ? formatNumber(totals.overdue) : pending} hint={t("tools.response.overdue_hint")} />
+          <StatCard label={t("tools.response.unanswered")} value={data ? formatNumber(totals.unanswered) : pending} />
         </div>
         {data?.sla_enabled && (
           <p className="text-[12.5px] text-ink-3" data-open-sla="">
             {t("tools.response.open_sla", { overdue: formatNumber(data.open_sla.overdue), due_soon: formatNumber(data.open_sla.due_soon), on_track: formatNumber(data.open_sla.on_track) })}
           </p>
+        )}
+        {!data && !error && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {["by_user", "by_channel"].map((k) => <SkeletonTable key={k} rows={4} cols={4} className="rounded-lg border border-line" />)}
+          </div>
         )}
         {data && totals.waits === 0 ? (
           <EmptyState compact icon={Timer} title={t("tools.response.empty_title")} body={t("tools.response.empty_body")} />

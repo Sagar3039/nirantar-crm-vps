@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
 
@@ -173,6 +174,8 @@ export default function AdManagerView({ accountId }) {
     </Dialog>
   );
 
+  const tile = (value) => (loading && !campaigns.length ? <SkeletonInline className="w-16" /> : value);
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -191,10 +194,10 @@ export default function AdManagerView({ accountId }) {
 
       {/* KPI Cards */}
       <StatGrid>
-        <StatCard label={t("ads.stat.spend")} icon={DollarSign} value={`$${formatNumber(totalSpend)}`} />
-        <StatCard label={t("ads.stat.impressions")} icon={Eye} value={formatNumber(totalImpressions)} />
-        <StatCard label={t("ads.stat.clicks")} icon={MousePointerClick} value={formatNumber(totalClicks)} />
-        <StatCard label={t("ads.stat.roas")} icon={TrendingUp} value={`${avgRoas}x`} />
+        <StatCard label={t("ads.stat.spend")} icon={DollarSign} value={tile(`$${formatNumber(totalSpend)}`)} />
+        <StatCard label={t("ads.stat.impressions")} icon={Eye} value={tile(formatNumber(totalImpressions))} />
+        <StatCard label={t("ads.stat.clicks")} icon={MousePointerClick} value={tile(formatNumber(totalClicks))} />
+        <StatCard label={t("ads.stat.roas")} icon={TrendingUp} value={tile(`${avgRoas}x`)} />
       </StatGrid>
 
       {/* Campaigns Table */}
@@ -217,7 +220,7 @@ export default function AdManagerView({ accountId }) {
 
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-10 text-center text-[13px] text-ink-3">{t("ads.loading")}</p>
+            <SkeletonTable rows={5} cols={8} label={t("ads.loading")} />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={Target}

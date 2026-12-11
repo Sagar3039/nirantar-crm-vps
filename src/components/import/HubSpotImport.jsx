@@ -4,9 +4,10 @@
  * the server (server/src/hubspot) and shows its progress under Bulk Actions.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CircleDollarSign, Loader2, Plus, Users, X } from "lucide-react";
+import { Building2, CircleDollarSign, Plus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards, SkeletonForm } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Field, FormDialog, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -215,7 +216,7 @@ export default function HubSpotImport({ accountId, open, onOpenChange, onStarted
         </div>
       ) : null}
 
-      {!status && !problem ? <Loading text={t("hubspot.loading")} /> : null}
+      {!status && !problem ? <SkeletonForm fields={2} button={false} label={t("hubspot.loading")} /> : null}
 
       {connecting ? (
         status.can_connect ? (
@@ -239,7 +240,7 @@ export default function HubSpotImport({ accountId, open, onOpenChange, onStarted
           {status.can_connect ? <Button type="button" size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={disconnect}>{t("hubspot.disconnect")}</Button> : null}
         </div>
       ) : null}
-      {status?.connected && !overview && !problem ? <Loading text={t("hubspot.reading")} /> : null}
+      {status?.connected && !overview && !problem ? <SkeletonCards count={3} lines={1} grid="space-y-4" label={t("hubspot.reading")} /> : null}
 
       {overview && step === "objects" ? (
         <div className="space-y-4">
@@ -357,14 +358,6 @@ export default function HubSpotImport({ accountId, open, onOpenChange, onStarted
         </div>
       ) : null}
     </FormDialog>
-  );
-}
-
-function Loading({ text }) {
-  return (
-    <p role="status" className="flex items-center gap-2 py-6 text-[13px] text-ink-3">
-      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {text}
-    </p>
   );
 }
 

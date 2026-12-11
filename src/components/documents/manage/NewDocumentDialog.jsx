@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { FormDialog, Field, NativeSelect } from "@/components/app/kit";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import ContactPicker from "@/components/pipeline/modal/ContactPicker";
 import { fetchContactDeals, useDealAccess } from "@/components/pipeline/modal/records";
 import { DOCUMENT_KINDS } from "../documentModel";
@@ -112,9 +113,6 @@ export default function NewDocumentDialog({
         <div className="space-y-5">
           <fieldset>
             <legend className="mb-2 text-[12.5px] font-medium text-ink-2">{t("manage.new.startFrom")}</legend>
-            {templatesLoading && !live.length ? (
-              <p className="text-[12.5px] text-ink-3" role="status">{t("manage.templates.loading")}…</p>
-            ) : null}
             <div role="radiogroup" aria-label={t("manage.new.startFrom")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {options.map((tpl) => {
                 const active = choice === tpl.id;
@@ -158,6 +156,9 @@ export default function NewDocumentDialog({
                   </div>
                 );
               })}
+              {templatesLoading && !live.length ? (
+                <SkeletonCards count={3} media lines={1} grid="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:col-span-3 lg:grid-cols-3" label={t("manage.templates.loading")} />
+              ) : null}
             </div>
           </fieldset>
 
