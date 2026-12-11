@@ -104,9 +104,10 @@ const iso = (d) => new Date(Date.now() + d * 86400000).toISOString();
 const RZP = { name: 'razorpay', keyId: 'rzp_test_1', currency: 'INR', live: false };
 const CATALOG_INR = {
   plans: [
-    { id: 'starter', name: 'Starter', tagline: 'For small agencies', price_monthly: 299900, price_yearly: 2999000, limits: { sub_accounts: 3, users: -1, contacts: -1 }, modules: [], features: {} },
-    { id: 'unlimited', name: 'Unlimited', tagline: 'Most agencies', price_monthly: 999900, price_yearly: 9999000, limits: { sub_accounts: -1, users: -1, contacts: -1 }, modules: [], features: {} },
+    { id: 'package_1', name: 'Package 1', tagline: 'Two sub-accounts', price_monthly: 299900, price_quarterly: 809700, price_yearly: 2999000, limits: { sub_accounts: 2, users: -1, contacts: 100000 }, modules: [], features: {} },
+    { id: 'package_2', name: 'Package 2', tagline: 'Five sub-accounts', price_monthly: 999900, price_quarterly: 2699700, price_yearly: 9999000, limits: { sub_accounts: 5, users: -1, contacts: 200000 }, modules: [], features: {} },
   ],
+  intervals: ['monthly', 'quarterly', 'yearly'],
   addons: [], rate_card: { sms_outbound: { label: 'SMS', unit: 'message', micros: 790000 } }, test_cards: {}, trial_days: 14, yearly_discount_months: 2,
   currency: 'INR', payment_mode: 'test',
   // The owner's INR top-up limits (BillingConfig/prices): the dialog uses exactly what the server enforces.
@@ -285,7 +286,7 @@ check('trial screen asks for AutoPay, not a card', Boolean(btn('Set Up AutoPay a
 await click(btn('Set Up AutoPay and Start Trial'));
 await pay('m1');
 const trial = callsOf('start_trial')[0];
-check('the trial starts with the new AutoPay method', trial?.data?.paymentMethodId === 'pm_1' && trial?.data?.planId === 'unlimited', JSON.stringify(trial?.data));
+check('the trial starts with the new AutoPay method', trial?.data?.paymentMethodId === 'pm_1' && trial?.data?.planId === 'package_2', JSON.stringify(trial?.data));
 check('trial start is announced', toasts('success').some((t) => t.textContent.includes('14-day free trial has started')));
 void trialDb;
 

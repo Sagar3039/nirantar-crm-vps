@@ -95,6 +95,8 @@ const waveFiles = [
   'sites-backend.test.js',
   'marketing-backend.test.js',
   'billing-backend.test.js',
+  // Package prices per billing period (src/lib/planPricing.js): per-month price, total billed, savings.
+  'plan-pricing.test.js',
   'opportunity-import.test.js',
   'document-editor.test.js',
   'documents-manage.test.js',

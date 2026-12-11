@@ -15,6 +15,10 @@ import RequestAccessButton from "@/components/access/RequestAccessButton";
 import LegalLinks from "@/components/app/LegalLinks";
 import { Trans, useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import { bestSavingPercent, catalogIntervals, planPerMonth, planTotal } from "@/lib/planPricing";
+
+const INTERVAL_LABEL = { monthly: "agency.plan.monthly", quarterly: "agency.plan.quarterly", yearly: "agency.plan.yearly" };
+const PRICE_PER = { monthly: "agency.plan.price_per_month", quarterly: "agency.plan.price_per_quarter", yearly: "agency.plan.price_per_year" };
 
 /**
  * GoHighLevel signup step 2: pick a plan and add a payment method to start the free trial.
@@ -30,7 +34,7 @@ export default function StartTrialScreen() {
   const { accountId = null } = useParams();
   const ent = useEntitlements();
   const [cat, setCat] = useState(null);
-  const [planId, setPlanId] = useState("unlimited");
+  const [planId, setPlanId] = useState("package_2");
   const [interval, setInterval_] = useState("monthly");
   const [cardOpen, setCardOpen] = useState(false);
   const canStart = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
@@ -76,7 +80,7 @@ export default function StartTrialScreen() {
   if (!cat) return <Loading label={t("trial.loading")} />;
 
   const plan = cat.plans.find((p) => p.id === planId) || cat.plans[0];
-  const price = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
+  const price = planTotal(plan, interval);
   const trialDays = cat.trial_days || 14;
   const firstCharge = new Date(Date.now() + trialDays * 86400000).toISOString();
 
@@ -160,17 +164,20 @@ export default function StartTrialScreen() {
             <Segmented
               value={interval}
               onChange={setInterval_}
-              items={[{ key: "monthly", label: t("agency.plan.monthly") }, { key: "yearly", label: t("agency.plan.yearly_free_months", { count: cat.yearly_discount_months, n: formatNumber(cat.yearly_discount_months) }) }]}
+              items={catalogIntervals(cat).map((key) => {
+                const save = bestSavingPercent(cat.plans, key);
+                return { key, label: save > 0 ? t("agency.plan.interval_save", { period: t(INTERVAL_LABEL[key]), percent: formatNumber(save) }) : t(INTERVAL_LABEL[key]) };
+              })}
             />
           </div>
         </div>
 
         <TestModeNotice provider={provider} className="mt-6" />
 
-        <div role="radiogroup" aria-label={t("trial.plan")} className="mt-8 grid gap-3 md:grid-cols-3">
+        <div role="radiogroup" aria-label={t("trial.plan")} className={cn("mt-8 grid gap-3", cat.plans.length > 3 ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
           {cat.plans.map((p) => {
             const selected = p.id === plan.id;
-            const amt = interval === "yearly" ? p.price_yearly : p.price_monthly;
+            const amt = planPerMonth(p, interval);
             return (
               <button key={p.id} type="button" role="radio" aria-checked={selected} onClick={() => setPlanId(p.id)}
                 className={cn(
@@ -179,16 +186,18 @@ export default function StartTrialScreen() {
                 )}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="text-[15px] font-semibold text-ink">{p.name}</span>
-                  {p.id === "unlimited" && <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill>}
+                  {p.id === "package_2" && <StatusPill tone="neutral" dot={false}>{t("agency.plan.most_popular")}</StatusPill>}
                 </span>
                 <span className="mt-1 min-h-10 text-[12.5px] text-ink-3">{p.tagline}</span>
                 <span className="mt-4 flex items-baseline gap-1">
                   <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(amt, planCurrency, { trimZeros: true })}</span>
-                  <span className="text-[12.5px] text-ink-3">{interval === "yearly" ? t("trial.per_year_after") : t("trial.per_month_after")}</span>
+                  <span className="text-[12.5px] text-ink-3">{t("trial.per_month_after")}</span>
                 </span>
+                {interval !== "monthly" && <span className="mt-1 text-[12px] text-ink-3 tabular-nums">{t(`agency.plan.billed_${interval}`, { total: fmtMoney(planTotal(p, interval), planCurrency, { trimZeros: true }) })}</span>}
                 <span className="mt-4 flex flex-col gap-1.5 border-t border-line pt-4 text-[12.5px] text-ink-2">
                   <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.sub_accounts === -1 ? t("agency.limits.sub_accounts_unlimited") : t("trial.up_to_sub_accounts", { count: p.limits.sub_accounts, n: formatNumber(p.limits.sub_accounts) })}</span>
-                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{t("trial.unlimited_users_contacts")}</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{t("trial.unlimited_users")}</span>
+                  <span className="flex items-center gap-2"><Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />{p.limits.contacts === -1 ? t("agency.limits.contacts_unlimited") : t("agency.limits.contacts", { count: p.limits.contacts, n: formatNumber(p.limits.contacts) })}</span>
                 </span>
               </button>
             );
@@ -197,7 +206,7 @@ export default function StartTrialScreen() {
 
         <div className="panel mt-6 flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
           <div className="text-[13px] text-ink-2">
-            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{interval === "yearly" ? t("agency.plan.price_per_year", { price: fmtMoney(price, planCurrency) }) : t("agency.plan.price_per_month", { price: fmtMoney(price, planCurrency) })}</span></p>
+            <p><span className="font-semibold text-ink">{plan.name}</span> · <span className="tabular-nums">{t(PRICE_PER[interval] || PRICE_PER.monthly, { price: fmtMoney(price, planCurrency) })}</span></p>
             <p className="mt-0.5 text-[12.5px] text-ink-3"><Trans t={t} i18nKey={rz ? "trial.due_today_plan" : "trial.due_today"} values={{ amount: fmtMoney(0, planCurrency), date: fmtDate(firstCharge) }} components={{ n: <span className="text-ink tabular-nums" /> }} /></p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
