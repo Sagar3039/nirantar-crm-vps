@@ -14,7 +14,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const html = fs.readFileSync(path.join(__dirname, '../src/pages/landing/pages/compare.html'), 'utf8');
 
 const rows = [...html.matchAll(/<li data-calc-tool([^>]*)>([\s\S]*?)<\/li>/g)].map((m) => ({
-  needs: (m[1].match(/data-needs="([^"]+)"/) || [])[1] || '',
   on: /<input type="checkbox" checked/.test(m[2]),
   cost: Number(m[2].match(/type="number"[^>]*value="(\d+)"/)[1]),
 }));
@@ -37,12 +36,13 @@ describe('compare calculator', () => {
     assert.equal(out('yearly'), usd(t.yearly));
   });
 
-  it('picks the cheapest plan that covers the setup', () => {
-    assert.deepEqual(planFor(3), { name: 'Starter', price: LANDING_PRICES.starter.monthly });
-    assert.deepEqual(planFor(4), { name: 'Unlimited', price: LANDING_PRICES.unlimited.monthly });
-    assert.equal(planFor(2, true).name, 'Unlimited', 'memberships need Unlimited');
-    assert.equal(calcTotals(2, [{ on: true, cost: 10, needs: 'unlimited' }]).plan.name, 'Unlimited');
-    assert.equal(calcTotals(2, [{ on: false, cost: 10, needs: 'unlimited' }]).plan.name, 'Starter');
+  it('picks the cheapest package with enough client sub-accounts', () => {
+    assert.deepEqual(planFor(2), { name: 'Package 1', price: LANDING_PRICES.package_1.monthly });
+    assert.deepEqual(planFor(3), { name: 'Package 2', price: LANDING_PRICES.package_2.monthly });
+    assert.deepEqual(planFor(5), { name: 'Package 2', price: LANDING_PRICES.package_2.monthly });
+    assert.deepEqual(planFor(6), { name: 'Package 3', price: LANDING_PRICES.package_3.monthly });
+    assert.deepEqual(planFor(21), { name: 'Package 4', price: LANDING_PRICES.package_4.monthly });
+    assert.equal(calcTotals(1000, []).plan.name, 'Package 4');
   });
 
   it('never shows a negative saving and clamps silly inputs', () => {

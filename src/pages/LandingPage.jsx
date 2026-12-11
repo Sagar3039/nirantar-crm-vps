@@ -7,6 +7,7 @@ import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
 import { initCalculators } from "./landing/calculator";
+import { initPlanPeriods } from "./landing/planPeriods";
 import { t as tr } from "@/i18n";
 
 /**
@@ -140,11 +141,13 @@ export function MarketingPage({ path = "/" }) {
     else window.scrollTo(0, 0);
   }, [ready, path, location.hash]);
 
-  // Interactive bits written as plain markup (the /compare calculator).
+  // Interactive bits written as plain markup (the /compare calculator, the plan cards' billing-period switch).
   useEffect(() => {
     const host = hostRef.current;
     if (!ready || !host) return undefined;
-    return initCalculators(host);
+    const offCalc = initCalculators(host);
+    const offPeriods = initPlanPeriods(host);
+    return () => { offCalc(); offPeriods(); };
   }, [ready, path]);
 
   // In-app links (other pages, /login, /signup) go through the router instead of reloading the app.

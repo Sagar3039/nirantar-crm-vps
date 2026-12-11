@@ -338,47 +338,84 @@
         <h2 id="pricing-h">Prices per agency. <span class="muted">Try any plan free for 14 days.</span></h2>
         <a class="link" href="/pricing#compare">Compare plans in detail</a>
       </div>
-      <div class="grid">
-        <article class="card card--plan span-4">
-          <h3>Starter</h3>
-          <p class="t-small muted">For agencies with up to 3 clients</p>
-          <p class="price"><span class="t-stat">$97</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $970 a year, 2 months free</p>
-          <a class="btn btn--secondary" href="/signup">Try Starter</a>
-          <ul class="checks">
-            <li>3 client sub-accounts</li>
-            <li>Unlimited team users and contacts</li>
-            <li>Inbox, calendars, pipelines and payments</li>
-            <li>Workflows and email campaigns</li>
-          </ul>
-        </article>
-        <article class="card card--plan is-featured span-4">
-          <span class="badge">Most popular</span>
-          <h3>Unlimited</h3>
-          <p class="t-small muted">For agencies adding clients every month</p>
-          <p class="price"><span class="t-stat">$297</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $2,970 a year, 2 months free</p>
-          <a class="btn btn--primary" href="/signup">Try Unlimited</a>
-          <ul class="checks">
-            <li>Unlimited client sub-accounts</li>
-            <li>API access and white-label branding</li>
-            <li>Account snapshots for new clients</li>
-            <li>Wallet rebilling at cost</li>
-          </ul>
-        </article>
-        <article class="card card--plan span-4">
-          <h3>Agency Pro</h3>
-          <p class="t-small muted">For agencies that resell the software</p>
-          <p class="price"><span class="t-stat">$497</span><span class="t-small muted">a month</span></p>
-          <p class="t-small muted">or $4,970 a year, 2 months free</p>
-          <a class="btn btn--secondary" href="/signup">Try Agency Pro</a>
-          <ul class="checks">
-            <li>Everything in Unlimited</li>
-            <li>SaaS mode: sell your own plans</li>
-            <li>Rebilling with your own markup</li>
-            <li>AI agents included</li>
-          </ul>
-        </article>
+      <div class="plans" data-plan-periods>
+        <fieldset class="period">
+          <legend class="sr-only">Billing period</legend>
+          <label class="period__opt"><input type="radio" name="period" value="yearly" checked /> Yearly <span class="period__save">save up to 28%</span></label>
+          <label class="period__opt"><input type="radio" name="period" value="quarterly" /> Quarterly <span class="period__save">save up to 14%</span></label>
+          <label class="period__opt"><input type="radio" name="period" value="monthly" /> Monthly</label>
+        </fieldset>
+        <div class="grid">
+          <article class="card card--plan span-3">
+            <h3>Package 1</h3>
+            <p class="t-small muted">For agencies with up to 2 clients</p>
+            <p class="price" data-period="yearly"><span class="t-stat">$49</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="quarterly" hidden><span class="t-stat">$59</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="monthly" hidden><span class="t-stat">$69</span><span class="t-small muted">a month</span></p>
+            <p class="t-small muted" data-period="yearly">$588 billed once a year</p>
+            <p class="t-small muted" data-period="quarterly" hidden>$177 billed every 3 months</p>
+            <p class="t-small muted" data-period="monthly" hidden>$69 billed every month</p>
+            <a class="btn btn--secondary" href="/signup">Try Package 1</a>
+            <ul class="checks">
+              <li>2 client sub-accounts</li>
+              <li>Up to 100,000 contacts per sub-account</li>
+              <li>Unlimited team users</li>
+              <li>Every tool and feature</li>
+            </ul>
+          </article>
+          <article class="card card--plan is-featured span-3">
+            <span class="badge">Most popular</span>
+            <h3>Package 2</h3>
+            <p class="t-small muted">For agencies with up to 5 clients</p>
+            <p class="price" data-period="yearly"><span class="t-stat">$99</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="quarterly" hidden><span class="t-stat">$109</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="monthly" hidden><span class="t-stat">$119</span><span class="t-small muted">a month</span></p>
+            <p class="t-small muted" data-period="yearly">$1,188 billed once a year</p>
+            <p class="t-small muted" data-period="quarterly" hidden>$327 billed every 3 months</p>
+            <p class="t-small muted" data-period="monthly" hidden>$119 billed every month</p>
+            <a class="btn btn--primary" href="/signup">Try Package 2</a>
+            <ul class="checks">
+              <li>5 client sub-accounts</li>
+              <li>Up to 200,000 contacts per sub-account</li>
+              <li>Unlimited team users</li>
+              <li>Every tool and feature</li>
+            </ul>
+          </article>
+          <article class="card card--plan span-3">
+            <h3>Package 3</h3>
+            <p class="t-small muted">For agencies with up to 20 clients</p>
+            <p class="price" data-period="yearly"><span class="t-stat">$199</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="quarterly" hidden><span class="t-stat">$219</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="monthly" hidden><span class="t-stat">$239</span><span class="t-small muted">a month</span></p>
+            <p class="t-small muted" data-period="yearly">$2,388 billed once a year</p>
+            <p class="t-small muted" data-period="quarterly" hidden>$657 billed every 3 months</p>
+            <p class="t-small muted" data-period="monthly" hidden>$239 billed every month</p>
+            <a class="btn btn--secondary" href="/signup">Try Package 3</a>
+            <ul class="checks">
+              <li>20 client sub-accounts</li>
+              <li>Unlimited contacts</li>
+              <li>Unlimited team users</li>
+              <li>Every tool, plus priority support</li>
+            </ul>
+          </article>
+          <article class="card card--plan span-3">
+            <h3>Package 4</h3>
+            <p class="t-small muted">For agencies with no limit on clients</p>
+            <p class="price" data-period="yearly"><span class="t-stat">$399</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="quarterly" hidden><span class="t-stat">$449</span><span class="t-small muted">a month</span></p>
+            <p class="price" data-period="monthly" hidden><span class="t-stat">$499</span><span class="t-small muted">a month</span></p>
+            <p class="t-small muted" data-period="yearly">$4,788 billed once a year</p>
+            <p class="t-small muted" data-period="quarterly" hidden>$1,347 billed every 3 months</p>
+            <p class="t-small muted" data-period="monthly" hidden>$499 billed every month</p>
+            <a class="btn btn--secondary" href="/signup">Try Package 4</a>
+            <ul class="checks">
+              <li>Unlimited client sub-accounts</li>
+              <li>Unlimited contacts</li>
+              <li>Unlimited team users</li>
+              <li>Every tool, plus priority support</li>
+            </ul>
+          </article>
+        </div>
       </div>
     </div>
   </section>

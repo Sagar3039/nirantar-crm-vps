@@ -15,7 +15,8 @@ import { BRAND } from '../src/lib/brand.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const landingDir = path.join(__dirname, '../src/pages/landing');
 const require = createRequire(import.meta.url);
-const { PLANS, RATE_CARD, ADDONS, PAUSE_PRICE_CENTS } = require('../functions/src/billing/core.js');
+const { sellablePlans, RATE_CARD, ADDONS, PAUSE_PRICE_CENTS } = require('../functions/src/billing/core.js');
+const PLANS = sellablePlans();
 
 import { MARKETING_META } from '../src/pages/landing/meta.js';
 
@@ -88,14 +89,32 @@ describe('marketing pages: no dead links', () => {
 describe('marketing pages: prices match billing', () => {
   const money = (cents) => `$${(cents / 100).toLocaleString('en-US')}`;
   const pricing = pageHtml['/pricing'];
+  const PERIODS = [
+    { id: 'yearly', months: 12, total: (p) => p.price_yearly, billed: 'billed once a year' },
+    { id: 'quarterly', months: 3, total: (p) => p.price_quarterly, billed: 'billed every 3 months' },
+    { id: 'monthly', months: 1, total: (p) => p.price_monthly, billed: 'billed every month' },
+  ];
   for (const plan of PLANS) {
-    it(`${plan.name} monthly and yearly prices`, () => {
+    it(`${plan.name}: per-month price and total billed for each period`, () => {
       for (const route of ['/', '/pricing']) {
-        assert.ok(pageHtml[route].includes(`<span class="t-stat">${money(plan.price_monthly)}</span>`), `${route}: ${plan.name} monthly`);
-        assert.ok(pageHtml[route].includes(`or ${money(plan.price_yearly)} a year`), `${route}: ${plan.name} yearly`);
+        const html = pageHtml[route];
+        const card = html.slice(html.indexOf(`<h3>${plan.name}</h3>`), html.indexOf('</article>', html.indexOf(`<h3>${plan.name}</h3>`)));
+        assert.ok(card.length > 0, `${route}: no ${plan.name} card`);
+        for (const per of PERIODS) {
+          const perMonth = money(Math.round(per.total(plan) / per.months));
+          assert.ok(card.includes(`data-period="${per.id}"${per.id === 'yearly' ? '' : ' hidden'}><span class="t-stat">${perMonth}</span>`), `${route}: ${plan.name} ${per.id} per month`);
+          assert.ok(card.includes(`>${money(per.total(plan))} ${per.billed}</p>`), `${route}: ${plan.name} ${per.id} total`);
+        }
       }
     });
   }
+  it('the period switch offers every billing period, yearly first and chosen', () => {
+    for (const route of ['/', '/pricing']) {
+      const values = [...pageHtml[route].matchAll(/<input type="radio" name="period" value="(\w+)"/g)].map((m) => m[1]);
+      assert.deepEqual(values, ['yearly', 'quarterly', 'monthly'], route);
+      assert.ok(pageHtml[route].includes('name="period" value="yearly" checked'), route);
+    }
+  });
   it('usage rates, add-ons and the pause plan', () => {
     const rate = (key) => `$${(RATE_CARD[key].micros / 1e6).toString()}`;
     for (const key of ['sms_outbound', 'mms_outbound', 'mms_inbound', 'whatsapp', 'call_outbound', 'call_inbound', 'call_recording', 'workflow_premium', 'ai_agent']) {

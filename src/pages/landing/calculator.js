@@ -6,23 +6,27 @@
  *
  * Example prices are ours, not quotes from any vendor: the page says so and every one is editable.
  */
-import { LANDING_PRICES } from "../../lib/landingPlanPrices.js";
+import { LANDING_PRICES, LANDING_SUB_ACCOUNTS } from "../../lib/landingPlanPrices.js";
+
+const PACKAGE_NAMES = { package_1: "Package 1", package_2: "Package 2", package_3: "Package 3", package_4: "Package 4" };
 
 /**
- * The cheapest plan that covers the setup: Starter has 3 client sub-accounts and no memberships; above that, or
- * with a tool marked needs="unlimited", Unlimited (prices from landingPlanPrices.js).
+ * The cheapest package with enough client sub-accounts, at its pay-monthly price (prices from
+ * landingPlanPrices.js). Every package has every tool, so only the number of clients decides.
  */
-export function planFor(clients, needsUnlimited = false) {
-  return clients <= 3 && !needsUnlimited ? { name: "Starter", price: LANDING_PRICES.starter.monthly } : { name: "Unlimited", price: LANDING_PRICES.unlimited.monthly };
+export function planFor(clients) {
+  const ids = Object.keys(LANDING_PRICES);
+  const id = ids.find((k) => LANDING_SUB_ACCOUNTS[k] === -1 || clients <= LANDING_SUB_ACCOUNTS[k]) || ids[ids.length - 1];
+  return { name: PACKAGE_NAMES[id] || id, price: LANDING_PRICES[id].monthly };
 }
 
-/** tools: [{ cost, on, needs }] (monthly price per client). Returns the monthly totals. */
+/** tools: [{ cost, on }] (monthly price per client). Returns the monthly totals. */
 export function calcTotals(clients, tools) {
   const n = Math.max(1, Math.min(1000, Math.round(Number(clients) || 1)));
   const used = tools.filter((t) => t.on);
   const perClient = used.reduce((s, t) => s + Math.max(0, Number(t.cost) || 0), 0);
   const separate = perClient * n;
-  const plan = planFor(n, used.some((t) => t.needs === "unlimited"));
+  const plan = planFor(n);
   return { clients: n, perClient, separate, plan, saving: Math.max(0, separate - plan.price), yearly: Math.max(0, separate - plan.price) * 12 };
 }
 
@@ -36,7 +40,6 @@ export function initCalculators(host) {
       const tools = [...form.querySelectorAll("[data-calc-tool]")].map((row) => ({
         on: row.querySelector('input[type="checkbox"]')?.checked !== false,
         cost: row.querySelector('input[type="number"]')?.value,
-        needs: row.getAttribute("data-needs") || "",
       }));
       const t = calcTotals(form.querySelector("[data-calc-clients]")?.value, tools);
       const set = (name, text) => { const el = out(name); if (el) el.textContent = text; };
