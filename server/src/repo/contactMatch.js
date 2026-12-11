@@ -115,8 +115,9 @@ export async function lockContactKeys(db, accountId, { email, phone } = {}) {
  *   email match -> that contact, updated (emailMatchUpdate)        { row, created: false, matchedBy: "email" }
  *   phone match -> that contact, untouched                        { row, created: false, matchedBy: "phone" }
  *   neither (or allowDuplicates) -> a new contact                 { row, created: true, matchedBy: null }
+ * beforeInsert(db), when given, runs just before a new contact is made and may throw (the plan's contact limit).
  */
-export async function createOrMatchContact(db, { accountId, agencyId = null, actorUid = null, source = "web", doc, input = null, allowDuplicates = false, checkMatch = null }) {
+export async function createOrMatchContact(db, { accountId, agencyId = null, actorUid = null, source = "web", doc, input = null, allowDuplicates = false, checkMatch = null, beforeInsert = null }) {
   if (!allowDuplicates) {
     await lockContactKeys(db, accountId, doc);
     const { contact, by } = await findMatchingContact(db, accountId, { email: doc?.email, phone: doc?.phone }, { lock: true, useSettings: true });
@@ -129,6 +130,7 @@ export async function createOrMatchContact(db, { accountId, agencyId = null, act
       return { row: row || contact, created: false, matchedBy: "email" };
     }
   }
+  if (beforeInsert) await beforeInsert(db);
   const row = await insertContact(db, { accountId, agencyId, actorUid, source, input: input || parseContactInput(doc) });
   return { row, created: true, matchedBy: null };
 }

@@ -20,6 +20,7 @@ import { RESCORE_JOB_HANDLERS } from "../scoring/index.js";
 import { CONTACT_PARITY_JOB_HANDLERS } from "./contactParityHandlers.js";
 import { tagFromFieldChunk } from "./tagFieldHandlers.js";
 import { recordRows } from "./importResults.js";
+import { contactRoom, contactLimitMessage } from "../billing/contactLimit.js";
 
 const MISSING = "Contact no longer exists (deleted, or not in this sub-account)";
 const NOT_IN_BIN = "No longer in the Recycle Bin";
@@ -260,9 +261,17 @@ export async function importContacts(tx, job, rows, { onSaved = null } = {}) {
   const okRows = [];
   const saved = (row, id, outcome) => { if (onSaved && id) onSaved(row, id, outcome); };
   const createdIds = new Map(); // plan entry -> the new contact's id
+  // The agency plan's contacts per sub-account: rows past the limit are not created (updates still go through).
+  const room = creates.size ? await contactRoom(tx, accountId, job.agency_id) : { room: Infinity };
+  let left = room.room;
   let i = 0;
   for (const [step, c] of creates) {
     const row = step.row;
+    if (left < 1) {
+      counts.failed++;
+      problems.push({ row: row._row, label: M.rowLabel(row), reason: contactLimitMessage(room), outcome: "failed" });
+      continue;
+    }
     const data = { ...c.data, created_source: "import", source: c.data.source || "import", import_file: c.data.import_file || fileName, created_bulk_action_id: job.id };
     const createdAt = data.created_date || data.created_at || null;
     delete data.created_date;
@@ -273,6 +282,7 @@ export async function importContacts(tx, job, rows, { onSaved = null } = {}) {
     }));
     if (r.ok) {
       counts.created++;
+      left--;
       okRows.push(row, ...c.folded);
       createdIds.set(step, r.out.id);
       for (const x of [row, ...c.folded]) saved(x, r.out.id, "created");

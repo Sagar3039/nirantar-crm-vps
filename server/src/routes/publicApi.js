@@ -22,6 +22,7 @@ import { hit } from "../lib/rateLimit.js";
 import { cleanTags } from "../lib/tags.js";
 import { getContact, updateContact } from "../repo/contacts.js";
 import { createOrMatchContact } from "../repo/contactMatch.js";
+import { contactRoom, contactLimitMessage } from "../billing/contactLimit.js";
 import { MATCH_MESSAGES } from "../lib/contactMatch.js";
 import * as deals from "../repo/deals.js";
 import { hashKey } from "./apiKeys.js";
@@ -194,7 +195,12 @@ export function publicApiRoutes(app, { pool, limit = RATE_LIMIT_PER_MINUTE }) {
     const { attribution: touch, ...fields } = f;
     const out = await tx(req, async (db) => {
       const doc = { ...fields, tags: fields.tags || [], source: fields.source || "API", full_name: fullName(fields.first_name, fields.last_name), created_via: "api", ...attributionPatch({}, touch) };
-      const r = await createOrMatchContact(db, { accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", doc: { ...fields }, input: parseContactInput(doc) });
+      const r = await createOrMatchContact(db, {
+        accountId: req.api.accountId, agencyId: req.api.agencyId, actorUid: null, source: "api", doc: { ...fields }, input: parseContactInput(doc),
+        beforeInsert: (d) => contactRoom(d, req.api.accountId, req.api.agencyId).then((room) => { // the plan's contacts per sub-account
+          if (room.room < 1) throw new ApiError(403, "contact_limit_reached", contactLimitMessage(room));
+        }),
+      });
       // Matched by email: the touch becomes the last one (and the first when it had none). A phone match stays as it is.
       if (touch && !r.created && r.matchedBy === "email") {
         r.row = await updateContact(db, { accountId: req.api.accountId, id: r.row.id, actorUid: null, source: "api", input: parseContactInput(attributionPatch(r.row.extra, touch)) }) || r.row;

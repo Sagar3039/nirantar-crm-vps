@@ -68,12 +68,12 @@ function renewalLines(acc, book) {
   const plan = core.getPlan(acc.plan_id);
   const lines = [];
   const price = acc.price_snapshot?.amount_minor ?? (plan ? book.plan(plan.id, acc.interval) : 0);
-  lines.push({ description: `${plan?.name || acc.plan_name || "Plan"} (${acc.interval === "yearly" ? "yearly" : "monthly"})`, amount_cents: price });
+  lines.push({ description: `${plan?.name || acc.plan_name || "Plan"} (${core.isInterval(acc.interval) ? acc.interval : "monthly"})`, amount_cents: price });
   for (const id of Object.keys(acc.addons || {})) {
     const a = core.getAddon(id);
     if (!a) continue;
     const p = acc.addons[id]?.price_minor ?? book.addon(id) ?? 0;
-    lines.push({ description: a.name, amount_cents: p * (acc.interval === "yearly" ? 12 : 1) });
+    lines.push({ description: a.name, amount_cents: p * core.intervalMonths(acc.interval) });
   }
   return lines;
 }

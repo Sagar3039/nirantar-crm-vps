@@ -384,7 +384,7 @@ describe("routes", () => {
     assert.equal(s.json().account.wallet.balance_cents, 250);
     assert.equal(s.json().account.provider.name, "manual");
     assert.equal((await call("/v1/callables/billing", { action: "summary", scope: "agency" }, "staff")).statusCode, 403);
-    assert.equal((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.length, 3);
+    assert.equal((await call("/v1/callables/billing", { action: "catalog" }, "staff")).json().plans.map((p) => p.id), ["package_1", "package_2", "package_3", "package_4"]);
     const t = await call("/v1/callables/billing", { action: "top_up", scope: "agency", amountCents: 1000 });
     assert.equal(t.statusCode, 400);
     assert.equal(t.json().error.code, "failed-precondition");
@@ -434,16 +434,22 @@ describe("routes", () => {
 
   test("subscribe issues an invoice; paying it applies the plan", async () => {
     await account(agencyKey("A1"), { status: "incomplete", plan_id: "unlimited" });
-    const tr = await call("/v1/callables/billing", { action: "start_trial", scope: "agency", planId: "starter" });
+    assert.equal((await call("/v1/callables/billing", { action: "start_trial", scope: "agency", planId: "starter" })).statusCode, 400, "a retired plan is not offered");
+    const tr = await call("/v1/callables/billing", { action: "start_trial", scope: "agency", planId: "package_1" });
     assert.equal(tr.statusCode, 200, tr.body);
     assert.equal(tr.json().account.status, "trialing");
-    const sub = await call("/v1/callables/billing", { action: "subscribe", scope: "agency", planId: "agency_pro", interval: "yearly" });
+    assert.equal((await call("/v1/callables/billing", { action: "subscribe", scope: "agency", planId: "agency_pro", interval: "yearly" })).statusCode, 400, "retired");
+    const quote = await call("/v1/callables/billing", { action: "preview_plan_change", scope: "agency", planId: "package_3", interval: "quarterly" });
+    assert.equal(quote.json().amount_cents, 65700);
+    const sub = await call("/v1/callables/billing", { action: "subscribe", scope: "agency", planId: "package_3", interval: "quarterly" });
     assert.equal(sub.json().status, "payment_due");
+    assert.equal(sub.json().invoice.total_cents ?? sub.json().invoice.total_minor, 65700);
     const id = sub.json().invoice.id;
     const pay = await call(`/v1/admin/billing/invoices/${id}/pay`, { method: "bank_transfer", reference: "UTR9" }, "platform");
     assert.equal(pay.statusCode, 200, pay.body);
     const acc = await getAccount(db.pool, agencyKey("A1"));
-    assert.deepEqual([acc.status, acc.plan_id, acc.interval, acc.trial_end], ["active", "agency_pro", "yearly", null]);
+    assert.deepEqual([acc.status, acc.plan_id, acc.interval, acc.trial_end], ["active", "package_3", "quarterly", null]);
+    assert.equal(acc.current_period_end, core.addPeriod(acc.current_period_start, "quarterly"));
     assert.ok((await db.pool.query("SELECT 1 FROM billing_notices WHERE id = $1", [`receipt:${id}`])).rows[0]);
   });
 });

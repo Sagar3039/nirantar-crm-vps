@@ -107,7 +107,8 @@ export function billingRoutes(api, { pool, identity, HttpError, now = () => Date
       case "preview_plan_change": {
         const plan = core.getPlan(data.planId);
         if (!plan) throw new HttpError(400, "invalid-argument", "Unknown plan.");
-        return { plan_id: plan.id, interval: data.interval || "monthly", amount_cents: core.planPrice(plan, data.interval === "yearly" ? "yearly" : "monthly"), payment_mode: "manual" };
+        const interval = core.isInterval(data.interval) ? data.interval : "monthly";
+        return { plan_id: plan.id, interval, amount_cents: core.planPrice(plan, interval), payment_mode: "manual" };
       }
       case "cancel": return svc.cancelSubscription(pool, key, { immediately: Boolean(data.immediately), reason: data.reason || "user_canceled", now: at });
       case "admin_cancel": if (!admin) throw new HttpError(403, "permission-denied", "Only platform admins can do this."); return svc.cancelSubscription(pool, key, { immediately: data.immediately !== false, reason: data.reason || "admin_action", now: at });

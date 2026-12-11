@@ -49,7 +49,6 @@
   "filter_value_must_text": "El valor de un filtro debe ser texto.",
   "folder_cannot_go_inside_itself": "Una carpeta no puede ir dentro de sí misma.",
   "macro_needs_reply_text_status_or": "Una macro necesita un texto de respuesta, un estado o una gravedad.",
-  "markup_needs_agency_pro_plan_unlimited": "Un margen necesita el plan Agency Pro. Refacturación ilimitada al costo.",
   "message_can_have_at_most_10": "Un mensaje puede llevar 10 archivos como máximo.",
   "message_can_have_at_most_5": "Un mensaje puede tener 5000 caracteres como máximo.",
   "new_document_must_draft_without_signatures": "Un documento nuevo debe ser un borrador sin firmas.",
@@ -435,7 +434,6 @@
   "range_limited_62_days": "El rango está limitado a 62 días.",
   "razorpay_has_not_confirmed_this_payment": "Razorpay aún no ha confirmado los detalles de este pago. Inténtalo de nuevo en un minuto.",
   "razorpay_not_connected_on_this_server": "Razorpay no está conectado en este servidor. Reembolsa este pago en el panel de Razorpay.",
-  "rebilling_needs_unlimited_or_agency_pro": "La refacturación requiere el plan Unlimited o Agency Pro.",
   "reconnect_this_calendar_grant_permission_list": "Vuelve a conectar este calendario para conceder permiso de ver la lista de tus calendarios.",
   "recording_links_need_credentials_key_on": "Los enlaces de grabación requieren CREDENTIALS_KEY en este servidor.",
   "recording_not_found": "No se encontró la grabación.",
@@ -452,7 +450,6 @@
   "role_must_sub_account_admin_staff": "El rol debe ser Administrador de subcuenta, Miembro del equipo o Lector.",
   "sms_provider_settings_belong_sub_account": "La configuración del proveedor de SMS pertenece a una subcuenta. Abre la configuración de la subcuenta.",
   "sms_was_not_turned_off_automatically": "Los SMS no se desactivaron automáticamente para este contacto.",
-  "saas_mode_requires_agency_pro_plan": "El modo SaaS requiere el plan Agency Pro. Mejora tu plan en Configuración → Facturación.",
   "say_why_change_made_without_code": "Indica por qué se hace el cambio sin un código (al menos unas pocas palabras).",
   "scheduled_emails_not_available_for_this": "Los correos programados aún no están disponibles para esta subcuenta (el correo pasa al VPS con el módulo de correo).",
   "scheduled_message_not_found": "No se encontró el mensaje programado.",
@@ -1167,5 +1164,11 @@
   "this_calling_session_does_not_exist": "Esta sesión de llamadas no existe.",
   "this_calling_session_open_in_another": "Esta sesión de llamadas está abierta en otra pestaña.",
   "this_contact_already_done_in_this": "Este contacto ya está listo en esta sesión de llamadas.",
-  "in_middle_call_in_another_calling": "Estás en medio de una llamada en otra sesión de llamadas. Termina esa primero."
+  "in_middle_call_in_another_calling": "Estás en medio de una llamada en otra sesión de llamadas. Termina esa primero.",
+  "interval_must_monthly_quarterly_or_yearly": "El periodo debe ser mensual, trimestral o anual.",
+  "that_plan_no_longer_offered_choose": "Ese plan ya no se ofrece. Elige uno de los paquetes actuales.",
+  "rebilling_not_part_current_plan_every": "La refacturación no forma parte de tu plan actual. Todos los paquetes actuales la incluyen: cambia de plan en Configuración → Facturación.",
+  "markup_not_part_current_plan_which": "Un margen no forma parte de tu plan actual, que refactura al costo. Todos los paquetes actuales lo incluyen: cambia de plan en Configuración → Facturación.",
+  "saas_mode_not_part_current_plan": "El modo SaaS no forma parte de tu plan actual. Todos los paquetes actuales lo incluyen: cambia de plan en Configuración → Facturación.",
+  "this_sub_account_has_reached_count": "Esta subcuenta llegó a los {{count}} contactos que permite su plan {{plan}}. Mejora el plan de la agencia en Configuración → Facturación para agregar más."
 }
