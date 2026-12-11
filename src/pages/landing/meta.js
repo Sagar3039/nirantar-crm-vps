@@ -51,7 +51,7 @@ export const MARKETING_META = {
   "/product/saas-mode": {
     file: "pages/saas-mode.html",
     title: `SaaS mode: sell your own plans | ${SITE_NAME}`, // i18n-ignore
-    description: "On Agency Pro, create your own plans, bill clients through your Stripe and resell usage with your markup.", // i18n-ignore
+    description: "Create your own plans, bill clients through your Stripe and resell usage with your markup, on every package.", // i18n-ignore
     crumb: "SaaS mode",
   },
   "/product/sites": {
@@ -123,7 +123,7 @@ export const MARKETING_META = {
   "/pricing": {
     file: "pages/pricing.html",
     title: `Pricing: plans from $97 a month | ${SITE_NAME}`, // i18n-ignore
-    description: "Starter $97, Unlimited $297 and Agency Pro $497 a month, with a 14-day free trial, add-ons and usage prices.", // i18n-ignore
+    description: "Four packages from $49 a month paid yearly, or every 3 months or monthly, with a 14-day free trial, add-ons and usage prices.", // i18n-ignore
     crumb: "Pricing",
   },
   "/faq": {
@@ -158,9 +158,9 @@ export const AUTH_META = {
   },
 };
 
-const PLAN_NAMES = { starter: "Starter", unlimited: "Unlimited", agency_pro: "Agency Pro" };
+const PLAN_NAMES = { package_1: "Package 1", package_2: "Package 2", package_3: "Package 3", package_4: "Package 4" };
 
-/** schema.org SoftwareApplication with the three plans as offers (prices from landingPlanPrices.js). */
+/** schema.org SoftwareApplication with the packages as offers at their monthly price (prices from landingPlanPrices.js). */
 export function softwareLd(origin = SITE_ORIGIN) {
   const offers = Object.entries(LANDING_PRICES).map(([id, p]) => ({
     "@type": "Offer",

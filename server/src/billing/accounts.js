@@ -190,6 +190,9 @@ export const USD_BOOK = {
   usage: (category) => core.RATE_CARD[category]?.micros ?? null,
 };
 
+/** BillingConfig/prices[<CUR>][plan] field for each billing period: { month, quarter, year } (minor units, period total). */
+const PRICE_FIELD = { monthly: "month", quarterly: "quarter", yearly: "year" };
+
 /** Port of service.makeBook: BillingConfig/prices[<CUR>]; a missing price refuses the operation (never a guessed price). */
 export function makeBook(currency, table) {
   const CUR = currency.toUpperCase();
@@ -203,7 +206,7 @@ export function makeBook(currency, table) {
     available: Boolean(table),
     plan(id, interval) {
       if (!core.getPlan(id)) throw bad("Unknown plan.");
-      const n = amount(table?.[id], interval === "yearly" ? "year" : "month");
+      const n = amount(table?.[id], PRICE_FIELD[interval] || "month");
       if (n === null) throw missing();
       return n;
     },

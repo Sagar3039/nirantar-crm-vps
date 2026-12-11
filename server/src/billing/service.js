@@ -26,7 +26,7 @@ export function moduleGateMessage(access, module, label, { feature = false } = {
     return `${what} is switched off in ${plan} your agency set up for this sub-account. Ask your agency to switch ${what} on for that plan.`;
   }
   const has = (p) => (feature ? Boolean(p.features?.[module]) : (p.modules || []).includes(module));
-  const plans = core.PLANS.filter(has).map((p) => p.name);
+  const plans = core.sellablePlans().filter(has).map((p) => p.name);
   const unlocks = (a) => (feature ? core.ADDON_UNLOCKS[a.id]?.features : core.ADDON_UNLOCKS[a.id]?.modules) || [];
   const addons = core.ADDONS.filter((a) => unlocks(a).includes(module)).map((a) => `the ${a.name} add-on`);
   const ways = [...(plans.length ? [`the ${plans.join(" or ")} plan`] : []), ...addons];
@@ -50,7 +50,7 @@ export async function summaryOf(db, acc, now = Date.now()) {
   const amountOrNull = (fn) => { if (!book) return null; try { return fn(book); } catch { return null; } };
   const plan = acc.plan_kind === "saas" ? null : core.getPlan(acc.plan_id);
   const base = (b) => (acc.plan_kind === "saas" ? Number(acc.price_minor ?? acc.price_cents) || 0 : acc.price_snapshot?.amount_minor ?? (plan ? b.plan(plan.id, acc.interval) : 0));
-  const addons = (b) => Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id) ? acc.addons[id]?.price_minor ?? b.addon(id) ?? 0 : 0), 0) * (acc.interval === "yearly" ? 12 : 1);
+  const addons = (b) => Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id) ? acc.addons[id]?.price_minor ?? b.addon(id) ?? 0 : 0), 0) * core.intervalMonths(acc.interval);
   return {
     key: acc.id, scope: acc.scope, agency_id: acc.agency_id, customer_id: acc.customer_id || null,
     status: acc.status, plan_kind: acc.plan_kind, plan_id: acc.plan_id, plan_name: plan?.name || acc.plan_name || null,
@@ -102,7 +102,7 @@ export async function catalog(db) {
   const policy = await usagePolicy(db);
   return {
     currency: "USD", usage_billing: whoPaysRules.describePolicy(Object.keys(core.RATE_CARD), policy),
-    plans: core.PLANS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: [], saas_features: core.SAAS_FEATURES,
+    plans: core.sellablePlans(), intervals: core.INTERVALS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: [], saas_features: core.SAAS_FEATURES,
     trial_days: await trialDays(db), yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS, payment_mode: "manual",
     provider: PROVIDER_INFO("usd"), prices: (await getConfig(db, "prices")) || {},
   };
@@ -112,7 +112,8 @@ export async function catalog(db) {
 export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", now = Date.now() } = {}) {
   const plan = core.getPlan(planId);
   if (!plan) throw bad("Unknown plan.");
-  if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+  if (!core.isInterval(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
+  if (plan.retired) throw bad("That plan is no longer offered. Choose one of the current packages.");
   const days = await trialDays(pool);
   await ensureAccount(pool, key, now);
   const next = await withTx(pool, ACTOR, async (tx) => {
@@ -143,12 +144,14 @@ export async function startTrial(pool, key, { planId = core.DEFAULT_TRIAL_PLAN, 
 export async function subscribe(pool, key, { planId, interval = "monthly", by = null, now = Date.now() } = {}) {
   const plan = core.getPlan(planId);
   if (!plan) throw bad("Unknown plan.");
-  if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+  if (!core.isInterval(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
   await ensureAccount(pool, key, now);
   const out = await withTx(pool, ACTOR, async (tx) => {
     const acc = await getAccount(tx, key, { forUpdate: true });
     if (acc.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
     if (acc.platform_suspended || acc.status === "suspended") throw precondition("This account is suspended. Contact support.");
+    // A retired plan (the earlier catalog) stays open only to the agency already on it (renewing or reactivating).
+    if (plan.retired && acc.plan_id !== plan.id) throw bad("That plan is no longer offered. Choose one of the current packages.");
     const book = await priceBook(tx, curOf(acc));
     const price = book.plan(plan.id, interval);
     const snap = { plan_id: plan.id, interval, currency: curOf(acc), amount_minor: price, plan_version: book.version(plan.id), at: new Date(now).toISOString() };
@@ -222,8 +225,8 @@ export async function setRebilling(pool, key, { enabled, markup_percent: markup 
   const acc = await ensureAccount(pool, key, now);
   const access = await agencyAccess(pool, acc.agency_id, acc, now);
   const m = Math.round(Number(markup) || 0);
-  if (enabled && !access.features.rebilling) throw precondition("Rebilling needs the Unlimited or Agency Pro plan.");
-  if (m > 0 && !access.features.rebilling_markup) throw precondition("A markup needs the Agency Pro plan. Unlimited rebills at cost.");
+  if (enabled && !access.features.rebilling) throw precondition("Rebilling is not part of your current plan. Every current package includes it: change plan in Settings → Billing.");
+  if (m > 0 && !access.features.rebilling_markup) throw precondition("A markup is not part of your current plan, which rebills at cost. Every current package includes it: change plan in Settings → Billing.");
   if (!(m >= 0 && m <= 1000)) throw bad("Markup must be 0 to 1000%.");
   const next = await withTx(pool, ACTOR, (tx) => patchAccount(tx, key, { rebilling: { enabled: Boolean(enabled), markup_percent: enabled ? m : 0 } }, now));
   await logEvent(pool, "rebilling.updated", next, { enabled: Boolean(enabled), markup_percent: m });
@@ -352,7 +355,7 @@ export async function createManualInvoice(pool, key, { lines, description = "", 
 export async function adminSetPlan(pool, key, { status, planId, interval, periodEnd = null, trialEnd = null, reason = "", by = null }, now = Date.now()) {
   if (status && !core.VALID_STATUSES.includes(status)) throw bad(`Unknown status ${status}.`);
   if (planId && !core.getPlan(planId)) throw bad("Unknown plan.");
-  if (interval && !["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+  if (interval && !core.isInterval(interval)) throw bad("Interval must be monthly, quarterly or yearly.");
   if (String(reason || "").trim().length < 3) throw bad("Give a reason.");
   await ensureAccount(pool, key, now);
   const next = await withTx(pool, ACTOR, async (tx) => {

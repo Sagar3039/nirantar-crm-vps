@@ -14,6 +14,7 @@ import { isId, newId } from "./lib/ids.js";
 import * as contacts from "./repo/contacts.js";
 import { createContactCountCache } from "./repo/contactCountCache.js";
 import { createOrMatchContact } from "./repo/contactMatch.js";
+import { assertContactRoom } from "./billing/contactLimit.js";
 import { MATCH_MESSAGES, groupDuplicates } from "./lib/contactMatch.js";
 import * as companies from "./repo/companies.js";
 import { parseConditions, resolveFilters, specFilters } from "./repo/contactQuery.js";
@@ -605,7 +606,10 @@ export function buildApp({ pool, identity, hub, config, leadAdsGraph = null }) {
       const checkMatch = (row) => {
         if (ctx.onlyAssignedUid && row.assigned_to !== ctx.onlyAssignedUid) throw new HttpError(409, "already-exists", "A contact with this email or phone already exists and is assigned to someone else.");
       };
-      const out = await tx(ctx, (db) => createOrMatchContact(db, { accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, actorUid: ctx.uid, doc: req.body, input, allowDuplicates, checkMatch }));
+      const out = await tx(ctx, (db) => createOrMatchContact(db, {
+        accountId: ctx.accountId, agencyId: ctx.subAccount?.agency_id, actorUid: ctx.uid, doc: req.body, input, allowDuplicates, checkMatch,
+        beforeInsert: (d) => assertContactRoom(d, ctx.accountId, ctx.subAccount?.agency_id), // the plan's contacts per sub-account
+      }));
       return reply.code(out.created ? 201 : 200).send({ contact: contactDoc(out.row), matched: out.matchedBy, message: out.matchedBy ? MATCH_MESSAGES[out.matchedBy] : null });
     });
 

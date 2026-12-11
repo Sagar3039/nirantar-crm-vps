@@ -17,7 +17,7 @@ const microsToCents = (m) => Math.round((Number(m) || 0) / MICROS_PER_CENT);
 const TRIAL_DAYS = 14;
 const FOUNDING_DAYS = 365; // founding members: a free year, no card at signup
 const FOUNDING_SEATS = 100;
-const DEFAULT_TRIAL_PLAN = "unlimited";
+const DEFAULT_TRIAL_PLAN = "package_4"; // a trial with nothing capped; the trial screen lets the agency pick another
 // GoHighLevel: a failed payment keeps FULL access for 21 days, retries continue for
 // up to 30 days, then the account is locked (help article 48001208376).
 const GRACE_DAYS = 21;
@@ -48,13 +48,50 @@ const STARTER_MODULES = [
 const UNLIMITED_MODULES = [...STARTER_MODULES, "memberships", "app_marketplace"];
 const PRO_MODULES = [...UNLIMITED_MODULES, "ai_agents"];
 
-/** Agency plans (GoHighLevel-style three-tier catalog). Platform admin editable later. */
+/**
+ * Billing periods of a platform plan: the months one invoice covers. Each plan has a total per period
+ * (price_monthly / price_quarterly / price_yearly, cents); a longer period costs less per month.
+ */
+const INTERVALS = ["monthly", "quarterly", "yearly"];
+const INTERVAL_MONTHS = { monthly: 1, quarterly: 3, yearly: 12 };
+const isInterval = (v) => INTERVALS.includes(v);
+const intervalMonths = (interval) => INTERVAL_MONTHS[interval] || 1;
+
+/** Every feature flag of a plan, on (the four packages differ by limits only; AI agents stay an add-on). */
+const ALL_FEATURES = {
+  white_label: true, api_access: true, saas_mode: true, snapshots: true,
+  rebilling: true, rebilling_markup: true, unlimited_sub_accounts: false, priority_support: false,
+};
+/**
+ * An agency package: price per month when paid monthly, quarterly and yearly (owner, 2026-12-11), stored as the total
+ * billed for each period. limits.contacts is per sub-account; -1 = unlimited.
+ */
+const pkg = ({ id, name, tagline, perMonth, subAccounts, contacts, prioritySupport = false }) => ({
+  id, name, tagline,
+  price_monthly: perMonth.monthly * 100,
+  price_quarterly: perMonth.quarterly * 300,
+  price_yearly: perMonth.yearly * 1200,
+  limits: { sub_accounts: subAccounts, users: -1, contacts, media_storage_gb: -1 },
+  modules: UNLIMITED_MODULES,
+  features: { ...ALL_FEATURES, unlimited_sub_accounts: subAccounts === -1, priority_support: prioritySupport },
+});
+
+/**
+ * Agency plans. The four packages are the ones sold; plans marked retired (the earlier Starter / Unlimited / Agency
+ * Pro catalog) are no longer offered but keep working for agencies already on them, at the price they pay.
+ */
 const PLANS = [
+  pkg({ id: "package_1", name: "Package 1", tagline: "2 client sub-accounts, up to 100,000 contacts each", perMonth: { yearly: 49, quarterly: 59, monthly: 69 }, subAccounts: 2, contacts: 100000 }),
+  pkg({ id: "package_2", name: "Package 2", tagline: "5 client sub-accounts, up to 200,000 contacts each", perMonth: { yearly: 99, quarterly: 109, monthly: 119 }, subAccounts: 5, contacts: 200000 }),
+  pkg({ id: "package_3", name: "Package 3", tagline: "20 client sub-accounts, unlimited contacts", perMonth: { yearly: 199, quarterly: 219, monthly: 239 }, subAccounts: 20, contacts: -1, prioritySupport: true }),
+  pkg({ id: "package_4", name: "Package 4", tagline: "Unlimited client sub-accounts and contacts", perMonth: { yearly: 399, quarterly: 449, monthly: 499 }, subAccounts: -1, contacts: -1, prioritySupport: true }),
   {
     id: "starter",
     name: "Starter",
+    retired: true,
     tagline: "Everything you need to run one business",
     price_monthly: 9700,
+    price_quarterly: 29100,
     price_yearly: 97000,
     limits: { sub_accounts: 3, users: -1, contacts: -1, media_storage_gb: -1 }, // GHL: Starter = up to 3 sub-accounts; users & contacts unlimited on every plan
     modules: STARTER_MODULES,
@@ -66,8 +103,10 @@ const PLANS = [
   {
     id: "unlimited",
     name: "Unlimited",
+    retired: true,
     tagline: "Unlimited sub-accounts for growing agencies",
     price_monthly: 29700,
+    price_quarterly: 89100,
     price_yearly: 297000,
     limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 }, // -1 = unlimited. media_storage_gb: per sub-account (media/api.js)
     modules: UNLIMITED_MODULES,
@@ -79,8 +118,10 @@ const PLANS = [
   {
     id: "agency_pro",
     name: "Agency Pro",
+    retired: true,
     tagline: "SaaS mode, rebilling and full white-label",
     price_monthly: 49700,
+    price_quarterly: 149100,
     price_yearly: 497000,
     limits: { sub_accounts: -1, users: -1, contacts: -1, media_storage_gb: -1 },
     modules: PRO_MODULES,
@@ -130,14 +171,16 @@ const SAAS_FEATURES = [
 
 const getPlan = (id) => PLANS.find((p) => p.id === id) || null;
 const getAddon = (id) => ADDONS.find((a) => a.id === id) || null;
-const planPrice = (plan, interval) => (interval === "yearly" ? plan.price_yearly : plan.price_monthly);
+const planPrice = (plan, interval) => (interval === "yearly" ? plan.price_yearly : interval === "quarterly" ? plan.price_quarterly ?? plan.price_monthly * 3 : plan.price_monthly);
+/** Plans a new subscriber can pick (not retired). */
+const sellablePlans = () => PLANS.filter((p) => !p.retired);
 
 // ---------------------------------------------------------------- time ----
 const DAY = 86400000;
 function addPeriod(fromMs, interval) {
   const d = new Date(fromMs);
   if (interval === "yearly") d.setUTCFullYear(d.getUTCFullYear() + 1);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
+  else d.setUTCMonth(d.getUTCMonth() + (interval === "quarterly" ? 3 : 1));
   return d.getTime();
 }
 const periodKey = (ms) => {
@@ -507,6 +550,7 @@ module.exports = {
   GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, SELF_DELETION_GRACE_DAYS, AGENCY_DELETION_GRACE_DAYS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
   PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
+  INTERVALS, INTERVAL_MONTHS, isInterval, intervalMonths, sellablePlans,
   getPlan, getAddon, planPrice, addPeriod, periodKey,
   digitsOnly, luhnValid, cardBrand, validateCard, attachFailure, chargeOutcome,
   prorate, accountBasePrice, usageCost, smsSegments, smsEncoding, callMinutes, withMarkup, entitlementsFor, accessFor, subAccountAccess,

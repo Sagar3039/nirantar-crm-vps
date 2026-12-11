@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { moduleGateMessage } from "../src/billing/service.js";
 
-test("platform plan without AI names the plans and add-on that include it, never Settings → Billing", () => {
+test("platform plan without AI names the add-on that includes it (no package on sale has it built in), never Settings → Billing", () => {
   const m = moduleGateMessage({ source: "agency", plan_name: "Unlimited" }, "ai_agents", "AI");
   assert.match(m, /^AI is not part of your agency's Unlimited plan\./);
-  assert.match(m, /Agency Pro plan/);
+  assert.doesNotMatch(m, /Agency Pro/, "a retired plan is never offered");
   assert.match(m, /Conversation AI add-on/);
   assert.match(m, /agency owner can contact support/);
   assert.doesNotMatch(m, /Settings/);

@@ -16,6 +16,31 @@ metered at 0, platform services always billed, platform telephony only when swit
 `gst.cjs` (GSTIN, CGST+SGST / IGST, FY numbering), `taxPdf.cjs` + `pdf.cjs` (dependency-free PDF), `razorpay*.cjs` +
 `providerTypes.cjs` (the Razorpay adapter).
 
+## Plans and billing periods
+
+Plans on sale (`core.sellablePlans()`, what the catalog, the plan picker, the trial screen and the public pricing page
+show): **Package 1–4**. Every package has every module and feature (AI agents stay the Conversation AI add-on); they differ
+in limits, and Packages 3–4 add priority support. Unlimited team users on all.
+
+| Package | Sub-accounts | Contacts per sub-account | Monthly | Quarterly (per month) | Yearly (per month) |
+| --- | --- | --- | --- | --- | --- |
+| package_1 | 2 | 100,000 | $69 | $59 ($177 / 3 months) | $49 ($588 / year) |
+| package_2 | 5 | 200,000 | $119 | $109 ($327) | $99 ($1,188) |
+| package_3 | 20 | unlimited | $239 | $219 ($657) | $199 ($2,388) |
+| package_4 | unlimited | unlimited | $499 | $449 ($1,347) | $399 ($4,788) |
+
+- Billing intervals: `monthly`, `quarterly` (3 months, `core.addPeriod`), `yearly`. Add-ons are billed per period
+  (`price_monthly × intervalMonths`). The trial defaults to `package_4` server-side; the trial screen preselects Package 2.
+- Starter, Unlimited and Agency Pro are `retired: true`: agencies already on them keep their plan, renewals and features;
+  nobody can start a trial on them or subscribe to them (`subscribe` allows a retired plan only for the agency already on it).
+- INR price book (`billing_config` `prices.INR.plans.<id>`): `{ month, quarter, year }` period totals in paise. A plan
+  or period missing from the book refuses the operation, so add `quarter` (and the package ids) before INR agencies
+  can pick them.
+- Contacts per sub-account (`limits.contacts`, `server/src/billing/contactLimit.js`): enforced when a person adds a
+  contact, on `POST /v1/contacts` (403 `contact_limit_reached`) and on imports (rows past the limit fail with the reason).
+  Contacts the system creates (inbound messages, forms, bookings, payments, webhooks) are never refused, so no lead is lost.
+  The count is bounded (`LIMIT limit + 1`), never a full scan.
+
 ## Schema
 
 | Table | Firestore | Notes |

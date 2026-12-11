@@ -49,6 +49,15 @@ export const TOKENS = `:root {
 /* UI windows on a lit frame keep the page's dark product palette (ink and surface together) */
 .frame--lit .ui { --fx-bg: var(--p-surface); --fx-surface: #141516; --fx-ink: var(--p-ink); --fx-muted: var(--p-muted); --fx-accent: var(--p-accent); --fx-accent-ink: var(--p-accent-ink); }
 .card--plan > .badge { justify-self: start; align-self: flex-start; width: max-content; }
+/* the plan cards' billing-period switch (planPeriods.js): one price per period, the others hidden */
+.plans [data-period][hidden] { display: none !important; }
+.period { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 0 0 var(--s-6, 32px); padding: 4px; border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 999px; background: var(--p-surface); }
+.period__opt { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; color: var(--p-muted); cursor: pointer; }
+.period__opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.period__opt:has(input:checked) { background: var(--p-ink); color: var(--p-bg); }
+.period__opt:has(input:focus-visible) { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+.period__save { font-size: 12px; color: #7aa2ff; }
+.period__opt:has(input:checked) .period__save { color: var(--p-accent); }
 .footer--statement { --action: var(--p-action); --action-ink: var(--p-action-ink); }
 /* the integrations diagram fills its screen at desktop, so the section ends on its picture */
 @media (min-width: 1024px) { #integrations .frame { aspect-ratio: auto; height: calc(100svh - var(--padt) - var(--padb) - 8px); } }

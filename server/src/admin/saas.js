@@ -89,7 +89,7 @@ export function createSaas({ pool, accounts, now = () => Date.now() }) {
 
   async function assertSaasMode(agencyId) {
     const access = await agencyAccess(pool, agencyId);
-    if (!access?.features?.saas_mode) throw fail("failed-precondition", "SaaS mode requires the Agency Pro plan. Upgrade in Settings → Billing.");
+    if (!access?.features?.saas_mode) throw fail("failed-precondition", "SaaS mode is not part of your current plan. Every current package includes it: change plan in Settings → Billing.");
     return access;
   }
 

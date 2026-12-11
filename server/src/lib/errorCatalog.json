@@ -26,7 +26,7 @@
     "A group needs at least two contacts. Close the group instead.": "group_needs_at_least_two_contacts",
     "A group needs between 2 and 9 contacts.": "group_needs_between_2_and_9",
     "A macro needs a reply text, a status or a severity.": "macro_needs_reply_text_status_or",
-    "A markup needs the Agency Pro plan. Unlimited rebills at cost.": "markup_needs_agency_pro_plan_unlimited",
+    "A markup is not part of your current plan, which rebills at cost. Every current package includes it: change plan in Settings → Billing.": "markup_not_part_current_plan_which",
     "A message can have at most 10 files.": "message_can_have_at_most_10",
     "A message can have at most 5,000 characters.": "message_can_have_at_most_5",
     "A new document must be a draft without signatures.": "new_document_must_draft_without_signatures",
@@ -280,6 +280,7 @@
     "Import not found.": "import_not_found",
     "Incoming call timeout must be between 5 and 120 seconds.": "incoming_call_timeout_must_between_5",
     "Interval must be monthly or yearly.": "interval_must_monthly_or_yearly",
+    "Interval must be monthly, quarterly or yearly.": "interval_must_monthly_quarterly_or_yearly",
     "Invalid billing interval.": "invalid_billing_interval",
     "Invalid calendar id.": "invalid_calendar_id",
     "Invalid module_id.": "invalid_module_id",
@@ -449,7 +450,7 @@
     "Range is limited to 62 days.": "range_limited_62_days",
     "Razorpay hasn't confirmed this payment's details yet. Try again in a minute.": "razorpay_has_not_confirmed_this_payment",
     "Razorpay is not connected on this server. Refund this payment in the Razorpay dashboard.": "razorpay_not_connected_on_this_server",
-    "Rebilling needs the Unlimited or Agency Pro plan.": "rebilling_needs_unlimited_or_agency_pro",
+    "Rebilling is not part of your current plan. Every current package includes it: change plan in Settings → Billing.": "rebilling_not_part_current_plan_every",
     "Reconnect this calendar to grant permission to list your calendars.": "reconnect_this_calendar_grant_permission_list",
     "Recording links need CREDENTIALS_KEY on this server.": "recording_links_need_credentials_key_on",
     "Recording not found.": "recording_not_found",
@@ -468,7 +469,7 @@
     "SLA status is overdue, due_soon or on_track.": "sla_status_overdue_due_soon_or",
     "SMS provider settings belong to a sub-account. Open the sub-account's settings.": "sms_provider_settings_belong_sub_account",
     "SMS was not turned off automatically for this contact.": "sms_was_not_turned_off_automatically",
-    "SaaS mode requires the Agency Pro plan. Upgrade in Settings → Billing.": "saas_mode_requires_agency_pro_plan",
+    "SaaS mode is not part of your current plan. Every current package includes it: change plan in Settings → Billing.": "saas_mode_not_part_current_plan",
     "Say why the change is made without a code (at least a few words).": "say_why_change_made_without_code",
     "Scheduled emails are not available for this sub-account yet (email moves to the VPS with the email module).": "scheduled_emails_not_available_for_this",
     "Scheduled message not found.": "scheduled_message_not_found",
@@ -557,6 +558,7 @@
     "That pipeline has no stages yet. Add one under Opportunities first.": "that_pipeline_has_no_stages_yet",
     "That pipeline is not in this sub-account.": "that_pipeline_not_in_this_sub",
     "That pipeline wasn't found in this sub-account.": "that_pipeline_was_not_found_in",
+    "That plan is no longer offered. Choose one of the current packages.": "that_plan_no_longer_offered_choose",
     "That recording belongs to another account.": "that_recording_belongs_another_account",
     "That return address is not allowed.": "that_return_address_not_allowed",
     "That section no longer exists.": "that_section_no_longer_exists",
@@ -950,6 +952,15 @@
         "account",
         "label",
         "account_"
+      ]
+    },
+    {
+      "key": "this_sub_account_has_reached_count",
+      "english": "This sub-account has reached the {{count}} contacts its {{plan}} plan allows. Upgrade the agency's plan in Settings → Billing to add more.",
+      "regex": "^This sub-account has reached the ([\\s\\S]+?) contacts its ([\\s\\S]+?) plan allows\\. Upgrade the agency's plan in Settings → Billing to add more\\.$",
+      "params": [
+        "count",
+        "plan"
       ]
     },
     {

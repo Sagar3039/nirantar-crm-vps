@@ -30,9 +30,16 @@ import { cn } from "@/lib/utils";
 import LegalLinks from "@/components/app/LegalLinks";
 import { Trans, useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
+import { bestSavingPercent, catalogIntervals, intervalMonths, planPerMonth, planSaving, planTotal } from "@/lib/planPricing";
 
 /** Plan features compared on the plan cards (keys are the catalogue's feature flags). */
 const FEATURE_KEYS = ["white_label", "api_access", "snapshots", "rebilling", "rebilling_markup", "saas_mode", "priority_support"];
+/** The plan that gets the "Most Popular" badge. */
+const POPULAR_PLAN = "package_2";
+/** Billing-period labels: "Monthly" / "Quarterly" / "Yearly", "/ month" / "/ quarter" / "/ year". */
+const INTERVAL_LABEL = { monthly: "agency.plan.monthly", quarterly: "agency.plan.quarterly", yearly: "agency.plan.yearly" };
+const PRICE_PER = { monthly: "agency.plan.price_per_month", quarterly: "agency.plan.price_per_quarter", yearly: "agency.plan.price_per_year" };
+const intervalLabel = (t, interval) => t(INTERVAL_LABEL[interval] || INTERVAL_LABEL.monthly);
 /** "Everything in Starter, plus: Memberships, App Marketplace" - what a plan adds over the previous one. */
 const modulesAdded = (plans, i) => {
   const prev = i === 0 ? [] : plans[i - 1].modules;
@@ -212,7 +219,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                 <div>
                   <dt className="text-[12px] text-ink-3">{t("agency.plan.price")}</dt>
                   <dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">
-                    {account.interval === "yearly" ? t("agency.plan.price_per_year", { price: money(price) }) : t("agency.plan.price_per_month", { price: money(price) })}
+                    {t(PRICE_PER[account.interval] || PRICE_PER.monthly, { price: money(price) })}
                     {account.addons.length > 0 && <span className="text-ink-3"> · {t("agency.plan.incl_addons", { count: account.addons.length, n: formatNumber(account.addons.length) })}</span>}
                   </dd>
                 </div>
@@ -220,7 +227,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <dt className="text-[12px] text-ink-3">{account.cancel_at_period_end ? t("agency.plan.cancels_on") : t("agency.plan.renews_on")}</dt>
                   <dd className={cn("mt-0.5 text-[13.5px] tabular-nums", account.cancel_at_period_end ? "text-red-300" : "text-ink")}>{fmtDate(account.current_period_end)}</dd>
                 </div>
-                <div><dt className="text-[12px] text-ink-3">{t("agency.plan.billing_cycle")}</dt><dd className="mt-0.5 text-[13.5px] text-ink">{account.interval === "yearly" ? t("agency.plan.yearly") : t("agency.plan.monthly")}</dd></div>
+                <div><dt className="text-[12px] text-ink-3">{t("agency.plan.billing_cycle")}</dt><dd className="mt-0.5 text-[13.5px] text-ink">{intervalLabel(t, account.interval)}</dd></div>
               </>
             )}
           </dl>
@@ -244,15 +251,19 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
           <Segmented
             value={interval}
             onChange={setInterval_}
-            items={[{ key: "monthly", label: t("agency.plan.monthly") }, { key: "yearly", label: t("agency.plan.yearly_free_months", { count: catalog.yearly_discount_months, n: formatNumber(catalog.yearly_discount_months) }) }]}
+            items={catalogIntervals(catalog).map((key) => {
+              const save = bestSavingPercent(catalog.plans, key);
+              return { key, label: save > 0 ? t("agency.plan.interval_save", { period: intervalLabel(t, key), percent: formatNumber(save) }) : intervalLabel(t, key) };
+            })}
           />
         }
       >
-        <div className="grid gap-3 lg:grid-cols-3">
+        <div className={cn("grid gap-3", catalog.plans.length > 3 ? "md:grid-cols-2 xl:grid-cols-4" : "lg:grid-cols-3")}>
           {catalog.plans.map((plan, idx) => {
             const current = ["active", "past_due"].includes(account.status) && account.plan_id === plan.id && account.interval === interval;
-            const p = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
-            const popular = plan.id === "unlimited";
+            const p = planTotal(plan, interval);
+            const saving = planSaving(plan, interval);
+            const popular = plan.id === POPULAR_PLAN;
             return (
               <div key={plan.id} className={cn("flex flex-col rounded-xl border p-5", popular ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
                 <div className="flex items-center justify-between gap-2">
@@ -261,8 +272,12 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                 </div>
                 <p className="mt-1 min-h-10 text-[12.5px] text-ink-3">{plan.tagline}</p>
                 <p className="mt-4 flex items-baseline gap-1">
-                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(p, planCurrency, { trimZeros: true })}</span>
-                  <span className="text-[12.5px] text-ink-3">{interval === "yearly" ? t("agency.plan.per_year") : t("agency.plan.per_month")}</span>
+                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(planPerMonth(plan, interval), planCurrency, { trimZeros: true })}</span>
+                  <span className="text-[12.5px] text-ink-3">{t("agency.plan.per_month")}</span>
+                </p>
+                <p className="mt-1 min-h-[2.5rem] text-[12px] leading-5 text-ink-3 tabular-nums">
+                  {t(`agency.plan.billed_${interval in INTERVAL_LABEL ? interval : "monthly"}`, { total: fmtMoney(p, planCurrency, { trimZeros: true }) })}
+                  {saving > 0 && <span className="block text-emerald-300">{t(`agency.plan.saves_${interval}`, { amount: fmtMoney(saving, planCurrency, { trimZeros: true }) })}</span>}
                 </p>
                 <Button className="mt-4 w-full" variant={!current && popular ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
                   {quoting === plan.id && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
@@ -272,8 +287,14 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.sub_accounts, "sub_accounts")}</li>
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.users, "users")}</li>
                   <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{limitLabel(t, plan.limits.contacts, "contacts")}</li>
-                  <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{idx === 0 ? t("agency.plan.core_tools") : t("agency.plan.everything_in", { plan: catalog.plans[idx - 1].name })}</li>
-                  <li className="-mt-1 pl-5 text-[12px] leading-5 text-ink-3">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ") || "-"}</li>
+                  {idx === 0 || modulesAdded(catalog.plans, idx).length > 0 ? (
+                    <>
+                      <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{idx === 0 ? t("agency.plan.core_tools") : t("agency.plan.everything_in", { plan: catalog.plans[idx - 1].name })}</li>
+                      <li className="-mt-1 pl-5 text-[12px] leading-5 text-ink-3">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ") || "-"}</li>
+                    </>
+                  ) : (
+                    <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{t("agency.plan.same_tools_as", { plan: catalog.plans[idx - 1].name })}</li>
+                  )}
                   {FEATURE_KEYS.map((k) => (
                     <li key={k} className={cn("flex gap-2", !plan.features[k] && "text-ink-4")}>
                       {plan.features[k]
@@ -293,7 +314,7 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{confirm?.quote.mode === "change" ? t("agency.confirm.title_change") : t("agency.confirm.title_subscribe")}</DialogTitle>
-            <DialogDescription>{confirm?.plan.name} · {interval === "yearly" ? t("agency.plan.yearly") : t("agency.plan.monthly")}</DialogDescription>
+            <DialogDescription>{confirm?.plan.name} · {intervalLabel(t, interval)}</DialogDescription>
           </DialogHeader>
           {confirm && (
             <div className="space-y-3">
@@ -434,7 +455,7 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {catalog.addons.map((a) => {
           const on = account.addons.includes(a.id);
-          const price = a.price_monthly * (account.interval === "yearly" ? 12 : 1);
+          const price = a.price_monthly * intervalMonths(account.interval);
           return (
             <div key={a.id} className={cn("flex flex-col rounded-xl border p-5", on ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
               <div className="flex items-start justify-between gap-2">
@@ -443,7 +464,7 @@ export function AddonsList({ target, account, catalog, reload, provider = null, 
               </div>
               <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
-                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> {account.interval === "yearly" ? t("agency.addons.per_yr") : t("agency.addons.per_mo")}</span></span>
+                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> {t(account.interval === "yearly" ? "agency.addons.per_yr" : account.interval === "quarterly" ? "agency.addons.per_qtr" : "agency.addons.per_mo")}</span></span>
                 <Button size="sm" variant={on ? "outline" : "default"} disabled={!canBuy} {...busyButtonProps(busy === a.id)}
                   onClick={(e) => toggle(a, !on, e.currentTarget)}>
                   {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
