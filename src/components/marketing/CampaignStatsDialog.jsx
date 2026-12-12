@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { SkeletonStats } from "@/components/ui/skeleton";
 import { buildCampaignStats } from "@/lib/campaignStatsModel";
 import { pgCampaignStats } from "@/lib/marketingApi";
 import { useTranslation } from "@/i18n/react";
@@ -37,12 +38,7 @@ export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {loading && (
-            <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3" role="status">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" />
-              {t("campaigns.stats.loading")}
-            </div>
-          )}
+          {loading && <SkeletonStats count={4} grid="grid grid-cols-2 gap-3" label={t("campaigns.stats.loading")} />}
           {error && (
             <p className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-[12.5px] text-red-300" role="alert">
               <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />

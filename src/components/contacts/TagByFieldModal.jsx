@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { FormDialog } from "@/components/app/kit";
 import { pgPreviewTagFromField } from "@/lib/contactsApi";
 import { startContactsJob } from "@/lib/contactsWrite";
@@ -136,7 +136,10 @@ export default function TagByFieldModal({ open, onClose, accountId, contactIds =
 
         <div className="rounded-lg border border-line bg-surface-2 p-3" aria-live="polite" data-testid="tag-by-field-preview">
           {loading ? (
-            <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("bulk.tag_by_field.working")}</p>
+            <SkeletonGroup label={t("bulk.tag_by_field.working")}>
+              <Skeleton className="my-1 h-3 w-3/5" />
+              <div className="mt-2.5 flex flex-wrap gap-1.5">{["w-20", "w-28", "w-16", "w-24"].map((width) => <Skeleton key={width} className={`h-[22px] rounded-full ${width}`} />)}</div>
+            </SkeletonGroup>
           ) : error ? (
             <p className="text-[12.5px] text-red-300">{error}</p>
           ) : preview?.too_many ? (

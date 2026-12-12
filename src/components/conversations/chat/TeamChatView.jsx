@@ -12,8 +12,9 @@ import { confirmAction } from "@/components/app/confirm";
 import { mentionedUids } from "@/lib/noteMentions";
 import * as Api from "@/lib/teamChatApi";
 import { cn } from "@/lib/utils";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
-import { Avatar, ChatComposer, ChatLayout, ChatListItem, ChatMessage, MessageScroller, PickList, ThreadHeader } from "./ChatParts";
+import { Avatar, ChatComposer, ChatLayout, ChatListItem, ChatMessage, MessageScroller, MessagesSkeleton, PickList, ThreadHeader } from "./ChatParts";
 import useThread from "./useThread";
 
 const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -67,6 +68,7 @@ export default function TeamChatView({ accountId, myUid, members = [], team, ope
         <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" />{t("teamChat.new")}</Button>
       </div>
       <nav aria-label={t("teamChat.title")} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {!team.loaded && !chats.length && <SkeletonList rows={4} dense divided={false} trailing={false} />}
         {group("channel", t("teamChat.channels"))}
         {group("dm", t("teamChat.direct_messages"))}
         {team.loaded && !chats.length && (
@@ -139,6 +141,7 @@ function TeamThread({ accountId, myUid, chat, title, people, onChanged, onClose,
       </ThreadHeader>
       <MessageScroller lastKey={shown.messages[shown.messages.length - 1]?.id} label={t("teamChat.messages_label", { name: title })} hasMore={shown.hasMore} loadingMore={loadingMore} onLoadMore={older}>
         {shown.failed && <EmptyState compact title={t("teamChat.errors.load")} action={<Button type="button" size="sm" variant="outline" onClick={load}>{t("teamChat.retry")}</Button>} />}
+        {!shown.loaded && <MessagesSkeleton />}
         {shown.loaded && !shown.failed && !shown.messages.length && <p className="px-4 py-8 text-center text-[12.5px] text-ink-3">{t("teamChat.no_messages")}</p>}
         {shown.messages.map((m) => {
           const own = m.sender_id === myUid;

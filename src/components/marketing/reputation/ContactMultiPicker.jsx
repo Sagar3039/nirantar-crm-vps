@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { SearchInput } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { useContactPicker } from "@/hooks/useContactPicker";
 import { useTranslation } from "@/i18n/react";
 
@@ -26,7 +27,7 @@ export default function ContactMultiPicker({ accountId, value, onChange, channel
       {needle.length >= 2 ? (
         <ul className="max-h-48 overflow-y-auto rounded-lg border border-line bg-surface-1">
           {loading || searching ? (
-            <li className="px-3 py-2 text-[12.5px] text-ink-3">{t("pickers.multi.searching")}</li>
+            <li><SkeletonList rows={3} dense avatar={false} trailing={false} divided={false} label={t("pickers.multi.searching")} /></li>
           ) : matches.length === 0 ? (
             <li className="px-3 py-2 text-[12.5px] text-ink-3">{t("pickers.multi.noMatch", { q })}</li>
           ) : matches.map((c) => (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Braces, Briefcase, CalendarClock, Building2, ChevronRight, ExternalLink, KeyRound, Link2, MessageSquare, Search, Sparkles, User, UserCog, Variable } from "lucide-react";
 import { vpsList } from "@/lib/vpsRecords"; // the VPS API only (Firebase is sign-in only)
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { buildMergeCatalog, filterMergeCatalog, mergeTagText } from "@/lib/mergeFieldCatalog";
 import { mergeValue } from "@/lib/templateRender";
 import { cn } from "@/lib/utils";
@@ -175,7 +176,7 @@ export default function MergeFieldPicker({
                   </button>
                 );
               })}
-              {fields === null && <p className="px-2 py-1.5 text-[11.5px] text-ink-4">{t("merge.loading_fields")}</p>}
+              {fields === null && <SkeletonLines lines={2} label={t("merge.loading_fields")} className="px-2 py-2" />}
             </nav>
           )}
 

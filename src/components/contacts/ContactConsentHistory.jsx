@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { pgContactConsentHistory, pgUndoSmsAutoDnd } from "@/lib/contactsApi";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { consentEventLabel, consentSourceLabel, consentStatusLine } from "@/lib/consentHistory";
 import { useTranslation } from "@/i18n/react";
@@ -34,7 +35,7 @@ export default function ContactConsentHistory({ accountId, contactId, refreshKey
   }, [accountId, contactId, refreshKey, reload, t]);
 
   if (error) return <p className="text-[12px] text-ink-3">{error}</p>;
-  if (!data) return <p className="text-[12px] text-ink-3">{t("detail.consent.loading")}</p>;
+  if (!data) return <SkeletonLines lines={3} label={t("detail.consent.loading")} />;
 
   const sourceText = (row) => {
     const s = consentSourceLabel(row);

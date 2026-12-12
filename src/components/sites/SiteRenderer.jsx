@@ -7,6 +7,7 @@ import FormRenderer from "./FormRenderer";
 import { fetchPublicForm } from "./publicApi";
 import { fontCss, resolveLink, safeImage, sectionDef, videoEmbedUrl } from "./blockLibrary";
 import { useTranslation } from "@/i18n/react";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 
 const PAD = {
   none: "py-0",
@@ -104,7 +105,14 @@ function EmbeddedForm({ formId, accountId, forms, ctx, afterSubmit }) {
   }, [formId, accountId, local]);
   if (!formId) return <p className="rounded-lg border border-dashed p-6 text-center opacity-70">{t("renderer.choose_form")}</p>;
   if (state.error) return <p className="rounded-lg border border-dashed p-6 text-center opacity-70">{state.error}</p>;
-  if (!state.form) return <div className="h-48 animate-pulse rounded-xl" style={{ background: "rgba(127,127,127,0.12)" }} aria-label="Loading form…" /* i18n-ignore: visitors */ />;
+  if (!state.form) {
+    // On the customer's own colours: a neutral grey, and no sheen (that one has the CRM's colours).
+    return (
+      <SkeletonGroup label="Loading form…" /* i18n-ignore: visitors */ className="flex flex-col gap-5 after:hidden">
+        {["h-11", "h-11", "h-24", "h-11"].map((h, i) => <Skeleton key={i} className={`${h} w-full animate-pulse rounded-lg`} style={{ background: "rgba(127,127,127,0.14)" }} />)}
+      </SkeletonGroup>
+    );
+  }
   const nextHref = afterSubmit === "next" ? resolveLink("next", ctx) : null;
   return (
     <FormRenderer

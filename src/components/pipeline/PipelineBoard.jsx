@@ -26,6 +26,7 @@ import {
   Lock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonBoard, SkeletonGroup, SkeletonTable } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import {
   DropdownMenu,
@@ -810,18 +811,9 @@ export default function PipelineBoard({
     );
   }
 
-  const skeleton = (
-    <div className="flex gap-3 overflow-hidden" aria-hidden="true">
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="w-[280px] shrink-0 rounded-xl border border-line bg-surface-1 p-2">
-          <div className="mx-1 mb-3 mt-1.5 h-3 w-24 animate-pulse rounded bg-surface-3" />
-          {[0, 1].map((j) => (
-            <div key={j} className="mb-2 h-[76px] animate-pulse rounded-lg border border-line bg-surface-2" />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
+  const skeleton = activeTab === "opportunities" && boardView === "kanban"
+    ? <SkeletonBoard columns={5} label={t("board.page.loading")} />
+    : <SkeletonTable rows={8} cols={5} label={t("board.page.loading")} className="panel" />;
 
   const errorState = (err, what) => (
     <Section>
@@ -880,9 +872,20 @@ export default function PipelineBoard({
   if (data.pipelinesStatus === "loading" || (data.seeding && !pipelines.length)) {
     return (
       <Page width="full" className="min-h-full">
-        <PageHeader title={pageTitle} description={t("board.page.desc_short")} actions={accountPicker} />
-        <p className="sr-only" role="status">{t("board.page.loading")}</p>
-        {skeleton}
+        <PageHeader title={pageTitle} description={t("board.page.desc_short")} actions={accountPicker}>
+          <PageTabs items={TABS} value={activeTab} onChange={setActiveTab} />
+        </PageHeader>
+        <div className="flex flex-col gap-3">
+          {activeTab === "opportunities" && (
+            <SkeletonGroup label={t("board.page.loading")} className="flex flex-wrap items-center gap-2">
+              <Skeleton className="mr-auto h-8 w-44 rounded-lg" />
+              <Skeleton className="h-8 w-52 rounded-lg" />
+              <Skeleton className="h-8 w-20 rounded-lg" />
+              <Skeleton className="h-8 w-20 rounded-lg" />
+            </SkeletonGroup>
+          )}
+          {skeleton}
+        </div>
       </Page>
     );
   }
@@ -952,14 +955,7 @@ export default function PipelineBoard({
   
   const boardBody = () => {
     if (data.dealsStatus === "error") return errorState(data.dealsError, "opportunities");
-    if (data.dealsStatus === "loading") {
-      return (
-        <>
-          <p className="sr-only" role="status">{t("board.page.loading")}</p>
-          {skeleton}
-        </>
-      );
-    }
+    if (data.dealsStatus === "loading") return skeleton;
     if (!stages.length) {
       return (
         <Section>

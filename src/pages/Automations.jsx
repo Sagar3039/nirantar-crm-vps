@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Activity, ArrowUpRight, Play, Plus, RotateCcw, Share2, Users, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import {
   Page, PageHeader, Section, StatCard, StatGrid, EmptyState, Toolbar, SearchInput, NativeSelect, Pagination, FormDialog, Field,
 } from "@/components/app/kit";
@@ -100,12 +101,12 @@ export default function Automations() {
         actions={<Button size="sm" onClick={openCreate} disabled={loading || accounts.length === 0}><Plus aria-hidden="true" /> {t("agency.automations.create")}</Button>}
       />
 
-      {!loading && !error && (
+      {!error && (
         <StatGrid>
-          <StatCard label={t("agency.automations.stat_workflows")} value={items.length} icon={Zap} />
-          <StatCard label={t("agency.automations.stat_published")} value={totals.published} icon={Play} />
-          <StatCard label={t("agency.automations.stat_active")} value={formatNumber(totals.active)} hint={t("agency.automations.stat_enrolled", { n: formatNumber(totals.enrolled) })} icon={Users} />
-          <StatCard label={t("agency.automations.stat_accounts")} value={new Set(items.map((w) => w.sub_account_id)).size} icon={Activity} />
+          <StatCard label={t("agency.automations.stat_workflows")} value={loading ? <SkeletonInline /> : items.length} icon={Zap} />
+          <StatCard label={t("agency.automations.stat_published")} value={loading ? <SkeletonInline /> : totals.published} icon={Play} />
+          <StatCard label={t("agency.automations.stat_active")} value={loading ? <SkeletonInline /> : formatNumber(totals.active)} hint={loading ? <SkeletonInline className="w-24" /> : t("agency.automations.stat_enrolled", { n: formatNumber(totals.enrolled) })} icon={Users} />
+          <StatCard label={t("agency.automations.stat_accounts")} value={loading ? <SkeletonInline /> : new Set(items.map((w) => w.sub_account_id)).size} icon={Activity} />
         </StatGrid>
       )}
 

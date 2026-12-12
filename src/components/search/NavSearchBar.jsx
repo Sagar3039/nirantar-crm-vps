@@ -47,6 +47,7 @@ import { scopedList } from "@/lib/accountDocs";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
 import { useContactPicker } from "@/hooks/useContactPicker";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { SOURCE_MAX, dealSearchParts, digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
 import { fetchDeals, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
 import { defaultCurrency } from "@/lib/localeDefaults";
@@ -1119,10 +1120,17 @@ export default function NavSearchBar({
           <div id={listboxId} role="listbox" aria-label={t("nav_bar.results_label")} className="max-h-[50vh] flex-1 overflow-y-auto p-1">
             {orderedResults.length === 0 ? (
               busy ? (
-                <div className="flex items-center justify-center gap-2 px-4 py-8 text-[13px] text-ink-3">
-                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  {loading ? t("nav_bar.loading_results") : t("nav_bar.searching")}
-                </div>
+                <SkeletonGroup label={loading ? t("nav_bar.loading_results") : t("nav_bar.searching")}>
+                  {["w-2/5", "w-1/2", "w-1/3"].map((w) => (
+                    <div key={w} className="flex h-[50px] items-center gap-2.5 px-2">
+                      <Skeleton className="h-4 w-4 flex-shrink-0 rounded" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <Skeleton className={cn("h-3", w)} />
+                        <Skeleton className="h-2.5 w-3/5 opacity-60" />
+                      </div>
+                    </div>
+                  ))}
+                </SkeletonGroup>
               ) : (
                 <div className="px-4 py-8 text-center">
                   <p className="text-[13px] font-medium text-ink-2">

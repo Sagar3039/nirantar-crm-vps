@@ -7,6 +7,7 @@ import { contentTheme } from "@/lib/themeModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /**
@@ -78,7 +79,7 @@ export default function StripeCardForm({ publishableKey, clientSecret, onSubmit,
   const stripePromise = useMemo(() => stripeFor(publishableKey), [publishableKey]);
   const [ready, setReady] = useState(false);
   useEffect(() => { let on = true; stripePromise.then((s) => on && setReady(Boolean(s))); return () => { on = false; }; }, [stripePromise]);
-  if (!ready) return <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("shared.card.loading_secure")}</p>;
+  if (!ready) return <SkeletonForm fields={2} label={t("shared.card.loading_secure")} />;
   return (
     <Elements stripe={stripePromise}>
       <Fields clientSecret={clientSecret} onSubmit={onSubmit} onCancel={onCancel} cta={cta} />

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Textarea } from "@/components/ui/textarea";
@@ -307,9 +308,9 @@ export default function AccountAIAgents() {
       {tab === "assistant" ? <AiAssistSettingsCard accountId={accountId} /> : null}
 
       {tab === "agents" ? (
-        <Section flush title={t("agents.list.title")} description={t("agents.list.summary", { count: list.length, active: list.filter((a) => a.status === "active").length })}>
+        <Section flush title={t("agents.list.title")} description={agents === null ? <SkeletonInline className="w-32" /> : t("agents.list.summary", { count: list.length, active: list.filter((a) => a.status === "active").length })}>
           {agents === null ? (
-            <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
+            <SkeletonList rows={3} avatar="square" label={t("common:status.loading")} className="border-t border-line" />
           ) : list.length === 0 ? (
             <EmptyState
               className="border-t border-line"

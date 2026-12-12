@@ -12,6 +12,7 @@ import BulkScheduleFields from "@/components/bulk/BulkScheduleFields";
 import { ActionNameField, ConsentCheckbox, MessageToolbar, SelectedAvatars } from "@/components/bulk/BulkDialogParts";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import TemplatePicker from "./TemplatePicker";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
@@ -95,7 +96,7 @@ export default function BulkWhatsAppModal({ accountId, contactIds, contacts = nu
           {checking && <p className="text-[12px] text-ink-3">{t("bulk.checking")}</p>}
           <ActionNameField id="bulk-wa-name" value={actionName} onChange={setActionName} disabled={busy} />
           {statusLoading ? (
-            <p className="text-[13px] text-ink-3">{t("bulk.loadingSettings")}</p>
+            <SkeletonForm fields={1} button={false} label={t("bulk.loadingSettings")} />
           ) : statusError ? (
             <p role="alert" className="text-[13px] text-red-300">{statusError}</p>
           ) : meta ? (

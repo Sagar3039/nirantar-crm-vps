@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import AgencyPhoneIntegration from "@/components/settings/AgencyPhoneIntegration";
 import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import AgencyCompanySettings from "@/components/settings/AgencyCompanySettings";
@@ -746,15 +747,7 @@ function APIKeys() {
         )}
 
         {loading ? (
-          <div className="border-t border-line">
-            {[0, 1].map((i) => (
-              <div key={i} className="flex h-14 items-center gap-3 border-b border-line px-5 last:border-0">
-                <div className="h-3 w-40 animate-pulse rounded bg-surface-3" />
-                <div className="ml-auto h-3 w-16 animate-pulse rounded bg-surface-3" />
-              </div>
-            ))}
-            <span className="sr-only">{t("page.api_keys.loading")}</span>
-          </div>
+          <SkeletonTable rows={3} cols={4} className="border-t border-line" label={t("page.api_keys.loading")} />
         ) : keys.length === 0 ? (
           <div className="border-t border-line">
             <EmptyState

@@ -6,6 +6,7 @@ import {
   Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, SearchInput,
   NativeSelect, Pagination, FormDialog, Field,
 } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { listScoped } from "@/lib/tenantScope";
 
 /**
@@ -92,9 +93,9 @@ export default function CrossAccountList({
         }
       />
 
-      {stats && !loading && !error && (
+      {stats && !error && (
         <StatGrid className="lg:grid-cols-3">
-          {stats(items).map((s) => <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} />)}
+          {stats(items).map((s) => <StatCard key={s.label} label={s.label} value={loading ? <SkeletonInline className="w-12" /> : s.value} icon={s.icon} />)}
         </StatGrid>
       )}
 
@@ -111,11 +112,7 @@ export default function CrossAccountList({
         </Toolbar>
 
         {loading ? (
-          <div className="divide-y divide-line" aria-busy="true">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex h-12 items-center px-5"><div className="h-3 w-56 animate-pulse rounded bg-surface-3" /></div>
-            ))}
-          </div>
+          <SkeletonTable rows={6} cols={3} />
         ) : error ? (
           <EmptyState icon={Icon} title={`Could not load ${noun}s`} body={`${error} Refresh the page to try again.`} />
         ) : accounts.length === 0 ? (

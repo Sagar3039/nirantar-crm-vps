@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Field, StatusPill } from "@/components/app/kit";
 import { createEmailIdentity, getEmailIdentityStatus } from "@/lib/emailService";
@@ -94,7 +95,9 @@ export default function WorkspaceDomain({ accountId, domain, suggestion = "", on
             </span>
           </div>
           {domain.sending_note && <p role="status" className="text-[12.5px] font-medium text-amber-500">{domain.sending_note}</p>}
-          {domain.verified && domain.records.length > 0 ? (
+          {busy === "load" && !domain.records.length ? (
+            <SkeletonList rows={3} avatar={false} dense label={t("email.domain.checking")} className="rounded-lg border border-line" />
+          ) : domain.verified && domain.records.length > 0 ? (
             <details className="text-[12.5px] text-ink-3">
               <summary className="cursor-pointer text-ink-2">{t("email.domain.show_records")}</summary>
               <div className="mt-2"><DnsRecords records={domain.records} /></div>

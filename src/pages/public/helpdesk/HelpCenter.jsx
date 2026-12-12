@@ -10,9 +10,10 @@
  */
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, ChevronRight, Loader2, MessageCircleQuestion, Search, TriangleAlert } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, MessageCircleQuestion, Search, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonCards, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { BRAND } from "@/lib/brand";
 import { articlePath, categoryPath, HELP_CENTER_PATH, searchPath, setPageSeo } from "@/lib/helpCenterModel";
 import { helpArticle, helpAsk, helpAssistantFeedback, helpCategory, helpHome, helpSearch, helpVote } from "@/lib/helpCenterApi";
@@ -89,7 +90,28 @@ function Problem({ title, body, robots = true }) {
     </div>
   );
 }
-const Loading = ({ label }) => <div className="flex justify-center py-16" role="status" aria-label={label}><Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-ink-3" /></div>;
+/** In grey, what is on its way. `shape`: "list" (articles), "category" or "article". */
+function Loading({ label, shape = "list" }) {
+  if (shape === "list") return <SkeletonList rows={5} avatar={false} trailing={false} className="panel" label={label} />;
+  if (shape === "category") return (
+    <SkeletonGroup label={label} className="flex flex-col gap-6">
+      <Skeleton className="h-2.5 w-40 opacity-60" />
+      <div className="space-y-3"><Skeleton className="h-6 w-64 max-w-full" /><Skeleton className="h-3 w-96 max-w-full opacity-60" /></div>
+      <div className="panel space-y-6 px-5 py-5">{["w-1/2", "w-2/5", "w-3/5", "w-1/3"].map((w) => <div key={w} className="space-y-2.5"><Skeleton className={`h-3.5 ${w}`} /><Skeleton className="h-2.5 w-4/5 opacity-60" /></div>)}</div>
+    </SkeletonGroup>
+  );
+  return (
+    <SkeletonGroup label={label} className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0">
+        <Skeleton className="h-2.5 w-48 opacity-60" />
+        <Skeleton className="mt-4 h-7 w-4/5" />
+        <Skeleton className="mt-4 h-3 w-3/5 opacity-60" />
+        <div className="mt-9 space-y-3.5">{["w-full", "w-[94%]", "w-full", "w-3/5", "w-full", "w-[88%]", "w-full", "w-2/5"].map((w, i) => <Skeleton key={i} className={`h-3 ${w}`} />)}</div>
+      </div>
+      <div className="panel hidden h-fit space-y-4 px-4 py-4 lg:block"><Skeleton className="h-3.5 w-32" />{["w-4/5", "w-3/5", "w-2/3"].map((w) => <Skeleton key={w} className={`h-3 ${w}`} />)}</div>
+    </SkeletonGroup>
+  );
+}
 
 function ArticleList({ items, label }) {
   return (
@@ -162,7 +184,12 @@ function Home() {
         <p className="mt-1 text-[14px] text-ink-3">{t("help.home.subtitle", { brand: BRAND.name })}</p>
         <div className="mx-auto mt-5 max-w-[620px]"><SearchBox large /></div>
       </section>
-      {s.loading ? <Loading label={t("help.home.loading")} /> : s.error ? <Problem title={t("help.home.load_failed")} body={s.error.message} robots={false} /> : (
+      {s.loading ? (
+        <section>
+          <h2 className="text-[16px] font-semibold">{t("help.home.browse")}</h2>
+          <SkeletonCards count={6} grid="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" label={t("help.home.loading")} />
+        </section>
+      ) : s.error ? <Problem title={t("help.home.load_failed")} body={s.error.message} robots={false} /> : (
         <>
           {s.data.categories.length === 0 ? (
             <p className="text-center text-[13.5px] text-ink-3">{t("help.home.empty")}</p>
@@ -226,7 +253,7 @@ function CategoryPage() {
   useEffect(() => {
     if (s.data) setPageSeo({ title: `${s.data.category.name} | ${helpTitle(t)}`, description: s.data.category.description || t("help.category.seo_description", { name: s.data.category.name }), canonical: `${origin()}${categoryPath(s.data.category.slug)}` });
   }, [s.data, t]);
-  if (s.loading) return <Loading label={t("help.category.loading")} />;
+  if (s.loading) return <Loading shape="category" label={t("help.category.loading")} />;
   if (s.error) return s.error.status === 404 ? <Problem title={t("help.category.missing")} body={t("help.category.missing_body")} /> : <Problem title={t("help.category.load_failed")} body={s.error.message} robots={false} />;
   const { category, sections, articles } = s.data;
   return (
@@ -264,7 +291,7 @@ function ArticlePage() {
       },
     });
   }, [a, t]);
-  if (s.loading) return <Loading label={t("help.article.loading")} />;
+  if (s.loading) return <Loading shape="article" label={t("help.article.loading")} />;
   if (s.error) return s.error.status === 404 ? <Problem title={t("help.article.missing")} body={t("help.article.missing_body")} /> : <Problem title={t("help.article.load_failed")} body={s.error.message} robots={false} />;
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">

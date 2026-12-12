@@ -6,8 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState, Field, FormDialog, NativeSelect, Section, StatusPill } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
-import { LoadError, LoadingRows } from "./parts";
+import { LoadError } from "./parts";
 import {
   CHANNEL_LABELS, CHANNEL_ORDER, MATCH_OPS, RECIPIENT_LABELS, ROLE_OPTIONS, delayLabel, emptyAction, emptyRule, fieldsOf, idList, insertField,
   joinDelay, ruleErrors, ruleToForm, splitDelay,
@@ -85,7 +86,11 @@ export default function SystemWorkflowsSection({ api = null }) {
   };
 
   if (error) return <div className="panel"><LoadError message={error} onRetry={load} /></div>;
-  if (!rules || !catalogue) return <div className="panel"><LoadingRows /></div>;
+  if (!rules || !catalogue) return (
+    <Section title={t("systemWorkflows.title")} description={t("systemWorkflows.description")} flush>
+      <SkeletonList rows={6} className="border-t border-line" label={t("common:status.loading")} />
+    </Section>
+  );
 
   return (
     <div className="space-y-4">

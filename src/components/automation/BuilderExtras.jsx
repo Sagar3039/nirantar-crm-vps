@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, History, Loader2, Search, Keyboard, RotateCcw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, History, Search, Keyboard, RotateCcw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { auth } from "@/lib/firebase";
 import { addWorkflowVersion, deleteWorkflowVersion, listWorkflowVersions } from "@/lib/workflowsStore";
@@ -9,6 +9,7 @@ import { Field, NativeSelect, StepIcon, TextInput, formatDateTime } from "./ui";
 import { STEP_BY_TYPE, TRIGGER_BY_TYPE, flattenSteps, isOvernightWindow, isValidTimeZone, stepLabel, describeStep, stripWebhookSecrets, timeWindowHoursValid } from "./workflowModel";
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
+import { SkeletonCards } from "@/components/ui/skeleton";
 
 export const COMMON_TIME_ZONES = [
   "Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Berlin", "Europe/Rome",
@@ -153,7 +154,7 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
       ) : (
         <p className="mb-5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs text-ink-3">{t("builder.versions.viewOnly")}</p>
       )}
-      {!versions ? <div className="py-8 text-center"><Loader2 aria-hidden="true" className="mx-auto h-5 w-5 animate-spin text-ink-3" /></div> : versions.length === 0 ? <p className="text-sm text-ink-3">{t("builder.versions.none")}</p> : (
+      {!versions ? <SkeletonCards count={4} lines={1} grid="flex flex-col gap-2" /> : versions.length === 0 ? <p className="text-sm text-ink-3">{t("builder.versions.none")}</p> : (
         <ul className="space-y-2">
           {versions.map((v) => (
             <li key={v.id} className="rounded-lg border border-line p-3">

@@ -1,9 +1,10 @@
 /** Overview tab of the Workflows page: totals, the busiest workflows and the failures of the last 7 days. */
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Loader2, RotateCcw, Zap } from "lucide-react";
+import { AlertTriangle, RotateCcw, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
 import { StatusPill, formatDateTime } from "@/components/automation/ui";
@@ -50,7 +51,7 @@ export default function WorkflowStats({ accountId, workflows, runs, runsError, o
         <StatCard label={t("list.stats.workflows")} value={workflows.length} hint={t("list.stats.split", { published: totals.published, draft: workflows.length - totals.published })} />
         <StatCard label={t("list.stats.enrolled")} value={formatNumber(totals.enrolled)} hint={t("list.stats.activeNow", { n: formatNumber(totals.active) })} />
         <StatCard label={t("list.stats.completed")} value={`${formatNumber(totals.completed)} · ${formatNumber(totals.goal)}`} hint={t("list.stats.allTime")} />
-        <StatCard label={t("list.stats.failed")} value={runs ? failures.length : "…"} hint={t("list.stats.week", { n: runs ? week.length : "…" })} />
+        <StatCard label={t("list.stats.failed")} value={runs || runsError ? (runs ? failures.length : "…") : <SkeletonInline className="w-10" />} hint={t("list.stats.week", { n: runs ? week.length : "…" })} />
       </StatGrid>
 
       {reviewCount > 0 && (
@@ -91,7 +92,7 @@ export default function WorkflowStats({ accountId, workflows, runs, runsError, o
           {runsError ? (
             <EmptyState compact icon={Zap} title={t("list.stats.loadFailed")} body={t("list.stats.loadFailedBody")} />
           ) : !runs ? (
-            <div className="py-10 text-center text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="mx-auto mb-2 h-5 w-5 animate-spin" />{t("list.stats.loading")}</div>
+            <SkeletonList rows={4} avatar={false} label={t("list.stats.loading")} className="border-t border-line" />
           ) : failures.length === 0 ? (
             <EmptyState compact icon={Zap} title={t("list.stats.noFailed")} body={t("list.stats.noFailedBody")} />
           ) : (

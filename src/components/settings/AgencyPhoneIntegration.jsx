@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm, SkeletonTableRows } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -144,11 +145,11 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
 
   if (loading) {
     return (
-      <Section>
-        <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("phone.agency.loading")}
-        </p>
-      </Section>
+      <div className="max-w-[760px]">
+        <Section title={t("phone.agency.agency_heading")} description={t("phone.agency.agency_description")}>
+          <SkeletonForm fields={4} cols={2} label={t("phone.agency.loading")} className="pt-2" />
+        </Section>
+      </div>
     );
   }
 
@@ -262,11 +263,7 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload, onS
           </thead>
           <tbody>
             {loading ? (
-              [0, 1, 2].map((i) => (
-                <tr key={i} className="h-12 border-b border-line last:border-0">
-                  <td colSpan={5} className="px-5"><div className="h-3 w-48 animate-pulse rounded bg-surface-3" /></td>
-                </tr>
-              ))
+              <SkeletonTableRows rows={5} cols={5} label={t("phone.agency.loading")} />
             ) : filtered.length === 0 ? (
               <tr>
                 <td colSpan={5}>

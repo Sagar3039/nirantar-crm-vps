@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Download, Loader2, ShieldAlert, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines, SkeletonList } from "@/components/ui/skeleton";
 import { PageHeader, Section } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { agencyDeletionStatus, requestAgencyDeletion, undoAgencyDeletion } from "@/lib/dataRightsApi";
@@ -67,7 +68,16 @@ export default function AgencyDataDeletion({ agencyId }) {
     <>
       <PageHeader title={t("agency.deletion.title")} description={t("agency.deletion.description")} />
       {error && <p role="alert" className="mb-4 text-[13px] text-red-300">{error}</p>}
-      {!st && !error && <p className="text-[13px] text-ink-3">{t("common:status.loading")}</p>}
+      {!st && !error && (
+        <>
+          <Section title={t("agency.deletion.export_title")} description={t("agency.deletion.export_body")}>
+            <SkeletonList rows={3} avatar={false} dense label={t("common:status.loading")} className="rounded-lg border border-line" />
+          </Section>
+          <Section title={t("agency.deletion.delete_title")} className="mt-6">
+            <SkeletonLines lines={5} label={t("common:status.loading")} />
+          </Section>
+        </>
+      )}
       {st && (
         <>
           <Section title={t("agency.deletion.export_title")} description={t("agency.deletion.export_body")}>

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FileSignature, Plus, ChevronRight, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { roleLockHelp } from "@/lib/accessRequests";
@@ -90,9 +91,7 @@ export default function ContactContracts({ accountId, contactId, contact }) {
       </div>
 
       {loading ? (
-        <div className="space-y-2" aria-busy="true" aria-label={t("manage.contact.loading")}>
-          {[0, 1].map((i) => <div key={i} className="h-14 animate-pulse rounded-xl bg-surface-2" />)}
-        </div>
+        <SkeletonCards count={2} lines={1} grid="flex flex-col gap-2" label={t("manage.contact.loading")} />
       ) : error ? (
         <p className="rounded-xl border border-line px-3 py-3 text-[12.5px] text-ink-3">
           {t("manage.contact.loadFailed")}{" "}

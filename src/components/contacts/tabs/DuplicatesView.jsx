@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, GitMerge, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Section, EmptyState, Segmented, StatusPill, Pagination } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { findDuplicateGroups, defaultFieldChoices } from "@/lib/crmModel";
@@ -91,9 +92,7 @@ export default function DuplicatesView({ accountId, contacts = [], onReview, onM
           <EmptyState icon={Copy} title={t("duplicates.error_title")} body={remote.error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>{t("duplicates.try_again")}</Button>} />
         </div>
       ) : large && remote.loading && !groups.length ? (
-        <p className="flex items-center justify-center gap-2 border-t border-line px-5 py-12 text-[13px] text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("duplicates.comparing")}
-        </p>
+        <SkeletonList rows={5} avatar={false} label={t("duplicates.comparing")} className="border-t border-line" />
       ) : groups.length === 0 ? (
         <div className="border-t border-line">
           <EmptyState icon={Copy} title={t("duplicates.empty.title")} body={t(`duplicates.empty.${by === "any" ? "body" : `body_${by}`}`)} />

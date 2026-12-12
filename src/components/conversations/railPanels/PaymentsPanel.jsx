@@ -10,6 +10,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import { Segmented, StatusPill } from "@/components/app/kit";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import PaymentLinkPicker from "@/components/conversations/PaymentLinkPicker";
 import { formatMoney } from "@/lib/money";
 import { defaultCurrency } from "@/lib/localeDefaults";
@@ -75,7 +76,7 @@ export default function PaymentsPanel({ accountId, contactId, contact: given = n
           <>
             <div className="rounded-lg border border-line bg-surface-2/40 px-3 py-2">
               <p className="text-[11.5px] text-ink-3">{t("rail.payments.total_paid")}</p>
-              <p className="text-[15px] font-semibold tabular-nums text-ink">{totals.length ? totals.map((x) => formatMoney(x.cents, x.currency)).join(" · ") : formatMoney(0, defaultCurrency())}</p>
+              <p className="text-[15px] font-semibold tabular-nums text-ink">{list.loading ? <SkeletonInline className="w-20" label={t("rail.common.loading")} /> : totals.length ? totals.map((x) => formatMoney(x.cents, x.currency)).join(" · ") : formatMoney(0, defaultCurrency())}</p>
             </div>
             <Segmented
               aria-label={t("rail.payments.show")}

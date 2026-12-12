@@ -4,6 +4,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock, MessageSquare, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines, SkeletonList } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
@@ -282,9 +283,9 @@ export default function SubAccountPhoneSystem({ canEdit = true }) {
   };
 
   if (loading) return (
-    <div className="flex items-center justify-center py-20">
-      <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
-      <span className="sr-only">{t("common:status.loading")}</span>
+    <div className="flex flex-col gap-6">
+      <Section><SkeletonLines lines={4} label={t("common:status.loading")} /></Section>
+      <Section flush><SkeletonList rows={3} avatar={false} label={t("common:status.loading")} /></Section>
     </div>
   );
 

@@ -13,6 +13,7 @@ import { auth, functions } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -722,7 +723,7 @@ export default function AccountWorkflowBuilder() {
   const counts = useStepCounts(accountId, workflow?.id, { enabled: loadState === "ready" && (published || totalEnrolled(workflow) > 0) });
 
   // ---- render ---------------------------------------------------------------
-  if (loadState === "loading") return <FullScreen><Loader2 aria-label={t("builderPage.loading")} className="h-6 w-6 animate-spin text-ink-3" /></FullScreen>;
+  if (loadState === "loading") return <BuilderSkeleton label={t("builderPage.loading")} />;
   if (loadState !== "ready") {
     return (
       <FullScreen>
@@ -970,6 +971,38 @@ export default function AccountWorkflowBuilder() {
         />
       )}
     </div>
+  );
+}
+
+/** The builder before the workflow is here: the top bar, the tabs, the tools on the left and a short run of step cards. */
+function BuilderSkeleton({ label }) {
+  return (
+    <SkeletonGroup label={label} className="flex h-full min-h-[60vh] flex-col overflow-hidden bg-canvas">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface-1 px-3 py-1.5">
+        <Skeleton className="ml-2 h-3.5 w-24" />
+        <Skeleton className="h-3.5 w-44 max-md:hidden" />
+        <div className="flex items-center gap-2"><Skeleton className="h-8 w-20 rounded-lg max-sm:hidden" /><Skeleton className="h-8 w-36 rounded-lg" /></div>
+      </div>
+      <div className="flex h-10 shrink-0 items-center justify-center gap-6 border-b border-line bg-surface-1">
+        {["w-12", "w-14", "w-24", "w-20"].map((w) => <Skeleton key={w} className={cn("h-3", w)} />)}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface-1 py-3">
+          {[0, 1, 2, 3].map((i) => <span key={i} className="p-2.5"><Skeleton className="h-5 w-5" /></span>)}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col items-center overflow-hidden px-4 pt-12">
+          {["w-3/5", "w-2/5", "w-1/2", "w-2/5"].map((w, i) => (
+            <div key={i} className="flex w-[300px] max-w-full flex-col items-center">
+              {i > 0 && <span aria-hidden="true" className="h-10 w-px bg-line-2" />}
+              <div className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface-1 px-3.5 py-3">
+                <Skeleton className="h-8 w-8 shrink-0 rounded-lg" />
+                <div className="min-w-0 flex-1 space-y-2"><Skeleton className={cn("h-3", w)} /><Skeleton className="h-2.5 w-3/4 opacity-60" /></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </SkeletonGroup>
   );
 }
 

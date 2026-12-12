@@ -1,0 +1,105 @@
+/*
+ * How the CRM moves: hover, press, opening, closing and changing page. Short (120 to 320 ms), small (a few pixels), and
+ * the same on every screen, so it lives here and not on each button.
+ *
+ * Everything is under html[data-app-motion], which only the signed-in CRM and its sign-in page set (useAppMotion in
+ * src/lib/motion/appMotion.js): the website, customers' own sites, booking and payment pages are not touched.
+ * Keyframes use translate / scale / rotate, not transform: they add to the Tailwind transforms an element already has.
+ * src/index.css settles all of it at once for people who ask their computer for less motion.
+ */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+
+@keyframes app-fade { from { opacity: 0; } }
+@keyframes app-rise { from { opacity: 0; translate: 0 8px; } }
+@keyframes app-pop { from { opacity: 0; scale: 0.975; translate: 0 4px; } }
+@keyframes app-drop { from { opacity: 0; scale: 0.98; translate: 0 -4px; } }
+@keyframes app-check { from { opacity: 0; scale: 0.4; } }
+@keyframes app-ring { 20% { rotate: 11deg; } 45% { rotate: -9deg; } 70% { rotate: 5deg; } }
+
+/* ------------------------------------------------------------------ the page ------------------------------------------------------------------ */
+
+/* A new page: it fades in, and its parts (heading, filters, panels) rise one after the other. A part that moves in its
+   own way (a placeholder, a spinner, a window) is left to it. */
+html[data-app-motion] main[data-page] > :not(.skeleton-group) { animation: app-fade 0.22s ease-out backwards; }
+html[data-app-motion] main[data-page] > :not(.skeleton-group) > :where(:not(.skeleton-group, [class*="animate-"], .fixed, [data-state])) { animation: app-rise 0.36s var(--rise-delay, 0s) var(--ease-out) backwards; }
+:where(main[data-page] > *) > :nth-child(2) { --rise-delay: 0.04s; }
+:where(main[data-page] > *) > :nth-child(3) { --rise-delay: 0.08s; }
+:where(main[data-page] > *) > :nth-child(n + 4) { --rise-delay: 0.11s; }
+
+/* ------------------------------------------------------------------ hover and press ------------------------------------------------------------------ */
+
+/* Colours, borders and shadows never snap. (No weight of its own: a class such as transition-none still wins.) */
+:where(html[data-app-motion]) :where(button, a, input, select, textarea, summary, label, tr, li, [role="button"], [role="tab"], [role="radio"], [role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="switch"], [role="checkbox"]) {
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease, outline-color 0.16s ease, fill 0.16s ease, stroke 0.16s ease, scale 0.16s var(--ease-out), translate 0.16s var(--ease-out);
+}
+/* Elements with a Tailwind transition of their own keep it, and move smoothly too. */
+html[data-app-motion] :is(button, a, [role="button"]).transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, box-shadow, scale, translate;
+}
+
+/* Pressing: the thing gives a little. Never on what is being dragged, nor on switches (their thumb moves). */
+html[data-app-motion] :is(button, [role="button"]):not(:disabled, [aria-disabled="true"], [draggable="true"], [role="switch"], [role="checkbox"], [data-no-press], [data-rfd-drag-handle-draggable-id]):active { scale: 0.975; transition-duration: 0.06s; }
+html[data-app-motion] :is(button, [role="button"]).w-full:not(:disabled, [draggable="true"], [data-rfd-drag-handle-draggable-id]):active { scale: 0.99; }
+html[data-app-motion] :is(input[type="checkbox"], input[type="radio"]):active { scale: 0.88; }
+html[data-app-motion] [role="switch"]:active > span { scale: 1.08 0.94; }
+
+@media (hover: hover) {
+  /* Cards that open something */
+  html[data-app-motion] :is(a, button).panel-hover:hover { box-shadow: 0 10px 28px -14px var(--shade-50); }
+
+  /* Icons answer the pointer, each in its own way */
+  :where(html[data-app-motion]) :where(button, a, [role="menuitem"], summary) :where(svg):where(:not(.animate-spin)) { transition: color 0.16s ease, translate 0.22s var(--ease-out), rotate 0.28s var(--ease-out), scale 0.22s var(--ease-out), transform 0.2s var(--ease-out); }
+  html[data-app-motion] :is(button, a) > svg.transition-transform { transition-property: transform, translate, rotate, scale; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-arrow-right, svg.lucide-chevron-right:not([class*="rotate-"])) { translate: 2px 0; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-arrow-left, svg.lucide-chevron-left) { translate: -2px 0; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-external-link, svg.lucide-arrow-up-right, svg.lucide-send) { translate: 1.5px -1.5px; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-download, svg.lucide-import) { translate: 0 1.5px; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-upload, svg.lucide-share) { translate: 0 -1.5px; }
+  html[data-app-motion] :is(button, a):hover > svg.lucide-plus { rotate: 90deg; }
+  html[data-app-motion] :is(button, a):hover > svg.lucide-x { rotate: 90deg; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-refresh-cw, svg.lucide-rotate-cw):not(.animate-spin) { rotate: 60deg; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-rotate-ccw, svg.lucide-history) { rotate: -45deg; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-settings, svg.lucide-cog) { rotate: 40deg; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-pencil, svg.lucide-pen, svg.lucide-square-pen) { rotate: -8deg; }
+  html[data-app-motion] :is(button, a):hover > :is(svg.lucide-trash-2, svg.lucide-trash) { rotate: 6deg; }
+  html[data-app-motion] :is(button, a):hover > svg.lucide-star { rotate: 18deg; }
+  html[data-app-motion] button:hover > svg.lucide-bell { animation: app-ring 0.5s ease-in-out; }
+  /* the sidebar */
+  html[data-app-motion] aside :is(a, button):hover svg:first-child { scale: 1.1; }
+}
+
+/* ------------------------------------------------------------------ tabs and switches ------------------------------------------------------------------ */
+
+/* The marker of the open tab slides over (src/lib/motion/glide.js). While it moves, the tab's own fill steps aside. */
+[data-glide] { transition: none !important; }
+[data-glide="on"] { position: relative; isolation: isolate; background-color: transparent !important; box-shadow: none !important; }
+[data-glide="on"]::before { content: ""; position: absolute; inset: 0 auto auto 0; width: 100%; height: 100%; z-index: -1; border-radius: inherit; background: var(--glide-fill); pointer-events: none; }
+html[data-app-motion] aside a[aria-current="page"] > span[aria-hidden="true"]:first-child:empty { animation: app-fade 0.3s 0.12s ease-out backwards; }
+
+html[data-app-motion] [role="progressbar"] > * { transition: width 0.45s var(--ease-out), transform 0.45s var(--ease-out); }
+html[data-app-motion] [role="checkbox"][data-state="checked"] svg { animation: app-check 0.2s var(--ease-spring); }
+
+/* ------------------------------------------------------------------ things that open ------------------------------------------------------------------ */
+
+/* Menus, pickers and tooltips grow out of what opened them. */
+html[data-app-motion] [data-radix-popper-content-wrapper] > * { transform-origin: var(--radix-popper-transform-origin); animation-timing-function: var(--ease-out); }
+html[data-app-motion] [data-radix-popper-content-wrapper] > [data-state="open"] { animation-duration: 0.16s; }
+html[data-app-motion] [data-radix-popper-content-wrapper] > [data-state="closed"] { animation-duration: 0.11s; }
+
+html[data-app-motion] :is([role="dialog"], [role="alertdialog"])[data-state="open"] { animation-timing-function: var(--ease-out); }
+
+/* Windows and menus written by hand (no Radix state of their own) */
+html[data-app-motion] .fixed.inset-0:not([data-state], [class*="animate-"], .skeleton-group) { animation: app-fade 0.18s ease-out backwards; }
+html[data-app-motion] .fixed.inset-0:not([data-state], .skeleton-group) > :is([class*="max-w-"][class*="rounded"], [role="dialog"]):not([class*="animate-"]) { animation: app-pop 0.24s var(--ease-out) backwards; }
+html[data-app-motion] .absolute:is(.z-50, .z-40, .z-30, .z-20)[class*="shadow"][class*="rounded"]:not([data-state], [class*="animate-"]) { animation: app-drop 0.16s var(--ease-out) backwards; }
+
+html[data-app-motion] details[open] > :not(summary) { animation: app-drop 0.2s var(--ease-out); }
+html[data-app-motion] #content-overlay-slot > * { animation: app-rise 0.26s var(--ease-out) backwards; }
+
+/* What went wrong or right shows up gently */
+html[data-app-motion] main :is([role="alert"], [role="status"]):not(.skeleton-group, .sr-only, [class*="animate-"]) { animation: app-fade 0.2s ease-out backwards; }

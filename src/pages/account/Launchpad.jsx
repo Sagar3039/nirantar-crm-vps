@@ -42,6 +42,7 @@ import { formatNumber } from "@/i18n/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Page, PageHeader, Section, Segmented, EmptyState, StatusPill } from "@/components/app/kit";
 
@@ -588,9 +589,22 @@ export default function Launchpad() {
   if (loading) {
     return (
       <Page width="narrow">
-        <PageHeader title={t("launchpad.title")} description={t("common:status.loading")} />
-        <div className="panel h-[120px] animate-pulse" />
-        <div className="panel h-[420px] animate-pulse" />
+        <PageHeader title={t("launchpad.title")} description={t("launchpad.description")} />
+        <Section>
+          <SkeletonGroup label={t("common:status.loading")}>
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="mt-3 h-6 w-48" />
+            <Skeleton className="mt-5 h-1.5 w-full rounded-full" />
+            <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
+              {["w-20", "w-14", "w-16", "w-24"].map((w) => (
+                <div key={w} className="space-y-2.5 bg-surface-1 px-4 py-3.5"><Skeleton className={`h-2.5 ${w}`} /><Skeleton className="h-4 w-10" /></div>
+              ))}
+            </div>
+          </SkeletonGroup>
+        </Section>
+        <Section flush title={t("launchpad.stepsTitle")}>
+          <SkeletonList rows={8} className="border-t border-line" />
+        </Section>
       </Page>
     );
   }

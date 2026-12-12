@@ -508,6 +508,9 @@
     },
     "header": {
       "loading": "Loading contact…",
+      "missing_title": "This contact could not be opened",
+      "missing_body": "It may have been deleted, or the connection dropped. Try again, or go back to the list.",
+      "all_contacts": "All contacts",
       "profile_fallback": "Contact Profile",
       "breadcrumb": "Breadcrumb",
       "contacts": "Contacts",

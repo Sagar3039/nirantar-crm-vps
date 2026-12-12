@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import SlotPicker, { slotRangeForMonth, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots, warmUpBooking } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
@@ -275,11 +276,34 @@ export default function PublicBooking() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
-        <div className="flex flex-col items-center gap-3 text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
-          <p className="text-[13px]">{t("publicBooking.loading")}</p>
-        </div>
+      <div className={isEmbedded ? "bg-canvas" : "min-h-screen bg-canvas px-4 py-8 sm:py-14"}>
+        <main className="mx-auto w-full max-w-[1000px]">
+          <SkeletonGroup label={t("publicBooking.loading")} className="panel grid lg:grid-cols-[300px_minmax(0,1fr)]">
+            <div className="flex flex-col gap-5 border-b border-line p-6 lg:border-b-0 lg:border-r">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-10 w-10 flex-shrink-0 rounded-lg" />
+                <div className="flex-1 space-y-2"><Skeleton className="h-2.5 w-24 opacity-60" /><Skeleton className="h-3 w-32" /></div>
+              </div>
+              <Skeleton className="h-6 w-4/5" />
+              <div className="space-y-3"><Skeleton className="h-3 w-28" /><Skeleton className="h-3 w-40" /></div>
+            </div>
+            <div className="min-w-0 p-6">
+              <Skeleton className="mb-5 h-3.5 w-36" />
+              <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_220px]">
+                <div>
+                  <Skeleton className="mb-5 h-3.5 w-28" />
+                  <div className="grid grid-cols-7 gap-1">
+                    {Array.from({ length: 42 }, (_, i) => <div key={i} className="grid h-10 place-items-center"><Skeleton className="h-7 w-7 rounded-lg" /></div>)}
+                  </div>
+                </div>
+                <div className="hidden space-y-2 md:block">
+                  <Skeleton className="mb-4 h-3 w-32" />
+                  {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}
+                </div>
+              </div>
+            </div>
+          </SkeletonGroup>
+        </main>
       </div>
     );
   }

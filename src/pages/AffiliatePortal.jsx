@@ -3,6 +3,7 @@ import { Handshake, Copy, Users, UserCheck, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyAffiliate } from "@/lib/agencyApi";
 import { useTranslation, Trans } from "@/i18n/react";
@@ -59,7 +60,21 @@ export default function AffiliatePortal() {
       />
 
       {loading ? (
-        <Section><p className="text-[13px] text-ink-3">{t("agency.affiliate.loading")}</p></Section>
+        <>
+          <StatGrid className="lg:grid-cols-2">
+            <StatCard label={t("agency.affiliate.stat_signups")} value={<SkeletonInline />} icon={Users} />
+            <StatCard label={t("agency.affiliate.stat_active")} value={<SkeletonInline />} icon={UserCheck} />
+          </StatGrid>
+          <Section title={t("agency.affiliate.link_title")} description={t("agency.affiliate.link_desc")}>
+            <SkeletonGroup label={t("agency.affiliate.loading")}>
+              <Skeleton className="h-9 w-full rounded-lg" />
+              <Skeleton className="mt-3 h-2.5 w-56 max-w-full opacity-60" />
+            </SkeletonGroup>
+          </Section>
+          <Section title={t("agency.affiliate.referred")} flush>
+            <SkeletonTable rows={4} cols={3} />
+          </Section>
+        </>
       ) : error ? (
         <Section><EmptyState icon={Handshake} title={t("agency.affiliate.load_failed")} body={t("agency.affiliate.load_failed_body", { error })} /></Section>
       ) : (

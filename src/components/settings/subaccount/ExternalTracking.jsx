@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Section, Field } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -60,7 +61,16 @@ export default function ExternalTracking({ accountId, canEdit }) {
     }
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) {
+    return (
+      <Section title={t("tracking.title")} description={t("tracking.description")}>
+        <SkeletonGroup label={t("common:status.loading")} className="space-y-4">
+          <div className="space-y-2"><Skeleton className="h-2.5 w-32" /><Skeleton className="h-44 w-full rounded-lg" /></div>
+          <div className="space-y-2"><Skeleton className="h-2.5 w-32" /><Skeleton className="h-36 w-full rounded-lg" /></div>
+        </SkeletonGroup>
+      </Section>
+    );
+  }
 
   return (
     <Section

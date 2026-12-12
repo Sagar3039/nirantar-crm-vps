@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonStats, SkeletonTable } from "@/components/ui/skeleton";
 import { Section, StatGrid, StatCard, EmptyState } from "@/components/app/kit";
 import { formatBytes, errorText } from "./api";
 import { mediaCall } from "@/components/marketing/media/mediaApi";
@@ -33,7 +34,14 @@ export default function MediaStorageUsage({ accountId }) {
 
   useEffect(() => { load(); }, [accountId]);
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) {
+    return (
+      <>
+        <SkeletonStats count={2} label={t("common:status.loading")} />
+        <Section flush title={t("subMedia.by_type")}><SkeletonTable rows={4} cols={2} header={false} label={t("common:status.loading")} /></Section>
+      </>
+    );
+  }
   if (error) {
     return (
       <Section>

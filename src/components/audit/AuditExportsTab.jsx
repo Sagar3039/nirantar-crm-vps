@@ -3,6 +3,7 @@ import { Download, FileDown, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Section, StatusPill } from "@/components/app/kit";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import catalog from "@/lib/auditCatalog";
 import { downloadAuditExport, listAuditExports } from "@/lib/auditLogApi";
 import { exportStatus, formatAuditTime, formatBytes, moduleLabel } from "@/lib/auditLogModel";
@@ -71,7 +72,7 @@ export default function AuditExportsTab({ target, timeZone, refreshKey = 0 }) {
       {error ? (
         <EmptyState compact icon={FileDown} title={t("logs.exports.error_title")} body={error} action={<Button size="sm" variant="outline" onClick={() => load()}>{t("logs.actions.try_again")}</Button>} />
       ) : loading && !items.length ? (
-        <p className="px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
+        <SkeletonTable rows={4} cols={5} label={t("common:status.loading")} />
       ) : !items.length ? (
         <EmptyState compact icon={FileDown} title={t("logs.exports.empty_title")} body={t("logs.exports.empty_body")} />
       ) : (

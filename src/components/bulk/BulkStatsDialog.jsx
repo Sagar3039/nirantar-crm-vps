@@ -11,6 +11,7 @@ import { csvCell, csvFileName } from "@/lib/bulkActionModel";
 import { STATS_TABS, itemCounts, itemRows, recipientStatus, statsCards, statsKind, statusTone } from "@/lib/bulkStatsModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { PageTabs, Pagination, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
@@ -129,7 +130,7 @@ export default function BulkStatsDialog({ view, accountId, onClose }) {
             <div key={c.key} className="rounded-lg border border-line bg-surface-2 px-3 py-2" data-stat={c.key}>
               <p className="text-[11.5px] text-ink-3">{S(`tabs.${c.key}`)}</p>
               <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-                <span className="text-[19px] font-semibold text-ink">{counts ? formatNumber(c.value) : "–"}</span>
+                <span className="text-[19px] font-semibold text-ink">{counts ? formatNumber(c.value) : loading ? <SkeletonInline className="w-10" /> : "–"}</span>
                 {c.pct !== null && <span className={cn("text-[11.5px] font-medium", VALUE_TONE[c.tone])}>{percent(c.pct)}</span>}
               </p>
               {c.sub && <p className="text-[11.5px] tabular-nums text-ink-3">{S("tabs.delivered")} <span className="text-ink-2">{formatNumber(c.sub.value)}</span>{c.sub.pct !== null && ` · ${percent(c.sub.pct)}`}</p>}
@@ -153,8 +154,10 @@ export default function BulkStatsDialog({ view, accountId, onClose }) {
                 ))}
               </tbody>
             </table>
+          ) : loading ? (
+            <SkeletonTable rows={8} cols={columns.length} />
           ) : (
-            <p className="p-8 text-center text-[13px] text-ink-3">{loading ? t("common:status.loading") : kind === "items" && importing ? S("none_problems") : kind === "items" ? S("none_items") : S("none")}</p>
+            <p className="p-8 text-center text-[13px] text-ink-3">{kind === "items" && importing ? S("none_problems") : kind === "items" ? S("none_items") : S("none")}</p>
           )}
           {kind === "items" && rows.length > 0 && view.errorCount > view.errors.length && <p className="px-5 py-2 text-[11.5px] text-ink-3">{t("bulk.actions.drawer.showing_first", { n: view.errors.length, total: formatNumber(view.errorCount) })}</p>}
         </div>

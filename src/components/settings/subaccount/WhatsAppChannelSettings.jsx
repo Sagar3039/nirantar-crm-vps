@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, Copy, Facebook, KeyRound, Loader2, MessageCircle, RefreshCw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonForm, SkeletonGroup } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Field, Section, Segmented, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -324,7 +325,12 @@ export default function WhatsAppChannelSettings({ accountId, canEdit }) {
   return (
     <div className="space-y-6">
       {loading && !status ? (
-        <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>
+        <>
+          <Section title={t("whatsapp.channel.provider_title")} description={t("whatsapp.channel.provider_description")}>
+            <SkeletonGroup label={t("common:status.loading")}><Skeleton className="h-8 w-72 max-w-full rounded-lg" /></SkeletonGroup>
+          </Section>
+          <Section><SkeletonForm fields={3} label={t("common:status.loading")} /></Section>
+        </>
       ) : error ? (
         <Section>
           <div className="flex items-center justify-between gap-4">

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation, Trans } from "@/i18n/react";
 
 /** Up to this many referred contacts are read; above that only the ones with a won opportunity. */
@@ -205,6 +206,8 @@ export default function AffiliateManagerView({ accountId }) {
     );
   });
 
+  const tile = (value) => (loading && !affiliates.length ? <SkeletonInline className="w-16" /> : value);
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -229,10 +232,10 @@ export default function AffiliateManagerView({ accountId }) {
 
       {/* Real KPI Cards */}
       <StatGrid>
-        <StatCard label={t("affiliates.stat.active")} icon={Users} value={totalAffiliates} />
-        <StatCard label={t("affiliates.stat.referrals")} icon={Handshake} value={totalReferrals} />
-        <StatCard label={t("affiliates.stat.sales")} icon={DollarSign} value={money(totalSales)} hint={affiliates.some((a) => a.partialSales) ? t("affiliates.stat.partial") : undefined} />
-        <StatCard label={t("affiliates.stat.payouts")} icon={DollarSign} value={money(totalEarnings)} />
+        <StatCard label={t("affiliates.stat.active")} icon={Users} value={tile(totalAffiliates)} />
+        <StatCard label={t("affiliates.stat.referrals")} icon={Handshake} value={tile(totalReferrals)} />
+        <StatCard label={t("affiliates.stat.sales")} icon={DollarSign} value={tile(money(totalSales))} hint={affiliates.some((a) => a.partialSales) ? t("affiliates.stat.partial") : undefined} />
+        <StatCard label={t("affiliates.stat.payouts")} icon={DollarSign} value={tile(money(totalEarnings))} />
       </StatGrid>
 
       {/* Affiliates List */}
@@ -254,7 +257,7 @@ export default function AffiliateManagerView({ accountId }) {
         {/* Table / Empty State */}
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-10 text-center text-[13px] text-ink-3">{t("affiliates.loading")}</p>
+            <SkeletonTable rows={5} cols={7} label={t("affiliates.loading")} />
           ) : filteredAffiliates.length === 0 ? (
             <EmptyState
               icon={Handshake}

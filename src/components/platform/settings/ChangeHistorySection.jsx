@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, History, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect, Section } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import AuditLogDrawer from "@/components/audit/AuditLogDrawer";
 import { useAuth } from "@/lib/AuthContext";
 import { resolveTimeZone } from "@/lib/localeDefaults";
 import { isPermissionDenied, listAuditEntries } from "@/lib/auditLogApi";
 import { actorView, formatAuditTime } from "@/lib/auditLogModel";
 import { historyFilter, historyFiltersList, historyLine } from "@/lib/platformSettingsModel";
-import { LoadError, LoadingRows } from "./parts";
+import { LoadError } from "./parts";
 import { useTranslation } from "@/i18n/react";
 
 const TARGET = { scope: "agency", agencyId: "platform" };
@@ -48,7 +49,7 @@ export default function ChangeHistorySection({ compact = false, onOpenAll }) {
   const next = () => { if (!data.nextCursor) return; setCursors((c) => [...c.slice(0, page + 1), data.nextCursor]); setPage(page + 1); load(data.nextCursor); };
   const prev = () => { if (page === 0) return; setPage(page - 1); load(cursors[page - 1]); };
 
-  const list = state.loading ? <LoadingRows rows={compact ? 2 : 4} label={t("settings.history.loading")} />
+  const list = state.loading ? <SkeletonList rows={compact ? 3 : 6} label={t("settings.history.loading")} />
     : state.error ? <LoadError message={state.error} onRetry={() => load(cursors[page])} />
       : !data.items.length ? (
         <EmptyState compact icon={History} title={t("settings.history.empty_title")} body={compact ? t("settings.history.empty_compact") : t("settings.history.empty_body")} />

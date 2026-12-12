@@ -7,6 +7,7 @@ import { Package, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Field, SearchInput, fieldClass } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { pricingTotals } from "../../documentModel";
@@ -39,8 +40,8 @@ function ProductsPopover({ accountId, products, currency, onAdd }) {
         <div className="border-b border-line p-2">
           <SearchInput value={q} onChange={setQ} placeholder={t("editor.pricing.searchHint")} aria-label={t("editor.pricing.search")} autoFocus />
         </div>
-        <div className="max-h-[300px] overflow-y-auto p-1" aria-busy={loading || undefined}>
-          {loading ? <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">{t("editor.pricing.loading")}</p> : null}
+        <div className="max-h-[300px] overflow-y-auto p-1">
+          {loading ? <SkeletonList rows={4} dense avatar={false} divided={false} label={t("editor.pricing.loading")} /> : null}
           {!loading && error ? <p role="alert" className="px-2 py-6 text-center text-[12.5px] text-red-300">{error}</p> : null}
           {!loading && !error && !visible.length ? (
             <p className="px-2 py-6 text-center text-[12.5px] text-ink-3">

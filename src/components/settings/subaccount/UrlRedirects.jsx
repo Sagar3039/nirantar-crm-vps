@@ -5,6 +5,7 @@ import { vpsRequest } from "@/lib/vpsRecords";
 // Redirects live on the VPS (GET/POST/PATCH/DELETE /v1/accounts/:a/url-redirects, sites module).
 const redirectsPath = (accountId, id) => `/v1/accounts/${encodeURIComponent(accountId)}/url-redirects${id ? `/${encodeURIComponent(id)}` : ""}`;
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput, Pagination } from "@/components/app/kit";
@@ -160,7 +161,7 @@ export default function UrlRedirects({ accountId, canEdit }) {
           </Toolbar>
         )}
         {loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
+          <SkeletonTable rows={4} cols={4} label={t("common:status.loading")} />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={CornerDownRight}

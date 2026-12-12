@@ -7,9 +7,10 @@ import PipelinesSettings from "@/components/settings/subaccount/PipelinesSetting
 import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
 import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
 import FeaturesLimitsTab from "@/components/settings/subaccount/FeaturesLimitsTab";
-import { ArrowLeft, Loader2, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, PageTabs } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs, Section } from "@/components/app/kit";
+import { SkeletonForm, SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { _getDoc } from "@/lib/firestoreCrud";
 import { useTranslation } from "@/i18n/react";
 
@@ -45,20 +46,11 @@ export default function SubAccountConfig() {
     return () => { mounted = false; };
   }, [accountId]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-5 h-5 animate-spin text-ink-4" aria-hidden="true" />
-        <span className="sr-only">{t("common:status.loading")}</span>
-      </div>
-    );
-  }
-
   return (
     <Page>
       <PageHeader
         eyebrow={t("agency.config.eyebrow")}
-        title={account?.name || t("agency.config.fallback_title")}
+        title={loading ? <SkeletonInline className="w-48" /> : account?.name || t("agency.config.fallback_title")}
         description={t("agency.config.desc")}
         actions={
           <div className="flex gap-2">
@@ -76,7 +68,13 @@ export default function SubAccountConfig() {
         <PageTabs items={TABS.map((tb) => ({ key: tb.id, label: t(`agency.config.tab_${tb.id}`) }))} value={tab} onChange={setTab} />
       </PageHeader>
 
-      {tab === "basic" && (
+      {loading && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <Section className="lg:col-span-2"><SkeletonForm fields={8} cols={2} label={t("common:status.loading")} /></Section>
+          <Section className="hidden lg:block" flush><SkeletonList rows={4} /></Section>
+        </div>
+      )}
+      {!loading && tab === "basic" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           <div className="lg:col-span-2 min-w-0">
             <BasicDetailsTab accountId={accountId} showHeader={false} />
@@ -86,11 +84,11 @@ export default function SubAccountConfig() {
           </div>
         </div>
       )}
-      {tab === "features_limits" && <FeaturesLimitsTab accountId={accountId} canEdit />}
-      {tab === "pipelines" && <PipelinesSettings accountId={accountId} canEdit />}
-      {tab === "calendar" && <CalendarSettingsTab accountId={accountId} />}
-      {tab === "compliance" && <ComplianceSettings accountId={accountId} canEdit />}
-      {tab === "storage" && <MediaStorageUsage accountId={accountId} />}
+      {!loading && tab === "features_limits" && <FeaturesLimitsTab accountId={accountId} canEdit />}
+      {!loading && tab === "pipelines" && <PipelinesSettings accountId={accountId} canEdit />}
+      {!loading && tab === "calendar" && <CalendarSettingsTab accountId={accountId} />}
+      {!loading && tab === "compliance" && <ComplianceSettings accountId={accountId} canEdit />}
+      {!loading && tab === "storage" && <MediaStorageUsage accountId={accountId} />}
     </Page>
   );
 }

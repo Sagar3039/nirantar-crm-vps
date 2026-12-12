@@ -203,12 +203,26 @@
   }
 }
 
+@keyframes skeleton-in { from { opacity: 0; } }
+@keyframes skeleton-sheen { 60%, 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skeleton-group::after { display: none; } }
+
 @layer components {
   /* Linear-style lifted panel: surface-1, hairline, faint top-edge highlight */
   .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: var(--panel-shadow); }
   .panel-hover { transition: border-color .15s ease, background-color .15s ease, transform .15s ease; }
   .panel-hover:hover { @apply border-line-2 bg-surface-2; }
   a.panel-hover:hover, button.panel-hover:hover { transform: translateY(-2px); }
+  /* Loading placeholders (components/ui/skeleton.jsx): grey blocks, one sheen over the whole group. Nothing shows for the
+     first moment, so a fast answer does not flash grey. */
+  .skeleton { background-color: hsl(var(--ink) / 0.08); }
+  .skeleton-group { position: relative; overflow: hidden; animation: skeleton-in 0.25s 0.09s ease-out backwards; }
+  .skeleton-group::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(100deg, transparent 25%, hsl(var(--surface-1) / 0.62) 50%, transparent 75%);
+    transform: translateX(-100%); animation: skeleton-sheen 1.7s 0.2s ease-in-out infinite;
+  }
+  .fixed.skeleton-group { position: fixed; }
   .eyebrow { @apply text-[11px] font-semibold uppercase text-ink-3; letter-spacing: 0.06em; }
 }
 

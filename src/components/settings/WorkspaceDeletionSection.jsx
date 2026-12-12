@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, ShieldAlert, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonLines } from "@/components/ui/skeleton";
 import { Section } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
@@ -33,7 +34,7 @@ export default function WorkspaceDeletionSection({ accountId, onChanged, compact
     if (compact) return null;
     return (
       <Section title={t("workspace.title")} className="mt-6">
-        <p className="text-[12.5px] text-ink-3">{failed ? t("workspace.load_failed") : t("common:status.loading")}</p>
+        {failed ? <p className="text-[12.5px] text-ink-3">{t("workspace.load_failed")}</p> : <SkeletonLines lines={4} label={t("common:status.loading")} />}
       </Section>
     );
   }

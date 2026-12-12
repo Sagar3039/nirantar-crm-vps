@@ -13,6 +13,7 @@ import { csvFileName, failuresCsv, statusMeta } from "@/lib/bulkActionModel";
 import { IMPORT_TYPE_LIST, filterImportRows, importHistoryRow } from "@/lib/importHistoryModel";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { EmptyState, Section, StatusPill } from "@/components/app/kit";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime, formatNumber } from "@/i18n/format";
@@ -102,6 +103,7 @@ export default function ImportHistory({ accountId }) {
               </tr>
             </thead>
             <tbody>
+              {loading && rows.length === 0 ? <SkeletonTableRows rows={5} cols={11} /> : null}
               {rows.map((r) => {
                 const m = statusMeta(r.status);
                 return (

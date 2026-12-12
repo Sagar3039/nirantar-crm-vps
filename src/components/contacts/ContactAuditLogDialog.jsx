@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { pgContactAuditLogs } from "@/lib/contactsApi";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
@@ -67,6 +68,8 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
             <p className="py-6 text-center text-[13px] text-ink-3">{error}</p>
           ) : !loading && items.length === 0 ? (
             <p className="py-6 text-center text-[13px] text-ink-3">{t("detail.audit.empty")}</p>
+          ) : loading && items.length === 0 ? (
+            <SkeletonCards count={4} lines={1} grid="space-y-3" />
           ) : (
             <ol className="space-y-3" aria-label={t("detail.audit.entries")}>
               {items.map((e) => (
@@ -93,7 +96,7 @@ export default function ContactAuditLogDialog({ accountId, contactId, contactNam
               ))}
             </ol>
           )}
-          {loading && <p className="py-3 text-center text-[12.5px] text-ink-3" role="status">{t("common:status.loading")}</p>}
+          {loading && items.length > 0 && <p className="py-3 text-center text-[12.5px] text-ink-3" role="status">{t("common:status.loading")}</p>}
         </div>
         {cursor && !loading && !error && (
           <div className="border-t border-line px-5 py-2.5 text-right">

@@ -4,6 +4,7 @@ import { ArrowLeft, Megaphone, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, NativeSelect, Section, StatCard, StatGrid, StatusPill, Toolbar } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonTable } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import AiCampaignWizard from "@/components/aiCampaigns/AiCampaignWizard";
 import { CONTACT_STATES, STATE_TONES, STATUS_TONES } from "@/lib/aiCampaignModel";
@@ -147,10 +148,18 @@ function Details({ accountId, id, agentName, onBack }) {
                 </table>
                 {more ? <div className="border-t border-line p-3 text-center"><Button variant="ghost" size="sm" onClick={loadMore}>{t("campaigns.details.more")}</Button></div> : null}
               </div>
-            ) : <EmptyState compact title={t(rows ? "campaigns.details.empty" : "common:status.loading")} />}
+            ) : (rows ? <EmptyState compact title={t("campaigns.details.empty")} /> : error ? null : <SkeletonTable rows={5} cols={4} label={t("common:status.loading")} />)}
           </Section>
         </>
-      ) : null}
+      ) : error ? null : (
+        <SkeletonGroup className="flex flex-col gap-4">
+          <div className="space-y-2.5"><Skeleton className="h-5 w-56" /><Skeleton className="h-2.5 w-72 max-w-full opacity-60" /></div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            {["audience", ...COLUMNS].map((k) => <div key={k} className="panel space-y-3 p-4"><Skeleton className="h-3 w-16" /><Skeleton className="h-6 w-12" /></div>)}
+          </div>
+          <div className="panel space-y-4 p-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-3 w-full" />)}</div>
+        </SkeletonGroup>
+      )}
     </div>
   );
 }
@@ -219,7 +228,7 @@ export default function AiCampaignsTab({ accountId, agents = [] }) {
             </table>
             {next ? <div className="border-t border-line p-3 text-center"><Button variant="ghost" size="sm" onClick={loadMore}>{t("campaigns.details.more")}</Button></div> : null}
           </div>
-        ) : list ? <EmptyState className="border-t border-line" icon={Megaphone} title={t("campaigns.empty_title")} body={t("campaigns.empty_body")} action={newButton} /> : null}
+        ) : list ? <EmptyState className="border-t border-line" icon={Megaphone} title={t("campaigns.empty_title")} body={t("campaigns.empty_body")} action={newButton} /> : error ? null : <SkeletonTable rows={5} cols={6} className="border-t border-line" />}
       </Section>
       <AiCampaignWizard
         open={Boolean(wizard)}

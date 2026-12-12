@@ -18,6 +18,7 @@ import NewSessionDialog from "@/components/powerDialer/NewSessionDialog";
 import { Page, PageHeader, PageTabs, EmptyState, Section, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Skeleton, SkeletonGroup, SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
 import { friendlySendError, userErrorMessage } from "@/lib/errorMessage";
@@ -2121,7 +2122,7 @@ export default function AccountContacts() {
                   <span className="text-[12.5px] text-amber-300" role="status">{t("list.large.missing")}</span>
                 )}
                 <span className="hidden text-[12.5px] tabular-nums text-ink-3 sm:inline">
-                  {serverList && largeList.total === null ? t("list.large.counting") : t("list.count", { count: listTotal, formatted: formatNumber(listTotal) })}
+                  {(serverList && largeList.total === null && !largeList.error) || (listLoading && !listTotal) ? <SkeletonInline className="w-24" label={t("list.large.counting")} /> : serverList && largeList.total === null ? t("list.large.counting") : t("list.count", { count: listTotal, formatted: formatNumber(listTotal) })}
                 </span>
                 <div className="relative" ref={columnPickerRef}>
                   <Button
@@ -2411,18 +2412,13 @@ export default function AccountContacts() {
                   </tr>
                 </thead>
 
-                <tbody aria-busy={listLoading}>
+                <tbody>
                   {listLoading ? (
-                    Array.from({ length: 8 }).map((_, i) => (
-                      <tr key={`sk-${i}`} aria-hidden="true">
-                        <td className="h-11 border-b border-line pl-4 pr-1"><span className="block h-3.5 w-3.5 rounded bg-surface-3" /></td>
-                        {visibleColumns.map((colKey, j) => (
-                          <td key={colKey} className="h-11 border-b border-line px-3">
-                            <span className={cn("block h-2.5 animate-pulse rounded bg-surface-3", j === 0 ? "w-32" : "w-20")} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))
+                    <tr>
+                      <td colSpan={visibleColumns.length + 1} className="p-0">
+                        <SkeletonTable rows={10} cols={visibleColumns.length} checkbox header={false} />
+                      </td>
+                    </tr>
                   ) : paginatedContacts.length === 0 ? (
                     <tr>
                       <td colSpan={visibleColumns.length + 1}>
@@ -2634,7 +2630,7 @@ export default function AccountContacts() {
                 {serverList && largeList.total === null && paginatedContacts.length > 0
                   ? <Trans t={t} i18nKey="list.pager.first_matches" values={{ count: paginatedContacts.length }} components={{ b: <span className="text-ink-2" /> }} />
                   : listTotal === 0
-                  ? t("list.pager.none")
+                  ? (listLoading ? <SkeletonInline className="w-32" /> : t("list.pager.none"))
                   : <Trans t={t} i18nKey="list.pager.range" values={{ start: rangeStart, end: rangeEnd, total: formatNumber(listTotal) }} components={{ b: <span className="text-ink-2" /> }} />}
               </p>
 
@@ -3135,7 +3131,7 @@ export default function AccountContacts() {
         >
           <label htmlFor="bulk-workflow" className={LABEL}>{t("list.workflow.label")}</label>
           {loadingWorkflows ? (
-            <p className="text-[13px] text-ink-3">{t("list.workflow.loading")}</p>
+            <SkeletonGroup label={t("list.workflow.loading")}><Skeleton className="h-9 w-full rounded-lg" /></SkeletonGroup>
           ) : workflows.length > 0 ? (
             <select id="bulk-workflow" value={selectedWorkflowId} onChange={e => setSelectedWorkflowId(e.target.value)} className={FIELD}>
               {workflows.map(w => (

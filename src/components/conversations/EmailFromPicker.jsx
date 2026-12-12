@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { getEmailFromOptions } from "@/lib/emailService";
 import { addressOn, fromChoices, initialFrom, loadLastFrom, rememberFrom } from "@/lib/emailComposerModel";
 import { cn } from "@/lib/utils";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /**
@@ -64,7 +65,7 @@ export default function EmailFromPicker({ accountId, uid, mailboxes = [], defaul
         <PopoverTrigger asChild>
           <button type="button" disabled={disabled || !options} aria-label={t("emailFrom.choose")}
             className="inline-flex min-w-0 max-w-[260px] items-center gap-1 rounded px-1 py-0.5 text-[12px] text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60">
-            <span className="truncate" data-email-from>{value?.email || (options ? t("emailFrom.none") : t("emailFrom.loading"))}</span>
+            <span className="truncate" data-email-from>{value?.email || (options ? t("emailFrom.none") : <SkeletonInline className="w-36" label={t("emailFrom.loading")} />)}</span>
             {value?.kind === "mailbox" && <span className="shrink-0 text-ink-4">{value.label}</span>}
             <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
           </button>

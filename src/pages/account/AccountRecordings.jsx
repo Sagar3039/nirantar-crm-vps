@@ -16,6 +16,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonGroup, SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import AccessWall from "@/components/access/AccessWall";
 import LockedButton from "@/components/access/LockedButton";
 import { confirmAction } from "@/components/app/confirm";
@@ -552,7 +553,7 @@ export default function AccountRecordings() {
     </>
   );
 
-  const statValue = (v, fmt = (x) => formatNumber(x)) => (stats && v !== null && v !== undefined ? fmt(v) : "—");
+  const statValue = (v, fmt = (x) => formatNumber(x)) => (stats && v !== null && v !== undefined ? fmt(v) : !stats && !error && (!rows || !statsSettled) ? <SkeletonInline className="w-16" /> : "—");
   const partialHint = statsPartial ? t("page.stats.partial") : textQuery ? t("page.stats.name_search") : undefined;
 
   return (
@@ -633,11 +634,10 @@ export default function AccountRecordings() {
                   onHoldChange={onHoldChange}
                 />
               ) : linked.id !== openId || linked.status === "loading" ? (
-                <div role="status" className="space-y-2">
-                  <span className="sr-only">{t("page.linked.loading")}</span>
-                  <div aria-hidden="true" className="h-9 animate-pulse rounded-lg bg-surface-2" />
-                  <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-surface-2" />
-                </div>
+                <SkeletonGroup label={t("page.linked.loading")} className="space-y-2">
+                  <Skeleton className="h-9 w-full rounded-lg" />
+                  <Skeleton className="h-16 w-full rounded-lg" />
+                </SkeletonGroup>
               ) : (
                 <p className="text-[13px] text-ink-3">
                   {linked.status === "error"
@@ -749,18 +749,7 @@ export default function AccountRecordings() {
             )}
 
             {visibleRows === null ? (
-              <div role="status">
-                <span className="sr-only">{t("page.list.loading")}</span>
-                <ul aria-hidden="true" className="divide-y divide-line">
-                  {[0, 1, 2, 3].map((i) => (
-                    <li key={i} className="flex items-center gap-3 px-5 py-3.5">
-                      <div className="h-4 w-4 animate-pulse rounded bg-surface-3" />
-                      <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
-                      <div className="ml-auto h-3 w-12 animate-pulse rounded bg-surface-3" />
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <SkeletonList rows={6} avatar="square" label={t("page.list.loading")} />
             ) : visibleRows.length === 0 ? (
               error ? null : (
                 <EmptyState

@@ -4,9 +4,10 @@
  * shown in the visitor's chosen time zone.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Globe, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/react";
 import { formatDate, formatTime as formatTimeIn } from "@/i18n/format";
@@ -206,10 +207,9 @@ export default function SlotPicker({ loadSlots, timezone, onTimezoneChange, use2
       <div className="min-w-0">
         <p className="mb-3 text-[13px] font-medium text-ink-2">{dayKey ? formatLongDate(`${dayKey}T12:00:00Z`, "UTC") : t("slots.times")}</p>
         {loading ? (
-          <div className="flex items-center gap-2 py-6 text-[13px] text-ink-3" role="status">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            {t("slots.loading")}
-          </div>
+          <SkeletonGroup label={t("slots.loading")} className="flex flex-col gap-2 pr-1">
+            {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}
+          </SkeletonGroup>
         ) : error ? (
           <div className="space-y-2 py-2 text-[13px] text-ink-3" role="alert">
             <p>{error}</p>

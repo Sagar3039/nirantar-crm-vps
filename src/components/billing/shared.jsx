@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { SkeletonForm, SkeletonTable } from "@/components/ui/skeleton";
 import { PageHeader as KitPageHeader, PageTabs, StatCard, EmptyState, StatusPill } from "@/components/app/kit";
 import { t as translate, currentLanguage } from "@/i18n";
 import { useTranslation } from "@/i18n/react";
@@ -84,13 +85,9 @@ export function Panel({ title, desc, actions, children, className, flush = false
   );
 }
 
+/** A list on its way, in a panel of its own. Inside a panel use <SkeletonTable>. */
 export function Loading({ label }) {
-  const { t } = useTranslation("billing");
-  return (
-    <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-      <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> {label || t("common:status.loading")}
-    </div>
-  );
+  return <SkeletonTable rows={6} cols={5} label={label} className="panel" />;
 }
 
 export function ErrorBox({ message, onRetry }) {
@@ -232,12 +229,12 @@ export function CardDialog({ open, onClose, onSubmit, title: titleProp, cta: cta
         </DialogHeader>
         {extra}
         {!setup ? (
-          <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("shared.card.preparing")}</p>
+          <SkeletonForm fields={2} label={t("shared.card.preparing")} />
         ) : setup.mode === "error" ? (
           <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{setup.message || t("shared.card.load_failed")}</p>
         ) : live ? (
           setup.publishable_key ? (
-            <Suspense fallback={<p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("shared.card.loading_secure")}</p>}>
+            <Suspense fallback={<SkeletonForm fields={2} label={t("shared.card.loading_secure")} />}>
               <StripeCardForm publishableKey={setup.publishable_key} clientSecret={setup.client_secret} cta={cta} onCancel={onClose}
                 onSubmit={async (card) => { await onSubmit(card); onClose(); }} />
             </Suspense>

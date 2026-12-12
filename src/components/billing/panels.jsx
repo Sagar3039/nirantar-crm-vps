@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Skeleton, SkeletonGroup, SkeletonStats, SkeletonTable } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { bill, saveBase64Pdf, saveBase64File } from "@/lib/billingApi";
 import { COUNTRIES } from "@/utils/countries";
@@ -15,7 +16,7 @@ import {
   isInvoiceProcessing, isRazorpay, paymentSetupUi, topUpAmount, topUpCredited, topUpOptions, usageBillingNote,
 } from "@/lib/billingProviderModel";
 import {
-  Panel, Loading, ErrorBox, Empty, Notice, Meter, StatusBadge, CardDialog, CardBrand, useAsync, TH, TD, TR,
+  Panel, ErrorBox, Empty, Notice, Meter, StatusBadge, CardDialog, CardBrand, useAsync, TH, TD, TR,
   fmtMoney, fmtMicros, fmtDate, periodLabel,
 } from "./shared";
 import {
@@ -162,7 +163,13 @@ export function InvoicesPanel({ target, account, onChanged, provider = null, cur
     }
   };
 
-  if (loading && !data) return <Loading />;
+  if (loading && !data) {
+    return (
+      <Panel title={t("panels.invoices.title")} desc={t("panels.invoices.description")} flush>
+        <SkeletonTable rows={6} cols={6} className="border-t border-line" />
+      </Panel>
+    );
+  }
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const rows = all.filter((i) => invoiceMatchesFilter(i, filter));
   const money = (inv) => fmtMoney(inv.total_cents, billingCurrency({ provider, account, record: inv }) || currency);
@@ -514,7 +521,7 @@ export function WalletPanel({ target, account, methods, testCards, reload, isAge
           </Button>
         ) : null}
       >
-        {loading ? <Loading /> : error ? <div className="px-5 pb-5"><ErrorBox message={error} onRetry={reloadTx} /></div> : (rows.length === 0 ? (
+        {loading ? <SkeletonTable rows={6} cols={5} className="border-t border-line" /> : error ? <div className="px-5 pb-5"><ErrorBox message={error} onRetry={reloadTx} /></div> : (rows.length === 0 ? (
           <Empty icon={WalletIcon} title={t("panels.wallet.tx_empty")} desc={t("panels.wallet.tx_empty_hint")} />
         ) : (
           <div className="overflow-x-auto border-t border-line">
@@ -617,7 +624,24 @@ export function UsagePanel({ target, rateCard, isAgency, currency = "USD", rateC
   const { t } = useTranslation("billing");
   const { data, loading, error, reload } = useAsync(() => bill(target, "usage", { periods: 6 }), [target.agencyId, target.accountId]);
   const [idx, setIdx] = useState(0);
-  if (loading) return <Loading />;
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-6">
+        <SkeletonGroup className="flex items-center justify-between gap-3"><Skeleton className="h-9 w-48 rounded-lg" /><Skeleton className="h-8 w-24 rounded-lg" /></SkeletonGroup>
+        <SkeletonStats count={3} grid="grid grid-cols-1 gap-3 sm:grid-cols-3" />
+        <Panel title={t("panels.usage.by_type")} desc={t("panels.usage.by_type_hint")}>
+          <SkeletonGroup className="flex flex-col gap-5">
+            {["w-28", "w-20", "w-36"].map((w) => (
+              <div key={w} className="space-y-2.5">
+                <div className="flex justify-between gap-3"><Skeleton className={`h-3 ${w}`} /><Skeleton className="h-3 w-24" /></div>
+                <Skeleton className="h-1.5 w-full rounded-full opacity-60" />
+              </div>
+            ))}
+          </SkeletonGroup>
+        </Panel>
+      </div>
+    );
+  }
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const p = data.periods[idx];
   const cats = Object.entries(p.by_category || {}).sort((a, b) => b[1].cost_micros - a[1].cost_micros);

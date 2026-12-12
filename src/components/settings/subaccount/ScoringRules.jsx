@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Target, Plus, Trash2, Loader2, RefreshCw, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { SingleTagInput } from "@/components/common/TagSuggestInput";
 import useAccountTags from "@/hooks/useAccountTags";
@@ -113,7 +114,7 @@ export default function ScoringRules({ accountId, canEdit }) {
     }
   };
 
-  if (loading) return <Section><p className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Section>;
+  if (loading) return <Section flush title={t("scoring.title")}><SkeletonTable rows={4} cols={2} header={false} label={t("common:status.loading")} /></Section>;
 
   const maxScore = rules.reduce((s, r) => s + Math.max(0, Number(r.points) || 0), 0);
   const lockProps = { accountId, requestKey: REQUEST_KEY, help: t("scoring.admin_only") };

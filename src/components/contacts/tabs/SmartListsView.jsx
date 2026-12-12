@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Section, EmptyState, Segmented, Toolbar } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 
@@ -242,14 +243,7 @@ export default function SmartListsView({
 
       <Section flush>
         {loading ? (
-          <div className="divide-y divide-line" aria-busy="true" aria-label={t("smartLists.loading")}>
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="flex h-11 items-center gap-4 px-4">
-                <span className="h-2.5 w-40 animate-pulse rounded bg-surface-3" />
-                <span className="h-2.5 w-24 animate-pulse rounded bg-surface-3" />
-              </div>
-            ))}
-          </div>
+          <SkeletonTable rows={5} cols={4} label={t("smartLists.loading")} />
         ) : filteredLists.length === 0 ? (
           search.trim() ? (
             <EmptyState

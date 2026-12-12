@@ -6,6 +6,7 @@ import { Search, Mail, Phone, MoreHorizontal,
 } from "lucide-react";
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import { Button } from "@/components/ui/button";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -700,9 +701,6 @@ export default function ContactsTab() {
 
       {/* Table */}
       <div className="overflow-x-auto min-h-[500px]">
-        {loading ? (
-          <div className="flex justify-center py-20"><div className="w-8 h-8 border-4 border-primary/30 border-t-[#2563eb] rounded-full animate-spin" /></div>
-        ) : (
           <table className="w-full text-[14px] text-left">
             <thead className="font-semibold text-ink-2 border-b border-line">
               <tr>
@@ -727,7 +725,7 @@ export default function ContactsTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {paginated.map(c => {
+              {loading ? <SkeletonTableRows rows={10} cols={9} /> : paginated.map(c => {
                 const isSelected = selected.includes(c.id);
                 const initials = `${c.first_name?.[0] || ""}${c.last_name?.[0] || ""}`.toUpperCase();
                 const avatarColor = getAvatarColor(c.first_name || "A");
@@ -798,7 +796,6 @@ export default function ContactsTab() {
               })}
             </tbody>
           </table>
-        )}
       </div>
 
       {/* Pagination Footer */}

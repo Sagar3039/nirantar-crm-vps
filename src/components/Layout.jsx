@@ -1,7 +1,6 @@
 import BillingBanner from "@/components/billing/BillingBanner";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
-import PageLoader from "@/components/PageLoader";
-import { Suspense } from "react";
+import PageLoader, { PageArea } from "@/components/PageLoader";
 import { useState, useEffect } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -83,7 +82,7 @@ function GatedOutlet() {
   const ent = useEntitlements();
   const rule = AGENCY_ROUTE_FEATURE[pathname];
   // Wait for plan access before showing anything, so a locked account never flashes its pages.
-  if (!ent.ready) return null;
+  if (!ent.ready) return <PageLoader />;
   // GHL signup: nothing is usable until a card starts the free trial.
   if (!ent.permissive && ent.state === "setup_required") return <StartTrialScreen />;
   // Settings stays reachable when locked: that is where the agency fixes billing / reactivates.
@@ -480,11 +479,11 @@ export default function Layout() {
         <BillingBanner />
         <VerifyContactBanner />
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <main className="flex-1 overflow-y-auto bg-canvas">
+          <main data-page="" className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<PageLoader />}>
+              <PageArea>
                 <GatedOutlet />
-              </Suspense>
+              </PageArea>
             </PageErrorBoundary>
           </main>
           {/* Full-page overlays (e.g. the contact import wizard) render here: they cover the page, never the sidebar */}

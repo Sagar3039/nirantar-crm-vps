@@ -3,6 +3,7 @@ import TemplatePicker from "@/components/whatsapp/TemplatePicker";
 import { useWhatsAppStatus, useWhatsAppTemplates } from "@/components/whatsapp/useWhatsApp";
 import { Note, useAccountId } from "./shared";
 import { useTranslation, Trans } from "@/i18n/react";
+import { SkeletonForm } from "@/components/ui/skeleton";
 
 /**
  * "Send WhatsApp template" step: an approved template from the sub-account's WhatsApp Business Platform number, with
@@ -16,7 +17,7 @@ export default function WhatsAppTemplateFields({ config, setConfig }) {
   const meta = status?.provider === "meta";
   const { templates, loading } = useWhatsAppTemplates(accountId, meta);
 
-  if (statusLoading) return <p className="text-sm text-ink-3">{t("actions.wa.loading")}</p>;
+  if (statusLoading) return <SkeletonForm fields={1} button={false} label={t("actions.wa.loading")} />;
   if (!meta) {
     return (
       <Note tone="warn">

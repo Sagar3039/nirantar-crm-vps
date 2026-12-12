@@ -11,7 +11,8 @@ import { useTranslation } from "@/i18n/react";
 import { t as tr } from "@/i18n";
 import { formatDate, formatNumber } from "@/i18n/format";
 import { cn } from "@/lib/utils";
-import { HEIGHT_CLASS, NOT_IN_RANGE } from "./widgetCatalog";
+import { Skeleton, SkeletonChart, SkeletonGroup } from "@/components/ui/skeleton";
+import { HEIGHT_CLASS, METRICS, NOT_IN_RANGE } from "./widgetCatalog";
 
 /** Good / bad outcomes keep their colours; everything else takes the next one of the list. */
 const KEY_COLORS = { won: "#10b981", __won: "#10b981", lost: "#ef4444", abandoned: "#94a3b8", overdue: "#ef4444", answered: "#10b981", missed: "#ef4444", showed: "#10b981", completed: "#10b981", no_show: "#ef4444", cancelled: "#94a3b8", churned: "#ef4444", customer: "#10b981" };
@@ -187,10 +188,36 @@ function Failed({ code }) {
   );
 }
 
+/** The outline of a widget whose numbers are on their way. */
+function Waiting({ w, label }) {
+  const charts = METRICS[w.metric]?.charts || [];
+  if (w.chart === "number") return <SkeletonGroup label={label} className="flex h-full flex-col justify-center gap-3"><Skeleton className="h-6 w-28" /><Skeleton className="h-2.5 w-36 opacity-60" /></SkeletonGroup>;
+  if (w.chart === "line" || (w.chart === "bar" && charts.includes("line") && !charts.includes("donut"))) return <SkeletonChart label={label} className="h-full" />;
+  const lines = ["w-2/5", "w-3/5", "w-1/3", "w-1/2"];
+  if (w.chart === "donut") {
+    return (
+      <SkeletonGroup label={label} className="flex h-full items-center gap-6">
+        <div className="relative h-36 w-36 shrink-0"><Skeleton className="h-full w-full rounded-full" /><span className="absolute inset-[22px] rounded-full bg-surface-1" /></div>
+        <div className="min-w-0 flex-1 space-y-3">{lines.map((l) => <div key={l} className="flex justify-between gap-3"><Skeleton className={cn("h-2.5", l)} /><Skeleton className="h-2.5 w-8" /></div>)}</div>
+      </SkeletonGroup>
+    );
+  }
+  return (
+    <SkeletonGroup label={label} className="flex flex-col gap-3.5">
+      {lines.map((l) => (
+        <div key={l} className="space-y-2">
+          <div className="flex justify-between gap-3"><Skeleton className={cn("h-2.5", l)} /><Skeleton className="h-2.5 w-12" /></div>
+          {w.chart !== "table" && <Skeleton className="h-2 w-full rounded-full opacity-60" />}
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
+}
+
 function Body({ w, result, f }) {
   const { t } = f;
   if (w.metric === "text") return w.text ? <p className="whitespace-pre-wrap break-words text-[13.5px] leading-5 text-ink-2">{w.text}</p> : <Nothing>{t("custom.no_text")}</Nothing>;
-  if (!result) return <div className="h-full min-h-[40px] animate-pulse rounded-lg bg-surface-2"><span className="sr-only">{t("common:status.loading")}</span></div>;
+  if (!result) return <Waiting w={w} label={t("common:status.loading")} />;
   if (result.error) return <Failed code={result.error.code} />;
   const { data } = result;
   if (data.kind === "number") return <NumberWidget w={w} data={data} f={f} />;

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { payPublic, saveBase64Pdf } from "@/lib/billingApi";
 import PublicDocument, { BusinessMark, balanceOf, publicDate, publicMoney } from "@/components/payments/PublicDocument";
 import { useNoIndex } from "@/hooks/usePageHead";
@@ -174,7 +175,26 @@ export default function PublicPay() {
     </div>
   );
 
-  if (state.loading) return frame(<div className="flex justify-center py-24 text-ink-3" role="status" aria-label={t("publicPay.loading")}><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /></div>);
+  if (state.loading) return frame(
+    <SkeletonGroup label={t("publicPay.loading")}>
+      <div className="mb-6 flex items-center gap-3"><Skeleton className="h-8 w-8 rounded-lg" /><Skeleton className="h-3.5 w-36" /></div>
+      <div className="grid gap-4 md:grid-cols-5">
+        <div className="panel p-6 md:col-span-3">
+          <Skeleton className="h-2.5 w-16 opacity-60" />
+          <Skeleton className="mt-3 h-6 w-56 max-w-full" />
+          <Skeleton className="mt-4 h-2.5 w-40 opacity-60" />
+          <div className="mt-6 divide-y divide-line border-t border-line">
+            {["w-2/5", "w-1/3", "w-1/4"].map((w) => <div key={w} className="flex items-center justify-between gap-4 py-3.5"><Skeleton className={`h-3 ${w}`} /><Skeleton className="h-3 w-16" /></div>)}
+          </div>
+        </div>
+        <div className="panel space-y-4 p-6 md:col-span-2">
+          <Skeleton className="h-3.5 w-28" />
+          <div className="space-y-2"><Skeleton className="h-2.5 w-20 opacity-60" /><Skeleton className="h-9 w-full rounded-lg" /></div>
+          <Skeleton className="h-9 w-full rounded-lg" />
+        </div>
+      </div>
+    </SkeletonGroup>
+  );
   if (state.error) return frame(
     <div className="panel mx-auto max-w-md px-8 py-12 text-center">
       <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><AlertCircle className="w-[18px] h-[18px] text-ink-3" aria-hidden="true" /></div>

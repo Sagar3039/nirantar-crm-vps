@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { LIMITS } from "@/lib/supportModel";
 import { loadScreenshot, pictureUrl } from "@/lib/supportApi";
 import { prepareScreenshot } from "@/lib/suggestionsApi";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /** Pictures picked for a message, shrunk and drawn again (which drops what a camera hides in them) before they are sent. */
@@ -91,7 +92,7 @@ export function PrivateScreenshot({ requestId, messageId, file, number = 1 }) {
       </button>
     );
   }
-  if (!url) return <div role="status" aria-label={t("request.screenshots.loading", { number })} className="h-20 w-32 animate-pulse rounded-lg bg-surface-3" />;
+  if (!url) return <SkeletonGroup label={t("request.screenshots.loading", { number })} className="h-20 w-32 rounded-lg"><Skeleton className="h-full w-full rounded-lg" /></SkeletonGroup>;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label={t("request.screenshots.open", { number })} className="block rounded-lg border border-line hover:border-line-2">

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Segmented } from "@/components/app/kit";
+import { SkeletonLines, SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
 import MediaPicker from "@/components/marketing/MediaPicker";
@@ -572,7 +573,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
       >
         {moving && <p className="sr-only" role="status">{t("memberships.course.savingOrder")}</p>}
         {loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">{t("common:status.loading")}</p>
+          <SkeletonList rows={4} avatar={false} label={t("common:status.loading")} />
         ) : loadError ? (
           <EmptyState compact icon={Library} title={t("memberships.course.loadFailed")} body={loadError} action={<Button size="sm" onClick={() => { setLoading(true); load(); }}>{t("common:actions.try_again")}</Button>} />
         ) : modules.length === 0 && unassigned.length === 0 ? (
@@ -652,7 +653,7 @@ export default function CourseBuilder({ accountId, agencyId, course, canEdit = t
             {bodyView === "preview" && lessonForm.body_format === "markdown" ? (
               <div aria-labelledby="lesson-body-label" role="region" className="min-h-24 break-words rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] leading-6 text-ink-2">
                 {lessonForm.body.trim()
-                  ? <Suspense fallback={<p className="text-ink-4">{t("memberships.course.loadingPreview")}</p>}><ReactMarkdown skipHtml components={mdComponents}>{lessonForm.body}</ReactMarkdown></Suspense>
+                  ? <Suspense fallback={<SkeletonLines lines={3} label={t("memberships.course.loadingPreview")} className="py-1.5" />}><ReactMarkdown skipHtml components={mdComponents}>{lessonForm.body}</ReactMarkdown></Suspense>
                   : <p className="text-ink-4">{t("memberships.course.nothingToPreview")}</p>}
               </div>
             ) : (

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Instagram, Loader2 } from "lucide-react";
+import { AlertTriangle, Instagram } from "lucide-react";
 import { FormDialog } from "@/components/app/kit";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { callMeta } from "./MetaConnect";
 import { useTranslation } from "@/i18n/react";
@@ -84,9 +85,7 @@ export default function MetaConnectPagePicker({ accountId, nonce, open, onClose,
       submitDisabled={loading || Boolean(error) || count === 0}
     >
       {loading ? (
-        <p className="flex items-center gap-2 text-[13px] text-ink-3" role="status">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("metaConnect.picker.loading")}
-        </p>
+        <SkeletonList rows={3} avatar="square" trailing={false} dense label={t("metaConnect.picker.loading")} className="rounded-lg border border-line" />
       ) : error ? (
         <div role="alert" className="space-y-3">
           <p className="text-[13px] text-red-300">{error}</p>

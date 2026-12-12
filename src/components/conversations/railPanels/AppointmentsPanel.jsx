@@ -9,9 +9,10 @@
  * "Book appointment" form (lib/contactAppointments.js), so sub-accounts without a booking calendar can book too.
  */
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Loader2 } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { toast } from "sonner";
 import { Field, FormDialog, NativeSelect, Segmented, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { calList, calUpdate, pgBookingAvailability, pgCreateBooking } from "@/lib/calendarsApi";
 import { bookCustomAppointment } from "@/lib/contactAppointments";
 import { pgListAssignees } from "@/lib/contactsApi";
@@ -226,7 +227,7 @@ function BookDialog({ accountId, contact, calendars, onClose, onBooked }) {
               </Field>
               <Field label={t("rail.appointments.time")} required error={error && !start ? error : ""}>
                 {slots.loading ? (
-                  <div role="status" className="flex h-9 items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> {t("rail.appointments.slots_loading")}</div>
+                  <SkeletonGroup label={t("rail.appointments.slots_loading")}><Skeleton className="h-9 w-full rounded-lg" /></SkeletonGroup>
                 ) : (
                   <NativeSelect value={start} onChange={(e) => { setStart(e.target.value); setError(""); }} disabled={!slots.list.length}>
                     <option value="">{slots.error || (slots.list.length ? t("rail.appointments.pick_time") : t("rail.appointments.no_slots", { date: day ? formatDate(`${day}T12:00:00`) : "" }))}</option>

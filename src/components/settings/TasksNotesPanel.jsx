@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,9 +45,7 @@ function Widget({ title, addLabel, emptyLabel, icon: Icon, items, note, loading,
       </div>
       <div className="flex-1 min-h-[160px]">
         {loading ? (
-          <div className="flex items-center justify-center py-10">
-            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-ink-4" />
-          </div>
+          <SkeletonCards count={3} lines={1} grid="space-y-2" />
         ) : items.length === 0 ? (
           <p className="py-10 text-center text-[13px] text-ink-3">{emptyLabel}</p>
         ) : (

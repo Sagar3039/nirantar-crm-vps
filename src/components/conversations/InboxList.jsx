@@ -31,6 +31,7 @@ import { unreadBadge } from "@/lib/conversationReadModel";
 import { INBOX_CHANNEL_FILTERS, channelLabel } from "@/lib/conversationChannels";
 import { SlaBadge } from "@/components/conversations/InboxSla";
 import { Segmented, EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -97,6 +98,28 @@ function ToolbarButton({ label, onClick, className, children }) {
       </TooltipTrigger>
       <TooltipContent className="text-xs">{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+const NAME_WIDTHS = ["w-[52%]", "w-[38%]", "w-[61%]", "w-[45%]"];
+const PREVIEW_WIDTHS = ["w-[88%]", "w-[70%]", "w-[94%]", "w-[76%]", "w-[60%]"];
+
+/** The conversations that are on their way, on the same edges as a real row. */
+function RowsSkeleton({ label }) {
+  return (
+    <SkeletonGroup label={label} className="max-h-full">
+      {Array.from({ length: 10 }, (_, i) => (
+        <div key={i} className="flex items-start gap-2.5 border-b border-line/60 py-2.5 pl-2 pr-3">
+          <span className="w-3.5 shrink-0" />
+          <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+          <div className="h-10 min-w-0 flex-1 space-y-2.5 pt-1">
+            <Skeleton className={cn("h-3", NAME_WIDTHS[i % NAME_WIDTHS.length])} />
+            <Skeleton className={cn("h-2.5 opacity-60", PREVIEW_WIDTHS[i % PREVIEW_WIDTHS.length])} />
+          </div>
+          <div className="flex w-[4.5rem] shrink-0 justify-end pt-1"><Skeleton className="h-2.5 w-10 opacity-60" /></div>
+        </div>
+      ))}
+    </SkeletonGroup>
   );
 }
 
@@ -415,9 +438,7 @@ export default function InboxList({
         {/* Conversation rows */}
         <div className="flex-1 overflow-y-auto" onScroll={onScroll}>
           {items.length === 0 && (loading || searching || filterSearching) ? (
-            <p role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {loading ? t("inbox.list.loading") : searching ? t("inbox.new_conversation.searching") : t("inbox.list.finding_matches_dots")}
-            </p>
+            <RowsSkeleton label={loading ? t("inbox.list.loading") : searching ? t("inbox.new_conversation.searching") : t("inbox.list.finding_matches_dots")} />
           ) : items.length === 0 ? (
             <EmptyState
               compact

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Search, Trash2, Copy, ExternalLink, Pencil, Loader2, MousePointerClick, Link2, Folder } from "lucide-react";
+import { Plus, Search, Trash2, Copy, ExternalLink, Pencil, MousePointerClick, Link2, Folder } from "lucide-react";
 import MergeFieldPicker from "@/components/bulk/MergeFieldPicker";
 import { vpsList } from "@/lib/vpsRecords";
 import { checkTriggerTargetUrl } from "@/lib/triggerLinkUrl";
@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { normalizeTargetUrl, triggerLinkUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
+import { SkeletonChart, SkeletonInline, SkeletonList, SkeletonTable, SkeletonTableRows } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import {
   Page, PageHeader, PageTabs, Section, Toolbar, SearchInput, EmptyState, Pagination, StatGrid, StatCard, Field, FormDialog, NativeSelect,
@@ -215,11 +216,7 @@ export default function TriggerLinksView({ accountId }) {
             )}
           </Toolbar>
 
-          {loading ? (
-            <div role="status" className="flex items-center justify-center gap-2 py-14 text-[13px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("tools.trigger.loading")}
-            </div>
-          ) : paginated.length === 0 ? (
+          {!loading && paginated.length === 0 ? (
             search ? (
               <EmptyState
                 icon={Search}
@@ -250,7 +247,7 @@ export default function TriggerLinksView({ accountId }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {paginated.map((l) => (
+                  {loading ? <SkeletonTableRows rows={8} cols={7} label={t("tools.trigger.loading")} /> : paginated.map((l) => (
                     <tr key={l.id} className="transition-colors hover:bg-surface-2">
                       <td className={cn(td, "font-medium text-ink")}>
                         {l.name}
@@ -301,7 +298,9 @@ export default function TriggerLinksView({ accountId }) {
         </Section>
       ) : tab === "folders" ? (
         <Section flush>
-          {folders.length === 0 ? (
+          {loading && folders.length === 0 ? (
+            <SkeletonList rows={3} avatar={false} label={t("tools.trigger.loading")} />
+          ) : folders.length === 0 ? (
             <EmptyState
               icon={Folder}
               title={t("tools.trigger.folders_empty_title")}
@@ -420,8 +419,19 @@ function Analyze({ links, clicks, loading }) {
 
   if (loading) {
     return (
-      <div role="status" className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-3">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("tools.trigger.loading_clicks")}
+      <div className="flex flex-col gap-6">
+        <StatGrid>
+          {["total_clicks", "unique_contacts", "clicks_tied", "tab_links"].map((k) => (
+            <StatCard key={k} label={t(`tools.trigger.${k}`)} value={<SkeletonInline className="w-16" label={t("tools.trigger.loading_clicks")} />} />
+          ))}
+        </StatGrid>
+        <Section title={t("tools.trigger.per_day")} description={t("tools.trigger.per_day_hint", { n: formatNumber(1000) })}>
+          <SkeletonChart bars={30} className="h-[150px] gap-1" label={t("tools.trigger.loading_clicks")} />
+        </Section>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Section title={t("tools.trigger.by_link")} flush><SkeletonTable rows={5} cols={2} header={false} className="border-t border-line" label={t("tools.trigger.loading_clicks")} /></Section>
+          <Section title={t("tools.trigger.recent_clicks")} flush><SkeletonList rows={4} avatar={false} className="border-t border-line" label={t("tools.trigger.loading_clicks")} /></Section>
+        </div>
       </div>
     );
   }

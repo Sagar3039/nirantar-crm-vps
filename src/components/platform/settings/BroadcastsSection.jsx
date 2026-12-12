@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, FormDialog, NativeSelect, Section, StatusPill } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
-import { LoadError, LoadingRows } from "./parts";
+import { LoadError } from "./parts";
 import {
   BROADCAST_STATUS, BROADCAST_TYPES, CHANNEL_LABELS, CHANNEL_ORDER, PLAN_STATUS_OPTIONS, ROLE_OPTIONS, STATUS_LABELS, broadcastErrors,
   broadcastPayload, broadcastToForm, emptyBroadcast, fromLocalInput, idList, toLocalInput,
@@ -77,7 +78,11 @@ export default function BroadcastsSection({ api = null }) {
   };
 
   if (error) return <div className="panel"><LoadError message={error} onRetry={load} /></div>;
-  if (!list) return <div className="panel"><LoadingRows /></div>;
+  if (!list) return (
+    <Section title={t("broadcasts.title")} description={t("broadcasts.description")} flush>
+      <SkeletonList rows={4} avatar={false} className="border-t border-line" label={t("common:status.loading")} />
+    </Section>
+  );
 
   return (
     <div className="space-y-4">

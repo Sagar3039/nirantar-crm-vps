@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Plus, Trash2, Building2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -154,7 +155,7 @@ export default function CompaniesTab() {
 
       <div className="p-6">
         {loading ? (
-          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-primary/30 border-t-[#2563eb] rounded-full animate-spin" /></div>
+          <SkeletonTable rows={6} cols={3} className="rounded-lg border border-line" />
         ) : companies.length === 0 ? (
           <div className="text-center py-20 text-ink-3">{t("companies.tab.empty")}</div>
         ) : (

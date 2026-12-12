@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FormDialog, SearchInput } from "@/components/app/kit";
 import { team } from "@/lib/suggestionsApi";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { SuggestionStatus } from "../parts";
 
@@ -66,8 +67,10 @@ export default function MergeDialog({ idea, open, onOpenChange, onMerged }) {
         <legend className="sr-only">{t("team.merge.legend")}</legend>
         {error ? (
           <p role="alert" className="text-[13px] text-red-400">{error}</p>
+        ) : items.length === 0 && loading ? (
+          <SkeletonList rows={4} dense avatar={false} className="rounded-xl border border-line" label={t("team.merge.searching")} />
         ) : items.length === 0 ? (
-          <p className="py-6 text-center text-[13px] text-ink-3">{loading ? t("team.merge.searching") : t("team.merge.none")}</p>
+          <p className="py-6 text-center text-[13px] text-ink-3">{t("team.merge.none")}</p>
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
             {items.map((i) => (

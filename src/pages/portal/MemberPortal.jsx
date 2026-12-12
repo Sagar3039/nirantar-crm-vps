@@ -7,6 +7,7 @@ import { portalAuth, portalCall } from "@/lib/portalFirebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, Section, EmptyState, Field, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonCards, SkeletonForm, SkeletonGroup } from "@/components/ui/skeleton";
 import { useNoIndex } from "@/hooks/usePageHead";
 import { t as translate } from "@/i18n";
 import { Trans, useTranslation } from "@/i18n/react";
@@ -374,11 +375,13 @@ export default function MemberPortal() {
             title={needEmailForLink ? t("member.sign_in.confirm_title") : t("member.sign_in.title")}
             description={needEmailForLink ? t("member.sign_in.confirm_description") : sentAt ? null : t("member.sign_in.description")}
           >
-            {user === undefined || busy === "link" ? (
+            {busy === "link" ? (
               <p role="status" className="flex items-center gap-2 text-[13px] text-ink-3">
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                {busy === "link" ? t("member.sign_in.signing_in") : t("member.sign_in.loading")}
+                {t("member.sign_in.signing_in")}
               </p>
+            ) : user === undefined ? (
+              <SkeletonForm fields={1} label={t("member.sign_in.loading")} />
             ) : sentAt ? (
               <div className="flex flex-col gap-4">
                 <div role="status" className="flex items-start gap-3">
@@ -451,10 +454,18 @@ export default function MemberPortal() {
       </Section>
     );
   } else if (status !== "ready" || !session) {
-    body = (
-      <p role="status" className="flex items-center gap-2 text-[13px] text-ink-3">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("member.courses.loading")}
-      </p>
+    body = courseId ? (
+      <SkeletonGroup label={t("member.courses.loading")} className="flex flex-col gap-4">
+        <Skeleton className="h-5 w-56 max-w-full" />
+        <div className="panel space-y-4 p-5">
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="aspect-video w-full rounded-xl" />
+          <Skeleton className="h-3 w-full opacity-60" />
+          <Skeleton className="h-3 w-4/5 opacity-60" />
+        </div>
+      </SkeletonGroup>
+    ) : (
+      <SkeletonCards count={4} lines={3} grid="grid gap-3 sm:grid-cols-2" label={t("member.courses.loading")} />
     );
   } else if (course && flat) {
     body = (

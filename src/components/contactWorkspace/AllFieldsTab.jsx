@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import CustomFieldControl from "@/components/customFields/CustomFieldControl";
 import { customValueText } from "@/lib/customFieldTypes";
 import PhoneInput from "@/components/ui/phone-input";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { CONTACT_COUNTRY_OPTIONS, CONTACT_TIMEZONE_OPTIONS, withValue } from "@/lib/contactLocationOptions";
 import { countryName, effectiveContactLocation } from "@/lib/contactLocation";
 import { ADDITIONAL_IMPORT_LIMIT } from "@/lib/contactAdditional";
@@ -411,9 +412,9 @@ export default function AllFieldsTab({ accountId, record, members = [], sections
           <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
-      {schema.loading && <p className="text-[12px] text-ink-4" role="status">{t("panel.loading_fields")}</p>}
       {schema.error && <p className="text-[12px] text-red-400" role="alert">{t("panel.fields_failed")}</p>}
       {shown.map((s) => s.el)}
+      {schema.loading && <SkeletonForm fields={3} button={false} label={t("panel.loading_fields")} />}
       {nothing && <p className="py-4 text-center text-[12px] text-ink-4">{t("panel.no_match", { query: query.trim() })}</p>}
     </div>
   );

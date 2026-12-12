@@ -20,6 +20,7 @@ import { sendVerificationEmail } from "@/lib/accountEmails";
 import { userErrorMessage } from "@/lib/errorMessage";
 import { isSubAccountAdminRole } from "@/lib/permissions";
 import ResetPasswordDialog from "@/components/auth/ResetPasswordDialog";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { useNoIndex } from "@/hooks/usePageHead";
@@ -243,10 +244,21 @@ export default function AcceptInvitation() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0b0c0d] flex flex-col items-center justify-center p-4">
-        <div className="bg-[#0f1011] p-8 rounded-[8px] shadow-sm border border-[#23252a] text-center max-w-sm w-full space-y-4">
-          <Loader2 className="w-8 h-8 animate-spin text-[#5b8dff] mx-auto" />
-          <p className="text-sm font-medium text-[#d0d6e0]">{t("invite.checking")}</p>
-        </div>
+        <SkeletonGroup label={t("invite.checking")} className="max-w-md w-full bg-[#0f1011] rounded-[8px] shadow-md border border-[#23252a]">
+          <div className="flex flex-col items-center gap-3 border-b border-[#23252a] px-6 py-8">
+            <Skeleton className="h-14 w-14 rounded-[8px]" />
+            <Skeleton className="h-5 w-44" />
+            <Skeleton className="h-3 w-64 max-w-full opacity-60" />
+          </div>
+          <div className="space-y-6 p-6">
+            <div className="space-y-4 rounded-[12px] border border-[#23252a] bg-[#0b0c0d] p-4">
+              {["w-28", "w-20", "w-24", "w-16"].map((w) => (
+                <div key={w} className="flex items-center justify-between"><Skeleton className="h-2.5 w-20 opacity-60" /><Skeleton className={`h-3 ${w}`} /></div>
+              ))}
+            </div>
+            <Skeleton className="h-10 w-full rounded-[8px]" />
+          </div>
+        </SkeletonGroup>
       </div>
     );
   }

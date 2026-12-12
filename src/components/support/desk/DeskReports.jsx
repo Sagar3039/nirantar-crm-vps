@@ -5,7 +5,7 @@ import { EmptyState, NativeSelect, Section, StatCard, StatGrid, Toolbar } from "
 import { desk, kbDesk } from "@/lib/supportApi";
 import { SEVERITY_LABELS } from "@/lib/supportDeskModel";
 import { useTranslation } from "@/i18n/react";
-import { SkeletonRows } from "../parts";
+import { SkeletonStats, SkeletonTable } from "@/components/ui/skeleton";
 
 const pct = (v) => (v === null || v === undefined ? "–" : `${v}%`);
 const PERIODS = [[7, "last_7"], [30, "last_30"], [90, "last_90"], [365, "last_12m"]];
@@ -44,7 +44,10 @@ export default function DeskReports() {
       {state.error ? (
         <Section><EmptyState icon={BarChart3} title={t("deskReports.load_failed")} body={state.error.message} action={<Button size="sm" variant="outline" onClick={load}><RotateCcw aria-hidden="true" /> {t("deskReports.try_again")}</Button>} /></Section>
       ) : !r ? (
-        <Section flush><SkeletonRows label={t("deskReports.loading")} /></Section>
+        <>
+          <SkeletonStats count={7} label={t("deskReports.loading")} />
+          <Section title={t("deskReports.backlog.title")} description={t("deskReports.backlog.description")} flush><SkeletonTable rows={4} cols={4} label={t("deskReports.loading")} /></Section>
+        </>
       ) : (
         <>
           <StatGrid>

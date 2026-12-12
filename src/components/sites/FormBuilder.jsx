@@ -10,6 +10,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, GripVertical, Loader
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, PageTabs, Section, Segmented, Field, NativeSelect, StatusPill, EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
 import FormRenderer from "./FormRenderer";
@@ -238,7 +239,21 @@ export default function FormBuilder({ accountId, formId, onBack }) {
     );
   }
   if (!draft) {
-    return <Page><div className="h-[480px] animate-pulse rounded-xl bg-surface-1" aria-label={t("builder.loading")} /></Page>;
+    return (
+      <Page width="wide">
+        <SkeletonGroup label={t("builder.loading")} className="flex flex-col gap-6">
+          <div className="flex items-end justify-between gap-6">
+            <div className="space-y-2.5"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-6 w-56" /><Skeleton className="h-2.5 w-40 opacity-60" /></div>
+            <Skeleton className="h-8 w-28 rounded-lg" />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)_320px]">
+            <div className="panel space-y-3 p-4">{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <Skeleton key={i} className="h-7 w-full rounded-lg" />)}</div>
+            <div className="panel space-y-5 p-5">{[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-10 w-full rounded-lg" /></div>)}</div>
+            <div className="panel space-y-5 p-5">{[0, 1, 2].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-2.5 w-20" /><Skeleton className="h-9 w-full rounded-lg" /></div>)}</div>
+          </div>
+        </SkeletonGroup>
+      </Page>
+    );
   }
 
   const findStep = (id) => draft.steps.find((s) => s.id === id);

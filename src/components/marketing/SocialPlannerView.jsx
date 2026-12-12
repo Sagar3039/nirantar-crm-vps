@@ -12,6 +12,7 @@ import { Plus, Users, ChevronDown, FileSpreadsheet, Layers, Repeat, Rss, Send, T
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Toolbar, EmptyState } from "@/components/app/kit";
+import { SkeletonCalendar, SkeletonCards } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import SocialLanding from "./social/SocialLanding";
 import SocialCalendar, { PostDetail } from "./social/SocialCalendar";
@@ -87,7 +88,10 @@ export default function SocialPlannerView({ accountId }) {
   };
 
   if (status.loading || accountsLive.loading) {
-    return <div className="py-16 text-center text-[13px] text-ink-3">{t("social.planner.loading")}</div>;
+    // No account yet: the networks to connect are next. Otherwise the month.
+    return !accountsLive.loading && !accounts.length
+      ? <SkeletonCards count={5} lines={3} grid="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" label={t("social.planner.loading")} />
+      : <SkeletonCalendar label={t("social.planner.loading")} className="min-h-[620px]" />;
   }
   if (status.error) {
     return (

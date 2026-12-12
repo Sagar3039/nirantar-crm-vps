@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { listSubAccountDocs } from "@/lib/tenancyApi";
 import { Page, PageHeader, Section, Field, EmptyState, StatusPill, FormDialog, NativeSelect } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { confirmAction } from "@/components/app/confirm";
 import { newId } from "@/lib/agencyApi";
@@ -87,7 +88,7 @@ export default function CustomMenuLinksSettings({ agencyId }) {
       />
       <Section flush>
         {f.loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3">{t("common:status.loading")}</p>
+          <SkeletonList rows={3} avatar={false} label={t("common:status.loading")} />
         ) : list.length === 0 ? (
           <EmptyState icon={Link2} title={t("agency.custom_links.empty_title")} body={t("agency.custom_links.empty_body")} action={agencyId && <Button size="sm" variant="outline" onClick={() => open(null)}><Plus aria-hidden="true" /> {t("agency.custom_links.add")}</Button>} />
         ) : (

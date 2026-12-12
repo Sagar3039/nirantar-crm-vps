@@ -509,6 +509,9 @@
     },
     "header": {
       "loading": "Cargando contacto…",
+      "missing_title": "No se pudo abrir este contacto",
+      "missing_body": "Puede que se haya eliminado o que se haya perdido la conexión. Inténtalo de nuevo o vuelve a la lista.",
+      "all_contacts": "Todos los contactos",
       "profile_fallback": "Perfil del contacto",
       "breadcrumb": "Ruta de navegación",
       "contacts": "Contactos",

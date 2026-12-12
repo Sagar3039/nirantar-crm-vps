@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards, SkeletonForm, SkeletonInline } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Section, StatusPill } from "@/components/app/kit";
 import { _getDoc, _updateDoc } from "@/lib/firestoreCrud";
@@ -108,8 +109,13 @@ export default function FeaturesLimitsTab({ accountId, canEdit = true }) {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-16">
-        <Loader2 className="w-5 h-5 animate-spin text-ink-4" aria-hidden="true" />
+      <div className="space-y-6">
+        <Section title={t("features.limits_title")} description={t("features.limits_description")}>
+          <SkeletonForm fields={2} cols={2} button={false} className="pt-2" />
+        </Section>
+        <Section title={<SkeletonInline className="w-40" />} description={t("features.modules_description")}>
+          <SkeletonCards count={8} lines={1} grid="grid grid-cols-1 gap-3 pt-2 md:grid-cols-2" />
+        </Section>
       </div>
     );
   }

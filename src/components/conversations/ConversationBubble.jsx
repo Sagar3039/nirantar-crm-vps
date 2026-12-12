@@ -8,6 +8,7 @@ import {
   MessageSquare, MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { usePhotoSrc } from "@/components/contacts/ContactPhoto";
 import { renderTemplate } from "@/lib/templateRender";
 import { pgRequest } from "@/lib/contactsApi";
@@ -142,7 +143,7 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in", a
               className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", border)}
             >
               {waiting
-                ? <span className="flex h-24 w-32 items-center justify-center bg-surface-1"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-4" /></span>
+                ? <SkeletonGroup as="span" label={t("common:status.loading")} className="block h-24 w-32 bg-surface-1"><Skeleton className="h-full w-full rounded-none" /></SkeletonGroup>
                 : <img key={session} src={href} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />}
             </button>
           );

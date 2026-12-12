@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
+import { CheckCircle2, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { kb } from "@/lib/supportApi";
 import { articlePath } from "@/lib/helpCenterModel";
 import ArticleContent from "./ArticleContent";
 import HelpfulVote from "./HelpfulVote";
+import { SkeletonInline, SkeletonLines } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /**
@@ -31,10 +32,10 @@ export default function ArticleDialog({ articleId, accountId = "", session = nul
     <Dialog open={Boolean(articleId)} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-h-[88vh] max-w-[760px] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{a?.title || (state.error ? t("kb.article.not_available") : t("kb.article.loading"))}</DialogTitle>
+          <DialogTitle>{a?.title || (state.error ? t("kb.article.not_available") : <SkeletonInline className="w-64 max-w-full" label={t("kb.article.loading")} />)}</DialogTitle>
           <DialogDescription>{a ? a.summary || a.category?.name || t("kb.article.help_article") : state.error ? state.error.message : t("kb.article.help_article")}</DialogDescription>
         </DialogHeader>
-        {!a && !state.error && <div className="flex justify-center py-10" role="status" aria-label={t("kb.article.loading_sr")}><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-ink-3" /></div>}
+        {!a && !state.error && <SkeletonLines lines={9} className="py-2" label={t("kb.article.loading_sr")} />}
         {a && (
           <div className="space-y-5">
             <ArticleContent html={a.html} />

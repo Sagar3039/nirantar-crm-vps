@@ -11,6 +11,7 @@ import { BarChart3, Copy, Edit2, ExternalLink, FileText, Globe, Inbox, Layers, L
 import { toast } from "sonner";
 import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { EmptyState, Field, FormDialog, NativeSelect, Page, PageHeader, PageTabs, SearchInput, Section, StatCard, StatGrid, StatusPill, Toolbar, fieldClass } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
@@ -281,10 +282,10 @@ export default function AccountSites() {
       </PageHeader>
 
       <StatGrid>
-        <StatCard label={t("list.stats.funnels")} value={loading ? "—" : formatNumber(funnels.length)} icon={Layers} />
-        <StatCard label={t("list.stats.page_views")} value={loading ? "—" : formatNumber(totals.views)} hint={t("list.stats.page_views_hint")} icon={BarChart3} />
-        <StatCard label={t("list.stats.page_optins")} value={loading ? "—" : formatNumber(totals.conversions)} hint={totals.views ? t("list.stats.pct_of_views", { pct: Math.round((totals.conversions / totals.views) * 100) }) : undefined} icon={MousePointerClick} />
-        <StatCard label={t("list.stats.form_submissions")} value={loading ? "—" : formatNumber(submissions)} icon={Inbox} />
+        <StatCard label={t("list.stats.funnels")} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(funnels.length)} icon={Layers} />
+        <StatCard label={t("list.stats.page_views")} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(totals.views)} hint={t("list.stats.page_views_hint")} icon={BarChart3} />
+        <StatCard label={t("list.stats.page_optins")} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(totals.conversions)} hint={totals.views ? t("list.stats.pct_of_views", { pct: Math.round((totals.conversions / totals.views) * 100) }) : undefined} icon={MousePointerClick} />
+        <StatCard label={t("list.stats.form_submissions")} value={loading ? <SkeletonInline className="w-14" /> : formatNumber(submissions)} icon={Inbox} />
       </StatGrid>
 
       {tab === "chat-widget" ? (
@@ -293,7 +294,7 @@ export default function AccountSites() {
         <Section
           flush
           title={tab === "surveys" ? t("list.tabs.surveys") : tab === "forms" ? t("list.tabs.forms") : tab === "funnels" ? t("list.tabs.funnels") : t("list.tabs.websites")}
-          description={loading ? t("common:status.loading") : t("list.shown", { count: listFor.length })}
+          description={loading ? <SkeletonInline className="w-20" /> : t("list.shown", { count: listFor.length })}
         >
           <Toolbar className="border-t border-line px-5 py-3">
             <SearchInput
@@ -305,11 +306,7 @@ export default function AccountSites() {
           </Toolbar>
           {loadError ? <p role="alert" className="border-t border-line px-5 py-4 text-[13px] text-red-400">{loadError === "no_access" ? t("list.errors.no_access") : t("list.errors.load_failed")}</p> : null}
           {loading ? (
-            <ul className="divide-y divide-line border-t border-line">
-              {[0, 1, 2].map((i) => (
-                <li key={i} className="flex items-center gap-3 px-5 py-3.5"><div className="h-4 w-4 animate-pulse rounded bg-surface-3" /><div className="h-3 w-56 animate-pulse rounded bg-surface-3" /></li>
-              ))}
-            </ul>
+            <SkeletonList rows={5} avatar="square" label={t("common:status.loading")} className="border-t border-line" />
           ) : listFor.length === 0 ? (
             <EmptyState
               className="border-t border-line"

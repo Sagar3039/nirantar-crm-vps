@@ -16,6 +16,7 @@ import {
   Users, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import { _deleteDoc } from "@/lib/firestoreCrud";
 import { createContact, updateContact, writesToPostgres } from "@/lib/contactsWrite";
@@ -194,10 +195,7 @@ export default function VersionHistory() {
       {/* Snapshot list */}
       <Section flush>
         {loading ? (
-          <div className="flex items-center justify-center py-16 text-ink-4">
-            <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin" />
-            <span className="sr-only">{t("common:status.loading")}</span>
-          </div>
+          <SkeletonList rows={5} avatar="square" label={t("common:status.loading")} />
         ) : snapshots.length === 0 ? (
           <EmptyState
             icon={History}

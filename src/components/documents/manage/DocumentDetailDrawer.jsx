@@ -14,6 +14,7 @@ import LockedButton from "@/components/access/LockedButton";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { RowMenu } from "@/components/automation/list/ListUi";
 import { canSignNow } from "../documentModel";
 import {
@@ -221,9 +222,7 @@ export default function DocumentDetailDrawer({
             <section aria-labelledby="doc-activity-h">
               <h3 id="doc-activity-h" className="mb-2 text-[13px] font-semibold text-ink">{t("manage.drawer.activity")}</h3>
               {loading ? (
-                <div className="space-y-3" aria-busy="true" aria-label={t("manage.drawer.activityLoading")}>
-                  {[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-surface-2" />)}
-                </div>
+                <SkeletonList rows={3} dense avatar={false} trailing={false} divided={false} label={t("manage.drawer.activityLoading")} className="-mx-3" />
               ) : error ? (
                 <p className="text-[13px] text-ink-3">{t("manage.drawer.activityFailed")}</p>
               ) : events.length === 0 ? (

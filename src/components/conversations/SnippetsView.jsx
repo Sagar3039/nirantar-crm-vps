@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/app/kit";
+import { SkeletonCards, SkeletonTableRows } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { getSubAccountDoc } from "@/lib/tenancyApi";
 // Snippet / SnippetFolder / SmsTemplate: Firestore, or the VPS (account records) for a sub-account on the VPS
@@ -553,7 +554,9 @@ export default function SnippetsView({ accountId }) {
         {/* View Mode 1: FOLDERS TAB */}
         {activeSubTab === "folders" && !selectedFolderFilter && (
           <div className="space-y-4">
-            {folders.length === 0 ? (
+            {loading && folders.length === 0 ? (
+              <SkeletonCards count={4} lines={1} grid="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4" label={t("tools.snippets.loading")} />
+            ) : folders.length === 0 ? (
               <div className="panel">
                 <EmptyState
                   icon={FolderIcon}
@@ -685,11 +688,7 @@ export default function SnippetsView({ accountId }) {
 
                 <tbody className="divide-y divide-line">
                   {loading ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-16 text-ink-3">
-                        {t("tools.snippets.loading")}
-                      </td>
-                    </tr>
+                    <SkeletonTableRows rows={7} cols={7} label={t("tools.snippets.loading")} />
                   ) : paginatedSnippets.length === 0 ? (
                     <tr>
                       <td colSpan={7}>

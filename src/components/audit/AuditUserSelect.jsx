@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { actorsSummary } from "@/lib/auditLogModel";
 import { useTranslation } from "@/i18n/react";
 
@@ -55,7 +56,7 @@ export default function AuditUserSelect({ options = [], value = [], onChange, cl
             className={cn(fieldClass, "mb-1 h-8")}
           />
           <ul role="listbox" aria-multiselectable="true" aria-label={t("logs.users.list")} className="max-h-64 overflow-y-auto">
-            {loading && !options.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</li>}
+            {loading && !options.length && <li><SkeletonList rows={4} dense avatar="square" trailing={false} divided={false} label={t("common:status.loading")} /></li>}
             {!loading && !shown.length && <li className="px-2 py-2 text-[12.5px] text-ink-3">{t("logs.users.no_match")}</li>}
             {shown.map((o) => {
               const on = value.includes(o.key);

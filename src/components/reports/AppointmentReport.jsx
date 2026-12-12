@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarCheck } from "lucide-react";
 import { EmptyState, NativeSelect, Pagination, Section, StatCard, StatGrid, StatusPill } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { DataTable } from "@/components/marketing/reporting/ReportViews";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime, formatNumber } from "@/i18n/format";
@@ -39,7 +40,8 @@ export default function AppointmentReport({ accountId, range, fileDate }) {
   const top = (d?.byCalendar || []).slice(0, 5);
   const rate = d ? showRate(d.status) : null;
   const percent = (v) => (v === null ? "—" : t("callReport.percent", { n: formatNumber(v) }));
-  const none = sum.loading ? t("callReport.loading") : t("callReport.no_appointments");
+  const none = t("callReport.no_appointments");
+  const blank = sum.loading ? <SkeletonInline className="w-12" /> : "—";
   const ownerCols = [
     { key: "name", label: t("callReport.col.agent"), format: (v) => v || t("callReport.unassigned") }, { key: "n", label: t("reports.col.booked"), num: true }, { key: "showed", label: t("reports.col.showed"), num: true },
     { key: "no_show", label: t("reports.col.noShow"), num: true }, { key: "rate", label: t("callReport.show_rate"), num: true, format: percent },
@@ -69,17 +71,17 @@ export default function AppointmentReport({ accountId, range, fileDate }) {
       </div>
       <LoadError error={sum.error || list.error} />
       <StatGrid>
-        <StatCard label={t("reports.col.booked")} icon={CalendarCheck} value={d ? formatNumber(d.total) : "…"} hint={rate === null ? "" : t("reports.stat.showRate", { n: rate })} />
-        {APPT_STATUSES.map((s) => <StatCard key={s} label={label(s)} value={d ? formatNumber(d.status[s] || 0) : "…"} />)}
+        <StatCard label={t("reports.col.booked")} icon={CalendarCheck} value={d ? formatNumber(d.total) : blank} hint={rate === null ? "" : t("reports.stat.showRate", { n: rate })} />
+        {APPT_STATUSES.map((s) => <StatCard key={s} label={label(s)} value={d ? formatNumber(d.status[s] || 0) : blank} />)}
       </StatGrid>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <DonutCard title={t("callReport.outcomes")} slices={outcomes} total={sumOf(outcomes)} empty={none} />
-        <DonutCard title={t("callReport.channels")} slices={slices(d?.channels, channel)} total={sumOf(d?.channels)} empty={none} />
-        <DonutCard title={t("callReport.sources")} slices={slices(d?.sources, unknown)} total={sumOf(d?.sources)} empty={none} />
-        <DonutCard title={t("callReport.top_calendars")} slices={top.map((c, i) => ({ key: c.id || "none", label: c.name || t("callReport.no_calendar"), n: c.n, color: PALETTE[i] }))} total={sumOf(top)} empty={none} />
+        <DonutCard title={t("callReport.outcomes")} slices={outcomes} total={sumOf(outcomes)} empty={none} loading={sum.loading} />
+        <DonutCard title={t("callReport.channels")} slices={slices(d?.channels, channel)} total={sumOf(d?.channels)} empty={none} loading={sum.loading} />
+        <DonutCard title={t("callReport.sources")} slices={slices(d?.sources, unknown)} total={sumOf(d?.sources)} empty={none} loading={sum.loading} />
+        <DonutCard title={t("callReport.top_calendars")} slices={top.map((c, i) => ({ key: c.id || "none", label: c.name || t("callReport.no_calendar"), n: c.n, color: PALETTE[i] }))} total={sumOf(top)} empty={none} loading={sum.loading} />
       </div>
       <Section title={t("callReport.by_person")} flush>
-        {d?.owners?.length ? <DataTable columns={ownerCols} rows={d.owners.map((o) => ({ ...o, rate: showRate(o) }))} empty={null} /> : <p className="px-5 py-8 text-center text-[13px] text-ink-3">{none}</p>}
+        {d?.owners?.length ? <DataTable columns={ownerCols} rows={d.owners.map((o) => ({ ...o, rate: showRate(o) }))} empty={null} /> : sum.loading ? <SkeletonTable rows={4} cols={5} label={t("callReport.loading")} /> : <p className="px-5 py-8 text-center text-[13px] text-ink-3">{none}</p>}
       </Section>
       <Section
         flush
@@ -117,7 +119,7 @@ export default function AppointmentReport({ accountId, range, fileDate }) {
               </tbody>
             </table>
           </div>
-        ) : list.loading ? <p className="py-10 text-center text-[13px] text-ink-3" role="status">{t("callReport.loading")}</p>
+        ) : list.loading ? <SkeletonTable rows={8} cols={6} label={t("callReport.loading")} />
           : <EmptyState compact icon={CalendarCheck} title={t("reports.empty.appointments")} body={t("reports.empty.appointmentsBody")} />}
         {list.data?.total ? <Pagination page={page} pageSize={pageSize} total={list.data.total} onPageChange={setPage} onPageSizeChange={setPageSize} /> : null}
       </Section>

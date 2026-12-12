@@ -2,9 +2,10 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Upload, FileText, Clock, Download,
   FileSpreadsheet, Eye,
-  Loader2, ShieldCheck, X
+  ShieldCheck, X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonTableRows } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { scopedList } from "@/lib/accountDocs";
@@ -371,14 +372,7 @@ export default function ImportDataSection({ accountId }) {
               </thead>
               <tbody className="divide-y divide-line">
                 {loadingHistory ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center">
-                      <div className="flex flex-col items-center justify-center gap-2 text-ink-3">
-                        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
-                        <p className="text-xs">{t("dataImport.history.loading")}</p>
-                      </div>
-                    </td>
-                  </tr>
+                  <SkeletonTableRows rows={5} cols={8} label={t("dataImport.history.loading")} />
                 ) : filteredHistory.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-14 text-center">

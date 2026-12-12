@@ -12,7 +12,8 @@ import { MODULES, MODULE_LABELS } from "@/lib/supportDeskModel";
 import { PLAN_LABELS, STATUS_LABELS, articlePath, audienceLabel, parseTags, pct, slugify, statusTone } from "@/lib/helpCenterModel";
 import ArticleContent from "@/components/support/kb/ArticleContent";
 import KbEditor from "@/components/support/kb/KbEditor";
-import { SkeletonRows, When } from "../parts";
+import { When } from "../parts";
+import { SkeletonForm, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 const VIEWS = [
@@ -98,7 +99,7 @@ function ArticleList({ categories, onOpen, onCategories }) {
         </div>
       </Toolbar>
       <div className="border-t border-line">
-        {state.loading && !state.items.length ? <SkeletonRows label={t("knowledgeBase.list.loading")} /> : state.error ? (
+        {state.loading && !state.items.length ? <SkeletonTable rows={8} cols={6} label={t("knowledgeBase.list.loading")} /> : state.error ? (
           <EmptyState icon={BookOpen} title={t("knowledgeBase.list.load_failed")} body={state.error.message} action={<Button size="sm" variant="outline" onClick={() => load()}><RotateCcw aria-hidden="true" /> {t("knowledgeBase.list.try_again")}</Button>} />
         ) : !state.items.length ? (
           <EmptyState icon={BookOpen} title={t("knowledgeBase.list.empty_title")} body={t("knowledgeBase.list.empty_body")} action={<Button size="sm" onClick={() => onOpen("new")}><Plus aria-hidden="true" /> {t("knowledgeBase.list.new")}</Button>} />
@@ -200,7 +201,16 @@ function ArticleEditor({ articleId, categories, onBack, onSaved }) {
   };
 
   if (error) return <Section><EmptyState icon={BookOpen} title={t("knowledgeBase.editor.load_failed")} body={error.message} action={<Button size="sm" variant="outline" onClick={onBack}><ArrowLeft aria-hidden="true" /> {t("knowledgeBase.editor.back")}</Button>} /></Section>;
-  if (!a) return <Section flush><SkeletonRows label={t("knowledgeBase.editor.loading")} /></Section>;
+  if (!a) {
+    return (
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <Section title={t("knowledgeBase.editor.edit_title")} actions={<Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft aria-hidden="true" /> {t("knowledgeBase.editor.back")}</Button>}>
+          <SkeletonForm fields={5} label={t("knowledgeBase.editor.loading")} />
+        </Section>
+        <Section title={t("knowledgeBase.placement.title")}><SkeletonForm fields={4} button={false} label={t("knowledgeBase.editor.loading")} /></Section>
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">

@@ -19,6 +19,7 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { PageHeader, SearchInput, NativeSelect, Pagination } from "@/components/app/kit";
+import { SkeletonCards, SkeletonTable } from "@/components/ui/skeleton";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser } from "@/lib/permissions";
@@ -609,8 +610,9 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
     );
   };
 
+  const gridClass = cn("grid gap-3 p-5", isPage ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4");
   const gridView = (
-    <ul className={cn("grid gap-3 p-5", isPage ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4")} aria-label={t("media.listLabel")}>
+    <ul className={gridClass} aria-label={t("media.listLabel")}>
       {paged.map((item) => {
         const f = item.data;
         const on = selected.has(item.key);
@@ -697,7 +699,9 @@ export default function MediaLibrary({ accountId, variant = "page", accept = "an
   );
 
   const myMedia = lib.loading ? (
-    <p className="px-5 py-16 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>
+    view === "grid"
+      ? <SkeletonCards count={isPage ? 12 : 8} media lines={1} grid={gridClass} label={t("common:status.loading")} />
+      : <SkeletonTable rows={8} cols={6} checkbox label={t("common:status.loading")} />
   ) : lib.error ? (
     <div className="flex flex-col items-center gap-3 px-5 py-16 text-center">
       <p className="text-[13px] text-red-300">{lib.error}</p>

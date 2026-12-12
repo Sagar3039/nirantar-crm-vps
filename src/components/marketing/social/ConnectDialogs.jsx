@@ -11,6 +11,7 @@ import { KeyRound } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormDialog, Field } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { AccountAvatar } from "./NetworkIcon";
 import { RULES } from "./socialModel";
@@ -136,7 +137,7 @@ export function TargetPickerDialog({ api, nonce, onClose, onConnected }) {
       {error ? (
         <p className="text-[13px] text-red-300">{error}</p>
       ) : !data ? (
-        <p className="py-6 text-center text-[13px] text-ink-3">{t("common:status.loading")}</p>
+        <SkeletonList rows={4} dense label={t("common:status.loading")} className="rounded-lg border border-line" />
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line" aria-label={t("social.connect.offered")}>
           {data.targets.map((tg) => (

@@ -18,6 +18,7 @@ import { currencySymbol, normalizeCurrency } from "@/lib/money";
 import { ADJUST_REASON_MAX, MICROS_PER_MINOR, adjustmentDraft, newRequestId } from "@/lib/billingProviderModel";
 import { ErrorBox, Notice, useAsync, fmtDate, fmtMicros, fmtMoney } from "@/components/billing/shared";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
@@ -103,7 +104,14 @@ function AdjustBalanceDialog({ agency, onClose }) {
             {summary.error ? (
               <ErrorBox message={summary.error} onRetry={summary.reload} />
             ) : !account ? (
-              <p role="status" className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("platformAgencies.adjust.loading_balances")}</p>
+              <SkeletonGroup label={t("platformAgencies.adjust.loading_balances")} className="grid grid-cols-2 gap-3">
+                {[t("platformAgencies.adjust.kind.wallet"), t("platformAgencies.adjust.kind.credit")].map((label) => (
+                  <div key={label} className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+                    <p className="text-[12px] text-ink-3">{label}</p>
+                    <Skeleton className="mb-1 mt-1.5 h-3.5 w-24" />
+                  </div>
+                ))}
+              </SkeletonGroup>
             ) : (
               <dl className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5">
@@ -155,7 +163,7 @@ function AdjustBalanceDialog({ agency, onClose }) {
               {history.error ? (
                 <div className="mt-2"><ErrorBox message={history.error} onRetry={history.reload} /></div>
               ) : !history.data ? (
-                <p role="status" className="mt-2 text-[12.5px] text-ink-3">{t("common:status.loading")}</p>
+                <SkeletonList rows={3} dense avatar={false} className="mt-2 rounded-lg border border-line" label={t("common:status.loading")} />
               ) : adjustments.length === 0 ? (
                 <p className="mt-1 text-[12.5px] text-ink-3">{t("platformAgencies.adjust.history_empty")}</p>
               ) : (
@@ -343,6 +351,7 @@ export default function PlatformAgencies() {
   const totalUsers = Object.values(userCounts).reduce((a, b) => a + b, 0);
   const activeAgenciesCount = agencies.filter((a) => a.status !== "suspended").length;
 
+  const waiting = loading && agencies.length === 0; // nothing has come yet: grey instead of zeros
   const labelCls = "mb-1.5 block text-[12.5px] font-medium text-ink-3";
   const focusName = activeAgencyId ? (agencies.find((a) => a.id === activeAgencyId)?.name || activeAgencyId) : t("platformAgencies.scope.all");
   // Status ids stay English (compared and saved); only the label is translated.
@@ -375,9 +384,9 @@ export default function PlatformAgencies() {
       />
 
       <StatGrid>
-        <StatCard label={t("platformAgencies.stats.agencies")} value={agencies.length} hint={t("platformAgencies.stats.active", { count: activeAgenciesCount })} icon={Shield} />
-        <StatCard label={t("platformAgencies.stats.sub_accounts")} value={totalSubAccounts} hint={t("platformAgencies.stats.sub_accounts_hint")} icon={Building2} />
-        <StatCard label={t("platformAgencies.stats.members")} value={totalUsers} hint={t("platformAgencies.stats.members_hint")} icon={UsersIcon} />
+        <StatCard label={t("platformAgencies.stats.agencies")} value={waiting ? <SkeletonInline /> : agencies.length} hint={waiting ? <SkeletonInline className="w-20" /> : t("platformAgencies.stats.active", { count: activeAgenciesCount })} icon={Shield} />
+        <StatCard label={t("platformAgencies.stats.sub_accounts")} value={waiting ? <SkeletonInline /> : totalSubAccounts} hint={t("platformAgencies.stats.sub_accounts_hint")} icon={Building2} />
+        <StatCard label={t("platformAgencies.stats.members")} value={waiting ? <SkeletonInline /> : totalUsers} hint={t("platformAgencies.stats.members_hint")} icon={UsersIcon} />
         <div className="panel p-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12.5px] font-medium text-ink-3">{t("platformAgencies.scope.current")}</p>
@@ -395,7 +404,9 @@ export default function PlatformAgencies() {
       </StatGrid>
 
       <Section title={t("platformAgencies.scope.all")} flush>
-        {!loading && agencies.length === 0 ? (
+        {waiting ? (
+          <SkeletonList rows={5} avatar="square" className="border-t border-line" label={t("common:status.loading")} />
+        ) : agencies.length === 0 ? (
           <EmptyState
             icon={Shield}
             title={t("platformAgencies.empty.title")}

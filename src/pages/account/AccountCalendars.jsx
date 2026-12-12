@@ -82,6 +82,7 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
+import { SkeletonList, SkeletonTable } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   TooltipProvider
@@ -1230,7 +1231,9 @@ export default function AccountCalendars() {
                 description={upcomingEvents.length ? t("page.scheduledN", { count: upcomingEvents.length }) : undefined}
                 flush
               >
-                {upcomingEvents.length === 0 ? (
+                {loading && upcomingEvents.length === 0 ? (
+                  <SkeletonList rows={4} avatar={false} className="border-t border-line" />
+                ) : upcomingEvents.length === 0 ? (
                   <EmptyState
                     compact
                     icon={CalendarIcon}
@@ -1275,7 +1278,9 @@ export default function AccountCalendars() {
                 }
                 flush
               >
-                {allCalendarsList.length === 0 ? (
+                {loading && allCalendarsList.length === 0 ? (
+                  <SkeletonList rows={3} avatar={false} className="border-t border-line" />
+                ) : allCalendarsList.length === 0 ? (
                   <EmptyState
                     compact
                     icon={CalendarIcon}
@@ -1485,7 +1490,9 @@ export default function AccountCalendars() {
               </div>
             </Toolbar>
 
-            {filteredAppts.length === 0 ? (
+            {loading && filteredAppts.length === 0 ? (
+              <SkeletonTable rows={6} cols={6} />
+            ) : filteredAppts.length === 0 ? (
               <EmptyState
                 icon={CalendarIcon}
                 title={

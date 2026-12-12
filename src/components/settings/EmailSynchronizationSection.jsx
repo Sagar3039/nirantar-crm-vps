@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, RefreshCw, Unplug, ShieldCheck, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatusPill } from "@/components/app/kit";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { connectMailbox, disconnectMailbox, setDefaultMailbox } from "@/lib/mailboxService";
 import { useTranslation, Trans } from "@/i18n/react";
@@ -186,7 +187,7 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-[13.5px] font-medium text-ink">{p.name}</h3>
-                    {conn ? <StatusPill tone="green">{t("email.sync.connected")}</StatusPill> : <StatusPill>{t("email.sync.not_connected")}</StatusPill>}
+                    {conn ? <StatusPill tone="green">{t("email.sync.connected")}</StatusPill> : loading ? <SkeletonInline className="w-24" /> : <StatusPill>{t("email.sync.not_connected")}</StatusPill>}
                     {conn?.is_default && <StatusPill tone="blue" dot={false}>{t("email.sync.default")}</StatusPill>}
                   </div>
                   {conn ? (

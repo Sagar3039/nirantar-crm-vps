@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AlertCircle, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, PageTabs, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
+import { SkeletonCards, SkeletonInline } from "@/components/ui/skeleton";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { listSnapshots } from "@/lib/snapshotsApi";
@@ -82,13 +83,11 @@ export default function TemplateLibrary() {
 
       <Toolbar>
         <SearchInput value={search} onChange={setSearch} placeholder={t("agency.templates.search")} className="w-full sm:w-72" />
-        <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">{filtered.length} {filtered.length === 1 ? "template" : "templates"}</p>
+        <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">{loading ? <SkeletonInline className="w-20" /> : <>{filtered.length} {filtered.length === 1 ? "template" : "templates"}</>}</p>
       </Toolbar>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label={t("agency.templates.loading")}>
-          {[0, 1, 2].map((i) => <div key={i} className="panel h-[200px] animate-pulse" />)}
-        </div>
+        <SkeletonCards count={6} lines={4} grid="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" className="[&>.panel]:min-h-[200px]" label={t("agency.templates.loading")} />
       ) : error ? (
         <div className="panel">
           <EmptyState icon={AlertCircle} title={t("agency.templates.load_failed")} body={error} action={<Button size="sm" variant="outline" onClick={load}>{t("agency.templates.try_again")}</Button>} />

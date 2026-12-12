@@ -11,6 +11,7 @@ import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Skeleton, SkeletonForm, SkeletonGroup, SkeletonStats, SkeletonTable } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { payHub } from "@/lib/billingApi";
 import { STATE_OPTIONS, GST_RATES, CURRENCIES, gstinProblem, gstinState, financialYearShort } from "@/lib/gstModel";
@@ -19,7 +20,7 @@ import {
   copy, pageUrl, today, money, day, sym, INTERVALS, intervalLabel, IconBtn, run, reportDelivery, ItemsEditor, TotalsBox, SendDialog, downloadPdf, kindLabel,
 } from "@/components/payments/shared";
 import { SubAccountStripeConnect } from "@/components/billing/StripeConnectPanel";
-import { Panel, Loading, ErrorBox, useAsync, TH, TD, TR } from "@/components/billing/shared";
+import { Panel, ErrorBox, useAsync, TH, TD, TR } from "@/components/billing/shared";
 import {
   Page, PageHeader, PageTabs, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, SearchInput, Field, NativeSelect, Pagination, FormDialog,
 } from "@/components/app/kit";
@@ -30,6 +31,15 @@ import { t as tr, currentLanguage } from "@/i18n";
 import { isEnglish } from "@/i18n/format";
 
 /* ================================================================ helpers */
+/** A tab whose list is on its way: its heading, then a grey search box and rows. */
+function TabSkeleton({ title, desc, cols = 6, search = true }) {
+  return (
+    <Panel flush title={title} desc={desc}>
+      {search && <SkeletonGroup className="border-b border-line px-5 py-3"><Skeleton className="h-8 w-full max-w-xs rounded-lg" /></SkeletonGroup>}
+      <SkeletonTable rows={6} cols={cols} className={search ? undefined : "border-t border-line"} />
+    </Panel>
+  );
+}
 const TAB_KEYS = ["transactions", "invoices", "credit_notes", "estimates", "products", "links", "subscriptions", "coupons", "settings"];
 const TONE = {
   succeeded: "green", paid: "green", active: "green", accepted: "green", invoiced: "green",
@@ -134,7 +144,7 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus, currency }) {
     }
   };
 
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("transactions.title")} desc={t("transactions.desc")} cols={7} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("transactions.title")} desc={t("transactions.desc")}
@@ -252,7 +262,7 @@ function InvoicesTab({ accountId, connected, byHand, reloadStatus }) {
     if (r) toast.success(r.credit_note ? t("invoices.toasts.voided_with_note", { number: r.credit_note.number }) : t("invoices.toasts.voided"));
   };
 
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("invoices.title")} desc={t("invoices.desc")} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("invoices.title")} desc={t("invoices.desc")}
@@ -320,7 +330,7 @@ function CreditNotesTab({ accountId }) {
   const [q, setQ] = useState("");
   const rows = useMemo(() => (data?.items || []).filter((n) => !q || [n.number, n.invoice_number, n.customer_name, n.reason].some((v) => String(v || "").toLowerCase().includes(q.toLowerCase()))), [data, q]);
   const { slice, footer } = usePaged(rows);
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("creditNotes.title")} desc={t("creditNotes.desc")} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("creditNotes.title")} desc={t("creditNotes.desc")}>
@@ -368,7 +378,7 @@ function EstimatesTab({ accountId, reloadStatus }) {
     if (!(await confirmAction({ title: t("estimates.delete.title", { number: est.number }), description: t("estimates.delete.desc"), confirmText: t("estimates.delete.confirm"), tone: "danger" }))) return;
     if (await run(() => payHub(accountId, "delete", { type: "estimate", id: est.id }), t("estimates.toasts.deleted"))) reload();
   };
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("estimates.title")} desc={t("estimates.desc")} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("estimates.title")} desc={t("estimates.desc")}
@@ -423,7 +433,7 @@ function ProductsTab({ accountId, settings }) {
     if (!(await confirmAction({ title: t("shared.delete_named", { name: p.name }), description: t("products.delete.desc"), confirmText: t("products.delete.confirm"), tone: "danger" }))) return;
     if (await run(() => payHub(accountId, "delete", { type: "product", id: p.id }), t("products.toasts.deleted"))) reload();
   };
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("products.title")} desc={t("products.desc")} cols={5} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("products.title")} desc={t("products.desc")}
@@ -494,7 +504,7 @@ function LinksTab({ accountId, connected, byHand, settings, onInvoices }) {
     if (!(await confirmAction({ title: t("shared.delete_named", { name: l.name }), description: t("links.delete.desc"), confirmText: t("links.delete.confirm"), tone: "danger" }))) return;
     if (await run(() => payHub(accountId, "delete", { type: "link", id: l.id }), t("links.toasts.deleted"))) reload();
   };
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("links.title")} desc={byHand ? t("links.by_hand.desc") : t("links.desc")} cols={4} search={false} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   // A link's payer is not known in advance: GST is previewed (and charged) as a sale within the seller's state.
   const totals = edit ? documentTotals({ ...edit, discount_percent: 0, tax_percent: 0 }, { taxRates, currency: cur, gst }) : null;
@@ -562,7 +572,7 @@ function SubscriptionsTab({ accountId, byHand, reloadStatus }) {
     if (await run(() => payHub(accountId, "cancel_subscription", { id: s.id, atPeriodEnd }), atPeriodEnd ? t("subscriptions.toasts.cancel_scheduled") : t("subscriptions.toasts.canceled"))) { reload(); reloadStatus(); }
   };
   const resume = async (s) => { if (await run(() => payHub(accountId, "resume_subscription", { id: s.id }), t("subscriptions.toasts.resumed"))) reload(); };
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("subscriptions.title")} desc={byHand ? t("subscriptions.by_hand.desc") : t("subscriptions.desc")} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
     <Panel flush title={t("subscriptions.title")} desc={byHand ? t("subscriptions.by_hand.desc") : t("subscriptions.desc")}>
@@ -614,7 +624,7 @@ function CouponsTab({ accountId, isAdmin, currency }) {
     if (!(await confirmAction({ title: t("coupons.delete.title", { code: c.code }), description: t("coupons.delete.desc"), confirmText: t("coupons.delete.confirm"), tone: "danger" }))) return;
     if (await run(() => payHub(accountId, "delete", { type: "coupon", id: c.id }), t("coupons.toasts.deleted"))) reload();
   };
-  if (loading) return <Loading />;
+  if (loading && !data) return <TabSkeleton title={t("coupons.title")} desc={t("coupons.desc")} search={false} />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const t0 = today();
   return (
@@ -873,7 +883,15 @@ export default function AccountPayments() {
     else if (st === "error") toast.error(params.get("reason") === "access_denied" ? t("page.stripe.canceled") : t("page.stripe.failed"));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (status.loading && !status.data) return <Page><PageHeader title={t("page.title")} description={t("page.loading")} /><Loading /></Page>;
+  if (status.loading && !status.data) {
+    return (
+      <Page>
+        <PageHeader title={t("page.title")} description={t("page.desc")}><PageTabs items={tabs} value={tab} onChange={setTab} /></PageHeader>
+        <SkeletonStats label={t("page.loading")} />
+        {tab === "settings" ? <Panel><SkeletonForm fields={5} /></Panel> : <TabSkeleton title={t(`shared.tabs.${tab}`)} search={tab !== "links" && tab !== "coupons"} />}
+      </Page>
+    );
+  }
   if (status.error) return <Page><PageHeader title={t("page.title")} /><ErrorBox message={status.error} onRetry={status.reload} /></Page>;
   const { connection: c, stats, settings, is_admin: isAdmin } = status.data;
   const live = c.mode === "stripe" && c.connected;
@@ -892,14 +910,14 @@ export default function AccountPayments() {
         {byHand ? <StatCard label={t("page.stats.online")} value={<span className="text-[18px]">{t("settings.online.soon")}</span>} hint={t("page.gateway.by_hand")} /> : <StatCard label={t("page.stats.gateway")} value={<span className="flex items-center gap-2 text-[18px]"><span aria-hidden="true" className={cn("h-2 w-2 rounded-full", live ? "bg-emerald-400" : c.connected ? "bg-amber-400" : "bg-ink-4")} />{live ? t("page.gateway.connected") : c.connected ? t("shared.test_mode") : t("page.gateway.not_connected")}</span>}
           hint={live ? (c.livemode ? t("page.gateway.live") : t("page.gateway.test_keys")) : c.connected ? t("page.gateway.no_real_money") : t("page.gateway.connect")} />}
       </StatGrid>
-      {tab === "transactions" && <TransactionsTab accountId={accountId} isAdmin={isAdmin} reloadStatus={status.reload} currency={settings.currency} />}
-      {tab === "invoices" && <InvoicesTab accountId={accountId} connected={c.connected} byHand={byHand} reloadStatus={status.reload} />}
-      {tab === "credit_notes" && <CreditNotesTab accountId={accountId} />}
-      {tab === "estimates" && <EstimatesTab accountId={accountId} reloadStatus={status.reload} />}
-      {tab === "products" && <ProductsTab accountId={accountId} settings={settings} />}
-      {tab === "links" && <LinksTab accountId={accountId} connected={c.connected} byHand={byHand} settings={settings} onInvoices={() => setTab("invoices")} />}
-      {tab === "subscriptions" && <SubscriptionsTab accountId={accountId} byHand={byHand} reloadStatus={status.reload} />}
-      {tab === "coupons" && <CouponsTab accountId={accountId} isAdmin={isAdmin} currency={settings.currency} />}
+      {tab === "transactions" && <TransactionsTab key={accountId} accountId={accountId} isAdmin={isAdmin} reloadStatus={status.reload} currency={settings.currency} />}
+      {tab === "invoices" && <InvoicesTab key={accountId} accountId={accountId} connected={c.connected} byHand={byHand} reloadStatus={status.reload} />}
+      {tab === "credit_notes" && <CreditNotesTab key={accountId} accountId={accountId} />}
+      {tab === "estimates" && <EstimatesTab key={accountId} accountId={accountId} reloadStatus={status.reload} />}
+      {tab === "products" && <ProductsTab key={accountId} accountId={accountId} settings={settings} />}
+      {tab === "links" && <LinksTab key={accountId} accountId={accountId} connected={c.connected} byHand={byHand} settings={settings} onInvoices={() => setTab("invoices")} />}
+      {tab === "subscriptions" && <SubscriptionsTab key={accountId} accountId={accountId} byHand={byHand} reloadStatus={status.reload} />}
+      {tab === "coupons" && <CouponsTab key={accountId} accountId={accountId} isAdmin={isAdmin} currency={settings.currency} />}
       {tab === "settings" && <SettingsTab key={JSON.stringify(settings)} accountId={accountId} status={status.data} onChanged={status.reload} />}
     </Page>
   );

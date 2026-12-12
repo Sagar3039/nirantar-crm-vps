@@ -3,6 +3,7 @@ import { HardDrive, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Page, PageHeader, Section, StatGrid, StatCard, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { getStorageUsage, formatBytes } from "@/lib/agencyApi";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
@@ -43,13 +44,13 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
       ) : (
         <>
           <StatGrid>
-            <StatCard label={t("agency.media.storage_used")} value={loading ? "…" : formatBytes(data?.totalBytes)} />
-            <StatCard label={t("agency.media.files")} value={loading ? "…" : formatNumber(data?.fileCount ?? 0)} />
-            {!accountId && <StatCard label={t("agency.media.subs_with_files")} value={loading ? "…" : subs.filter((s) => (s.files || 0) > 0).length} />}
+            <StatCard label={t("agency.media.storage_used")} value={loading ? <SkeletonInline className="w-20" /> : formatBytes(data?.totalBytes)} />
+            <StatCard label={t("agency.media.files")} value={loading ? <SkeletonInline /> : formatNumber(data?.fileCount ?? 0)} />
+            {!accountId && <StatCard label={t("agency.media.subs_with_files")} value={loading ? <SkeletonInline /> : subs.filter((s) => (s.files || 0) > 0).length} />}
           </StatGrid>
 
           <Section flush title={t("agency.media.by_type")}>
-            {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">{t("common:status.loading")}</p> : byType.length === 0 ? (
+            {loading ? <SkeletonTable rows={4} cols={2} header={false} label={t("common:status.loading")} className="border-t border-line" /> : byType.length === 0 ? (
               <EmptyState compact icon={HardDrive} title={t("agency.media.empty_title")} body={t("agency.media.empty_body")} />
             ) : (
               <ul className="divide-y divide-line border-t border-line">
@@ -65,7 +66,7 @@ export default function MediaStorageUsage({ agencyId, accountId, embedded = fals
 
           {!accountId && (
             <Section flush title={t("agency.media.by_sub")}>
-              {loading ? <p className="px-5 py-4 text-[13px] text-ink-3">{t("common:status.loading")}</p> : subs.length === 0 ? (
+              {loading ? <SkeletonTable rows={5} cols={3} label={t("common:status.loading")} className="border-t border-line" /> : subs.length === 0 ? (
                 <EmptyState compact icon={HardDrive} title={t("agency.media.no_subs_title")} body={t("agency.media.no_subs_body")} />
               ) : (
                 <table className="w-full border-t border-line text-left">

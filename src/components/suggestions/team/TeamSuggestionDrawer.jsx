@@ -9,11 +9,12 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { EmptyState, Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { cn } from "@/lib/utils";
+import { SkeletonDetail } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { BOARDS, CATEGORIES, LIMITS, PRIORITIES, STATUSES, categoryLabel, priorityLabel, statusMeta } from "@/lib/suggestionModel";
 import { addComment, deleteComment, team } from "@/lib/suggestionsApi";
 import TagInput from "../TagInput";
-import { SkeletonRows, SuggestionStatus, TeamBadge, TimeAgo } from "../parts";
+import { SuggestionStatus, TeamBadge, TimeAgo } from "../parts";
 import MergeDialog from "./MergeDialog";
 
 const when = (at) => <TimeAgo at={at} />;
@@ -131,7 +132,7 @@ export default function TeamSuggestionDrawer({ ideaId, people = [], popular = []
           <>
             <SheetTitle className="sr-only">{t("team.sr.loading_title")}</SheetTitle>
             <SheetDescription className="sr-only">{t("team.sr.loading")}</SheetDescription>
-            <div className="pt-10"><SkeletonRows count={3} /></div>
+            <SkeletonDetail avatar={false} rows={7} className="px-5 pb-4 pr-12 pt-6" label={t("team.sr.loading")} />
           </>
         ) : (
           <>

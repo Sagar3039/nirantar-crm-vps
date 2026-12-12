@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Section, Field } from "@/components/app/kit";
 import { pgRequest } from "@/lib/contactsApi";
@@ -56,7 +57,7 @@ export default function SmsHygieneSettings({ accountId, canEdit }) {
   };
 
   if (error) return <Section title={t("hygiene.title")}><p className="text-[12.5px] text-ink-3">{error}</p></Section>;
-  if (!form) return <Section title={t("hygiene.title")}><p className="text-[12.5px] text-ink-3">{t("hygiene.loading")}</p></Section>;
+  if (!form) return <Section title={t("hygiene.title")} description={t("hygiene.description")}><SkeletonForm fields={3} label={t("hygiene.loading")} /></Section>;
   const rate = data?.stop_rate || {};
   const off = !canEdit || saving;
 

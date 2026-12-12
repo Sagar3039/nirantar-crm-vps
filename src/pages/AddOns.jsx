@@ -4,9 +4,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { AddonsList } from "@/components/billing/AgencyBilling";
 import { normalizeProvider, providerFrom } from "@/lib/billingProviderModel";
-import { Loading, ErrorBox, useAsync } from "@/components/billing/shared";
+import { ErrorBox, useAsync } from "@/components/billing/shared";
 import { Page, PageHeader } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 
 /** Agency Add-Ons: monthly extras billed with the subscription (prorated when enabled mid-cycle). */
@@ -30,7 +31,7 @@ export default function AddOns() {
           <Button variant="outline" size="sm" onClick={() => navigate("/settings?tab=billing")}>{t("agency.addons.manage")}</Button>
         }
       />
-      {!target.agencyId ? <ErrorBox message={t("agency.addons.pick_agency")} /> : loading && !data ? <Loading /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
+      {!target.agencyId ? <ErrorBox message={t("agency.addons.pick_agency")} /> : loading && !data ? <SkeletonCards count={6} lines={3} grid="grid gap-3 md:grid-cols-2 xl:grid-cols-3" className="[&>.panel]:min-h-[148px]" /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
         <AddonsList target={target} account={data.overview.account} catalog={data.cat} reload={reload} provider={data.provider} invoices={data.overview.invoices || []} />
       )}
     </Page>

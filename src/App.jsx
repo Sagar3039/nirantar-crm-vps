@@ -24,31 +24,33 @@ import PlatformLayout from './components/PlatformLayout';
 import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { useAppMotion } from '@/lib/motion/appMotion';
+import '@/motion.css';
 import { isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths';
 import { rightAddress } from '@/lib/brandAddress';
 import '@/lib/errorReportingIdentity';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
-const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
-const AgencyLaunchpad = lazyWithRetry(() => import('./pages/AgencyLaunchpad'));
-const Contacts = lazyWithRetry(() => import('./pages/Contacts'));
-const Pipelines = lazyWithRetry(() => import('./pages/Pipelines'));
-const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'));
-const Automations = lazyWithRetry(() => import('./pages/Automations'));
-const Reports = lazyWithRetry(() => import('./pages/Reports'));
-const SubAccounts = lazyWithRetry(() => import('./pages/SubAccounts'));
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'), 'agency/dashboard');
+const AgencyLaunchpad = lazyWithRetry(() => import('./pages/AgencyLaunchpad'), 'agency/launchpad');
+const Contacts = lazyWithRetry(() => import('./pages/Contacts'), 'agency/contacts');
+const Pipelines = lazyWithRetry(() => import('./pages/Pipelines'), 'agency/pipelines');
+const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'), 'agency/campaigns');
+const Automations = lazyWithRetry(() => import('./pages/Automations'), 'agency/automations');
+const Reports = lazyWithRetry(() => import('./pages/Reports'), 'agency/reports');
+const SubAccounts = lazyWithRetry(() => import('./pages/SubAccounts'), 'agency/sub-accounts');
 const SubAccountConfig = lazyWithRetry(() => import('./pages/SubAccountConfig'));
-const Settings = lazyWithRetry(() => import('./pages/Settings'));
-const Launchpad = lazyWithRetry(() => import('./pages/account/Launchpad'));
-const AccountDashboard = lazyWithRetry(() => import('./pages/account/AccountDashboard'));
-const PowerDialer = lazyWithRetry(() => import('./pages/account/PowerDialer'));
-const Conversations = lazyWithRetry(() => import('./pages/account/Conversations'));
-const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCalendars'));
-const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'));
-const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'));
-const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'));
+const Settings = lazyWithRetry(() => import('./pages/Settings'), 'agency/settings');
+const Launchpad = lazyWithRetry(() => import('./pages/account/Launchpad'), 'account/launchpad');
+const AccountDashboard = lazyWithRetry(() => import('./pages/account/AccountDashboard'), 'account/dashboard');
+const PowerDialer = lazyWithRetry(() => import('./pages/account/PowerDialer'), 'account/power-dialer');
+const Conversations = lazyWithRetry(() => import('./pages/account/Conversations'), 'account/conversations');
+const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCalendars'), 'account/calendars');
+const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'), 'account/contacts');
+const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'), 'account/opportunities');
+const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'), 'account/payments');
 const InvoiceEditorPage = lazyWithRetry(() => import('./pages/account/InvoiceEditorPage'));
-const AccountDocuments = lazyWithRetry(() => import('./pages/account/AccountDocuments'));
+const AccountDocuments = lazyWithRetry(() => import('./pages/account/AccountDocuments'), 'account/documents');
 const DocumentEditorPage = lazyWithRetry(() => import('./components/documents/manage/DocumentEditorPage'));
 const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
 const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
@@ -62,45 +64,45 @@ const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm')
 const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
 const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
 const CustomLinkFrame = lazyWithRetry(() => import('./components/settings/agency/CustomLinkFrame'));
-const AccountAIAgents = lazyWithRetry(() => import('./pages/account/AccountAIAgents'));
-const AccountMarketing = lazyWithRetry(() => import('./pages/account/AccountMarketing'));
-const AccountAutomation = lazyWithRetry(() => import('./pages/account/AccountAutomation'));
+const AccountAIAgents = lazyWithRetry(() => import('./pages/account/AccountAIAgents'), 'account/ai-agents');
+const AccountMarketing = lazyWithRetry(() => import('./pages/account/AccountMarketing'), 'account/marketing');
+const AccountAutomation = lazyWithRetry(() => import('./pages/account/AccountAutomation'), 'account/automation');
 const AccountWorkflowBuilder = lazyWithRetry(() => import('./pages/account/AccountWorkflowBuilder'));
-const AccountSites = lazyWithRetry(() => import('./pages/account/AccountSites'));
-const AccountReputation = lazyWithRetry(() => import('./pages/account/AccountReputation'));
-const AccountReporting = lazyWithRetry(() => import('./pages/account/AccountReporting'));
-const AccountSettings = lazyWithRetry(() => import('./pages/account/AccountSettings'));
+const AccountSites = lazyWithRetry(() => import('./pages/account/AccountSites'), 'account/sites');
+const AccountReputation = lazyWithRetry(() => import('./pages/account/AccountReputation'), 'account/reputation');
+const AccountReporting = lazyWithRetry(() => import('./pages/account/AccountReporting'), 'account/reporting');
+const AccountSettings = lazyWithRetry(() => import('./pages/account/AccountSettings'), 'account/settings-account');
 const ContactDetail = lazyWithRetry(() => import('./pages/account/ContactDetail'));
 const ContactsImportPage = lazyWithRetry(() => import('./pages/account/ContactsImportPage'));
-const AccountRecordings = lazyWithRetry(() => import('./pages/account/AccountRecordings'));
-const AccountMemberships = lazyWithRetry(() => import('./pages/account/AccountMemberships'));
-const AccountMediaStorage = lazyWithRetry(() => import('./pages/account/AccountMediaStorage'));
-const AccountAppMarketplace = lazyWithRetry(() => import('./pages/account/AccountAppMarketplace'));
-const AccountMobileApp = lazyWithRetry(() => import('./pages/account/AccountMobileApp'));
-const AccountSnapshots = lazyWithRetry(() => import('./pages/AccountSnapshots'));
-const Reselling = lazyWithRetry(() => import('./pages/Reselling'));
-const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
-const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
-const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
-const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
-const AccountSuggestions = lazyWithRetry(() => import('./pages/account/AccountSuggestions'));
+const AccountRecordings = lazyWithRetry(() => import('./pages/account/AccountRecordings'), 'account/recordings');
+const AccountMemberships = lazyWithRetry(() => import('./pages/account/AccountMemberships'), 'account/memberships');
+const AccountMediaStorage = lazyWithRetry(() => import('./pages/account/AccountMediaStorage'), 'account/media-storage');
+const AccountAppMarketplace = lazyWithRetry(() => import('./pages/account/AccountAppMarketplace'), 'account/app-marketplace');
+const AccountMobileApp = lazyWithRetry(() => import('./pages/account/AccountMobileApp'), 'account/mobile-app');
+const AccountSnapshots = lazyWithRetry(() => import('./pages/AccountSnapshots'), 'agency/snapshots');
+const Reselling = lazyWithRetry(() => import('./pages/Reselling'), 'agency/reselling');
+const AddOns = lazyWithRetry(() => import('./pages/AddOns'), 'agency/add-ons');
+const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'), 'agency/affiliate');
+const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'), 'agency/templates');
+const Ideas = lazyWithRetry(() => import('./pages/Ideas'), 'agency/ideas');
+const AccountSuggestions = lazyWithRetry(() => import('./pages/account/AccountSuggestions'), 'account/suggestions');
 const SuggestionLink = lazyWithRetry(() => import('./pages/SuggestionLink'));
-const PlatformSuggestions = lazyWithRetry(() => import('./pages/platform/PlatformSuggestions'));
+const PlatformSuggestions = lazyWithRetry(() => import('./pages/platform/PlatformSuggestions'), 'platform/suggestions');
 const SupportPage = lazyWithRetry(() => import('./pages/SupportPage'));
 const SupportLink = lazyWithRetry(() => import('./pages/SupportLink'));
-const PlatformSupport = lazyWithRetry(() => import('./pages/platform/PlatformSupport'));
-const SupportDesk = lazyWithRetry(() => import('./pages/platform/SupportDesk'));
+const PlatformSupport = lazyWithRetry(() => import('./pages/platform/PlatformSupport'), 'platform/support');
+const SupportDesk = lazyWithRetry(() => import('./pages/platform/SupportDesk'), 'platform/support-desk');
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
 const StatusPage = lazyWithRetry(() => import('./pages/StatusPage'));
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
 const OnboardingWizard = lazyWithRetry(() => import('./components/onboarding/OnboardingWizard'));
-const PlatformDashboard = lazyWithRetry(() => import('./pages/platform/PlatformDashboard'));
-const PlatformAgencies = lazyWithRetry(() => import('./pages/PlatformAgencies'));
-const PlatformSubAccounts = lazyWithRetry(() => import('./pages/platform/PlatformSubAccounts'));
-const PlatformUsers = lazyWithRetry(() => import('./pages/platform/PlatformUsers'));
-const PlatformSettings = lazyWithRetry(() => import('./pages/platform/PlatformSettings'));
+const PlatformDashboard = lazyWithRetry(() => import('./pages/platform/PlatformDashboard'), 'platform/dashboard');
+const PlatformAgencies = lazyWithRetry(() => import('./pages/PlatformAgencies'), 'platform/agencies');
+const PlatformSubAccounts = lazyWithRetry(() => import('./pages/platform/PlatformSubAccounts'), 'platform/sub-accounts');
+const PlatformUsers = lazyWithRetry(() => import('./pages/platform/PlatformUsers'), 'platform/users');
+const PlatformSettings = lazyWithRetry(() => import('./pages/platform/PlatformSettings'), 'platform/settings');
 
 /** Old GoHighLevel-style import URL. It used to render with no layout (no sidebar); the real page lives under the sub-account layout. */
 const LocationImportRedirect = () => {
@@ -159,13 +161,11 @@ const AuthenticatedApp = () => {
   const isStatusRoute = location.pathname === '/status' || location.pathname === '/status/';
   const isStaticPublicRoute = isMarketingPath(location.pathname) || isVisitorRoute || isStatusRoute;
 
-  // Show loading spinner while checking app public settings or auth
+  useAppMotion(!isStaticPublicRoute && !isPortalRoute && !isInviteRoute);
+
+  // The CRM's outline while checking app public settings or auth
   if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute && !isStaticPublicRoute) {
-    return (
-      <div className="fixed inset-0 flex items-center justify-center bg-surface-1">
-        <div className="w-8 h-8 border-4 border-line-2 border-t-blue-500 rounded-full animate-spin"></div>
-      </div>
-    );
+    return <PageLoader fullScreen />;
   }
 
   // Handle authentication errors

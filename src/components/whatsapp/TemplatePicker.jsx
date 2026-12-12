@@ -4,6 +4,7 @@ import { Images } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Field, NativeSelect } from "@/components/app/kit";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import MediaPicker from "@/components/marketing/MediaPicker";
 import { categoryLabel, sendableTemplates, templatePreview } from "@/lib/whatsappModel";
 import { useTranslation, Trans } from "@/i18n/react";
@@ -27,7 +28,7 @@ export default function TemplatePicker({ accountId, templates = [], loading = fa
   const headerKind = selected?.header_format ? String(selected.header_format).toLowerCase() : "file";
   const kindLabel = ["image", "video", "document", "file"].includes(headerKind) ? t(`template.kind.${headerKind}`) : headerKind;
 
-  if (loading) return <p className="text-[13px] text-ink-3">{t("template.loading")}</p>;
+  if (loading) return <SkeletonForm fields={1} button={false} label={t("template.loading")} />;
   if (!list.length) {
     return (
       <div className="rounded-lg border border-line bg-surface-2 px-3 py-3 text-[13px] text-ink-2">

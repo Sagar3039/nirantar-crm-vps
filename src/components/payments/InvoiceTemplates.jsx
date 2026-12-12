@@ -7,6 +7,7 @@ import { LayoutTemplate, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState, FormDialog } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { IconBtn, money } from "@/components/payments/shared";
 import { vpsDelete, vpsList } from "@/lib/vpsRecords";
@@ -35,7 +36,7 @@ export default function InvoiceTemplates({ accountId, kind, onUse, onClose }) {
   return (
     <FormDialog open onOpenChange={(v) => !v && onClose()} size="sm" title={t("editor.templates.title")} description={t("editor.templates.desc")}>
       {error ? <p role="alert" className="text-[13px] text-red-300">{error}</p>
-        : !list ? <p role="status" className="text-[13px] text-ink-3">{t("editor.templates.loading")}</p>
+        : !list ? <SkeletonList rows={3} dense avatar={false} label={t("editor.templates.loading")} className="-mx-3" />
           : list.length === 0 ? <EmptyState compact icon={LayoutTemplate} title={t("editor.templates.none")} body={t("editor.templates.none_body")} />
             : (
               <ul className="divide-y divide-line">

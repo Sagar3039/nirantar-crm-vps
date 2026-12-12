@@ -1,8 +1,9 @@
-import { Loader2, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import { t as tr } from "@/i18n";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 import { EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 
 /** "Nov 16, 2026, 3:05 PM" (year only when it is not this year); "" for unreadable values. */
 export function formatWhen(value, { time = true } = {}) {
@@ -18,10 +19,14 @@ export function formatWhen(value, { time = true } = {}) {
 export function TabLoading({ label }) {
   const { t } = useTranslation("pipeline");
   return (
-    <div role="status" className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
-      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-      {label || t("modal.shared.loading")}
-    </div>
+    <SkeletonGroup label={label || t("modal.shared.loading")} className="flex flex-col gap-2">
+      {["w-3/5", "w-2/5", "w-1/2"].map((w) => (
+        <div key={w} className="flex items-center gap-3 rounded-xl border border-line bg-surface-1 p-3">
+          <div className="min-w-0 flex-1 space-y-2.5"><Skeleton className={`h-3 ${w}`} /><Skeleton className="h-2.5 w-1/3 opacity-60" /></div>
+          <Skeleton className="h-3 w-12 flex-shrink-0" />
+        </div>
+      ))}
+    </SkeletonGroup>
   );
 }
 

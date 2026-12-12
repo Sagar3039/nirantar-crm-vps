@@ -28,6 +28,7 @@ import { auth } from "@/lib/firebase";
 import { pgCampaignAudience, pgCreateCampaign, pgDeleteCampaign, pgDispatchCampaign, pgListCampaigns, pgListEmailTemplates, pgSendCampaignTest, pgUpdateCampaign } from "@/lib/marketingApi";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
 import { useTranslation } from "@/i18n/react";
@@ -253,13 +254,15 @@ export default function CampaignsManagementView({
   const avgOpenRate = totalDelivered > 0 ? ((totalOpened / totalDelivered) * 100).toFixed(1) : "0.0";
   const avgClickRate = totalDelivered > 0 ? ((totalClicked / totalDelivered) * 100).toFixed(1) : "0.0";
 
+  const tile = (value) => (loading && !displayCampaigns.length ? <SkeletonInline className="w-16" /> : value);
+
   return (
     <div className="flex flex-col gap-6">
       <StatGrid>
-        <StatCard label={t("campaigns.list.stats.campaigns")} icon={Layers} value={displayCampaigns.length} />
-        <StatCard label={t("campaigns.list.stats.sent")} icon={Send} value={formatNumber(totalSent)} />
-        <StatCard label={t("campaigns.list.stats.openRate")} icon={Mail} value={t("campaigns.list.percent", { value: formatNumber(Number(avgOpenRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })} />
-        <StatCard label={t("campaigns.list.stats.clickRate")} icon={Sparkles} value={t("campaigns.list.percent", { value: formatNumber(Number(avgClickRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })} />
+        <StatCard label={t("campaigns.list.stats.campaigns")} icon={Layers} value={tile(displayCampaigns.length)} />
+        <StatCard label={t("campaigns.list.stats.sent")} icon={Send} value={tile(formatNumber(totalSent))} />
+        <StatCard label={t("campaigns.list.stats.openRate")} icon={Mail} value={tile(t("campaigns.list.percent", { value: formatNumber(Number(avgOpenRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))} />
+        <StatCard label={t("campaigns.list.stats.clickRate")} icon={Sparkles} value={tile(t("campaigns.list.percent", { value: formatNumber(Number(avgClickRate), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))} />
       </StatGrid>
 
       <Section flush className="overflow-hidden">
@@ -295,7 +298,7 @@ export default function CampaignsManagementView({
         {/* Campaign Table */}
         <div className="overflow-x-auto">
           {loading ? (
-            <p className="py-12 text-center text-[13px] text-ink-3">{t("campaigns.list.loading")}</p>
+            <SkeletonTable rows={6} cols={6} label={t("campaigns.list.loading")} />
           ) : filteredCampaigns.length === 0 ? (
             <EmptyState
               icon={Send}

@@ -7,7 +7,8 @@ import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { billingCurrency, catalogCurrency, describePaymentMethod, isRazorpay, normalizeProvider, paymentSetupUi, providerFrom } from "@/lib/billingProviderModel";
-import { CardDialog, fmtDate, fmtMoney, Loading } from "./shared";
+import { CardDialog, fmtDate, fmtMoney } from "./shared";
+import { Skeleton, SkeletonCards, SkeletonGroup } from "@/components/ui/skeleton";
 import { AutoPayExplainer, LockedAction, ProcessingNotice, STAGE_LABEL, TestModeNotice, busyButtonProps, useMandateSetup } from "./razorpay";
 import { Segmented, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
@@ -74,7 +75,20 @@ export default function StartTrialScreen() {
       </div>
     );
   }
-  if (!cat) return <Loading label={t("trial.loading")} />;
+  if (!cat) {
+    return (
+      <div className="flex min-h-[80vh] flex-col items-center justify-center px-5 py-10">
+        <div className="w-full max-w-[1080px]">
+          <SkeletonGroup label={t("trial.loading")} className="mx-auto flex w-full max-w-[480px] flex-col items-center gap-3">
+            <Skeleton className="h-6 w-64 max-w-full" />
+            <Skeleton className="h-3 w-full opacity-60" />
+            <Skeleton className="mt-3 h-8 w-56 rounded-lg" />
+          </SkeletonGroup>
+          <SkeletonCards count={4} lines={5} grid="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" label={t("trial.loading")} />
+        </div>
+      </div>
+    );
+  }
 
   const plan = cat.plans.find((p) => p.id === (planId || cat.trial_offer?.plan_id)) || cat.plans.find((p) => p.id === "team") || cat.plans[0];
   const price = cyclePrice(plan, interval);

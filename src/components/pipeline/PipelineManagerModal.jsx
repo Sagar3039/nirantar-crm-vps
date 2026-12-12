@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { PageTabs, Field, NativeSelect } from "@/components/app/kit";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { lostReasonsFor, accountLostReasons, pipelineLostReasonsToSave } from "@/lib/crmModel";
 import {
   normalizeStages,
@@ -397,9 +398,8 @@ export default function PipelineManagerModal({
             </div>
           </form>
         ) : (
-          <div className="flex flex-1 items-center justify-center px-5 py-10 text-[13px] text-ink-3">
-            <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
-            {t("manage.editor.loading")}
+          <div className="flex-1 px-5 py-4">
+            <SkeletonForm fields={4} button={false} label={t("manage.editor.loading")} />
           </div>
         )}
 

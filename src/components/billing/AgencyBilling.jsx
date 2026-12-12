@@ -17,8 +17,9 @@ import {
   payableInvoice, paymentSetupUi, providerFrom, stillProcessing, PENDING_MESSAGE, usageBillingNote,
 } from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
+import { Skeleton, SkeletonCards, SkeletonGroup, SkeletonTable } from "@/components/ui/skeleton";
 import {
-  Loading, ErrorBox, Notice, Meter, StatusBadge, CardDialog, useAsync, TH, TD, TR,
+  ErrorBox, Notice, Meter, StatusBadge, CardDialog, useAsync, TH, TD, TR,
   fmtMoney, fmtMicros, fmtDate,
 } from "./shared";
 import {
@@ -702,7 +703,7 @@ function SandboxTab({ target, account, catalog, reload }) {
         <div className="mt-4"><Btn id="sim" disabled={!sim.accountId} onClick={() => run("sim", { op: "simulate_usage", ...sim }, (r) => r.skipped ? t("agency.sandbox.skipped", { reason: r.skipped }) : r.billed === false ? t("agency.sandbox.recorded_not_charged", { reason: r.reason ? String(r.reason).replace(/_/g, " ") : t("agency.sandbox.own_provider") }) : r.pay_key.startsWith("sub_") ? t("agency.sandbox.charged_sub_account", { amount: fmtMicros(r.charged_micros) }) : t("agency.sandbox.charged_agency", { amount: fmtMicros(r.charged_micros) }))}><Zap aria-hidden="true" className="w-3.5 h-3.5" /> {t("agency.sandbox.record_usage")}</Btn></div>
       </Section>
       <Section title={t("agency.sandbox.event_log")} description={t("agency.sandbox.event_log_hint")} flush actions={<Button size="sm" variant="ghost" onClick={events.reload}><RefreshCw aria-hidden="true" className="w-3.5 h-3.5" /> {t("common:actions.refresh")}</Button>}>
-        {events.loading ? <Loading /> : events.error ? <div className="px-5 pb-5"><ErrorBox message={events.error} onRetry={events.reload} /></div> : (
+        {events.loading ? <SkeletonTable rows={5} cols={3} header={false} className="border-t border-line" /> : events.error ? <div className="px-5 pb-5"><ErrorBox message={events.error} onRetry={events.reload} /></div> : (
           events.data.events.length === 0 ? (
             <EmptyState compact icon={Info} title={t("agency.sandbox.no_events")} body={t("agency.sandbox.no_events_hint")} />
           ) : (
@@ -731,6 +732,23 @@ const TABS = [
   { id: "sandbox", labelKey: "agency.tabs.sandbox" },
 ];
 
+/** The plan screen on its way: the current plan, then the plans. */
+function BillingLoading() {
+  const { t } = useTranslation("billing");
+  return (
+    <>
+      <SkeletonGroup label={t("agency.loading")} className="panel p-5">
+        <Skeleton className="h-2.5 w-24 opacity-60" />
+        <Skeleton className="mt-3 h-5 w-44" />
+        <div className="mt-5 grid gap-x-8 gap-y-4 border-t border-line pt-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => <div key={i} className="space-y-2.5"><Skeleton className="h-2.5 w-20 opacity-60" /><Skeleton className="h-3.5 w-32" /></div>)}
+        </div>
+      </SkeletonGroup>
+      <SkeletonCards count={4} lines={5} grid="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" label={t("agency.loading")} />
+    </>
+  );
+}
+
 export default function AgencyBilling({ initialTab = "plan" }) {
   const { t } = useTranslation("billing");
   const { user } = useAuth();
@@ -753,7 +771,7 @@ export default function AgencyBilling({ initialTab = "plan" }) {
 
   if (!target.agencyId && !user?.isPlatformAdmin) return <Page>{header()}<ErrorBox message={t("agency.errors.no_agency")} /></Page>;
   if (!target.agencyId) return <Page>{header()}<ErrorBox message={t("agency.errors.pick_agency")} /></Page>;
-  if (loading && !data) return <Page>{header()}<Loading label={t("agency.loading")} /></Page>;
+  if (loading && !data) return <Page>{header()}<BillingLoading /></Page>;
   if (error) return <Page>{header()}<ErrorBox message={error} onRetry={reload} /></Page>;
 
   const { overview, cat, summary } = data;

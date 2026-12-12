@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchInput, Field, EmptyState } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 // A person's own notes live on the VPS (/v1/me/quick-notes, server/src/records/quickNotes.js).
@@ -235,8 +236,8 @@ export default function QuickNotesWidget({ user: propUser }) {
 
           {/* Notes list */}
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {loading ? (
-              <p role="status" className="py-10 text-center text-[13px] text-ink-3">{t("notes.loading")}</p>
+            {loading && notes.length === 0 ? (
+              <SkeletonList rows={4} avatar={false} trailing={false} label={t("notes.loading")} />
             ) : filteredNotes.length === 0 ? (
               <EmptyState
                 compact

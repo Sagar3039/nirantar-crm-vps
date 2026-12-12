@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, Field, Page, PageHeader, Section, StatusPill, fieldClass } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { hangUpPhone, mutePhone, openPhone } from "@/lib/dialerStore";
 import { CALL_BACK, OUTCOMES } from "@/lib/powerDialerApi";
@@ -29,7 +30,31 @@ export default function SessionRunner({ accountId, id, phoneOff = false, onBack 
   const currentId = data?.current?.id || "";
   useEffect(() => { setDisposition(""); setNote(""); setCallback(""); }, [currentId]);
 
-  if (stage === "loading") return <Page><p role="status" className="text-[13px] text-ink-3">{t("common:status.loading")}</p></Page>;
+  if (stage === "loading") {
+    return (
+      <Page>
+        <SkeletonGroup label={t("common:status.loading")} className="flex flex-col gap-6">
+          <div>
+            <div className="flex items-start justify-between gap-6">
+              <div className="min-w-0 flex-1 space-y-2.5"><Skeleton className="h-5 w-44" /><Skeleton className="h-3 w-72 max-w-full opacity-60" /></div>
+              <Skeleton className="h-9 w-28 shrink-0 rounded-lg" />
+            </div>
+            <Skeleton className="mt-6 h-1.5 w-full rounded-full" />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="panel space-y-4 p-5">
+              <div className="flex items-center gap-3"><Skeleton className="h-11 w-11 shrink-0 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-44 max-w-full" /><Skeleton className="h-2.5 w-28 opacity-60" /></div></div>
+              {["w-1/2", "w-2/5", "w-3/5"].map((w) => <Skeleton key={w} className={cn("h-3", w)} />)}
+              <div className="flex gap-2 pt-2"><Skeleton className="h-9 w-24 rounded-lg" /><Skeleton className="h-9 w-24 rounded-lg" /></div>
+            </div>
+            <div className="panel space-y-5 p-5">
+              {["w-3/5", "w-2/5", "w-1/2", "w-2/3", "w-1/3"].map((w) => <Skeleton key={w} className={cn("h-3", w)} />)}
+            </div>
+          </div>
+        </SkeletonGroup>
+      </Page>
+    );
+  }
   if (stage === "error") {
     return (
       <Page>

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import LockedButton from "@/components/access/LockedButton";
 import { payHub } from "@/lib/billingApi";
@@ -165,7 +166,7 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
         flush
       >
         {loading ? (
-          <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">{t("memberships.offers.loading")}</p>
+          <SkeletonList rows={4} avatar={false} label={t("memberships.offers.loading")} className="border-t border-line" />
         ) : offers.length === 0 ? (
           <EmptyState compact icon={Tag} title={t("memberships.offers.none")} body={courses.length ? t("memberships.offers.noneBody") : t("memberships.offers.noneNoCourse")} />
         ) : (
@@ -272,7 +273,7 @@ export default function OffersPanel({ accountId, accountName, offers, courses, l
             linksState === "loading" ? (
               <div className="space-y-1.5">
                 <p className="text-[12.5px] font-medium text-ink-2">{t("memberships.offers.payLink")}</p>
-                <p role="status" className="text-[13px] text-ink-3">{t("memberships.offers.loadingLinks")}</p>
+                <SkeletonGroup label={t("memberships.offers.loadingLinks")}><Skeleton className="h-9 w-full rounded-lg" /></SkeletonGroup>
               </div>
             ) : linksState === "error" ? (
               <div className="space-y-1.5">

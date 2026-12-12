@@ -4,6 +4,7 @@ import { Loader2, PlugZap, RefreshCw, Save, Send, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, Section, StatusPill } from "@/components/app/kit";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { When } from "@/components/support/parts";
 import { useReportDirty } from "@/components/platform/settings/parts";
@@ -188,13 +189,13 @@ export default function PlatformEmailSettings() {
 
   if (loadError || !config) {
     return (
-      <Section title={t("email.title")}>
+      <Section title={t("email.title")} description={loadError ? undefined : t("email.description")}>
         {loadError ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-red-300">
             <span>{loadError}</span>
             <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}><RefreshCw aria-hidden="true" /> {t("email.try_again")}</Button>
           </div>
-        ) : <p role="status" className="text-[13px] text-ink-3">{t("common:status.loading")}</p>}
+        ) : <SkeletonForm fields={6} cols={2} label={t("common:status.loading")} />}
       </Section>
     );
   }

@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { AlertTriangle, BookOpen, Pencil, Plus, RotateCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SkeletonInline, SkeletonList } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Page, PageHeader, PageTabs, Section, EmptyState, StatusPill, StatCard, StatGrid, Field, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -264,14 +265,14 @@ export default function AccountMemberships() {
       {tab === "courses" && (
         <>
           <StatGrid>
-            <StatCard label={t("page.courses")} value={loading ? "—" : nf.format(catalog.courses.length)} hint={loading ? undefined : t("page.publishedN", { count: publishedCount, n: nf.format(publishedCount) })} />
-            <StatCard label={t("page.lessons")} value={loading || !lessonsKnown ? "—" : nf.format(totalLessons)} />
-            <StatCard label={t("page.activeMembers")} value={statValue(activeMembers)} hint={stats ? t("page.membersTotal", { count: stats.members ?? 0, n: nf.format(stats.members ?? 0) }) : undefined} />
-            <StatCard label={t("page.lessonsCompleted")} value={statValue(stats?.completions)} />
+            <StatCard label={t("page.courses")} value={loading ? <SkeletonInline className="w-12" /> : nf.format(catalog.courses.length)} hint={loading ? <SkeletonInline className="w-24 opacity-60" /> : t("page.publishedN", { count: publishedCount, n: nf.format(publishedCount) })} />
+            <StatCard label={t("page.lessons")} value={loading ? <SkeletonInline className="w-12" /> : !lessonsKnown ? "—" : nf.format(totalLessons)} />
+            <StatCard label={t("page.activeMembers")} value={loading ? <SkeletonInline className="w-12" /> : statValue(activeMembers)} hint={stats ? t("page.membersTotal", { count: stats.members ?? 0, n: nf.format(stats.members ?? 0) }) : undefined} />
+            <StatCard label={t("page.lessonsCompleted")} value={loading ? <SkeletonInline className="w-12" /> : statValue(stats?.completions)} />
           </StatGrid>
           <Section title={t("page.courses")} flush>
             {loading ? (
-              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">{t("page.loadingCourses")}</p>
+              <SkeletonList rows={4} avatar={false} label={t("page.loadingCourses")} className="border-t border-line" />
             ) : catalog.courses.length === 0 ? (
               loadErrors.includes("courses") ? (
                 <EmptyState icon={AlertTriangle} title={t("page.coursesFailed")} body={t("page.checkConnection")} action={<Button size="sm" onClick={retry}><RotateCw aria-hidden="true" />{t("common:actions.retry")}</Button>} />

@@ -8,6 +8,7 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { SUB_SETTINGS_MODULE } from "@/lib/planAccess";
 import { getScopedUser } from "@/lib/permissions";
 import { useEffect, useState } from "react";
+import { Skeleton, SkeletonForm, SkeletonGroup } from "@/components/ui/skeleton";
 import SubAccountPhoneSystem from "@/components/settings/SubAccountPhoneSystem";
 import CustomFieldsManager from "@/components/settings/CustomFieldsManager";
 import CustomValuesManager from "@/components/settings/CustomValuesManager";
@@ -391,7 +392,12 @@ export default function AccountSettings() {
           help={lock.help}
           backTo={`/account/${accountId}/settings-account?tab=business-profile`}
         />
-      ) : lock || waitingForAdmin ? null /* pending: still finding out whether this person is an admin here */ : (
+      ) : lock || waitingForAdmin ? ( // pending: still finding out whether this person is an admin here
+        <>
+          <SkeletonGroup className="space-y-2.5"><Skeleton className="h-5 w-48" /><Skeleton className="h-3 w-80 max-w-full" /></SkeletonGroup>
+          <SkeletonForm fields={4} className="panel p-5" />
+        </>
+      ) : (
         <>
           {tab === "business-profile" && <BusinessProfile accountId={accountId} canEdit={canEditHere} />}
           {tab === "my-profile" && <ProfilePasswordSection user={user} isAdmin={isAdmin} isViewer={isViewer} />}

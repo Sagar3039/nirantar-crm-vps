@@ -8,6 +8,7 @@ import {
   RefreshCw, ChevronDown, X, RotateCcw, MoreHorizontal, Columns3, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonTable } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1032,15 +1033,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         
         {loading ? (
-          <div className="divide-y divide-line" aria-busy="true" aria-label={tr("tasks.loading")}>
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex h-11 items-center gap-4 px-4">
-                <span className="h-3.5 w-3.5 rounded bg-surface-3" />
-                <span className="h-2.5 w-48 animate-pulse rounded bg-surface-3" />
-                <span className="h-2.5 w-24 animate-pulse rounded bg-surface-3" />
-              </div>
-            ))}
-          </div>
+          <SkeletonTable rows={7} cols={5} checkbox label={tr("tasks.loading")} />
         ) : filteredTasks.length === 0 ? (
           (searchQuery || tasks.length > 0) ? (
             <EmptyState

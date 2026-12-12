@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MessagesSquare } from "lucide-react";
 import { vpsRequest } from "@/lib/vpsRecords";
 import { Page, PageHeader, StatCard, Section, EmptyState } from "@/components/app/kit";
+import { SkeletonInline } from "@/components/ui/skeleton";
 import { lastVisibleMessage, messageRole } from "@/lib/conversationReadModel";
 import { useTranslation } from "@/i18n/react";
 import { formatNumber } from "@/i18n/format";
@@ -38,7 +39,7 @@ export default function ConversationsAnalyticsView({ accountId, contacts = [], t
     const last7 = all.filter(m => new Date(m.timestamp).getTime() > Date.now() - 7 * 86400000).length;
     return { sent, received, active, awaiting, last7, loaded: all.length };
   }, [messages]);
-  const total = (key) => (!partial ? stats[key] : counts ? counts[key] ?? "—" : "…");
+  const total = (key) => (!partial ? stats[key] : counts ? counts[key] ?? "—" : <SkeletonInline className="w-16" />);
 
   const top = useMemo(() =>
     contacts

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { scopedList } from "@/lib/accountDocs";
 import { AlertTriangle, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonForm } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -131,7 +132,7 @@ export default function LeadAdsFormDialog({ open, accountId, page, form, onClose
       submitDisabled={loading || Boolean(loadError)}
     >
       {loading ? (
-        <p className="flex items-center gap-2 text-[13px] text-ink-3" role="status"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("leadAds.form.loading")}</p>
+        <SkeletonForm fields={6} button={false} label={t("leadAds.form.loading")} />
       ) : loadError ? (
         <p role="alert" className="text-[13px] text-red-300">{loadError}</p>
       ) : (

@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, FileJson, Loader2, Upload, XCircle } from 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FormDialog, SearchInput, EmptyState } from "@/components/app/kit";
+import { SkeletonList } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { listScoped } from "@/lib/tenantScope";
 import { countSteps } from "@/components/automation/workflowModel";
@@ -189,7 +190,7 @@ export function CopyToAccountsDialog({ open, onOpenChange, items, excludeAccount
           ))}
         </ul>
       ) : accounts === null ? (
-        <p className="flex items-center gap-2 py-6 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{t("list.transfer.loadingAccounts")}</p>
+        <SkeletonList rows={4} dense avatar={false} trailing={false} label={t("list.transfer.loadingAccounts")} className="rounded-lg border border-line" />
       ) : (
         <div className="space-y-3">
           {error && <p role="alert" className="text-[12.5px] text-red-300">{error}</p>}

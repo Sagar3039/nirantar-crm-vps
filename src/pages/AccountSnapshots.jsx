@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, PageHeader, PageTabs, Toolbar, EmptyState, SearchInput, Field, NativeSelect, FormDialog, StatusPill } from "@/components/app/kit";
+import { SkeletonCards, SkeletonInline } from "@/components/ui/skeleton";
 import { confirmAction } from "@/components/app/confirm";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -286,14 +287,12 @@ export default function AccountSnapshots() {
       <Toolbar>
         <SearchInput value={search} onChange={setSearch} placeholder={t("snapshots.search_ph")} className="w-full sm:w-72" />
         <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">
-          {t("snapshots.count", { count: filtered.length })}
+          {loading ? <SkeletonInline className="w-20" /> : t("snapshots.count", { count: filtered.length })}
         </p>
       </Toolbar>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label={t("snapshots.loading")}>
-          {[0, 1, 2].map((i) => <div key={i} className="panel h-[220px] animate-pulse" />)}
-        </div>
+        <SkeletonCards count={6} lines={4} grid="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" className="[&>.panel]:min-h-[220px]" label={t("snapshots.loading")} />
       ) : loadError ? (
         <div className="panel">
           <EmptyState icon={AlertCircle} title={t("snapshots.errors.load_title")} body={loadError} action={<Button size="sm" variant="outline" onClick={loadData}>{t("snapshots.try_again")}</Button>} />

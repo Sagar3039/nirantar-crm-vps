@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SkeletonList } from "@/components/ui/skeleton";
 import NotificationRow from "./NotificationRow";
 import { cancelArrivals, queueArrivals, registerAnnouncer, useUnreadTitle } from "./notificationAlerts";
 import { deleteNotifications, markAllNotificationsRead, pollVps, setNotificationsRead, vpsFeedPage } from "./notificationsApi";
@@ -204,9 +205,7 @@ export default function NotificationBell({ className }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {loading ? (
-            <div role="status" className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-ink-3">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("common:status.loading")}
-            </div>
+            <SkeletonList rows={5} dense divided={false} avatar="square" label={t("common:status.loading")} />
           ) : error ? (
             <p role="alert" className="px-4 py-10 text-center text-[12.5px] text-ink-3">{error}</p>
           ) : groups.length === 0 ? (

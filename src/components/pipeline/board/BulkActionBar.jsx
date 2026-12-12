@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { FormDialog, Field, fieldClass, EmptyState } from "@/components/app/kit";
+import { Skeleton, SkeletonGroup } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import PipelineStageDialog from "./PipelineStageDialog";
 import LockedButton from "@/components/access/LockedButton";
@@ -129,9 +130,15 @@ function WorkflowDialog({ open, onOpenChange, accountId, contactCount, missingCo
         )}
         {tooMany && <p role="alert" className="text-[12.5px] text-red-400">{t("board.bulk.wf_limit")}</p>}
         {loading ? (
-          <p role="status" className="flex items-center justify-center gap-2 py-6 text-[13px] text-ink-3">
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> {t("board.bulk.wf_loading")}
-          </p>
+          <SkeletonGroup label={t("board.bulk.wf_loading")} className="flex flex-col gap-1">
+            <Skeleton className="mb-1.5 h-3 w-24" />
+            {["w-1/2", "w-2/5", "w-3/5", "w-1/3"].map((w) => (
+              <div key={w} className="flex h-10 items-center gap-2.5 rounded-lg border border-line px-3">
+                <Skeleton className="h-3.5 w-3.5 flex-shrink-0 rounded-full" />
+                <Skeleton className={cn("h-3", w)} />
+              </div>
+            ))}
+          </SkeletonGroup>
         ) : loadError ? (
           <p role="alert" className="text-[12.5px] text-red-400">{loadError}</p>
         ) : workflows.length === 0 ? (

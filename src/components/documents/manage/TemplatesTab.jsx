@@ -5,6 +5,7 @@ import { LayoutTemplate, Plus, Pencil, Eye, Copy, Trash2, AlertTriangle, Sparkle
 import { Button } from "@/components/ui/button";
 import LockedButton from "@/components/access/LockedButton";
 import { Toolbar, SearchInput, EmptyState } from "@/components/app/kit";
+import { SkeletonCards } from "@/components/ui/skeleton";
 import { RowMenu } from "@/components/automation/list/ListUi";
 import { confirmAction } from "@/components/app/confirm";
 import { filterTemplates, templateStats, blankTemplateData, duplicateTemplateData } from "./manageModel";
@@ -72,11 +73,7 @@ export default function TemplatesTab({
 
   let body;
   if (loading) {
-    body = (
-      <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true" aria-label={t("manage.templates.loading")}>
-        {[0, 1, 2, 3].map((i) => <div key={i} className="h-64 animate-pulse rounded-xl bg-surface-2" />)}
-      </div>
-    );
+    body = <SkeletonCards count={4} media lines={3} grid="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" label={t("manage.templates.loading")} />;
   } else if (error) {
     body = (
       <EmptyState

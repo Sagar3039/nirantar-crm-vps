@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import * as sitesPg from "@/lib/sitesApi";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Pagination, SearchInput, Section, Toolbar } from "@/components/app/kit";
+import { SkeletonInline, SkeletonTable } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/react";
 import { formatDateTime } from "@/i18n/format";
 import { allFields, formatAnswer, submissionsToRows, toCsv } from "./formModel";
@@ -64,7 +65,7 @@ export default function FormSubmissions({ accountId, form }) {
   };
 
   return (
-    <Section flush title={t("submissions.title")} description={rows ? (rows.length >= MAX ? t("submissions.count_capped", { shown: filtered.length, total: rows.length, max: MAX }) : t("submissions.count", { shown: filtered.length, total: rows.length })) : t("common:status.loading")}>
+    <Section flush title={t("submissions.title")} description={rows ? (rows.length >= MAX ? t("submissions.count_capped", { shown: filtered.length, total: rows.length, max: MAX }) : t("submissions.count", { shown: filtered.length, total: rows.length })) : <SkeletonInline className="w-24" />}>
       <Toolbar className="border-t border-line px-5 py-3">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("submissions.search")} className="w-full max-w-xs" />
         <div className="ml-auto">
@@ -74,9 +75,7 @@ export default function FormSubmissions({ accountId, form }) {
       {error ? (
         <p role="alert" className="border-t border-line px-5 py-6 text-[13px] text-red-400">{error === "no_permission" ? t("submissions.errors.no_permission") : t("submissions.errors.load_failed")}</p>
       ) : !rows ? (
-        <ul className="divide-y divide-line border-t border-line">
-          {[0, 1, 2, 3].map((i) => <li key={i} className="px-5 py-3.5"><div className="h-3 w-72 animate-pulse rounded bg-surface-3" /></li>)}
-        </ul>
+        <SkeletonTable rows={6} cols={5} label={t("common:status.loading")} className="border-t border-line" />
       ) : !filtered.length ? (
         <EmptyState className="border-t border-line" icon={Inbox} title={rows.length ? t("submissions.empty.no_match") : t("submissions.empty.title")} body={rows.length ? t("submissions.empty.no_match_body") : t("submissions.empty.body")} />
       ) : (
